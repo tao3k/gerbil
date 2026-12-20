@@ -127,7 +127,7 @@
      => :boolean
      (using (impl (interface-instance-object conn) :- NetworkConnection)
        (with-stream-io-lock impl.parent.mx
-         (and (= (length impl.openings) count) (= (Queue-length impl.parent.scheduler.streams) count)
+         (and (= (length impl.openings) count) (= (queue-length impl.parent.scheduler.streams) count)
               (not impl.parent.scheduler.in-flight) (= impl.parent.scheduler.control-frames 0)
               (= impl.parent.scheduler.control-bytes 0) (= impl.parent.scheduler.renewal-frames 0)
               (= impl.parent.scheduler.renewal-bytes 0) (queue-empty? impl.parent.scheduler.controls)
@@ -147,14 +147,14 @@
                  (limits impl.parent.scheduler.limits :- ConnectionLimits))
            (check impl.parent.closed? => #f)
            (check (length impl.openings) => count)
-           (check (Queue-length scheduler.streams) => count)
+           (check (queue-length scheduler.streams) => count)
            (check (<= count limits.total-streams) => #t)
            (check (<= (length (filter ConnectionOpening-pending? impl.openings)) limits.pending-streams) => #t)
            (check (<= 0 scheduler.control-frames limits.pending-control-frames) => #t)
            (check (<= 0 scheduler.control-bytes limits.pending-control-bytes) => #t)
            (check (<= 0 scheduler.renewal-frames 4) => #t)
            (check (<= 0 scheduler.renewal-bytes (renewal-protected-bytes limits)) => #t)
-           (check (<= (Queue-length scheduler.controls) scheduler.control-frames) => #t)
+           (check (<= (queue-length scheduler.controls) scheduler.control-frames) => #t)
            (check (<= (foldl (lambda ((entry : ConnectionOpening) n)
                                (+ n (if entry.renewal (length entry.renewal.owned) 0))) 0 impl.openings)
                       limits.renewing-streams) => #t)
@@ -185,7 +185,7 @@
                   (= io.state.send.size 2048) (= io.state.send-credit 0)))))))
 
    (def (acceptance-connection-metadata (conn : Connection))
-     => :list
+     => List
      [(conn.network) (conn.address) (conn.peer) (conn.peer-address) (conn.direction)])
 
    ;; Reusable after api-close!: streams is a flat list of retained public Stream
@@ -196,7 +196,7 @@
    ;; are intentionally retained metadata, not an assertion that every slot empties.
    (def (acceptance-check-closed! (conn    : Connection)
                                   (peer    : Connection)
-                                  (streams : :list))
+                                  (streams : List))
      => :void
      (for-each
        (lambda ((view : Connection))
@@ -208,8 +208,8 @@
              (check (acceptance-scope-idle? impl.renewal) => #t)
              (check [impl.parent.scheduler.control-frames impl.parent.scheduler.control-bytes
                                                           impl.parent.scheduler.renewal-frames impl.parent.scheduler.renewal-bytes] => [0 0 0 0])
-             (check (Queue-length impl.parent.scheduler.controls) => 0)
-             (check (Queue-length impl.parent.scheduler.streams) => 0)
+             (check (queue-length impl.parent.scheduler.controls) => 0)
+             (check (queue-length impl.parent.scheduler.streams) => 0)
              (check impl.parent.scheduler.in-flight => #f))
            (for-each (lambda (worker)
                        (check (or (thread-state-normally-terminated? (thread-state worker))
@@ -266,7 +266,7 @@
                   (streams []) (entries []) (identities []) (written 0) (received 0))
              (def (open-pair! (protocol : :string)
                               (linked?  : :boolean))
-               => :list
+               => List
                (let* ((out (Connection-open-stream! conn protocol lease: (and linked? 'connection)))
                       (in (api-await mb 'stream-open (lambda (s) (= (Stream-id s) (Stream-id out)))
                                      (- deadline (##current-time-point))))

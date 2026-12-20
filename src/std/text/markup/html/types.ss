@@ -56,9 +56,10 @@
 ;;; of html-node? children, all as the parser reads them back on this
 ;;; element. Raises ContractViolation otherwise; html.md gives the rules.
 (def (make-html-element (name                 : :string)
-                        (attributes           :~ (list-of? XMLAttribute?) :- :list)
-                        (children             :~ (list-of? html-node?)    :- :list)
-                        namespace: (namespace : :string := "")) => XMLElement
+                        (attributes           : (List XMLAttribute))
+                        (children             : (List HTMLNode))
+                        namespace: (namespace : :string := ""))
+  => XMLElement
   (when (fx< (namespace-code namespace) 0)
     (raise-bad-argument make-html-element "namespace \"\", SVG or MathML" namespace))
   (unless (and (html-tag-name? name) (element-local-round-trips? namespace name))
@@ -68,7 +69,7 @@
                         "svg in svg-namespace-uri, math in mathml-namespace-uri" name))
   (let loop ((rest attributes) (written '()))
     (if (pair? rest)
-      (using (attr (car rest) :- XMLAttribute)
+      (let (attr (car rest) :- XMLAttribute)
         (let* ((local attr.name.local)
                (qname
                 (or (and (html-attribute-name? local)

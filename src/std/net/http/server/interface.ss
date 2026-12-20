@@ -5,6 +5,7 @@
         :std/log
         :std/net/url
         :std/net/address
+        (only-in :std/os/sockopt SockOpt)
         :std/time/timeout)
 (export #t)
 
@@ -13,7 +14,7 @@
   ((url     :- URL)
    (proto   :- :string)
    (method  :- :string)
-   (headers :- :list)
+   (headers :- (AList :string :string))
    (body    :- BufferedReader)
    (client  :- Address)
    (log     :- Logger))
@@ -37,22 +38,22 @@
 (interface ResponseHandler
   ;; write a response in one go
   (write! (status  : Status)
-          (headers : :list)
+          (headers : (AList :string :string))
           (body    : :u8vector))
   => :void
 
   ;; begin writing a streaming response with chunked encoding
   (begin! (status  : Status)
-          (headers : :list))
+          (headers : (AList :string :string)))
   => BufferedWriter
 
   ;; redirect a response internally in the server
-  (redirect! (url : URL)
-             (headers : :list))
+  (redirect! (url     : URL)
+             (headers : (AList :string :string)))
   => :void
 
   ;; upgrade a connection
-  (upgrade! (headers : :list))
+  (upgrade! (headers : (AList :string :string)))
   => RequestContext
 
   ;; proxy a connection
@@ -85,11 +86,11 @@
    (mux : ServerMux)
    ;; the server request log
    (log : LogSink)
-   ;; addresses to listen to
-   ;; List InetAddress or [InetAddress . SSL_CTX*] for ssl
-   (listen : :list)
-   ;; sockopts to apply to listening sockets
-   (sockopts : :list := default-listen-sockopts)
+   ;; TCP addresses or [ssl: address context] / [ssl: string cert-path key-path].
+   ;; The server checks each SSL specification when starting its listener.
+   (listen : (List (U InetAddress :string :pair)))
+   ;; Each socket option determines the type of its own value.
+   (sockopts : (AList SockOpt :t) := default-listen-sockopts)
    ;; backlog for listening sockets
    (backlog  : :fixnum := default-listen-backlog)
    ;; max concurrent connections to prevent DOS attacks

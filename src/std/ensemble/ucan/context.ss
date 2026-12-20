@@ -13,16 +13,20 @@
         ./db)
 (export open-capability-context)
 
+(definstance PrivateKeyTable (Table :string PrivKey))
+(definstance PublicKeyCache (LRUCacheOf :string PubKey))
+(definstance NormalizedDIDCache (LRUCacheOf :string :string))
+
 ;; The database is owned; the keystore is borrowed. Cached keys are shared,
 ;; immutable objects whose native storage is reclaimed when their last reference
 ;; disappears. Eviction and close must not invalidate keys held by callers.
 (defstruct capability-context
   ((database :- ucan-db)
    (keystore :- Keystore)
-   (implicit-roots :- :list)
-   (private-keys :- HashTable)
-   (public-keys :- LRUCache)
-   (normalized-dids :- LRUCache)
+   (implicit-roots :- (List :string))
+   (private-keys :- PrivateKeyTable)
+   (public-keys :- PublicKeyCache)
+   (normalized-dids :- NormalizedDIDCache)
    (mutex :- :mutex)
    (closed? :- :boolean)
    (this :- CapabilityContext))
@@ -48,14 +52,13 @@
                               public-key-cache-size: (public-key-cache-size : :fixnum := 1024)
                               cleanup-interval: (cleanup-interval : :real := 3600))
   => CapabilityContext
-  (let* ((public-keys (make-LRUCache public-key-cache-size))
+  (let* ((public-keys (PublicKeyCache public-key-cache-size))
          (database (open-ucan-db path cleanup-interval: cleanup-interval)))
     (try
-     (using (self (capability-context database keystore (keystore.list-keys)
-                                      (make-hash-table-string)
-                                      public-keys (make-LRUCache public-key-cache-size)
-                                      (make-mutex 'capability-context) #f #f)
-                  :- capability-context)
+     (let (self (capability-context database keystore (keystore.list-keys)
+                                    (:> PrivateKeyTable (make-hash-table-string))
+                                    public-keys (NormalizedDIDCache public-key-cache-size)
+                                    (make-mutex 'capability-context) #f #f))
        (set! self.this (CapabilityContext self))
        self.this)
      (catch (e)
@@ -108,7 +111,7 @@
 
 ;; Enumerate all stored principals, including keys not yet loaded into the cache.
 (def (capability-context-principals (self : capability-context))
-  => :list
+  => (List :string)
   (with-capability-context capability-context-principals self
     (self.keystore.list-keys)))
 
@@ -140,11 +143,11 @@
   (let* ((database (with-capability-context capability-context-verify self self.database))
          (result (verify-token token self.this)))
     (if (!VerificationOK? result)
-      (if (or (ormap (lambda ((did :- :string)) (token-rooted-at? token did self.this))
+      (if (or (ormap (lambda (did) (token-rooted-at? token did self.this))
                      self.implicit-roots)
-              (ormap (lambda ((did :- :string)) (token-rooted-at? token did self.this))
+              (ormap (lambda (did) (token-rooted-at? token did self.this))
                      (ucan-db-roots database))
-              (ormap (lambda ((anchor :- Token)) (token-anchored-at? token anchor self.this))
+              (ormap (lambda (anchor) (token-anchored-at? token anchor self.this))
                      (ucan-db-input-anchors database true)))
         !VerificationOK
         !AnchorVerificationError)
@@ -159,9 +162,9 @@
    token))
 
 ;; Forward listing without holding the context mutex while user predicates run.
-(def (capability-context-list-tokens (self : capability-context)
-                                     (filter : :procedure))
-  => :list
+(def (capability-context-list-tokens (self   : capability-context)
+                                     (filter : (Fn (Token) :t)))
+  => (List Token)
   (ucan-db-list-tokens
    (with-capability-context capability-context-list-tokens self self.database)
    filter))
@@ -193,9 +196,9 @@
    (with-capability-context capability-context-remove-output-anchor! self self.database)
    token))
 
-(def (capability-context-output-anchors (self : capability-context)
-                                        (filter : :procedure))
-  => :list
+(def (capability-context-output-anchors (self   : capability-context)
+                                        (filter : (Fn (Token) :t)))
+  => (List Token)
   (ucan-db-output-anchors
    (with-capability-context capability-context-output-anchors self self.database)
    filter))
@@ -216,9 +219,9 @@
    (with-capability-context capability-context-remove-input-anchor! self self.database)
    token))
 
-(def (capability-context-input-anchors (self : capability-context)
-                                       (filter : :procedure))
-  => :list
+(def (capability-context-input-anchors (self   : capability-context)
+                                       (filter : (Fn (Token) :t)))
+  => (List Token)
   (ucan-db-input-anchors
    (with-capability-context capability-context-input-anchors self self.database)
    filter))
@@ -239,7 +242,7 @@
    did))
 
 (def (capability-context-roots (self : capability-context))
-  => :list
+  => (List :string)
   (ucan-db-roots
    (with-capability-context capability-context-roots self self.database)))
 

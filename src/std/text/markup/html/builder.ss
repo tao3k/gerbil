@@ -105,7 +105,7 @@
    (atom        :- :fixnum)              ; folded token name; 0 for non-elements
    (flags       :- :fixnum)
    (name        :? XMLName)              ; of an element
-   (attributes  :- :list)
+   (attributes  :- List)
    (data        :- :t)
    (parent      :? @HTMLBuilderNode)
    (prev        :? @HTMLBuilderNode)
@@ -134,7 +134,7 @@
                   (atom       :- :fixnum)
                   (flags      :- :fixnum)
                   (name       :- XMLName)
-                  (attributes :- :list)) => HTMLBuilderNode
+                  (attributes :- List)) => HTMLBuilderNode
   (using (node (make-HTMLBuilderNode kind-element ns atom flags name attributes #f
                                      #f #f #f #f #f #f #f #f)
                :- HTMLBuilderNode)
@@ -238,7 +238,7 @@
    (top              :- :fixnum)          ; index of the current node, -1 when empty
    (formatting       :- :vector)          ; active formatting elements; #f for a marker
    (formatting-count :- :fixnum)
-   (template-modes   :- :list)            ; stack of template insertion modes, newest first
+   (template-modes   :- List)            ; stack of template insertion modes, newest first
    (templates        :- :fixnum)          ; HTML template elements in the stack
    (document         :- HTMLBuilderNode)
    (head             :? HTMLBuilderNode)  ; head element pointer
@@ -250,14 +250,16 @@
    (quirks?          :- :boolean)
    (skip-newline?    :- :boolean)         ; the next token is after pre, listing or textarea
    (text             :- :string)          ; characters of the current character token
-   (pending          :- :list)            ; pending table character tokens, newest first
+   (pending          :- List)            ; pending table character tokens, newest first
    (pending-space?   :- :boolean)         ; ... are all whitespace
    (pending-start    :- :fixnum)          ; ... the first one's scan input index
    (place-parent     :? HTMLBuilderNode)  ; appropriate place for inserting a node:
    (place-before     :? HTMLBuilderNode)  ; parent and reference child (#f: append)
    (names            :- :vector)          ; XMLName of document atom known-atom-count + 1 + k
-   (merged           :- :list))           ; HTMLMergedAttributes of the html and body elements
+   (merged           :- List))           ; HTMLMergedAttributes of the html and body elements
   final: #t)
+
+(definstance HTMLAttributeTable (Table XMLName :string))
 
 ;;; The attributes that later html or body start tags add to the html or
 ;;; body element, kept here and joined to the element's own when the tree
@@ -268,8 +270,8 @@
 (defstruct HTMLMergedAttributes
   ((element :- HTMLBuilderNode)
    (count   :- :fixnum)     ; of the element's attributes and added
-   (names   :? HashTable)   ; by name, past pairwise-attribute-limit
-   (added   :- :list))      ; XMLAttribute values, newest first
+   (names   :? HTMLAttributeTable) ; by name, past pairwise-attribute-limit
+   (added   :- List))      ; XMLAttribute values, newest first
   final: #t)
 
 (def (new-builder (tz         :- HTMLTokenizer)
@@ -292,20 +294,20 @@
                     (let (new (vector-grow names (##vector-length names) (fx+ k 1)))
                       (set! p.names new)
                       new))))
-      (or (##vector-ref names k)
+      (or (:- (##vector-ref names k) (Maybe XMLName))
           (let (name (unchecked-node XMLName (html-atom-name p.tz atom) "" ""))
             (##vector-set! names k name)
             name)))))
 
 ;;; The attributes of the current start tag, in no namespace.
-(def (token-attributes (p :- HTMLBuilder)) => :list
+(def (token-attributes (p :- HTMLBuilder)) => List
   (html-token-attribute-list p.tz (atom value)
     (unchecked-node XMLAttribute (atom-name p atom) value)))
 
 ;;; The attributes of the current start tag for a foreign element in ns,
 ;;; adjusted (SVG and MathML case, namespaced attributes).
 (def (foreign-attributes (p  :- HTMLBuilder)
-                         (ns :- :fixnum)) => :list
+                         (ns :- :fixnum)) => List
   (let (tz p.tz)
     (html-token-attribute-list tz (atom value)
       (unchecked-node XMLAttribute (or (adjusted-foreign-attribute-name ns (html-atom-name tz atom))
@@ -329,7 +331,7 @@
 ;;; Length of the leading whitespace of str.
 (def (space-prefix-end (str :- :string)) => :fixnum
   (let ((n (string-length str)))
-    (let loop ((k 0))
+    (let loop ((k 0 :- :fixnum))
       (if (and (fx< k n) (html-space-code? (char->integer (string-ref str k))))
         (loop (fx+ k 1))
         k))))
@@ -357,7 +359,7 @@
 
 (defrule (current p)
   (using (b p :- HTMLBuilder)
-    (##vector-ref b.stack b.top)))
+    (:- (##vector-ref b.stack b.top) HTMLBuilderNode)))
 
 ;;; Each open element records in its flag-p-scope whether an HTML p is in
 ;;; button scope when it is the current node (p-in-button-scope-after), from
@@ -415,7 +417,7 @@
 
 (def (pop! (p :- HTMLBuilder)) => HTMLBuilderNode
   (let* ((top p.top)
-         (node (##vector-ref p.stack top)))
+         (node (##vector-ref p.stack top) :- HTMLBuilderNode))
     (##vector-set! p.stack top #f)
     (set! p.top (fx- top 1))
     (closed! p node)
@@ -450,7 +452,7 @@
                   (atom     :- :fixnum)
                   (boundary :- :fixnum)) => :fixnum
   (let (stack p.stack)
-    (let loop ((k p.top))
+    (let loop ((k p.top :- :fixnum))
       (if (fx< k 0)
         -1
         (let (node (##vector-ref stack k))
@@ -464,7 +466,7 @@
                        (flag     :- :fixnum)
                        (boundary :- :fixnum)) => :fixnum
   (let (stack p.stack)
-    (let loop ((k p.top))
+    (let loop ((k p.top :- :fixnum))
       (if (fx< k 0)
         -1
         (let (node (##vector-ref stack k))
@@ -478,7 +480,7 @@
                        (target   :- HTMLBuilderNode)
                        (boundary :- :fixnum)) => :fixnum
   (let (stack p.stack)
-    (let loop ((k p.top))
+    (let loop ((k p.top :- :fixnum))
       (if (fx< k 0)
         -1
         (let (node (##vector-ref stack k))
@@ -500,9 +502,7 @@
   (and (fx>= p.top 0) (is? (current p) atom)))
 
 (def (adjusted-current (p :- HTMLBuilder)) => HTMLBuilderNode
-  (if (and p.context (fx= p.top 0))
-    p.context
-    (current p)))
+  (or (and (fx= p.top 0) p.context) (current p)))
 
 (def (parsing-template-contents? (p :- HTMLBuilder)) => :boolean
   (or (fx> p.templates 0)
@@ -577,7 +577,7 @@
 (def (formatting-index (p    :- HTMLBuilder)
                        (node :- HTMLBuilderNode)) => :fixnum
   (let ((list p.formatting))
-    (let loop ((k (fx- p.formatting-count 1)))
+    (let loop ((k (fx- p.formatting-count 1) :- :fixnum))
       (cond
        ((fx< k 0) -1)
        ((eq? (##vector-ref list k) node) k)
@@ -608,7 +608,7 @@
 (def (formatting-find (p    :- HTMLBuilder)
                       (atom :- :fixnum)) => :fixnum
   (let (list p.formatting)
-    (let loop ((k (fx- p.formatting-count 1)))
+    (let loop ((k (fx- p.formatting-count 1) :- :fixnum))
       (if (fx< k 0)
         -1
         (let (node (##vector-ref list k))
@@ -621,10 +621,10 @@
 ;;; attributes of the element being pushed (names are distinct in each): looks
 ;;; each up in new, or past pairwise-attribute-limit in table, new's values by
 ;;; name; stops at the first that differs.
-(def (same-attributes? (attrs :- :list)
-                       (new   :- :list)
+(def (same-attributes? (attrs :- List)
+                       (new   :- List)
                        (n     :- :fixnum)
-                       (table :? HashTable)) => :boolean
+                       (table :? HTMLAttributeTable)) => :boolean
   (let loop ((rest attrs) (count 0))
     (cond
      ((null? rest) (fx= count n))
@@ -633,7 +633,7 @@
       (using (attr (car rest) :- XMLAttribute)
         (let* ((name attr.name)
                (value (if table
-                        (hash-get table name)
+                        (table.ref name #f)
                         (let find ((other new))
                           (and (pair? other)
                                (using (o (car other) :- XMLAttribute)
@@ -645,9 +645,9 @@
                (loop (cdr rest) (fx+ count 1)))))))))
 
 ;;; The values of the attributes attrs by name; names are eq? per atom.
-(def (attribute-table (attrs :- :list)) => HashTable
-  (let (table (make-hash-table-eq))
-    (for-each (lambda ((attr :- XMLAttribute)) (hash-put! table attr.name attr.value))
+(def (attribute-table (attrs :- List)) => HTMLAttributeTable
+  (let (table (:> HTMLAttributeTable (make-hash-table-eq)))
+    (for-each (lambda ((attr :- XMLAttribute)) (table.set! attr.name attr.value))
               attrs)
     table))
 
@@ -757,7 +757,7 @@
 ;;; Inserts and pushes an HTML element.
 (def (insert-html-element! (p          :- HTMLBuilder)
                            (atom       :- :fixnum)
-                           (attributes :- :list)) => HTMLBuilderNode
+                           (attributes :- List)) => HTMLBuilderNode
   (let (node (new-element ns-html atom (html-element-flags atom) (atom-name p atom) attributes))
     (insert-element! p node)
     (push! p node)
@@ -818,19 +818,19 @@
 ;;; was added.
 (def (merged-attribute? (merged :- HTMLMergedAttributes)
                         (name   :- XMLName)) => :boolean
-  (def (named? (attrs :- :list)) => :boolean
+  (def (named? (attrs :- List)) => :boolean
     (let loop ((rest attrs))
       (and (pair? rest)
            (or (using (attr (car rest) :- XMLAttribute) (eq? attr.name name))
                (loop (cdr rest))))))
   (cond
-   (merged.names (hash-key? merged.names name))
+   (merged.names => (lambda (names) (and (names.ref name #f) #t)))
    ((fx> merged.count pairwise-attribute-limit)
     (let (names (attribute-table merged.element.attributes))
-      (for-each (lambda ((attr :- XMLAttribute)) (hash-put! names attr.name attr.value))
+      (for-each (lambda ((attr :- XMLAttribute)) (names.set! attr.name attr.value))
                 merged.added)
       (set! merged.names names)
-      (hash-key? names name)))
+      (and (names.ref name #f) #t)))
    (else
     (or (named? merged.element.attributes) (named? merged.added)))))
 
@@ -849,8 +849,8 @@
                    :- HTMLMergedAttributes)
       (for-each (lambda ((attr :- XMLAttribute))
                   (unless (merged-attribute? merged attr.name)
-                    (when merged.names
-                      (hash-put! merged.names attr.name attr.value))
+                    (alet (names merged.names)
+                      (names.set! attr.name attr.value))
                     (set! merged.added (cons attr merged.added))
                     (set! merged.count (fx+ merged.count 1))))
                 (token-attributes p)))))
@@ -1607,7 +1607,7 @@
                            (k :- :fixnum)) => :fixnum
   (let ((stack p.stack)
         (top p.top))
-    (let loop ((j (fx+ k 1)))
+    (let loop ((j (fx+ k 1) :- :fixnum))
       (cond
        ((fx> j top) -1)
        ((flag? (##vector-ref stack j) flag-special) j)
@@ -2264,11 +2264,11 @@
 (def (text-string (data :- :t)) => :string
   (if (string? data)
     data
-    (using (pieces data :- :list)
+    (using (pieces data :- List)
       (string-concatenate (reverse pieces)))))
 
 ;;; The typed children of parent, adjacent text merged.
-(def (freeze-children (parent :- HTMLBuilderNode)) => :list
+(def (freeze-children (parent :- HTMLBuilderNode)) => List
   ;; from the last child back, so the list is built in order
   (let loop ((node parent.last :? HTMLBuilderNode) (result '()) (texts '()))
     (def (flush)
@@ -2310,7 +2310,7 @@
                           (ns         :- :fixnum)
                           (atom       :- :fixnum)
                           (name       :- XMLName)
-                          (attributes :- :list)) => :list
+                          (attributes :- List)) => List
   (using (p (new-builder tz scripting?) :- HTMLBuilder)
     (let* ((root (new-element ns-html atom-html (html-element-flags atom-html)
                               (atom-name p atom-html) '()))

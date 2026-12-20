@@ -90,7 +90,7 @@
   (recv) => Message
 
   ;; returns the websocket protocol or #f if none was specified
-  (protocol) => :t
+  (protocol) => (Maybe :string)
 
   ;; returns the maximum frame size in bytes
   (max-frame-size) => :fixnum)

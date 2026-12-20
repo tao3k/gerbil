@@ -4,15 +4,42 @@
 (import :std/test
         :std/source
         :std/io/tempfile
+        (only-in :std/misc/process run-process)
         :gerbil/compiler
         :gerbil/expander
-        :gerbil/runtime/syntax
+        (only-in :gerbil/runtime/error Error::t)
+        :gerbil/expander/ast
         :gerbil/runtime/init)
-(export compiler-specializer-test
+(export compiler-object-lock-test
+        compiler-specializer-test
         compiler-safety-test
         compiler-typed-test
         compiler-syntax-test
         compiler-builtins-test)
+
+(def compiler-object-lock-test
+  (test-suite "compiler object locks"
+    (test-case "contenders recheck freshness under the same lock"
+      (call-with-temporary-directory "gxc-lock"
+        (lambda (dir)
+          (def source (path-expand "source file.scm" dir))
+          (def object (path-expand "object 'file.o" dir))
+          (def (build input)
+            (gxc#invoke-with-object-file-lock object input "/bin/sh"
+              ["-c" "sleep 0.1; printf x >> \"$1\"" "writer" object]))
+          (def (contents)
+            (call-with-input-file object (cut read-line <> #f)))
+          (call-with-output-file source (cut display "source" <>))
+          (if (zero? (shell-command "command -v flock >/dev/null || command -v lockf >/dev/null"))
+            (let ((first (spawn build source))
+                  (second (spawn build source)))
+              (thread-join! first)
+              (thread-join! second)
+              (check (contents) => "x")
+              ;; The generated linker stub has no Scheme timestamp and always compiles.
+              (build #f)
+              (check (contents) => "xx"))
+            (check-exception (build source) syntax-error?)))))))
 
 (def (must-compile-and-execute path (dependencies []) (inspect-source #f))
   (let ((output-dir (make-temporary-file-name "compiler.out"))
@@ -24,11 +51,11 @@
         (for-each
           (lambda (dependency)
             (compile-module (path-expand dependency (this-source-directory))
-              [output-dir: output-dir invoke-gsc: #t optimize: #t generate-ssxi: #t]))
+              [output-dir: output-dir invoke-gsc: #t optimize: #t]))
           dependencies)
         (check (compile-module (path-expand path (this-source-directory))
                  [output-dir: output-dir invoke-gsc: (not inspect-source)
-                  optimize: #t generate-ssxi: #t])
+                  optimize: #t])
                ? true)
         (when inspect-source
           ;; Inspect the -S output, then native-compile those exact Scheme files.
@@ -59,8 +86,7 @@
                                      [output-dir:
                                       output-dir
                                       invoke-gsc: #t
-                                      optimize: #t
-                                      generate-ssxi: #t])
+                                      optimize: #t])
                      syntax-error?)
     (delete-file-or-directory output-dir #t)))
 
@@ -80,10 +106,51 @@
       (check (car expr) => 'lambda)
       expr)))
 
+(def (check-specialized-slot-offsets factory read-slots written-slots)
+  ;; Follow the generated bindings from each offset lookup into the method lambda.
+  (def bindings
+    (filter (lambda (form)
+              (match form
+                (['let _ ['lambda . _]] #t)
+                (else #f)))
+            (forms 'let factory)))
+  (check (length bindings) => 1)
+  (let* ((binding-form (car bindings))
+         (method (caddr binding-form))
+         (gets (forms '##unchecked-structure-ref method))
+         (sets (forms '##unchecked-structure-set! method))
+         (lookups (forms 'class-slot-offset factory)))
+    (check (length lookups) => (+ (length read-slots) (length written-slots)))
+    (check (length gets) => (length read-slots))
+    (check (length sets) => (length written-slots))
+    (for-each (lambda (op) (check (forms op method) => []))
+              '(class-slot-offset slot-ref slot-set! unchecked-slot-ref unchecked-slot-set!))
+    (def (check-offset slot operands)
+      (let (matches
+            (filter (lambda (binding)
+                      (equal? (forms 'class-slot-offset (cadr binding))
+                              (list (list 'class-slot-offset (caadr factory) (list 'quote slot)))))
+                    (cadr binding-form)))
+        (check (length matches) => 1)
+        (check (memq (caar matches) operands) ? pair?)))
+    (for-each (cut check-offset <> (map caddr gets)) read-slots)
+    (for-each (cut check-offset <> (map cadddr sets)) written-slots)))
+
 (def compiler-specializer-test
   (test-suite "compiler specializer tests"
     (test-case "specializer methods"
-      (must-compile-and-execute "compiler-test-support/specializer-methods.ss"))
+      (must-compile-and-execute "compiler-test-support/specializer-methods.ss" []
+        (lambda (output-dir)
+          (def definitions
+            (forms 'define
+              (call-with-input-file (path-expand "test/specializer-methods~0.scm" output-dir)
+                (lambda (port) (read-all port)))))
+          (check-specialized-slot-offsets
+           (compiled-body definitions 'test/specializer-methods#Foo::method-a::specialize)
+           '(a b) '())
+          (check-specialized-slot-offsets
+           (compiled-body definitions 'test/specializer-methods#Bar::method-b::specialize)
+           '(c d) '(last)))))
     (test-case "issue #1144"
       (must-compile-and-execute "compiler-test-support/issue-1144.ss"))))
 
@@ -110,6 +177,39 @@
 
 (def compiler-typed-test
   (test-suite "compiler type inference tests"
+    (test-case "new-instance uses the concrete layout"
+      (must-compile-and-execute "compiler-test-support/new-instance.ss" []
+        (lambda (output-dir)
+          (def definitions
+            (forms 'define
+              (call-with-input-file (path-expand "test/new-instance~0.scm" output-dir)
+                (lambda (port) (read-all port)))))
+          (def (body name)
+            (compiled-body definitions (make-symbol 'test/new-instance# name)))
+          (for-each
+           (lambda (name fields)
+             (let* ((code (body name)) (calls (forms '##structure code)))
+               (check (length calls) => 1)
+               (check (cddar calls) => (make-list fields '(quote #f)))
+               (check (forms '__new-instance code) => [])
+               (check (forms '##vector-length code) => [])))
+           '(empty joined inbox-queue blank-error)
+           [0 3 1 (class-type-field-count Error::t)])
+          (let (code (body 'initialized-queue))
+            (check (length (forms 'test/new-instance#QueueBase:::init! code)) => 1)
+            (for-each (lambda (op) (check (forms op code) => []))
+                      '(##unchecked-structure-ref __resolve-class-initializer find-method)))
+          (for-each
+           (lambda (name) (check (forms '##structure (body name)) => []))
+           '(dynamic system custom computed)))))
+    (test-case "builtin class declarations preserve allocation metadata"
+      (parameterize ((gxc#current-compile-optimizer-info (gxc#make-optimizer-info)))
+        (gxc#optimizer-info-init!)
+        (gxc#read-ssxi! (gxc#builtin-ssxi-path) 'gerbil/builtin)
+        (let (klass (gxc#optimizer-resolve-class 'test 'class::t))
+          (check (gxc#!class-struct? klass) => #t)
+          (check (gxc#!class-fields klass) => (cdr (vector->list (class-type-slot-vector class::t)))))
+        (check (gxc#!class-system? (gxc#optimizer-resolve-class 'test 'fixnum::t)) => #t)))
     (test-case "disjointness requires proof, including system types"
       (parameterize ((gxc#current-compile-optimizer-info (gxc#make-optimizer-info)))
         (gxc#optimizer-info-init!)
@@ -142,23 +242,84 @@
              (check (forms '##structure-instance-of? body) => [])
              (check (forms '##structure-direct-instance-of? body) => []))
            '("final-disjoint" "struct-disjoint" "struct-mixins-disjoint")))))
-    (test-case "optimizer type snapshots retain nullable bases"
+    (test-case "refinement notices a change of nullable base in either binding table"
       (parameterize ((gxc#current-compile-optimizer-info (gxc#make-optimizer-info))
                      (gxc#current-compile-local-type (make-hash-table-eq)))
         (gxc#optimizer-info-init!)
         (gxc#optimizer-load-builtin-ssxi (current-expander-context))
-        (def base-a (gxc#optimizer-resolve-class 'test 'fixnum::t))
-        (def base-b (gxc#optimizer-resolve-class 'test 'string::t))
-        (gxc#optimizer-declare-type! 'global (gxc#nullable-type base-a))
-        (gxc#optimizer-declare-type! 'local (gxc#nullable-type base-a) #t)
-        (let (before (gxc#optimizer-current-types))
-          (check (assq 'global before) => '(global nullable fixnum::t))
-          (check (assq 'local before) => '(local nullable fixnum::t))
-          (gxc#optimizer-declare-type! 'local (gxc#nullable-type base-b) #t)
-          (let (after (gxc#optimizer-current-types))
-            (check (assq 'global after) => '(global nullable fixnum::t))
-            (check (assq 'local after) => '(local nullable string::t))
-            (check (equal? before after) => #f)))))
+        (def (nullable base)
+          (gxc#nullable-type (gxc#optimizer-resolve-class 'test base)))
+        (def (refine source-type)
+          (gxc#optimizer-declare-type! 'source source-type)
+          (gxc#apply-refine-type-info
+           '(%#begin
+             (%#define-values (global) (%#ref source))
+             (%#let-values (((local) (%#ref global))) (%#ref local)))))
+        (check (refine (nullable 'fixnum::t)) => #t)
+        (check (refine (nullable 'fixnum::t)) => #f)
+        (check (refine (nullable 'string::t)) => #t)
+        (check (gxc#optimizer-type-expression (gxc#optimizer-lookup-type 'local))
+               => '(nullable string::t))
+        ;; Changing only the stored local must also trigger another iteration.
+        (gxc#optimizer-declare-type! 'local (nullable 'fixnum::t) #t)
+        (check (refine (nullable 'string::t)) => #t)
+        (check (refine (nullable 'string::t)) => #f)))
+    (test-case "statically verified procedure union"
+      (must-compile-and-execute "compiler-test-support/fn-union.ss"))
+    (test-case "host placement counts exports and registered methods"
+      (call-with-temporary-directory "gxc-hosts"
+        (lambda (out)
+          (def fixtures (path-expand "compiler-test-support/" (this-source-directory)))
+          (def (host-hints name (portable? #f))
+            (compile-module (path-expand (string-append name ".ss") fixtures)
+              [output-dir: out portable: portable?])
+            (forms '##meta-info
+              (call-with-input-file (path-expand (string-append "test/" name "~0.scm") out)
+                read-all)))
+          (check (host-hints "fixed-provider") => [])
+          (check (host-hints "fixed-client")
+                 => (if gxc#hybrid-hosts?
+                      '((##meta-info cc-options "-D___SINGLE_HOST -D___SINGLE_HOST_LIMIT=4096"))
+                      []))
+          (check (host-hints "fixed-client" #t) => [])
+          ;; The class and method are private, but dispatch still enters the module.
+          (check (host-hints "issue-1144") => []))))
+    (test-case "only immutable fixed entries bypass imported arity dispatch"
+      (must-compile-and-execute "compiler-test-support/fixed-client.ss"
+        ["compiler-test-support/fixed-provider.ss"]
+        (lambda (output-dir)
+          (def source
+            (call-with-input-file (path-expand "test/fixed-client~0.scm" output-dir) read-all))
+          (def targets (map cadr (forms '##fast-call source)))
+          (check (memq 'test/fixed-provider#zero targets) ? pair?)
+          (check (memq 'test/fixed-provider#fixed targets) ? pair?)
+          (check (memq 'test/fixed-provider#collect targets) => #f)
+          (check (memq 'test/fixed-provider#changeable targets) => #f))))
+    (test-case "relative imports confirm fixed entries in a fresh compiler"
+      (call-with-temporary-directory "gxc-fixed"
+        (lambda (out)
+          (def fixtures (path-expand "compiler-test-support/" (this-source-directory)))
+          (def (compile! file)
+            (run-process ["gxc" "-O" "-S" "-d" out (path-expand file fixtures)]))
+          (def (targets)
+            (compile! "fixed-client.ss")
+            (map cadr (forms '##fast-call
+                        (call-with-input-file (path-expand "test/fixed-client~0.scm" out) read-all))))
+          (compile! "fixed-provider.ss")
+          (let (calls (targets))
+            (check (memq 'test/fixed-provider#zero calls) ? pair?)
+            (check (memq 'test/fixed-provider#fixed calls) ? pair?)
+            (check (memq 'test/fixed-provider#collect calls) => #f)
+            (check (memq 'test/fixed-provider#changeable calls) => #f))
+          ;; An older build of the same module could have had fixed entries
+          ;; precisely where the current source has a rest or mutable binding.
+          (call-with-output-file (path-expand "test/fixed-provider.ssxi" out)
+            (lambda (port)
+              (gxc#write-ssxi 'test/fixed-provider
+                '(begin (declare-type test/fixed-provider#collect (@lambda 2 #f) 2)
+                        (declare-type test/fixed-provider#changeable (@lambda 1 #f) 1))
+                port)))
+          (check (targets) => []))))
     (test-case "Maybe contracts across modules"
       (must-compile-and-execute "compiler-test-support/maybe-client.ss"
         ["compiler-test-support/maybe-provider.ss"]
@@ -168,6 +329,17 @@
               (lambda (port) (read-all port))))
           (def definitions (forms 'define source))
           (def main (compiled-body definitions 'test/maybe-client#main))
+          (let (decls (call-with-input-file (path-expand "test/maybe-client.ssxi" output-dir) read-all))
+            (for-each
+              (lambda (entry)
+                (let* ((decl (find (lambda (d) (and (eq? (car d) 'declare-type)
+                                                    (eq? (cadr d) (car entry)))) decls))
+                       (sig (pgetq signature: (cdddr (caddr decl)))))
+                  (check (pgetq return: sig) => (cadr entry))))
+              '((test/maybe-client#forward-void void::t)
+                (test/maybe-client#conditional-void void::t)
+                (test/maybe-client#catch-void void::t)
+                (test/maybe-client#discard-void fixnum::t))))
           (for-each
             (lambda (spec)
               (let* ((name (car spec))
@@ -177,10 +349,11 @@
                 (check (or (pair? (forms binding main)) (pair? (forms unchecked main))) => #t)
                 (check (length (forms unchecked (compiled-body definitions binding))) => 1)
                 (check (length (forms 'class-instance? body)) => (cadr spec))
-                (check (length (forms 'cast body)) => (caddr spec))
+                (check (forms 'cast body) => [])
+                (check (length (forms 'cast-adapt body)) => (caddr spec))
                 (check (length (forms 'raise-contract-violation-error body)) => (cadddr spec))
                 (check (length (forms '##structure-direct-instance-of? body))
-                       => (if (equal? name "view-predicate-guard") 1 0))
+                       => (if (member name '("view-predicate-guard" "view-open")) 1 0))
                 (when (member name '("class-guard" "view-guard"
                                      "class-predicate-guard" "view-predicate-guard"))
                   (check (map cadr (forms 'list body)) => '((quote #t)))
@@ -191,8 +364,16 @@
               ("class-open" 1 0 1) ("view-open" 0 1 0)))
           (let (declarations
                 (forms 'declare-type
-                  (call-with-input-file (path-expand "test/maybe-provider.ssxi.ss" output-dir)
+                  (call-with-input-file (path-expand "test/maybe-provider.ssxi" output-dir)
                     (lambda (port) (read-all port)))))
+            (for-each
+              (lambda (name)
+                (let* ((decl (find (lambda (d) (eq? (cadr d) name))
+                               declarations))
+                       (signature (cadr (member signature: (caddr decl)))))
+                  (check (cadr (member arguments: signature)) => '(t::t))
+                  (check (cadr (member effect: signature)) => '(cast))))
+              '(test/maybe-provider#make-View test/maybe-provider#try-View))
             (for-each
               (lambda (spec)
                 (let (decl (find (lambda (decl) (eq? (cadr decl) (car spec))) declarations))
@@ -203,8 +384,10 @@
                 (test/maybe-provider#view-result (nullable test/maybe-provider#View::t))
                 (test/maybe-provider#typed-item-result (nullable test/maybe-provider#Item::t))
                 (test/maybe-provider#integer-result (nullable fixnum::t))
+                (test/maybe-provider#either-view (union test/maybe-provider#View::t test/maybe-provider#SecondView::t))
+                (test/maybe-provider#nullable-choice (nullable (union test/maybe-provider#View::t test/maybe-provider#SecondView::t)))
                 (test/maybe-provider#void-result (nullable void::t))
-                (test/maybe-provider#any-result (nullable t::t)))))))
+                (test/maybe-provider#any-result t::t))))))
       (for-each
         (lambda (spec)
           (check (gxc#!signature-return
@@ -215,7 +398,7 @@
           (test/maybe-provider#view-result (nullable test/maybe-provider#View::t))
           (test/maybe-provider#integer-result (nullable fixnum::t))
           (test/maybe-provider#void-result (nullable void::t))
-          (test/maybe-provider#any-result (nullable t::t)))))
+          (test/maybe-provider#any-result t::t))))
     (test-case "nullable predicate and cast folding in generated Scheme"
       (must-compile-and-execute "compiler-test-support/nullable-fold.ss" []
         (lambda (output-dir)
@@ -230,6 +413,9 @@
           (def (body name)
             (compiled-body definitions (binding name)))
           (def main (body "main"))
+          (let (code (body "__maybe-item"))
+            (check (length (forms 'if code)) => 1)
+            (check (forms 'raise-contract-violation-error code) => []))
           (for-each
             (lambda (spec)
               (let* ((name (car spec))
@@ -241,7 +427,8 @@
                 (check (> (length (forms (binding name) main)) 0) => #t)
                 (check (length (forms 'class-instance? unchecked)) => (cadr spec))
                 (check (length (forms '##structure-direct-instance-of? unchecked)) => (caddr spec))
-                (check (length (forms 'cast unchecked)) => (cadddr spec))
+                (check (forms 'cast unchecked) => [])
+                (check (length (forms 'cast-adapt unchecked)) => (cadddr spec))
                 (check (length (forms 'raise-contract-violation-error unchecked))
                        => (list-ref spec 4))
                 (for-each
@@ -263,7 +450,7 @@
               ("view-truth" 0 0 0 0 ((quote #t)) 1)
               ("view-predicate" 0 1 0 0 ((quote #t)) 1)
               ("view-open-predicate" 0 1 0 0 () 0)
-              ("view-open-cast" 0 0 1 0 () 0)
+              ("view-open-cast" 0 1 1 0 () 1)
               ("view-convert" 0 0 1 0 () 0))))))
     (test-case "nullable interface contracts"
       (must-compile-and-execute "compiler-test-support/nullable-interface.ss"))
@@ -276,6 +463,8 @@
               (gxc#!procedure-signature
                (gxc#optimizer-resolve-type 'test/nullable-provider#nullable-result)))
              => '(nullable test/nullable-provider#NullableAPI::t)))
+    (test-case "mutually dependent results in a loop"
+      (must-compile-and-execute "compiler-test-support/recursive-values.ss"))
     (test-case "top level classes after use in procedure"
       (must-compile-and-execute "compiler-test-support/class-after-use.ss"))
     (test-case "mutable bindings infer the greatest common type"
@@ -283,10 +472,54 @@
     (test-case "mutable bindings with sticky type"
       (must-compile-and-execute "compiler-test-support/mutable-binding-type-2.ss"))
     (test-case "mutable bindings with fixpoint sticky type"
-      (must-compile-and-execute "compiler-test-support/mutable-binding-type-3.ss"))))
+      (must-compile-and-execute "compiler-test-support/mutable-binding-type-3.ss"))
+    (test-case "mutable bindings that become procedures"
+      (must-compile-and-execute "compiler-test-support/mutable-binding-type-4.ss"))))
 
 (def compiler-syntax-test
   (test-suite "compiler syntactic features"
+    (test-case "only marked optional and keyword wrappers are lifted as rich lambdas"
+      (def (liftable? expr)
+        (gxc#lift-top-lambda-binding? [['f] expr]))
+      (parameterize ((gxc#current-compile-symbol-table (gxc#make-symbol-table)))
+        (for-each
+          (lambda (form)
+            (let (expr (core-expand-expression form))
+              (check (liftable? expr) => #t)
+              (syntax-case expr ()
+                ((_ marker body)
+                 (begin
+                   (check (stx-e #'marker) => '@rich-lambda)
+                   (check (liftable? #'body) => #f))))))
+          [#'(lambda (x (y 1)) y)
+           #'(lambda (x y: (y 1)) y)
+           #'(lambda (x (y 1) z: (z 2)) z)])
+        (check (liftable? (core-expand-expression #'(case-lambda (() 0) ((x) x))))
+               => #t)))
+    (test-case "optional parameters and consecutive case-lambda arms"
+      (must-compile-and-execute "compiler-test-support/optional-parameters.ss" []
+        (lambda (output-dir)
+          (def source
+            (call-with-input-file
+              (path-expand "test/optional-parameters~0.scm" output-dir) read-all))
+          ;; The generic argument-list dispatcher also passes the behavior
+          ;; tests. Ensure the optimized entries actually use the literal.
+          (check (ormap (lambda (form)
+                          (member '(quote #!missing-argument) (cadr form)))
+                        (forms '#!optional source))
+                 ? pair?))))
+    (test-case "procedures with keyword parameters"
+      (must-compile-and-execute "compiler-test-support/keyword-parameters.ss" []
+        (lambda (output-dir)
+          (def source
+            (call-with-input-file
+              (path-expand "test/keyword-parameters~0.scm" output-dir) read-all))
+          (def entry
+            (find (lambda (form) (eq? (cadr form) 'test/keyword-parameters#optional+keywords__@))
+                  (forms 'define source)))
+          ;; All fallback paths share one lookup per declared keyword.
+          (check (length (forms 'symbolic-table-ref entry)) => 2)
+          (check (length (forms '##vector? entry)) => 1))))
     (test-case "deep dots"
       (must-compile-and-execute "compiler-test-support/deep-dots.ss"))
     (test-case "interface mixins"
@@ -294,6 +527,11 @@
 
 (def compiler-builtins-test
   (test-suite "compiler builtins support"
+    (test-case "explicit Gambit primitive leaves operands in their safety context"
+      (parameterize ((gxc#current-compile-symbol-table (gxc#make-symbol-table)))
+        (check (gxc#apply-generate-runtime
+                (core-expand-expression #'(##fx+ (car '(4)) 1)))
+               => '(##fx+ (car '(4)) '1))))
     (test-case "builtins"
       (must-compile-and-execute "compiler-test-support/builtins.ss"))
     (test-case "builtins (bad)"

@@ -431,14 +431,14 @@
 
 (def (new-stream-reader (self : StreamIO))
   => Reader
-  (using (impl (StreamReader io: self) :- StreamReader)
+  (let (impl (StreamReader io: self))
     (let (view (Reader impl))
       (set! impl.this view)
       view)))
 
 (def (new-stream-writer (self : StreamIO))
   => Writer
-  (using (impl (StreamWriter io: self) :- StreamWriter)
+  (let (impl (StreamWriter io: self))
     (let (view (Writer impl))
       (set! impl.this view)
       view)))
@@ -749,7 +749,7 @@
   => Stream
   (unless (or (fx= direction DIRECTION-IN) (fx= direction DIRECTION-OUT))
     (raise-io-error new-stream "Invalid stream direction" direction))
-  (using (self (NetworkStream connection id direction protocol io) :- NetworkStream)
+  (let (self (NetworkStream connection id direction protocol io))
     self.this))
 
 (def (network-stream-connection (self : NetworkStream))

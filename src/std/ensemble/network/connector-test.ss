@@ -46,10 +46,10 @@
 
   (defclass ConnectorFixture
     ((listener :? ServerSocket := #f)
-     (sockets  :  :list := [])
-     (workers  :  :list := [])
-     (contexts :  :list := [])
-     (closers  :  :list := []))
+     (sockets  :  List := [])
+     (workers  :  List := [])
+     (contexts :  List := [])
+     (closers  :  List := []))
     final: #t)
 
   ;; Retain each spawned worker so even an exceptional test can close and join all
@@ -145,14 +145,14 @@
 
   (defclass TestConnectorMonitor
     ((fixture : ConnectorFixture)
-     (events : :list := [])
-     (candidates : :list := [])
-     (attempts : :list := [])
-     (failures : :list := [])
+     (events : List := [])
+     (candidates : List := [])
+     (attempts : List := [])
+     (failures : List := [])
      (fail-at :? :symbol := #f)
      (attachment-error : :t := #f)
      (shutdown-upgraded? : :boolean := #f)
-     (attachments : :list := [])
+     (attachments : List := [])
      (registry :? NetworkOwner := #f)
      (reservation :? NetworkReservation := #f)
      (admit? : :boolean := #t))

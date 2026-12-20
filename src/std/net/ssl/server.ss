@@ -11,6 +11,7 @@
         :std/io/socket/basic
         :std/io/socket/api
         :std/os/device
+        (only-in :std/os/sockopt SockOpt)
         :std/net/address/types
         :std/time/timeout
         :std/sync/rwlock
@@ -19,10 +20,10 @@
         ./error
         ./socket)
 
-(def (ssl-listen (addr  : InetAddress)
-                 (ctx   :~ SSL_CTX? :- :foreign)
+(def (ssl-listen (addr :  InetAddress)
+                 (ctx  :~ SSL_CTX? :- :foreign)
                  backlog:  (backlog  : :fixnum := default-listen-backlog)
-                 sockopts: (sockopts : :list := default-listen-sockopts))
+                 sockopts: (sockopts : (AList SockOpt :t) := default-listen-sockopts))
   => ServerSocket
   (let* ((srvsock (tcp-listen addr backlog: backlog sockopts: sockopts))
          (sslsock (__ssl-socket-from-server-socket

@@ -2,21 +2,33 @@
 ;;; © vyzo
 ;;; system logger
 (import :gerbil/runtime/thread
-        :std/hash/types
         :std/error
         ./interface
         ./level
         ./macros
         ./console
         ./proto)
-(export #t)
+(export SystemLogger
+        system-logger
+        get-user-logger
+        add-system-sink!
+        set-system-log-level!
+        system-log-lovel
+        set-source-log-level!
+        set-sink-log-level!
+        current-log-sources
+        current-log-sinks
+        system-logger-thread)
+
+(definstance LoggerTable (Table :string Logger))
+(definstance LogSinkTable (Table :string LogSink))
 
 (defclass SystemLogger
   ((mx      :- :mutex)
    (thread  :- :thread)
    (level   :- :fixnum)
-   (sources :- HashTable)
-   (sinks   :- HashTable))
+   (sources :- LoggerTable)
+   (sinks   :- LogSinkTable))
   final: #t)
 
 (def __system
@@ -27,8 +39,8 @@
              (SystemLogger
               mx:      (make-mutex 'logger)
               level:   (default-log-level)
-              sources: (make-hash-table)
-              sinks:   (make-hash-table)))
+              sources: (:> LoggerTable (make-hash-table-string))
+              sinks:   (:> LogSinkTable (make-hash-table-string))))
             (thread
              (spawn-thread (cut with-exception-stack-trace
                                 (cut system-logger-thread sys))
@@ -45,79 +57,81 @@
 (def (get-user-logger (name : :string)
                       (new  : :procedure))
   => Logger
-  (using (sys (system-logger) :- SystemLogger)
+  (let (sys (system-logger))
     (do-with-lock sys.mx :- Logger
       (cond
-       ((hash-get sys.sources name))
+       ((sys.sources.ref name #f))
        (else
         (let (logger (Logger (new sys.thread)))
-          (hash-put! sys.sources name logger)
+          (sys.sources.set! name logger)
           (thread-send sys.thread (!UPDATE:add-source logger))
           logger))))))
 
 (def (add-system-sink! (sink : LogSink))
-  (using (sys (system-logger) :- SystemLogger)
+  (let (sys (system-logger))
     (do-with-lock sys.mx
-      (using (sys (system-logger) :- SystemLogger)
-        (let (name (sink.name))
-          (unless (hash-key? sys.sinks name)
-            (hash-put! sys.sinks name sink)
-            (thread-send sys.thread (!UPDATE:add-sink sink))))))))
+      (let (name (sink.name))
+        (unless (sys.sinks.ref name #f)
+          (sys.sinks.set! name sink)
+          (thread-send sys.thread (!UPDATE:add-sink sink)))))))
 
 ;; dynamic log options
 (def (set-system-log-level! (level : :fixnum))
-  (using (sys (system-logger) :- SystemLogger)
+  (let (sys (system-logger))
     (do-with-lock sys.mx
       (let (current sys.level)
         (unless (fx= current level)
           (set! sys.level level)
           (thread-send sys.thread (!UPDATE:set-system-level level)))))))
 
-(def (system-log-lovel) => :fixnum
-  (using (sys (system-logger) :- SystemLogger)
-    (:- (do-with-lock sys.mx sys.level) :fixnum)))
+(def (system-log-lovel)
+  => :fixnum
+  (let (sys (system-logger))
+    (do-with-lock sys.mx :- :fixnum sys.level)))
 
 (def (set-source-log-level! (source : :string)
                             (level  : :fixnum))
-  (using (sys (system-logger) :- SystemLogger)
+  (let (sys (system-logger))
     (do-with-lock sys.mx
       (cond
-       ((hash-get sys.sources source)
-        => (lambda ((log :- Logger))
+       ((sys.sources.ref source #f)
+        => (lambda (log)
              (log.set-level! level)))
        (else
         (raise-context-error set-subsystem-log-level! "unknown subsystem" source))))))
 
 (def (set-sink-log-level! (sink  : :string)
                           (level : :fixnum))
-  (using (sys (system-logger) :- SystemLogger)
+  (let (sys (system-logger))
     (do-with-lock sys.mx
       (cond
-       ((hash-get sys.sinks sink)
-        => (lambda ((log :- LogSink))
+       ((sys.sinks.ref sink #f)
+        => (lambda (log)
              (log.set-level! level)))
        (else
         (raise-context-error set-sink-log-level! "unknown sink" sink))))))
 
-(def (current-log-sources) => :list
-  (using (sys (system-logger) :- SystemLogger)
-    (do-with-lock sys.mx :- :list
+(def (current-log-sources)
+  => (List :string)
+  (let (sys (system-logger))
+    (do-with-lock sys.mx :- (List :string)
       (hash-keys sys.sources))))
 
-(def (current-log-sinks) => :list
-  (using (sys (system-logger) :- SystemLogger)
-    (do-with-lock sys.mx :- :list
+(def (current-log-sinks)
+  => (List :string)
+  (let (sys (system-logger))
+    (do-with-lock sys.mx :- (List :string)
       (hash-keys sys.sinks))))
 
 ;; the system logger thread
 (def (system-logger-thread (sys :- SystemLogger))
   (mutex-lock! sys.mx)
-  (let ((level    sys.level)
+  (let ((level   sys.level)
         (sources (hash-copy sys.sources))
         (sinks   (hash-copy sys.sinks)))
     (mutex-unlock! sys.mx)
     (let/cc exit
-      (using (console (console-log-sink) :- LogSink)
+      (let (console (console-log-sink))
         (deflogger-macros console "/system/log")
         (console.info "starting system logger")
         (while #t
@@ -127,36 +141,34 @@
               (using (msg : Record)
                 (when (fx<= msg.level level)
                   (cond
-                   ((hash-get sources msg.source)
-                    => (lambda ((source :- Logger))
+                   ((sources.ref msg.source #f)
+                    => (lambda (source)
                          (when (fx<= msg.level (source.level))
-                           (hash-for-each
+                           (sinks.for-each
                             (lambda (name (sink :- LogSink))
                               (when (fx<= msg.level (sink.level))
-                                (sink.log msg)))
-                            sinks))))
+                                (sink.log msg)))))))
                    (else
                     (console.warn "unknown record source" source: msg.source))))))
              ((!STOP? msg)
               (console.info "stopping system logger")
-              (hash-for-each
-                  (lambda (name (sink :- LogSink))
-                    (try (sink.stop!)
-                         (catch (e)
-                           (console.error "failed to stop log sink"
-                                          sink: (sink.name) error: e))))
-                sinks)
+              (sinks.for-each
+               (lambda (name (sink :- LogSink))
+                 (try (sink.stop!)
+                      (catch (e)
+                        (console.error "failed to stop log sink"
+                                       sink: (sink.name) error: e)))))
               (exit (!STOP-how msg)))
              ((!UPDATE? msg)
               (match msg
                 ((!UPDATE:add-sink sink)
                  (do-with-lock sys.mx
                    (using (sink :- LogSink)
-                     (hash-put! sinks (sink.name) sink))))
+                     (sinks.set! (sink.name) sink))))
                 ((!UPDATE:add-source source)
                  (do-with-lock sys.mx
                    (using (source :- Logger)
-                     (hash-put! sources (source.name) source))))
+                     (sources.set! (source.name) source))))
                 ((!UPDATE:set-system-level system-level)
                  (do-with-lock sys.mx
                    (set! level system-level)))

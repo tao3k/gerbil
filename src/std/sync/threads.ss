@@ -33,7 +33,7 @@
 
 ;; Return the threads in a group and all its descendant groups.
 (def (thread-group->thread-list* (tgroup : :thread-group))
-  => :list
+  => List
   (let loop ((groups [tgroup]) (threads []))
     (if (null? groups)
       threads

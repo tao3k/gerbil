@@ -34,7 +34,7 @@
    ;; the broadcast capability granted
    (group      :? :string := #f)
    ;; list of arguments as a keyword-value plist; used only in revocation
-   (args       : :list := [])
+   (args       : List := [])
    ;; the expiration time of the token in UNIX seconds
    (expire     : :integer)
    ;; the next token in the chain, if any
@@ -65,7 +65,7 @@
 
   ;; lists the principal dids
   (principals)
-  => :list
+  => (List :string)
 
   ;; returns the public key associated with a did
   ;; the keys may be cached in order to avoid repeatedly
@@ -94,8 +94,8 @@
   => :void
 
   ;; list issued unexpired tokens that have been saved
-  (list-tokens (filter : :procedure))
-  => :list
+  (list-tokens (filter : (Fn (Token) :t)))
+  => (List Token)
 
   ;; trust management
 
@@ -112,8 +112,8 @@
   => :void
 
   ;; list output trust anchors that have not expired
-  (output-anchors (filter : :procedure))
-  => :list
+  (output-anchors (filter : (Fn (Token) :t)))
+  => (List Token)
 
   ;; adds an input trust anchor for input tokens
   ;; an input anchor confers partial trust for some audience
@@ -128,8 +128,8 @@
   => :void
 
   ;; lists input trust anchors that have not expired
-  (input-anchors (filter : :procedure))
-  => :list
+  (input-anchors (filter : (Fn (Token) :t)))
+  => (List Token)
 
   ;; adds a root anchor.
   ;; a root anchor is a did trusted as a issuer anywhere in the chain
@@ -145,7 +145,7 @@
 
   ;; lists existing root anchors.
   (roots)
-  => :list
+  => (List :string)
   )
 
 ;; verification results

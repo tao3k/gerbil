@@ -46,7 +46,7 @@
 
 (def (db-exec! (self : database)
                (sql  : :string)
-               (args : :list))
+               (args : List))
   => :void
   (check! db-exec! self)
   (let (stmt (self.driver.prepare sql))
@@ -59,8 +59,8 @@
 
 (def (db-query (self : database)
                (sql  : :string)
-               (args : :list))
-  => :list
+               (args : List))
+  => List
   (check! db-query self)
   (let (stmt (self.driver.prepare sql))
     (try

@@ -58,7 +58,10 @@
   (do-with-read-lock sock.lock
     (socket-device-getsockopt sock.dev opt)))
 
-(def (basic-socket-setsockopt (sock : basic-socket) (opt : SockOpt) val)
+(def (basic-socket-setsockopt (sock : basic-socket)
+                              (opt  : SockOpt)
+                              (val  : :t))
+  => :void
   (do-with-write-lock sock.lock
     (socket-device-setsockopt sock.dev opt val)))
 

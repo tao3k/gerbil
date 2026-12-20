@@ -48,6 +48,12 @@ namespace: gerbil/core/sugar
                    (%#define-syntax and |gerbil/core/sugar~Sugar-1[:0:]#and|)
                    (%#define-syntax or |gerbil/core/sugar~Sugar-1[:0:]#or|)
                    (%#define-syntax cond |gerbil/core/sugar~Sugar-1[:0:]#cond|)
+                   (%#define-syntax
+                    ~cond-receive
+                    |gerbil/core/sugar~Sugar-1[:0:]#~cond-receive|)
+                   (%#define-syntax
+                    ~cond
+                    |gerbil/core/sugar~Sugar-1[:0:]#~cond|)
                    (%#define-syntax when |gerbil/core/sugar~Sugar-1[:0:]#when|)
                    (%#define-syntax
                     unless
@@ -95,12 +101,24 @@ namespace: gerbil/core/sugar
                    (%#define-syntax rec |gerbil/core/sugar~Sugar-2[:0:]#rec|)
                    (%#define-syntax alet |gerbil/core/sugar~Sugar-2[:0:]#alet|)
                    (%#define-syntax
+                    ~alet
+                    |gerbil/core/sugar~Sugar-2[:0:]#~alet|)
+                   (%#define-syntax
                     alet*
                     |gerbil/core/sugar~Sugar-2[:0:]#alet*|)
+                   (%#define-syntax
+                    ~alet*
+                    |gerbil/core/sugar~Sugar-2[:0:]#~alet*|)
                    (%#define-alias and-let* alet*)
                    (%#define-syntax
                     @list
                     |gerbil/core/sugar~Sugar-2[:0:]#@list|)
+                   (%#define-syntax
+                    @template
+                    |gerbil/core/sugar~Sugar-2[:0:]#@template|)
+                   (%#define-syntax
+                    ~template
+                    |gerbil/core/sugar~Sugar-2[:0:]#~template|)
                    (%#define-syntax
                     delay
                     |gerbil/core/sugar~Sugar-2[:0:]#delay|)

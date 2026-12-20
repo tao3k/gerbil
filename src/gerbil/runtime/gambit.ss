@@ -155,7 +155,12 @@ namespace: #f
   macro-cpxnum-imag
   macro-writeenv-style
   macro-readenv-port
+  macro-readenv-wrap
   macro-readenv-filepos
+  macro-readenv-filepos-set!
+  macro-readenv-readtable
+  macro-readtable-escaped-char-table
+  macro-readtable-r7rs-compatible-read?
   macro-readenv-script-line-set!
   macro-readtable-write-extended-read-macros?-set!
   macro-readtable-bracket-handler-set!

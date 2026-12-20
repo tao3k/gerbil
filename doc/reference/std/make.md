@@ -64,30 +64,22 @@ Each target specification can be:
     such as having loaded `~~lib/_gambc#.scm` at syntax-expansion time.
 
   - A list of the form `(gsc: file (plist ...) opts ...)` or just `(gsc: file opts ...)`,
-    which is similar to `gxc:`, except the file is a raw Gambit Scheme file directly compiled with `gsc`
-    and rather a Gerbil Scheme file first compiled to Gambit files by `gxc`.
+    which compiles a raw Gambit Scheme file directly with `gsc`.
     As for `gxc:` above, (a) the file is a string as above, (b) the optional plist allows to specify
     extra build options, and (c) the remainder of the options are passed to `gsc`
     while compiling the file. The only supported extra build option so far is:
     `extra-inputs:` followed by a list of extra inputs, e.g. files that are `include`'d
     or otherwise `read` at build-time.
     Such a target is useful for FFI and other low-level interactions with the Gambit runtime.
-    To integrate the Gambit Scheme definitions from that file into Gerbil Scheme,
-    there must be a subsequent `ssi:` target, before any other Gerbil-invoking target is specified
-    (any target but one starting with the `gsc:` or `static-include:` keyword).
 
   - A list of the form `(static-include: file)` where the file is a C file
     (or C++, if Gambit was compiled in C++) that will be compiled into the application.
-    Once again, a subsequent `ssi:` target is required, with only `gsc:` or `static-include:`
-    targets in between.
 
-  - A list of the form `(ssi: file submodules ...)` where the file is a Scheme interface file.
-    The `".ssi"` extension is automatically added to the file if no extension is specified.
-    The specified *submodules* may be `gsc:` or `static-include:` target specification as above.
-    Targets specified either immediately before the `ssi:` target or within as submodules
-    are appended into a single list before processing.
-    Dependencies specified in the `.ssi` file will be compiled and loaded
-    before any of the submodule targets are compiled.
+    Place `gsc:`, `static-include:` and `copy:` inputs immediately before the
+    Gerbil module that uses them. The builder groups these inputs with the
+    following `gxc:` target, which may also be written as a module name.
+    The compiler generates both the `.ssi` and the `.ssxi`. Losing either
+    file triggers an incremental rebuild of the module.
 
   - A list of the form `(exe: file opts ...)` where the file is a Gerbil Scheme module source file
     (with the `".ss"` extension automatically added by default) that exports a function `main`.

@@ -110,7 +110,7 @@
 
 ;;; The ids of the entries of skips, a list of (reason entry ...), each
 ;;; entry an id or (id . details).
-(def (skip-ids (skips : :list)) => :list
+(def (skip-ids (skips : List)) => List
   (apply append (map (lambda (group)
                        (map (lambda (entry) (if (pair? entry) (car entry) entry)) (cdr group)))
                      skips)))
@@ -118,8 +118,8 @@
 ;;; Checks that skipped, the ids of the tests a stage skipped, are those of
 ;;; skips; prints the differences.
 (def (check-skips (label   : :string)
-                  (skips   : :list)
-                  (skipped : :list)) => :boolean
+                  (skips   : List)
+                  (skipped : List)) => :boolean
   (let* ((expected (skip-ids skips))
          (unexpected (filter (lambda (id) (not (member id expected))) skipped))
          (missing (filter (lambda (id) (not (member id skipped))) expected)))
@@ -132,15 +132,15 @@
 (defstruct FileResults
   ((file     :- :string)
    (passed   :- :fixnum)
-   (skipped  :- :list)
-   (failures :- :list))
+   (skipped  :- List)
+   (failures :- List))
   final: #t)
 
 ;;; Prints the counts of results, a list of FileResults, per file and in
 ;;; total, and the first limit failures; returns the skipped ids and the
 ;;; failure count.
 (def (report (label   : :string)
-             (results : :list)
+             (results : List)
              (limit   : :fixnum)
              (show    : :procedure)) => :values
   (let ((skipped (apply append (map (lambda ((result :- FileResults)) result.skipped) results)))
@@ -161,7 +161,7 @@
 
 (def (sorted-files (dir       : :string)
                    (extension : :string)
-                   (keep?     : :procedure)) => :list
+                   (keep?     : :procedure)) => List
   (list-sort string<?
              (filter (lambda (file) (and (equal? (path-extension file) extension) (keep? file)))
                      (directory-files dir))))
@@ -175,12 +175,12 @@
 ;;; identifier.
 (def (tokens (input          : :string)
              (state          : :fixnum)
-             (last-start-tag :? :string)) => :list
+             (last-start-tag :? :string)) => List
   (let (tz (make-html-tokenizer input))
     (html-tokenizer-state-set! tz state)
     (html-tokenizer-last-start-tag-set! tz last-start-tag)
     (let loop ((out '()))
-      (def (characters (data : :string)) => :list
+      (def (characters (data : :string)) => List
         (if (and (pair? out) (equal? (caar out) "Character"))
           (loop (cons ["Character" (string-append (cadar out) data)] (cdr out)))
           (loop (cons ["Character" data] out))))
@@ -223,8 +223,8 @@
 
 ;;; An expected token in the form of tokens; strings unescaped with escape,
 ;;; to #f for a lone surrogate.
-(def (expected-token (token  : :list)
-                     (escape : :procedure)) => :list
+(def (expected-token (token  : List)
+                     (escape : :procedure)) => List
   (let (kind (car token))
     (cond
      ((equal? kind "StartTag")
@@ -239,7 +239,7 @@
      (else (cons kind (map escape (cdr token)))))))
 
 ;;; Attributes in name order, so that attribute objects compare.
-(def (normalize (tokens : :list)) => :list
+(def (normalize (tokens : List)) => List
   (map (lambda (token)
          (if (equal? (car token) "StartTag")
            (cons* (car token) (cadr token)
@@ -248,7 +248,7 @@
            token))
        tokens))
 
-(def (merge-characters (tokens : :list)) => :list
+(def (merge-characters (tokens : List)) => List
   (let loop ((rest tokens) (out '()))
     (cond
      ((null? rest) (reverse out))
@@ -342,7 +342,7 @@
 
 ;;; The lines of nodes (with a DOCTYPE among them in a document), as the
 ;;; tests write them.
-(def (html-tree-dump (nodes : :list)) => :string
+(def (html-tree-dump (nodes : List)) => :string
   (call-with-output-string
    ""
    (lambda (out)
@@ -397,7 +397,7 @@
 
 ;;; The tests of the .dat file file in dir.
 (def (read-dat-file (dir  : :string)
-                    (file : :string)) => :list
+                    (file : :string)) => List
   (let (lines (call-with-input-file [path: (path-expand file dir) char-encoding: 'UTF-8]
                 (lambda (port)
                   (let loop ((out '()))
@@ -420,7 +420,7 @@
                 (fx+ k 1))))))))
 
 ;;; The lines up to the next line starting with #, and the rest.
-(def (take-section (lines : :list)) => :values
+(def (take-section (lines : List)) => :values
   (let loop ((lines lines) (out '()))
     (if (or (null? lines)
             (let (line (car lines))
@@ -429,7 +429,7 @@
       (loop (cdr lines) (cons (car lines) out)))))
 
 ;;; Reads the sections before #document: errors, fragment context, scripting.
-(def (read-options (lines      : :list)
+(def (read-options (lines      : List)
                    (context    :? :string)
                    (scripting? : :boolean)) => :values
   (let (head (car lines))
@@ -448,7 +448,7 @@
         (read-options rest context scripting?))))))
 
 ;;; The expected dump: lines up to an empty line outside a quoted text.
-(def (take-document (lines : :list)) => :values
+(def (take-document (lines : List)) => :values
   (let loop ((lines lines) (out '()) (quote? #f))
     (if (or (null? lines) (and (not quote?) (string-empty? (car lines))))
       (values (apply string-append (map (lambda (line) (string-append line "\n")) (reverse out)))
@@ -487,7 +487,7 @@
                         scripting?: test.scripting?)
     (read-html str scripting?: test.scripting?)))
 
-(def (tree-nodes (tree : :t)) => :list
+(def (tree-nodes (tree : :t)) => List
   (if (HTMLDocument? tree)
     (using (doc tree :- HTMLDocument) doc.children)
     tree))
@@ -537,10 +537,10 @@
 
 ;;; The results of the tests of one .dat file with dump, skipping the tests
 ;;; in skips; a listed test whose data differs fails.
-(def (run-dat-file (tests : :list)
+(def (run-dat-file (tests : List)
                    (file  : :string)
                    (dump  : :procedure)
-                   (skips : :list)) => FileResults
+                   (skips : List)) => FileResults
   (let loop ((rest tests) (passed 0) (skipped '()) (failures '()))
     (if (null? rest)
       (make-FileResults file passed (reverse skipped) (reverse failures))
@@ -575,9 +575,9 @@
   (newline))
 
 (def (run-tree-stage (label : :string)
-                     (files : :list)
+                     (files : List)
                      (dump  : :procedure)
-                     (skips : :list)) => :boolean
+                     (skips : List)) => :boolean
   (let-values (((skipped failed)
                 (report label
                         (map (lambda (file+tests) (run-dat-file (cdr file+tests) (car file+tests)

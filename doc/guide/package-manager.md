@@ -1,104 +1,87 @@
-# The Gerbil Package Manager
+# Packages and dependencies
 
-Gerbil comes with a command line package manager, invoked with `gerbil pkg` or just `gxpkg`.
+The package manager is available as `gerbil pkg` or `gxpkg`. A package
+name identifies a repository, for example `git.cons.io/mighty-gerbils/gerbil-utils`.
+An import names a module. A single repository can provide many modules
+and their names needn't resemble the repository URL.
 
-The package manager allows you to install and manage packages
-distributed through git servers such as git.cons.io, github, gitlab, or bitbucket.
+## A project and its dependencies
 
-::: tip usage
+Run these commands in the directory containing `gerbil.pkg`.
+[Getting started](./getting-started.md) shows how to create a project.
+
+```sh
+gerbil deps
+gerbil deps -a git.cons.io/mighty-gerbils/gerbil-utils
+gerbil deps -i
+gerbil build
 ```
-gerbil pkg install pkg ...
-gerbil pkg update pkg ...
-gerbil pkg uninstall pkg ...
-gerbil pkg link pkg src
-gerbil pkg unlink pkg ...
-gerbil pkg build pkg ...
+
+The first command lists declared dependencies. `-a` adds one to the
+`depend:` list in `gerbil.pkg`. `-i` installs the recorded dependencies.
+Use `-a -i` together to do both. The package file is a property list.
+For the greeting project it might now read
+
+```scheme
+(package: example
+ depend: ("git.cons.io/mighty-gerbils/gerbil-utils"))
+```
+
+Append `@tag` to a repository name to select a particular Git tag.
+Commit the package file with your code. After checking out the project
+on another machine, run `gerbil deps -i` followed by `gerbil build`.
+
+`gerbil deps -u` updates dependencies. `gerbil deps -r name` removes
+a declaration. Uninstalling an installed package is a separate operation.
+
+## Work on a dependency
+
+If you have the dependency checked out next to your project, link it
+into the workspace in place of installing it from the network.
+
+```sh
+pkg=git.cons.io/mighty-gerbils/gerbil-utils
+gerbil pkg link "$pkg" "$PWD/../gerbil-utils"
+gerbil pkg build "$pkg"
 gerbil pkg list
-gerbil pkg retag
-gerbil pkg search keyword ...
-```
-:::
-
-## Gerbil Packages
-
-Any supported public provider git repo can serve a Gerbil package, provided that it:
-
-- has a gerbil.pkg file; plist should nominally contain package: and depend:.
-    - package: `<symbol>` should declare your common package prefix, and will apply to all your sources recursively.
-    - depend: `<list>` should list all package dependencies.
-- has a build.ss script that implements the meta, spec, and compile actions.
-    - the meta action should return an sexpr list of all the actions supported by the script.
-    - the spec action should return an sexpr list containing the `:std/make` build specs used to build the package; the package manager uses that to clean.
-    - the compile action should make the package, assuming the dependency graph has been built.
-    - the script should also have a default action that does compile, in order to support installation by git clone and M-x gerbil-build for development.
-
-You can use `:std/build-script` to get a template script definition from the package build-spec.
-
-See [gerbil-utils](https://git.cons.io/mighty-gerbils/gerbil-utils) for an example package.
-
-## Examples
-
-- To install fare's gerbil-utils package:
-```shell
-$ gerbil pkg install git.cons.io/mighty-gerbils/gerbil-utils
 ```
 
-- To link a local development package (here vyzo's gerbil-aws package):
-```shell
-$ gerbil pkg link git.cons.io/vyzo/gerbil-aws gerbil-aws
-```
+A link points to your working tree. Changes to a module still require
+a build. Use `gerbil pkg unlink "$pkg"` to remove the link.
 
-- To list all installed (or linked) packages:
-```shell
-$ gerbil pkg list
-```
+## Manage a workspace
 
-- To update all packages:
-```shell
-$ gerbil pkg update all
-```
+`gerbil pkg list` shows the packages in the active workspace. This
+is usually the project's `.gerbil` directory when run at the project
+root. To inspect your global workspace from the same directory, use
+`gerbil pkg list -g` or `gerbil pkg list --global-env`. An explicit
+[`GERBIL_PATH`](./env-vars.md#gerbil_path) takes precedence.
 
-- To rebuild a package and its transitive dependencies:
-```shell
-gerbil pkg build git.cons.io/mighty-gerbils/gerbil-utils
-```
+| Command | Operation |
+| --- | --- |
+| `gerbil pkg install name` | Fetch and build a package |
+| `gerbil pkg update name` | Update an installed package |
+| `gerbil pkg build name` | Rebuild one installed or linked package |
+| `gerbil pkg build all` | Rebuild all installed packages |
+| `gerbil pkg clean name` | Remove build products |
+| `gerbil pkg uninstall name` | Remove an installed package |
+| `gerbil pkg retag` | Regenerate the workspace's tags |
 
-- To rebuild all packages:
-```shell
-gerbil pkg build all
-```
+Install packages from sources you trust. Builds run with your privileges.
+Both the build script and macro expansion can execute code.
 
-## Package Directories
+## Find and publish packages
 
-Package lists come from directories, which can be any repo on github
-that has a `package-list` file or just a URL pointing to a package
-list.
+`gerbil pkg search keyword ...` searches the
+[Mighty Gerbils directory](https://git.cons.io/mighty-gerbils/gerbil-directory)
+and any directories you've configured. All the keywords must match.
+Use `gerbil pkg dir` to list directories and `gerbil pkg dir -a URL` to
+add a repository containing a `package-list` file or a direct URL to
+the list. It's an association list from package names to property lists
+with a `description:` entry.
 
-This list follows the simplest and most extensible format: an
-association list where the car is the package and the cdr is a plist
-of the package properties, with keyword keys. The only required key is
-`description:`.
-
-This is designed so that it is trivial to create a new directory; in
-fact users are encouraged to create their own directories for their
-packages and share them with each other.
-
-By default, the [Mighty Gerbils
-directory](https://git.cons.io/mighty-gerbils/gerbil-directory) is
-searched, as these are packaged developed and maintained by the Gerbil
-Core Team.
-
-You can add a new directory with the `gerbil pkg dir -a directory-repo-or-url ...`
-command.
-
-## A Word of Caution
-
-The build script is not sandboxed; it runs with user privileges and it is an arbitrary script. We originally planned to address this by creating a restricted sandbox language for package build scripts. But you can only go so far in a language that thrives in compile-time evaluation; remember, it's macros all the way!
-
-You can quickly vet a package by inspecting the gerbil.pkg manifest and the build script itself. If it uses the standard script template or just invokes make with a build-spec, then it should be a reasonably behaved package. Of course, who knows what surprises could be lurking in a macro deep in the sources, so where to stop?
-
-For now, you should only install packages from sources you trust and review the package source code before installation. That's ok for the early days of the Gerbil Clan, we don't have a trust problem yet.
-
-Further down the road, we will want the package manager to perform privilege separation and compile as nobody with full sandboxing. But that's a lot of work for a problem of scale we don't have yet.
-
-Eventually we also plan to have signed packages, which can prevent watering hole attacks in service providers. Nonetheless, github is a reasonably reliable and secure platform, so there is no cause for immediate concern.
+A package doesn't have to appear in a directory to be installable.
+Publish the repository with its `gerbil.pkg` and `build.ss`. The usual
+way to write `build.ss` is to import `:std/build-script` and use
+`defbuild-script`. That gives the package manager the actions it needs to
+inspect the build specification, build the package and clean its outputs.

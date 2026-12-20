@@ -1,0 +1,137 @@
+;;; Run through the installed BACH hooks even when gxtest compiles this suite.
+(import :std/test :std/io/tempfile (only-in :std/misc/process run-process))
+(export interpreter-test)
+
+(def interpreter-test
+  (test-suite "source interpretation"
+    (test-case "read-syntax and expansion use the same AST"
+      (run-process
+       ["gxi" "-e" "(import :gerbil/expander)"
+        "-e" (object->string
+              '(let* ((form (read-syntax (open-input-string "(+ 1 2)")))
+                      (mark (make-expander-mark #f (current-expander-context) 0 form)))
+                 (unless (and (AST? form)
+                              (source-location? (AST-source form))
+                              (pair? (syntax-e (stx-apply-mark form mark)))
+                              (equal? (syntax->datum form) '(+ 1 2))
+                              (= (eval-syntax form) 3))
+                   (error "bad syntax object" form))))]))
+
+    (test-case "script and eval-syntax enforce declared component contracts"
+      (call-with-temporary-directory "interpret"
+        (lambda (dir)
+          (def script (path-expand "check.ss" dir))
+          (def probe
+            '(let ((xs (list "ok") : (List :string))
+                   (v (vector "ok") : (Vector :string))
+                   (b (box "ok") : (Box :string)))
+               (def (reject thunk)
+                 (unless (with-catch contract-violation-error?
+                           (lambda () (thunk) #f))
+                   (error "expected contract violation")))
+               (def (reread (v : volatile: (Vector :string)) mutate)
+                 (mutate)
+                 (vector-ref v 0))
+               (let (raw (vector "ok"))
+                 (reject (lambda () (reread raw (lambda () (vector-set! raw 0 42))))))
+               (reject (lambda () (set-car! xs 42)))
+               (reject (lambda () (vector-set! v 0 42)))
+               (let (alias b)
+                 (reject (lambda () (set-box! alias 42))))
+               (unless (equal? [(car xs) (vector-ref v 0) (unbox b)] '("ok" "ok" "ok"))
+                 (error "a rejected write changed the receiver"))
+               (set-box! b "new")
+               (unless (equal? (unbox b) "new") (error "valid write failed"))
+               (let (set-box! (lambda (b x) x))
+                 (unless (= (set-box! b 42) 42) (error "shadowed operation")))))
+          (call-with-output-file script
+            (lambda (port)
+              (for-each (lambda (form) (write form port) (newline port))
+                ['(import :gerbil/expander
+                          (only-in :gerbil/runtime/error contract-violation-error?))
+                 probe
+                 `(eval-syntax ',probe)])))
+          (run-process ["gxi" script]))))
+
+    (test-case "interpreted nominal returns check the value once"
+      (run-process
+       ["gxi" "-e" "(import :gerbil/base :gerbil/expander)"
+        "-e" "(def {T} (erased (x : T)) => T 42)"
+        "-e" "(def (concrete (x : :string)) => :string (erased x))"
+        "-e" (object->string
+              '(let ()
+                 (def calls 0)
+                 (def (label x) => :string (set! calls (1+ calls)) x)
+                 (def (choose (flag : :boolean) x) => :string
+                   (if flag (label x) (let (y x) y)))
+                 (def (asserted x) => (:- :string) x)
+                 (def (refined x) => (:~ integer? :- :string) x)
+                 (def (ignored x) => :void x)
+                 (def (reject thunk)
+                   (unless (with-catch contract-violation-error? (lambda () (thunk) #f))
+                     (error "expected result contract violation")))
+                 (unless (equal? (choose #t "ok") "ok") (error "valid return"))
+                 (reject (lambda () (label 42)))
+                 (reject (lambda () (choose #f 42)))
+                 (reject (lambda () (concrete "ok")))
+                 (reject (lambda () (refined "bad")))
+                 (reject (lambda () (eval-syntax '(let () (def (f x) => :string x) (f 42)))))
+                 (unless (and (= calls 2) (= (asserted 42) 42)
+                              (= (refined 42) 42) (= (ignored 42) 42))
+                   (error "result evaluated twice or assertion checked"))))]))
+
+    (test-case "result checks preserve direct and mutual tail recursion"
+      (call-with-temporary-directory "tail"
+        (lambda (dir)
+          (call-with-output-file (path-expand "loops.ss" dir)
+            (lambda (port)
+              (for-each (lambda (form) (write form port) (newline port))
+                '((export test)
+                  (import (only-in :gerbil/runtime/error contract-violation-error?))
+                  (def (depth)
+                    (continuation-capture
+                     (lambda (k)
+                       (let loop ((k k) (n 0))
+                         (if k (loop (##continuation-next k) (1+ n)) n)))))
+                  (def (count-down (n : :fixnum)) => :fixnum
+                    (if (zero? n) (depth) (count-down (1- n))))
+                  (def (invalid (n : :fixnum)) => :string n)
+                  (def (left n) => :fixnum
+                    (if (zero? n) (depth) (let (next (1- n)) (right next))))
+                  (def (right n) => :fixnum (left (1- n)))
+                  (def (test)
+                    ;; Direct calls can bypass the public entry. Both paths
+                    ;; must reject the result at the implementation.
+                    (unless (and (try (invalid 42) #f (catch (e) (contract-violation-error? e)))
+                                 (try (apply invalid [42]) #f (catch (e) (contract-violation-error? e))))
+                      (error "missing result check"))
+                    (for-each (lambda (f)
+                                (unless (= (f 2) (f 1000))
+                                  (error "return checks grew the continuation")))
+                              [count-down left]))))))
+          (run-process ["gxi" "-e" (object->string `(add-load-path! ,dir))
+                        "-e" "(import :loops)" "-e" "(test)"]))))
+
+    (test-case "source module honors a user-defined operation with a nonleading receiver"
+      (call-with-temporary-directory "interpret"
+        (lambda (dir)
+          (call-with-output-file (path-expand "example.ss" dir)
+            (lambda (port)
+              (for-each (lambda (form) (write form port) (newline port))
+                '((export test)
+                  (import (only-in :gerbil/runtime/error contract-violation-error?))
+                  (def (replace! x p) (set-cdr! p x))
+                  (deftype (Entry K V) runtime: :pair predicate: (pair-of? K V)
+                    accessor: (cdr Entry => V)
+                    mutator: (replace! V Entry))
+                  (def (entry p) => (Entry :symbol :fixnum) p)
+                  (def (test)
+                    (def count 0)
+                    (def (once x) (set! count (+ count 1)) x)
+                    (def p (cons 'a 1))
+                    (unless (and (with-catch contract-violation-error?
+                                   (lambda () (replace! (once 'bad) (entry (once p))) #f))
+                                 (= count 2) (= (cdr p) 1))
+                      (error "invalid component write" p count)))))))
+          (run-process ["gxi" "-e" (object->string `(add-load-path! ,dir))
+                        "-e" "(import :example)" "-e" "(test)"]))))))

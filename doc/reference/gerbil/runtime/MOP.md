@@ -278,15 +278,17 @@ This procedures checks the precedence list of *obj*'s class; *obj* is a class
 instance of *klass* if it is an object and its class includes *klass* in its
 precedence list.
 
-### make-object
+### __make-object
 ```scheme
-(make-object klass k) -> object
+(__make-object klass k) -> object
 
   klass := class; the new objects's class
   k     := fixnum; the field count in the object, including the class
 ```
 
-Creates an object with class *klass* and *k* fields, initialized with `#f`.
+This unchecked allocator requires an instantiable class and a field count matching
+its concrete layout, including the class word. It initializes the data fields to
+`#f`. Use `new-instance` to allocate from the class descriptor alone.
 
 ### object?
 ```scheme
@@ -321,6 +323,8 @@ Initializes an object *obj* with a value of *fill*
 
 Creates a new instance of *klass* without invoking the constructor.
 All slots are initialized with `#f`.
+Before reading a typed slot or passing the instance to code that reads it,
+ensure the slot holds a value of its declared type.
 
 ### make-instance
 ```scheme

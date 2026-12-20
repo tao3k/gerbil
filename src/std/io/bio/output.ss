@@ -72,7 +72,7 @@
            (__drain! bio buf whi)
            (__retry bio u8))))))
   ((_ output-buffer u8)
-   (__bio-write-u8 __bio-output-buffer-drain! __bio-output-buffer-write-u8)))
+   (__bio-write-u8 output-buffer u8 __bio-output-buffer-drain! __bio-output-buffer-write-u8)))
 
 (defrules __bio-flush-output ()
   ((_ output-buffer __drain!)
@@ -98,7 +98,7 @@
          (__close bio)
          (when exn (raise exn))))))
   ((_ output-buffer)
-   (__bio-close-output __bio-output-buffer-close __bio-output-buffer-drain!)))
+   (__bio-close-output output-buffer __bio-output-buffer-close __bio-output-buffer-drain!)))
 
 ;; Ensures room for n bytes at whi and returns the u8vector that holds
 ;; [whi, whi + n), the buffer's buf; the caller writes the bytes there and

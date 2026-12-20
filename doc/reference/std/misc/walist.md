@@ -1,7 +1,11 @@
 # Wrapped Association List utilities
 
-The current module is `:std/list/walist`. Its pair lookups declare nullable
-returns in both `AListOps` and the concrete API:
+The module `:std/list/walist` exports `WrappedAList` and `WrappedAList?` for
+the wrapper objects. The prelude type `(AList K V)` describes the underlying
+list of pairs. For example, `(walistq [['a . 1]])` creates a wrapper and
+`walist->list` returns the list it holds.
+
+Pair lookups declare nullable returns in both `AListOps` and the concrete API.
 
 ```text
 (wassoc wa key) => (Maybe :pair)
@@ -33,7 +37,7 @@ the user using the correct predicate.
 
 ::: tip To use the bindings from this module:
 ``` scheme
-(import :std/misc/walist)
+(import :std/list/walist)
 ```
 :::
 

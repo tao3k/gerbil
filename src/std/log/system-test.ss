@@ -76,4 +76,21 @@
              (check-eq? (channel-get/bounded capture-channel .1 missing)
                         missing)))
          (finally
-          (set-system-log-level! system-level)))))))
+          (set-system-log-level! system-level)))))
+    (test-case "source and sink registries compare names by content"
+      (let* ((name "/std/log/system-test/levels")
+             (logger (get-logger name INFO))
+             (sink-name (LogSink-name test-sink))
+             (old-level (LogSink-level test-sink)))
+        (add-system-sink! test-sink)
+        (try
+         (begin
+           (check-eq? (get-logger (string-copy name) INFO) logger)
+           (set-source-log-level! (string-copy name) DEBUG)
+           (set-sink-log-level! (string-copy sink-name) WARN)
+           (check (Logger-level logger) => DEBUG)
+           (check (LogSink-level test-sink) => WARN)
+           (check (member name (current-log-sources)) ? pair?)
+           (check (member sink-name (current-log-sinks)) ? pair?))
+         (finally
+          (set-sink-log-level! sink-name old-level)))))))

@@ -228,7 +228,7 @@
    ;; must still have finished every published worker, not just the first failure.
    (def (framed-test-join! (p       : ConnectionParent)
                            (timeout : :t := 4))
-     => :list
+     => List
      (let (result
            (with-catch (lambda (failure) ['raised failure])
                        (lambda () ['returned (connection-parent-join! p timeout 'stuck)])))
@@ -282,7 +282,7 @@
    ;; Only the unstarted raw peer uses this reader. The shared fixture gives it
    ;; finite native IO timeouts; no test steals input from a framed reader worker.
    (def (framed-test-read (peer : StreamSocket))
-     => :list
+     => List
      (let ((reader (StreamSocket-reader peer)) (bytes (make-u8vector frame-header-size)))
        (check (Reader-read reader bytes 0 frame-header-size frame-header-size) => frame-header-size)
        (using (header (decode-frame-header bytes) :- FrameHeader)
@@ -755,7 +755,7 @@
                  (check (ConnectionParent-closed? p) => #f)
                  (check (StreamState-aborted? (StreamIO-state sibling)) => #f))
                '(#f #t))
-             (check (Queue-length (ConnectionScheduler-streams (ConnectionParent-scheduler p))) => 1)
+             (check (queue-length (ConnectionScheduler-streams (ConnectionParent-scheduler p))) => 1)
              (let (fresh (framed-test-io expire))
                (unwind-protect
                  (begin

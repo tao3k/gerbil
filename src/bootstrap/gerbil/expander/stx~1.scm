@@ -1,678 +1,732 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |gx[1]#_g185435_|
-    (##structure gx#syntax-quote::t 'AST #f (gx#current-expander-context) '()))
-  (define |gx[1]#_g185437_|
+  (define |gx[1]#_g231635_|
+    (##structure
+     gx#syntax-quote::t
+     'identifier-wrap
+     #f
+     (gx#current-expander-context)
+     '()
+     #f))
+  (define |gx[1]#_g231636_|
+    (##structure
+     gx#syntax-quote::t
+     'AST
+     #f
+     (gx#current-expander-context)
+     '()
+     #f))
+  (define |gx[1]#_g231637_|
     (##structure
      gx#syntax-quote::t
      'identifier-wrap::t
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185439_|
+     '()
+     #f))
+  (define |gx[1]#_g231638_|
     (##structure
      gx#syntax-quote::t
      'make-identifier-wrap
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185441_|
+     '()
+     #f))
+  (define |gx[1]#_g231639_|
     (##structure
      gx#syntax-quote::t
      'identifier-wrap?
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185443_|
+     '()
+     #f))
+  (define |gx[1]#_g231640_|
     (##structure
      gx#syntax-quote::t
      'identifier-wrap-marks
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185444_|
+     '()
+     #f))
+  (define |gx[1]#_g231641_|
     (##structure
      gx#syntax-quote::t
      'identifier-wrap-e
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185445_|
+     '()
+     #f))
+  (define |gx[1]#_g231642_|
     (##structure
      gx#syntax-quote::t
      'identifier-wrap-source
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185447_|
+     '()
+     #f))
+  (define |gx[1]#_g231643_|
     (##structure
      gx#syntax-quote::t
      'identifier-wrap-marks-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185448_|
+     '()
+     #f))
+  (define |gx[1]#_g231644_|
     (##structure
      gx#syntax-quote::t
      'identifier-wrap-e-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185449_|
+     '()
+     #f))
+  (define |gx[1]#_g231645_|
     (##structure
      gx#syntax-quote::t
      'identifier-wrap-source-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185451_|
+     '()
+     #f))
+  (define |gx[1]#_g231646_|
     (##structure
      gx#syntax-quote::t
      '&identifier-wrap-marks
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185452_|
+     '()
+     #f))
+  (define |gx[1]#_g231647_|
     (##structure
      gx#syntax-quote::t
      '&identifier-wrap-e
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185453_|
+     '()
+     #f))
+  (define |gx[1]#_g231648_|
     (##structure
      gx#syntax-quote::t
      '&identifier-wrap-source
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185455_|
+     '()
+     #f))
+  (define |gx[1]#_g231649_|
     (##structure
      gx#syntax-quote::t
      '&identifier-wrap-marks-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185456_|
+     '()
+     #f))
+  (define |gx[1]#_g231650_|
     (##structure
      gx#syntax-quote::t
      '&identifier-wrap-e-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185457_|
+     '()
+     #f))
+  (define |gx[1]#_g231651_|
     (##structure
      gx#syntax-quote::t
      '&identifier-wrap-source-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185460_|
+     '()
+     #f))
+  (define |gx[1]#_g231652_|
+    (##structure
+     gx#syntax-quote::t
+     'syntax-wrap
+     #f
+     (gx#current-expander-context)
+     '()
+     #f))
+  (define |gx[1]#_g231653_|
     (##structure
      gx#syntax-quote::t
      'syntax-wrap::t
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185462_|
+     '()
+     #f))
+  (define |gx[1]#_g231654_|
     (##structure
      gx#syntax-quote::t
      'make-syntax-wrap
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185464_|
+     '()
+     #f))
+  (define |gx[1]#_g231655_|
     (##structure
      gx#syntax-quote::t
      'syntax-wrap?
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185466_|
+     '()
+     #f))
+  (define |gx[1]#_g231656_|
     (##structure
      gx#syntax-quote::t
      'syntax-wrap-mark
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185467_|
+     '()
+     #f))
+  (define |gx[1]#_g231657_|
     (##structure
      gx#syntax-quote::t
      'syntax-wrap-e
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185468_|
+     '()
+     #f))
+  (define |gx[1]#_g231658_|
     (##structure
      gx#syntax-quote::t
      'syntax-wrap-source
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185470_|
+     '()
+     #f))
+  (define |gx[1]#_g231659_|
     (##structure
      gx#syntax-quote::t
      'syntax-wrap-mark-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185471_|
+     '()
+     #f))
+  (define |gx[1]#_g231660_|
     (##structure
      gx#syntax-quote::t
      'syntax-wrap-e-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185472_|
+     '()
+     #f))
+  (define |gx[1]#_g231661_|
     (##structure
      gx#syntax-quote::t
      'syntax-wrap-source-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185474_|
+     '()
+     #f))
+  (define |gx[1]#_g231662_|
     (##structure
      gx#syntax-quote::t
      '&syntax-wrap-mark
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185475_|
+     '()
+     #f))
+  (define |gx[1]#_g231663_|
     (##structure
      gx#syntax-quote::t
      '&syntax-wrap-e
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185476_|
+     '()
+     #f))
+  (define |gx[1]#_g231664_|
     (##structure
      gx#syntax-quote::t
      '&syntax-wrap-source
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185478_|
+     '()
+     #f))
+  (define |gx[1]#_g231665_|
     (##structure
      gx#syntax-quote::t
      '&syntax-wrap-mark-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185479_|
+     '()
+     #f))
+  (define |gx[1]#_g231666_|
     (##structure
      gx#syntax-quote::t
      '&syntax-wrap-e-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185480_|
+     '()
+     #f))
+  (define |gx[1]#_g231667_|
     (##structure
      gx#syntax-quote::t
      '&syntax-wrap-source-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185483_|
+     '()
+     #f))
+  (define |gx[1]#_g231668_|
+    (##structure
+     gx#syntax-quote::t
+     'syntax-quote
+     #f
+     (gx#current-expander-context)
+     '()
+     #f))
+  (define |gx[1]#_g231669_|
     (##structure
      gx#syntax-quote::t
      'syntax-quote::t
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185485_|
+     '()
+     #f))
+  (define |gx[1]#_g231670_|
     (##structure
      gx#syntax-quote::t
      'make-syntax-quote
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185487_|
+     '()
+     #f))
+  (define |gx[1]#_g231671_|
     (##structure
      gx#syntax-quote::t
      'syntax-quote?
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185489_|
+     '()
+     #f))
+  (define |gx[1]#_g231672_|
     (##structure
      gx#syntax-quote::t
      'syntax-quote-context
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185490_|
+     '()
+     #f))
+  (define |gx[1]#_g231673_|
     (##structure
      gx#syntax-quote::t
      'syntax-quote-marks
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185491_|
+     '()
+     #f))
+  (define |gx[1]#_g231674_|
+    (##structure
+     gx#syntax-quote::t
+     'syntax-quote-binding
+     #f
+     (gx#current-expander-context)
+     '()
+     #f))
+  (define |gx[1]#_g231675_|
     (##structure
      gx#syntax-quote::t
      'syntax-quote-e
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185492_|
+     '()
+     #f))
+  (define |gx[1]#_g231676_|
     (##structure
      gx#syntax-quote::t
      'syntax-quote-source
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185494_|
+     '()
+     #f))
+  (define |gx[1]#_g231677_|
     (##structure
      gx#syntax-quote::t
      'syntax-quote-context-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185495_|
+     '()
+     #f))
+  (define |gx[1]#_g231678_|
     (##structure
      gx#syntax-quote::t
      'syntax-quote-marks-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185496_|
+     '()
+     #f))
+  (define |gx[1]#_g231679_|
+    (##structure
+     gx#syntax-quote::t
+     'syntax-quote-binding-set!
+     #f
+     (gx#current-expander-context)
+     '()
+     #f))
+  (define |gx[1]#_g231680_|
     (##structure
      gx#syntax-quote::t
      'syntax-quote-e-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185497_|
+     '()
+     #f))
+  (define |gx[1]#_g231681_|
     (##structure
      gx#syntax-quote::t
      'syntax-quote-source-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185499_|
+     '()
+     #f))
+  (define |gx[1]#_g231682_|
     (##structure
      gx#syntax-quote::t
      '&syntax-quote-context
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185500_|
+     '()
+     #f))
+  (define |gx[1]#_g231683_|
     (##structure
      gx#syntax-quote::t
      '&syntax-quote-marks
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185501_|
+     '()
+     #f))
+  (define |gx[1]#_g231684_|
+    (##structure
+     gx#syntax-quote::t
+     '&syntax-quote-binding
+     #f
+     (gx#current-expander-context)
+     '()
+     #f))
+  (define |gx[1]#_g231685_|
     (##structure
      gx#syntax-quote::t
      '&syntax-quote-e
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185502_|
+     '()
+     #f))
+  (define |gx[1]#_g231686_|
     (##structure
      gx#syntax-quote::t
      '&syntax-quote-source
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185504_|
+     '()
+     #f))
+  (define |gx[1]#_g231687_|
     (##structure
      gx#syntax-quote::t
      '&syntax-quote-context-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185505_|
+     '()
+     #f))
+  (define |gx[1]#_g231688_|
     (##structure
      gx#syntax-quote::t
      '&syntax-quote-marks-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185506_|
+     '()
+     #f))
+  (define |gx[1]#_g231689_|
+    (##structure
+     gx#syntax-quote::t
+     '&syntax-quote-binding-set!
+     #f
+     (gx#current-expander-context)
+     '()
+     #f))
+  (define |gx[1]#_g231690_|
     (##structure
      gx#syntax-quote::t
      '&syntax-quote-e-set!
      #f
      (gx#current-expander-context)
-     '()))
-  (define |gx[1]#_g185507_|
+     '()
+     #f))
+  (define |gx[1]#_g231691_|
     (##structure
      gx#syntax-quote::t
      '&syntax-quote-source-set!
      #f
      (gx#current-expander-context)
-     '()))
+     '()
+     #f))
   (begin
     (define |gx[:0:]#identifier-wrap|
-      (let ((__obj185415
-             (let ()
-               (declare (not safe))
-               (##structure
-                gerbil/core/mop~MOP-2#class-type-info::t
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f))))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set!
-           __obj185415
-           'gx#identifier-wrap::t
-           '2
-           '#f
-           '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 'syntax '3 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 '(marks) '6 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set!
-           __obj185415
-           '(e source marks)
-           '8
-           '#f
-           '#f))
-        (let ((__tmp185434 (cons |gx[1]#_g185435_| '())))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 __tmp185434 '5 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 '#t '9 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 '#t '10 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 '#f '12 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 '#f '13 '#f '#f))
-        (let ((__tmp185436 |gx[1]#_g185437_|))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 __tmp185436 '4 '#f '#f))
-        (let ((__tmp185438 |gx[1]#_g185439_|))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 __tmp185438 '14 '#f '#f))
-        (let ((__tmp185440 |gx[1]#_g185441_|))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 __tmp185440 '15 '#f '#f))
-        (let ((__tmp185442
-               (cons (cons 'marks |gx[1]#_g185443_|)
-                     (cons (cons 'e |gx[1]#_g185444_|)
-                           (cons (cons 'source |gx[1]#_g185445_|) '())))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 __tmp185442 '16 '#f '#f))
-        (let ((__tmp185446
-               (cons (cons 'marks |gx[1]#_g185447_|)
-                     (cons (cons 'e |gx[1]#_g185448_|)
-                           (cons (cons 'source |gx[1]#_g185449_|) '())))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 __tmp185446 '17 '#f '#f))
-        (let ((__tmp185450
-               (cons (cons 'marks |gx[1]#_g185451_|)
-                     (cons (cons 'e |gx[1]#_g185452_|)
-                           (cons (cons 'source |gx[1]#_g185453_|) '())))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 __tmp185450 '18 '#f '#f))
-        (let ((__tmp185454
-               (cons (cons 'marks |gx[1]#_g185455_|)
-                     (cons (cons 'e |gx[1]#_g185456_|)
-                           (cons (cons 'source |gx[1]#_g185457_|) '())))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 __tmp185454 '19 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 '() '20 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 '() '22 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185415 '() '21 '#f '#f))
-        __obj185415))
+      (let ((__obj231605
+             (##structure
+              gerbil/core/mop~MOP-2#class-type-info::t
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f)))
+        (##unchecked-structure-set!
+         __obj231605
+         'gx#identifier-wrap::t
+         '2
+         '#f
+         '#f)
+        (##unchecked-structure-set! __obj231605 'syntax '3 '#f '#f)
+        (##unchecked-structure-set! __obj231605 |gx[1]#_g231635_| '5 '#f '#f)
+        (##unchecked-structure-set! __obj231605 '(marks) '7 '#f '#f)
+        (##unchecked-structure-set! __obj231605 '(e source marks) '9 '#f '#f)
+        (##unchecked-structure-set!
+         __obj231605
+         (cons |gx[1]#_g231636_| '())
+         '6
+         '#f
+         '#f)
+        (##unchecked-structure-set! __obj231605 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj231605 '#t '11 '#f '#f)
+        (##unchecked-structure-set! __obj231605 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj231605 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj231605 |gx[1]#_g231637_| '4 '#f '#f)
+        (##unchecked-structure-set! __obj231605 |gx[1]#_g231638_| '15 '#f '#f)
+        (##unchecked-structure-set! __obj231605 |gx[1]#_g231639_| '16 '#f '#f)
+        (##unchecked-structure-set!
+         __obj231605
+         (cons (cons 'marks |gx[1]#_g231640_|)
+               (cons (cons 'e |gx[1]#_g231641_|)
+                     (cons (cons 'source |gx[1]#_g231642_|) '())))
+         '17
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231605
+         (cons (cons 'marks |gx[1]#_g231643_|)
+               (cons (cons 'e |gx[1]#_g231644_|)
+                     (cons (cons 'source |gx[1]#_g231645_|) '())))
+         '18
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231605
+         (cons (cons 'marks |gx[1]#_g231646_|)
+               (cons (cons 'e |gx[1]#_g231647_|)
+                     (cons (cons 'source |gx[1]#_g231648_|) '())))
+         '19
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231605
+         (cons (cons 'marks |gx[1]#_g231649_|)
+               (cons (cons 'e |gx[1]#_g231650_|)
+                     (cons (cons 'source |gx[1]#_g231651_|) '())))
+         '20
+         '#f
+         '#f)
+        (##unchecked-structure-set! __obj231605 '() '21 '#f '#f)
+        (##unchecked-structure-set! __obj231605 '() '23 '#f '#f)
+        (##unchecked-structure-set! __obj231605 '() '22 '#f '#f)
+        __obj231605))
     (define |gx[:0:]#syntax-wrap|
-      (let ((__obj185416
-             (let ()
-               (declare (not safe))
-               (##structure
-                gerbil/core/mop~MOP-2#class-type-info::t
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f))))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set!
-           __obj185416
-           'gx#syntax-wrap::t
-           '2
-           '#f
-           '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 'syntax '3 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 '(mark) '6 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 '(e source mark) '8 '#f '#f))
-        (let ((__tmp185458 (cons |gx[1]#_g185435_| '())))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 __tmp185458 '5 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 '#t '9 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 '#t '10 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 '#f '12 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 '#f '13 '#f '#f))
-        (let ((__tmp185459 |gx[1]#_g185460_|))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 __tmp185459 '4 '#f '#f))
-        (let ((__tmp185461 |gx[1]#_g185462_|))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 __tmp185461 '14 '#f '#f))
-        (let ((__tmp185463 |gx[1]#_g185464_|))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 __tmp185463 '15 '#f '#f))
-        (let ((__tmp185465
-               (cons (cons 'mark |gx[1]#_g185466_|)
-                     (cons (cons 'e |gx[1]#_g185467_|)
-                           (cons (cons 'source |gx[1]#_g185468_|) '())))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 __tmp185465 '16 '#f '#f))
-        (let ((__tmp185469
-               (cons (cons 'mark |gx[1]#_g185470_|)
-                     (cons (cons 'e |gx[1]#_g185471_|)
-                           (cons (cons 'source |gx[1]#_g185472_|) '())))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 __tmp185469 '17 '#f '#f))
-        (let ((__tmp185473
-               (cons (cons 'mark |gx[1]#_g185474_|)
-                     (cons (cons 'e |gx[1]#_g185475_|)
-                           (cons (cons 'source |gx[1]#_g185476_|) '())))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 __tmp185473 '18 '#f '#f))
-        (let ((__tmp185477
-               (cons (cons 'mark |gx[1]#_g185478_|)
-                     (cons (cons 'e |gx[1]#_g185479_|)
-                           (cons (cons 'source |gx[1]#_g185480_|) '())))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 __tmp185477 '19 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 '() '20 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 '() '22 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185416 '() '21 '#f '#f))
-        __obj185416))
+      (let ((__obj231606
+             (##structure
+              gerbil/core/mop~MOP-2#class-type-info::t
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f)))
+        (##unchecked-structure-set! __obj231606 'gx#syntax-wrap::t '2 '#f '#f)
+        (##unchecked-structure-set! __obj231606 'syntax '3 '#f '#f)
+        (##unchecked-structure-set! __obj231606 |gx[1]#_g231652_| '5 '#f '#f)
+        (##unchecked-structure-set! __obj231606 '(mark) '7 '#f '#f)
+        (##unchecked-structure-set! __obj231606 '(e source mark) '9 '#f '#f)
+        (##unchecked-structure-set!
+         __obj231606
+         (cons |gx[1]#_g231636_| '())
+         '6
+         '#f
+         '#f)
+        (##unchecked-structure-set! __obj231606 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj231606 '#t '11 '#f '#f)
+        (##unchecked-structure-set! __obj231606 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj231606 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj231606 |gx[1]#_g231653_| '4 '#f '#f)
+        (##unchecked-structure-set! __obj231606 |gx[1]#_g231654_| '15 '#f '#f)
+        (##unchecked-structure-set! __obj231606 |gx[1]#_g231655_| '16 '#f '#f)
+        (##unchecked-structure-set!
+         __obj231606
+         (cons (cons 'mark |gx[1]#_g231656_|)
+               (cons (cons 'e |gx[1]#_g231657_|)
+                     (cons (cons 'source |gx[1]#_g231658_|) '())))
+         '17
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231606
+         (cons (cons 'mark |gx[1]#_g231659_|)
+               (cons (cons 'e |gx[1]#_g231660_|)
+                     (cons (cons 'source |gx[1]#_g231661_|) '())))
+         '18
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231606
+         (cons (cons 'mark |gx[1]#_g231662_|)
+               (cons (cons 'e |gx[1]#_g231663_|)
+                     (cons (cons 'source |gx[1]#_g231664_|) '())))
+         '19
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231606
+         (cons (cons 'mark |gx[1]#_g231665_|)
+               (cons (cons 'e |gx[1]#_g231666_|)
+                     (cons (cons 'source |gx[1]#_g231667_|) '())))
+         '20
+         '#f
+         '#f)
+        (##unchecked-structure-set! __obj231606 '() '21 '#f '#f)
+        (##unchecked-structure-set! __obj231606 '() '23 '#f '#f)
+        (##unchecked-structure-set! __obj231606 '() '22 '#f '#f)
+        __obj231606))
     (define |gx[:0:]#syntax-quote|
-      (let ((__obj185417
-             (let ()
-               (declare (not safe))
-               (##structure
-                gerbil/core/mop~MOP-2#class-type-info::t
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f
-                '#f))))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set!
-           __obj185417
-           'gx#syntax-quote::t
-           '2
-           '#f
-           '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 'syntax '3 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 '(context marks) '6 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set!
-           __obj185417
-           '(e source context marks)
-           '8
-           '#f
-           '#f))
-        (let ((__tmp185481 (cons |gx[1]#_g185435_| '())))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 __tmp185481 '5 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 '#t '9 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 '#t '10 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 '#f '12 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 '#f '13 '#f '#f))
-        (let ((__tmp185482 |gx[1]#_g185483_|))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 __tmp185482 '4 '#f '#f))
-        (let ((__tmp185484 |gx[1]#_g185485_|))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 __tmp185484 '14 '#f '#f))
-        (let ((__tmp185486 |gx[1]#_g185487_|))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 __tmp185486 '15 '#f '#f))
-        (let ((__tmp185488
-               (cons (cons 'context |gx[1]#_g185489_|)
-                     (cons (cons 'marks |gx[1]#_g185490_|)
-                           (cons (cons 'e |gx[1]#_g185491_|)
-                                 (cons (cons 'source |gx[1]#_g185492_|)
-                                       '()))))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 __tmp185488 '16 '#f '#f))
-        (let ((__tmp185493
-               (cons (cons 'context |gx[1]#_g185494_|)
-                     (cons (cons 'marks |gx[1]#_g185495_|)
-                           (cons (cons 'e |gx[1]#_g185496_|)
-                                 (cons (cons 'source |gx[1]#_g185497_|)
-                                       '()))))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 __tmp185493 '17 '#f '#f))
-        (let ((__tmp185498
-               (cons (cons 'context |gx[1]#_g185499_|)
-                     (cons (cons 'marks |gx[1]#_g185500_|)
-                           (cons (cons 'e |gx[1]#_g185501_|)
-                                 (cons (cons 'source |gx[1]#_g185502_|)
-                                       '()))))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 __tmp185498 '18 '#f '#f))
-        (let ((__tmp185503
-               (cons (cons 'context |gx[1]#_g185504_|)
-                     (cons (cons 'marks |gx[1]#_g185505_|)
-                           (cons (cons 'e |gx[1]#_g185506_|)
-                                 (cons (cons 'source |gx[1]#_g185507_|)
-                                       '()))))))
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 __tmp185503 '19 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 '() '20 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 '() '22 '#f '#f))
-        (let ()
-          (declare (not safe))
-          (##unchecked-structure-set! __obj185417 '() '21 '#f '#f))
-        __obj185417))))
+      (let ((__obj231607
+             (##structure
+              gerbil/core/mop~MOP-2#class-type-info::t
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f
+              '#f)))
+        (##unchecked-structure-set! __obj231607 'gx#syntax-quote::t '2 '#f '#f)
+        (##unchecked-structure-set! __obj231607 'syntax '3 '#f '#f)
+        (##unchecked-structure-set! __obj231607 |gx[1]#_g231668_| '5 '#f '#f)
+        (##unchecked-structure-set!
+         __obj231607
+         '(context marks binding)
+         '7
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231607
+         '(e source context marks binding)
+         '9
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231607
+         (cons |gx[1]#_g231636_| '())
+         '6
+         '#f
+         '#f)
+        (##unchecked-structure-set! __obj231607 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj231607 '#t '11 '#f '#f)
+        (##unchecked-structure-set! __obj231607 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj231607 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj231607 |gx[1]#_g231669_| '4 '#f '#f)
+        (##unchecked-structure-set! __obj231607 |gx[1]#_g231670_| '15 '#f '#f)
+        (##unchecked-structure-set! __obj231607 |gx[1]#_g231671_| '16 '#f '#f)
+        (##unchecked-structure-set!
+         __obj231607
+         (cons (cons 'context |gx[1]#_g231672_|)
+               (cons (cons 'marks |gx[1]#_g231673_|)
+                     (cons (cons 'binding |gx[1]#_g231674_|)
+                           (cons (cons 'e |gx[1]#_g231675_|)
+                                 (cons (cons 'source |gx[1]#_g231676_|)
+                                       '())))))
+         '17
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231607
+         (cons (cons 'context |gx[1]#_g231677_|)
+               (cons (cons 'marks |gx[1]#_g231678_|)
+                     (cons (cons 'binding |gx[1]#_g231679_|)
+                           (cons (cons 'e |gx[1]#_g231680_|)
+                                 (cons (cons 'source |gx[1]#_g231681_|)
+                                       '())))))
+         '18
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231607
+         (cons (cons 'context |gx[1]#_g231682_|)
+               (cons (cons 'marks |gx[1]#_g231683_|)
+                     (cons (cons 'binding |gx[1]#_g231684_|)
+                           (cons (cons 'e |gx[1]#_g231685_|)
+                                 (cons (cons 'source |gx[1]#_g231686_|)
+                                       '())))))
+         '19
+         '#f
+         '#f)
+        (##unchecked-structure-set!
+         __obj231607
+         (cons (cons 'context |gx[1]#_g231687_|)
+               (cons (cons 'marks |gx[1]#_g231688_|)
+                     (cons (cons 'binding |gx[1]#_g231689_|)
+                           (cons (cons 'e |gx[1]#_g231690_|)
+                                 (cons (cons 'source |gx[1]#_g231691_|)
+                                       '())))))
+         '20
+         '#f
+         '#f)
+        (##unchecked-structure-set! __obj231607 '() '21 '#f '#f)
+        (##unchecked-structure-set! __obj231607 '() '23 '#f '#f)
+        (##unchecked-structure-set! __obj231607 '() '22 '#f '#f)
+        __obj231607))))

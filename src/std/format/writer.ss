@@ -68,12 +68,10 @@
                      (fx= flonum-repr (@char->int #\F)))
                311 8))
             (buflen
-             (fxmax 31
-                    (or width 0)
-                    (fx+ (or precision 6) int-part-reserve)))
-            (buflen ;; round up to next power of 2 strictly after buflen (which accounts for the NUL).
-             (fxshift 1 (integer-length buflen))))
-       (buffer-cache.get buflen)))
+             (max 31
+                  (or width 0)
+                  (+ (or precision 6) int-part-reserve))))
+       (buffer-cache.get (+ buflen 1))))
    (def-C (__print-float (output-buf  :- :u8vector)
                          (fmt-buf     :- :u8vector)
                          (float       :- :flonum))

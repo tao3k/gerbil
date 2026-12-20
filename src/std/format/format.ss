@@ -35,8 +35,7 @@
   => :fixnum
   (cond
    ((try-BufferedWriter output)
-    => (lambda ((writer :- BufferedWriter))
-         => :fixnum
+    => (lambda (writer)
          (let (folder (make-folder-for-writer fmt writer))
            (formatter-fold folder fmt.fmt args))))
    (else
@@ -48,7 +47,7 @@
 
 (def (formatter-fold (folder : FormatFolder)
 		    (fmt    : :string)
-                    (args   : :list))
+                    (args   : List))
   => :fixnum
   (: (fold-format-string folder fmt 0 args)
      :fixnum))

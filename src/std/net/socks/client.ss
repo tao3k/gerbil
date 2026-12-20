@@ -344,7 +344,7 @@
     (recv-reply sock)))
 
 (def (socks4-send-request (sock : StreamSocket) cmd host port (4a? #f))
-  (using (pkt (open-buffered-writer (sock.writer) 384) :- BufferedWriter)
+  (let (pkt (open-buffered-writer (sock.writer) 384))
     (pkt.write-u8 #x04)                 ; VERSION
     (pkt.write-u8 cmd)                  ; CMD
     (pkt.write-u16 port)                ; PORT
@@ -377,7 +377,7 @@
                         (u8vector-ref msg 3)))))
 
 (def (socks5-send-request (sock : StreamSocket) cmd host port)
-  (using (pkt (open-buffered-writer (sock.writer) 384) :- BufferedWriter)
+  (let (pkt (open-buffered-writer (sock.writer) 384))
     (pkt.write-u8 5)                    ; VER
     (pkt.write-u8 cmd)                  ; CMD
     (pkt.write-u8 0)                    ; RSV

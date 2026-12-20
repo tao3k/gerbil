@@ -6,7 +6,7 @@
 
 ;; class loader
 (def (load-class (name : :string))
-  => class
+  => :class
   (def (reference-it)
     (try (##global-var-ref (weak-string->symbol name))
 	 (catch (e)
@@ -24,7 +24,7 @@
 	  (reference-it))))
     (when (eq? klass #!unbound)
       (raise-contract-violation load-class class-type-descriptor? name: name))
-    (: klass class)))
+    (: klass :class)))
 
 ;; a weak variant of symbol->string that does not inject
 ;; new entries to the symbol table

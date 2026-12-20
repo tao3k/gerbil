@@ -9,9 +9,6 @@
 
 (import :gerbil/expander
         :std/cli/getopt
-        :std/format
-        :std/sort
-        :std/sugar
         ./env)
 (export main)
 
@@ -27,6 +24,8 @@
       help: "heartbeat interval for sampling, in seconds"
       value: string->number
       default: .001)
+    (flag 'eager "--eager"
+      help: "walk backtraces during interrupts instead of on exit; reduces retained continuation memory")
     (flag 'ignore-kernel-frames "-k" "--ignore-kernel-frames"
       help: "ignore kernel functions in the analysis")
     (optional-argument 'module
@@ -36,13 +35,15 @@
 
 (def (gxprof-main opt)
   (setup-local-env! opt)
-  (let-hash opt
-    (if .?module
-      (let* ((ctx (import-module (module-path .module) #f #t))
+  (let ((module (hash-get opt 'module))
+        (output (hash-ref opt 'output)))
+    (if module
+      (let* ((ctx (import-module (module-path module) #f #t))
              (main-id (find-runtime-symbol ctx 'main))
              (main-fn (eval main-id)))
-        (profile main-fn .module-args .heartbeat .output))
-      (analyze .output .?ignore-kernel-frames))))
+        (profile main-fn (hash-ref opt 'module-args)
+                 (hash-ref opt 'heartbeat) output (hash-get opt 'eager)))
+      (analyze output (hash-get opt 'ignore-kernel-frames)))))
 
 (def (module-path str)
   (if (and (> (string-length str) 0)
@@ -69,30 +70,62 @@
    (else
     (error "module does not export symbol" (expander-context-id ctx) id))))
 
-(def (profile fun args heartbeat output)
+(def (profile fun args heartbeat output (eager? #f))
   (try
    (dynamic-wind
-       (cut profile-start! heartbeat)
+       (cut profile-start! heartbeat eager?)
        (cut apply fun args)
        profile-end!)
      (finally
-      (call-with-output-file output (cut write-samples samples <>)))))
+      (let (collected samples)
+        (set! samples [])
+        (call-with-output-file output (cut write-samples collected <> eager?))))))
 
 (def samples [])
+(def collecting? #f)
+(def sample-names #f)
 
-(def (profile-start! heartbeat)
+(def (profile-start! heartbeat eager?)
+  (set! collecting? #f)
+  (set! sample-names (and eager? (make-table test: eq? weak-keys: #t)))
   (##set-heartbeat-interval! heartbeat)
-  (##interrupt-vector-set! 2 profile-heartbeat!))
+  (##interrupt-vector-set! 2
+    (if eager? profile-heartbeat-eager! profile-heartbeat!)))
 
 (def (profile-end!)
   (##set-heartbeat-interval! (exact->inexact 1/100))
-  (##interrupt-vector-set! 2 ##thread-heartbeat!))
+  (##interrupt-vector-set! 2 ##thread-heartbeat!)
+  (set! sample-names #f))
 
 (def (profile-heartbeat!)
   (##continuation-capture
    (lambda (cont)
-     (set! samples (cons (continuation->sample cont) samples))
+     ;; Walk the captured continuations after the profiled procedure exits.
+     (set! samples (cons cont samples))
      (##thread-heartbeat!))))
+
+(def (profile-heartbeat-eager!)
+  ;; Walking a stack can span another timer tick. Do not recursively sample
+  ;; the collector or switch threads until this sample has been completed.
+  (unless collecting?
+    (set! collecting? #t)
+    ;; Capture before installing the cleanup frame so it does not obscure the
+    ;; interrupted procedure in top-frame statistics.
+    (##continuation-capture
+     (lambda (cont)
+       (unwind-protect
+         ;; Creator procedures can close over workload data; retain names only.
+         (set! samples (cons (map sample-name (continuation->sample cont)) samples))
+         (set! collecting? #f))
+       (##thread-heartbeat!)))))
+
+(def (sample-name trace)
+  (let (cached (table-ref sample-names trace absent-value))
+    (if (eq? cached absent-value)
+      (let (name (##procedure-name trace))
+        (table-set! sample-names trace name)
+        name)
+      cached)))
 
 (def (continuation->sample cont)
   (let lp ((cont (##continuation-next-frame cont #t)) (bt []))
@@ -102,7 +135,7 @@
             (cons trace bt)))
       (reverse bt))))
 
-(def (write-samples samples port)
+(def (write-samples samples port eager?)
   (def traces (make-hash-table-eq))
 
   (def (trace->name trace)
@@ -114,8 +147,10 @@
         name))))
 
   (let (samples/names
-        (map (lambda (bt) (map trace->name bt))
-             samples))
+        (if eager? samples
+          (map (lambda (sample)
+                 (map trace->name (continuation->sample sample)))
+               samples)))
     (write samples/names port)))
 
 (def (analyze file ignore-kernel-frames?)
@@ -126,8 +161,9 @@
   (def sample-count
     (length samples))
   (def (pct cont-samples)
-    (format "~3,3f"
-            (* 100 (exact->inexact (/ cont-samples sample-count)))))
+    (number->string
+     (/ (inexact->exact (round (* 100000 (/ cont-samples sample-count))))
+        1000.0)))
   (def (display-aggregate agg)
     (for-each
       (match <>
@@ -174,7 +210,7 @@
     (hash-update! ht cont fx1+ 0)))
 
 (def (analyze-sort-samples! lst)
-  (sort! lst (lambda (a b) (> (cdr a) (cdr b)))))
+  (list-sort! (lambda (a b) (> (cdr a) (cdr b))) lst))
 
 (def (count-top samples ignore-kernel-frames?)
   (def ht (make-hash-table-eq))

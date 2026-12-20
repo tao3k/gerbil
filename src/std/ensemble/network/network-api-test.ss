@@ -143,7 +143,7 @@
    (defclass APIMonitor
      ((mutex             : :mutex := (make-mutex 'api-monitor))
       (cv                : :condvar := (make-condition-variable 'api-monitor))
-      (events            : :list := [])
+      (events            : List := [])
       (connection?       : :boolean := #t)
       (stream?           : :boolean := #t)
       (allow-hook        : :procedure := (lambda (peer direction) (void)))

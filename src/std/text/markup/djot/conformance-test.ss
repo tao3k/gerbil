@@ -32,10 +32,10 @@
     (if (and (< index (string-length line)) (char=? (string-ref line index) #\`))
       (loop (+ index 1)) index)))
 
-(def (read-fixture-file (file : :string)) => :list
+(def (read-fixture-file (file : :string)) => List
   (call-with-input-file (path-expand file (path-expand "testdata" (this-source-directory)))
     (lambda ((port :~ input-port?))
-      => :list
+      => List
       (def line-number 0)
       (def (next-line) => :t
         (set! line-number (+ line-number 1))
@@ -53,7 +53,7 @@
                 (newline output)
                 (loop)))))))
       (let loop ((fixtures []))
-        => :list
+        => List
         (let (line (next-line))
           (cond
            ((eof-object? line) (reverse fixtures))
@@ -68,7 +68,7 @@
               (loop (cons (make-djot-fixture file start options input expected) fixtures))))
            (else (loop fixtures))))))))
 
-(def (read-fixtures) => :list
+(def (read-fixtures) => List
   (apply append (map read-fixture-file fixture-files)))
 
 (def (fixture-option? (fixture : djot-fixture) (option : :char)) => :boolean
@@ -76,7 +76,7 @@
 
 ;;; Only fields present in the six upstream AST examples are projected. This is
 ;;; semantic test data, not an implementation of the upstream pretty-printer.
-(def (project-node (node : djot-node) (positions? : :boolean)) => :list
+(def (project-node (node : djot-node) (positions? : :boolean)) => List
   (def tag
     (cond ((djot-document? node) 'doc) ((djot-block-quote? node) 'block-quote)
           ((djot-paragraph? node) 'para) ((djot-text? node) 'str)
@@ -95,18 +95,18 @@
           (else [])))
   (def source (djot-node-source node))
   (list tag
-        (map (lambda ((attribute : djot-attribute)) => :list
+        (map (lambda ((attribute : djot-attribute)) => List
                [(djot-attribute-name attribute) (djot-attribute-value attribute)])
              (djot-node-attributes node))
         (if (and positions? source (not (djot-document? node)))
           (cons [source: (djot-source-range-start source) (djot-source-range-end source)] fields)
           fields)
         (if (djot-container? node)
-          (map (lambda ((child : djot-node)) => :list (project-node child positions?))
+          (map (lambda ((child : djot-node)) => List (project-node child positions?))
                (djot-container-children node))
           [])))
 
-(def (ast-expectation (fixture : djot-fixture)) => :list
+(def (ast-expectation (fixture : djot-fixture)) => List
   (let (key [(djot-fixture-file fixture) (djot-fixture-line fixture)])
     (cond
      ((equal? key '("attributes.test" 405))
@@ -171,9 +171,9 @@
        "<input disabled=\"\" type=\"checkbox\" checked=\"\"/>" "<input disabled=\"\" type=\"checkbox\" checked=\"\">")
       (djot-fixture-expected fixture))))
 
-(def (conformance-counts) => :list
+(def (conformance-counts) => List
   (let loop ((fixtures (read-fixtures)) (passed 0) (failed 0))
-    => :list
+    => List
     (if (null? fixtures)
       [passed failed]
       (let (ok? (with-catch (lambda ((error : :t)) => :boolean #f)

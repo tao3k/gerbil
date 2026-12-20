@@ -24,16 +24,17 @@
   level: INFO)
 
 ;; the server implementation
+(definstance ListenerTable (Table ServerSocket :thread))
+(definstance HandlerTable (Table StreamSocket :thread))
+
 (defstruct http-server
   ((mx        :- :mutex)
    (cv        :- :condvar)
    (tgroup    :- :thread-group)
    (running   :- :boolean)
    (cfg       :- ServerConfig)
-   ;; ServerSocket -> thread
-   (listeners :- HashTable)
-   ;; StreamSocket -> thread
-   (handlers  :- HashTable))
+   (listeners :- ListenerTable)
+   (handlers  :- HandlerTable))
   final: #t)
 
 (def (new-http-server (cfg : ServerConfig))
@@ -44,8 +45,8 @@
     (make-condition-variable 'httpd)
     (make-thread-group 'httpd)
     #f cfg
-    (make-hash-table-eq)
-    (make-hash-table-eq))))
+    (:> ListenerTable (make-hash-table-eq))
+    (:> HandlerTable (make-hash-table-eq)))))
 
 (def (server-start! (self : http-server))
   => :void
@@ -165,7 +166,7 @@
                       (address : Address))
   => :void
   (def (accept)
-    (using (cli (sock.accept) : StreamSocket)
+    (let (cli (sock.accept))
       (syslog.debug "incoming connection"
                     client: (cli.peer-address))
       (let (accepted
@@ -178,7 +179,7 @@
         (unless accepted
           (syslog.warn "rejected connection; active request limit reached")
           (ignore-errors (cli.close)))))
-      (accept))
+    (accept))
 
   (def (unregister!)
     (do-with-lock self.mx
@@ -210,10 +211,11 @@
 ;; Called only after new-request validates framing. Unsupported or multiple
 ;; Expect fields retain their existing ignored behavior; no body input is read.
 (def (request-expects-continue? (proto   : :string)
-                               (headers : :list))
+                               (headers :- (AList :string :string)))
   => :boolean
   (and (string=? proto "HTTP/1.1")
-       (let loop ((rest headers :- :list) (seen? #f :- :boolean))
+       (let loop ((rest headers :- (AList :string :string))
+                  (seen? #f     :- :boolean))
          => :boolean
          (cond
           ((null? rest) seen?)
@@ -227,7 +229,6 @@
          (cond
           ((aget "Content-Length" headers)
            => (lambda ((length : :string))
-                => :boolean
                 ;; Framing validation already checked all digits and duplicate agreement.
                 (let (end (string-length length))
                   (let loop ((i 0 :- :fixnum))
@@ -250,10 +251,8 @@
                      (fx= errno ECONNRESET))
            (raise e))))))
 
-  (using ((reader (open-buffered-reader (sock.reader) self.cfg.request-buffer)
-                  :- BufferedReader)
-          (writer (open-buffered-writer (sock.writer) self.cfg.response-buffer)
-                  :- BufferedWriter))
+  (let ((reader (open-buffered-reader (sock.reader) self.cfg.request-buffer))
+        (writer (open-buffered-writer (sock.writer) self.cfg.response-buffer)))
 
     ;; The connection boundary must not translate a mux/application exception
     ;; merely because it has the same type as a parser error.
@@ -265,27 +264,24 @@
       (set! reading-request-head? #t)
       (let* (((values method target proto)
               (read-request-line! reader (box self.cfg.max-request-line)))
+             (log (Logger self.cfg.log))
              (headers
               (read-headers! reader (box self.cfg.max-headers)))
-             (_ (validate-request-host! proto headers))
              (request
-              (new-request method target proto headers
-                           sock reader
-                           (Logger self.cfg.log)))
+              (new-request method target proto headers sock reader log))
              (_ (set! reading-request-head? #f))
              (response
               (rec response
                 (new-response-handler
                  (RequestContext sock reader writer)
-                 (Request-url request) headers
+                 (Request-url request) (Request-headers request)
                  (lambda (url headers)
                    (set! (Request-url request) url)
                    (set! (Request-headers request)
                      (foldr cons
                             (Request-headers request)
                             headers))
-                   (using (handler (self.cfg.mux.request-handler request)
-                                   : RequestHandler)
+                   (let (handler (self.cfg.mux.request-handler request))
                      (handler.handle-request! request response))))))
              (handler
               (case proto

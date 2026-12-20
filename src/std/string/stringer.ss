@@ -1,15 +1,16 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; string conversions
-(import :std/interface :std/format)
+(import :std/interface
+        :std/format)
 (export #t)
 
 (interface Stringer
   (to-string) => :string)
 
-(defcall-interface-method Stringer to-string
-  (to-string obj)
-  :- :string)
+(def (to-string obj)
+  => :string
+  (obj.Stringer::to-string))
 
 (implement Stringer
   (:t

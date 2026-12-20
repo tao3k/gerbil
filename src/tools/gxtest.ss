@@ -6,7 +6,7 @@
         :std/error
         :std/iter
         :std/hash/misc
-        :std/io
+        (only-in :std/io/util with-buffered-reader)
         :std/os/process
         :std/sync/wg
         :std/text/pregexp

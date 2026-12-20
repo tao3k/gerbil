@@ -1409,8 +1409,6 @@ package: gerbil/core
     wrong-number-of-arguments-exception-arguments
     wrong-number-of-arguments-exception-procedure
     wrong-number-of-arguments-exception?
-    wrong-number-of-values-exception-code
-    wrong-number-of-values-exception-rte
     wrong-number-of-values-exception-vals
     wrong-number-of-values-exception?
     wrong-processor-c-return-exception?
@@ -1446,18 +1444,27 @@ package: gerbil/core
     dssl-optional-object?
     immediate?
     nonnegative-fixnum?
+    u8? s8? u16? s16? u32? s32? u64? s64?
     values-count
     values-ref
     values->list
     foldl
     foldr
     andmap
+    box-of?
+    pair-of?
+    list-of?
+    vector-of?
+    plist-of?
     ormap
     filter-map
 
     agetq
     agetv
     aget
+    agetq/else
+    agetv/else
+    aget/else
     ;; TODO: remove after transition to the new name
     assgetq
     assgetv
@@ -1466,6 +1473,9 @@ package: gerbil/core
     pgetq
     pgetv
     pget
+    pgetq/else
+    pgetv/else
+    pget/else
     find
     memf
     remove1
@@ -1487,6 +1497,7 @@ package: gerbil/core
     interned-symbol?
     display-as-string
     as-string
+    string-template
     make-symbol
     make-keyword
     interned-keyword?
@@ -1547,12 +1558,14 @@ package: gerbil/core
     ;; :gerbil/runtime/c3
     c4-linearize
     c4-linearize*
+    c4-compute-class-slots
 
     ;; :gerbil/runtime/mop
     class-type
     class-type?
     class-type=?
     class-type-final?
+    class-type-abstract?
     class-type-struct?
     class-type-sealed?
     class-type-metaclass?
@@ -1568,6 +1581,7 @@ package: gerbil/core
     class-type-properties
     class-type-properties-put!
     class-type-constructor
+    class-type-initializer
     class-type-methods
     &class-type-id
     &class-type-name
@@ -1579,6 +1593,7 @@ package: gerbil/core
     &class-type-slot-table
     &class-type-properties
     &class-type-constructor
+    &class-type-initializer
     type-field-list
     class-type-slot-list
     class-type-field-count
@@ -1594,7 +1609,6 @@ package: gerbil/core
     direct-instance?
     struct-instance?
     class-instance?
-    make-object
     object?
     object-class
     object-fill!
@@ -1663,7 +1677,6 @@ package: gerbil/core
     symbolic::t
     symbol::t
     keyword::t
-    list::t
     pair::t
     null::t
     sequence::t
@@ -1753,6 +1766,7 @@ package: gerbil/core
 
     ;; :gerbil/runtime/error
     raise
+    raise-continuable
     error
     with-exception-handler
     with-catch
@@ -1776,7 +1790,7 @@ package: gerbil/core
     interface-descriptor?
     interface-descriptor-type
     interface-descriptor-methods
-    cast try-cast satisfies?
+    cast cast-to try-cast satisfies? resolve-interface-prototype
     interface-cast-error?
 
     ;; :gerbil/runtime/hash
@@ -1847,21 +1861,6 @@ package: gerbil/core
     dump-stack-trace!
     actor-thread?
 
-    ;; :gerbil/runtime/syntax
-    syntax-error?
-    make-syntax-error
-    AST?
-    make-AST
-    AST-e
-    AST-source
-    read-syntax
-    read-syntax-from-file
-    source-location?
-    source-location-path?
-    source-location-path
-
-    ;; :gerbil/runtime/eval
-
     ;; :gerbil/runtime/repl
     replx
 
@@ -1873,9 +1872,6 @@ package: gerbil/core
     reload-module!
     list-modules
     module-load-order
-
-    ;; :gerbil/runtime/init
-    gerbil-load-expander!
     ))
 
 ;;;

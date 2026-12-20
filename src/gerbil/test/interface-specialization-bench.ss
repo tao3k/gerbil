@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; simple benchmark for evaluating interface specialization performance effects
-(import :gerbil/gambit
+(import :gerbil/runtime/gambit
         :std/iter
         :std/interface)
 (export main)
@@ -13,16 +13,17 @@
   (lambda (self w)
     (fx+ (fx* (A-x self) w) (A-y self))))
 
+(interface Combinator
+  (bilinear-combination w z))
+
 (defmethod {bilinear-combination B}
   (lambda (self w z)
-    {self.bilinear {self.linear w} z}))
+    {self.bilinear {self.linear w} z})
+  interface: Combinator)
 
 (defmethod {bilinear B}
   (lambda (self lc z)
     (fx+ lc (fx* (B-z self) z))))
-
-(interface Combinator
-  (bilinear-combination w z))
 
 (def (run iters)
   (let (instance (Combinator (B x: 1 y: 2 z: 3)))

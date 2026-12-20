@@ -86,10 +86,10 @@
       (check (document (open-buffered-reader (u8vector #xef #xbb #xbf #x3c #x62 #x3e #x78)))
              => (document "<b>x"))
       (check (document (open-input-string "")) => (document ""))
-      ;; a byte port that characters were read from is rejected by Gambit
+      ;; Continue at the first unread character, including port read-ahead.
       (let (port (open-input-u8vector (string->utf8 "x<b>")))
         (read-char port)
-        (check-exception (read-html port) (lambda (e) (not (html-parse-error? e)))))
+        (check (document port) => (document "<b>")))
       (check (document (open-input-u8vector (u8vector))) => (document ""))
       ;; more than one 64 KB chunk through every kind of source
       (let* ((input (apply string-append (make-list 5000 "<p a='\xe9;'>t\xe9;\x1F600;</p>")))

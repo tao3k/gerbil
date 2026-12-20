@@ -43,12 +43,13 @@
   (raise (GetOptError msg args (current-getopt-parser))))
 (def getopt-error-e GetOptError-getopt)
 
-(defstruct !getopt (opts cmds args help names))
 (defstruct !top (key help))
-(defstruct (!command !top) ((parser : !getopt))
-  final: #t)
 ;; A supplied default or optional value is wrapped so it can itself be #f.
-(defstruct (!opt !top) (short long (parse : :procedure) (default :? Some)))
+(defstruct (!opt !top)
+  ((short   :? :string)
+   (long    :? :string)
+   (parse   :  :procedure)
+   (default :? Some)))
 (defstruct (!option !opt) ((optional :? Some)))
 (defstruct (!multioption !option) () final: #t)
 (defstruct (!flag !opt) ()
@@ -59,6 +60,17 @@
 (defstruct (!optarg !arg) (default)
   final: #t)
 (defstruct (!rest !arg) ()
+  final: #t)
+
+(definstance OptionNames (Table :string !opt))
+(definstance OptionIds (Table :t !opt))
+(definstance MultioptionValues (Table :t List))
+(definstance PositionalIds (Table :t :boolean))
+
+(defstruct !getopt
+  (opts cmds args help
+   (names : OptionNames)))
+(defstruct (!command !top) ((parser : !getopt))
   final: #t)
 
 (def (spec-parser id parse value)
@@ -113,29 +125,28 @@
 ;; Option spellings are unique within each command. Scalar aliases may share
 ;; one default. A list-valued id can only be shared by other multioptions.
 (def (option-name-table opts)
-  (def names (make-hash-table))
-  (def ids (make-hash-table-eq))
+  (def names (:> OptionNames (make-hash-table-string)))
+  (def ids (:> OptionIds (make-hash-table-eq)))
   (for-each
-   (lambda (opt)
-     (with ((!opt id _ short long _ default) opt)
-       (def previous (hash-get ids id))
-       (def (claim-name! name)
+   (lambda ((opt : !opt))
+     (let (previous (ids.ref opt.key #f))
+       (def (claim-name! (name :? :string))
          (when name
-           (when (hash-key? names name)
+           (alet (first (names.ref name #f))
              (raise-contract-violation getopt "unique option name within a command"
-                                       name: name first-id: (!top-key (hash-get names name))
-                                       second-id: id))
-           (hash-put! names name opt)))
-       (claim-name! short)
-       (claim-name! long)
+                                       name: name first-id: first.key
+                                       second-id: opt.key))
+           (names.set! name opt)))
+       (claim-name! opt.short)
+       (claim-name! opt.long)
        (when previous
          (unless (eq? (!multioption? opt) (!multioption? previous))
            (raise-contract-violation getopt "consistent option type for shared id"
-                                     id: id))
-         (when (and default (!opt-default previous))
-           (raise-contract-violation getopt "one default per option id" id: id)))
-       (when (or default (not previous))
-         (hash-put! ids id opt))))
+                                     id: opt.key))
+         (when (and opt.default previous.default)
+           (raise-contract-violation getopt "one default per option id" id: opt.key)))
+       (when (or opt.default (not previous))
+         (ids.set! opt.key opt))))
    opts)
   names)
 
@@ -246,7 +257,7 @@
 
 (def (parse-command-line gopt args show-help (finish values))
   (let ((ht (make-hash-table-eq))
-        (collected (make-hash-table-eq))
+        (collected (:> MultioptionValues (make-hash-table-eq)))
         (nested? (ormap (lambda (cmd) (pair? (!getopt-cmds (!command-parser cmd))))
                         (!getopt-cmds gopt))))
     (let parse ((node gopt) (path []) (rest args))
@@ -257,7 +268,7 @@
             (lambda (rest)
               (cond
                ((null? cmds)
-                (hash-for-each (lambda (id items) (hash-put! ht id (reverse items))) collected)
+                (collected.for-each (lambda (id items) (ht.set! id (reverse items))))
                 (getopt-parse-args! ht args rest)
                 (cond
                  ((eq? node (!command-parser help-command))
@@ -271,7 +282,7 @@
                      (parse (!command-parser cmd) (cons (!top-key cmd) path) (cdr rest))))
                (else (raise-getopt-error "Unknown command" (car rest)))))))))))
 
-(def (find-command (cmds : :list) (name : :string))
+(def (find-command (cmds : List) (name : :string))
   ;; For duplicate command names, the last declaration wins.
   (foldl (lambda (cmd previous)
            (if (string=? name (symbol->string (!top-key cmd))) cmd previous))
@@ -284,14 +295,18 @@
 ;; to the two-character short name -c. Both forms are errors for flags.
 ;; TODO: short-flag clustering (-bv as -b -v), at least for flags.
 ;; TODO: opt-in GNU-style permutation, allowing options after positional arguments.
-(def (getopt-parse-opts! ht collected opts names rest show-help K)
+(def (getopt-parse-opts! (ht        : HashTable)
+                         (collected : MultioptionValues)
+                         opts
+                         (names     : OptionNames)
+                         rest show-help K)
   (def (store! opt value)
     (let (id (!top-key opt))
       (if (!multioption? opt)
-        (hash-put! collected id (cons value (hash-ref collected id [])))
+        (collected.set! id (cons value (collected.ref id [])))
         (begin
-          (hash-remove! collected id)
-          (hash-put! ht id value)))))
+          (collected.delete! id)
+          (ht.set! id value)))))
 
   (def (end rest)
     (for-each
@@ -299,8 +314,8 @@
        (let (id (!top-key opt))
          (unless (hash-key? ht id)
            (cond
-            ((!multioption? opt) (hash-put! ht id []))
-            ((!opt-default opt) => (lambda (default) (hash-put! ht id (Some-value default))))))))
+            ((!multioption? opt) (ht.set! id []))
+            ((!opt-default opt) => (lambda (default) (ht.set! id (Some-value default))))))))
      opts)
     (K rest))
 
@@ -309,7 +324,7 @@
     (let* ((len (string-length hd))
            (long? (and (fx> len 1) (eqv? (string-ref hd 1) #\-)))
            (split (if long? (string-index hd #\=) (and (fx> len 2) 2)))
-           (entry (and split (hash-get names (substring hd 0 split)))))
+           (entry (and split (names.ref (substring hd 0 split) #f))))
       (cond
        ((not entry)
         (raise-getopt-error "Unknown option" hd))
@@ -331,12 +346,12 @@
            (end rest*))
           ((equal? "-" hd)              ; a positional argument, e.g. stdin
            (end rest))
-          ((hash-get names hd)
+          ((names.ref hd #f)
            => (lambda (opt)
                 (cond
                  ((eq? opt help-flag) (show-help))
                  ((!flag? opt)
-                  (store! opt ((!opt-parse opt) #t))
+                  (store! opt (opt.parse #t))
                   (lp rest*))
                  ((!option-optional opt)  ; bare: the optional value, not parsed
                   => (lambda (optional)
@@ -345,7 +360,7 @@
                  (else
                   (match rest*
                     ([val . rest*]
-                     (store! opt ((!opt-parse opt) val))
+                     (store! opt (opt.parse val))
                      (lp rest*))
                     (else
                      (raise-getopt-error "Missing value for option" hd)))))))
@@ -357,7 +372,7 @@
       (else                             ; we run out of arguments
        (end rest)))))
 
-(def (getopt-parse-args! ht args rest)
+(def (getopt-parse-args! (ht : HashTable) args rest)
   (let lp ((args args) (rest rest))
     (match args
       ([arg . args]
@@ -365,20 +380,20 @@
          ((!reqarg key _ value-e)
           (match rest
             ([val . rest]
-             (hash-put! ht key (value-e val))
+             (ht.set! key (value-e val))
              (lp args rest))
             (else
              (raise-getopt-error "Missing argument" key))))
          ((!optarg key _ value-e default)
           (match rest
             ([val . rest]
-             (hash-put! ht key (value-e val))
+             (ht.set! key (value-e val))
              (lp args rest))
             (else
-             (hash-put! ht key default)
+             (ht.set! key default)
              (lp args rest))))
          ((!rest key _ value-e)
-          (hash-put! ht key (map value-e rest))
+          (ht.set! key (map value-e rest))
           ht)))
       (else
        (unless (null? rest)
@@ -390,12 +405,12 @@
 ;; shared by several specs do not yield duplicate positional parameters.
 (def (getopt->positional-names gopt)
   (def rest-name #f)
-  (def seen (make-hash-table-eq))
+  (def seen (:> PositionalIds (make-hash-table-eq)))
   (def names (with-list-builder (c)
                (for-each (lambda (arg)
                            (let (key (!top-key arg))
-                             (unless (hash-key? seen key)
-                               (hash-put! seen key #t)
+                             (unless (seen.ref key #f)
+                               (seen.set! key #t)
                                (if (!rest? arg)
                                  (set! rest-name key)
                                  (c key)))))
@@ -616,7 +631,7 @@
 
 ;; Parse errors and help are handled before calling a leaf handler.
 (def (call-with-getopt-dispatch (table : :promise)
-                                (args  : :list)
+                                (args  : List)
                                 program: program
                                 help: (help #f)
                                 exit-on-error: (exit? (exit-on-error?))

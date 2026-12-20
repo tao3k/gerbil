@@ -28,21 +28,26 @@
    (str   :? :string := #f))
   final: #t equal: (bytes) constructor: :init!)
 
+(definline (uuid-bytes? bytes)
+  => :boolean
+  (and (u8vector? bytes) (= (u8vector-length bytes) uuid-length)))
+
 (defmethod {:init! UUID}
   (lambda (self
-           (bytes :~ (lambda (v) (and (u8vector? v) (= (u8vector-length v) uuid-length)))
-                  :  :u8vector))
+           (bytes :~ uuid-bytes? :- :u8vector))
     (set! self.bytes bytes)))
 
-(def (uuid x) => UUID
+(def (uuid x)
+  => UUID
   (cond
    ((UUID? x)     x)
    ((u8vector? x) (u8vector->uuid x))
    ((string? x)   (string->uuid x))
    (else (raise-bad-argument uuid "uuid, uuid string, or u8vector of length 16" x))))
 
-(def (uuid-hash (u : UUID)) => :boolean
-  (equal?-hash (UUID-bytes u)))
+(def (uuid-hash (u : UUID))
+  => :fixnum
+  (equal?-hash u.bytes))
 
 ;;; Nil UUID — all zeros (RFC 9562 §5.9)
 (def uuid-nil ;; "00000000-0000-0000-0000-000000000000"
@@ -67,25 +72,29 @@
                   #x80 #xb4 #x00 #xc0 #x4f #xd4 #x30 #xc8)))
 
 ;;; Version field: high nibble of byte 6 (bits 48–51)
-(def (uuid-version (u : UUID)) => :fixnum
-  (arithmetic-shift (bitwise-and (u8vector-ref (UUID-bytes u) 6) #xF0) -4))
+(def (uuid-version (u : UUID))
+  => :fixnum
+  (arithmetic-shift (u8vector-ref u.bytes 6) -4))
 
 ;;; UUIDv4: random (RFC 9562 §5.4)
-(def (random-uuid) => UUID
+(def (random-uuid)
+  => UUID
   (let (bytes (make-u8vector uuid-length))
     (random-bytes! bytes)
     (u8vector-set! bytes 6 (bitwise-ior (bitwise-and (u8vector-ref bytes 6) #x0F) #x40))
     (u8vector-set! bytes 8 (bitwise-ior (bitwise-and (u8vector-ref bytes 8) #x3F) #x80))
     (UUID bytes)))
 
-(def (uuid-name->u8vector name) => :u8vector
+(def (uuid-name->u8vector name)
+  => :u8vector
   (cond
    ((u8vector? name) name)
    ((string? name)   (string->utf8 name))
    (else (raise-bad-argument uuid-name->u8vector "u8vector or string name" name))))
 
 ;;; UUIDv5: SHA-1-based name UUID (RFC 9562 §5.5)
-(def (uuid-v5 namespace name) => UUID
+(def (uuid-v5 namespace name)
+  => UUID
   (let* ((ns    (UUID-bytes (uuid namespace)))
          (nb    (uuid-name->u8vector name))
          (bytes (subu8vector (sha1 (u8vector-append ns nb)) 0 uuid-length)))
@@ -97,7 +106,8 @@
 ;;; Same algorithm as UUIDv5 with SHA-256 substituted for SHA-1; first 16 bytes used.
 ;;; Not standardized, but the most natural extension and independently re-derived in
 ;;; several Rust/Go ecosystems.
-(def (uuid-v5-sha256 namespace name) => UUID
+(def (uuid-v5-sha256 namespace name)
+  => UUID
   (let* ((ns    (UUID-bytes (uuid namespace)))
          (nb    (uuid-name->u8vector name))
          (bytes (subu8vector (sha256 (u8vector-append ns nb)) 0 uuid-length)))
@@ -109,12 +119,12 @@
 ;;; timestamp-100ns: 100-nanosecond intervals since Unix epoch
 (def gregorian-epoch-offset 122192928000000000) ; 100-ns from 1582-10-15 to 1970-01-01
 
-(def (current-time-100ns) => :integer
+(def (current-time-100ns)
+  => :integer
   (integer-part (* (##current-time-point) 10000000)))
 
-(def (uuid-v6 (timestamp-100ns (current-time-100ns))) => UUID
-  (unless (and (exact? timestamp-100ns) (integer? timestamp-100ns) (>= timestamp-100ns 0))
-    (raise-bad-argument uuid-v6 "non-negative exact integer (100-ns intervals)" timestamp-100ns))
+(def (uuid-v6 (timestamp-100ns :~ uint? :- :integer := (current-time-100ns)))
+  => UUID
   (let* ((greg   (+ timestamp-100ns gregorian-epoch-offset))
          (hi-mid (arithmetic-shift greg -12))
          (lo     (bitwise-and greg #xFFF))
@@ -140,8 +150,9 @@
     (UUID bytes)))
 
 ;;; Extract Gregorian 100-ns timestamp from a UUIDv6
-(def (uuid-v6-timestamp (u : UUID)) => :integer
-  (let* ((b      (UUID-bytes u))
+(def (uuid-v6-timestamp (u : UUID))
+  => :integer
+  (let* ((b      u.bytes)
          (hi-mid (+ (arithmetic-shift (u8vector-ref b 0) 40)
                     (arithmetic-shift (u8vector-ref b 1) 32)
                     (arithmetic-shift (u8vector-ref b 2) 24)
@@ -154,12 +165,12 @@
 
 ;;; UUIDv7: Unix epoch ms UUID (RFC 9562 §5.7)
 ;;; timestamp-ms: milliseconds since Unix epoch
-(def (current-time-ms) => :integer
+(def (current-time-ms)
+  => :integer
   (integer-part (* (##current-time-point) 1000)))
 
-(def (uuid-v7 (timestamp-ms : :integer := (current-time-ms))) => UUID
-  (unless (and (exact? timestamp-ms) (integer? timestamp-ms) (>= timestamp-ms 0))
-    (raise-bad-argument uuid-v7 "non-negative exact integer (milliseconds)" timestamp-ms))
+(def (uuid-v7 (timestamp-ms :~ uint? :- :integer := (current-time-ms)))
+  => UUID
   (let* ((rand  (make-u8vector 10))
          (bytes (make-u8vector uuid-length)))
     (random-bytes! rand)
@@ -182,8 +193,9 @@
     (UUID bytes)))
 
 ;;; Extract Unix millisecond timestamp from a UUIDv7
-(def (uuid-v7-timestamp (u : UUID)) => :integer
-  (let (b (UUID-bytes u))
+(def (uuid-v7-timestamp (u : UUID))
+  => :integer
+  (let (b u.bytes)
     (+ (arithmetic-shift (u8vector-ref b 0) 40)
        (arithmetic-shift (u8vector-ref b 1) 32)
        (arithmetic-shift (u8vector-ref b 2) 24)
@@ -193,9 +205,8 @@
 
 ;;; UUIDv8: custom UUID (RFC 9562 §5.8)
 ;;; Caller provides 16 bytes of application data; version and variant bits are overwritten.
-(def (uuid-v8 (bytes : :u8vector)) => UUID
-  (unless (##fx= (u8vector-length bytes) uuid-length)
-    (raise-bad-argument uuid-v8 "u8vector of UUID length" bytes))
+(def (uuid-v8 (bytes :~ uuid-bytes? :- :u8vector))
+  => UUID
   (let (b (u8vector-copy bytes))
     (u8vector-set! b 6 (bitwise-ior #x80 (bitwise-and (u8vector-ref b 6) #x0F)))
     (u8vector-set! b 8 (bitwise-ior #x80 (bitwise-and (u8vector-ref b 8) #x3F)))
@@ -203,21 +214,19 @@
 
 ;;; ---- internal helpers ----
 
-(def uuid-re
-  (pregexp "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))
-
 (def uuid-re-capture
   (pregexp "^([0-9a-fA-F]{8})-([0-9a-fA-F]{4})-([0-9a-fA-F]{4})-([0-9a-fA-F]{4})-([0-9a-fA-F]{12})$"))
 
-(def (u8vector->uuid (u8v : :u8vector)) => UUID
-  (unless (##fx= (u8vector-length u8v) uuid-length)
-    (raise-bad-argument u8vector->uuid "u8vector of UUID length" u8v))
-  (UUID u8v))
+(def (u8vector->uuid (bytes : :u8vector))
+  => UUID
+  (UUID bytes))
 
-(def (uuid->u8vector (u : UUID)) => :u8vector
-  (UUID-bytes u))
+(def (uuid->u8vector (u : UUID))
+  => :u8vector
+  u.bytes)
 
-(def (string->uuid (str : :string)) => UUID
+(def (string->uuid (str : :string))
+  => UUID
   (match (pregexp-match uuid-re-capture str)
     ([_ a b c d e]
      (UUID (u8vector-append (hex-decode a) (hex-decode b)
@@ -226,15 +235,16 @@
     (else
      (raise-bad-argument string->uuid "uuid string" str))))
 
-(def (uuid->string (u : UUID)) => :string
+(def (uuid->string (u : UUID))
+  => :string
   (cond
-   ((UUID-str u))
+   (u.str)
    (else
-    (let* ((bytes (UUID-bytes u))
+    (let* ((bytes u.bytes)
            (str   (string-append (hex-encode bytes 0  4) "-"
                                  (hex-encode bytes 4  6) "-"
                                  (hex-encode bytes 6  8) "-"
                                  (hex-encode bytes 8 10) "-"
                                  (hex-encode bytes 10 16))))
-      (set! (UUID-str u) str)
+      (set! u.str str)
       str))))

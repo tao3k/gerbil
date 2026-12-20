@@ -3,18 +3,23 @@ package: gerbil/compiler
 namespace: gxc
 
 (%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-remove! 0 hash-remove!)
+           (0 hash-get 0 hash-get)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!)
+           (0 hash-ref 0 hash-ref))
           :gerbil/core/expander
           :gerbil/expander
           :gerbil/runtime/c3
           :gerbil/compiler/base
-          :gerbil/compiler/compile)
+          :gerbil/compiler/compile
+          :gerbil/compiler/inference)
          (%#export #t (import: :gerbil/core/expander))
          (%#define-runtime
           current-compile-optimizer-info
           gxc#current-compile-optimizer-info)
-         (%#define-runtime
-          current-compile-mutators
-          gxc#current-compile-mutators)
          (%#define-runtime
           current-compile-local-type
           gxc#current-compile-local-type)
@@ -22,138 +27,1036 @@ namespace: gxc
           current-compile-path-type
           gxc#current-compile-path-type)
          (%#define-runtime optimizer-info::t gxc#optimizer-info::t)
-         (%#define-runtime optimizer-info? gxc#optimizer-info?)
-         (%#define-runtime make-optimizer-info gxc#make-optimizer-info)
-         (%#define-runtime optimizer-info-type gxc#optimizer-info-type)
-         (%#define-runtime optimizer-info-classes gxc#optimizer-info-classes)
-         (%#define-runtime optimizer-info-ssxi gxc#optimizer-info-ssxi)
-         (%#define-runtime optimizer-info-methods gxc#optimizer-info-methods)
          (%#define-runtime
-          optimizer-info-type-set!
-          gxc#optimizer-info-type-set!)
+          optimizer-info?
+          gxc#optimizer-info?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info?))
          (%#define-runtime
-          optimizer-info-classes-set!
-          gxc#optimizer-info-classes-set!)
+          make-optimizer-info
+          gxc#make-optimizer-info
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax optimizer-info)))
          (%#define-runtime
-          optimizer-info-ssxi-set!
-          gxc#optimizer-info-ssxi-set!)
+          optimizer-info-type
+          gxc#optimizer-info-type
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-type))
          (%#define-runtime
-          optimizer-info-methods-set!
-          gxc#optimizer-info-methods-set!)
-         (%#define-runtime &optimizer-info-type gxc#&optimizer-info-type)
-         (%#define-runtime &optimizer-info-classes gxc#&optimizer-info-classes)
-         (%#define-runtime &optimizer-info-ssxi gxc#&optimizer-info-ssxi)
-         (%#define-runtime &optimizer-info-methods gxc#&optimizer-info-methods)
+          optimizer-info-classes
+          gxc#optimizer-info-classes
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-classes))
          (%#define-runtime
-          &optimizer-info-type-set!
-          gxc#&optimizer-info-type-set!)
+          optimizer-info-ssxi
+          gxc#optimizer-info-ssxi
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-ssxi))
          (%#define-runtime
-          &optimizer-info-classes-set!
-          gxc#&optimizer-info-classes-set!)
+          optimizer-info-methods
+          gxc#optimizer-info-methods
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-methods))
          (%#define-runtime
-          &optimizer-info-ssxi-set!
-          gxc#&optimizer-info-ssxi-set!)
+          optimizer-info-nominal-types
+          gxc#optimizer-info-nominal-types
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-nominal-types))
          (%#define-runtime
-          &optimizer-info-methods-set!
-          gxc#&optimizer-info-methods-set!)
+          optimizer-info-rigid-parameters
+          gxc#optimizer-info-rigid-parameters
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-rigid-parameters))
+         (%#define-runtime
+          optimizer-info-case-dispatch
+          gxc#optimizer-info-case-dispatch
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-case-dispatch))
+         (%#define-runtime
+          optimizer-info-fixed-entries
+          gxc#optimizer-info-fixed-entries
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-fixed-entries))
+         (%#define-runtime
+          optimizer-info-inference-rules
+          gxc#optimizer-info-inference-rules
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-inference-rules))
+         (%#define-runtime
+          optimizer-info-predicates
+          gxc#optimizer-info-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-predicates))
+         (%#define-runtime
+          optimizer-info-higher-order-summaries
+          gxc#optimizer-info-higher-order-summaries
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-higher-order-summaries))
+         (%#define-runtime
+          optimizer-info-structural-families
+          gxc#optimizer-info-structural-families
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-structural-families))
+         (%#define-runtime
+          optimizer-info-component-operations
+          gxc#optimizer-info-component-operations
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-component-operations))
+         (%#define-runtime
+          optimizer-info-unchecked-type-set!
+          gxc#optimizer-info-unchecked-type-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-type-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-classes-set!
+          gxc#optimizer-info-unchecked-classes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-classes-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-ssxi-set!
+          gxc#optimizer-info-unchecked-ssxi-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-ssxi-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-methods-set!
+          gxc#optimizer-info-unchecked-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-methods-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-nominal-types-set!
+          gxc#optimizer-info-unchecked-nominal-types-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-nominal-types-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-rigid-parameters-set!
+          gxc#optimizer-info-unchecked-rigid-parameters-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-rigid-parameters-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-case-dispatch-set!
+          gxc#optimizer-info-unchecked-case-dispatch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-case-dispatch-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-fixed-entries-set!
+          gxc#optimizer-info-unchecked-fixed-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-fixed-entries-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-inference-rules-set!
+          gxc#optimizer-info-unchecked-inference-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-inference-rules-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-predicates-set!
+          gxc#optimizer-info-unchecked-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-predicates-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-higher-order-summaries-set!
+          gxc#optimizer-info-unchecked-higher-order-summaries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-higher-order-summaries-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-structural-families-set!
+          gxc#optimizer-info-unchecked-structural-families-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-structural-families-set!))
+         (%#define-runtime
+          optimizer-info-unchecked-component-operations-set!
+          gxc#optimizer-info-unchecked-component-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-unchecked-component-operations-set!))
+         (%#define-runtime
+          &optimizer-info-type
+          gxc#&optimizer-info-type
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-type))
+         (%#define-runtime
+          &optimizer-info-classes
+          gxc#&optimizer-info-classes
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-classes))
+         (%#define-runtime
+          &optimizer-info-ssxi
+          gxc#&optimizer-info-ssxi
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-ssxi))
+         (%#define-runtime
+          &optimizer-info-methods
+          gxc#&optimizer-info-methods
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-methods))
+         (%#define-runtime
+          &optimizer-info-nominal-types
+          gxc#&optimizer-info-nominal-types
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-nominal-types))
+         (%#define-runtime
+          &optimizer-info-rigid-parameters
+          gxc#&optimizer-info-rigid-parameters
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-rigid-parameters))
+         (%#define-runtime
+          &optimizer-info-case-dispatch
+          gxc#&optimizer-info-case-dispatch
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-case-dispatch))
+         (%#define-runtime
+          &optimizer-info-fixed-entries
+          gxc#&optimizer-info-fixed-entries
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-fixed-entries))
+         (%#define-runtime
+          &optimizer-info-inference-rules
+          gxc#&optimizer-info-inference-rules
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-inference-rules))
+         (%#define-runtime
+          &optimizer-info-predicates
+          gxc#&optimizer-info-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-predicates))
+         (%#define-runtime
+          &optimizer-info-higher-order-summaries
+          gxc#&optimizer-info-higher-order-summaries
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-higher-order-summaries))
+         (%#define-runtime
+          &optimizer-info-structural-families
+          gxc#&optimizer-info-structural-families
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-structural-families))
+         (%#define-runtime
+          &optimizer-info-component-operations
+          gxc#&optimizer-info-component-operations
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-component-operations))
+         (%#define-runtime
+          &optimizer-info-unchecked-type-set!
+          gxc#&optimizer-info-unchecked-type-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-type-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-classes-set!
+          gxc#&optimizer-info-unchecked-classes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-classes-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-ssxi-set!
+          gxc#&optimizer-info-unchecked-ssxi-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-ssxi-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-methods-set!
+          gxc#&optimizer-info-unchecked-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-methods-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-nominal-types-set!
+          gxc#&optimizer-info-unchecked-nominal-types-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-nominal-types-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-rigid-parameters-set!
+          gxc#&optimizer-info-unchecked-rigid-parameters-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-rigid-parameters-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-case-dispatch-set!
+          gxc#&optimizer-info-unchecked-case-dispatch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-case-dispatch-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-fixed-entries-set!
+          gxc#&optimizer-info-unchecked-fixed-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-fixed-entries-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-inference-rules-set!
+          gxc#&optimizer-info-unchecked-inference-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-inference-rules-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-predicates-set!
+          gxc#&optimizer-info-unchecked-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-predicates-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-higher-order-summaries-set!
+          gxc#&optimizer-info-unchecked-higher-order-summaries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-higher-order-summaries-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-structural-families-set!
+          gxc#&optimizer-info-unchecked-structural-families-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-structural-families-set!))
+         (%#define-runtime
+          &optimizer-info-unchecked-component-operations-set!
+          gxc#&optimizer-info-unchecked-component-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&optimizer-info-unchecked-component-operations-set!))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/compiler/optimize-base~1")))
                   (%#define-syntax optimizer-info |gxc[:0:]#optimizer-info|))
+         (%#define-syntax
+          @optimizer-info-type-set!
+          |gxc[:0:]#@optimizer-info-type-set!|)
+         (%#define-runtime
+          __optimizer-info-type-set!
+          gxc#__optimizer-info-type-set!)
+         (%#define-runtime
+          optimizer-info-type-set!
+          gxc#optimizer-info-type-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-type-set!)
+          macro:
+          @optimizer-info-type-set!)
+         (%#define-syntax
+          @optimizer-info-classes-set!
+          |gxc[:0:]#@optimizer-info-classes-set!|)
+         (%#define-runtime
+          __optimizer-info-classes-set!
+          gxc#__optimizer-info-classes-set!)
+         (%#define-runtime
+          optimizer-info-classes-set!
+          gxc#optimizer-info-classes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-classes-set!)
+          macro:
+          @optimizer-info-classes-set!)
+         (%#define-syntax
+          @optimizer-info-ssxi-set!
+          |gxc[:0:]#@optimizer-info-ssxi-set!|)
+         (%#define-runtime
+          __optimizer-info-ssxi-set!
+          gxc#__optimizer-info-ssxi-set!)
+         (%#define-runtime
+          optimizer-info-ssxi-set!
+          gxc#optimizer-info-ssxi-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-ssxi-set!)
+          macro:
+          @optimizer-info-ssxi-set!)
+         (%#define-syntax
+          @optimizer-info-methods-set!
+          |gxc[:0:]#@optimizer-info-methods-set!|)
+         (%#define-runtime
+          __optimizer-info-methods-set!
+          gxc#__optimizer-info-methods-set!)
+         (%#define-runtime
+          optimizer-info-methods-set!
+          gxc#optimizer-info-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-methods-set!)
+          macro:
+          @optimizer-info-methods-set!)
+         (%#define-syntax
+          @optimizer-info-nominal-types-set!
+          |gxc[:0:]#@optimizer-info-nominal-types-set!|)
+         (%#define-runtime
+          __optimizer-info-nominal-types-set!
+          gxc#__optimizer-info-nominal-types-set!)
+         (%#define-runtime
+          optimizer-info-nominal-types-set!
+          gxc#optimizer-info-nominal-types-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-nominal-types-set!)
+          macro:
+          @optimizer-info-nominal-types-set!)
+         (%#define-syntax
+          @optimizer-info-rigid-parameters-set!
+          |gxc[:0:]#@optimizer-info-rigid-parameters-set!|)
+         (%#define-runtime
+          __optimizer-info-rigid-parameters-set!
+          gxc#__optimizer-info-rigid-parameters-set!)
+         (%#define-runtime
+          optimizer-info-rigid-parameters-set!
+          gxc#optimizer-info-rigid-parameters-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-rigid-parameters-set!)
+          macro:
+          @optimizer-info-rigid-parameters-set!)
+         (%#define-syntax
+          @optimizer-info-case-dispatch-set!
+          |gxc[:0:]#@optimizer-info-case-dispatch-set!|)
+         (%#define-runtime
+          __optimizer-info-case-dispatch-set!
+          gxc#__optimizer-info-case-dispatch-set!)
+         (%#define-runtime
+          optimizer-info-case-dispatch-set!
+          gxc#optimizer-info-case-dispatch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-case-dispatch-set!)
+          macro:
+          @optimizer-info-case-dispatch-set!)
+         (%#define-syntax
+          @optimizer-info-fixed-entries-set!
+          |gxc[:0:]#@optimizer-info-fixed-entries-set!|)
+         (%#define-runtime
+          __optimizer-info-fixed-entries-set!
+          gxc#__optimizer-info-fixed-entries-set!)
+         (%#define-runtime
+          optimizer-info-fixed-entries-set!
+          gxc#optimizer-info-fixed-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-fixed-entries-set!)
+          macro:
+          @optimizer-info-fixed-entries-set!)
+         (%#define-syntax
+          @optimizer-info-inference-rules-set!
+          |gxc[:0:]#@optimizer-info-inference-rules-set!|)
+         (%#define-runtime
+          __optimizer-info-inference-rules-set!
+          gxc#__optimizer-info-inference-rules-set!)
+         (%#define-runtime
+          optimizer-info-inference-rules-set!
+          gxc#optimizer-info-inference-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-inference-rules-set!)
+          macro:
+          @optimizer-info-inference-rules-set!)
+         (%#define-syntax
+          @optimizer-info-predicates-set!
+          |gxc[:0:]#@optimizer-info-predicates-set!|)
+         (%#define-runtime
+          __optimizer-info-predicates-set!
+          gxc#__optimizer-info-predicates-set!)
+         (%#define-runtime
+          optimizer-info-predicates-set!
+          gxc#optimizer-info-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-predicates-set!)
+          macro:
+          @optimizer-info-predicates-set!)
+         (%#define-syntax
+          @optimizer-info-higher-order-summaries-set!
+          |gxc[:0:]#@optimizer-info-higher-order-summaries-set!|)
+         (%#define-runtime
+          __optimizer-info-higher-order-summaries-set!
+          gxc#__optimizer-info-higher-order-summaries-set!)
+         (%#define-runtime
+          optimizer-info-higher-order-summaries-set!
+          gxc#optimizer-info-higher-order-summaries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-higher-order-summaries-set!)
+          macro:
+          @optimizer-info-higher-order-summaries-set!)
+         (%#define-syntax
+          @optimizer-info-structural-families-set!
+          |gxc[:0:]#@optimizer-info-structural-families-set!|)
+         (%#define-runtime
+          __optimizer-info-structural-families-set!
+          gxc#__optimizer-info-structural-families-set!)
+         (%#define-runtime
+          optimizer-info-structural-families-set!
+          gxc#optimizer-info-structural-families-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-structural-families-set!)
+          macro:
+          @optimizer-info-structural-families-set!)
+         (%#define-syntax
+          @optimizer-info-component-operations-set!
+          |gxc[:0:]#@optimizer-info-component-operations-set!|)
+         (%#define-runtime
+          __optimizer-info-component-operations-set!
+          gxc#__optimizer-info-component-operations-set!)
+         (%#define-runtime
+          optimizer-info-component-operations-set!
+          gxc#optimizer-info-component-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-info-component-operations-set!)
+          macro:
+          @optimizer-info-component-operations-set!)
          (%#define-runtime optimizer-info:::init! gxc#optimizer-info:::init!)
+         (%#define-runtime
+          optimizer-higher-order-summaries
+          gxc#optimizer-higher-order-summaries)
+         (%#define-runtime optimizer-case-dispatch gxc#optimizer-case-dispatch)
+         (%#define-runtime binding-unchecked-entry gxc#binding-unchecked-entry)
          (%#define-runtime !type::t gxc#!type::t)
-         (%#define-runtime !type? gxc#!type?)
-         (%#define-runtime make-!type gxc#make-!type)
-         (%#define-runtime !type-id gxc#!type-id)
-         (%#define-runtime !type-id-set! gxc#!type-id-set!)
-         (%#define-runtime &!type-id gxc#&!type-id)
-         (%#define-runtime &!type-id-set! gxc#&!type-id-set!)
+         (%#define-runtime
+          !type?
+          gxc#!type?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!type?))
+         (%#define-runtime
+          make-!type
+          gxc#make-!type
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !type)))
+         (%#define-runtime
+          !type-id
+          gxc#!type-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!type-id))
+         (%#define-runtime
+          !type-id-set!
+          gxc#!type-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!type-id-set!))
+         (%#define-runtime
+          &!type-id
+          gxc#&!type-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!type-id))
+         (%#define-runtime
+          &!type-id-set!
+          gxc#&!type-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!type-id-set!))
          (%#define-syntax !type |gxc[:0:]#!type|)
          (%#define-runtime !abort::t gxc#!abort::t)
-         (%#define-runtime !abort? gxc#!abort?)
-         (%#define-runtime make-!abort gxc#make-!abort)
-         (%#define-runtime !abort-id gxc#!abort-id)
-         (%#define-runtime !abort-id-set! gxc#!abort-id-set!)
-         (%#define-runtime &!abort-id gxc#&!abort-id)
-         (%#define-runtime &!abort-id-set! gxc#&!abort-id-set!)
+         (%#define-runtime
+          !abort?
+          gxc#!abort?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!abort?))
+         (%#define-runtime
+          make-!abort
+          gxc#make-!abort
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !abort)))
+         (%#define-runtime
+          !abort-id
+          gxc#!abort-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!abort-id))
+         (%#define-runtime
+          !abort-id-set!
+          gxc#!abort-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!abort-id-set!))
+         (%#define-runtime
+          &!abort-id
+          gxc#&!abort-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!abort-id))
+         (%#define-runtime
+          &!abort-id-set!
+          gxc#&!abort-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!abort-id-set!))
          (%#define-syntax !abort |gxc[:0:]#!abort|)
+         (%#define-runtime !unspecified::t gxc#!unspecified::t)
+         (%#define-runtime
+          !unspecified?
+          gxc#!unspecified?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!unspecified?))
+         (%#define-runtime
+          make-!unspecified
+          gxc#make-!unspecified
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !unspecified)))
+         (%#define-runtime
+          !unspecified-id
+          gxc#!unspecified-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!unspecified-id))
+         (%#define-runtime
+          !unspecified-id-set!
+          gxc#!unspecified-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!unspecified-id-set!))
+         (%#define-runtime
+          &!unspecified-id
+          gxc#&!unspecified-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!unspecified-id))
+         (%#define-runtime
+          &!unspecified-id-set!
+          gxc#&!unspecified-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!unspecified-id-set!))
+         (%#define-syntax !unspecified |gxc[:0:]#!unspecified|)
+         (%#define-runtime
+          unspecified-result
+          gxc#unspecified-result
+          inferred-type:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !unspecified)))
          (%#define-runtime !alias::t gxc#!alias::t)
-         (%#define-runtime !alias? gxc#!alias?)
-         (%#define-runtime make-!alias gxc#make-!alias)
-         (%#define-runtime !alias-id gxc#!alias-id)
-         (%#define-runtime !alias-id-set! gxc#!alias-id-set!)
-         (%#define-runtime &!alias-id gxc#&!alias-id)
-         (%#define-runtime &!alias-id-set! gxc#&!alias-id-set!)
+         (%#define-runtime
+          !alias?
+          gxc#!alias?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!alias?))
+         (%#define-runtime
+          make-!alias
+          gxc#make-!alias
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !alias)))
+         (%#define-runtime
+          !alias-id
+          gxc#!alias-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!alias-id))
+         (%#define-runtime
+          !alias-id-set!
+          gxc#!alias-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!alias-id-set!))
+         (%#define-runtime
+          &!alias-id
+          gxc#&!alias-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!alias-id))
+         (%#define-runtime
+          &!alias-id-set!
+          gxc#&!alias-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!alias-id-set!))
          (%#define-syntax !alias |gxc[:0:]#!alias|)
-         (%#define-runtime !nullable-type::t gxc#!nullable-type::t)
-         (%#define-runtime !nullable-type? gxc#!nullable-type?)
-         (%#define-runtime make-!nullable-type gxc#make-!nullable-type)
-         (%#define-runtime !nullable-type-base gxc#!nullable-type-base)
-         (%#define-runtime !nullable-type-id gxc#!nullable-type-id)
+         (%#define-runtime !union::t gxc#!union::t)
          (%#define-runtime
-          !nullable-type-base-set!
-          gxc#!nullable-type-base-set!)
-         (%#define-runtime !nullable-type-id-set! gxc#!nullable-type-id-set!)
-         (%#define-runtime &!nullable-type-base gxc#&!nullable-type-base)
-         (%#define-runtime &!nullable-type-id gxc#&!nullable-type-id)
+          !union?
+          gxc#!union?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!union?))
          (%#define-runtime
-          &!nullable-type-base-set!
-          gxc#&!nullable-type-base-set!)
-         (%#define-runtime &!nullable-type-id-set! gxc#&!nullable-type-id-set!)
-         (%#define-syntax !nullable-type |gxc[:0:]#!nullable-type|)
+          make-!union
+          gxc#make-!union
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !union)))
+         (%#define-runtime
+          !union-members
+          gxc#!union-members
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!union-members))
+         (%#define-runtime
+          !union-id
+          gxc#!union-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!union-id))
+         (%#define-runtime
+          !union-members-set!
+          gxc#!union-members-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!union-members-set!))
+         (%#define-runtime
+          !union-id-set!
+          gxc#!union-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!union-id-set!))
+         (%#define-runtime
+          &!union-members
+          gxc#&!union-members
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!union-members))
+         (%#define-runtime
+          &!union-id
+          gxc#&!union-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!union-id))
+         (%#define-runtime
+          &!union-members-set!
+          gxc#&!union-members-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!union-members-set!))
+         (%#define-runtime
+          &!union-id-set!
+          gxc#&!union-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!union-id-set!))
+         (%#define-syntax !union |gxc[:0:]#!union|)
+         (%#define-runtime union-type gxc#union-type)
+         (%#define-runtime !values::t gxc#!values::t)
+         (%#define-runtime
+          !values?
+          gxc#!values?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!values?))
+         (%#define-runtime
+          make-!values
+          gxc#make-!values
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !values)))
+         (%#define-runtime
+          !values-components
+          gxc#!values-components
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!values-components))
+         (%#define-runtime
+          !values-id
+          gxc#!values-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!values-id))
+         (%#define-runtime
+          !values-components-set!
+          gxc#!values-components-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!values-components-set!))
+         (%#define-runtime
+          !values-id-set!
+          gxc#!values-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!values-id-set!))
+         (%#define-runtime
+          &!values-components
+          gxc#&!values-components
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!values-components))
+         (%#define-runtime
+          &!values-id
+          gxc#&!values-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!values-id))
+         (%#define-runtime
+          &!values-components-set!
+          gxc#&!values-components-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!values-components-set!))
+         (%#define-runtime
+          &!values-id-set!
+          gxc#&!values-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!values-id-set!))
+         (%#define-syntax !values |gxc[:0:]#!values|)
+         (%#define-runtime !application::t gxc#!application::t)
+         (%#define-runtime
+          !application?
+          gxc#!application?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!application?))
+         (%#define-runtime
+          make-!application
+          gxc#make-!application
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !application)))
+         (%#define-runtime
+          !application-constructor
+          gxc#!application-constructor
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!application-constructor))
+         (%#define-runtime
+          !application-runtime
+          gxc#!application-runtime
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!application-runtime))
+         (%#define-runtime
+          !application-arguments
+          gxc#!application-arguments
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!application-arguments))
+         (%#define-runtime
+          !application-id
+          gxc#!application-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!application-id))
+         (%#define-runtime
+          !application-constructor-set!
+          gxc#!application-constructor-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!application-constructor-set!))
+         (%#define-runtime
+          !application-runtime-set!
+          gxc#!application-runtime-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!application-runtime-set!))
+         (%#define-runtime
+          !application-arguments-set!
+          gxc#!application-arguments-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!application-arguments-set!))
+         (%#define-runtime
+          !application-id-set!
+          gxc#!application-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!application-id-set!))
+         (%#define-runtime
+          &!application-constructor
+          gxc#&!application-constructor
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!application-constructor))
+         (%#define-runtime
+          &!application-runtime
+          gxc#&!application-runtime
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!application-runtime))
+         (%#define-runtime
+          &!application-arguments
+          gxc#&!application-arguments
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!application-arguments))
+         (%#define-runtime
+          &!application-id
+          gxc#&!application-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!application-id))
+         (%#define-runtime
+          &!application-constructor-set!
+          gxc#&!application-constructor-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!application-constructor-set!))
+         (%#define-runtime
+          &!application-runtime-set!
+          gxc#&!application-runtime-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!application-runtime-set!))
+         (%#define-runtime
+          &!application-arguments-set!
+          gxc#&!application-arguments-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!application-arguments-set!))
+         (%#define-runtime
+          &!application-id-set!
+          gxc#&!application-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!application-id-set!))
+         (%#define-syntax !application |gxc[:0:]#!application|)
+         (%#define-runtime values-type gxc#values-type)
+         (%#define-runtime !nullable::t gxc#!nullable::t)
+         (%#define-runtime
+          !nullable?
+          gxc#!nullable?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!nullable?))
+         (%#define-runtime
+          make-!nullable
+          gxc#make-!nullable
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !nullable)))
+         (%#define-runtime
+          !nullable-base
+          gxc#!nullable-base
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!nullable-base))
+         (%#define-runtime
+          !nullable-id
+          gxc#!nullable-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!nullable-id))
+         (%#define-runtime
+          !nullable-base-set!
+          gxc#!nullable-base-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!nullable-base-set!))
+         (%#define-runtime
+          !nullable-id-set!
+          gxc#!nullable-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!nullable-id-set!))
+         (%#define-runtime
+          &!nullable-base
+          gxc#&!nullable-base
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!nullable-base))
+         (%#define-runtime
+          &!nullable-id
+          gxc#&!nullable-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!nullable-id))
+         (%#define-runtime
+          &!nullable-base-set!
+          gxc#&!nullable-base-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!nullable-base-set!))
+         (%#define-runtime
+          &!nullable-id-set!
+          gxc#&!nullable-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!nullable-id-set!))
+         (%#define-syntax !nullable |gxc[:0:]#!nullable|)
          (%#define-runtime nullable-type gxc#nullable-type)
          (%#define-runtime !signature::t gxc#!signature::t)
-         (%#define-runtime !signature? gxc#!signature?)
-         (%#define-runtime make-!signature gxc#make-!signature)
-         (%#define-runtime !signature-return gxc#!signature-return)
-         (%#define-runtime !signature-effect gxc#!signature-effect)
-         (%#define-runtime !signature-arguments gxc#!signature-arguments)
-         (%#define-runtime !signature-unchecked gxc#!signature-unchecked)
-         (%#define-runtime !signature-origin gxc#!signature-origin)
-         (%#define-runtime !signature-return-set! gxc#!signature-return-set!)
-         (%#define-runtime !signature-effect-set! gxc#!signature-effect-set!)
+         (%#define-runtime
+          !signature?
+          gxc#!signature?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature?))
+         (%#define-runtime
+          make-!signature
+          gxc#make-!signature
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !signature)))
+         (%#define-runtime
+          !signature-return
+          gxc#!signature-return
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-return))
+         (%#define-runtime
+          !signature-effect
+          gxc#!signature-effect
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-effect))
+         (%#define-runtime
+          !signature-arguments
+          gxc#!signature-arguments
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-arguments))
+         (%#define-runtime
+          !signature-unchecked
+          gxc#!signature-unchecked
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-unchecked))
+         (%#define-runtime
+          !signature-origin
+          gxc#!signature-origin
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-origin))
+         (%#define-runtime
+          !signature-declared-return?
+          gxc#!signature-declared-return?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-declared-return?))
+         (%#define-runtime
+          !signature-return-set!
+          gxc#!signature-return-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-return-set!))
+         (%#define-runtime
+          !signature-effect-set!
+          gxc#!signature-effect-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-effect-set!))
          (%#define-runtime
           !signature-arguments-set!
-          gxc#!signature-arguments-set!)
+          gxc#!signature-arguments-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-arguments-set!))
          (%#define-runtime
           !signature-unchecked-set!
-          gxc#!signature-unchecked-set!)
-         (%#define-runtime !signature-origin-set! gxc#!signature-origin-set!)
-         (%#define-runtime &!signature-return gxc#&!signature-return)
-         (%#define-runtime &!signature-effect gxc#&!signature-effect)
-         (%#define-runtime &!signature-arguments gxc#&!signature-arguments)
-         (%#define-runtime &!signature-unchecked gxc#&!signature-unchecked)
-         (%#define-runtime &!signature-origin gxc#&!signature-origin)
-         (%#define-runtime &!signature-return-set! gxc#&!signature-return-set!)
-         (%#define-runtime &!signature-effect-set! gxc#&!signature-effect-set!)
+          gxc#!signature-unchecked-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-unchecked-set!))
+         (%#define-runtime
+          !signature-origin-set!
+          gxc#!signature-origin-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-origin-set!))
+         (%#define-runtime
+          !signature-declared-return?-set!
+          gxc#!signature-declared-return?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!signature-declared-return?-set!))
+         (%#define-runtime
+          &!signature-return
+          gxc#&!signature-return
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-return))
+         (%#define-runtime
+          &!signature-effect
+          gxc#&!signature-effect
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-effect))
+         (%#define-runtime
+          &!signature-arguments
+          gxc#&!signature-arguments
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-arguments))
+         (%#define-runtime
+          &!signature-unchecked
+          gxc#&!signature-unchecked
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-unchecked))
+         (%#define-runtime
+          &!signature-origin
+          gxc#&!signature-origin
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-origin))
+         (%#define-runtime
+          &!signature-declared-return?
+          gxc#&!signature-declared-return?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-declared-return?))
+         (%#define-runtime
+          &!signature-return-set!
+          gxc#&!signature-return-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-return-set!))
+         (%#define-runtime
+          &!signature-effect-set!
+          gxc#&!signature-effect-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-effect-set!))
          (%#define-runtime
           &!signature-arguments-set!
-          gxc#&!signature-arguments-set!)
+          gxc#&!signature-arguments-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-arguments-set!))
          (%#define-runtime
           &!signature-unchecked-set!
-          gxc#&!signature-unchecked-set!)
-         (%#define-runtime &!signature-origin-set! gxc#&!signature-origin-set!)
+          gxc#&!signature-unchecked-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-unchecked-set!))
+         (%#define-runtime
+          &!signature-origin-set!
+          gxc#&!signature-origin-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-origin-set!))
+         (%#define-runtime
+          &!signature-declared-return?-set!
+          gxc#&!signature-declared-return?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!signature-declared-return?-set!))
          (%#define-syntax !signature |gxc[:0:]#!signature|)
          (%#define-runtime !procedure::t gxc#!procedure::t)
-         (%#define-runtime !procedure? gxc#!procedure?)
-         (%#define-runtime !procedure-signature gxc#!procedure-signature)
-         (%#define-runtime !procedure-id gxc#!procedure-id)
+         (%#define-runtime
+          !procedure?
+          gxc#!procedure?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!procedure?))
+         (%#define-runtime
+          !procedure-signature
+          gxc#!procedure-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!procedure-signature))
+         (%#define-runtime
+          !procedure-id
+          gxc#!procedure-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!procedure-id))
          (%#define-runtime
           !procedure-unchecked-signature-set!
-          gxc#!procedure-unchecked-signature-set!)
-         (%#define-runtime !procedure-id-set! gxc#!procedure-id-set!)
-         (%#define-runtime &!procedure-signature gxc#&!procedure-signature)
-         (%#define-runtime &!procedure-id gxc#&!procedure-id)
+          gxc#!procedure-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!procedure-unchecked-signature-set!))
+         (%#define-runtime
+          !procedure-id-set!
+          gxc#!procedure-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!procedure-id-set!))
+         (%#define-runtime
+          &!procedure-signature
+          gxc#&!procedure-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!procedure-signature))
+         (%#define-runtime
+          &!procedure-id
+          gxc#&!procedure-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!procedure-id))
          (%#define-runtime
           &!procedure-unchecked-signature-set!
-          gxc#&!procedure-unchecked-signature-set!)
-         (%#define-runtime &!procedure-id-set! gxc#&!procedure-id-set!)
+          gxc#&!procedure-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!procedure-unchecked-signature-set!))
+         (%#define-runtime
+          &!procedure-id-set!
+          gxc#&!procedure-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!procedure-id-set!))
          (%#define-syntax !procedure |gxc[:0:]#!procedure|)
          (%#define-syntax @make-!procedure |gxc[:0:]#@make-!procedure|)
          (%#define-runtime __make-!procedure gxc#__make-!procedure)
          (%#define-runtime
           make-!procedure
           gxc#make-!procedure
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#make-!procedure)
           macro:
           @make-!procedure)
          (%#define-syntax
@@ -165,89 +1068,397 @@ namespace: gxc
          (%#define-runtime
           !procedure-signature-set!
           gxc#!procedure-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!procedure-signature-set!)
           macro:
           @!procedure-signature-set!)
          (%#define-runtime !class-meta::t gxc#!class-meta::t)
-         (%#define-runtime !class-meta? gxc#!class-meta?)
-         (%#define-runtime make-!class-meta gxc#make-!class-meta)
-         (%#define-runtime !class-meta-class gxc#!class-meta-class)
-         (%#define-runtime !class-meta-id gxc#!class-meta-id)
-         (%#define-runtime !class-meta-class-set! gxc#!class-meta-class-set!)
-         (%#define-runtime !class-meta-id-set! gxc#!class-meta-id-set!)
-         (%#define-runtime &!class-meta-class gxc#&!class-meta-class)
-         (%#define-runtime &!class-meta-id gxc#&!class-meta-id)
-         (%#define-runtime &!class-meta-class-set! gxc#&!class-meta-class-set!)
-         (%#define-runtime &!class-meta-id-set! gxc#&!class-meta-id-set!)
+         (%#define-runtime
+          !class-meta?
+          gxc#!class-meta?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-meta?))
+         (%#define-runtime
+          make-!class-meta
+          gxc#make-!class-meta
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !class-meta)))
+         (%#define-runtime
+          !class-meta-class
+          gxc#!class-meta-class
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-meta-class))
+         (%#define-runtime
+          !class-meta-id
+          gxc#!class-meta-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-meta-id))
+         (%#define-runtime
+          !class-meta-class-set!
+          gxc#!class-meta-class-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-meta-class-set!))
+         (%#define-runtime
+          !class-meta-id-set!
+          gxc#!class-meta-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-meta-id-set!))
+         (%#define-runtime
+          &!class-meta-class
+          gxc#&!class-meta-class
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-meta-class))
+         (%#define-runtime
+          &!class-meta-id
+          gxc#&!class-meta-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-meta-id))
+         (%#define-runtime
+          &!class-meta-class-set!
+          gxc#&!class-meta-class-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-meta-class-set!))
+         (%#define-runtime
+          &!class-meta-id-set!
+          gxc#&!class-meta-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-meta-id-set!))
          (%#define-syntax !class-meta |gxc[:0:]#!class-meta|)
          (%#define-runtime !class::t gxc#!class::t)
-         (%#define-runtime !class? gxc#!class?)
-         (%#define-runtime make-!class gxc#make-!class)
-         (%#define-runtime !class-super gxc#!class-super)
-         (%#define-runtime !class-precedence-list gxc#!class-precedence-list)
-         (%#define-runtime !class-slots gxc#!class-slots)
-         (%#define-runtime !class-fields gxc#!class-fields)
-         (%#define-runtime !class-constructor gxc#!class-constructor)
-         (%#define-runtime !class-struct? gxc#!class-struct?)
-         (%#define-runtime !class-final? gxc#!class-final?)
-         (%#define-runtime !class-system? gxc#!class-system?)
-         (%#define-runtime !class-metaclass gxc#!class-metaclass)
-         (%#define-runtime !class-methods gxc#!class-methods)
-         (%#define-runtime !class-id gxc#!class-id)
-         (%#define-runtime !class-super-set! gxc#!class-super-set!)
+         (%#define-runtime
+          !class?
+          gxc#!class?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class?))
+         (%#define-runtime
+          make-!class
+          gxc#make-!class
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !class)))
+         (%#define-runtime
+          !class-super
+          gxc#!class-super
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-super))
+         (%#define-runtime
+          !class-precedence-list
+          gxc#!class-precedence-list
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-precedence-list))
+         (%#define-runtime
+          !class-slots
+          gxc#!class-slots
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-slots))
+         (%#define-runtime
+          !class-fields
+          gxc#!class-fields
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-fields))
+         (%#define-runtime
+          !class-constructor
+          gxc#!class-constructor
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-constructor))
+         (%#define-runtime
+          !class-struct?
+          gxc#!class-struct?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-struct?))
+         (%#define-runtime
+          !class-final?
+          gxc#!class-final?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-final?))
+         (%#define-runtime
+          !class-system?
+          gxc#!class-system?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-system?))
+         (%#define-runtime
+          !class-metaclass
+          gxc#!class-metaclass
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-metaclass))
+         (%#define-runtime
+          !class-methods
+          gxc#!class-methods
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-methods))
+         (%#define-runtime
+          !class-template
+          gxc#!class-template
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-template))
+         (%#define-runtime
+          !class-interface-descriptor
+          gxc#!class-interface-descriptor
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-interface-descriptor))
+         (%#define-runtime
+          !class-id
+          gxc#!class-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-id))
+         (%#define-runtime
+          !class-super-set!
+          gxc#!class-super-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-super-set!))
          (%#define-runtime
           !class-precedence-list-set!
-          gxc#!class-precedence-list-set!)
-         (%#define-runtime !class-slots-set! gxc#!class-slots-set!)
-         (%#define-runtime !class-fields-set! gxc#!class-fields-set!)
-         (%#define-runtime !class-constructor-set! gxc#!class-constructor-set!)
-         (%#define-runtime !class-struct?-set! gxc#!class-struct?-set!)
-         (%#define-runtime !class-final?-set! gxc#!class-final?-set!)
-         (%#define-runtime !class-system?-set! gxc#!class-system?-set!)
-         (%#define-runtime !class-metaclass-set! gxc#!class-metaclass-set!)
-         (%#define-runtime !class-methods-set! gxc#!class-methods-set!)
-         (%#define-runtime !class-id-set! gxc#!class-id-set!)
-         (%#define-runtime &!class-super gxc#&!class-super)
-         (%#define-runtime &!class-precedence-list gxc#&!class-precedence-list)
-         (%#define-runtime &!class-slots gxc#&!class-slots)
-         (%#define-runtime &!class-fields gxc#&!class-fields)
-         (%#define-runtime &!class-constructor gxc#&!class-constructor)
-         (%#define-runtime &!class-struct? gxc#&!class-struct?)
-         (%#define-runtime &!class-final? gxc#&!class-final?)
-         (%#define-runtime &!class-system? gxc#&!class-system?)
-         (%#define-runtime &!class-metaclass gxc#&!class-metaclass)
-         (%#define-runtime &!class-methods gxc#&!class-methods)
-         (%#define-runtime &!class-id gxc#&!class-id)
-         (%#define-runtime &!class-super-set! gxc#&!class-super-set!)
+          gxc#!class-precedence-list-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-precedence-list-set!))
+         (%#define-runtime
+          !class-slots-set!
+          gxc#!class-slots-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-slots-set!))
+         (%#define-runtime
+          !class-fields-set!
+          gxc#!class-fields-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-fields-set!))
+         (%#define-runtime
+          !class-constructor-set!
+          gxc#!class-constructor-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-constructor-set!))
+         (%#define-runtime
+          !class-struct?-set!
+          gxc#!class-struct?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-struct?-set!))
+         (%#define-runtime
+          !class-final?-set!
+          gxc#!class-final?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-final?-set!))
+         (%#define-runtime
+          !class-system?-set!
+          gxc#!class-system?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-system?-set!))
+         (%#define-runtime
+          !class-metaclass-set!
+          gxc#!class-metaclass-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-metaclass-set!))
+         (%#define-runtime
+          !class-unchecked-methods-set!
+          gxc#!class-unchecked-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-unchecked-methods-set!))
+         (%#define-runtime
+          !class-template-set!
+          gxc#!class-template-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-template-set!))
+         (%#define-runtime
+          !class-interface-descriptor-set!
+          gxc#!class-interface-descriptor-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-interface-descriptor-set!))
+         (%#define-runtime
+          !class-id-set!
+          gxc#!class-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-id-set!))
+         (%#define-runtime
+          &!class-super
+          gxc#&!class-super
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-super))
+         (%#define-runtime
+          &!class-precedence-list
+          gxc#&!class-precedence-list
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-precedence-list))
+         (%#define-runtime
+          &!class-slots
+          gxc#&!class-slots
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-slots))
+         (%#define-runtime
+          &!class-fields
+          gxc#&!class-fields
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-fields))
+         (%#define-runtime
+          &!class-constructor
+          gxc#&!class-constructor
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-constructor))
+         (%#define-runtime
+          &!class-struct?
+          gxc#&!class-struct?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-struct?))
+         (%#define-runtime
+          &!class-final?
+          gxc#&!class-final?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-final?))
+         (%#define-runtime
+          &!class-system?
+          gxc#&!class-system?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-system?))
+         (%#define-runtime
+          &!class-metaclass
+          gxc#&!class-metaclass
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-metaclass))
+         (%#define-runtime
+          &!class-methods
+          gxc#&!class-methods
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-methods))
+         (%#define-runtime
+          &!class-template
+          gxc#&!class-template
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-template))
+         (%#define-runtime
+          &!class-interface-descriptor
+          gxc#&!class-interface-descriptor
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-interface-descriptor))
+         (%#define-runtime
+          &!class-id
+          gxc#&!class-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-id))
+         (%#define-runtime
+          &!class-super-set!
+          gxc#&!class-super-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-super-set!))
          (%#define-runtime
           &!class-precedence-list-set!
-          gxc#&!class-precedence-list-set!)
-         (%#define-runtime &!class-slots-set! gxc#&!class-slots-set!)
-         (%#define-runtime &!class-fields-set! gxc#&!class-fields-set!)
+          gxc#&!class-precedence-list-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-precedence-list-set!))
+         (%#define-runtime
+          &!class-slots-set!
+          gxc#&!class-slots-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-slots-set!))
+         (%#define-runtime
+          &!class-fields-set!
+          gxc#&!class-fields-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-fields-set!))
          (%#define-runtime
           &!class-constructor-set!
-          gxc#&!class-constructor-set!)
-         (%#define-runtime &!class-struct?-set! gxc#&!class-struct?-set!)
-         (%#define-runtime &!class-final?-set! gxc#&!class-final?-set!)
-         (%#define-runtime &!class-system?-set! gxc#&!class-system?-set!)
-         (%#define-runtime &!class-metaclass-set! gxc#&!class-metaclass-set!)
-         (%#define-runtime &!class-methods-set! gxc#&!class-methods-set!)
-         (%#define-runtime &!class-id-set! gxc#&!class-id-set!)
+          gxc#&!class-constructor-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-constructor-set!))
+         (%#define-runtime
+          &!class-struct?-set!
+          gxc#&!class-struct?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-struct?-set!))
+         (%#define-runtime
+          &!class-final?-set!
+          gxc#&!class-final?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-final?-set!))
+         (%#define-runtime
+          &!class-system?-set!
+          gxc#&!class-system?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-system?-set!))
+         (%#define-runtime
+          &!class-metaclass-set!
+          gxc#&!class-metaclass-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-metaclass-set!))
+         (%#define-runtime
+          &!class-unchecked-methods-set!
+          gxc#&!class-unchecked-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-unchecked-methods-set!))
+         (%#define-runtime
+          &!class-template-set!
+          gxc#&!class-template-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-template-set!))
+         (%#define-runtime
+          &!class-interface-descriptor-set!
+          gxc#&!class-interface-descriptor-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-interface-descriptor-set!))
+         (%#define-runtime
+          &!class-id-set!
+          gxc#&!class-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!class-id-set!))
          (%#define-syntax !class |gxc[:0:]#!class|)
+         (%#define-syntax @!class-methods-set! |gxc[:0:]#@!class-methods-set!|)
+         (%#define-runtime __!class-methods-set! gxc#__!class-methods-set!)
+         (%#define-runtime
+          !class-methods-set!
+          gxc#!class-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!class-methods-set!)
+          macro:
+          @!class-methods-set!)
          (%#define-runtime !predicate::t gxc#!predicate::t)
-         (%#define-runtime !predicate? gxc#!predicate?)
-         (%#define-runtime make-!predicate gxc#make-!predicate)
-         (%#define-runtime !predicate-signature gxc#!predicate-signature)
-         (%#define-runtime !predicate-id gxc#!predicate-id)
+         (%#define-runtime
+          !predicate?
+          gxc#!predicate?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!predicate?))
+         (%#define-runtime
+          make-!predicate
+          gxc#make-!predicate
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !predicate)))
+         (%#define-runtime
+          !predicate-id
+          gxc#!predicate-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!predicate-id))
+         (%#define-runtime
+          !predicate-signature
+          gxc#!predicate-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!predicate-signature))
+         (%#define-runtime
+          !predicate-id-set!
+          gxc#!predicate-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!predicate-id-set!))
          (%#define-runtime
           !predicate-unchecked-signature-set!
-          gxc#!predicate-unchecked-signature-set!)
-         (%#define-runtime !predicate-id-set! gxc#!predicate-id-set!)
-         (%#define-runtime &!predicate-signature gxc#&!predicate-signature)
-         (%#define-runtime &!predicate-id gxc#&!predicate-id)
+          gxc#!predicate-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!predicate-unchecked-signature-set!))
+         (%#define-runtime
+          &!predicate-id
+          gxc#&!predicate-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!predicate-id))
+         (%#define-runtime
+          &!predicate-signature
+          gxc#&!predicate-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!predicate-signature))
+         (%#define-runtime
+          &!predicate-id-set!
+          gxc#&!predicate-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!predicate-id-set!))
          (%#define-runtime
           &!predicate-unchecked-signature-set!
-          gxc#&!predicate-unchecked-signature-set!)
-         (%#define-runtime &!predicate-id-set! gxc#&!predicate-id-set!)
+          gxc#&!predicate-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!predicate-unchecked-signature-set!))
          (%#define-syntax !predicate |gxc[:0:]#!predicate|)
          (%#define-syntax
           @!predicate-signature-set!
@@ -258,23 +1469,198 @@ namespace: gxc
          (%#define-runtime
           !predicate-signature-set!
           gxc#!predicate-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!predicate-signature-set!)
           macro:
           @!predicate-signature-set!)
+         (%#define-runtime !instance-predicate::t gxc#!instance-predicate::t)
+         (%#define-runtime
+          !instance-predicate?
+          gxc#!instance-predicate?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!instance-predicate?))
+         (%#define-runtime
+          make-!instance-predicate
+          gxc#make-!instance-predicate
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !instance-predicate)))
+         (%#define-runtime
+          !instance-predicate-id
+          gxc#!instance-predicate-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!instance-predicate-id))
+         (%#define-runtime
+          !instance-predicate-signature
+          gxc#!instance-predicate-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!instance-predicate-signature))
+         (%#define-runtime
+          !instance-predicate-id-set!
+          gxc#!instance-predicate-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!instance-predicate-id-set!))
+         (%#define-runtime
+          !instance-predicate-unchecked-signature-set!
+          gxc#!instance-predicate-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!instance-predicate-unchecked-signature-set!))
+         (%#define-runtime
+          &!instance-predicate-id
+          gxc#&!instance-predicate-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!instance-predicate-id))
+         (%#define-runtime
+          &!instance-predicate-signature
+          gxc#&!instance-predicate-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!instance-predicate-signature))
+         (%#define-runtime
+          &!instance-predicate-id-set!
+          gxc#&!instance-predicate-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!instance-predicate-id-set!))
+         (%#define-runtime
+          &!instance-predicate-unchecked-signature-set!
+          gxc#&!instance-predicate-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!instance-predicate-unchecked-signature-set!))
+         (%#define-syntax !instance-predicate |gxc[:0:]#!instance-predicate|)
+         (%#define-syntax
+          @!instance-predicate-signature-set!
+          |gxc[:0:]#@!instance-predicate-signature-set!|)
+         (%#define-runtime
+          __!instance-predicate-signature-set!
+          gxc#__!instance-predicate-signature-set!)
+         (%#define-runtime
+          !instance-predicate-signature-set!
+          gxc#!instance-predicate-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!instance-predicate-signature-set!)
+          macro:
+          @!instance-predicate-signature-set!)
+         (%#define-runtime
+          !interface-satisfiability-predicate::t
+          gxc#!interface-satisfiability-predicate::t)
+         (%#define-runtime
+          !interface-satisfiability-predicate?
+          gxc#!interface-satisfiability-predicate?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface-satisfiability-predicate?))
+         (%#define-runtime
+          make-!interface-satisfiability-predicate
+          gxc#make-!interface-satisfiability-predicate
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !interface-satisfiability-predicate)))
+         (%#define-runtime
+          !interface-satisfiability-predicate-id
+          gxc#!interface-satisfiability-predicate-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface-satisfiability-predicate-id))
+         (%#define-runtime
+          !interface-satisfiability-predicate-signature
+          gxc#!interface-satisfiability-predicate-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface-satisfiability-predicate-signature))
+         (%#define-runtime
+          !interface-satisfiability-predicate-id-set!
+          gxc#!interface-satisfiability-predicate-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface-satisfiability-predicate-id-set!))
+         (%#define-runtime
+          !interface-satisfiability-predicate-unchecked-signature-set!
+          gxc#!interface-satisfiability-predicate-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface-satisfiability-predicate-unchecked-signature-set!))
+         (%#define-runtime
+          &!interface-satisfiability-predicate-id
+          gxc#&!interface-satisfiability-predicate-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!interface-satisfiability-predicate-id))
+         (%#define-runtime
+          &!interface-satisfiability-predicate-signature
+          gxc#&!interface-satisfiability-predicate-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!interface-satisfiability-predicate-signature))
+         (%#define-runtime
+          &!interface-satisfiability-predicate-id-set!
+          gxc#&!interface-satisfiability-predicate-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!interface-satisfiability-predicate-id-set!))
+         (%#define-runtime
+          &!interface-satisfiability-predicate-unchecked-signature-set!
+          gxc#&!interface-satisfiability-predicate-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!interface-satisfiability-predicate-unchecked-signature-set!))
+         (%#define-syntax
+          !interface-satisfiability-predicate
+          |gxc[:0:]#!interface-satisfiability-predicate|)
+         (%#define-syntax
+          @!interface-satisfiability-predicate-signature-set!
+          |gxc[:0:]#@!interface-satisfiability-predicate-signature-set!|)
+         (%#define-runtime
+          __!interface-satisfiability-predicate-signature-set!
+          gxc#__!interface-satisfiability-predicate-signature-set!)
+         (%#define-runtime
+          !interface-satisfiability-predicate-signature-set!
+          gxc#!interface-satisfiability-predicate-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface-satisfiability-predicate-signature-set!)
+          macro:
+          @!interface-satisfiability-predicate-signature-set!)
          (%#define-runtime !constructor::t gxc#!constructor::t)
-         (%#define-runtime !constructor? gxc#!constructor?)
-         (%#define-runtime make-!constructor gxc#make-!constructor)
-         (%#define-runtime !constructor-signature gxc#!constructor-signature)
-         (%#define-runtime !constructor-id gxc#!constructor-id)
+         (%#define-runtime
+          !constructor?
+          gxc#!constructor?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!constructor?))
+         (%#define-runtime
+          make-!constructor
+          gxc#make-!constructor
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !constructor)))
+         (%#define-runtime
+          !constructor-id
+          gxc#!constructor-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!constructor-id))
+         (%#define-runtime
+          !constructor-signature
+          gxc#!constructor-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!constructor-signature))
+         (%#define-runtime
+          !constructor-id-set!
+          gxc#!constructor-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!constructor-id-set!))
          (%#define-runtime
           !constructor-unchecked-signature-set!
-          gxc#!constructor-unchecked-signature-set!)
-         (%#define-runtime !constructor-id-set! gxc#!constructor-id-set!)
-         (%#define-runtime &!constructor-signature gxc#&!constructor-signature)
-         (%#define-runtime &!constructor-id gxc#&!constructor-id)
+          gxc#!constructor-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!constructor-unchecked-signature-set!))
+         (%#define-runtime
+          &!constructor-id
+          gxc#&!constructor-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!constructor-id))
+         (%#define-runtime
+          &!constructor-signature
+          gxc#&!constructor-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!constructor-signature))
+         (%#define-runtime
+          &!constructor-id-set!
+          gxc#&!constructor-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!constructor-id-set!))
          (%#define-runtime
           &!constructor-unchecked-signature-set!
-          gxc#&!constructor-unchecked-signature-set!)
-         (%#define-runtime &!constructor-id-set! gxc#&!constructor-id-set!)
+          gxc#&!constructor-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!constructor-unchecked-signature-set!))
          (%#define-syntax !constructor |gxc[:0:]#!constructor|)
          (%#define-syntax
           @!constructor-signature-set!
@@ -285,33 +1671,102 @@ namespace: gxc
          (%#define-runtime
           !constructor-signature-set!
           gxc#!constructor-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!constructor-signature-set!)
           macro:
           @!constructor-signature-set!)
          (%#define-runtime !accessor::t gxc#!accessor::t)
-         (%#define-runtime !accessor? gxc#!accessor?)
-         (%#define-runtime make-!accessor gxc#make-!accessor)
-         (%#define-runtime !accessor-slot gxc#!accessor-slot)
-         (%#define-runtime !accessor-checked? gxc#!accessor-checked?)
-         (%#define-runtime !accessor-signature gxc#!accessor-signature)
-         (%#define-runtime !accessor-id gxc#!accessor-id)
-         (%#define-runtime !accessor-slot-set! gxc#!accessor-slot-set!)
-         (%#define-runtime !accessor-checked?-set! gxc#!accessor-checked?-set!)
+         (%#define-runtime
+          !accessor?
+          gxc#!accessor?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!accessor?))
+         (%#define-runtime
+          make-!accessor
+          gxc#make-!accessor
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !accessor)))
+         (%#define-runtime
+          !accessor-slot
+          gxc#!accessor-slot
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!accessor-slot))
+         (%#define-runtime
+          !accessor-checked?
+          gxc#!accessor-checked?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!accessor-checked?))
+         (%#define-runtime
+          !accessor-id
+          gxc#!accessor-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!accessor-id))
+         (%#define-runtime
+          !accessor-signature
+          gxc#!accessor-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!accessor-signature))
+         (%#define-runtime
+          !accessor-slot-set!
+          gxc#!accessor-slot-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!accessor-slot-set!))
+         (%#define-runtime
+          !accessor-checked?-set!
+          gxc#!accessor-checked?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!accessor-checked?-set!))
+         (%#define-runtime
+          !accessor-id-set!
+          gxc#!accessor-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!accessor-id-set!))
          (%#define-runtime
           !accessor-unchecked-signature-set!
-          gxc#!accessor-unchecked-signature-set!)
-         (%#define-runtime !accessor-id-set! gxc#!accessor-id-set!)
-         (%#define-runtime &!accessor-slot gxc#&!accessor-slot)
-         (%#define-runtime &!accessor-checked? gxc#&!accessor-checked?)
-         (%#define-runtime &!accessor-signature gxc#&!accessor-signature)
-         (%#define-runtime &!accessor-id gxc#&!accessor-id)
-         (%#define-runtime &!accessor-slot-set! gxc#&!accessor-slot-set!)
+          gxc#!accessor-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!accessor-unchecked-signature-set!))
+         (%#define-runtime
+          &!accessor-slot
+          gxc#&!accessor-slot
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!accessor-slot))
+         (%#define-runtime
+          &!accessor-checked?
+          gxc#&!accessor-checked?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!accessor-checked?))
+         (%#define-runtime
+          &!accessor-id
+          gxc#&!accessor-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!accessor-id))
+         (%#define-runtime
+          &!accessor-signature
+          gxc#&!accessor-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!accessor-signature))
+         (%#define-runtime
+          &!accessor-slot-set!
+          gxc#&!accessor-slot-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!accessor-slot-set!))
          (%#define-runtime
           &!accessor-checked?-set!
-          gxc#&!accessor-checked?-set!)
+          gxc#&!accessor-checked?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!accessor-checked?-set!))
+         (%#define-runtime
+          &!accessor-id-set!
+          gxc#&!accessor-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!accessor-id-set!))
          (%#define-runtime
           &!accessor-unchecked-signature-set!
-          gxc#&!accessor-unchecked-signature-set!)
-         (%#define-runtime &!accessor-id-set! gxc#&!accessor-id-set!)
+          gxc#&!accessor-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!accessor-unchecked-signature-set!))
          (%#define-syntax !accessor |gxc[:0:]#!accessor|)
          (%#define-syntax
           @!accessor-signature-set!
@@ -322,31 +1777,102 @@ namespace: gxc
          (%#define-runtime
           !accessor-signature-set!
           gxc#!accessor-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!accessor-signature-set!)
           macro:
           @!accessor-signature-set!)
          (%#define-runtime !mutator::t gxc#!mutator::t)
-         (%#define-runtime !mutator? gxc#!mutator?)
-         (%#define-runtime make-!mutator gxc#make-!mutator)
-         (%#define-runtime !mutator-slot gxc#!mutator-slot)
-         (%#define-runtime !mutator-checked? gxc#!mutator-checked?)
-         (%#define-runtime !mutator-signature gxc#!mutator-signature)
-         (%#define-runtime !mutator-id gxc#!mutator-id)
-         (%#define-runtime !mutator-slot-set! gxc#!mutator-slot-set!)
-         (%#define-runtime !mutator-checked?-set! gxc#!mutator-checked?-set!)
+         (%#define-runtime
+          !mutator?
+          gxc#!mutator?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!mutator?))
+         (%#define-runtime
+          make-!mutator
+          gxc#make-!mutator
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !mutator)))
+         (%#define-runtime
+          !mutator-slot
+          gxc#!mutator-slot
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!mutator-slot))
+         (%#define-runtime
+          !mutator-checked?
+          gxc#!mutator-checked?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!mutator-checked?))
+         (%#define-runtime
+          !mutator-id
+          gxc#!mutator-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!mutator-id))
+         (%#define-runtime
+          !mutator-signature
+          gxc#!mutator-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!mutator-signature))
+         (%#define-runtime
+          !mutator-slot-set!
+          gxc#!mutator-slot-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!mutator-slot-set!))
+         (%#define-runtime
+          !mutator-checked?-set!
+          gxc#!mutator-checked?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!mutator-checked?-set!))
+         (%#define-runtime
+          !mutator-id-set!
+          gxc#!mutator-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!mutator-id-set!))
          (%#define-runtime
           !mutator-unchecked-signature-set!
-          gxc#!mutator-unchecked-signature-set!)
-         (%#define-runtime !mutator-id-set! gxc#!mutator-id-set!)
-         (%#define-runtime &!mutator-slot gxc#&!mutator-slot)
-         (%#define-runtime &!mutator-checked? gxc#&!mutator-checked?)
-         (%#define-runtime &!mutator-signature gxc#&!mutator-signature)
-         (%#define-runtime &!mutator-id gxc#&!mutator-id)
-         (%#define-runtime &!mutator-slot-set! gxc#&!mutator-slot-set!)
-         (%#define-runtime &!mutator-checked?-set! gxc#&!mutator-checked?-set!)
+          gxc#!mutator-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!mutator-unchecked-signature-set!))
+         (%#define-runtime
+          &!mutator-slot
+          gxc#&!mutator-slot
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!mutator-slot))
+         (%#define-runtime
+          &!mutator-checked?
+          gxc#&!mutator-checked?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!mutator-checked?))
+         (%#define-runtime
+          &!mutator-id
+          gxc#&!mutator-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!mutator-id))
+         (%#define-runtime
+          &!mutator-signature
+          gxc#&!mutator-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!mutator-signature))
+         (%#define-runtime
+          &!mutator-slot-set!
+          gxc#&!mutator-slot-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!mutator-slot-set!))
+         (%#define-runtime
+          &!mutator-checked?-set!
+          gxc#&!mutator-checked?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!mutator-checked?-set!))
+         (%#define-runtime
+          &!mutator-id-set!
+          gxc#&!mutator-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!mutator-id-set!))
          (%#define-runtime
           &!mutator-unchecked-signature-set!
-          gxc#&!mutator-unchecked-signature-set!)
-         (%#define-runtime &!mutator-id-set! gxc#&!mutator-id-set!)
+          gxc#&!mutator-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!mutator-unchecked-signature-set!))
          (%#define-syntax !mutator |gxc[:0:]#!mutator|)
          (%#define-syntax
           @!mutator-signature-set!
@@ -357,59 +1883,657 @@ namespace: gxc
          (%#define-runtime
           !mutator-signature-set!
           gxc#!mutator-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!mutator-signature-set!)
           macro:
           @!mutator-signature-set!)
+         (%#define-runtime !fn::t gxc#!fn::t)
+         (%#define-runtime
+          !fn?
+          gxc#!fn?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn?))
+         (%#define-runtime
+          !fn-arms
+          gxc#!fn-arms
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arms))
+         (%#define-runtime
+          !fn-verified?
+          gxc#!fn-verified?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-verified?))
+         (%#define-runtime
+          !fn-id
+          gxc#!fn-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-id))
+         (%#define-runtime
+          !fn-signature
+          gxc#!fn-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-signature))
+         (%#define-runtime
+          !fn-arms-set!
+          gxc#!fn-arms-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arms-set!))
+         (%#define-runtime
+          !fn-verified?-set!
+          gxc#!fn-verified?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-verified?-set!))
+         (%#define-runtime
+          !fn-id-set!
+          gxc#!fn-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-id-set!))
+         (%#define-runtime
+          !fn-unchecked-signature-set!
+          gxc#!fn-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-unchecked-signature-set!))
+         (%#define-runtime
+          &!fn-arms
+          gxc#&!fn-arms
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arms))
+         (%#define-runtime
+          &!fn-verified?
+          gxc#&!fn-verified?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-verified?))
+         (%#define-runtime
+          &!fn-id
+          gxc#&!fn-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-id))
+         (%#define-runtime
+          &!fn-signature
+          gxc#&!fn-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-signature))
+         (%#define-runtime
+          &!fn-arms-set!
+          gxc#&!fn-arms-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arms-set!))
+         (%#define-runtime
+          &!fn-verified?-set!
+          gxc#&!fn-verified?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-verified?-set!))
+         (%#define-runtime
+          &!fn-id-set!
+          gxc#&!fn-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-id-set!))
+         (%#define-runtime
+          &!fn-unchecked-signature-set!
+          gxc#&!fn-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-unchecked-signature-set!))
+         (%#define-syntax !fn |gxc[:0:]#!fn|)
+         (%#define-syntax @make-!fn |gxc[:0:]#@make-!fn|)
+         (%#define-runtime __make-!fn gxc#__make-!fn)
+         (%#define-runtime
+          make-!fn
+          gxc#make-!fn
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#make-!fn)
+          macro:
+          @make-!fn)
+         (%#define-syntax @!fn-signature-set! |gxc[:0:]#@!fn-signature-set!|)
+         (%#define-runtime __!fn-signature-set! gxc#__!fn-signature-set!)
+         (%#define-runtime
+          !fn-signature-set!
+          gxc#!fn-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-signature-set!)
+          macro:
+          @!fn-signature-set!)
+         (%#define-runtime !fn-arm::t gxc#!fn-arm::t)
+         (%#define-runtime
+          !fn-arm?
+          gxc#!fn-arm?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm?))
+         (%#define-runtime
+          make-!fn-arm
+          gxc#make-!fn-arm
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !fn-arm)))
+         (%#define-runtime
+          !fn-arm-minimum
+          gxc#!fn-arm-minimum
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-minimum))
+         (%#define-runtime
+          !fn-arm-positional
+          gxc#!fn-arm-positional
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-positional))
+         (%#define-runtime
+          !fn-arm-rest
+          gxc#!fn-arm-rest
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-rest))
+         (%#define-runtime
+          !fn-arm-keywords
+          gxc#!fn-arm-keywords
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-keywords))
+         (%#define-runtime
+          !fn-arm-other-keys?
+          gxc#!fn-arm-other-keys?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-other-keys?))
+         (%#define-runtime
+          !fn-arm-result
+          gxc#!fn-arm-result
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-result))
+         (%#define-runtime
+          !fn-arm-minimum-set!
+          gxc#!fn-arm-minimum-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-minimum-set!))
+         (%#define-runtime
+          !fn-arm-positional-set!
+          gxc#!fn-arm-positional-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-positional-set!))
+         (%#define-runtime
+          !fn-arm-rest-set!
+          gxc#!fn-arm-rest-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-rest-set!))
+         (%#define-runtime
+          !fn-arm-keywords-set!
+          gxc#!fn-arm-keywords-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-keywords-set!))
+         (%#define-runtime
+          !fn-arm-other-keys?-set!
+          gxc#!fn-arm-other-keys?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-other-keys?-set!))
+         (%#define-runtime
+          !fn-arm-result-set!
+          gxc#!fn-arm-result-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!fn-arm-result-set!))
+         (%#define-runtime
+          &!fn-arm-minimum
+          gxc#&!fn-arm-minimum
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-minimum))
+         (%#define-runtime
+          &!fn-arm-positional
+          gxc#&!fn-arm-positional
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-positional))
+         (%#define-runtime
+          &!fn-arm-rest
+          gxc#&!fn-arm-rest
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-rest))
+         (%#define-runtime
+          &!fn-arm-keywords
+          gxc#&!fn-arm-keywords
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-keywords))
+         (%#define-runtime
+          &!fn-arm-other-keys?
+          gxc#&!fn-arm-other-keys?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-other-keys?))
+         (%#define-runtime
+          &!fn-arm-result
+          gxc#&!fn-arm-result
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-result))
+         (%#define-runtime
+          &!fn-arm-minimum-set!
+          gxc#&!fn-arm-minimum-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-minimum-set!))
+         (%#define-runtime
+          &!fn-arm-positional-set!
+          gxc#&!fn-arm-positional-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-positional-set!))
+         (%#define-runtime
+          &!fn-arm-rest-set!
+          gxc#&!fn-arm-rest-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-rest-set!))
+         (%#define-runtime
+          &!fn-arm-keywords-set!
+          gxc#&!fn-arm-keywords-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-keywords-set!))
+         (%#define-runtime
+          &!fn-arm-other-keys?-set!
+          gxc#&!fn-arm-other-keys?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-other-keys?-set!))
+         (%#define-runtime
+          &!fn-arm-result-set!
+          gxc#&!fn-arm-result-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!fn-arm-result-set!))
+         (%#define-syntax !fn-arm |gxc[:0:]#!fn-arm|)
+         (%#define-runtime !parameter::t gxc#!parameter::t)
+         (%#define-runtime
+          !parameter?
+          gxc#!parameter?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!parameter?))
+         (%#define-runtime
+          make-!parameter
+          gxc#make-!parameter
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !parameter)))
+         (%#define-runtime
+          !parameter-id
+          gxc#!parameter-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!parameter-id))
+         (%#define-runtime
+          !parameter-id-set!
+          gxc#!parameter-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!parameter-id-set!))
+         (%#define-runtime
+          &!parameter-id
+          gxc#&!parameter-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!parameter-id))
+         (%#define-runtime
+          &!parameter-id-set!
+          gxc#&!parameter-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!parameter-id-set!))
+         (%#define-syntax !parameter |gxc[:0:]#!parameter|)
+         (%#define-runtime !forall::t gxc#!forall::t)
+         (%#define-runtime
+          !forall?
+          gxc#!forall?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall?))
+         (%#define-runtime
+          !forall-parameters
+          gxc#!forall-parameters
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-parameters))
+         (%#define-runtime
+          !forall-body
+          gxc#!forall-body
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-body))
+         (%#define-runtime
+          !forall-comparison-key
+          gxc#!forall-comparison-key
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-comparison-key))
+         (%#define-runtime
+          !forall-id
+          gxc#!forall-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-id))
+         (%#define-runtime
+          !forall-signature
+          gxc#!forall-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-signature))
+         (%#define-runtime
+          !forall-parameters-set!
+          gxc#!forall-parameters-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-parameters-set!))
+         (%#define-runtime
+          !forall-body-set!
+          gxc#!forall-body-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-body-set!))
+         (%#define-runtime
+          !forall-comparison-key-set!
+          gxc#!forall-comparison-key-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-comparison-key-set!))
+         (%#define-runtime
+          !forall-id-set!
+          gxc#!forall-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-id-set!))
+         (%#define-runtime
+          !forall-unchecked-signature-set!
+          gxc#!forall-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-unchecked-signature-set!))
+         (%#define-runtime
+          &!forall-parameters
+          gxc#&!forall-parameters
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!forall-parameters))
+         (%#define-runtime
+          &!forall-body
+          gxc#&!forall-body
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!forall-body))
+         (%#define-runtime
+          &!forall-comparison-key
+          gxc#&!forall-comparison-key
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!forall-comparison-key))
+         (%#define-runtime
+          &!forall-id
+          gxc#&!forall-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!forall-id))
+         (%#define-runtime
+          &!forall-signature
+          gxc#&!forall-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!forall-signature))
+         (%#define-runtime
+          &!forall-parameters-set!
+          gxc#&!forall-parameters-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!forall-parameters-set!))
+         (%#define-runtime
+          &!forall-body-set!
+          gxc#&!forall-body-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!forall-body-set!))
+         (%#define-runtime
+          &!forall-comparison-key-set!
+          gxc#&!forall-comparison-key-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!forall-comparison-key-set!))
+         (%#define-runtime
+          &!forall-id-set!
+          gxc#&!forall-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!forall-id-set!))
+         (%#define-runtime
+          &!forall-unchecked-signature-set!
+          gxc#&!forall-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!forall-unchecked-signature-set!))
+         (%#define-syntax !forall |gxc[:0:]#!forall|)
+         (%#define-syntax @make-!forall |gxc[:0:]#@make-!forall|)
+         (%#define-runtime __make-!forall gxc#__make-!forall)
+         (%#define-runtime
+          make-!forall
+          gxc#make-!forall
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#make-!forall)
+          macro:
+          @make-!forall)
+         (%#define-syntax
+          @!forall-signature-set!
+          |gxc[:0:]#@!forall-signature-set!|)
+         (%#define-runtime
+          __!forall-signature-set!
+          gxc#__!forall-signature-set!)
+         (%#define-runtime
+          !forall-signature-set!
+          gxc#!forall-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!forall-signature-set!)
+          macro:
+          @!forall-signature-set!)
+         (%#begin (%#define-runtime
+                   map-fn-type-operands__%
+                   gxc#map-fn-type-operands__%)
+                  (%#begin (%#define-runtime
+                            map-fn-type-operands__0
+                            gxc#map-fn-type-operands__0)
+                           (%#define-runtime
+                            map-fn-type-operands
+                            gxc#map-fn-type-operands
+                            type:
+                            (%#ref gerbil/compiler/optimize-base~0~types#map-fn-type-operands))))
+         (%#define-runtime map-signature-type gxc#map-signature-type)
+         (%#define-runtime read-quantified-type gxc#read-quantified-type)
+         (%#define-runtime parameter-reference gxc#parameter-reference)
+         (%#begin (%#define-runtime
+                   write-quantified-type__%
+                   gxc#write-quantified-type__%)
+                  (%#begin (%#define-runtime
+                            write-quantified-type__0
+                            gxc#write-quantified-type__0)
+                           (%#define-runtime
+                            write-quantified-type
+                            gxc#write-quantified-type
+                            type:
+                            (%#ref gerbil/compiler/optimize-base~0~types#write-quantified-type))))
+         (%#define-runtime make-quantified-type gxc#make-quantified-type)
+         (%#define-runtime repeated-input? gxc#repeated-input?)
+         (%#define-syntax
+          @variadic-quantified-type?
+          |gxc[:0:]#@variadic-quantified-type?|)
+         (%#define-runtime
+          __variadic-quantified-type?
+          gxc#__variadic-quantified-type?)
+         (%#define-runtime
+          variadic-quantified-type?
+          gxc#variadic-quantified-type?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#variadic-quantified-type?)
+          macro:
+          @variadic-quantified-type?)
+         (%#define-syntax @expand-variadic-arm |gxc[:0:]#@expand-variadic-arm|)
+         (%#define-runtime __expand-variadic-arm gxc#__expand-variadic-arm)
+         (%#define-runtime
+          expand-variadic-arm
+          gxc#expand-variadic-arm
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#expand-variadic-arm)
+          macro:
+          @expand-variadic-arm)
+         (%#define-syntax
+          @instantiate-quantified-type
+          |gxc[:0:]#@instantiate-quantified-type|)
+         (%#define-runtime
+          __instantiate-quantified-type
+          gxc#__instantiate-quantified-type)
+         (%#define-runtime
+          instantiate-quantified-type
+          gxc#instantiate-quantified-type
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#instantiate-quantified-type)
+          macro:
+          @instantiate-quantified-type)
          (%#define-runtime !interface::t gxc#!interface::t)
-         (%#define-runtime !interface? gxc#!interface?)
-         (%#define-runtime make-!interface gxc#make-!interface)
-         (%#define-runtime !interface-methods gxc#!interface-methods)
-         (%#define-runtime !interface-id gxc#!interface-id)
-         (%#define-runtime !interface-methods-set! gxc#!interface-methods-set!)
-         (%#define-runtime !interface-id-set! gxc#!interface-id-set!)
-         (%#define-runtime &!interface-methods gxc#&!interface-methods)
-         (%#define-runtime &!interface-id gxc#&!interface-id)
+         (%#define-runtime
+          !interface?
+          gxc#!interface?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface?))
+         (%#define-runtime
+          make-!interface
+          gxc#make-!interface
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !interface)))
+         (%#define-runtime
+          !interface-methods
+          gxc#!interface-methods
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface-methods))
+         (%#define-runtime
+          !interface-id
+          gxc#!interface-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface-id))
+         (%#define-runtime
+          !interface-methods-set!
+          gxc#!interface-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface-methods-set!))
+         (%#define-runtime
+          !interface-id-set!
+          gxc#!interface-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!interface-id-set!))
+         (%#define-runtime
+          &!interface-methods
+          gxc#&!interface-methods
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!interface-methods))
+         (%#define-runtime
+          &!interface-id
+          gxc#&!interface-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!interface-id))
          (%#define-runtime
           &!interface-methods-set!
-          gxc#&!interface-methods-set!)
-         (%#define-runtime &!interface-id-set! gxc#&!interface-id-set!)
+          gxc#&!interface-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!interface-methods-set!))
+         (%#define-runtime
+          &!interface-id-set!
+          gxc#&!interface-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!interface-id-set!))
          (%#define-syntax !interface |gxc[:0:]#!interface|)
          (%#define-runtime !lambda::t gxc#!lambda::t)
-         (%#define-runtime !lambda? gxc#!lambda?)
-         (%#define-runtime make-!lambda gxc#make-!lambda)
-         (%#define-runtime !lambda-arity gxc#!lambda-arity)
-         (%#define-runtime !lambda-dispatch gxc#!lambda-dispatch)
-         (%#define-runtime !lambda-inline gxc#!lambda-inline)
-         (%#define-runtime !lambda-inline-typedecl gxc#!lambda-inline-typedecl)
-         (%#define-runtime !lambda-signature gxc#!lambda-signature)
-         (%#define-runtime !lambda-id gxc#!lambda-id)
-         (%#define-runtime !lambda-arity-set! gxc#!lambda-arity-set!)
-         (%#define-runtime !lambda-dispatch-set! gxc#!lambda-dispatch-set!)
-         (%#define-runtime !lambda-inline-set! gxc#!lambda-inline-set!)
+         (%#define-runtime
+          !lambda?
+          gxc#!lambda?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda?))
+         (%#define-runtime
+          make-!lambda
+          gxc#make-!lambda
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !lambda)))
+         (%#define-runtime
+          !lambda-arity
+          gxc#!lambda-arity
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-arity))
+         (%#define-runtime
+          !lambda-dispatch
+          gxc#!lambda-dispatch
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-dispatch))
+         (%#define-runtime
+          !lambda-inline
+          gxc#!lambda-inline
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-inline))
+         (%#define-runtime
+          !lambda-inline-typedecl
+          gxc#!lambda-inline-typedecl
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-inline-typedecl))
+         (%#define-runtime
+          !lambda-id
+          gxc#!lambda-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-id))
+         (%#define-runtime
+          !lambda-signature
+          gxc#!lambda-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-signature))
+         (%#define-runtime
+          !lambda-arity-set!
+          gxc#!lambda-arity-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-arity-set!))
+         (%#define-runtime
+          !lambda-dispatch-set!
+          gxc#!lambda-dispatch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-dispatch-set!))
+         (%#define-runtime
+          !lambda-inline-set!
+          gxc#!lambda-inline-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-inline-set!))
          (%#define-runtime
           !lambda-inline-typedecl-set!
-          gxc#!lambda-inline-typedecl-set!)
+          gxc#!lambda-inline-typedecl-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-inline-typedecl-set!))
+         (%#define-runtime
+          !lambda-id-set!
+          gxc#!lambda-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-id-set!))
          (%#define-runtime
           !lambda-unchecked-signature-set!
-          gxc#!lambda-unchecked-signature-set!)
-         (%#define-runtime !lambda-id-set! gxc#!lambda-id-set!)
-         (%#define-runtime &!lambda-arity gxc#&!lambda-arity)
-         (%#define-runtime &!lambda-dispatch gxc#&!lambda-dispatch)
-         (%#define-runtime &!lambda-inline gxc#&!lambda-inline)
+          gxc#!lambda-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-unchecked-signature-set!))
+         (%#define-runtime
+          &!lambda-arity
+          gxc#&!lambda-arity
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-arity))
+         (%#define-runtime
+          &!lambda-dispatch
+          gxc#&!lambda-dispatch
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-dispatch))
+         (%#define-runtime
+          &!lambda-inline
+          gxc#&!lambda-inline
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-inline))
          (%#define-runtime
           &!lambda-inline-typedecl
-          gxc#&!lambda-inline-typedecl)
-         (%#define-runtime &!lambda-signature gxc#&!lambda-signature)
-         (%#define-runtime &!lambda-id gxc#&!lambda-id)
-         (%#define-runtime &!lambda-arity-set! gxc#&!lambda-arity-set!)
-         (%#define-runtime &!lambda-dispatch-set! gxc#&!lambda-dispatch-set!)
-         (%#define-runtime &!lambda-inline-set! gxc#&!lambda-inline-set!)
+          gxc#&!lambda-inline-typedecl
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-inline-typedecl))
+         (%#define-runtime
+          &!lambda-id
+          gxc#&!lambda-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-id))
+         (%#define-runtime
+          &!lambda-signature
+          gxc#&!lambda-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-signature))
+         (%#define-runtime
+          &!lambda-arity-set!
+          gxc#&!lambda-arity-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-arity-set!))
+         (%#define-runtime
+          &!lambda-dispatch-set!
+          gxc#&!lambda-dispatch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-dispatch-set!))
+         (%#define-runtime
+          &!lambda-inline-set!
+          gxc#&!lambda-inline-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-inline-set!))
          (%#define-runtime
           &!lambda-inline-typedecl-set!
-          gxc#&!lambda-inline-typedecl-set!)
+          gxc#&!lambda-inline-typedecl-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-inline-typedecl-set!))
+         (%#define-runtime
+          &!lambda-id-set!
+          gxc#&!lambda-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-id-set!))
          (%#define-runtime
           &!lambda-unchecked-signature-set!
-          gxc#&!lambda-unchecked-signature-set!)
-         (%#define-runtime &!lambda-id-set! gxc#&!lambda-id-set!)
+          gxc#&!lambda-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!lambda-unchecked-signature-set!))
          (%#define-syntax !lambda |gxc[:0:]#!lambda|)
          (%#define-syntax
           @!lambda-signature-set!
@@ -420,31 +2544,82 @@ namespace: gxc
          (%#define-runtime
           !lambda-signature-set!
           gxc#!lambda-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!lambda-signature-set!)
           macro:
           @!lambda-signature-set!)
          (%#define-runtime !case-lambda::t gxc#!case-lambda::t)
-         (%#define-runtime !case-lambda? gxc#!case-lambda?)
-         (%#define-runtime make-!case-lambda gxc#make-!case-lambda)
-         (%#define-runtime !case-lambda-clauses gxc#!case-lambda-clauses)
-         (%#define-runtime !case-lambda-signature gxc#!case-lambda-signature)
-         (%#define-runtime !case-lambda-id gxc#!case-lambda-id)
+         (%#define-runtime
+          !case-lambda?
+          gxc#!case-lambda?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!case-lambda?))
+         (%#define-runtime
+          make-!case-lambda
+          gxc#make-!case-lambda
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !case-lambda)))
+         (%#define-runtime
+          !case-lambda-clauses
+          gxc#!case-lambda-clauses
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!case-lambda-clauses))
+         (%#define-runtime
+          !case-lambda-id
+          gxc#!case-lambda-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!case-lambda-id))
+         (%#define-runtime
+          !case-lambda-signature
+          gxc#!case-lambda-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!case-lambda-signature))
          (%#define-runtime
           !case-lambda-clauses-set!
-          gxc#!case-lambda-clauses-set!)
+          gxc#!case-lambda-clauses-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!case-lambda-clauses-set!))
+         (%#define-runtime
+          !case-lambda-id-set!
+          gxc#!case-lambda-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!case-lambda-id-set!))
          (%#define-runtime
           !case-lambda-unchecked-signature-set!
-          gxc#!case-lambda-unchecked-signature-set!)
-         (%#define-runtime !case-lambda-id-set! gxc#!case-lambda-id-set!)
-         (%#define-runtime &!case-lambda-clauses gxc#&!case-lambda-clauses)
-         (%#define-runtime &!case-lambda-signature gxc#&!case-lambda-signature)
-         (%#define-runtime &!case-lambda-id gxc#&!case-lambda-id)
+          gxc#!case-lambda-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!case-lambda-unchecked-signature-set!))
+         (%#define-runtime
+          &!case-lambda-clauses
+          gxc#&!case-lambda-clauses
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!case-lambda-clauses))
+         (%#define-runtime
+          &!case-lambda-id
+          gxc#&!case-lambda-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!case-lambda-id))
+         (%#define-runtime
+          &!case-lambda-signature
+          gxc#&!case-lambda-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!case-lambda-signature))
          (%#define-runtime
           &!case-lambda-clauses-set!
-          gxc#&!case-lambda-clauses-set!)
+          gxc#&!case-lambda-clauses-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!case-lambda-clauses-set!))
+         (%#define-runtime
+          &!case-lambda-id-set!
+          gxc#&!case-lambda-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!case-lambda-id-set!))
          (%#define-runtime
           &!case-lambda-unchecked-signature-set!
-          gxc#&!case-lambda-unchecked-signature-set!)
-         (%#define-runtime &!case-lambda-id-set! gxc#&!case-lambda-id-set!)
+          gxc#&!case-lambda-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!case-lambda-unchecked-signature-set!))
          (%#define-syntax !case-lambda |gxc[:0:]#!case-lambda|)
          (%#define-syntax
           @!case-lambda-signature-set!
@@ -455,35 +2630,102 @@ namespace: gxc
          (%#define-runtime
           !case-lambda-signature-set!
           gxc#!case-lambda-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!case-lambda-signature-set!)
           macro:
           @!case-lambda-signature-set!)
          (%#define-runtime !kw-lambda::t gxc#!kw-lambda::t)
-         (%#define-runtime !kw-lambda? gxc#!kw-lambda?)
-         (%#define-runtime make-!kw-lambda gxc#make-!kw-lambda)
-         (%#define-runtime !kw-lambda-table gxc#!kw-lambda-table)
-         (%#define-runtime !kw-lambda-dispatch gxc#!kw-lambda-dispatch)
-         (%#define-runtime !kw-lambda-signature gxc#!kw-lambda-signature)
-         (%#define-runtime !kw-lambda-id gxc#!kw-lambda-id)
-         (%#define-runtime !kw-lambda-table-set! gxc#!kw-lambda-table-set!)
+         (%#define-runtime
+          !kw-lambda?
+          gxc#!kw-lambda?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda?))
+         (%#define-runtime
+          make-!kw-lambda
+          gxc#make-!kw-lambda
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !kw-lambda)))
+         (%#define-runtime
+          !kw-lambda-table
+          gxc#!kw-lambda-table
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-table))
+         (%#define-runtime
+          !kw-lambda-dispatch
+          gxc#!kw-lambda-dispatch
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-dispatch))
+         (%#define-runtime
+          !kw-lambda-id
+          gxc#!kw-lambda-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-id))
+         (%#define-runtime
+          !kw-lambda-signature
+          gxc#!kw-lambda-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-signature))
+         (%#define-runtime
+          !kw-lambda-table-set!
+          gxc#!kw-lambda-table-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-table-set!))
          (%#define-runtime
           !kw-lambda-dispatch-set!
-          gxc#!kw-lambda-dispatch-set!)
+          gxc#!kw-lambda-dispatch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-dispatch-set!))
+         (%#define-runtime
+          !kw-lambda-id-set!
+          gxc#!kw-lambda-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-id-set!))
          (%#define-runtime
           !kw-lambda-unchecked-signature-set!
-          gxc#!kw-lambda-unchecked-signature-set!)
-         (%#define-runtime !kw-lambda-id-set! gxc#!kw-lambda-id-set!)
-         (%#define-runtime &!kw-lambda-table gxc#&!kw-lambda-table)
-         (%#define-runtime &!kw-lambda-dispatch gxc#&!kw-lambda-dispatch)
-         (%#define-runtime &!kw-lambda-signature gxc#&!kw-lambda-signature)
-         (%#define-runtime &!kw-lambda-id gxc#&!kw-lambda-id)
-         (%#define-runtime &!kw-lambda-table-set! gxc#&!kw-lambda-table-set!)
+          gxc#!kw-lambda-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-unchecked-signature-set!))
+         (%#define-runtime
+          &!kw-lambda-table
+          gxc#&!kw-lambda-table
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-table))
+         (%#define-runtime
+          &!kw-lambda-dispatch
+          gxc#&!kw-lambda-dispatch
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-dispatch))
+         (%#define-runtime
+          &!kw-lambda-id
+          gxc#&!kw-lambda-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-id))
+         (%#define-runtime
+          &!kw-lambda-signature
+          gxc#&!kw-lambda-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-signature))
+         (%#define-runtime
+          &!kw-lambda-table-set!
+          gxc#&!kw-lambda-table-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-table-set!))
          (%#define-runtime
           &!kw-lambda-dispatch-set!
-          gxc#&!kw-lambda-dispatch-set!)
+          gxc#&!kw-lambda-dispatch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-dispatch-set!))
+         (%#define-runtime
+          &!kw-lambda-id-set!
+          gxc#&!kw-lambda-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-id-set!))
          (%#define-runtime
           &!kw-lambda-unchecked-signature-set!
-          gxc#&!kw-lambda-unchecked-signature-set!)
-         (%#define-runtime &!kw-lambda-id-set! gxc#&!kw-lambda-id-set!)
+          gxc#&!kw-lambda-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-unchecked-signature-set!))
          (%#define-syntax !kw-lambda |gxc[:0:]#!kw-lambda|)
          (%#define-syntax
           @!kw-lambda-signature-set!
@@ -494,51 +2736,102 @@ namespace: gxc
          (%#define-runtime
           !kw-lambda-signature-set!
           gxc#!kw-lambda-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-signature-set!)
           macro:
           @!kw-lambda-signature-set!)
          (%#define-runtime !kw-lambda-primary::t gxc#!kw-lambda-primary::t)
-         (%#define-runtime !kw-lambda-primary? gxc#!kw-lambda-primary?)
-         (%#define-runtime make-!kw-lambda-primary gxc#make-!kw-lambda-primary)
-         (%#define-runtime !kw-lambda-primary-keys gxc#!kw-lambda-primary-keys)
-         (%#define-runtime !kw-lambda-primary-main gxc#!kw-lambda-primary-main)
+         (%#define-runtime
+          !kw-lambda-primary?
+          gxc#!kw-lambda-primary?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-primary?))
+         (%#define-runtime
+          make-!kw-lambda-primary
+          gxc#make-!kw-lambda-primary
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !kw-lambda-primary)))
+         (%#define-runtime
+          !kw-lambda-primary-keys
+          gxc#!kw-lambda-primary-keys
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-primary-keys))
+         (%#define-runtime
+          !kw-lambda-primary-main
+          gxc#!kw-lambda-primary-main
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-primary-main))
+         (%#define-runtime
+          !kw-lambda-primary-id
+          gxc#!kw-lambda-primary-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-primary-id))
          (%#define-runtime
           !kw-lambda-primary-signature
-          gxc#!kw-lambda-primary-signature)
-         (%#define-runtime !kw-lambda-primary-id gxc#!kw-lambda-primary-id)
+          gxc#!kw-lambda-primary-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-primary-signature))
          (%#define-runtime
           !kw-lambda-primary-keys-set!
-          gxc#!kw-lambda-primary-keys-set!)
+          gxc#!kw-lambda-primary-keys-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-primary-keys-set!))
          (%#define-runtime
           !kw-lambda-primary-main-set!
-          gxc#!kw-lambda-primary-main-set!)
-         (%#define-runtime
-          !kw-lambda-primary-unchecked-signature-set!
-          gxc#!kw-lambda-primary-unchecked-signature-set!)
+          gxc#!kw-lambda-primary-main-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-primary-main-set!))
          (%#define-runtime
           !kw-lambda-primary-id-set!
-          gxc#!kw-lambda-primary-id-set!)
+          gxc#!kw-lambda-primary-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-primary-id-set!))
+         (%#define-runtime
+          !kw-lambda-primary-unchecked-signature-set!
+          gxc#!kw-lambda-primary-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-primary-unchecked-signature-set!))
          (%#define-runtime
           &!kw-lambda-primary-keys
-          gxc#&!kw-lambda-primary-keys)
+          gxc#&!kw-lambda-primary-keys
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-primary-keys))
          (%#define-runtime
           &!kw-lambda-primary-main
-          gxc#&!kw-lambda-primary-main)
+          gxc#&!kw-lambda-primary-main
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-primary-main))
+         (%#define-runtime
+          &!kw-lambda-primary-id
+          gxc#&!kw-lambda-primary-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-primary-id))
          (%#define-runtime
           &!kw-lambda-primary-signature
-          gxc#&!kw-lambda-primary-signature)
-         (%#define-runtime &!kw-lambda-primary-id gxc#&!kw-lambda-primary-id)
+          gxc#&!kw-lambda-primary-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-primary-signature))
          (%#define-runtime
           &!kw-lambda-primary-keys-set!
-          gxc#&!kw-lambda-primary-keys-set!)
+          gxc#&!kw-lambda-primary-keys-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-primary-keys-set!))
          (%#define-runtime
           &!kw-lambda-primary-main-set!
-          gxc#&!kw-lambda-primary-main-set!)
-         (%#define-runtime
-          &!kw-lambda-primary-unchecked-signature-set!
-          gxc#&!kw-lambda-primary-unchecked-signature-set!)
+          gxc#&!kw-lambda-primary-main-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-primary-main-set!))
          (%#define-runtime
           &!kw-lambda-primary-id-set!
-          gxc#&!kw-lambda-primary-id-set!)
+          gxc#&!kw-lambda-primary-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-primary-id-set!))
+         (%#define-runtime
+          &!kw-lambda-primary-unchecked-signature-set!
+          gxc#&!kw-lambda-primary-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!kw-lambda-primary-unchecked-signature-set!))
          (%#define-syntax !kw-lambda-primary |gxc[:0:]#!kw-lambda-primary|)
          (%#define-syntax
           @!kw-lambda-primary-signature-set!
@@ -549,39 +2842,75 @@ namespace: gxc
          (%#define-runtime
           !kw-lambda-primary-signature-set!
           gxc#!kw-lambda-primary-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!kw-lambda-primary-signature-set!)
           macro:
           @!kw-lambda-primary-signature-set!)
          (%#define-runtime !primitive::t gxc#!primitive::t)
-         (%#define-runtime !primitive? gxc#!primitive?)
-         (%#define-runtime make-!primitive gxc#make-!primitive)
+         (%#define-runtime
+          !primitive?
+          gxc#!primitive?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive?))
+         (%#define-runtime
+          make-!primitive
+          gxc#make-!primitive
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !primitive)))
          (%#define-syntax !primitive |gxc[:0:]#!primitive|)
          (%#define-runtime !primitive-predicate::t gxc#!primitive-predicate::t)
-         (%#define-runtime !primitive-predicate? gxc#!primitive-predicate?)
+         (%#define-runtime
+          !primitive-predicate?
+          gxc#!primitive-predicate?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-predicate?))
          (%#define-runtime
           make-!primitive-predicate
-          gxc#make-!primitive-predicate)
+          gxc#make-!primitive-predicate
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !primitive-predicate)))
+         (%#define-runtime
+          !primitive-predicate-id
+          gxc#!primitive-predicate-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-predicate-id))
          (%#define-runtime
           !primitive-predicate-signature
-          gxc#!primitive-predicate-signature)
-         (%#define-runtime !primitive-predicate-id gxc#!primitive-predicate-id)
-         (%#define-runtime
-          !primitive-predicate-unchecked-signature-set!
-          gxc#!primitive-predicate-unchecked-signature-set!)
+          gxc#!primitive-predicate-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-predicate-signature))
          (%#define-runtime
           !primitive-predicate-id-set!
-          gxc#!primitive-predicate-id-set!)
+          gxc#!primitive-predicate-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-predicate-id-set!))
          (%#define-runtime
-          &!primitive-predicate-signature
-          gxc#&!primitive-predicate-signature)
+          !primitive-predicate-unchecked-signature-set!
+          gxc#!primitive-predicate-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-predicate-unchecked-signature-set!))
          (%#define-runtime
           &!primitive-predicate-id
-          gxc#&!primitive-predicate-id)
+          gxc#&!primitive-predicate-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-predicate-id))
          (%#define-runtime
-          &!primitive-predicate-unchecked-signature-set!
-          gxc#&!primitive-predicate-unchecked-signature-set!)
+          &!primitive-predicate-signature
+          gxc#&!primitive-predicate-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-predicate-signature))
          (%#define-runtime
           &!primitive-predicate-id-set!
-          gxc#&!primitive-predicate-id-set!)
+          gxc#&!primitive-predicate-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-predicate-id-set!))
+         (%#define-runtime
+          &!primitive-predicate-unchecked-signature-set!
+          gxc#&!primitive-predicate-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-predicate-unchecked-signature-set!))
          (%#define-syntax !primitive-predicate |gxc[:0:]#!primitive-predicate|)
          (%#define-syntax
           @!primitive-predicate-signature-set!
@@ -592,77 +2921,142 @@ namespace: gxc
          (%#define-runtime
           !primitive-predicate-signature-set!
           gxc#!primitive-predicate-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-predicate-signature-set!)
           macro:
           @!primitive-predicate-signature-set!)
          (%#define-runtime !primitive-lambda::t gxc#!primitive-lambda::t)
-         (%#define-runtime !primitive-lambda? gxc#!primitive-lambda?)
-         (%#define-runtime make-!primitive-lambda gxc#make-!primitive-lambda)
-         (%#define-runtime !primitive-lambda-arity gxc#!primitive-lambda-arity)
          (%#define-runtime
-          !primitive-lambda-dispatch
-          gxc#!primitive-lambda-dispatch)
+          !primitive-lambda?
+          gxc#!primitive-lambda?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda?))
          (%#define-runtime
-          !primitive-lambda-inline
-          gxc#!primitive-lambda-inline)
+          make-!primitive-lambda
+          gxc#make-!primitive-lambda
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !primitive-lambda)))
          (%#define-runtime
-          !primitive-lambda-inline-typedecl
-          gxc#!primitive-lambda-inline-typedecl)
+          !primitive-lambda-id
+          gxc#!primitive-lambda-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-id))
          (%#define-runtime
           !primitive-lambda-signature
-          gxc#!primitive-lambda-signature)
-         (%#define-runtime !primitive-lambda-id gxc#!primitive-lambda-id)
+          gxc#!primitive-lambda-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-signature))
          (%#define-runtime
-          !primitive-lambda-arity-set!
-          gxc#!primitive-lambda-arity-set!)
+          !primitive-lambda-arity
+          gxc#!primitive-lambda-arity
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-arity))
          (%#define-runtime
-          !primitive-lambda-dispatch-set!
-          gxc#!primitive-lambda-dispatch-set!)
+          !primitive-lambda-dispatch
+          gxc#!primitive-lambda-dispatch
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-dispatch))
          (%#define-runtime
-          !primitive-lambda-inline-set!
-          gxc#!primitive-lambda-inline-set!)
+          !primitive-lambda-inline
+          gxc#!primitive-lambda-inline
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-inline))
          (%#define-runtime
-          !primitive-lambda-inline-typedecl-set!
-          gxc#!primitive-lambda-inline-typedecl-set!)
-         (%#define-runtime
-          !primitive-lambda-unchecked-signature-set!
-          gxc#!primitive-lambda-unchecked-signature-set!)
+          !primitive-lambda-inline-typedecl
+          gxc#!primitive-lambda-inline-typedecl
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-inline-typedecl))
          (%#define-runtime
           !primitive-lambda-id-set!
-          gxc#!primitive-lambda-id-set!)
+          gxc#!primitive-lambda-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-id-set!))
          (%#define-runtime
-          &!primitive-lambda-arity
-          gxc#&!primitive-lambda-arity)
+          !primitive-lambda-unchecked-signature-set!
+          gxc#!primitive-lambda-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-unchecked-signature-set!))
          (%#define-runtime
-          &!primitive-lambda-dispatch
-          gxc#&!primitive-lambda-dispatch)
+          !primitive-lambda-arity-set!
+          gxc#!primitive-lambda-arity-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-arity-set!))
          (%#define-runtime
-          &!primitive-lambda-inline
-          gxc#&!primitive-lambda-inline)
+          !primitive-lambda-dispatch-set!
+          gxc#!primitive-lambda-dispatch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-dispatch-set!))
          (%#define-runtime
-          &!primitive-lambda-inline-typedecl
-          gxc#&!primitive-lambda-inline-typedecl)
+          !primitive-lambda-inline-set!
+          gxc#!primitive-lambda-inline-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-inline-set!))
+         (%#define-runtime
+          !primitive-lambda-inline-typedecl-set!
+          gxc#!primitive-lambda-inline-typedecl-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-inline-typedecl-set!))
+         (%#define-runtime
+          &!primitive-lambda-id
+          gxc#&!primitive-lambda-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-id))
          (%#define-runtime
           &!primitive-lambda-signature
-          gxc#&!primitive-lambda-signature)
-         (%#define-runtime &!primitive-lambda-id gxc#&!primitive-lambda-id)
+          gxc#&!primitive-lambda-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-signature))
          (%#define-runtime
-          &!primitive-lambda-arity-set!
-          gxc#&!primitive-lambda-arity-set!)
+          &!primitive-lambda-arity
+          gxc#&!primitive-lambda-arity
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-arity))
          (%#define-runtime
-          &!primitive-lambda-dispatch-set!
-          gxc#&!primitive-lambda-dispatch-set!)
+          &!primitive-lambda-dispatch
+          gxc#&!primitive-lambda-dispatch
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-dispatch))
          (%#define-runtime
-          &!primitive-lambda-inline-set!
-          gxc#&!primitive-lambda-inline-set!)
+          &!primitive-lambda-inline
+          gxc#&!primitive-lambda-inline
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-inline))
          (%#define-runtime
-          &!primitive-lambda-inline-typedecl-set!
-          gxc#&!primitive-lambda-inline-typedecl-set!)
-         (%#define-runtime
-          &!primitive-lambda-unchecked-signature-set!
-          gxc#&!primitive-lambda-unchecked-signature-set!)
+          &!primitive-lambda-inline-typedecl
+          gxc#&!primitive-lambda-inline-typedecl
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-inline-typedecl))
          (%#define-runtime
           &!primitive-lambda-id-set!
-          gxc#&!primitive-lambda-id-set!)
+          gxc#&!primitive-lambda-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-id-set!))
+         (%#define-runtime
+          &!primitive-lambda-unchecked-signature-set!
+          gxc#&!primitive-lambda-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-unchecked-signature-set!))
+         (%#define-runtime
+          &!primitive-lambda-arity-set!
+          gxc#&!primitive-lambda-arity-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-arity-set!))
+         (%#define-runtime
+          &!primitive-lambda-dispatch-set!
+          gxc#&!primitive-lambda-dispatch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-dispatch-set!))
+         (%#define-runtime
+          &!primitive-lambda-inline-set!
+          gxc#&!primitive-lambda-inline-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-inline-set!))
+         (%#define-runtime
+          &!primitive-lambda-inline-typedecl-set!
+          gxc#&!primitive-lambda-inline-typedecl-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-lambda-inline-typedecl-set!))
          (%#define-syntax !primitive-lambda |gxc[:0:]#!primitive-lambda|)
          (%#define-syntax
           @!primitive-lambda-signature-set!
@@ -673,51 +3067,84 @@ namespace: gxc
          (%#define-runtime
           !primitive-lambda-signature-set!
           gxc#!primitive-lambda-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-lambda-signature-set!)
           macro:
           @!primitive-lambda-signature-set!)
          (%#define-runtime
           !primitive-case-lambda::t
           gxc#!primitive-case-lambda::t)
-         (%#define-runtime !primitive-case-lambda? gxc#!primitive-case-lambda?)
+         (%#define-runtime
+          !primitive-case-lambda?
+          gxc#!primitive-case-lambda?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-case-lambda?))
          (%#define-runtime
           make-!primitive-case-lambda
-          gxc#make-!primitive-case-lambda)
-         (%#define-runtime
-          !primitive-case-lambda-clauses
-          gxc#!primitive-case-lambda-clauses)
-         (%#define-runtime
-          !primitive-case-lambda-signature
-          gxc#!primitive-case-lambda-signature)
+          gxc#make-!primitive-case-lambda
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax !primitive-case-lambda)))
          (%#define-runtime
           !primitive-case-lambda-id
-          gxc#!primitive-case-lambda-id)
+          gxc#!primitive-case-lambda-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-case-lambda-id))
          (%#define-runtime
-          !primitive-case-lambda-clauses-set!
-          gxc#!primitive-case-lambda-clauses-set!)
+          !primitive-case-lambda-signature
+          gxc#!primitive-case-lambda-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-case-lambda-signature))
          (%#define-runtime
-          !primitive-case-lambda-unchecked-signature-set!
-          gxc#!primitive-case-lambda-unchecked-signature-set!)
+          !primitive-case-lambda-clauses
+          gxc#!primitive-case-lambda-clauses
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-case-lambda-clauses))
          (%#define-runtime
           !primitive-case-lambda-id-set!
-          gxc#!primitive-case-lambda-id-set!)
+          gxc#!primitive-case-lambda-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-case-lambda-id-set!))
          (%#define-runtime
-          &!primitive-case-lambda-clauses
-          gxc#&!primitive-case-lambda-clauses)
+          !primitive-case-lambda-unchecked-signature-set!
+          gxc#!primitive-case-lambda-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-case-lambda-unchecked-signature-set!))
          (%#define-runtime
-          &!primitive-case-lambda-signature
-          gxc#&!primitive-case-lambda-signature)
+          !primitive-case-lambda-clauses-set!
+          gxc#!primitive-case-lambda-clauses-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-case-lambda-clauses-set!))
          (%#define-runtime
           &!primitive-case-lambda-id
-          gxc#&!primitive-case-lambda-id)
+          gxc#&!primitive-case-lambda-id
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-case-lambda-id))
          (%#define-runtime
-          &!primitive-case-lambda-clauses-set!
-          gxc#&!primitive-case-lambda-clauses-set!)
+          &!primitive-case-lambda-signature
+          gxc#&!primitive-case-lambda-signature
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-case-lambda-signature))
          (%#define-runtime
-          &!primitive-case-lambda-unchecked-signature-set!
-          gxc#&!primitive-case-lambda-unchecked-signature-set!)
+          &!primitive-case-lambda-clauses
+          gxc#&!primitive-case-lambda-clauses
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-case-lambda-clauses))
          (%#define-runtime
           &!primitive-case-lambda-id-set!
-          gxc#&!primitive-case-lambda-id-set!)
+          gxc#&!primitive-case-lambda-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-case-lambda-id-set!))
+         (%#define-runtime
+          &!primitive-case-lambda-unchecked-signature-set!
+          gxc#&!primitive-case-lambda-unchecked-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-case-lambda-unchecked-signature-set!))
+         (%#define-runtime
+          &!primitive-case-lambda-clauses-set!
+          gxc#&!primitive-case-lambda-clauses-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&!primitive-case-lambda-clauses-set!))
          (%#define-syntax
           !primitive-case-lambda
           |gxc[:0:]#!primitive-case-lambda|)
@@ -730,6 +3157,8 @@ namespace: gxc
          (%#define-runtime
           !primitive-case-lambda-signature-set!
           gxc#!primitive-case-lambda-signature-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#!primitive-case-lambda-signature-set!)
           macro:
           @!primitive-case-lambda-signature-set!)
          (%#define-runtime !abort:::init! gxc#!abort:::init!)
@@ -744,7 +3173,13 @@ namespace: gxc
          (%#define-runtime !class-slot-find-struct gxc#!class-slot-find-struct)
          (%#define-runtime !class-struct-slot? gxc#!class-struct-slot?)
          (%#define-runtime !predicate:::init! gxc#!predicate:::init!)
+         (%#define-runtime
+          !instance-predicate:::init!
+          gxc#!instance-predicate:::init!)
          (%#define-runtime !constructor:::init! gxc#!constructor:::init!)
+         (%#define-runtime
+          !interface-satisfiability-predicate:::init!
+          gxc#!interface-satisfiability-predicate:::init!)
          (%#define-runtime !accessor:::init! gxc#!accessor:::init!)
          (%#define-runtime !mutator:::init! gxc#!mutator:::init!)
          (%#begin (%#define-runtime !lambda:::init!__% gxc#!lambda:::init!__%)
@@ -774,13 +3209,16 @@ namespace: gxc
           gxc#!primitive-predicate:::init!)
          (%#define-runtime !class-method-table gxc#!class-method-table)
          (%#define-runtime !class-lookup-method gxc#!class-lookup-method)
+         (%#define-runtime !application-view gxc#!application-view)
          (%#define-runtime !type-subtype? gxc#!type-subtype?)
+         (%#define-runtime !invariant-argument=? gxc#!invariant-argument=?)
          (%#define-runtime !class-subclass? gxc#!class-subclass?)
          (%#define-runtime !class-primitive-leaf? gxc#!class-primitive-leaf?)
          (%#define-runtime !class-struct-base gxc#!class-struct-base)
          (%#define-runtime !type-disjoint? gxc#!type-disjoint?)
          (%#define-runtime !interface-instance? gxc#!interface-instance?)
          (%#define-runtime !procedure-origin gxc#!procedure-origin)
+         (%#define-runtime optimizer-type-table gxc#optimizer-type-table)
          (%#begin (%#define-runtime
                    optimizer-declare-type!__%
                    gxc#optimizer-declare-type!__%)
@@ -789,7 +3227,9 @@ namespace: gxc
                             gxc#optimizer-declare-type!__0)
                            (%#define-runtime
                             optimizer-declare-type!
-                            gxc#optimizer-declare-type!)))
+                            gxc#optimizer-declare-type!
+                            type:
+                            (%#ref gerbil/compiler/optimize-base~0~types#optimizer-declare-type!))))
          (%#define-runtime
           optimizer-declare-class!
           gxc#optimizer-declare-class!)
@@ -805,27 +3245,126 @@ namespace: gxc
                             gxc#optimizer-declare-method!__0)
                            (%#define-runtime
                             optimizer-declare-method!
-                            gxc#optimizer-declare-method!)))
+                            gxc#optimizer-declare-method!
+                            type:
+                            (%#ref gerbil/compiler/optimize-base~0~types#optimizer-declare-method!))))
          (%#define-runtime optimizer-lookup-type gxc#optimizer-lookup-type)
          (%#define-runtime optimizer-resolve-type gxc#optimizer-resolve-type)
          (%#define-runtime optimizer-lookup-class gxc#optimizer-lookup-class)
-         (%#define-runtime optimizer-resolve-class gxc#optimizer-resolve-class)
+         (%#define-runtime
+          optimizer-resolve-class
+          gxc#optimizer-resolve-class
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-resolve-class))
+         (%#define-runtime proof-arm::t gxc#proof-arm::t)
+         (%#define-runtime
+          proof-arm?
+          gxc#proof-arm?
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#proof-arm?))
+         (%#define-runtime
+          make-proof-arm
+          gxc#make-proof-arm
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax proof-arm)))
+         (%#define-runtime
+          proof-arm-arity
+          gxc#proof-arm-arity
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#proof-arm-arity))
+         (%#define-runtime
+          proof-arm-atoms
+          gxc#proof-arm-atoms
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#proof-arm-atoms))
+         (%#define-runtime
+          proof-arm-arity-set!
+          gxc#proof-arm-arity-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#proof-arm-arity-set!))
+         (%#define-runtime
+          proof-arm-atoms-set!
+          gxc#proof-arm-atoms-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#proof-arm-atoms-set!))
+         (%#define-runtime
+          &proof-arm-arity
+          gxc#&proof-arm-arity
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&proof-arm-arity))
+         (%#define-runtime
+          &proof-arm-atoms
+          gxc#&proof-arm-atoms
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&proof-arm-atoms))
+         (%#define-runtime
+          &proof-arm-arity-set!
+          gxc#&proof-arm-arity-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&proof-arm-arity-set!))
+         (%#define-runtime
+          &proof-arm-atoms-set!
+          gxc#&proof-arm-atoms-set!
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#&proof-arm-atoms-set!))
+         (%#define-syntax proof-arm |gxc[:0:]#proof-arm|)
+         (%#define-runtime proof-arm-accepts? gxc#proof-arm-accepts?)
+         (%#define-runtime nominal-predicate-class gxc#nominal-predicate-class)
+         (%#define-runtime narrower-known-type gxc#narrower-known-type)
+         (%#define-runtime predicate-domain-types gxc#predicate-domain-types)
+         (%#define-runtime unary-predicate-domain gxc#unary-predicate-domain)
          (%#define-runtime
           optimizer-lookup-class-name
           gxc#optimizer-lookup-class-name)
          (%#define-runtime
+          admit-type-operation-rules!
+          gxc#admit-type-operation-rules!)
+         (%#define-runtime optimizer-admit-type gxc#optimizer-admit-type)
+         (%#define-runtime application-type gxc#application-type)
+         (%#define-runtime
           optimizer-resolve-type-expression
           gxc#optimizer-resolve-type-expression)
+         (%#begin (%#define-runtime
+                   optimizer-type-expression__%
+                   gxc#optimizer-type-expression__%)
+                  (%#begin (%#define-runtime
+                            optimizer-type-expression__0
+                            gxc#optimizer-type-expression__0)
+                           (%#define-runtime
+                            optimizer-type-expression
+                            gxc#optimizer-type-expression
+                            type:
+                            (%#ref gerbil/compiler/optimize-base~0~types#optimizer-type-expression))))
          (%#define-runtime
-          optimizer-type-expression
-          gxc#optimizer-type-expression)
+          quantified-signature-expression
+          gxc#quantified-signature-expression)
+         (%#define-runtime
+          optimizer-meta-type-expression
+          gxc#optimizer-meta-type-expression)
          (%#define-runtime type-expression->datum gxc#type-expression->datum)
-         (%#define-runtime map-type-expressions gxc#map-type-expressions)
+         (%#define-runtime optimizer-result-type gxc#optimizer-result-type)
+         (%#define-runtime
+          optimizer-result-type-expression
+          gxc#optimizer-result-type-expression)
+         (%#define-syntax
+          @optimizer-signature-return-type
+          |gxc[:0:]#@optimizer-signature-return-type|)
+         (%#define-runtime
+          __optimizer-signature-return-type
+          gxc#__optimizer-signature-return-type)
+         (%#define-runtime
+          optimizer-signature-return-type
+          gxc#optimizer-signature-return-type
+          type:
+          (%#ref gerbil/compiler/optimize-base~0~types#optimizer-signature-return-type)
+          macro:
+          @optimizer-signature-return-type)
          (%#define-runtime optimizer-lookup-method gxc#optimizer-lookup-method)
          (%#define-runtime
           optimizer-top-level-method?
           gxc#optimizer-top-level-method?)
-         (%#define-runtime
-          optimizer-current-types
-          gxc#optimizer-current-types))
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-base~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-base~0"))

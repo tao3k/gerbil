@@ -194,6 +194,22 @@
           (check (read-file-string tmp) => "new")
           (check (try-file-lock tmp LOCK_EX) => 0))))
 
+    (test-case "file procedures receive typed streams and forward their results"
+      (call-with-temporary-file-name "bytes"
+        (lambda (tmp)
+          (check (call-with-file-writer tmp
+                   (lambda (writer)
+                     (writer.write #u8(1 2 3)))
+                   mode: #o600)
+                 => 3)
+          (let (buf (make-u8vector 3))
+            (let-values (((n bytes)
+                          (call-with-file-reader tmp
+                            (lambda (reader)
+                              (values (reader.read buf 0 3 3) buf)))))
+              (check n => 3)
+              (check bytes => #u8(1 2 3)))))))
+
     (test-case "call-with locked files"
       (call-with-temporary-file-name "text"
         (lambda (tmp)

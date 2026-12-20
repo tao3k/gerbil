@@ -5,10 +5,14 @@
         :std/error)
 (export #t)
 
+(definstance ObjectIds (Table :t :fixnum))
+
+;; All three indexes use object identity. Cycles need anchors, as do
+;; repeated objects when compression is enabled.
 (defstruct ScanContext
-  ((written       :- HashTable)
-   (scanned       :- HashTable)
-   (cycles        :- HashTable)
+  ((written       :- ObjectIds)
+   (scanned       :- ObjectIds)
+   (anchors       :- ObjectIds)
    (next          :- :fixnum)
    (allow-cycles? :- :boolean)
    (compress?     :- :boolean)
@@ -16,14 +20,18 @@
   constructor: :init!
   final: #t)
 
+;; The scanner extends the ancestor path by construction. Checking its
+;; entire spine on every recursive call would make a linear walk quadratic.
 (interface ObjectScanner
-  (scan! (ctx : ScanContext) (path : :list)) => :void)
+  (scan! (ctx  :  ScanContext)
+         (path :^ List))
+  => :void)
 
 (defmethod {:init! ScanContext}
   (lambda (self allow-cycles? compress? all-slots?)
-    (set! self.written (make-hash-table-eq))
-    (set! self.scanned (make-hash-table-eq))
-    (set! self.cycles (make-hash-table-eq))
+    (set! self.written (:> ObjectIds (make-hash-table-eq)))
+    (set! self.scanned (:> ObjectIds (make-hash-table-eq)))
+    (set! self.anchors (:> ObjectIds (make-hash-table-eq)))
     (set! self.next 0)
     (set! self.allow-cycles? allow-cycles?)
     (set! self.compress? compress?)
@@ -32,44 +40,39 @@
 (def (reset-scan-ctx! (ctx : ScanContext))
   (ctx.written.clear!)
   (ctx.scanned.clear!)
-  (ctx.cycles.clear!)
+  (ctx.anchors.clear!)
   (set! ctx.next 0))
 
-(def (scan-object! obj (ctx : ScanContext) (path [] : :list)) => :fixnum
+(def (scan-object! obj
+                   (ctx     :  ScanContext)
+                   (path [] :^ List))
+  => :fixnum
   (cond
    ((if ctx.compress?
       (immediate? obj)
       (acyclic-object? obj))
     -1)
    ((ctx.scanned.ref obj #f)
-    => (lambda (e) => :fixnum
-          (if ctx.compress?
-            (using ((e             :- :pair)
-                    (id    (car e) :- :fixnum)
-                    (count (cdr e) :- :fixnum))
-              (set! (cdr e) (fx1+ count))
-              (unless (ctx.cycles.ref obj #f)
-                (when (memq obj path)
-                  (if ctx.allow-cycles?
-                    (ctx.cycles.set! obj id)
-                    (raise-contract-violation scan-object! "acyclic object" (class-of obj)))))
-              id)
-            (using (id e :- :fixnum)
-              (unless (ctx.cycles.ref obj #f)
-                (when (memq obj path)
-                  ;; it's a cycle
-                  (if ctx.allow-cycles?
-                    (ctx.cycles.set! obj id)
-                    (raise-contract-violation scan-object! "acyclic object" (class-of obj)))))
-              id))))
+    => (lambda (id)
+         (unless (ctx.anchors.ref obj #f)
+           (let (cycle? (and (not (and ctx.compress? ctx.allow-cycles?))
+                             (memq obj path)))
+             (when (and cycle? (not ctx.allow-cycles?))
+               (raise-contract-violation scan-object! "acyclic object" (class-of obj)))
+             (when (or ctx.compress? cycle?)
+               (ctx.anchors.set! obj id))))
+         id))
    (else
     (let (id ctx.next)
       (set! ctx.next (fx1+ id))
-      (ctx.scanned.set! obj (if ctx.compress? (cons id 1) id))
+      (ctx.scanned.set! obj id)
       (apply-object-scanner obj ctx (cons obj path))
       id))))
 
-(def (apply-object-scanner obj (ctx : ScanContext) (path : :list)) => :void
+(def (apply-object-scanner obj
+                           (ctx  :  ScanContext)
+                           (path :^ List))
+  => :void
   (__object-scan! obj ctx path))
 
 (defcall-interface-method ObjectScanner scan!

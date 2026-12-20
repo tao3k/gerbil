@@ -9,6 +9,9 @@
         ./socket)
 (export websocket-request-handler)
 
+;; The selector is called only when there is at least one offered protocol.
+(deftype ProtocolSelector (Fn ((protocols :~ pair? : (List :string))) (Maybe :string)))
+
 ;; Creates an http server handler that handles ws/wss requests
 ;; - continue is a procedure that receives a newly accepted websocket to handle
 ;;   the request. When this process returns the handler closes the request.
@@ -17,23 +20,20 @@
 ;;   selected protocol or #f if it cannot select a protocol, indicating that the
 ;;   connection should be closed. If unspecified, the first protocol the client
 ;;   offers is selected.
-(def (websocket-request-handler (continue         : :procedure)
-                                (select-protocol   : :procedure := default-select-protocol)
-                                max-frame-size:    (max-frame-size : :fixnum := default-max-frame-size))
+(def (websocket-request-handler (continue        : (Fn (WebSocket) :void))
+                                (select-protocol : ProtocolSelector := car)
+                                max-frame-size: (max-frame-size : :fixnum := default-max-frame-size))
   => RequestHandler
   (new-closure-handler
    (lambda (req res)
      (websocket-handle-request req res continue select-protocol max-frame-size))))
 
-;; default select-protocol: picks the first protocol the client offers
-(def (default-select-protocol (protocols : :list)) => :t
-  (car protocols))
-
-(def (websocket-handle-request (req              :- Request)
-                               (res              :- ResponseHandler)
-                               (continue         :- :procedure)
-                               (select-protocol  :- :procedure)
-                               (max-frame-size   :- :fixnum))
+(def (websocket-handle-request (req             :- Request)
+                               (res             :- ResponseHandler)
+                               (continue        :- (Fn (WebSocket) :void))
+                               (select-protocol :- ProtocolSelector)
+                               (max-frame-size  :- :fixnum))
+  => :void
   (def (bad-request! message)
     (res.write! Bad-Request
                 [["Sec-Websocket-Version" . +websocket-version+]]
@@ -47,24 +47,20 @@
          (request-proto (aget "Sec-Websocket-Protocol" request-headers))
          (proto
           (and request-proto
-               (or (select-protocol (string-split request-proto #\,))
-                   (bad-request! "unsupported websocket protocol"))))
+               (let (protocols (string-split request-proto #\,))
+                 (or (and (pair? protocols) (select-protocol protocols))
+                     (bad-request! "unsupported websocket protocol")))))
          (nonce64 (aget "Sec-Websocket-Key" request-headers))
          (auth
           (and nonce64
                (base64-encode
                 (sha1 (string->utf8 (string-append nonce64 +websocket-magic+))))))
-         (upgrade-headers
-          (let (headers [["Upgrade" . "websocket"]])
-            (when auth
-              (set! headers (cons ["Sec-Websocket-Accept" . auth] headers)))
-            (when proto
-              (set! headers (cons ["Sec-Websocket-Protocol" . proto] headers)))
-            headers))
-         (ctx (res.upgrade! upgrade-headers)))
-    (using (ctx :- RequestContext)
-      (continue
-        (WebSocket (make-websocket ctx.sock ctx.reader ctx.writer
-                                   #t    ; server socket
-                                   proto
-                                   max-frame-size))))))
+         (headers [["Upgrade" . "websocket"]])
+         (headers (if auth (cons ["Sec-Websocket-Accept" . auth] headers) headers))
+         (headers (if proto (cons ["Sec-Websocket-Protocol" . proto] headers) headers))
+         (ctx (res.upgrade! headers)))
+    (continue
+     (WebSocket (make-websocket ctx.sock ctx.reader ctx.writer
+                                #t    ; server socket
+                                proto
+                                max-frame-size)))))

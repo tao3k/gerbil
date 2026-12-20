@@ -8,8 +8,10 @@
 
 (defstruct (client-session session) ())
 
-(def (smtp-command (self : client-session) (prefix : :string) (arg : :string))
-  => :list
+(def (smtp-command (self   : client-session)
+                   (prefix : :string)
+                   (arg    : :string))
+  => (List :string)
   (smtp-check-line arg)
   (send-command self (string-append prefix arg))
   (session-read-lines self))
@@ -36,7 +38,6 @@
 
 (defmethod {QUIT client-session}
   (lambda (self)
-    (: (try (smtp-command self "QUIT" "")
-            (finally (self.sock.close)))
-       :list))
+    (try (smtp-command self "QUIT" "")
+         (finally (self.sock.close))))
   interface: SMTP)

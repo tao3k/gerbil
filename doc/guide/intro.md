@@ -1,2271 +1,1122 @@
 # An Introduction to Gerbil
 
-This is a quick introductory guide to Gerbil for seasoned schemers;
-it assumes familiarity with scheme and exposure to a couple of
-different implementations.
+Gerbil is a post modern dialect of LISP with a Scheme core, designed for growing programs.
+A few expressions at the REPL can form the basis of a script. As the
+program grows, modules define its public API and contracts describe
+what clients can rely on. The same source can run under the interpreter
+or compile to a native executable.
 
-In the following, `$` is the shell prompt and `>` the gxi
-interpreter prompt.
+We'll take a whirlwind tour of Gerbil by counting events. Starting with
+a loop over a list of cache hits and misses, we'll count bytes, build a
+command-line program and give our counters some behavior. How much of
+the program has to change if the events arrive over a network, or if
+several threads need to share a counter?
+
+The examples build on one another until a section calls for a fresh
+session. If you're here for a particular feature, you can start with
+[modules and languages](./module-system.md), [objects and the MOP](./object-system.md),
+[types and generated code](./type-system.md) or
+[the language guarantees](./type-semantics.md).
 
 ## Using Gerbil
-The Gerbil interpreter is `/opt/gerbil/bin/gxi`, and the compiler is
-`/opt/gerbil/bin/gxc`, assuming the default installation prefix.
 
-If you want an interactive Gerbil shell just execute the interpreter
-directly by running `gxi`.
+After [installing Gerbil](./README.md), try `gxi`, the interpreter.
+`gxc` is the compiler. `gerbil` also knows how to create a project, build
+it, run its tests, and manage its dependencies. Run `gerbil help` for the
+list of commands. [Bach](../reference/dev/bach.md) explains how the
+programs fit together.
 
+### Hello, Gerbil
 
-## Hello world
-Add `/opt/gerbil/bin` to your path and invoke the interpreter
-for the obligatory "hello, world":
-```
-$ export PATH=$PATH:/opt/gerbil/bin
+```text
 $ gxi
-> (displayln "hello, world")
-hello, world
+> (displayln "hello, Gerbil")
+hello, Gerbil
+> (exit)
 ```
 
-The "hello, world" script:
-```
-$ cat > hello.ss <<EOF
+Save the following as `hello.ss`.
+
+```scheme
 #!/usr/bin/env gxi
-
-(def (main . args)
-  (displayln "hello, world"))
-EOF
-$ chmod +x hello.ss
-$./hello.ss
-hello, world
-```
-
-The "hello, world" executable:
-```
-$ cat > gerbil.pkg <<EOF
-(package: example)
-EOF
-
-$ cat > hello.ss <<EOF
 (export main)
-(def (main . args)
-  (displayln "hello, world"))
-EOF
 
-$ gxc -O -exe -o hello hello.ss
-$ ./hello
-hello, world
+(def (main . names)
+  (for-each (lambda (name) (displayln "hello, " name))
+            (if (null? names) ["Gerbil"] names)))
 ```
 
-## Core Gerbil
-### Primitive forms
-The standard Scheme primitive forms and macros are all supported.
+```sh
+gxi hello.ss Ada Grace
+chmod +x hello.ss
+./hello.ss Ada Grace
+gxc -exe -o hello hello.ss
+./hello Ada Grace
+```
 
-Runtime bindings are defined with the short forms `def` and `defvalues`:
+All three invocations print two greetings. `main` receives the command
+line arguments as strings. The dot in its parameter list collects them
+in a list. `export` makes the entry point available to the executable
+driver.
+
+For a single file, `gxc -exe` is often all we need. Once the program
+spans several modules, we'll use a [build script](#building_the_project)
+to describe the library and executable and build both with `gerbil build`.
+
+## Basic Gerbil
+
+### Definitions and bindings
+
 ```scheme
-(def (say-hello who)
-  (displayln "hello " who))
+(def events ['hit 'miss 'hit 'hit 'miss])
+(def (hit? event) (eq? event 'hit))
 
-(defvalues (a b)
-  (values 1 2))
+(def (count-where accept? xs)
+  (let loop ((rest xs) (n 0))
+    (if (null? rest)
+      n
+      (loop (cdr rest) (if (accept? (car rest)) (+ n 1) n)))))
+
+(count-where hit? events)             ; 3
+(count-where (cut eq? <> 'miss) events) ; 2
 ```
-For those who prefer the classic long forms, `define` and `define-values`
-are also available as in standard Scheme.
 
-Procedures are defined with `lambda` and can have optional and keyword
-formal arguments:
+`def` binds a value or defines a procedure. The familiar Scheme forms
+`define` and `define-values` are also available. Square brackets construct a
+list of the values of the enclosed expressions. The quotes matter here.
+`'hit` is a symbol, `hit` would be a variable. `[x . y]` conses `x`
+onto `y`. `[]` is the empty list.
+
+The named `let` binds a local procedure and calls it with the initial
+values. The recursive call is in tail position. You can happily use this
+idiom for a loop over a few billion events. `cut` makes a procedure with
+one argument for each `<>` in the call.
+
 ```scheme
-(def (a-simple-function a b)
-  (+ a b))
-> (a-simple-function 1 2)
-3
+(let (n (count-where hit? events))
+  (values n (- (length events) n)))  ; 3 and 2
 
-(def (an-opt-lambda a (b 1))
-  (+ a b))
-> (an-opt-lambda 1)
-2
-
-(def (a-keyword-lambda a b: (b 1))
-  (+ a b))
-> (a-keyword-lambda 1)
-2
-> (a-keyword-lambda 1 b: 2)
-3
-
-(def (a-keyword-lambda-with-options a b: (b 1) (c 3) . rest)
- (+ a (* b c)))
-> (a-keyword-lambda-with-options 1)
-4
-> (a-keyword-lambda-with-options 1 b: 2)
-7
-> (a-keyword-lambda-with-options 1 b: 2 4)
-9
+(let* ((hits (count-where hit? events))
+       (misses (- (length events) hits)))
+  [hits misses])                     ; (3 2)
 ```
 
-Multiple arity lambdas can be declared with case-lambda:
+The single-binding form saves a pair of parentheses. Ordinary `let`
+evaluates its initializers in the enclosing scope, in unspecified order.
+`let*` makes each binding available to the next initializer. Use `begin`
+or successive body expressions for effects that must happen in order.
+Only `#f` is false. In particular, `0` and `[]` are true.
+
+### Calling conventions
+
+A log processor often starts life with a single input. Then somebody
+wants to resume a count, weight the events, and send the output
+somewhere else. You can give just the infrequently used knobs names.
+
 ```scheme
-(def my-case-lambda
-  (case-lambda
-    ((a b) (+ a b))
-    ((a) (+ a 1))))
+(def (score events (initial 0) hit: (reward 1) miss: (penalty 1))
+  (let loop ((xs events) (n initial))
+    (match xs
+      ([] n)
+      (['hit . rest]  (loop rest (+ n reward)))
+      (['miss . rest] (loop rest (- n penalty))))))
 
-; or the short definition form
-(def* my-case-lambda
-  ((a b) (+ a b))
-  ((a) (+ a 1)))
+(score events)                        ; 1
+(score events 10 miss: 3 hit: 2)      ; 10
+(apply score [events 10 hit: 2])      ; 14
 ```
 
-Let bindings can have a short form for single arguments,
-as well as multiple value bindings mixed in:
+`initial` is an optional positional argument. `hit:` and `miss:` are
+keywords. The names `reward` and `penalty` are local to the procedure.
+A bare identifier after a keyword makes that argument required.
+Default expressions run only for omitted arguments. They can refer to
+earlier parameters. Supply the positional arguments first.
+
+For genuinely different calls, give the procedure several arms.
+`def*` combines a definition with `case-lambda`.
+
 ```scheme
-> ((let (x 1) (lambda (y) (+ x 1))) 1)
-2
-> (let ((values a b) (values 1 2)) (+ a b))
-3
-> (let ((x 1)
-        ((values y z) (values 2 3)))
-    (+ x y z))
-6
+(def* event-count
+  ((xs) (length xs))
+  ((kind xs) (count-where (cut eq? <> kind) xs)))
+
+(event-count events)                 ; 5
+(event-count 'miss events)           ; 2
+
+(defvalues (head tail)
+  (values (car events) (cdr events)))
+
+(let (((values n m) (values 3 2))
+      (first head))
+  [first (+ n m)])                   ; (hit 5)
+
+['start head tail ... 'end]          ; (start hit miss hit hit miss end)
 ```
 
-Note that the `_` identifier is reserved for bindings to
-mean the null binding; that is the expression value
-is ignored and no lexical binding is generated:
+You can mix ordinary and multiple-value bindings in a `let`. In a
+binding position `_` discards a value. In a bracket expression the
+ellipsis splices the preceding list. Compare `[head tail]`, which
+has two elements, with `[head tail ...]`, which reconstructs `events`.
+
+### Places
+
+A variable is one place you can put a value. An accessor can name
+another.
+
 ```scheme
-(def (a-function x . _) ; accepts 1 or more ignored args
- (+ x 1))
-> (a-function 1 2)
-2
+(def buckets (vector 0 0))
+(set! (vector-ref buckets 1) 3)
+(vector-ref buckets 1)               ; 3
+
+(def (misses) (vector-ref buckets 1))
+(def (misses-set! n) (set! (vector-ref buckets 1) n))
+(set! (misses) 8)
+(misses)                             ; 8
 ```
 
-Apart from cons and list, pairs and lists can also be
-constructed with short-hand syntax using square brackets:
+For an ordinary procedure `(set! (misses) 8)` expands to
+`(misses-set! 8)`. With arguments the new value comes last. A macro
+can supply a different expansion for a place. This is how the same
+`set!` syntax works for vectors, struct accessors and dotted slot names.
+
+An identifier itself can stand for a place. With `identifier-rules`
+we can give a bare name separate expansions for reading and writing.
+
 ```scheme
-; cons a pair
-> [1 . 2]
-(1 . 2)
-; cons a list
-> [1 2 3]
-(1 2 3)
+(defsyntax miss-count
+  (identifier-rules (set!)
+    ((set! _ n) (misses-set! n))
+    (id (identifier? #'id) (misses))))
+
+(set! miss-count 9)
+miss-count                           ; 9
 ```
 
-The short-hand syntax also supports list splicing using
-using the ellipsis `...`:
+The first rule sees the entire assignment. The guard on the second
+rule restricts it to a reference to the name. Both operations still
+use the same vector element.
+
+### Patterns
+
+Here is the same loop over a slightly more interesting log. A hit now
+carries a byte count.
+
 ```scheme
-; splice nested list
-> [1 2 [3 4 5] ... 6]
-(1 2 3 4 5 6)
+(def log-entries [['hit 120] ['miss] ['hit 80]])
+
+(def (hit-bytes entries)
+  (let loop ((rest entries) (total 0))
+    (match rest
+      ([] total)
+      ([['hit n] . more] (loop more (+ total n)))
+      ([['miss] . more] (loop more total))
+      ([bad . _] (error "bad log entry" bad)))))
+
+(hit-bytes log-entries)              ; 200
+
+(with ([kind size] (car log-entries))
+  (cons kind size))                  ; (hit . 120)
 ```
 
-Bindings can be mutated with `set!` as usual.
+`match` tries clauses in order. A quoted symbol matches itself, an
+identifier binds a variable, and `_` ignores a value. Use `with` for a
+destructuring bind when you expect just one shape. A mismatch raises an
+exception. If a failure belongs to your protocol, handle it explicitly.
+
 ```scheme
-> (def a #f)
-> (set! a 'a)
-> a
-'a
+(try
+  (hit-bytes [['damaged]])
+  (catch (e) 'invalid))              ; invalid
 ```
 
-`set!` also expands with s-expressions as the target
-of mutation.
-When the head of the s-expression is a setf-macro it
-is invoked to expand the syntax.
-If the head is a plain identifier, as is the case
-in the example below, it expands to an `identifier-set!`
-invocation.
+`match` is useful in argument position too. The `<>` form creates a
+one-argument procedure. A pattern can use a predicate to decide whether
+to accept a value.
+
 ```scheme
-> (def a-pair (cons 'a 'b))
-> (set! (car a-pair) 'c)
-> (car a-pair)
-'c
+(def entry-size
+  (match <>
+    (['hit (? fixnum? n)] n)
+    (['miss] 0)
+    (other (error "bad entry" other))))
+
+(map entry-size log-entries)         ; (120 0 80)
+
+(with ((['hit first] (car log-entries))
+       (['hit last] (caddr log-entries)))
+  (- first last))                    ; 40
 ```
 
-Finally, macros that mixin the `setq-macro` class,
-like the ones created by `identifier-rules`, can also
-be the target of mutation which leads to an expander
-application.
+A `catch` can also have a predicate. Suppose a data source may supply
+an invalid size. The checked cast `(: value :fixnum)` raises a contract
+violation if the value isn't a small integer.
 
-All the usual Scheme macros are available, with common
-syntactic forms described later in the guide.
-
-
-
-### Pattern Matching
-
-Gerbil uses pattern matching extensively, so a suitable match
-macro is provided by the language. The pattern language is
-similar to plt's match macro, with structs destuctured by
-the structure name.
-In addition, the square brackets destructure lists symmetrically
-to their construction.
-
-For example:
 ```scheme
-(def (my-destructurer obj)
- (match obj
-   ([a . b]
-    (printf "a pair (~a . ~a)~n" a b)
-    'pair)
-   ((point-3d x y z)
-    (printf "a 3d-point (~a ~a ~a)~n" x y z)
-    'point-3d)
-   ((point x y)
-    (printf "a 2d point (~a ~a)~n" x y)
-    'point-2d)
-   (else 'something-else)))
-> (my-destructurer [1 2 3])
-a pair (1 . (2 3))
-'pair
-> (my-destructurer (make-point 1 2))
-a 2d point (1 2)
-'point-2d
-> (my-destructurer (make-point-3d 1 2))
-a 3d-point (2 0 0)
-'point-3d
+(def (checked-size value)
+  (try (: value :fixnum)
+       (catch (contract-violation-error? e) #f)))
+
+(checked-size 42)                    ; 42
+(checked-size "42")                  ; #f
 ```
 
-#### Destructuring Binds
-Gerbil's `match` provides a shorthand syntax for match lambdas:
-```scheme
-(def car+cdr (match <> ([a . b] (values a b))))
-> (car+cdr [1 2 3])
-values 1 '(2 3)
-```
-
-It is also common to destructure-bind an object, thus a common
-destructuring-bind form `with` is provided. The form can
-bind a single object with short-hand notation or multiple
-objects with a let-style head:
-```scheme
-(def (car+cdr obj)
-  (with ([a . b] obj)
-    (values a b)))
-
-(def (car+cdrx2 lsta lstb)
-  (with (([a-car . a-cdr] lsta)
-         ([b-car . b-cdr] lstb))
-     (values a-car a-cdr b-car b-cdr)))
-```
+Handlers are tried in order. Other exceptions propagate out of
+`checked-size`. A `finally` clause runs on the way out, including when
+a handler raises. We'll use it below to release database and HTTP
+resources.
 
 ### Macros
 
-Gerbil has pervasive macro facilities and is a macro-rich language.
-The full meta-syntactic tower is provided, with macro hygiene support
-with `syntax-case` and `quote-syntax`.
+Suppose we want to count successful evaluations of an expression and
+keep its result. For a single pattern and expansion, use `defrule`.
 
-#### defrules
-Most macros are simple and medium syntax-rules macros, and thus
-Gerbil provides a short form for defining syntax-rules macros:
 ```scheme
-(defrules macro-id (id ...)
- (head [guard] body) ...)
-; equivalent:
-(defsyntax macro-id
-  (syntax-rules (id ...)
-    (head [guard] body) ...))
+(defrule (counted counter expr)
+  (let (value expr)
+    (set! counter (+ counter 1))
+    value))
+
+(let (value 0)
+  (let (answer (counted value (+ 40 2)))
+    [answer value]))                 ; (42 1)
 ```
 
-#### defsyntax
-More complicated macros are defined `defsyntax` and `syntax-case`
-directly. Here is an example that introduces an identifier
-hygienically:
+The expansion introduces its own `value` to hold the result. Hygiene
+keeps it distinct from the caller's `value`. The `set!` increments the
+caller's counter, and the final `value` still yields 42. The expression
+runs once. If it raises, the counter stays put.
+
+Use `defrules` when you have several patterns. Let's count either one
+event or a whole batch.
+
 ```scheme
-(defsyntax (with-magic stx)
-  (syntax-case stx ()
-   ((macro expr body ...)
-    (with-syntax ((magic-id (datum->syntax #'macro 'magic)))
-      #'(let (magic-id expr) body ...)))))
-> (with-magic 3 (+ magic 1))
-4
+(defrules count! ()
+  ((_ counter)
+   (count! counter 1))
+  ((_ counter delta)
+   (set! counter (+ counter delta))))
+
+(let (hits 0)
+  (count! hits)
+  (count! hits 12)
+  hits)                              ; 13
 ```
 
-#### defsyntax-for-match
-The match expander is also macro capable; you can define a match
-macro with `defsyntax-for-match`, which has the following form:
-```scheme
-(defsyntax-for-match id match-macro [macro])
-```
-Both macros are procedures at phi+1, with the `match-macro` invoked when
-expanding a match pattern and the optional normal `macro` invoked at normal
-procedure application.
+The empty list after `count!` is the list of literal identifiers.
+The rules match in order. The first rewrites a one-argument use into
+a two-argument use, which the second expands to a `set!`.
 
-For example, the following defines a match macro for constructing and
-destructuring  pairs tagged with `'foo`:
+`defrules` suffices for pattern-driven rewrites. When the transformer
+needs to compute, use `defsyntax` and `syntax-case`. The transformer
+runs at expansion time. Put its helpers in `begin-syntax` or import them
+with `for-syntax`. See the [macro tutorial](../tutorials/languages.md)
+for a more ambitious use of this machinery.
+
+### Extending the pattern language
+
+A wire representation is a poor thing to scatter all over a program.
+Suppose we want a constructor and a pattern that both understand hit
+records, while the actual log still contains two-element lists.
+
 ```scheme
-(defsyntax-for-match foo
+(defsyntax-for-match HitRecord
   (syntax-rules ()
-    ((_ pat) (cons 'foo pat)))
+    ((_ size) ['hit size]))
   (syntax-rules ()
-    ((_ val) (cons 'foo val))))
+    ((_ size) ['hit size])))
 
-> (def my-foo (foo 1))
-> my-foo
-(foo . 1)
-> (match my-foo ((foo x) x))
-1
-> (def my-bar (cons 'bar 2))
-> (match my-bar ((foo x) x) (else 'not-a-foo))
-not-a-foo
+(def record (HitRecord 64))
+(match record
+  ((HitRecord n) (* 2 n))
+  (else 0))                          ; 128
 ```
 
-#### begin-syntax
-If you need to shift the phase of the expander to evaluate support code
-for macros, you can do so with `begin-syntax`:
-```scheme
-(begin-syntax form ...)
-```
+The first transformer runs in a pattern, the second in an expression.
+They happen to have identical bodies because the list notation works
+in both languages. We can now teach the pattern to read an old format
+while the constructor writes a new one.
 
-For example, the following macro uses a utility function in the fender,
-which is defined at phi=+1:
+Here's a macro that does a little work at expansion time. We want
+`(fields (hits n) (bytes m))` to construct an association list. The
+field names are syntax. Only the values should be evaluated.
+
 ```scheme
 (begin-syntax
-  (def (identifier-or-keyword? stx)
-    (or (identifier? stx)
-        (stx-keyword? stx)))
+  (def (field-name? stx)
+    (or (identifier? stx) (stx-keyword? stx))))
 
-  (def (identifiers-or-keywords? lst)
-    (andmap identifier-or-keyword? lst)))
+(defsyntax (fields stx)
+  (syntax-case stx ()
+    ((_ (name value) ...)
+     (stx-andmap field-name? #'(name ...))
+     #'[(cons 'name value) ...])
+    (_ (raise-syntax-error #f "expected (name expression) fields" stx))))
 
-(defrules qlist ()
-  ((_ (key val) ...)
-   (identifiers-or-keywords? #'(key ...))
-   [['key . val] ...]))
-
+(fields (hits (count-where hit? events)) (bytes (hit-bytes log-entries)))
+;; ((hits . 3) (bytes . 200))
 ```
 
-The full meta-syntactic tower is supported, so you can use the full
-language at phi=+1 and shift higher with a nested `begin-syntax`. You
-will have to import `:gerbil/core` at higher phases however, as the
-prelude only provides bindings for phi=+1.
+`#'` quotes syntax, retaining lexical context. The middle expression
+of the first clause is a guard. A bad field name is a syntax error
+even in code that will never run. The expander calls `field-name?`,
+so its definition belongs in `begin-syntax`. The references to `events`
+and `log-entries` still belong to the caller. The
+[module system](./module-system.md) lets you distribute these two parts
+of a program together.
+
+### String Templates
+
+String templates are part of the default Gerbil prelude and need no import.
+In a report, for example, you can embed expressions in the text with
+`${...}`, much like a JavaScript template literal. The `#` before the
+quote marks the string as a template. In an ordinary string, `${` has
+no special meaning.
+
+```scheme
+(def hits (count-where hit? events))
+#"${hits} hits, ${(hit-bytes log-entries)} bytes"   ; "3 hits, 200 bytes"
+```
+
+The values appear as `display` shows them. Escapes are those of
+strings, plus `\$` for a dollar sign, so `\${` writes a literal `${`.
+
+With a tag after `#$`, the template calls the tag instead. It gets the
+list of the texts, then the values, so it can treat each value as it
+likes. There is always one more text than there are values.
+
+```scheme
+#$list"a ${1} b ${2}"                ; (("a " " b " "") 1 2)
+```
+
+A tag can be a macro, which sees the texts at expansion time. This one
+turns `key=${value}` pairs into an association list, with no string
+left to parse when the program runs:
+
+```scheme
+(defrules pairs ()
+  ((_ '(key ... last) value ...)
+   [(cons 'key value) ...]))
+
+#$pairs"hits=${hits}bytes=${200}"     ; (("hits=" . 3) ("bytes=" . 200))
+```
+
+An untagged template with embedded expressions expands to a call to
+`string-template`. You can also call this procedure directly to build
+a string from any values.
+
+## Modules, libraries, and executable programs
+
+A source file is a module. We'll separate the event counter into a
+library that computes frequencies and a command-line program that
+reports them. Start in an empty directory with a file called `gerbil.pkg`
+containing this declaration.
+
+```text
+(package: example prelude: :gerbil/base)
+```
+
+The package supplies the prefix for the module names. The prelude makes
+the runtime's full set of bindings, including its type declarations,
+available to the modules. Use this prelude for the examples that follow.
+For a standalone file put `prelude: :gerbil/base` at the top.
+
+```scheme
+;; tally.ss
+(export frequencies)
+
+(def (frequencies events)
+  (let (counts (make-hash-table))
+    (for-each
+     (lambda (key)
+       (hash-put! counts key (+ 1 (hash-ref counts key 0))))
+     events)
+    counts))
+```
+
+```scheme
+;; report.ss
+(import "tally")
+(export main)
+
+(def (main . events)
+  (let (counts (frequencies events))
+    (for-each
+     (lambda (key) (displayln key " " (hash-ref counts key)))
+     (hash-keys counts))))
+```
+
+The import `"tally"` names a sibling module. The interpreter can load
+both modules directly from source.
+
+```text
+$ gxi report.ss hit miss hit
+hit 2
+miss 1
+```
+
+The lines can appear in either order. The hash table makes no ordering
+guarantee.
+
+### Building the project
+
+We can now compile `report` to a native executable and make `tally`
+available to other programs. A build script describes both targets
+in Gerbil. Save this one as `build.ss` alongside `gerbil.pkg`,
+`tally.ss` and `report.ss`.
+
+```scheme
+#!/usr/bin/env gxi
+(import :std/build-script)
+
+(defbuild-script
+  '("tally"
+    (exe: "report" bin: "report")))
+```
+
+`defbuild-script` defines the script's entry point and resolves source
+paths relative to the build script. The first target, `"tally"`, names a
+library module. The `exe:` entry names the module that exports `main`,
+and `bin:` gives the executable its name.
+
+```sh
+chmod +x build.ss
+gerbil build
+.gerbil/bin/report hit miss hit
+```
+
+The executable prints the same counts as the interpreted program.
+`gerbil build` also places the compiled library in `.gerbil/lib`.
+After editing either module, run `gerbil build` again to rebuild the
+affected targets.
+
+### Importing the library
+
+The `package: example` declaration gives `tally.ss` its full library
+name, `:example/tally`. A client can use that name regardless of where
+its own source lives. Prefixes such as `:std/` follow the same convention.
+
+```scheme
+(import (only-in :example/tally frequencies)
+        (for-syntax :gerbil/expander))
+```
+
+Use `only-in`, `except-in`, `rename-in` and `prefix-in` to control the
+names you bring into scope. A plain import gives you the exported
+bindings, including exported macros. `for-syntax` shifts the import one
+phase up so your own transformers can use it. A module can also contain
+named submodules. This is handy for keeping a set of expansion helpers
+together.
+
+[Getting started](./getting-started.md) shows how to generate a project
+and its build script with `gerbil new`, then build and test it.
+[The module system](./module-system.md) goes further into library paths,
+phases, compiled interfaces, linking and defining your own language.
+
+<a id="objective-gerbil"></a>
 
 ## Objective Gerbil
 
-Gerbil has deeply integrated support for object-oriented programming
-based on a well developed Meta-Object Protocol (MOP), in the same spirit
-as the CLOS MOP. The fundamental building blocks are *classes*, which
-can have arbitrary inheritance (acyclic) graphs, and define slots and
-methods.
-
-Slots are the attributes of an object, accessible by slot accessors
-and mutators, while methods are procedures attached to the class to
-implement object behavior. We also support *structs* as a special type
-of classes, which have a fixed slot layout and by necessity constrain
-the inheritance graph to have a linear chain of structs at the tail
-whose slot layout and precedence list are preserved by subclasses.
-
-Furthermore, we support *interfaces*, which are akin to typeclasses
-and pack an object together with its resolved and runtime specialized
-methods. This allows us to completely eliminate dynamic dispatch
-overhead and move contract checks at the interface call boundary.
-
-Finally, we also support *generics* with class-based multimethod
-dispatch, as part of the standard library.
-
-In the following we give a quick overview of Gerbil's object oriented
-programming facilities.
-
-### Classes and Objects
-
-#### Defining Classes
-
-We can define a new class with the `defclass` macro.
-
-For instance, here is a simple class hierarchy:
-```scheme
-(defclass Point (x y))
-(defclass (Point3D Point) (z))
-```
-
-Here we have a class `Point` and its 3D extension, `Point3D`.
-The `Point` class has two slots, `x` and `y`, representing the 2D cartesian
-coordinates of the point its instances represent. `Point3D` adds an additional
-slot, with the 3rd dimension `z`.
-
-After we have defined our classes, we can instantiate objects using
-the class name, taking keyword arguments for the slot initializers:
-```scheme
-> (def a (Point x: 1 y: 2))
-> a
-#<Point #3>
-> (def b (Point3D x: 0 y: 1 z: 2))
-> b
-#<Point3D #4>
-> (Point? a)
-#t
-> (Point? b)
-#t
-> (Point3D? a)
-#f
-> (Point3D? b)
-#t
-```
-
-We can also initialize using the generated `make-Point` and `make-Point3D` constructors, or the low level initializer `make-instance`:
-```scheme
-> (make-Point x: 1 y: 2)
-#<Point #5>
-> (make-instance Point::t x: 1 y: 2)
-#<Point #6>
-```
-
-Of course, we are not limited to single inheritance. Here is an
-extended hierarchy that defines colored points:
+A frequency table records the number of occurrences of each event.
+An object can also define how to update and interpret that count.
+At the REPL, first evaluate
+`(import :gerbil/base)` to use the same bindings as the project. Try the
+examples in this section in order.
 
 ```scheme
-(defclass Color (r g b))
+(defstruct Counter (value))
+(defclass Named (name))
 
-(defclass (ColoredPoint Point Color) ())
-(defclass (ColoredPoint3D Point3D Color) ())
+(def c (Counter 0))
+(Counter? c)                         ; #t
+(set! (Counter-value c) 2)
+(Counter-value c)                    ; 2
+(Named-name (Named name: "hits"))    ; "hits"
 ```
 
-and here is a red point:
-```scheme
-> (def c (ColoredPoint3D x: 1 y: 2 z: 3 r: 255 g: 0 b: 0))
-> c
-#<ColoredPoint3D #7>
-> (Point? c)
-#t
-> (Point3D? c)
-#t
-> (Color? c)
-#t
-```
-
-#### Slots
-
-Slots define attributes of the object and represent *state*, as
-encapsulated in the object.  When a class is created, a field layout
-for its slots is created and stored in a table in the class, which
-allows us to map a slot to a field in the object.  Slots are strongly
-named, and synonymous slots in the class hierarchy coalesce to the
-same field in the object.
-
-We can access or mutate a slot in a type-safe manner using the generated
-accessors and mutators:
-```scheme
-> (Point-x a)
-1
-> (set! (Point-x a) 2)
-#<Point #3>
-> (Point-x a)
-2
-```
-
-Alternatively, we can use the `@` dynamic slot operator:
-```scheme
-> (@ a x)
-2
-> (set! (@ a x) 1)
-#<Point #3>
-> (@ a x)
-1
-```
-
-It should be noted that the slot layout is not guaranteed to be the
-same for subclasses, unless they have the *struct property* (see
-[Structs](#structs) below). So, unless the class is final or a struct,
-or the object is an exact instance when using the type-safe accessors
-and mutators, accessing a slot requires a (slower) dynamic lookup.
-
-#### Methods
-
-Methods define the behavior for objects of a class. Methods are procedures
-which take the object as first argument with method arguments following.
-Methods are defined with `defmethod` and invoked dynamically with the `{}`
-dynamic call operator.
-
-Here is an example in our color and point hierarchy:
-```scheme
-(defmethod {colorize Color}
-  identity)
-
-(defmethod {colorize Point}
-  (lambda (self)
-    (if (Color? self)
-      self
-      (ColoredPoint x: (@ self x)
-                    y: (@ self y)
-                    r: 0 g: 0 b: 0))))
-
-(defmethod {colorize Point3D}
-  (lambda (self)
-    (if (Color? self)
-      self
-      (ColoredPoint3D x: (@ self x)
-                      y: (@ self y)
-                      z: (@ self z)
-                      r: 0 g: 0 b: 0))))
-```
-
-Here we define a `colorize` method that takes no arguments and returns
-a colored version of a point. We define it as identity for instances
-of `Color`, as the object is colored already. For instances of `Point`
-and `Point3D` we define it as constructor for the color mixin of the
-object, colored black.
-
-And here is some example usage:
-```scheme
-> {colorize a}
-#<ColoredPoint #16>
-> {colorize b}
-#<ColoredPoint3D #17>
-> {colorize c}
-#<ColoredPoint3D #7>
-> (def white (Color r: 255 g: 255 b: 255))
-> {colorize white}
-#<Color #19>
-```
-
-#### Method Resolution Order
-
-So how do methods get dispatched? As we have seen we have defined the
-method at several classes, how does the runtime system know which
-method to pick?
-
-This is where the Method Resolution Order comes in place, which is
-enacted by linearizing the class graph in a precedence list. The
-method is first resolved at the concrete class; if it is not defined,
-the precedence list is traversed until a definition is found. If no
-definition is found the method resolution fails.
-
-The algorithm used by Gerbil for class graph linearization is an
-algorithm we dub C4. It is based on the formal [C3](https://en.wikipedia.org/wiki/C3_linearization) algorithm, extended to support linear [struct constraints](#structs).
-
-In the example hierarchy above, here is the precedence list for the
-`ColoredPoint3D` class:
-```scheme
-> (class-precedence-list ColoredPoint3D::t)
-(#<type #23 ColoredPoint3D>
- #<type #13 Point3D>
- #<type #24 Point>
- #<type #25 Color>
- #<type #26 object>
- #<type #27 t>)
-```
-
-Here we see the expected classes up until color, and then we have the
-`object` class, which is the class of all standard class instances,
-and `t`, which is the top class. These are [System Classes](#system_classes),
-which we discuss below.
-
-#### Structs
-
-As we have mentioned, the slot layout of classes (unless they are
-final) is in general not fixed and can change based on the mixins
-further down the inheritance graph. This is very flexible, but it also
-comes at a cost: unless the class is exact, slot access will incur
-dynamic slot resolution overhead (basically a hash table lookup).
-
-Is there a way to have a fixed layout for performance critical
-classes?  The answer is, of course, yes: Gerbil supports *structs*,
-which are classes with the special property that all structs in the
-inheritance graph form a linear chain. More specifically, the
-precedence list of a struct is always a suffix of that of its
-subclasses, and its slot layout is always a prefix of the slot layout
-of its subclasses This ensures that all subclasses of a struct will
-have the same layout for the slots of the struct and slot access
-becomes just a memory reference.
-
-Struct classes are defined with `defstruct` or by passing the `struct: #t`
-directive in the body of a `defclass` incantation.
-
-So let's redefine the hierarchy above such that `Point` and `Point3D`
-are structs, while `Color` remains a mixin class:
-```scheme
-(defstruct Point (x y))
-(defstruct (Point3D Point) (z))
-
-(defclass Color (r g b))
-
-(defclass (ColoredPoint Color Point) ())
-(defclass (ColoredPoint3D Color Point3D) ())
-
-> (def a (Point 1 2))
-> (def b (Point3D 1 2 3))
-> (def c (ColoredPoint3D x: 1 y: 2 z: 3 r: 255 g: 0 b: 0))
-> a
-#<Point #3>
-> b
-#<Point3D #4>
-> (Point? a)
-#t
-> (Point? b)
-#t
-> (Point3D? a)
-#f
-> (Point3D? b)
-#t
-> (Point? c)
-#t
-> (Point3D? c)
-#t
-> (Color? c)
-#t
-```
-
-A couple of things to notice here:
-- when mixing in classes and inheriting structs, the struct type _must_
-  be last in the inheritance list in `defclass` or whatever follows
-  it must be a super class of it. This is by design, in order to retain
-  the properties of the C3 algorithm in C4.
-- the struct constructor is a (faster) positional argument constructor
-  that directly initialize fields in the object. That is, slots are not
-  identified by keyword, but instead by position.
-
-Other than that, nothing changes in terms of usage -- with the
-advantage that the type-safe accessors for `Point` and
-`Point3D` slots are significantly faster. They don't have to perform a
-dynamic lookup for the slot offset at runtime, as this is fixed at
-expansion time.
-
-#### Constructor Methods
-
-So far we have seen that classes by default get a keyword initializing
-constructor, but when they are structs they get a positional argument
-constructor. But what if the desired constructor doesn't match these defaults
-and instead we want a custom behavior? This of course is not a problem, we can
-define a constructor method with the `constructor: <method-id>` directive in
-`defclass` (or `defstruct`).
-
-For example here is a constructor for Point3D that makes `z` optional and
-initializes it by default to 0:
-```scheme
-(defstruct (Point3D Point) (z)
-  constructor: :init!)
-
-(defmethod {:init! Point3D}
-  (lambda (self x y (z 0))
-    (set! (Point3D-x self) x)
-    (set! (Point3D-y self) y)
-    (set! (Point3D-z self) z)))
-
-> (def a (Point3D 1 2))
-> (Point3D-z a)
-0
-```
-
-Note that if one of your super-classes defines a constructor, you must
-also define a constructor which by default has the same name as the
-super constructor.  If you have conflicting constructor method names
-for your super classes, you must explicitly specify the constructor
-method for your class. This situation is best avoided by using the
-convention of naming the constructor method `:init!`.
-
-#### System Classes
-
-If you recall the [Method Resolution Order](#method-resolution-order)
-section, the class precedence list for `ColoredPoint3D` automagically
-contained two classes named `object` and `t` at the tail.
-So what are those classes and where did they come from?
-
-These are what we call _system classes_ -- these are abstract classes
-(they cannot be instantiated with `make-instance`) that represent the
-root of the system hierarchy. Every class created by user programs
-has `object::t` and `t::t` automatically injected at the tail of its
-precedence list. This allows us to have specific classes for every point
-in the hierarchy and allows us to define _default methods_ for every
-standard object by binding a method in `object::t` or every object
-in the system by binding a method in `t::t`.
-
-This begs the question, why are `object::t` and `t::t` separate?
-The answer is that there are objects in the system that are not
-standard objects, ie they don't follow the standard object layout.
-These are primitive types (like pairs, strings and procedures) or
-system defined structured types deep in the bowels of the gambit
-runtime.
-
-So do these objects have a class? The answer is yes, of course --
-_everything has a class_ in Gerbil! So how do we get the class
-of such objects? Easy, use the `class-of` operator or reference
-them by name to define methods in them.
-
-Here is an example for list:
-```scheme
-> (class-of '(1 2 3))
-#<type #33 pair>
-> pair::t
-#<type #33 pair>
-> (class-type-precedence-list pair::t)
-(#<type #34 list> #<type #27 t>)
-```
-
-Here is another example that defines methods at various points in the
-system class hierarchy:
-```scheme
-(defmethod {identify :t}
-  (lambda (obj) 't))
-(defmethod {identify :object}
-  (lambda (obj) 'object))
-(defmethod {identify :list}
-  (lambda (obj) 'list))
-(defmethod {identify :number}
-  (lambda (obj) 'number))
-(defmethod {identify :fixnum}
-  (lambda (obj) 'fixnum))
-
-> {identify (Point 1 2)}
-object
-> {identify '(1 2 3)}
-list
-> {identify 1}
-fixnum
-> {identify 1.0}
-number
-> {identify (current-thread)}
-t
-```
-
-The complete system class hierarchy is out of scope for this introduction,
-but you can find it in the [MOP reference](/reference/gerbil/runtime/MOP.md#predefined-classes) and the meta types in the [MOP System Classes](/reference/gerbil/prelude/macros.md#system-classes)
-
-
-
-
-### Interfaces
-
-As we have mentioned, interfaces provide a mechanism to pack objects
-together with relevant methods. Interfaces define procedures for their
-methods, which may have contracts that are checked at the interface
-boundary -- see [Contracts](#contracts) below. When an interface
-method is invoked, the receiver is *cast* to the interface, the
-contract (if any) is checked and the method is invoked directly
-from the packed instance thus evading dynamic method dispatch.
-
-The first time an object of a specific class is cast to an interface,
-the class is specialized (see [Interface Instance Specialization](#interface-instance-specialization) below), the
-methods required by the interface are resolved, and a prototype
-instance of the interface is created and cached. Subsequent casts use
-the cached prototype instance by copying and setting the receiver
-object. Thus interfaces provide a powerful and efficient mechanism for
-defining facades to objects without caring about the underlying
-implementation details.
-
-Interfaces are defined using the `interface` macro from the
-`:std/interface` standard library module.
-
-Here is an example for our colorful point hierarchy:
-```scheme
-(interface Colorizer
- (colorize))
-
-> (def c (ColoredPoint3D x: 1 y: 2 z: 3 r: 255 g: 0 b: 0))
-> (def ci (Colorizer c))
-> ci
-#<Colorizer #9>
-> (ColoredPoint3D? ci)
-#f
-> (Colorizer-colorize ci)
-#<ColoredPoint3D #10>
-```
-
-For more details, please refer to the [Interfaces Reference](/reference/std/interface.md) section of the hyperspec.
-
-### Contracts
-
-As we mentioned contracts can be attached to interface methods, which
-are then enforced at the interface boundary. Contracts allow us to
-write method implementations knowing that any access through the
-interface ensure that the contract conditions are satisfied.
-
-A contract specification in general looks like this
-```scheme
-(interface SomeInterface
-  (some-method (arg contract ... [default ...]) ...))
-
-contract:
-  :  <class-or-interface>   ; type check
-  :- <class-or-interface>   ; type assertion
-  :~ <predicate expression> ; predicate check
-```
-
-For instance, here is an interface with an attached contract:
-```scheme
-(interface Sequence
-  (ref  (index :~ fx>=0?))
-  (set! (index :~ fx>=0?) value)
-  (length))
-```
-
-Here we define a sequence interface with three methods: `ref`,`set!`, and `length`.
-The `ref` method accepts an index, which must be a non negative fixnum.
-The `set!` method accepts an index (again a non negative fixnum) and an arbitrary
-value.
-The `length` method returns the length of the sequence.
-
-### Type Annotations and Dotted Notation
-
-We briefly touched on contracts above, but there is an important
-detail that is worth elaborating upon. Contracts can also be enacted
-in arbitrary context with the ubiquitous `using` macro.  Furthermore,
-within the body of a `using` incantation, bound variables acquire
-dotted access for interface methods and slots.
-
-Here is an example:
-```scheme
-(import :std/contract)
-(defstruct A (x y))
-(defclass (B A) (z) constructor: :init!)
-(defmethod {:init! B}
-  (lambda (self x y z)
-    (using (self :- B)
-      (set! self.x x)
-      (set! self.y y)
-      (set! self.z z))))
-
-> (def b (B 1 2 3))
-> (using (b : B) (* (+ b.x b.y) b.z))
-9
-```
-
-For a more interesting example, let's make an extensible vector implementing
-the `Sequence` interface from above:
-```scheme
-(defclass ExtensibleVector (vector))
-
-(defmethod {ref ExtensibleVector}
-  (lambda (self index)
-    (using (self :- ExtensibleVector)
-      (and (< index (vector-length self.vector))
-           (vector-ref self.vector index)))))
-
-(defmethod {set! ExtensibleVector}
-  (lambda (self index value)
-    (using (self :- ExtensibleVector)
-      (if (< index (vector-length self.vector))
-        (vector-set! self.vector index value)
-        ;; extend the vector
-        (let (new-vector (make-vector (1+ index) #f))
-          (subvector-move! self.vector 0 (vector-length self.vector)
-                           new-vector 0)
-          (vector-set! new-vector index value)
-          (set! self.vector new-vector))))))
-
-(defmethod {length ExtensibleVector}
-  (lambda (self)
-    (using (self :- ExtensibleVector)
-      (vector-length self.vector))))
-```
-
-Notice the use of type assertions for self above; this is an unchecked type
-declaration -- unchecked because there is no reason to check if the object
-is behind the interface! Furthermore there is no need to check for a negative
-index, as this is checked at the interface barrier.
-
-And here is some example usage of ExtensibleVectors as Sequences:
-```scheme
-> (def ev (Sequence (ExtensibleVector vector: (vector))))
-> (using (ev : Sequence) (ev.ref 0))
-#f
-> (using (ev : Sequence) (ev.length))
-0
-> (using (ev : Sequence) (ev.set! 0 'hello) (ev.set! 1 'world))
-#<ExtensibleVector #12>
-> (using (ev : Sequence) (ev.ref 0))
-hello
-> (using (ev : Sequence) (ev.ref 1))
-world
-> (using (ev : Sequence) (ev.length))
-2
-```
-
-Finally, it should also be noted that the `{}` dynamic method call operator
-also allows the use of a dotted identifier at he head.
-In this manner, `{a.some-method arg ...}`
-is equivalent to `{some-method a arg ...}`. This provides symmetry between
-dotted slot access and method invocation.
-
-See the [Contracts Reference](/reference/std/contract.md) section of
-the hyperspace for more details.
-
-
-### Runtime Specialization
-
-As we have seen so far, the object oriented facilities of Gerbil are
-quite flexible and powerful; however, there is the issue of dynamic
-dispatch overhead, which is particularly pronounced in heavy method
-interactions and deep class hierarchies.  This makes you wonder, is
-there anything we can do to eliminate this cost? It would be quite
-unfortunate to have such powerful facilities and be afraid to use them
-because of performance concerns!
-
-But fear not, Gerbil supports runtime specialization which provides
-a mechanism to *eliminate dynamic dispatch* overhead for certain
-wide and very important patterns. In brief, when a method is bound
-for some class, the compiler may also generate a *specializer*,
-which is a procedure that can specialize a method for a concrete
-class at runtime and construct a method table where all methods
-are devirtualized on self. This mechanism comes into play with
-*class sealing* and *interface instance specialization*.
-
-#### Class Sealing
-
-Class sealing is applicable to *final classes*, that is classes that
-cannot be extended further. In this case, we can invoke `seal-class!`
-and this will specialize and replace the class method table with a
-new table where all methods are direct and specialized for the
-concrete class.
-
-#### Interface Instance Specialization
-
-This is the more interesting case, as it is applicable to any class
-that is cast to an interface. When the instance prototype is
-constructed, the class is specialized for the concrete runtime class.
-As a result, all resolved methods in the interface instance are
-specialized!
-
-Combine this with passing interface instances as arguments to methods,
-and the entire class hierarchy is devirtualized at the interface
-barrier! And thus you have the freedom to enjoy *fearless* object
-oriented programming.
-
-#### Performance Effects
-
-In order to better understand the performance effects of runtime
-specialization, let's examine a simple case. Here, we define the
-following code in a module `specialization-example` in the `example`
-package:
-```scheme
-(import :std/interface :std/contract :std/iter)
-(export #t)
-
-(defclass A (a))
-(defclass B (b))
-(defclass (C A B) (c))
-(defclass (D A B) (d))
-(defclass (E C D) (e) final: #t)
-
-(interface I
-  (mul-c x y))
-
-(defmethod {add-a A}
-  (lambda (self x)
-    (+ (@ self a) x)))
-
-(defmethod {add-b B}
-  (lambda (self x)
-    (+ (@ self b) x)))
-
-(defmethod {mul-c C}
-  (lambda (self x y)
-    (* (@ self c) {self.add-a x} {self.add-b y})))
-
-(def (do-method o n)
-  (for (x (in-range n))
-    {o.mul-c 1 2}))
-
-(def (do-interface o n)
-  (using (i (I o) : I)
-    (for (x (in-range n))
-      (i.mul-c 1 2))))
-```
-
-Here we define a rather deep hierarchy (for illustration purposes)
-culminating in a final (so that it can be sealed) class `E`. The
-public method of interest is `mul-c`, which we define as part
-of an interface `I`.
-
-After compiling the module (with optimizations enabled of course),
-we can observe the following:
-```scheme
-> (import :example/specialization-example)
-> (def o (E a: 1 b: 2 c: 3 d: 4 e: 5))
-
-> (time (do-method o 10000000))
-(time (example/specialization-example#do-method o '10000000))
-    3.335598 secs real time
-    3.335501 secs cpu time (3.323579 user, 0.011922 system)
-    48 collections accounting for 0.332099 secs real time (0.332040 user, 0.000000 system)
-    1919574560 bytes allocated
-    6747 minor faults
-    no major faults
-    8709941202 cpu cycles
-
-> (seal-class! E::t)
-#<type #9 E>
-> (time (do-method o 10000000))
-(time (example/specialization-example#do-method o '10000000))
-    0.384692 secs real time
-    0.384693 secs cpu time (0.384693 user, 0.000000 system)
-    no collections
-    64 bytes allocated
-    no minor faults
-    no major faults
-    1004504206 cpu cycles
-
-> (time (do-interface o 10000000))
-(time (example/specialization-example#do-interface o '10000000))
-    0.113887 secs real time
-    0.113890 secs cpu time (0.113890 user, 0.000000 system)
-    no collections
-    288 bytes allocated
-    no minor faults
-    no major faults
-    297373376 cpu cycles
-```
-
-So as you can see, the performance effects of runtime specialization
-can be quite spectacular!
-
-
-
-### Generics
-
-Finally, in true LISP fashion, Gerbil also supports generic
-multimethod dispatch in the `:std/generic` library.
-
-For example, the following defines a generic method `my-add` that
-dispatches on numbers and strings:
-```scheme
-(defgeneric my-add
-  (lambda args #f)) ; default method returns #f
-
-(defmethod (my-add (a :number) (b :number))
-  (+ a b))
-(defmethod (my-add (a :string) (b :string))
-  (string-append a b))
-```
-
-The code defined a generic method with the `defgeneric` macro,
-providing a default method which is dispatched when there are no
-matching methods. Next, we defined the two methods, operating
-on numbers and strings. We can use the generic method as a procedure:
-
+A struct has a positional constructor and a stable prefix of slots.
+A class normally takes slot names as keywords and can combine several
+superclasses. Both have methods. Here's a dynamic one.
 
 ```scheme
-> (my-add 1 2)
-3
-> (my-add "a" "b")
-"ab"
+(defmethod {bump! Counter}
+  (lambda (self delta)
+    (set! (Counter-value self) (+ (Counter-value self) delta))
+    (Counter-value self)))
+
+{c.bump! 3}                         ; 5
 ```
 
-We can define methods for any class.
-Here we define an implementation for instances of a struct `A`:
+The braces ask the receiver's class for a method named `bump!`. If all we
+need to do with an object is read a sample, we can name that protocol
+independently of the class.
+
 ```scheme
-(defstruct A (x))
+(interface Sample
+  (read))
 
-> (my-add (make-A 1) (make-A 2))
-#f
+(defmethod {read Counter}
+  (lambda (self) (Counter-value self))
+  interface: Sample)
 
-(defmethod (my-add (a A) (b A))
-  (make-A (+ (A-x a) (A-x b))))
-
-> (my-add (make-A 1) (make-A 2))
-#<A a: 3>
+(def sample (Sample c))
+(Sample-read sample)                ; 5
 ```
 
-Inside the body of every method implementation, `@next-method` is bound
-to a procedure which dispatches to the next matching method.
-For example:
+`(Sample c)` resolves the implementation and returns an interface
+instance that holds on to `c`. The method is bound explicitly to
+`Sample`. A dynamic method named `read` alone wouldn't do it.
+See [The Gerbil Object System](./object-system.md) for inheritance,
+construction, method resolution, and runtime specialization.
+
+## Typed Gerbil
+
+Gerbil is gradually typed. We can add type annotations where they make
+a program easier to read, safer or faster. An annotation documents a
+contract right where the reader needs it. In the example below,
+`(source : Sample)` tells us at a glance that `sample-twice` works with
+any implementation of the `Sample` interface.
+
+At compile time, Gerbil can reject calls that provably violate a
+contract. When the evidence is inconclusive, a runtime check enforces
+the argument contract. The same type information also enables the
+compiler to eliminate redundant checks and method lookups.
+
+When the expander knows the receiver's type, you can use
+**[dotted access](./type-system.md#dotted-access)**. Here the annotation
+`(source : Sample)` lets you write `(source.read)` for `(Sample-read source)`.
+The expander selects the interface method from the type. The braces in
+`{c.bump! 3}` ask the receiver's class to look up the method at runtime.
+
 ```scheme
-(defmethod (my-add (a :fixnum) (b :fixnum))
-  (displayln "add fixnums")
-  (@next-method a b))
+(def (sample-twice (source : Sample))
+  [(source.read) (source.read)])
+
+(sample-twice c)                    ; (5 5)
+(sample-twice sample)               ; (5 5)
 ```
-Normally in the procedure body we would add with `fx+`, but for
-the sake of the example we display a message and let the generic
-number method to add.
+
+The contract accepts an existing wrapper or adapts an object that
+implements the interface. Neither read needs a method name lookup.
+
+The same notation works for slots. With `hit` of type `Hit`, `hit.bytes`
+reads the `bytes` slot and `(set! hit.bytes 201)` updates it.
+
 ```scheme
-> (my-add 1 2)
-add fixnums
-3
+(defstruct Hit ((path : :string) (bytes : :fixnum)))
+
+(def (describe (hit : Hit))
+  (displayln hit.path " " hit.bytes))
+
+(let (hit (Hit "/index" 200))
+  (describe hit)
+  hit.bytes)                         ; 200
 ```
 
-## Modules, Libraries, and Executables
+The expander can see the constructor in the initializer, so the `let`
+needs no annotation. The compiler does deeper inference later. A fact
+discovered that late can't decide how to expand a dot.
 
-Modules are self-contained pieces of code. All identifiers
-used in the runtime of the module must be bound. They
-are either available from the prelude, imported from
-another module, or declared as `extern` to indicate
-runtime-provided identifiers.
+A type says what kind of value to expect. A predicate can say more.
 
-Modules can be declared at the top level with the `module`
-special form, can be defined in a file, or can be part of a library.
-They can also be nested in another module.
-
-### Top Modules
-Here is an example of a simple top module, which provides
-a function that uses `display-exception` from the runtime as extern:
 ```scheme
-(module A
-  (export with-display-exception)
-  (extern (display-exception display-exception))
-  (def (with-display-exception thunk)
-    (with-catch (lambda (e) (display-exception e (current-error-port)) e)
-      thunk)))
-> (import A)
-> (with-display-exception (lambda () (error 'it-is-an-error)))
-it-is-an-error
-#<error-exception #5>
+(def (record-byte (n :~ u8? :- :fixnum))
+  => :fixnum
+  n)
 ```
 
-### Imports and Exports
+`u8?` checks the range. The assertion tells the compiler what that
+check establishes. Only use `:-` when you can justify it.
 
-Identifiers are imported from a module with the `import` special
-form, which must appear at a top context (either top-level
-or module scope).
-It has roughly the following syntax (for full details see the reference):
+For a result that depends on the argument, name the type parameter.
+
 ```scheme
-(import <import-spec> ...)
-import-spec:
- <module-path>
- (import-expander <import-spec> expander-args ...)
-module-path:
- identifier            ; top or module scope module
- :identifier           ; identifier with ':' prefix, library module
- ./identifier          ; identifier with './' prefix, library relative module
- ../identifier         ; identifier with '../' prefix, library relative module
- "path-to-module-file" ; file module, .ss extension optional
+(def {T} (trace-value (x : T))
+  => T
+  (displayln "value " x)
+  x)
+
+(trace-value "ok")                  ; prints value ok and returns "ok"
 ```
 
-As we can see, `import` allows macros to manipulate the import set
-of some import source (a module or another expansion).
-They can be defined with `defsyntax-for-import`
-An example macro is `only-in`, provided by the prelude:
+For a container with an identity of its own, instantiate a template.
+
 ```scheme
-(import (only-in :std/text/json read-json))
-```
-Here we import from `:std/text/json` only the `read-json` procedure.
-
-Modules define the set of exported identifiers with the `export`
-special form, which must appear at module scope.
-It has the following syntax:
-```scheme
-(export <export-sec> ...)
-export-spec:
- #t                                       ; export all defined identifiers
- identifier                               ; export a specific identifiers
- (rename: id name)                        ; export an identifier with a different name
- (import: <module-path>)                  ; re-export all imports from <module-path>
- (export-expander <export-spec> args ...) ; export macro
-```
-Similarly to `import`, `export` also supports macros, which can
-be defined with `defsyntax-for-export`.
-A common export macro is `except-out`, provided by the prelude:
-```scheme
-(export (except-out #t display-exception))
-```
-This form exports all defined symbols, except display-exception.
-It could be used by the example module `A` above to the same
-effect.
-
-### File Modules
-
-Modules can be written directly in files, without a surrounding
-`module` form.
-For example, we can place our module `A` into a file A.ss
-```
-$ cat > A.ss <<EOF
-(export with-display-exception)
-(extern (display-exception display-exception))
-(def (with-display-exception thunk)
-  (with-catch (lambda (e) (display-exception e (current-error-port)) e)
-    thunk))
-EOF
-> (import "A")
+(definstance Counts (Table :string :fixnum))
+(def totals (:> Counts (make-hash-table-string)))
+(hash-put! totals "hit" 3)
+(hash-get totals "hit")             ; 3
 ```
 
-File modules take their name from the including file, so this
-module is named `A` and uses `A#` as the namespace prefix.
-You can be explicit about the namespace the module uses by
-having a `namespace: id` declaration at the top of the module.
+`Counts` names a concrete interface. `:>` selects it at construction.
+The generic `hash-put!` works with many such instances. The concrete
+one knows which keys and values belong in this table.
+[The Gerbil Type System](./type-system.md) goes into contracts,
+polymorphism, explicit instantiation, and the limits of inference.
 
-You can compile file modules with `gxc`:
-```
-$ gxc -d . A.ss
-$ gxi
-> (import "A")  ; compiled form takes precedence
-```
+<a id="standard-library"></a>
 
-### Library Modules
-
-Library modules are imported with the `:library/module/path` form.
-For example, to use the `json` module from the Gerbil std library
-you need the following import statement:
-```scheme
-(import :std/text/json)
-```
-
-The library module is defined in a file named `json.ss` in the Gerbil
-std library source tree. The module declares that it is part of the
-`std/text` package, which places compiler artefacts in the
-`$GERBIL_PREFIX/lib/std/text` directory.
-The namespace prefix for identifiers defined in the module is
-`std/text/json#`.
-
-When writing a library module, you should choose an appropriate package
-for your code.
-The package is specified with a `package: package-path` declaration
-at the top of a module or with a `package:` entry in the `gerbil.pkg`
-plist. It effects the namespace of the module and
-placement of compiled code.
-
-By default library modules are looked up in the `GERBIL_INSTALL_PREFIX/lib`
-and `${GERBIL_PATH:~/.gerbil}/lib` directories.  You can specify
-additional directories to be searched with the `GERBIL_LOADPATH`
-environment variable.  You can also modify the load-path at runtime
-with `add-load-path`.
-
-#### Building Libraries
-
-This is best illustrated with an example, so let's package the `A` module
-above into a library.
-
-For this, we designate `example` as the library package,
-and then give the module a more appropriate name.
-Here, we call it `util` with the expectation that the library
-and module will grow further:
-```
-$ mkdir example
-$ cat > example/gerbil.pkg <<EOF
-(package: example)
-EOF
-$ cat > example/util.ss <<EOF
-(export with-display-exception)
-(extern (display-exception display-exception))
-(def (with-display-exception thunk)
-  (with-catch (lambda (e) (display-exception e (current-error-port)) e)
-    thunk))
-EOF
-```
-
-You can now compile the library module by invoking `gxc` and import it as
-`:example/util`:
-
-```
-$ gxc example/util.ss
-$ gxi
-> (import :example/util)
-```
-
-By default, the compiler will place compiled modules in `${GERBIL_PATH:~/.gerbil}/lib`.
-If you want a separate directory structure for your library, you can
-specify a different directory with the `-d` option:
-```
-$ gxc -d your-library-path example/util.ss
-```
-
-### Executable Modules
-
-The gerbil compiler can also create executables that invoke the main
-function of a module.
-
-For example, suppose we have a module example/hello.ss that we
-want to compile as an executable module:
-```
-$ mkdir example
-$ cat > example/gerbil.pkg <<EOF
-(package: example)
-EOF
-
-$ cat > example/hello.ss <<EOF
-(export main)
-(def (main . args)
-  (displayln "hello, world"))
-EOF
-```
-The module must define and export a `main` function that gets
-invoked with the command line arguments after loading the gerbil
-runtime and module dependencies.
-
-You can compile it to an executable with `gxc` with the
-following command:
-```
-$ gxc -O -exe -o hello example/hello.ss
-$ ./hello
-hello, world
-```
-
-If you want the compiler to perform full program optimization, then you can
-specify the `-full-program-optimization` flag:
-```
-$ gxc -O -full-program-optimization -exe -o hello example/hello.ss
-$ ./hello
-hello, world
-```
-
-You can also compile the module dynamically so that it can be executed with the `gerbil` program:
-```
-$ gxc -O example/hello.ss
-$ gerbil :example/hello
-hello, world
-```
-
-#### Executable Compilation Modes
-
-The difference between the 3 executable compilation modes can be summarized as follows:
-- By default, executable binaries are compiled with separate module compilation and link
-  to the  precompiled gerbil library (`libgerbil`).
-  If the system was configured with `--enable-shared` (the default), then this
-  will be a shared library; otherwise it will be a static library archive.
-  Note that the executable may have some additional dynamic library
-  dependencies from stdlib foreign code, and also links to `libgambit` which will be
-  a shared library when the system is configured with `--enable-shared`.
-- When `-full-program-optimization` is passed to `gxc`, then the compiler will perform
-  full program optimization with all gerbil library dependencies. This will result
-  in better performance, albeit at the cost of increased compilation time;
-  this can be minutes for complex programs, while
-  separately linked executables compile in a second. Furthermore, because
-  dependencies are compiled in together, you can apply declarations like `(not safe)`
-  to the whole program using the `-prelude` directive. This can result
-  in potentially significant performance gains at the expense of safety.
-  Note that an executable compiled with full program optimization still links to `libgambit`.
-  Also note that you might have to pass appropriate `ld-options` for the libraries
-  you are linking to, because the compiler cannot determine what you actually need
-  due to the tree shaker and thus cannot simply attach the recorded stdlib library
-  dependencies.
-- An executable module can also be compiled as a plain dynamic module and then
-  executed with the `gerbil` universal binary (or `gxi`).
-  This dynamic mode of executables is useful for development, as they compile
-  instantly and do not need to be recompiled while you are working on their
-  dependencies.
-
-#### Fully Static Binaries
-
-It is also possible to build _fully static_ binaries, provided that
-your system supports it and you have configured Gerbil with
-`--enable-shared=no`.  You can do this simply by passing the `-static`
-option to `gxc` or using the `static-exe:` and `optimized-static-exe:`
-specs in your build script.
-
-Note that systems based on glibc are incapable of building fully
-static binaries, because glibc itself has some dynamic dependencies to
-lower level libraries. That's unfortunate, but it shouldn't stop you
-from building fully static binaries: you can simply use Docker with an
-apropriate image of a distribution based on the musl libc (alpine or
-void linux for instance).
-
-### Prelude Modules and Custom Languages
-
-Every identifier accessible to a Gerbil module has to be defined somewhere,
-either as a concrete definition or an extern reference.
-The initial bindings in a module come from the prelude and the root context
-which is the parent context of every module.
-
-The root context is a special context that contains the core macro expanders
-that provide the core language.
-The prelude context on the other hand, is an ordinary module that
-exports any number of bindings that form the language of the module.
-
-When a prelude is not specified, the default prelude is the Gerbil
-[core prelude](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/gerbil/prelude/core.ss).
-Any module however can designate a different prelude with the `prelude:`
-module directive, which allows us to design custom languages.
-
-Apart from standard bindings, custom preludes can also override some
-special expander indirection hooks by exporting macros with these names:
-- `%%ref` can intercept and redefine ordinary identifier references.
-- `%%app` can intercept and redefine ordinary procedure application.
-- `%%begin-module` can intercept the expansion of a module body and provide
-  custom full or partial expansion.
-
-Language extensibility does not stop there however: prelude modules can
-also specify a custom surface syntax, by providing a module reader.
-The custom reader is invoked by using a `#lang` declaration at the beginning
-of the module file:
-```
-#lang prelude [package: pkg-id] [namespace: namespace-id]
-```
-
-When the expander sources a module that begins with a `#lang` declaration
-it imports the prelude and looks for a `read-module-body` export.
-The function, which must be defined for syntax, takes as input a the port
-containing the module body and returns a list of syntax objects which then
-become the body of the module. The module is then expanded with the usual
-expansion mechanism, including custom module body expansion as defined
-by the prelude.
-
-Custom languages are a big topic and this only touches the surface;
-they  are further explored in the
-[Custom Language tutorial](/tutorials/languages.md).
-
-### Implicit Package Declarations
-
-As you have noticed, you don't generally declare the package and the
-prelude inside a module. This is implicitly handled by creating a
-`gerbil.pkg` file in the root of your package, which contains a
-property list.
-
-The `package:` property specifies the prefix package at the root of your
-hierarchy. The package of individual modules will extend this prefix to
-mirror the directory structure.
-
-The `prelude:` property specifies an implicit custom prelude for s-expression
-based languages.
-
-If the gerbil.pkg file is empty, then it is treated as an empty
-property list.  This allows you to simply touch a gerbil.pkg at the
-root of your source hierarchy when you don't need a custom prelude and
-use a directory structure that mimics your logical package structure.
-
-Note that you can also place `package:` and `prelude:` declarations at
-the top of your module; this is something you might encounter in older
-gerbil code or things with special requirements.
-
-
-### Library Relative Module Paths
-
-You can use the dot notation to import library modules using a relative path.
-Within a library module `:A/B/C/D`, an import of `./E` will resolve to
-`:A/B/C/E`, while an import of `../E` will resolve to `:A/B/E`.
-Upwards traversals can be nested, so `../../E` will resolve to `:A/E`.
-Downwards traversals are also possible, so `../../E/G` will resolve to
-`:A/E/G`.
-
-Note that this is merely a syntactic convenience for `import` that
-allows you to refer to relative modules with a short module path and
-still load a library module. Relative module paths are meaningless
-outside the context for interpreted code.
-
-### Core Gerbil Variants
-
-Gerbil comes with a custom language prelude, `:gerbil/polydactyl`,
-that treats square brackets as plain parentheses -- instead of the
-reader expanding them to `@list` forms.  The language is otherwise the
-same as `:gerbil/core`.
-
-To use it in a module, add the following lang declaration to the top of your file:
-```
-#lang :gerbil/polydactyl
-
-;; ... code ...
-```
-
-To use it in the interpreter, start gxi by specifying `polydactyl` as the language:
-```
-$ gxi --lang polydactyl
-```
-
-## The Standard Library
-
-The gerbil standard library is located at `src/std`; it includes
-several common libraries (SRFIs, and usual scheme libraries like
-`:std/pregexp`, `:std/sort`, and `:std/format`), along with many
-Gerbil-specific libraries.
-Here we provide examples and brief overview for some of the more
-interesting Gerbil-specific libraries.
-
-### Additional Syntactic Sugar
-
-The `:std/sugar` library provides some useful macros that are widely applicable.
-The two most widely used are `defrule` and `try`.
-
-The `defrule` macro is a single arm specialization of `defrules` for
-simple syntactic transformations:
-```scheme
-(defrule (f a b c)
-  (+ a b c))
-
-;; expands to:
-(defrules f ()
-  ((_ a b c) (+ a b c)))
-```
-
-The `try` macro provides a special form for handling exceptions in imperative style.
-For example:
-```scheme
-> (try (error "my error")
-   (catch (e) (display-exception e (current-error-port)))
-   (finally (displayln "finally!")))
-my error
-finally!
-```
-
-The general syntax is
-```scheme
-(try body ...
- [catch-clause] ...
- [finally-clause])
-
-catch-clause:
- (catch pred => K)
- (catch (pred var) body ...)
- (catch (var) body ...)
- (catch _ body ...)
-finally-clause:
- (finally body ...)
-```
+## A whirlwind tour of the standard library
 
 ### Iteration
 
-The `:std/iter` library provides support for iteration using
-the iterator protocol. The library also provides macros of
-the `for` family for iterating over sequences or other objects
-that implement the iteration protocol.
-
-#### Iteration Syntax
-
-The basic iteration macro is the imperative `for` comprehension.
-The syntax matches patterns to iterators in parallel, and invokes
-the body as long as none of the iterators have signalled end
-of iteration.
-
-For example:
 ```scheme
-(import :std/iter)
+(import :std/iter
+        :std/format)
 
-> (for (x '(1 2 3))
-   (displayln x))
-1
+(for (n (in-range 3))
+  (displayln (format "event %a" n)))
+```
+
+`for` consumes an iterator. `for/collect` collects the body results.
+Check the iterator's contract before making a second pass. Iterating
+a queue, for instance, drains it by default.
+
+Multiple clauses of `for` advance together and stop when the shortest
+input runs out. `for*` nests the loops. Here's a small join of two
+sequences, followed by a reduction.
+
+```scheme
+(for/collect ((id (in-integers 1)) (event events) when (hit? event))
+  [id event])                       ; ((1 hit) (3 hit) (4 hit))
+
+(for/fold (n 0) ((entry log-entries))
+  (+ n (entry-size entry)))         ; 200
+```
+
+The loop variable can be a pattern. Here we split each record into
+its tag and fields, then skip the misses before reading the size.
+
+```scheme
+(for/collect ([kind . fields] log-entries unless (eq? kind 'miss))
+  (car fields))                     ; (120 80)
+
+(let (it (iter events))
+  [(it.next!) (it.next!)])          ; see below
+```
+
+An `Iterable` supplies an `Iterator`. Each `next!` advances it and
+returns an item or `#!eof`. Beware of the last expression! The order
+of evaluation of operands is unspecified. If the order matters, bind
+the results with `let*`.
+
+```scheme
+(let* ((it (iter events))
+       (first (it.next!))
+       (second (it.next!)))
+  [first second])                   ; (hit miss)
+```
+
+To make a new data structure work with these loops, see
+[implementing the iterator protocol](./object-system.md#installing_several_methods_together).
+
+### Turning a traversal inside out
+
+Suppose the log is a tree of batches and the entries are its leaves.
+You already know how to walk it recursively. There's no need to invent
+a stack and a cursor to make the walk into an iterator.
+
+```scheme
+(def (sizes tree)
+  (in-coroutine
+   (lambda (yield)
+     (def (walk node)
+       (match node
+         (['batch . children] (for-each walk children))
+         (entry (yield (entry-size entry)))))
+     (walk tree))))
+
+(def tree ['batch ['hit 120] ['batch ['miss] ['hit 80]]])
+(for/collect (size (sizes tree)) size) ; (120 0 80)
+```
+
+Each `yield` suspends the traversal, including the pending recursive
+calls. Asking for the next element resumes it. The iterator uses
+continuations and runs in the consuming thread. The body doesn't need
+to know whether the consumer is folding, collecting or stopping after
+the first hit.
+
+### A queue that knows what it holds
+
+The `for` family accepts a type annotation after the sequence
+expression. In `(hit pending : Hit)`, the annotation applies to each
+item the iterator yields. It lets the expander resolve `hit.path`
+and `hit.bytes` in the loop body.
+
+```scheme
+(import :std/struct/queue)
+
+(definstance Pending (QueueOf Hit))
+(def pending (Pending))
+(enqueue! pending (Hit "/index" 120))
+(enqueue! pending (Hit "/logo" 80))
+
+(queue-length pending)               ; 2
+(for/collect (hit pending : Hit)
+  [hit.path hit.bytes])              ; (("/index" 120) ("/logo" 80))
+(queue-empty? pending)               ; #t
+```
+
+The same `enqueue!` and `for/collect` that operate on an ordinary
+`Queue` work on `Pending`. The queue checks what gets put into it.
+The iterator decides how to take things out. For a snapshot, use
+`queue->list` before iterating.
+
+### Streams and bytes
+
+The core has Scheme ports. `:std/io` gives you protocols for moving
+bytes, including `Reader`, `Writer`, and buffered variants. This is the
+interface machinery from above doing real work.
+
+```scheme
+(import :std/io/file
+        :std/io/interface)
+
+(def (prefix path)
+  (call-with-file-reader path
+    (lambda (reader)
+      (let* ((buf (make-u8vector 16))
+             (n (reader.read buf 0 16 1)))
+        (subu8vector buf 0 n)))))
+```
+
+Try `(prefix "hello.ss")` on the script from the beginning of the tour.
+The reader is lent to the procedure and closed on exit. One read may
+supply fewer than sixteen bytes. Only the returned prefix belongs to
+this read. `call-with-file-reader` declares the type of the procedure it
+accepts. That's where the expander gets the type of `reader`, even
+though the call leaves the optional `flags:` argument out.
+
+### JSON and XML
+
+Use `:std/encoding/json` to read a log received from another program.
+For these events a list of arrays maps directly to our pattern language.
+
+```scheme
+(import :std/encoding/json)
+
+(def (parse-log str)
+  (map (match <>
+         (["hit" (? fixnum? n)] (HitRecord n))
+         (["miss"] ['miss])
+         (other (error "bad input" other)))
+       (string->json str)))
+
+(def received (parse-log "[[\"hit\",120],[\"miss\"],[\"hit\",80]]"))
+(hit-bytes received)                 ; 200
+(json->string (map entry-size received)) ; "[120,0,80]"
+```
+
+By default, JSON objects become wrapped association lists (`WrappedAList`)
+with string keys, arrays become lists, and `null` becomes `#!void`. The
+wrapper keeps an empty object `{}` distinct from an empty array `[]`.
+
+```scheme
+(import :std/list/walist)
+(walist->list (string->json "{\"bytes\":200}")) ; (("bytes" . 200))
+```
+
+To read objects as hash tables, set `object-as-hash:` in the reader options.
+
+```scheme
+(def response
+  (string->json "{\"bytes\":200}" (JSONReadOptions object-as-hash: #t)))
+(hash-ref response "bytes")          ; 200
+```
+
+The XML reader returns typed nodes. We can follow a chain of slots
+straight from the result of a library call.
+
+```scheme
+(import :std/text/markup/xml)
+
+(let (doc (read-xml "<stats xmlns='urn:cache' bytes='200'/>"))
+  [doc.root.name.uri
+   doc.root.name.local
+   (xml-element-attribute-value doc.root "bytes")])
+;; ("urn:cache" "stats" "200")
+```
+
+The namespace on the element and the unqualified attribute are
+different. The attribute's value is still text. Validate and convert
+it at the point where it enters the numerical part of the program.
+
+### Threads, channels and actors
+
+To separate the producer from the consumer, use a channel. Here the
+producer gets at most two entries ahead. Try it with a much larger
+batch. The amount of queued work stays bounded.
+
+```scheme
+(import :std/sync/channel)
+
+(definstance HitChannel (ChannelOf Hit))
+
+(def (total-bytes hits)
+  (def ch (HitChannel 2))
+  (def producer
+    (spawn
+     (lambda ()
+       (try
+         (for-each (cut channel-put ch <>) hits)
+         (finally (channel-close ch))))))
+  (let loop ((n 0))
+    (let (hit (channel-get ch))
+      (if (eof-object? hit)
+        (begin (thread-join! producer) n)
+        (loop (+ n (Hit-bytes hit)))))))
+
+(total-bytes [(Hit "/a" 120) (Hit "/b" 80)]) ; 200
+```
+
+Closing the channel lets the consumer drain it and see EOF.
+Joining the producer also reports a failure in the producer. If you
+change the consumer to allow an early exit, arrange for a blocked
+producer to wake up as well.
+
+For a request and a correlated reply, use the actor protocol. This
+one-shot actor accepts a batch under a particular protocol name.
+
+```scheme
+(import :std/actor)
+
+(def protocol-id "/example/tally/v1")
+(def worker
+  (spawn
+   (lambda ()
+     (<- protocol: protocol-id
+         (['count . entries] (--> (hit-bytes entries)))))))
+
+(def answer
+  (->> (LocalActor worker) ['count . log-entries] protocol-id timeout: 2))
+(thread-join! worker)
+answer                               ; 200
+```
+
+`<-` selects a message and matches its payload. `-->` replies to that
+request. `->>` waits for the corresponding reply, with a timeout in
+seconds. A timeout ends the wait. The recipient may still be working,
+so a retry can repeat an operation that has already taken effect.
+
+For a long-lived actor, keep the state in the arguments of a receive
+loop. The same operation can serve both a producer that sends updates
+and a client that needs the new total.
+
+```scheme
+(def (tally-loop)
+  (let loop ((n 0))
+    (<- protocol: protocol-id
+        (['add delta]
+         (let (total (+ n delta))
+           (-->? total)
+           (loop total)))
+        (['stop] (void)))))
+
+(def counter-thread (spawn tally-loop))
+(def counter (LocalActor counter-thread))
+(-> counter ['add 3] protocol-id)
+(->> counter ['add 2] protocol-id timeout: 2) ; 5
+(-> counter ['stop] protocol-id)
+(thread-join! counter-thread)
+```
+
+`->` sends the first update without waiting for a reply. `-->?` replies
+only when the sender requested one. The actor processes the two updates
+from this sender in order. It alone owns the count, so the increment
+needs no lock.
+
+A `LocalActor` addresses a thread in this process. A remote handle
+also needs an actor host, a transport and a serialization agreement.
+
+### Distributed actors with ensembles
+
+TODO
+
+### Working with SQL databases
+
+With SQLite support enabled, try the following in a fresh session
+with `:gerbil/base`. This time the database owns the rows.
+
+```scheme
+(import :std/db/sqlite :std/db/db :std/db/interface :std/iter)
+
+(def (large-hits minimum)
+  (let (db (new-db (sqlite-open ":memory:")))
+    (try
+      (db.exec! "CREATE TABLE hits (path TEXT, bytes INTEGER)" [])
+      (for (row [["/index" 120] ["/logo" 80]])
+        (db.exec! "INSERT INTO hits VALUES (?, ?)" row))
+      (let (stmt (db.prepare "SELECT path, bytes FROM hits WHERE bytes >= ?"))
+        (try
+          (stmt.bind! [minimum])
+          (for/collect (row (stmt.query)) row)
+          (finally (stmt.close))))
+      (finally (db.close)))))
+
+(large-hits 100)                     ; (#("/index" 120))
+```
+
+The query binds data separately from the SQL text. `for/collect`
+consumes the rows while the statement is live. Returning the iterator
+from inside this `try` would close the statement before the caller
+got to the first row.
+
+### An HTTP round trip
+
+Here's a complete loopback example. Start in a fresh session with
+`:gerbil/base` and a free port 18081. The client and server both use
+the name `Request`. Prefixing one import makes their roles explicit.
+
+```scheme
+(import :std/log
+        :std/net/http/server
+        (prefix-in :std/net/http/client client.)
+        :std/encoding/json)
+
+(def (stats (req : Request) (res : ResponseHandler))
+  (res.write! OK '(("Content-Type" . "application/json"))
+              (json->u8vector [120 0 80])))
+
+(def (round-trip)
+  (let (server
+        (new-http-server
+         (ServerConfig
+          log: (stderr-log-sink)
+          listen: ["inet4:127.0.0.1:18081"]
+          mux: (new-static-mux path: "/stats" (new-closure-handler stats)))))
+    (server.start!)
+    (try
+      (let (req (client.http-get "http://127.0.0.1:18081/stats"))
+        (try
+          [(client.Request-status req)
+           (u8vector->json (client.Request-content req))]
+          (finally (client.Request-close req))))
+      (finally (server.stop!)))))
+
+(round-trip)                         ; (200 (120 0 80))
+```
+
+The mux chooses a handler by path. The handler sets the status,
+headers and body. The client owns the request until it closes it,
+including when decoding the response fails. In a long-running service
+the server would outlive many requests.
+
+The server's `log:` option takes a log sink. Here `stderr-log-sink`
+from `:std/log` directs the server's log messages to standard error.
+
+### Data and services
+
+The same counter can form the core of a service that reads events
+from a log, stores totals in a database and serves reports over HTTP.
+The standard library provides modules for each of these tasks, as
+well as the tools to coordinate them.
+
+| Task | Start with |
+| --- | --- |
+| Match text or format a report | `:std/text/pregexp` and `:std/format` |
+| Exchange JSON or serialize Gerbil values | `:std/encoding/json` and `:std/serde/binary` |
+| Read or write markup | `:std/text/markup/xml` and `:std/text/markup/html` |
+| Talk HTTP or WebSockets | `:std/net/http/client`, `:std/net/http/server`, `:std/net/websocket` |
+| Query a database | `:std/db/interface` with `:std/db/sqlite` or `:std/db/postgresql`, plus `:std/db/connpool` |
+| Parse a command line | `:std/cli/getopt` |
+| Log application events and diagnostics | `:std/log` |
+| Hash data or authenticate messages | `:std/crypto/digest` and `:std/crypto/hmac` |
+| Organize work | `:std/struct/queue`, `:std/struct/pqueue` and `:std/struct/deque` |
+| Coordinate threads | `:std/sync/channel` and `:std/sync/rwlock` |
+| Exchange messages between actors | `:std/actor` |
+| Work with dates, clocks, and deadlines | `:std/time/date`, `:std/time/time` and `:std/time/timeout` |
+| Start processes and work with files | `:std/os/process` and `:std/os/file` |
+
+### Scripts and the shell
+
+Gerbil scripts can combine library procedures with external commands.
+The `$` macro from `:std/shell` accepts literal command arguments and
+Gerbil expressions. A comma evaluates the expression that follows it.
+
+```scheme
+(import :std/shell)
+
+(def path "access log")
+($ wc -l ,path)
+```
+
+`wc` receives `access log` as a single argument. Use `,@` to splice a list
+of arguments.
+
+### Foreign code
+
+Gerbil's foreign function interface lets you call C libraries directly
+in the same process. The `:std/ffi` module provides `def-C-lambda` to
+bind an existing C function and `def-C` to embed a C expression in a
+typed Gerbil procedure.
+
+```scheme
+(import :std/ffi)
+(export c-sqrt)
+
+(C-include "<math.h>")
+(def-C-lambda c-sqrt (double) double "sqrt")
+```
+
+The binding follows the C prototype `double sqrt(double)`. Compile the
+module for the C target, then import it into a script or the REPL to
+call `(c-sqrt 25.0)`. See [Calling C from Gerbil](./ffi.md) for a
+complete example.
+
+## Packages
+
+A package is a unit of distribution. The [event counter](#building_the_project)
+is already a small package. A shell script can invoke `report`, while
+a log analyzer can import `frequencies` and work with the counts directly.
+
+To explore the library at the REPL, run `gerbil env gxi` in the
+directory containing `gerbil.pkg`. This starts the interpreter in the
+project's environment, so its module search path includes `.gerbil/lib`.
+
+```text
+$ gerbil env gxi
+> (import :example/tally)
+> (hash-ref (frequencies '(hit miss hit)) 'hit)
 2
-3
-> (for ((x '(1 2 3))
-        (y '#(a b c d)))
-  (displayln x " " y))
-1 a
-2 b
-3 c
+> (exit)
 ```
 
-All patterns supported by the `match` macro can be matched in lieu
-of plain variable bindings.
-For instance:
-```scheme
-> (for ([key . val] '((a . 1) (b . 2) (c . 3)))
-    (displayln key " " val))
-a 1
-b 2
-c 3
-```
-
-The iteration macro supports the usual suspects for generic
-iteration: lists, vectors, strings, hash-tables, input-ports,
-and ranges.
-
-Simple filters can be specified with the `when` and `unless` keyword in
-the binding for:
-```scheme
-> (for ([x . y] '((a . 0) (b . 1) (c . 2)) when (> y 0)) (displayln x))
-b
-c
-> (for ([x . y] '((a . 0) (b . 1) (c . 2)) unless (> y 0)) (displayln x))
-a
-```
-
-The variant `for*` performs multi-dimensional iteration, equivalent
-to nested fors:
-```scheme
-> (for* ((x (in-range 2)) (y (in-range 2)))
-   (displayln x y))
-00
-01
-10
-11
-```
-
-The values of an iteration can be collected in a list with `for/collect`:
-```scheme
-> (for/collect ((x (in-naturals))
-                (y '#(a b c d)))
-    (cons x y))
-((0 . a) (1 . b) (2 . c) (3 . d))
-```
-
-Finally, the values of an iteration can be folded to produce a value;
-in this example we construct a reversed list out of an iterator
-with a folding `cons`:
-```scheme
-> (for/fold (r []) (x (in-range 2 7))
-    (cons x r))
-(6 5 4 3 2)
-```
-
-#### Iteration Protocol
-
-Iteration dispatch applies the generic method `:iter` in order
-to produce an iterator object. The default implementation calls
-the method `:iter` on the object. There are methods for
-iterating lists, hashes, input-ports, ranges etc.
-
-The easiest way to implement an iterator is through a coroutine
-procedure. The procedure is coexecuted with the iteration loop,
-and produces values for the loop with `yield`:
-```scheme
-(def (my-generator n)
- (lambda ()
-   (let lp ((k 0))
-     (when (< k n)
-       (yield k)
-       (lp (1+ k))))))
-
-> (for (x (my-generator 3))
-    (displayln x))
-0
-1
-2
-```
-
-We can now use this generator to produce an iterator for a user-defined
-struct:
-```scheme
-(defstruct A (x))
-(defmethod {:iter A}
-  (lambda (self)
-    (:iter (my-generator (A-x self)))))
-> (for (x (make-A 3))
-    (displayln x))
-0
-1
-2
-```
-
-### Coroutines
-
-The `:std/coroutine` library provides support for coroutines yielding results with `yield`.
-The user creates the coroutine with `coroutine`, and receives results with `continue` which
-passes control to the coroutine until it yields a value or ends.
-
-For example:
-```scheme
-(import :std/coroutine)
-(def (my-coroutine)
-  (yield 1)
-  (yield 2)
-  (yield 3)
-  'end)
-(def cort (coroutine my-coroutine))
-> (continue cort)
-1
-> (continue cort)
-2
-> (continue cort)
-3
-> (continue cort)
-'end ; coroutine end
-```
-
-### Event Programming
-
-The `:std/event` library provides procedures and macros for event-driven
-programming.
-
-#### wait and select
-These are the low level primitives, which wait and multiplex on primitive selectors:
-- Threads, which signal when the thread terminates.
-- Pairs of a locked mutex with a condition variable, which signal when the condition signals after the mutex has been unlocked.
-- Naked i/o condvars, which are signaled by the runtime scheduler.
-
-`wait` blocks the current thread until the specified selector signals, while `select` blocks until
-one of the specified selectors signals, using a thread for each selector. Both procedures accept
-an optional timeout and return the selector that had signalled or `#f` in the case of timeout.
-```scheme
-(def (wait selector (timeout #f)) ...)
-(def (select list-of-selectors (timeout #f)) ...)
-```
-
-For example:
-```scheme
-> (import :std/event)
-> (def (sleeping-thread t)
-    (spawn (lambda () (thread-sleep! t) 'done)))
-> (wait (sleeping-thread 5) 1)  ; or (select [(sleeping-thread 5)] 1)
-#f                           ; after a second elapses
-> (wait (sleeping-thread 5))    ; or (select [(sleeping-thread 5)])
-#<thread #7>                 ; after the thread completes its sleep
-```
-
-#### sync
-`sync` is the high-level synchronization primitive from PLT-Scheme, which works with
-high level events.
-
-A valid argument for `sync` is any synchronizable object, automatically wrapped with `wrap-evt`:
-- events
-- primitive selectors
-- input ports
-- timeouts
-- any object that implements the `:event` method to return a synchronizable object
-
-An event is
-- the primitive events `never-evt` (bottom) and `always-evt` (top)
-- an event object, constructed with `make-event` or `wrap-evt`
-- an event-set object, constructed with `choice-evt`
-- an event-handler object, constructed with `handle-evt`; it is an event tied with a continuation function which is tail invoked with the value of the event. Multiple continuations can be chained with `handle-evt` each receiving the values of the previous, starting with the value of the event.
-
-`sync` accepts an arbitrary number of events as arguments, and returns when exactly one of them is
-ready. The value of sync is the value of the event: by default, timeouts have a value of #f
-and other events have usually the synchronizer as value.
-
-
-For example:
-```scheme
-> (import :std/event)
-> (def (sleeping-thread t)
-    (spawn (lambda () (thread-sleep! t) 'done)))
-> (sync 1 (sleeping-thread 5))
-#f ; after a second elapses
-> (sync (sleeping-thread 5))
-#<thread #7> ; after the thread completes its sleep
-
-```
-
-A more complicated example which utilizes handle-evt for loops:
-```scheme
-> (import :std/event)
-> (def (sleeping-thread t)
-    (spawn (lambda () (thread-sleep! t) 'done)))
-> (let lp ((n 0)
-           (my-thread (sleeping-thread 5)))
-    (sync (handle-evt 1
-            (lambda (_) (displayln "timeout " n) (lp (fx1+ n) my-thread)))
-          (handle-evt my-thread
-            (lambda (thr) (thread-join! thr)))))
-timeout 0
-timeout 1
-timeout 2
-timeout 3
-'done
-```
-
-#### Sync Macros
-
-The library also offers a couple of macros, `!` and `!*`, which simplify
-event driven programming. `!` syncs a single event while `!*` syncs
-multiple events.
-
-For example:
-```scheme
-;; sync on a single thread
-(! (sleeping-thread 10) (displayln "my thread exited"))
-
-;; rewrite the previous example loop:
-(let lp ((n 0)
-         (my-thread (sleeping-thread 5)))
-  (!* (1 (displayln "timeout " n) (lp (fx1+ n) my-thread))
-      (my-thread
-       (thread-join! my-thread))))
-```
-
-### Actors
-
-Gerbil builds on Gambit's thread messaging primitives to provide
-actor-oriented programming capabilities and remote interactor
-communication.
-
-#### What is an actor
-
-At the fundamental level, an actor is a thread that is emitting and
-responding to messages, usually running in a loop.
-The actor may be running locally, accessible from other threads within
-the process, or it can be part of an _ensemble_ of actors running in a
-substrate of servers.
-
-We give a brief overview of actor oriented programming in what follows.
-
-#### Sending and Receiving Messages
-
-The basic interaction operators:
-- you can send a message with the `->` operator.
-- you can send a message and wait for the reply with the `->>` operator.
-- you can receive and react to messages with the `<-` syntax.
-- you can send a reply in a reaction context with the `-->` syntax.
-- you can also send a reply conditionally, if one is expected, with the `-->?` syntax.
-
-Here is an example, where we spawn a very basic actor that receives and responds to a message:
-```scheme
-(def (respond-once)
-  (<- (greeting (--> (cons 'hello greeting)))))
-(def the-actor (spawn respond-once))
-
-> (->> the-actor 'world)
-'(hello . world)
-
-```
-
-The code reacts with the `<-` reaction syntax, and replies with the
-`-->` reply syntax.  The reaction pattern binds the content of the
-message to `greeting`, which is then sent back consed with `hello`.
-
-See the [actor package](/reference/std/actor.md) reference documentation
-for more details.
-
-#### Protocols
-
-While all this is nice and dandy, we generally want _structured_
-interaction with actors that is type-safe.
-
-The `:std/actor` package provides a `defmessage` macro for defining messages,
-together with the `!ok` and `!error` messages for structuring responses to
-request messages.
-The package also provides a `defcall-actor` macro for providing
-facades to actor request/reply interactions These facades
-automatically unwrap results and return the value if the result was
-`!ok` and raise an `actor-error` if the result was an `!error`.
-
-Here is an simple example wallet actor that holds a balance and
-responds to `!balance`, `!deposit` and `!withdraw` messages, and entry
-points for querying the balance and making desposits and withdrawals:
-```scheme
-(defmessage !balance ())
-(defmessage !deposit (amount))
-(defmessage !withdraw (amount))
-
-(def (wallet-actor balance)
-  (while #t
-    (<- ((!balance)
-         (--> (!ok balance)))
-        ((!deposit amount)
-         (set! balance (+ balance amount))
-         (--> (!ok balance)))
-        ((!withdraw amount)
-         (if (< balance amount)
-           (--> (!error "insufficient balance"))
-           (begin
-             (set! balance (- balance amount))
-             (--> (!ok balance))))))))
-
-(defcall-actor (balance wallet)
-  (->> wallet (!balance))
-  error: "balance query failed")
-
-(defcall-actor (deposit! wallet amount)
-  (->> wallet (!deposit amount))
-  error: "deposit failed")
-
-(defcall-actor (withdraw! wallet amount)
-  (->> wallet (!withdraw amount))
-  error: "withdrawal failed")
-```
-
-and here is an example interaction:
-```
-> (def my-wallet (spawn wallet-actor 100))
-> (balance my-wallet)
-100
-> (deposit! my-wallet 10)
-110
-> (withdraw! my-wallet 20)
-90
-> (withdraw! my-wallet 200)
-*** ERROR IN (stdin)@26.1 -- withdraw!: [actor-error] withdrawal failed
---- irritants: insufficient balance
-```
-
-#### Ensembles
-
-So far our actor is limited to communicating with threads within the
-process.  That's fine for many applications, but as you build more
-complex systems you will need to span processes in the same host and
-eventually span hosts in the network.
-
-The concept of the ensemble denotes the totality of actors running on
-a server substrate, perhaps in the Internet at large, and sharing a
-secret _cookie_ that allows them to communicate with each other.
-
-::: warning
-Note that for communication over the open Internet it is strongly
-recommended to use TLS.
-:::
-
-So how do we build an ensemble?  First we need to generate a cookie
-for our ensemble, which we can do programmatically or using the `gxensemble`
-tool:
-```
-$ gerbil ensemble admin cookie
-```
-
-This will generate a random 256-bit cookie in `${GERBIL_PATH:~/.gerbil}/ensemble/cookie`.
-Note that it will not overwrite an existing cookie, unless you force
-it with `-f`.
-
-The second thing we need to do is modify our actor to _register_ with
-its in-process actor server.  We also add a couple of standard
-ensemble reaction rules that make our actor behave nicely and submit
-to management with the `gxensemble` tool.
-
-Here is the complete code for the actor:
-```scheme
-(import :gerbil/gambit/threads
-        :std/actor
-        :std/sugar
-        :std/logger)
-(export #t)
-
-(deflogger wallet)
-
-(defmessage !balance ())
-(defmessage !deposit (amount))
-(defmessage !withdraw (amount))
-
-(defcall-actor (balance wallet)
-  (->> wallet (!balance))
-  error: "balance query failed")
-
-(defcall-actor (deposit! wallet amount)
-  (->> wallet (!deposit amount))
-  error: "deposit failed")
-
-(defcall-actor (withdraw! wallet amount)
-  (->> wallet (!withdraw amount))
-  error: "withdrawl failed")
-
-(def (wallet-actor balance)
-  (register-actor! 'wallet)
-  (let/cc exit
-    (while #t
-      (<- ((!balance)
-           (--> (!ok balance)))
-          ((!deposit amount)
-           (set! balance (+ balance amount))
-           (--> (!ok balance)))
-          ((!withdraw amount)
-           (if (< balance amount)
-             (--> (!error "insufficient balance"))
-             (begin
-               (set! balance (- balance amount))
-               (--> (!ok balance)))))
-
-          ,(@ping)
-          ,(@shutdown (exit 'shutdown))
-          ,(@unexpected warnf)))))
-
-(def (main initial-balance)
-  (thread-join! (spawn/name 'wallet wallet-actor (string->number initial-balance))))
-```
-
-Notice that we also define an entry point for running a server that hosts the wallet.
-
-With all this we can run a server named `'my-wallet-server` hosting our wallet in the ensemble
-as follows:
-```shell
-$ cat gerbil.pkg
-(package: tmp)
-$ gxc -O wallet-actor.ss
-
-# in one terminal - run this to allow for server registration and lookup
-$ gerbil ensemble registry
-...
-
-# in another terminal
-$ gerbil ensemble run my-wallet-server :tmp/wallet-actor 100
-...
-```
-
-We can now interact with our actor using a _handle_ in our interpreter:
-```shell
-$ gxi
-> (import :std/actor)
-> (start-actor-server!)
-#<thread #22 actor-server>
-> (def my-wallet (make-handle (current-actor-server) (reference 'my-wallet-server 'wallet)))
-> (import :tmp/wallet-actor)
-> (balance my-wallet)
-100
-> (deposit!  my-wallet 10)
-110
-;; ... and so on
-
-```
-
-If we want to shutdown our ensemble we can do so very easily with the
-gxensemble tool, which is part of the Gerbil distribution:
-```shell
-$ gerbil ensemble shutdown -f
-This will shutdown every server in the ensemble, including the registry. Proceed? [y/n]
-y
-... shutting down my-wallet-server
-... shutting down registry
-```
-
-#### More about actors
-
-See the [Key-Value Store](/tutorials/kvstore.md) tutorial for a
-comprehensive example of actor-oriented programming.
-
-See the [Working with Actor Ensembles](/tutorials/ensemble.md) tutorial
-for more information about how to work with actor ensembles.
-
-See the
-[Actors](/reference/std/actor.md) package documentation for more
-details in the API available for programming and interacting with
-actors.
-
-
-### HTTP requests
-
-Gerbil provides a simple interface for making http(s) requests,
-inspired by python's requests library.
-Here is an example for how to use the library:
-```scheme
-> (import :std/net/request)
-> (def req (http-get "freegeoip.net/json/8.8.8.8"))
-> (request-status req)
-200
-> (request-text req)
-"{\"ip\":\"8.8.8.8\",\"country_code\":\"US\",\"country_name\":\"United States\",\"region_code\":\"CA\",\"region_name\":\"California\",\"city\":\"Mountain View\",\"zip_code\":\"94040\",\"time_zone\":\"America/Los_Angeles\",\"latitude\":37.3845,\"longitude\":-122.0881,\"metro_code\":807}\n"
-> (hash->list (request-json req))
-((country_name . "United States")
-    (metro_code . 807)
-    (longitude . -122.0881)
-    (country_code . "US")
-    (latitude . 37.3845)
-    (time_zone . "America/Los_Angeles")
-    (region_name . "California")
-    (ip . "8.8.8.8")
-    (zip_code . "94040")
-    (city . "Mountain View")
-    (region_code . "CA"))
-```
-
-### JSON
-
-Gerbil has library support for JSON with the `:std/text/json` library.
-The library provides the following procedures:
-```scheme
-(def (read-json (port (current-input-port)) ...)
-(def (string->json-object str) ...)
-(def (write-json obj (port (current-output-port))) ...)
-(def (json-object->string obj) ...)
-```
-
-The mapping of Scheme Objects to JSON objects is similar to other Scheme JSON libraries.
-The `read-json` procedure constructs primitive objects (strings, numbers, lists, symbol hashes).
-The `write-json` writes JSON objects with the JSON external data representation.
-The following is a convertible JSON object:
-- booleans, corresponding to `true` and `false`
-- `#!void`, corresponding to `null`
-- real numbers
-- strings
-- proper lists of JSON objects
-- vectors of JSON objects
-- hashes mapping symbols to JSON objects
-- any object that defines a `:json` method mapping the object to a JSON object.
-
-### XML
-
-Gerbil supports XML and HTML with the `:std/xml` library.
-The library supports parsing and querying with Oleg's SXML/SSAX/SXPath and
-provides additional facilities for processing SXML.
-
-If you want to use `libxml2` library for parsing real world HTML,
-you can install the [gerbil-libxml](https://git.cons.io/mighty-gerbils/gerbil-libxml)
-with
-```shell
-$ gerbil pkg install git.cons.io/mighty-gerbils/gerbil-libxml
-```
-
-For example, here is a parse of the bing front page without scripts,
-style, and CDATA:
-```scheme
-> (import :std/net/request :clan/xml/libxml)
-> (def req (http-get "http://hackzen.org"))
-> (parse-html (request-text req) filter: '("script" "style" "CDATA"))
-(*TOP* (html (head (title "(hackzen.org)")
-                   (link (@ (rel "stylesheet") (type "text/css") (href "style.css"))))
-             (body "\n    "
-                   (h1 (@ (id "header")) "(hackzen.org)")
-                   "\n    "
-                   "\n    "
-                   (div (a (@ (href "http://xkcd.com/297/")) (img (@ (src "parens.png")))))
-                   "\n    "
-                   (br)
-                   (div (a (@ (href "robots.html")) "(robots)"))
-                   "\n    "
-                   (div (a (@ (href "gerbil/index.html")) "(gerbils)"))
-                   "\n    "
-                   (div (a (@ (href "humans.html")) "(humans)"))
-                   "\n    "
-                   (div (a (@ (href "nic9/index.html")) "[N1C#09]"))
-                   "\n    "
-                   (br))))
-```
-### Web Applications
-
-Gerbil offers two options to support web applications:
-- fastcgi with a rack-style interface in `:std/web/rack`.
-- an embedded http server in `:std/net/httpd`.
-
-The rack/fastcgi server has been in the standard library since early
-releases of Gerbil and has a very simple interface familiar from other
-languages. It works with standard ports so it supported earlier
-versions of Gambit which didn't have raw devices.
-
-The embedded http server was first introduced in Gerbil v0.12 and
-utilizes raw devices. It is significantly faster and offers a low
-level interface oriented towards API programming, and is by now the
-canonical (and recommended) way to write web applications.
-
-#### Web programming with rack/fastcgi
-
-This is the obligatory hello web example:
-```scheme
-(import :std/web/rack)
-(def (respond env data)
-  (values 200 '((Content-Type . "text/plain")) "hello, world\n"))
-(start-rack-fastcgi-server! "127.0.0.1:9000" respond)
-```
-
-The fastcgi web handler is started with `start-rack-fastcgi-server!` from
-the `std/web/rack` library module. The procedure accepts an address where
-it will listen for fastcgi requests and a handler procedure.
-The handler accepts two arguments, a hashtable which contains the `CGI`
-request environment and the data attached to the request as a `u8vector`.
-The handler returns 3 values: the status code for the response, the
-`HTTP` headers as an associative list, and the content which can be a `string`,
-`u8vector` or an iterable yielding a stream of `string` or `u8vector` data.
-
-Here is a more complex example that prints all request variables to
-the response:
-```scheme
-(def (respond env data)
-  (values 200 '((Content . "text/html")) (print-headers env)))
-
-(def (print-headers env)
-  (lambda ()
-    (yield "<pre>\n")
-    (for ((values key val) env)
-      (yield (format "~a: ~a\n" key val)))
-    (yield "</pre>\n")))
-```
-
-#### Web programming with the embedded httpd
-
-Here is the hello world example using the embedded httpd:
-```scheme
-(import :std/net/httpd)
-
-;; start the httpd
-(def httpd
-  (start-http-server! "127.0.0.1:8080"))
-
-;; define a handler
-(def (hello-handler req res)
-  (http-response-write res
-                       200                                ; status
-                       '(("Content-Type" . "text/plain")) ; headers
-                       "hello, world\n"))
-
-;; register the handler
-> (http-register-handler httpd "/hello" hello-handler)
-```
-
-Here, we start an httpd server, which is a background thread serving
-HTTP requests. We then register a handler for the `/hello` path, which
-will serve all requests for `/hello` and subpaths.
-
-The handler is a function that accepts two arguments: a request and a
-response. This handler does not read the response body, and simply
-responds with hello world with a single `http-response-write` call.
-
-We can see the handler at work with curl:
-```
-$ curl http://localhost:8080/hello
-hello, world
-```
-
-For more examples of httpd handlers, see the [httpd tutorial](/tutorials/httpd.md).
-
-### Databases
-
-Gerbil includes builtin support for SQL databases (SQLite, PostgreSQL) in the
-standard library.
-
-We also provide external packages with drivers for
-[MySQL](https://git.cons.io/mighty-gerbils/gerbil-mysql) and key-value
-stores ([LevelDB](https://git.cons.io/mighty-gerbils/gerbil-leveldb),
-[LMDB](https://git.cons.io/mighty-gerbils/gerbil-leveldb)).
-
-#### SQL Databases
-
-The `:std/db/dbi` library provides the implementation of the
-database interface, while individual modules (`:std/db/sqlite`,
-`:std/db/postgresql`)  provide the drivers for particular databases.
-
-Here is an example of using the dbi interface with SQLite.
-First, the necessary imports and a connection to an in-memory database:
-```scheme
-> (import :std/db/dbi :std/db/sqlite)
-> (def db (sql-connect sqlite-open ":memory:"))
-```
-
-Then we create a simple table with `sql-eval`, which evaluates an SQL statement:
-```scheme
-> (sql-eval db "CREATE TABLE Users (FirstName VARCHAR, LastName VARCHAR, Secret VARCHAR)")
-```
-
-Let's insert some data in our table, using prepared statements:
-```scheme
-> (def insert (sql-prepare db "INSERT INTO Users (FirstName, LastName, Secret) VALUES (?, ?, ?)"))
-> (sql-txn-begin db)
-> (sql-bind insert "John" "Smith" "very secret")
-> (sql-exec insert)
-> (sql-bind insert "Marc" "Thompson" "oh so secret")
-> (sql-exec insert)
-> (sql-txn-commit db)
-
-```
-
-And finally a query:
-```scheme
-> (def users (sql-prepare db "SELECT FirstName, LastName FROM Users"))
-> (sql-query users)
-(#("John" "Smith") #("Marc" "Thompson"))
-```
-
-We can also iterate on the results of a query:
-```scheme
-> (import :std/iter)
-> (for (#(FirstName LastName) (in-sql-query users))
-    (displayln "First name: " FirstName " Last name: " LastName))
-First name: John Last name: Smith
-First name: Marc Last name: Thompson
-```
-
-And we are done, we can close our database connection:
-```scheme
-> (sql-close db)
-```
-
-#### Key-Value Stores
-
-The [gerbil-leveldb](https://git.cons.io/mighty-gerbils/gerbil-leveldb) package provides support for [LevelDB](https://en.wikipedia.org/wiki/LevelDB),
-while the [gerbil-lmdb](https://git.cons.io/mighty-gerbils/gerbil-lmdb) package provides support for [LMDB](https://en.wikipedia.org/wiki/LMDB).
-
-You can install these packages using the `gerbil pkg` tool:
-```shell
-# To install the leveldb driver
-$ gerbil pkg install git.cons.io/mighty-gerbils/gerbil-leveldb
-
-# To install the lmdb driver
-$ gerbil pkg install git.cons.io/mighty-gerbils/gerbil-lmdb
-```
-
-For example, here we use the LevelDB package for some simple operations:
-```scheme
-> (import :clan/db/leveldb
-          :std/sugar)
-> (def db (leveldb-open "/tmp/leveldb-test.db"))
-
-;; let's put some values
-> (leveldb-put db "abc" "this is the value of abc")
-> (leveldb-put db "def" "this is the value of def")
-
-;; we can retrieve them -- objects are always stored as u8vectors
-> (displayln (bytes->string (leveldb-get db "abc")))
-this is the value of abc
-
-;; let's iterate and print the contents of the store
-> (let (itor (leveldb-iterator db))
-    (leveldb-iterator-seek-first itor)
-    (while (leveldb-iterator-valid? itor)
-      (displayln (bytes->string (leveldb-iterator-key itor))
-                 " => "
-                 (bytes->string (leveldb-iterator-value itor)))
-      (leveldb-iterator-next itor))
-    (leveldb-iterator-close itor))
-abc => this is the value of abc
-def => this is the value of def
-
-;; we can do the same with a for loop
-> (for ((values key val) (in-leveldb db))
-    (displayln (bytes->string key)
-               " => "
-               (bytes->string val)))
-abc => this is the value of abc
-def => this is the value of def
-
-;; Let's delete a value
-> (leveldb-delete db "abc")
-> (leveldb-get db "abc")
-#f
-
-;; we are done, let's close the db
-(leveldb-close db)
-```
-
-The LMDB library is covered in in the [Key-Value Store Server tutorial](/tutorials/kvstore.md).
+A package can publish any number of modules this way.
+The package manager uses the repository name to fetch the code. Clients
+import individual modules by their [library names](./module-system.md#files_and_library_names).
+
+Use `gerbil pkg search keyword` to find packages and `gerbil pkg list`
+to list installed packages. When a project depends on another package,
+`gerbil deps -a` records its repository name in `gerbil.pkg`. Commit that
+file along with `build.ss` and the sources. From a fresh checkout,
+`gerbil deps -i` installs the recorded dependencies and `gerbil build`
+builds the project. See
+[the package manager](./package-manager.md) for selecting versions,
+linking a local checkout and publishing a package.
+
+## Where to go from here
+
+We began with a question about how much of an event counter has to
+change as the program grows. The short answer is that the counting
+logic can stay remarkably small. Once `parse-log` turns JSON into the
+records that `hit-bytes` expects, the same procedure can count bytes
+at the REPL, in a command-line tool or in an actor. A module gives
+those callers a common API. Types and contracts make its assumptions
+explicit and give the compiler opportunities to eliminate checks.
+
+To bring the examples together, try serving a live count at `/stats`.
+Teach `tally-loop` to handle a `['total]` message by replying with the
+current count and resuming the loop. Each HTTP handler can then ask the actor
+for a snapshot while other threads continue to send updates.
+
+The [tutorials](../tutorials/README.md) explore larger projects, from
+building a [key-value store](../tutorials/kvstore.md) to designing
+[a custom language](../tutorials/languages.md).
+
+As you work on your own programs, the [Gerbil Reference](../reference/README.md)
+covers the [core prelude](../reference/gerbil/prelude/README.md) and
+[runtime](../reference/gerbil/runtime/README.md). The
+[standard library](../reference/std/README.md) is organized by task.
+The [development chapters](../reference/dev/README.md) cover
+[building](../reference/dev/build.md), [testing](../reference/dev/test.md),
+[debugging](../reference/dev/debug.md), [profiling](../reference/dev/profiler.md)
+and [optimizing](../reference/dev/optimizing.md) your programs.

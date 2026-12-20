@@ -1,11 +1,39 @@
 prelude: :gerbil/core
 package: gerbil/expander
-namespace: gx
+namespace: #f
 
-(%#begin (%#import
+(%#begin (%#export (spec: 0 gerbil-load-expander! gerbil-load-expander!))
+         (%#import
           :gerbil/runtime
+          :gerbil/expander/ast
           :gerbil/expander/core
           :gerbil/expander/module
           :gerbil/expander/top
-          :gerbil/expander/root))
+          :gerbil/expander/root
+          :gerbil/expander/bootstrap)
+         (%#define-runtime __expander-loaded __expander-loaded mutable: #t)
+         (%#define-runtime gerbil-load-expander! gerbil-load-expander!)
+         (%#define-runtime __load-gxi __load-gxi)
+         (%#define-runtime __expand-source __expand-source)
+         (%#define-runtime __macro-descr __macro-descr)
+         (%#define-runtime __source->syntax __source->syntax)
+         (%#define-runtime
+          __modstate
+          __modstate
+          inferred-type:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#let-values
+                   (((_g254094_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote HashTable)
+                             (%#quote #f)
+                             (%#call (%#ref gx#import-module)
+                                     (%#quote :gerbil/runtime/hash))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g254094_))))
+         (%#define-runtime __modstate-mx __modstate-mx)
+         (%#define-runtime __modstate-cv __modstate-cv)
+         (%#define-runtime __eval-import __eval-import))
 (%#call (%#ref load-module) (%#quote "gerbil/expander/init~0"))

@@ -463,10 +463,10 @@
         (check (call-with-input-string input root) => expected)
         (check (call-with-input-u8vector (string->utf8 input) root) => expected)
         (check (root (open-buffered-reader (string->utf8 input))) => expected))
-      ;; a byte port that characters were read from is rejected by Gambit
+      ;; Continue at the first unread character, including port read-ahead.
       (let (port (open-input-u8vector (string->utf8 "x<r/>")))
         (read-char port)
-        (check-exception (read-xml port) (lambda (e) (not (xml-parse-error? e)))))
+        (check (root port) => (root "<r/>")))
       ;; an empty port has no root element
       (check (parse-error (open-input-string "")) => [0 "unexpected end of input"])
       (check (parse-error (open-input-u8vector (u8vector))) => [0 "unexpected end of input"]))))

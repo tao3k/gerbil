@@ -5,7 +5,7 @@
 (export #t)
 (interface NullableAPI (value))
 (defstruct APIValue ())
-(defmethod {value APIValue} (lambda (self) 42))
+(defmethod {value APIValue} (lambda (self) 42) interface: NullableAPI)
 (deftype @NullableAPI NullableAPI)
 (def (nullable-result flag) (if flag (NullableAPI (make-APIValue)) #f))
 (def (nullable-identity (obj :? @NullableAPI)) obj)

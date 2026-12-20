@@ -156,7 +156,7 @@
                   (writer.write-fixnum-hex aint)
                   wr))))))))
 
-(def (__string-escape (writer :- BufferedWriter) (aint :- :fixnum)) => :fixnum
+(def (__string-escape (writer :- BufferedWriter) (aint :- :fixnum)) => (Maybe :fixnum)
   (try-ascii-special-char aint
     (cut __char-escape writer aint <>
          &ascii-special-char-info-string-esc?
@@ -166,7 +166,7 @@
   (try-ascii-special-char aint
     &ascii-special-char-info-string-esc?))
 
-(def (__symbol-escape (writer :- BufferedWriter) (u8 :- :fixnum)) => :fixnum
+(def (__symbol-escape (writer :- BufferedWriter) (u8 :- :fixnum)) => (Maybe :fixnum)
   (try-ascii-special-char u8
     (cut __char-escape writer u8 <>
          &ascii-special-char-info-symbol-esc?

@@ -3,6 +3,13 @@ package: gerbil/compiler
 namespace: gxc
 
 (%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash->list 0 hash->list)
+           (0 hash-get 0 hash-get)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!)
+           (0 hash-fold 0 hash-fold))
           :gerbil/core/expander
           :gerbil/expander
           :gerbil/compiler/base
@@ -11,8 +18,17 @@ namespace: gxc
          (%#define-runtime gambit-annotations gxc#gambit-annotations)
          (%#define-runtime checked-primitives gxc#checked-primitives)
          (%#define-runtime ::collect-bindings::t gxc#::collect-bindings::t)
-         (%#define-runtime ::collect-bindings? gxc#::collect-bindings?)
-         (%#define-runtime make-::collect-bindings gxc#make-::collect-bindings)
+         (%#define-runtime
+          ::collect-bindings?
+          gxc#::collect-bindings?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::collect-bindings?))
+         (%#define-runtime
+          make-::collect-bindings
+          gxc#make-::collect-bindings
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::collect-bindings)))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/compiler/compile~1")))
@@ -24,16 +40,37 @@ namespace: gxc
           gxc#::collect-bindings-bind-methods!)
          (%#define-runtime apply-collect-bindings gxc#apply-collect-bindings)
          (%#define-runtime ::lift-modules::t gxc#::lift-modules::t)
-         (%#define-runtime ::lift-modules? gxc#::lift-modules?)
-         (%#define-runtime make-::lift-modules gxc#make-::lift-modules)
-         (%#define-runtime ::lift-modules-modules gxc#::lift-modules-modules)
+         (%#define-runtime
+          ::lift-modules?
+          gxc#::lift-modules?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::lift-modules?))
+         (%#define-runtime
+          make-::lift-modules
+          gxc#make-::lift-modules
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::lift-modules)))
+         (%#define-runtime
+          ::lift-modules-modules
+          gxc#::lift-modules-modules
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::lift-modules-modules))
          (%#define-runtime
           ::lift-modules-modules-set!
-          gxc#::lift-modules-modules-set!)
-         (%#define-runtime &::lift-modules-modules gxc#&::lift-modules-modules)
+          gxc#::lift-modules-modules-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::lift-modules-modules-set!))
+         (%#define-runtime
+          &::lift-modules-modules
+          gxc#&::lift-modules-modules
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&::lift-modules-modules))
          (%#define-runtime
           &::lift-modules-modules-set!
-          gxc#&::lift-modules-modules-set!)
+          gxc#&::lift-modules-modules-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&::lift-modules-modules-set!))
          (%#define-syntax ::lift-modules |gxc[:0:]#::lift-modules|)
          (%#define-runtime
           ::lift-modules-bind-methods!
@@ -44,12 +81,23 @@ namespace: gxc
                   (%#define-runtime
                    apply-lift-modules__@
                    gxc#apply-lift-modules__@)
-                  (%#define-runtime apply-lift-modules gxc#apply-lift-modules))
+                  (%#define-runtime
+                   apply-lift-modules
+                   gxc#apply-lift-modules
+                   type:
+                   (%#ref gerbil/compiler/compile~0~types#apply-lift-modules)))
          (%#define-runtime ::find-runtime-code::t gxc#::find-runtime-code::t)
-         (%#define-runtime ::find-runtime-code? gxc#::find-runtime-code?)
+         (%#define-runtime
+          ::find-runtime-code?
+          gxc#::find-runtime-code?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::find-runtime-code?))
          (%#define-runtime
           make-::find-runtime-code
-          gxc#make-::find-runtime-code)
+          gxc#make-::find-runtime-code
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::find-runtime-code)))
          (%#define-syntax ::find-runtime-code |gxc[:0:]#::find-runtime-code|)
          (%#define-runtime
           ::find-runtime-code-bind-methods!
@@ -60,10 +108,15 @@ namespace: gxc
           gxc#::find-lambda-expression::t)
          (%#define-runtime
           ::find-lambda-expression?
-          gxc#::find-lambda-expression?)
+          gxc#::find-lambda-expression?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::find-lambda-expression?))
          (%#define-runtime
           make-::find-lambda-expression
-          gxc#make-::find-lambda-expression)
+          gxc#make-::find-lambda-expression
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::find-lambda-expression)))
          (%#define-syntax
           ::find-lambda-expression
           |gxc[:0:]#::find-lambda-expression|)
@@ -74,8 +127,17 @@ namespace: gxc
           apply-find-lambda-expression
           gxc#apply-find-lambda-expression)
          (%#define-runtime ::count-values::t gxc#::count-values::t)
-         (%#define-runtime ::count-values? gxc#::count-values?)
-         (%#define-runtime make-::count-values gxc#make-::count-values)
+         (%#define-runtime
+          ::count-values?
+          gxc#::count-values?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::count-values?))
+         (%#define-runtime
+          make-::count-values
+          gxc#make-::count-values
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::count-values)))
          (%#define-syntax ::count-values |gxc[:0:]#::count-values|)
          (%#define-runtime
           ::count-values-bind-methods!
@@ -86,10 +148,15 @@ namespace: gxc
           gxc#::generate-runtime-empty::t)
          (%#define-runtime
           ::generate-runtime-empty?
-          gxc#::generate-runtime-empty?)
+          gxc#::generate-runtime-empty?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::generate-runtime-empty?))
          (%#define-runtime
           make-::generate-runtime-empty
-          gxc#make-::generate-runtime-empty)
+          gxc#make-::generate-runtime-empty
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::generate-runtime-empty)))
          (%#define-syntax
           ::generate-runtime-empty
           |gxc[:0:]#::generate-runtime-empty|)
@@ -97,16 +164,34 @@ namespace: gxc
           ::generate-runtime-empty-bind-methods!
           gxc#::generate-runtime-empty-bind-methods!)
          (%#define-runtime ::generate-loader::t gxc#::generate-loader::t)
-         (%#define-runtime ::generate-loader? gxc#::generate-loader?)
-         (%#define-runtime make-::generate-loader gxc#make-::generate-loader)
+         (%#define-runtime
+          ::generate-loader?
+          gxc#::generate-loader?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::generate-loader?))
+         (%#define-runtime
+          make-::generate-loader
+          gxc#make-::generate-loader
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::generate-loader)))
          (%#define-syntax ::generate-loader |gxc[:0:]#::generate-loader|)
          (%#define-runtime
           ::generate-loader-bind-methods!
           gxc#::generate-loader-bind-methods!)
          (%#define-runtime apply-generate-loader gxc#apply-generate-loader)
          (%#define-runtime ::generate-runtime::t gxc#::generate-runtime::t)
-         (%#define-runtime ::generate-runtime? gxc#::generate-runtime?)
-         (%#define-runtime make-::generate-runtime gxc#make-::generate-runtime)
+         (%#define-runtime
+          ::generate-runtime?
+          gxc#::generate-runtime?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::generate-runtime?))
+         (%#define-runtime
+          make-::generate-runtime
+          gxc#make-::generate-runtime
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::generate-runtime)))
          (%#define-syntax ::generate-runtime |gxc[:0:]#::generate-runtime|)
          (%#define-runtime
           ::generate-runtime-bind-methods!
@@ -115,10 +200,17 @@ namespace: gxc
          (%#define-runtime
           ::generate-runtime-phi::t
           gxc#::generate-runtime-phi::t)
-         (%#define-runtime ::generate-runtime-phi? gxc#::generate-runtime-phi?)
+         (%#define-runtime
+          ::generate-runtime-phi?
+          gxc#::generate-runtime-phi?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::generate-runtime-phi?))
          (%#define-runtime
           make-::generate-runtime-phi
-          gxc#make-::generate-runtime-phi)
+          gxc#make-::generate-runtime-phi
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::generate-runtime-phi)))
          (%#define-syntax
           ::generate-runtime-phi
           |gxc[:0:]#::generate-runtime-phi|)
@@ -133,28 +225,89 @@ namespace: gxc
           gxc#::collect-expression-refs::t)
          (%#define-runtime
           ::collect-expression-refs?
-          gxc#::collect-expression-refs?)
-         (%#define-runtime
-          make-::collect-expression-refs
-          gxc#make-::collect-expression-refs)
+          gxc#::collect-expression-refs?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::collect-expression-refs?))
          (%#define-runtime
           ::collect-expression-refs-table
-          gxc#::collect-expression-refs-table)
+          gxc#::collect-expression-refs-table
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::collect-expression-refs-table))
          (%#define-runtime
-          ::collect-expression-refs-table-set!
-          gxc#::collect-expression-refs-table-set!)
+          ::collect-expression-refs-unchecked-table-set!
+          gxc#::collect-expression-refs-unchecked-table-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::collect-expression-refs-unchecked-table-set!))
          (%#define-runtime
           &::collect-expression-refs-table
-          gxc#&::collect-expression-refs-table)
+          gxc#&::collect-expression-refs-table
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&::collect-expression-refs-table))
          (%#define-runtime
-          &::collect-expression-refs-table-set!
-          gxc#&::collect-expression-refs-table-set!)
+          &::collect-expression-refs-unchecked-table-set!
+          gxc#&::collect-expression-refs-unchecked-table-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&::collect-expression-refs-unchecked-table-set!))
          (%#define-syntax
           ::collect-expression-refs
           |gxc[:0:]#::collect-expression-refs|)
+         (%#define-syntax
+          @make-::collect-expression-refs
+          |gxc[:0:]#@make-::collect-expression-refs|)
+         (%#begin (%#define-runtime
+                   __make-::collect-expression-refs__%
+                   gxc#__make-::collect-expression-refs__%)
+                  (%#define-runtime
+                   __make-::collect-expression-refs__@
+                   gxc#__make-::collect-expression-refs__@)
+                  (%#define-runtime
+                   __make-::collect-expression-refs
+                   gxc#__make-::collect-expression-refs
+                   checked-entry:
+                   (%#quote-syntax make-::collect-expression-refs)))
+         (%#begin (%#define-runtime
+                   make-::collect-expression-refs__%
+                   gxc#make-::collect-expression-refs__%)
+                  (%#define-runtime
+                   make-::collect-expression-refs__@
+                   gxc#make-::collect-expression-refs__@)
+                  (%#define-runtime
+                   make-::collect-expression-refs
+                   gxc#make-::collect-expression-refs
+                   type:
+                   (%#ref gerbil/compiler/compile~0~types#make-::collect-expression-refs)
+                   macro:
+                   @make-::collect-expression-refs))
+         (%#define-syntax
+          @::collect-expression-refs-table-set!
+          |gxc[:0:]#@::collect-expression-refs-table-set!|)
+         (%#define-runtime
+          __::collect-expression-refs-table-set!
+          gxc#__::collect-expression-refs-table-set!)
+         (%#define-runtime
+          ::collect-expression-refs-table-set!
+          gxc#::collect-expression-refs-table-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::collect-expression-refs-table-set!)
+          macro:
+          @::collect-expression-refs-table-set!)
          (%#define-runtime
           ::collect-expression-refs-bind-methods!
           gxc#::collect-expression-refs-bind-methods!)
+         (%#define-syntax
+          @apply-collect-expression-refs
+          |gxc[:0:]#@apply-collect-expression-refs|)
+         (%#begin (%#define-runtime
+                   __apply-collect-expression-refs__%
+                   gxc#__apply-collect-expression-refs__%)
+                  (%#define-runtime
+                   __apply-collect-expression-refs__@
+                   gxc#__apply-collect-expression-refs__@)
+                  (%#define-runtime
+                   __apply-collect-expression-refs
+                   gxc#__apply-collect-expression-refs
+                   checked-entry:
+                   (%#quote-syntax apply-collect-expression-refs)))
          (%#begin (%#define-runtime
                    apply-collect-expression-refs__%
                    gxc#apply-collect-expression-refs__%)
@@ -163,18 +316,44 @@ namespace: gxc
                    gxc#apply-collect-expression-refs__@)
                   (%#define-runtime
                    apply-collect-expression-refs
-                   gxc#apply-collect-expression-refs))
+                   gxc#apply-collect-expression-refs
+                   type:
+                   (%#ref gerbil/compiler/compile~0~types#apply-collect-expression-refs)
+                   macro:
+                   @apply-collect-expression-refs))
+         (%#define-syntax meta-state-method |gxc[:0:]#meta-state-method|)
          (%#define-runtime ::generate-meta::t gxc#::generate-meta::t)
-         (%#define-runtime ::generate-meta? gxc#::generate-meta?)
-         (%#define-runtime make-::generate-meta gxc#make-::generate-meta)
-         (%#define-runtime ::generate-meta-state gxc#::generate-meta-state)
+         (%#define-runtime
+          ::generate-meta?
+          gxc#::generate-meta?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::generate-meta?))
+         (%#define-runtime
+          make-::generate-meta
+          gxc#make-::generate-meta
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::generate-meta)))
+         (%#define-runtime
+          ::generate-meta-state
+          gxc#::generate-meta-state
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::generate-meta-state))
          (%#define-runtime
           ::generate-meta-state-set!
-          gxc#::generate-meta-state-set!)
-         (%#define-runtime &::generate-meta-state gxc#&::generate-meta-state)
+          gxc#::generate-meta-state-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::generate-meta-state-set!))
+         (%#define-runtime
+          &::generate-meta-state
+          gxc#&::generate-meta-state
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&::generate-meta-state))
          (%#define-runtime
           &::generate-meta-state-set!
-          gxc#&::generate-meta-state-set!)
+          gxc#&::generate-meta-state-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&::generate-meta-state-set!))
          (%#define-syntax ::generate-meta |gxc[:0:]#::generate-meta|)
          (%#define-runtime
           ::generate-meta-bind-methods!
@@ -187,24 +366,41 @@ namespace: gxc
                    gxc#apply-generate-meta__@)
                   (%#define-runtime
                    apply-generate-meta
-                   gxc#apply-generate-meta))
+                   gxc#apply-generate-meta
+                   type:
+                   (%#ref gerbil/compiler/compile~0~types#apply-generate-meta)))
          (%#define-runtime ::generate-meta-phi::t gxc#::generate-meta-phi::t)
-         (%#define-runtime ::generate-meta-phi? gxc#::generate-meta-phi?)
+         (%#define-runtime
+          ::generate-meta-phi?
+          gxc#::generate-meta-phi?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::generate-meta-phi?))
          (%#define-runtime
           make-::generate-meta-phi
-          gxc#make-::generate-meta-phi)
+          gxc#make-::generate-meta-phi
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::generate-meta-phi)))
          (%#define-runtime
           ::generate-meta-phi-state
-          gxc#::generate-meta-phi-state)
+          gxc#::generate-meta-phi-state
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::generate-meta-phi-state))
          (%#define-runtime
           ::generate-meta-phi-state-set!
-          gxc#::generate-meta-phi-state-set!)
+          gxc#::generate-meta-phi-state-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#::generate-meta-phi-state-set!))
          (%#define-runtime
           &::generate-meta-phi-state
-          gxc#&::generate-meta-phi-state)
+          gxc#&::generate-meta-phi-state
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&::generate-meta-phi-state))
          (%#define-runtime
           &::generate-meta-phi-state-set!
-          gxc#&::generate-meta-phi-state-set!)
+          gxc#&::generate-meta-phi-state-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&::generate-meta-phi-state-set!))
          (%#define-syntax ::generate-meta-phi |gxc[:0:]#::generate-meta-phi|)
          (%#define-runtime
           ::generate-meta-phi-bind-methods!
@@ -217,23 +413,32 @@ namespace: gxc
                    gxc#apply-generate-meta-phi__@)
                   (%#define-runtime
                    apply-generate-meta-phi
-                   gxc#apply-generate-meta-phi))
+                   gxc#apply-generate-meta-phi
+                   type:
+                   (%#ref gerbil/compiler/compile~0~types#apply-generate-meta-phi)))
          (%#define-runtime
           collect-bindings-define-values%
           gxc#collect-bindings-define-values%)
          (%#define-runtime
           collect-bindings-define-syntax%
           gxc#collect-bindings-define-syntax%)
-         (%#define-runtime lift-modules-module% gxc#lift-modules-module%)
+         (%#define-syntax
+          @lift-modules-module%
+          |gxc[:0:]#@lift-modules-module%|)
+         (%#define-runtime __lift-modules-module% gxc#__lift-modules-module%)
+         (%#define-runtime
+          lift-modules-module%
+          gxc#lift-modules-module%
+          type:
+          (%#ref gerbil/compiler/compile~0~types#lift-modules-module%)
+          macro:
+          @lift-modules-module%)
          (%#define-syntax
           with-primitive-bind+args
           |gxc[:0:]#with-primitive-bind+args|)
          (%#define-runtime
           current-compile-decls-unsafe?
           gxc#current-compile-decls-unsafe?)
-         (%#define-syntax
-          with-inline-unsafe-primitives
-          |gxc[:0:]#with-inline-unsafe-primitives|)
          (%#define-runtime add-module-binding! gxc#add-module-binding!)
          (%#define-runtime generate-runtime-empty gxc#generate-runtime-empty)
          (%#define-runtime generate-runtime-begin% gxc#generate-runtime-begin%)
@@ -249,21 +454,58 @@ namespace: gxc
          (%#define-runtime
           generate-runtime-define-values%
           gxc#generate-runtime-define-values%)
-         (%#define-runtime
-          generate-runtime-check-values
-          gxc#generate-runtime-check-values)
+         (%#begin (%#define-runtime
+                   generate-runtime-check-values__%
+                   gxc#generate-runtime-check-values__%)
+                  (%#begin (%#define-runtime
+                            generate-runtime-check-values__0
+                            gxc#generate-runtime-check-values__0)
+                           (%#define-runtime
+                            generate-runtime-check-values
+                            gxc#generate-runtime-check-values
+                            type:
+                            (%#ref gerbil/compiler/compile~0~types#generate-runtime-check-values))))
          (%#define-runtime
           generate-runtime-values-count
           gxc#generate-runtime-values-count)
-         (%#define-runtime
-          generate-runtime-values-ref
-          gxc#generate-runtime-values-ref)
-         (%#define-runtime
-          generate-runtime-values->list
-          gxc#generate-runtime-values->list)
+         (%#begin (%#define-runtime
+                   generate-runtime-values-ref__%
+                   gxc#generate-runtime-values-ref__%)
+                  (%#begin (%#define-runtime
+                            generate-runtime-values-ref__0
+                            gxc#generate-runtime-values-ref__0)
+                           (%#define-runtime
+                            generate-runtime-values-ref
+                            gxc#generate-runtime-values-ref
+                            type:
+                            (%#ref gerbil/compiler/compile~0~types#generate-runtime-values-ref))))
+         (%#begin (%#define-runtime
+                   generate-runtime-values->list__%
+                   gxc#generate-runtime-values->list__%)
+                  (%#begin (%#define-runtime
+                            generate-runtime-values->list__0
+                            gxc#generate-runtime-values->list__0)
+                           (%#define-runtime
+                            generate-runtime-values->list
+                            gxc#generate-runtime-values->list
+                            type:
+                            (%#ref gerbil/compiler/compile~0~types#generate-runtime-values->list))))
          (%#define-runtime
           generate-runtime-lambda%
           gxc#generate-runtime-lambda%)
+         (%#define-runtime keyword-entry-parts gxc#keyword-entry-parts)
+         (%#define-runtime keyword-entry-body gxc#keyword-entry-body)
+         (%#define-runtime call-form? gxc#call-form?)
+         (%#define-runtime apply-identifier? gxc#apply-identifier?)
+         (%#define-runtime keyword-entry? gxc#keyword-entry?)
+         (%#define-runtime note-keyword-entry! gxc#note-keyword-entry!)
+         (%#define-runtime
+          generate-runtime-keyword-dispatch
+          gxc#generate-runtime-keyword-dispatch)
+         (%#define-runtime missing-argument gxc#missing-argument)
+         (%#define-runtime
+          generate-runtime-keyword-entry
+          gxc#generate-runtime-keyword-entry)
          (%#define-runtime
           generate-runtime-lambda-form
           gxc#generate-runtime-lambda-form)
@@ -281,10 +523,20 @@ namespace: gxc
                             gxc#generate-runtime-let-values%__0)
                            (%#define-runtime
                             generate-runtime-let-values%
-                            gxc#generate-runtime-let-values%)))
-         (%#define-runtime
-          generate-runtime-let-values-bind
-          gxc#generate-runtime-let-values-bind)
+                            gxc#generate-runtime-let-values%
+                            type:
+                            (%#ref gerbil/compiler/compile~0~types#generate-runtime-let-values%))))
+         (%#begin (%#define-runtime
+                   generate-runtime-let-values-bind__%
+                   gxc#generate-runtime-let-values-bind__%)
+                  (%#begin (%#define-runtime
+                            generate-runtime-let-values-bind__0
+                            gxc#generate-runtime-let-values-bind__0)
+                           (%#define-runtime
+                            generate-runtime-let-values-bind
+                            gxc#generate-runtime-let-values-bind
+                            type:
+                            (%#ref gerbil/compiler/compile~0~types#generate-runtime-let-values-bind))))
          (%#begin (%#define-runtime
                    generate-runtime-letrec-values%__%
                    gxc#generate-runtime-letrec-values%__%)
@@ -293,7 +545,9 @@ namespace: gxc
                             gxc#generate-runtime-letrec-values%__0)
                            (%#define-runtime
                             generate-runtime-letrec-values%
-                            gxc#generate-runtime-letrec-values%)))
+                            gxc#generate-runtime-letrec-values%
+                            type:
+                            (%#ref gerbil/compiler/compile~0~types#generate-runtime-letrec-values%))))
          (%#define-runtime
           generate-runtime-letrec*-values%
           gxc#generate-runtime-letrec*-values%)
@@ -304,6 +558,10 @@ namespace: gxc
           generate-runtime-simple-let
           gxc#generate-runtime-simple-let)
          (%#define-runtime generate-runtime-quote% gxc#generate-runtime-quote%)
+         (%#define-runtime
+          current-compile-fixed-entries
+          gxc#current-compile-fixed-entries)
+         (%#define-runtime fixed-entry-call? gxc#fixed-entry-call?)
          (%#define-runtime generate-runtime-call% gxc#generate-runtime-call%)
          (%#define-runtime
           generate-runtime-call-unchecked%
@@ -338,25 +596,70 @@ namespace: gxc
          (%#define-runtime
           generate-runtime-loader-import%
           gxc#generate-runtime-loader-import%)
+         (%#define-runtime generate-runtime-phi gxc#generate-runtime-phi)
          (%#define-runtime
           generate-runtime-quote-syntax%
           gxc#generate-runtime-quote-syntax%)
          (%#define-runtime
           generate-runtime-phi-define-runtime%
           gxc#generate-runtime-phi-define-runtime%)
+         (%#define-runtime current-meta-type-lift gxc#current-meta-type-lift)
          (%#define-runtime generate-meta-begin% gxc#generate-meta-begin%)
          (%#define-runtime
           generate-meta-begin-syntax%
           gxc#generate-meta-begin-syntax%)
-         (%#define-runtime generate-meta-module% gxc#generate-meta-module%)
+         (%#define-syntax
+          @generate-meta-module%
+          |gxc[:0:]#@generate-meta-module%|)
+         (%#define-runtime __generate-meta-module% gxc#__generate-meta-module%)
+         (%#define-runtime
+          generate-meta-module%
+          gxc#generate-meta-module%
+          type:
+          (%#ref gerbil/compiler/compile~0~types#generate-meta-module%)
+          macro:
+          @generate-meta-module%)
          (%#define-runtime
           generate-meta-import-path
           gxc#generate-meta-import-path)
          (%#define-runtime current-context-chain gxc#current-context-chain)
-         (%#define-runtime generate-meta-import% gxc#generate-meta-import%)
+         (%#define-syntax
+          @generate-meta-import%
+          |gxc[:0:]#@generate-meta-import%|)
+         (%#define-runtime __generate-meta-import% gxc#__generate-meta-import%)
+         (%#define-runtime
+          generate-meta-import%
+          gxc#generate-meta-import%
+          type:
+          (%#ref gerbil/compiler/compile~0~types#generate-meta-import%)
+          macro:
+          @generate-meta-import%)
          (%#define-runtime generate-meta-export% gxc#generate-meta-export%)
-         (%#define-runtime generate-meta-provide% gxc#generate-meta-provide%)
+         (%#define-syntax
+          @generate-meta-provide%
+          |gxc[:0:]#@generate-meta-provide%|)
+         (%#define-runtime
+          __generate-meta-provide%
+          gxc#__generate-meta-provide%)
+         (%#define-runtime
+          generate-meta-provide%
+          gxc#generate-meta-provide%
+          type:
+          (%#ref gerbil/compiler/compile~0~types#generate-meta-provide%)
+          macro:
+          @generate-meta-provide%)
          (%#define-runtime generate-meta-extern% gxc#generate-meta-extern%)
+         (%#begin (%#define-runtime
+                   generate-meta-type-repr__%
+                   gxc#generate-meta-type-repr__%)
+                  (%#begin (%#define-runtime
+                            generate-meta-type-repr__0
+                            gxc#generate-meta-type-repr__0)
+                           (%#define-runtime
+                            generate-meta-type-repr
+                            gxc#generate-meta-type-repr
+                            type:
+                            (%#ref gerbil/compiler/compile~0~types#generate-meta-type-repr))))
          (%#define-runtime
           generate-meta-define-runtime%
           gxc#generate-meta-define-runtime%)
@@ -369,74 +672,346 @@ namespace: gxc
          (%#define-runtime
           generate-meta-define-alias%
           gxc#generate-meta-define-alias%)
+         (%#define-syntax
+          @generate-meta-phi-define-values%
+          |gxc[:0:]#@generate-meta-phi-define-values%|)
+         (%#define-runtime
+          __generate-meta-phi-define-values%
+          gxc#__generate-meta-phi-define-values%)
          (%#define-runtime
           generate-meta-phi-define-values%
-          gxc#generate-meta-phi-define-values%)
-         (%#define-runtime generate-meta-phi-expr gxc#generate-meta-phi-expr)
-         (%#define-runtime meta-state::t gxc#meta-state::t)
-         (%#define-runtime meta-state? gxc#meta-state?)
-         (%#define-runtime make-meta-state gxc#make-meta-state)
-         (%#define-runtime meta-state-src gxc#meta-state-src)
-         (%#define-runtime meta-state-n gxc#meta-state-n)
-         (%#define-runtime meta-state-open gxc#meta-state-open)
-         (%#define-runtime meta-state-blocks gxc#meta-state-blocks)
-         (%#define-runtime meta-state-src-set! gxc#meta-state-src-set!)
-         (%#define-runtime meta-state-n-set! gxc#meta-state-n-set!)
-         (%#define-runtime meta-state-open-set! gxc#meta-state-open-set!)
-         (%#define-runtime meta-state-blocks-set! gxc#meta-state-blocks-set!)
-         (%#define-runtime &meta-state-src gxc#&meta-state-src)
-         (%#define-runtime &meta-state-n gxc#&meta-state-n)
-         (%#define-runtime &meta-state-open gxc#&meta-state-open)
-         (%#define-runtime &meta-state-blocks gxc#&meta-state-blocks)
-         (%#define-runtime &meta-state-src-set! gxc#&meta-state-src-set!)
-         (%#define-runtime &meta-state-n-set! gxc#&meta-state-n-set!)
-         (%#define-runtime &meta-state-open-set! gxc#&meta-state-open-set!)
-         (%#define-runtime &meta-state-blocks-set! gxc#&meta-state-blocks-set!)
-         (%#define-syntax meta-state |gxc[:0:]#meta-state|)
-         (%#define-runtime meta-state:::init! gxc#meta-state:::init!)
+          gxc#generate-meta-phi-define-values%
+          type:
+          (%#ref gerbil/compiler/compile~0~types#generate-meta-phi-define-values%)
+          macro:
+          @generate-meta-phi-define-values%)
+         (%#define-syntax
+          @generate-meta-phi-expr
+          |gxc[:0:]#@generate-meta-phi-expr|)
+         (%#define-runtime
+          __generate-meta-phi-expr
+          gxc#__generate-meta-phi-expr)
+         (%#define-runtime
+          generate-meta-phi-expr
+          gxc#generate-meta-phi-expr
+          type:
+          (%#ref gerbil/compiler/compile~0~types#generate-meta-phi-expr)
+          macro:
+          @generate-meta-phi-expr)
          (%#define-runtime meta-state-block::t gxc#meta-state-block::t)
-         (%#define-runtime meta-state-block? gxc#meta-state-block?)
-         (%#define-runtime make-meta-state-block gxc#make-meta-state-block)
-         (%#define-runtime meta-state-block-ctx gxc#meta-state-block-ctx)
-         (%#define-runtime meta-state-block-phi gxc#meta-state-block-phi)
-         (%#define-runtime meta-state-block-n gxc#meta-state-block-n)
-         (%#define-runtime meta-state-block-code gxc#meta-state-block-code)
          (%#define-runtime
-          meta-state-block-ctx-set!
-          gxc#meta-state-block-ctx-set!)
+          meta-state-block?
+          gxc#meta-state-block?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block?))
          (%#define-runtime
-          meta-state-block-phi-set!
-          gxc#meta-state-block-phi-set!)
-         (%#define-runtime meta-state-block-n-set! gxc#meta-state-block-n-set!)
+          meta-state-block-ctx
+          gxc#meta-state-block-ctx
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-ctx))
+         (%#define-runtime
+          meta-state-block-phi
+          gxc#meta-state-block-phi
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-phi))
+         (%#define-runtime
+          meta-state-block-n
+          gxc#meta-state-block-n
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-n))
+         (%#define-runtime
+          meta-state-block-code
+          gxc#meta-state-block-code
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-code))
+         (%#define-runtime
+          meta-state-block-unchecked-ctx-set!
+          gxc#meta-state-block-unchecked-ctx-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-unchecked-ctx-set!))
+         (%#define-runtime
+          meta-state-block-unchecked-phi-set!
+          gxc#meta-state-block-unchecked-phi-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-unchecked-phi-set!))
+         (%#define-runtime
+          meta-state-block-unchecked-n-set!
+          gxc#meta-state-block-unchecked-n-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-unchecked-n-set!))
          (%#define-runtime
           meta-state-block-code-set!
-          gxc#meta-state-block-code-set!)
-         (%#define-runtime &meta-state-block-ctx gxc#&meta-state-block-ctx)
-         (%#define-runtime &meta-state-block-phi gxc#&meta-state-block-phi)
-         (%#define-runtime &meta-state-block-n gxc#&meta-state-block-n)
-         (%#define-runtime &meta-state-block-code gxc#&meta-state-block-code)
+          gxc#meta-state-block-code-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-code-set!))
          (%#define-runtime
-          &meta-state-block-ctx-set!
-          gxc#&meta-state-block-ctx-set!)
+          &meta-state-block-ctx
+          gxc#&meta-state-block-ctx
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-block-ctx))
          (%#define-runtime
-          &meta-state-block-phi-set!
-          gxc#&meta-state-block-phi-set!)
+          &meta-state-block-phi
+          gxc#&meta-state-block-phi
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-block-phi))
          (%#define-runtime
-          &meta-state-block-n-set!
-          gxc#&meta-state-block-n-set!)
+          &meta-state-block-n
+          gxc#&meta-state-block-n
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-block-n))
+         (%#define-runtime
+          &meta-state-block-code
+          gxc#&meta-state-block-code
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-block-code))
+         (%#define-runtime
+          &meta-state-block-unchecked-ctx-set!
+          gxc#&meta-state-block-unchecked-ctx-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-block-unchecked-ctx-set!))
+         (%#define-runtime
+          &meta-state-block-unchecked-phi-set!
+          gxc#&meta-state-block-unchecked-phi-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-block-unchecked-phi-set!))
+         (%#define-runtime
+          &meta-state-block-unchecked-n-set!
+          gxc#&meta-state-block-unchecked-n-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-block-unchecked-n-set!))
          (%#define-runtime
           &meta-state-block-code-set!
-          gxc#&meta-state-block-code-set!)
+          gxc#&meta-state-block-code-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-block-code-set!))
          (%#define-syntax meta-state-block |gxc[:0:]#meta-state-block|)
-         (%#define-runtime meta-state-begin-phi! gxc#meta-state-begin-phi!)
+         (%#define-syntax
+          @make-meta-state-block
+          |gxc[:0:]#@make-meta-state-block|)
+         (%#define-runtime __make-meta-state-block gxc#__make-meta-state-block)
+         (%#define-runtime
+          make-meta-state-block
+          gxc#make-meta-state-block
+          type:
+          (%#ref gerbil/compiler/compile~0~types#make-meta-state-block)
+          macro:
+          @make-meta-state-block)
+         (%#define-syntax
+          @meta-state-block-ctx-set!
+          |gxc[:0:]#@meta-state-block-ctx-set!|)
+         (%#define-runtime
+          __meta-state-block-ctx-set!
+          gxc#__meta-state-block-ctx-set!)
+         (%#define-runtime
+          meta-state-block-ctx-set!
+          gxc#meta-state-block-ctx-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-ctx-set!)
+          macro:
+          @meta-state-block-ctx-set!)
+         (%#define-syntax
+          @meta-state-block-phi-set!
+          |gxc[:0:]#@meta-state-block-phi-set!|)
+         (%#define-runtime
+          __meta-state-block-phi-set!
+          gxc#__meta-state-block-phi-set!)
+         (%#define-runtime
+          meta-state-block-phi-set!
+          gxc#meta-state-block-phi-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-phi-set!)
+          macro:
+          @meta-state-block-phi-set!)
+         (%#define-syntax
+          @meta-state-block-n-set!
+          |gxc[:0:]#@meta-state-block-n-set!|)
+         (%#define-runtime
+          __meta-state-block-n-set!
+          gxc#__meta-state-block-n-set!)
+         (%#define-runtime
+          meta-state-block-n-set!
+          gxc#meta-state-block-n-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-block-n-set!)
+          macro:
+          @meta-state-block-n-set!)
+         (%#define-runtime meta-state::t gxc#meta-state::t)
+         (%#define-runtime
+          meta-state?
+          gxc#meta-state?
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state?))
+         (%#define-runtime
+          make-meta-state
+          gxc#make-meta-state
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax meta-state)))
+         (%#define-runtime
+          meta-state-src
+          gxc#meta-state-src
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-src))
+         (%#define-runtime
+          meta-state-n
+          gxc#meta-state-n
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-n))
+         (%#define-runtime
+          meta-state-open
+          gxc#meta-state-open
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-open))
+         (%#define-runtime
+          meta-state-blocks
+          gxc#meta-state-blocks
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-blocks))
+         (%#define-runtime
+          meta-state-unchecked-src-set!
+          gxc#meta-state-unchecked-src-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-unchecked-src-set!))
+         (%#define-runtime
+          meta-state-unchecked-n-set!
+          gxc#meta-state-unchecked-n-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-unchecked-n-set!))
+         (%#define-runtime
+          meta-state-unchecked-open-set!
+          gxc#meta-state-unchecked-open-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-unchecked-open-set!))
+         (%#define-runtime
+          meta-state-blocks-set!
+          gxc#meta-state-blocks-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-blocks-set!))
+         (%#define-runtime
+          &meta-state-src
+          gxc#&meta-state-src
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-src))
+         (%#define-runtime
+          &meta-state-n
+          gxc#&meta-state-n
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-n))
+         (%#define-runtime
+          &meta-state-open
+          gxc#&meta-state-open
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-open))
+         (%#define-runtime
+          &meta-state-blocks
+          gxc#&meta-state-blocks
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-blocks))
+         (%#define-runtime
+          &meta-state-unchecked-src-set!
+          gxc#&meta-state-unchecked-src-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-unchecked-src-set!))
+         (%#define-runtime
+          &meta-state-unchecked-n-set!
+          gxc#&meta-state-unchecked-n-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-unchecked-n-set!))
+         (%#define-runtime
+          &meta-state-unchecked-open-set!
+          gxc#&meta-state-unchecked-open-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-unchecked-open-set!))
+         (%#define-runtime
+          &meta-state-blocks-set!
+          gxc#&meta-state-blocks-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#&meta-state-blocks-set!))
+         (%#define-syntax meta-state |gxc[:0:]#meta-state|)
+         (%#define-syntax @meta-state-src-set! |gxc[:0:]#@meta-state-src-set!|)
+         (%#define-runtime __meta-state-src-set! gxc#__meta-state-src-set!)
+         (%#define-runtime
+          meta-state-src-set!
+          gxc#meta-state-src-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-src-set!)
+          macro:
+          @meta-state-src-set!)
+         (%#define-syntax @meta-state-n-set! |gxc[:0:]#@meta-state-n-set!|)
+         (%#define-runtime __meta-state-n-set! gxc#__meta-state-n-set!)
+         (%#define-runtime
+          meta-state-n-set!
+          gxc#meta-state-n-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-n-set!)
+          macro:
+          @meta-state-n-set!)
+         (%#define-syntax
+          @meta-state-open-set!
+          |gxc[:0:]#@meta-state-open-set!|)
+         (%#define-runtime __meta-state-open-set! gxc#__meta-state-open-set!)
+         (%#define-runtime
+          meta-state-open-set!
+          gxc#meta-state-open-set!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-open-set!)
+          macro:
+          @meta-state-open-set!)
+         (%#define-runtime meta-state:::init! gxc#meta-state:::init!)
+         (%#define-syntax
+          @generate-meta-type-section
+          |gxc[:0:]#@generate-meta-type-section|)
+         (%#define-runtime
+          __generate-meta-type-section
+          gxc#__generate-meta-type-section)
+         (%#define-runtime
+          generate-meta-type-section
+          gxc#generate-meta-type-section
+          type:
+          (%#ref gerbil/compiler/compile~0~types#generate-meta-type-section)
+          macro:
+          @generate-meta-type-section)
+         (%#define-syntax
+          @meta-state-begin-phi!
+          |gxc[:0:]#@meta-state-begin-phi!|)
+         (%#define-runtime __meta-state-begin-phi! gxc#__meta-state-begin-phi!)
+         (%#define-runtime
+          meta-state-begin-phi!
+          gxc#meta-state-begin-phi!
+          type:
+          (%#ref gerbil/compiler/compile~0~types#meta-state-begin-phi!)
+          macro:
+          @meta-state-begin-phi!)
          (%#define-runtime meta-state-add-phi! gxc#meta-state-add-phi!)
          (%#define-runtime meta-state-end-phi! gxc#meta-state-end-phi!)
          (%#define-runtime meta-state-end! gxc#meta-state-end!)
          (%#define-runtime collect-expression-refs gxc#collect-expression-refs)
-         (%#define-runtime collect-refs-ref% gxc#collect-refs-ref%)
-         (%#define-runtime collect-refs-setq% gxc#collect-refs-setq%)
+         (%#define-syntax @collect-refs-ref% |gxc[:0:]#@collect-refs-ref%|)
+         (%#define-runtime __collect-refs-ref% gxc#__collect-refs-ref%)
+         (%#define-runtime
+          collect-refs-ref%
+          gxc#collect-refs-ref%
+          type:
+          (%#ref gerbil/compiler/compile~0~types#collect-refs-ref%)
+          macro:
+          @collect-refs-ref%)
+         (%#define-syntax @collect-refs-setq% |gxc[:0:]#@collect-refs-setq%|)
+         (%#define-runtime __collect-refs-setq% gxc#__collect-refs-setq%)
+         (%#define-runtime
+          collect-refs-setq%
+          gxc#collect-refs-setq%
+          type:
+          (%#ref gerbil/compiler/compile~0~types#collect-refs-setq%)
+          macro:
+          @collect-refs-setq%)
          (%#define-runtime find-runtime-begin% gxc#find-runtime-begin%)
+         (%#define-runtime
+          count-values-annotation%
+          gxc#count-values-annotation%)
          (%#define-runtime count-values-single% gxc#count-values-single%)
          (%#define-runtime count-values-call% gxc#count-values-call%)
-         (%#define-runtime count-values-if% gxc#count-values-if%))
+         (%#define-runtime count-values-if% gxc#count-values-if%)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/compile~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/compiler/compile~0"))

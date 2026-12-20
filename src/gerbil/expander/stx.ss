@@ -19,7 +19,7 @@ namespace: gx
   name:  syntax
   final: #t
   print: ())
-(defstruct (syntax-quote AST) (context marks)
+(defstruct (syntax-quote AST) (context marks binding)
   name:  syntax
   final: #t
   print: ())
@@ -57,7 +57,7 @@ namespace: gx
            (lp (&AST-e e) (apply-mark (&syntax-wrap-mark e) marks)))
           ((gx#syntax-quote::t gx#identifier-wrap::t)
            (&AST-e e))
-          ((gerbil#AST::t)
+          ((AST::t)
            (lp (&AST-e e) marks))
           (else e)))
        ((null? marks) e)
@@ -92,7 +92,7 @@ namespace: gx
     (wrap-inner e (cut make-identifier-wrap <> src marks)))
 
   (def (wrap-quote e ctx marks)
-    (wrap-inner e (cut make-syntax-quote <> src ctx marks)))
+    (wrap-inner e (cut make-syntax-quote <> src ctx marks #f)))
 
   (def (wrap-inner e wrap-e)
     (let recur ((e e))

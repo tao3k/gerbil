@@ -47,10 +47,10 @@
 
 (deferror-class (JSON-RPCError IOError)
   ((code : :fixnum)                     ; SInt16
-   (message : :string)                  ; String
+   message                              ; inherited from Error
    (data (void)))                       ; JSON
   #f
-  (lambda (self code: code message: message data: (data (void))
+  (lambda (self code: code message: (message : :string) data: (data (void))
            irritants: (irritants []) where: (where 'json-rpc))
     (class-instance-init! self 'code: code 'message: message
                           'data: data 'irritants: irritants 'where: where)))
@@ -58,11 +58,13 @@
 
 (defmethod {:json JSON-RPCError}
   (lambda (self)
-    (walist [["code" :: (@ self code)]["message" :: (@ self message)]["data" :: (@ self data)]])))
+    (wacollect "code" self.code "message" self.message "data" self.data)))
 (def json->json-rpc-error-defaults
   (hash (data (void)) (continuation #f) (where #f) (irritants '())))
 (def (json->json-rpc-error json)
-  (trivial-json->object JSON-RPCError::t json json->json-rpc-error-defaults))
+  (let (err (trivial-json->object JSON-RPCError::t json json->json-rpc-error-defaults))
+    (check-argument (string? (JSON-RPCError-message err)) "string error message" json)
+    err))
 
 (def json-rpc-version "2.0")
 
@@ -245,7 +247,7 @@
        (catch (_)
          (json-rpc-handler/response
           req res 'BAD-POST
-          (walist [["jsonrpc" . json-rpc-version]["error" :: (parser-error)]]))
+          (wacollect "jsonrpc" json-rpc-version "error" (parser-error)))
          (return))))
     (json-rpc-handler/JSON req res processor request-json)))
 
@@ -269,7 +271,7 @@
                (wanull)))))
        (catch (_)
          (json-rpc-handler/response
-          req res 'BAD-GET (walist [["jsonrpc" . json-rpc-version]["error" :: (parser-error)]]))
+          req res 'BAD-GET (wacollect "jsonrpc" json-rpc-version "error" (parser-error)))
          (return))))
     (json-rpc-handler/JSON req res processor request-json)))
 
@@ -283,7 +285,8 @@
   (let/cc return
     (def jsonrpc (waref request-json "jsonrpc" (void)))
     (def id (waref request-json "id" (void)))
-    (def (return-error e) (return (walist [["jsonrpc" . jsonrpc] ["error" . e] ["id" . id]])))
+    (def (return-error e)
+      (return (wacollect "jsonrpc" jsonrpc "error" e "id" id)))
     (def (invalid-req) (return-error (invalid-request)))
     (for-each (lambda (kv) (unless (member (car kv) '("jsonrpc" "method" "params" "id")) (invalid-req)))
               (walist->list request-json))
@@ -291,14 +294,15 @@
     (def method (waref request-json "method" (void)))
     (unless (string? method) (invalid-req))
     (def params (waref request-json "params" (void)))
-    (unless (or (list? params) (AList? params) (void? params)) (return-error (invalid-params)))
+    (unless (or (list? params) (WrappedAList? params) (void? params))
+      (return-error (invalid-params)))
     (def notification? (not (wakey? request-json "id")))
     (unless (or (string? id) (number? id) (void? id)) (invalid-req))
     (try
      ;; TODO: either log here, or define parameters that the processor can use to log context.
      ;; Use hash so only one of result: or error: shall be printed
      (def result (processor method params))
-     (if notification? (void) (walist [["jsonrpc" . jsonrpc]["id" . id]["result" . result]]))
+     (if notification? (void) (wacollect "jsonrpc" jsonrpc "id" id "result" result))
      (catch (e) (return-error (if (JSON-RPCError? e) e (internal-error (error-message e))))))))
 
 (def (json-rpc-handler/response

@@ -2,5 +2,6 @@
 (begin
   (begin
     (load-module "gerbil/expander/common")
-    (load-module "gerbil/expander/stx"))
+    (load-module "gerbil/expander/stx")
+    (load-module "gerbil/expander/index"))
   (load-module "gerbil/expander/core~0"))

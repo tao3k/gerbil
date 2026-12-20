@@ -46,7 +46,7 @@ HTML trees are built from the node types of [`:std/text/markup/xml`](xml.md): el
 
 Parse a u8vector of UTF-8, a string, an input port or a Reader, as browsers do: missing `html`, `head` and `body` elements are created, end tags implied, misnested markup recovered and character references decoded. Malformed markup is never an error.
 
-- Ports and Readers are read to end of input from their current position. A leading byte order mark in byte input is skipped. A lone surrogate in a string reads as U+FFFD. A byte port that characters were already read from is rejected, as for [`read-xml`](xml.md).
+- Ports and Readers are read to end of input from their current position. As with [`read-xml`](xml.md), a byte port with decoded characters buffered continues in text mode through EOF. A leading byte order mark in byte input is skipped. A lone surrogate in a string reads as U+FFFD.
 - The document holds the DOCTYPE, if any, and the `html` element among the comments and processing instructions around it. SVG and MathML elements are named in their namespaces. The contents of a `template` element are its children.
 - With `scripting?` set, as in browsers, `noscript` content is raw text.
 - `HTMLParseError` (an IOError; `html-parse-error?`, `HTMLParseError-offset`) is raised for invalid UTF-8 in byte input and for nesting deeper than 512. The offset is a byte offset in byte input and a character index in string input.

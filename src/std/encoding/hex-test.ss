@@ -5,6 +5,17 @@
 
 (def hex-test
   (test-suite "test :std/text/hex"
+    (test-case "Hex digit lookup accepts exactly the ASCII digits in either case"
+      (let loop ((i 0))
+        (when (< i 256)
+          (let* ((char (integer->char i))
+                 (expected (or (string-index "0123456789ABCDEF" char)
+                               (string-index "0123456789abcdef" char))))
+            (check (hex-digit-value i) => (or expected 255))
+            (check (unhex* char) => expected))
+          (loop (1+ i))))
+      (check (unhex* (integer->char 256)) => #f))
+
     (test-case "test hex-decode, hex-encode"
       (check-equal? (hex-decode "1234567890ABCDEF" 1 6) #u8(2 52 86))
       (for-each (match <>

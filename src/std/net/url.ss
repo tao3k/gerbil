@@ -50,13 +50,16 @@
       (else
        (raise-bad-argument URL "malformed url" str)))))
 
-(def (URL-relative (str : :string) (rel : URL))
+(def (URL-relative (str : :string)
+                   (rel : URL))
   => URL
   (if (string-contains str "://")
     ;; not relative
     (URL str)
-    (using (url (##structure-copy rel) :- URL)
-      (def (update! (path :- :string) (query :- :string))
+    (let (url (##structure-copy rel) :- URL)
+      (def (update! (path  :- :string)
+                    (query :- (Maybe :string)))
+        => :void
         (set! url.path path)
         (set! url.query query)
         (set! url.string
@@ -111,30 +114,35 @@
      (else
       (raise-bad-argument url-host->address "url host" host))))))
 
-(def (default-protocol-port proto)
-  (cond
-   ((hash-get __default-ports proto))
-   (else
-    (raise-bad-argument default-protocol-port "no default port for proto" proto))))
+(definstance ProtocolPorts (Table :string :fixnum))
 
 (def __default-ports
   ;; TODO more from IANA, as needed
-  (hash ("http"  80)
-        ("https" 443)
-        ("ws"    80)
-        ("wss"   443)))
+  (:> ProtocolPorts
+      (plist->hash-table-string
+       ["http"  80
+        "https" 443
+        "ws"    80
+        "wss"   443])))
 
+(def (default-protocol-port (proto : :string))
+  => :fixnum
+  (or (__default-ports.ref proto #f)
+      (raise-bad-argument default-protocol-port "no default port for proto" proto)))
+
+;; url-path-rx always captures the path. Only the query group is optional.
 (def (split-url-path (str : :string))
-  => :values
+  => (:- (Values :string (Maybe :string)))
   (match (pregexp-match url-path-rx str)
     ([_ path query]
      (values path query))
     (else
      (raise-bad-argument split-url-path "bad url path" str))))
 
-(def (URL-with-query (url : URL) (params : :list))
+(def (URL-with-query (url    : URL)
+                     (params : (AList :string (Maybe :string))))
   => URL
-  (using (url (##structure-copy url) :- URL)
+  (let (url (##structure-copy url) :- URL)
     (if (null? params)
       (begin
         (set! url.query #f)
@@ -162,7 +170,7 @@
                           (target  : :string)
                           (address :? Address := #f))
   => URL
-  (using (url (new-instance URL::t) :- URL)
+  (let (url (new-instance URL::t) :- URL)
     (set! url.proto proto)
     (set! url.host  host)
     (let (address (or address (url-host->address url.host url.proto)))

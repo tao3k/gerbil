@@ -20,9 +20,8 @@
 
 (def (test-cleanup!)
   (when server-socket
-    (using (server-socket : Closer)
-      (server-socket.close)
-      (set! server-socket #f))
+    (Closer-close server-socket)
+    (set! server-socket #f)
     (delete-file test-socket-path)))
 
 (def basic-socket-test
@@ -31,6 +30,13 @@
       (test-simple-roundtrip (BinaryMessage '#u8(1 2 3))))
     (test-case "socket round-trip text"
       (test-simple-roundtrip (TextMessage "abc")))
+    (test-case "frame length larger than a fixnum"
+      ;; A 64-bit length of 2^62 must be rejected before allocating the payload.
+      (let (reader (open-buffered-reader #u8(130 127 64 0 0 0 0 0 0 0)))
+        (check-exception (read-frame reader 1024)
+                         (lambda (e)
+                           (and (io-error? e)
+                                (equal? (error-message e) "oversize frame"))))))
     (test-case "fragmentation and reassembly"
       (test-simple-roundtrip (BinaryMessage (random-bytes (expt 2 24)))
                              WebSocket-send-all
@@ -76,5 +82,5 @@
                      (open-buffered-reader (ss.reader))
                      (open-buffered-writer (ss.writer))
                      server?
-                     'unix
+                     #f
                      default-max-frame-size))))

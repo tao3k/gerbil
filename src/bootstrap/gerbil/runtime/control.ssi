@@ -11,15 +11,70 @@ namespace: #f
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/runtime/control~1")))
                   (%#define-syntax @make-promise |[:0:]#@make-promise|))
-         (%#define-runtime __make-promise __make-promise)
-         (%#define-runtime make-promise make-promise macro: @make-promise)
+         (%#define-runtime
+          __make-promise
+          __make-promise
+          checked-entry:
+          (%#quote-syntax make-promise)
+          type:
+          (%#ref gerbil/runtime/control~0~types#__make-promise))
+         (%#define-runtime
+          make-promise
+          make-promise
+          type:
+          (%#ref gerbil/runtime/control~0~types#make-promise)
+          macro:
+          @make-promise)
          (%#define-syntax @make-atomic-promise |[:0:]#@make-atomic-promise|)
-         (%#define-runtime __make-atomic-promise __make-atomic-promise)
+         (%#define-runtime
+          __make-atomic-promise
+          __make-atomic-promise
+          checked-entry:
+          (%#quote-syntax make-atomic-promise)
+          type:
+          (%#ref gerbil/runtime/control~0~types#__make-atomic-promise))
          (%#define-runtime
           make-atomic-promise
           make-atomic-promise
+          type:
+          (%#ref gerbil/runtime/control~0~types#make-atomic-promise)
           macro:
           @make-atomic-promise)
+         (%#define-syntax
+          @call-with-parameters__case0
+          |[:0:]#@call-with-parameters__case0|)
+         (%#define-runtime
+          __call-with-parameters__case0
+          __call-with-parameters__case0
+          checked-entry:
+          (%#quote-syntax call-with-parameters__case0)
+          type:
+          (%#ref gerbil/runtime/control~0~types#__call-with-parameters__case0))
+         (%#define-runtime
+          call-with-parameters__case0
+          call-with-parameters__case0
+          type:
+          (%#ref gerbil/runtime/control~0~types#call-with-parameters__case0)
+          macro:
+          @call-with-parameters__case0)
+         (%#define-syntax
+          @call-with-parameters__case1
+          |[:0:]#@call-with-parameters__case1|)
+         (%#define-runtime
+          __call-with-parameters__case1
+          __call-with-parameters__case1
+          checked-entry:
+          (%#quote-syntax call-with-parameters__case1)
+          type:
+          (%#ref gerbil/runtime/control~0~types#__call-with-parameters__case1))
+         (%#define-runtime
+          call-with-parameters__case1
+          call-with-parameters__case1
+          type:
+          (%#ref gerbil/runtime/control~0~types#call-with-parameters__case1)
+          macro:
+          @call-with-parameters__case1)
+         (%#define-syntax @call-with-parameters |[:0:]#@call-with-parameters|)
          (%#begin (%#define-runtime
                    call-with-parameters__0
                    call-with-parameters__0)
@@ -29,21 +84,54 @@ namespace: #f
                   (%#define-runtime
                    call-with-parameters__2
                    call-with-parameters__2)
-                  (%#define-runtime call-with-parameters call-with-parameters))
+                  (%#define-runtime
+                   call-with-parameters
+                   call-with-parameters
+                   type:
+                   (%#ref gerbil/runtime/control~0~types#call-with-parameters)
+                   macro:
+                   @call-with-parameters))
          (%#define-syntax @with-unwind-protect |[:0:]#@with-unwind-protect|)
-         (%#define-runtime __with-unwind-protect __with-unwind-protect)
+         (%#define-runtime
+          __with-unwind-protect
+          __with-unwind-protect
+          checked-entry:
+          (%#quote-syntax with-unwind-protect)
+          type:
+          (%#ref gerbil/runtime/control~0~types#__with-unwind-protect))
          (%#define-runtime
           with-unwind-protect
           with-unwind-protect
+          type:
+          (%#ref gerbil/runtime/control~0~types#with-unwind-protect)
           macro:
           @with-unwind-protect)
          (%#define-syntax @with-unwind-protect! |[:0:]#@with-unwind-protect!|)
-         (%#define-runtime __with-unwind-protect! __with-unwind-protect!)
+         (%#define-runtime
+          __with-unwind-protect!
+          __with-unwind-protect!
+          checked-entry:
+          (%#quote-syntax with-unwind-protect!)
+          type:
+          (%#ref gerbil/runtime/control~0~types#__with-unwind-protect!))
          (%#define-runtime
           with-unwind-protect!
           with-unwind-protect!
+          type:
+          (%#ref gerbil/runtime/control~0~types#with-unwind-protect!)
           macro:
           @with-unwind-protect!)
-         (%#define-runtime keyword-dispatch keyword-dispatch)
-         (%#define-runtime keyword-rest keyword-rest))
+         (%#define-runtime
+          keyword-dispatch
+          keyword-dispatch
+          type:
+          (%#ref gerbil/runtime/control~0~types#keyword-dispatch))
+         (%#define-runtime
+          keyword-rest
+          keyword-rest
+          type:
+          (%#ref gerbil/runtime/control~0~types#keyword-rest))
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/runtime/control~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/control~0"))

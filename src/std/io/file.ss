@@ -203,49 +203,44 @@
                  (path-expand path) flags mode timeo op: op)))
     (Writer io)))
 
-(def (call-with-file-reader (path : :string)
-                            (proc : :procedure)
-                            flags: (flags : :fixnum := default-file-reader-flags))
-  => :t
-  (using (reader (open-file-reader path flags: flags)
-                 : Reader)
+(def {R} (call-with-file-reader (path : :string)
+                                (proc : (Fn (Reader) R))
+                                flags: (flags : :fixnum := default-file-reader-flags))
+  => R
+  (let (reader (open-file-reader path flags: flags))
     (unwind-protect
       (proc reader)
       (reader.close))))
 
-(def (call-with-file-reader/lock (path  : :string)
-                                 (proc  : :procedure)
-                                 (timeo : :t := !NoTimeout)
-                                 op:    (op    : :fixnum := LOCK_SH)
-                                 flags: (flags : :fixnum := default-file-reader-flags))
-  => :t
-  (using (reader (open-file-reader/lock path timeo op: op flags: flags)
-                 : Reader)
+(def {R} (call-with-file-reader/lock (path  : :string)
+                                     (proc  : (Fn (Reader) R))
+                                     (timeo : :t := !NoTimeout)
+                                     op:    (op    : :fixnum := LOCK_SH)
+                                     flags: (flags : :fixnum := default-file-reader-flags))
+  => R
+  (let (reader (open-file-reader/lock path timeo op: op flags: flags))
     (unwind-protect
       (proc reader)
       (reader.close))))
 
-(def (call-with-file-writer (path : :string)
-                            (proc : :procedure)
-                            flags: (flags : :fixnum := default-file-writer-flags)
-                            mode:  (mode  : :fixnum := #o644))
-  => :t
-  (using (writer (open-file-writer path flags: flags mode: mode)
-                 : Writer)
+(def {R} (call-with-file-writer (path : :string)
+                                (proc : (Fn (Writer) R))
+                                flags: (flags : :fixnum := default-file-writer-flags)
+                                mode:  (mode  : :fixnum := #o644))
+  => R
+  (let (writer (open-file-writer path flags: flags mode: mode))
     (unwind-protect
      (proc writer)
      (writer.close))))
 
-(def (call-with-file-writer/lock (path  : :string)
-                                 (proc  : :procedure)
-                                 (timeo : :t := !NoTimeout)
-                                 op:    (op    : :fixnum := LOCK_EX)
-                                 flags: (flags : :fixnum := default-file-writer-flags)
-                                 mode:  (mode  : :fixnum := #o644))
-  => :t
-  (using (writer (open-file-writer/lock
-                  path timeo op: op flags: flags mode: mode)
-                 : Writer)
+(def {R} (call-with-file-writer/lock (path  : :string)
+                                     (proc  : (Fn (Writer) R))
+                                     (timeo : :t := !NoTimeout)
+                                     op:    (op    : :fixnum := LOCK_EX)
+                                     flags: (flags : :fixnum := default-file-writer-flags)
+                                     mode:  (mode  : :fixnum := #o644))
+  => R
+  (let (writer (open-file-writer/lock path timeo op: op flags: flags mode: mode))
     (unwind-protect
      (proc writer)
      (writer.close))))

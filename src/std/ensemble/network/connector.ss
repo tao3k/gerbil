@@ -33,8 +33,8 @@
 ;; equality deduplicates queued and previously selected parents. A single driver
 ;; consumes choices while joining callers may add parents concurrently.
 (defclass ConnectorCredentials
-  ((parents  : :list := [])
-   (seen     : HashTable := (make-hash-table))
+  ((parents  : (List Token) := [])
+   (seen     : TokenSet := (:> TokenSet (make-hash-table)))
    (provide? : :boolean := #f)
    (closed?  : :boolean := #f)
    (mutex    : :mutex := (make-mutex 'connector-credentials)))
@@ -66,7 +66,7 @@
                          (tls-context          :~ SSL_CTX? :- :foreign)
                          (host                 :  :string)
                          (peer                 :  :string)
-                         (addresses            :~ (list-of? Address?) :- :list)
+                         (addresses            :  (List Address))
                          (credentials          :  ConnectorCredentials)
                          (start                :~ uint64? :- :integer)
                          (deadline             :~ uint64? :- :integer)
@@ -82,8 +82,7 @@
                   (let* ((host (normalize-did host))
                          (peer (normalize-did peer))
                          (ordered
-                          (list-sort (lambda ((a :- Address)
-                                              (b :- Address))
+                          (list-sort (lambda (a b)
                                        (and (UnixAddress? a) (not (UnixAddress? b))))
                                      addresses)))
                     (when (equal? host peer)
@@ -158,8 +157,7 @@
 
 (def (make-connector-credentials (auth :? Token := #f))
   => ConnectorCredentials
-  (using (self (ConnectorCredentials provide?: (not auth))
-               :- ConnectorCredentials)
+  (let (self (ConnectorCredentials provide?: (not auth)))
     (when auth (connector-add-credential! self auth))
     self))
 
@@ -245,7 +243,7 @@
   (let-values (((connected? retry? result)
                 (connector-setup context tls-context host peer address start deadline
                                  min-auth-expire auth config limits monitor adaptive?: adaptive?)))
-    (if connected? result
+    (if connected? (:- result Handshake)
         (raise result))))
 
 ;; Return setup success, retry eligibility, and candidate/original exception.

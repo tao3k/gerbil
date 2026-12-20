@@ -28,11 +28,10 @@
   string-prefix-length string-prefix-length-ci string-suffix-length string-suffix-length-ci
   string-null? string-reverse string-reverse! string-every string-any
   string-concatenate string-concatenate/shared string-append/shared
-  string-concatenate-reverse string-concatenate-reverse/shared string-append/shared
+  string-concatenate-reverse string-concatenate-reverse/shared
   string-fold string-filter string-delete)
 
-(import :std/error
-        :std/iter)
+(import :std/iter)
 
 (def (string-drop (s : :string) (count : :fixnum)) => :string
   (substring s count (string-length s)))
@@ -43,15 +42,15 @@
 (def (string-trim (str : :string))
   => :string
   (let (len (string-length str))
-    (let loop ((left 0 :- :fixnum))
+    (let loop ((left 0))
       => :string
-      (if (fx< left len)
+      (if (< left len)
         (if (char-whitespace? (##string-ref str left))
-          (loop (fx+ left 1))
+          (loop (+ left 1))
           (let loop ((right len :- :fixnum))
             => :string
             (let (right-i (fx- right 1))
-              (if (fx< left right-i)
+              (if (< left right-i)
                 (if (char-whitespace? (##string-ref str right-i))
                   (loop right-i)
                   (substring str left right))
@@ -60,14 +59,18 @@
 
 ;; If the string starts with given prefix, return the end of the string after the prefix.
 ;; Otherwise, return the entire string. NB: Only remove the prefix once.
-(def (string-trim-prefix (prefix : :string) (string : :string)) => :string
+(def (string-trim-prefix (prefix : :string)
+                         (string : :string))
+  => :string
   (if (string-prefix? prefix string)
     (string-drop string (string-length prefix))
     string))
 
 ;; If the string ends with given suffix, return the beginning of the string up to the suffix.
 ;; Otherwise, return the entire string. NB: Only remove the suffix once.
-(def (string-trim-suffix (suffix : :string) (string : :string)) => :string
+(def (string-trim-suffix (suffix : :string)
+                         (string : :string))
+  => :string
   (if (string-suffix? suffix string)
     (string-drop-right string (string-length suffix))
     string))
@@ -76,7 +79,9 @@
 ;; Return two values:
 ;; - the trimmed string,
 ;; - the prefix (eq? to the argument) if found, or an empty string if not found
-(def (string-split-prefix (prefix : :string) (string : :string)) => :values
+(def (string-split-prefix (prefix : :string)
+                          (string : :string))
+  => (Values :string :string)
   (let ((trimmed (string-trim-prefix prefix string)))
     (if (eq? trimmed string) (values string "") (values trimmed prefix))))
 
@@ -84,7 +89,9 @@
 ;; Return two values:
 ;; - the trimmed string,
 ;; - the suffix (eq? to the argument) if found, or an empty string if not found
-(def (string-split-suffix (suffix : :string) (string : :string)) => :values
+(def (string-split-suffix (suffix : :string)
+                          (string : :string))
+  => (Values :string :string)
   (let ((trimmed (string-trim-suffix suffix string)))
     (if (eq? trimmed string) (values string "") (values trimmed suffix))))
 
@@ -113,7 +120,8 @@
 ;; Return two values:
 ;; - the trimmed string
 ;; - the eol marker found, or the empty string if not found
-(def (string-split-eol (string : :string)) => :values
+(def (string-split-eol (string : :string))
+  => (Values :string :string)
   (defrules try ()
     ((_ eol fallback) (let ((trimmed (string-trim-suffix eol string)))
                         (if (eq? trimmed string) fallback (values trimmed eol)))))
@@ -210,13 +218,15 @@
        (else       (subst-helper-nonempty-old str old new count))))))
 
 ;; Like CL SUBSTITUTE-IF but specialized for strings and chars. Mind the argument order.
-(def (string-substitute-char-if
-      (string : :string) (newchar : :char) (predicate : :procedure)
-      start: (start :? :fixnum := #f)
-      end: (end :? :fixnum := #f)
-      from-end: (from-end? : :boolean := #f)
-      count: (count :? :fixnum := #f)
-      in-place: (in-place? : :boolean := #f)) => :string
+(def (string-substitute-char-if (string              : :string)
+                                (newchar             : :char)
+                                (predicate           : (Fn (:char) :t))
+                                start: (start        :? :fixnum := #f)
+                                end: (end            :? :fixnum := #f)
+                                from-end: (from-end? : :boolean := #f)
+                                count: (count        :? :fixnum := #f)
+                                in-place: (in-place? : :boolean := #f))
+  => :string
   (unless start (set! start 0))
   (unless end (set! end (string-length string)))
   (def s (if in-place? string (string-copy string)))
@@ -236,23 +246,24 @@
   s)
 
 ;; Like CL SUBSTITUTE but specialized for strings and chars. Mind the argument order.
-(def (string-substitute-char
-      (string : :string) (newchar : :char) (oldchar : :char)
-      test: (test :? :procedure := #f)
-      test-not: (test-not :? :procedure := #f)
-      key: (key :? :procedure := #f)
-      start: (start :? :fixnum := #f)
-      end: (end :? :fixnum := #f)
-      from-end: (from-end? : :boolean := #f)
-      count: (count :? :fixnum := #f)
-      in-place: (in-place? : :boolean := #f)) => :string
+(def {K} (string-substitute-char (string              : :string)
+                                 (newchar             : :char)
+                                 (oldchar             : :char)
+                                 test: (test          :? (Fn (:char K) :t) := #f)
+                                 test-not: (test-not  :? (Fn (:char K) :t) := #f)
+                                 key: (key            :? (Fn (:char) K) := #f)
+                                 start: (start        :? :fixnum := #f)
+                                 end: (end            :? :fixnum := #f)
+                                 from-end: (from-end? : :boolean := #f)
+                                 count: (count        :? :fixnum := #f)
+                                 in-place: (in-place? : :boolean := #f))
+  => :string
   (let* ((key (or key identity))
          (predicate
           (cond
            (test (lambda (x) (test oldchar (key x))))
            (test-not (lambda (x) (not (test-not oldchar (key x)))))
-           (key (lambda (x) (eqv? oldchar (key x))))
-           (else (cut eqv? oldchar <>)))))
+           (else (lambda (x) (eqv? oldchar (key x)))))))
     (string-substitute-char-if
      string newchar predicate
      start: start end: end count: count from-end: from-end? in-place: in-place?)))
@@ -286,15 +297,14 @@
 ;;
 ;; Example:
 ;;  (random-string) => "5CfMyYd2Ob"
-(def (random-string (len : :fixnum := 10)) => :string
-  (declare (not safe) (fixnum))
-  (unless (fixnum? len)
-    (raise-bad-argument random-string "fixnum" len))
+(def (random-string (len : :fixnum := 10))
+  => :string
   (if (> len 0)
     (let (str (make-string len))
-      (do ((i 0 (1+ i)))
-	  ((= i len))
-	(string-set! str i (random-word-char)))
+      (let loop ((i 0))
+        (when (< i len)
+          (string-set! str i (random-word-char))
+          (loop (+ i 1))))
       str)
     ""))
 
@@ -309,18 +319,26 @@
 ;;; All this goop is just arg parsing & checking surrounding a call to the
 ;;; actual primitive, %SUBSTRING/SHARED.
 
-(def (substring/shared (s : :string) (start : :fixnum) (end : :fixnum := (string-length s)))
+(def (substring/shared (s     : :string)
+                       (start : :fixnum)
+                       (end   : :fixnum := (string-length s)))
+  => :string
   (if (and (zero? start) (= end (string-length s))) s
       (substring s start end)))
 
-(def (char-predicate criterion) => :procedure
-  (cond
-   ((procedure? criterion) criterion)
-   ((char? criterion) (lambda (c) (eq? c criterion)))
-   (else (raise-bad-argument char-predicate "predicate or char" criterion))))
+(deftype CharCriterion (U :char (Fn (:char) :t)))
 
-(def (string-index-right (str : :string) criterion (start 0 : :fixnum) (end :? :fixnum := #f))
-  (string-rindex str (char-predicate criterion) (fx- (or end (string-length str)) 1) start))
+(def (char-predicate criterion)
+  (if (procedure? criterion)
+    criterion
+    (lambda (c) (eq? c criterion))))
+
+(def (string-index-right (str       : :string)
+                         (criterion : CharCriterion)
+                         (start     : :fixnum := 0)
+                         (end       :? :fixnum := #f))
+  => (Maybe :fixnum)
+  (string-rindex str criterion (fx- (or end (string-length str)) 1) start))
 
 ;;;; Comparison functions taken from srfi-13, until we get them from Gambit.
 
@@ -361,16 +379,28 @@
                proc< proc>))
          (+ start1 match))))))
 
-(def (string-compare (s1 : :string) (s2 : :string)
-                     (proc< : :procedure) (proc= : :procedure) (proc> : :procedure)
-                     (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
-                     (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+(def {L E G} (string-compare (s1     : :string)
+                             (s2     : :string)
+                             (proc<  : (Fn (:fixnum) L))
+                             (proc=  : (Fn (:fixnum) E))
+                             (proc>  : (Fn (:fixnum) G))
+                             (start1 : :fixnum := 0)
+                             (end1   : :fixnum := (string-length s1))
+                             (start2 : :fixnum := 0)
+                             (end2   : :fixnum := (string-length s2)))
+  => (:- (U L E G))
   (%string-compare s1 start1 end1 s2 start2 end2 proc< proc= proc>))
 
-(def (string-compare-ci (s1 : :string) (s2 : :string)
-                        (proc< : :procedure) (proc= : :procedure) (proc> : :procedure)
-                        (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
-                        (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+(def {L E G} (string-compare-ci (s1     : :string)
+                                (s2     : :string)
+                                (proc<  : (Fn (:fixnum) L))
+                                (proc=  : (Fn (:fixnum) E))
+                                (proc>  : (Fn (:fixnum) G))
+                                (start1 : :fixnum := 0)
+                                (end1   : :fixnum := (string-length s1))
+                                (start2 : :fixnum := 0)
+                                (end2   : :fixnum := (string-length s2)))
+  => (:- (U L E G))
   (%string-compare-ci s1 start1 end1 s2 start2 end2 proc< proc= proc>))
 
 ;;; string=          string<>		string-ci=          string-ci<>
@@ -561,30 +591,46 @@
 	      (- (- end1 i) 1)
 	      (lp (- i 1) (- j 1)))))))
 
-(def (string-prefix-length (s1 : :string) (s2 : :string)
-                           (start1 : :fixnum := 0) (end1 : :fixnum := (string-length s1))
-                           (start2 : :fixnum := 0) (end2 : :fixnum := (string-length s2)))
+(def (string-prefix-length (s1     : :string)
+                           (s2     : :string)
+                           (start1 : :fixnum := 0)
+                           (end1   : :fixnum := (string-length s1))
+                           (start2 : :fixnum := 0)
+                           (end2   : :fixnum := (string-length s2)))
   (%string-prefix-length s1 start1 end1 s2 start2 end2))
 
-(def (string-suffix-length s1 s2
-                           (start1 0) (end1 (string-length s1))
-                           (start2 0) (end2 (string-length s2)))
+(def (string-suffix-length (s1     : :string)
+                           (s2     : :string)
+                           (start1 : :fixnum := 0)
+                           (end1   : :fixnum := (string-length s1))
+                           (start2 : :fixnum := 0)
+                           (end2   : :fixnum := (string-length s2)))
   (%string-suffix-length s1 start1 end1 s2 start2 end2))
 
-(def (string-prefix-length-ci s1 s2
-                              (start1 0) (end1 (string-length s1))
-                              (start2 0) (end2 (string-length s2)))
+(def (string-prefix-length-ci (s1     : :string)
+                              (s2     : :string)
+                              (start1 : :fixnum := 0)
+                              (end1   : :fixnum := (string-length s1))
+                              (start2 : :fixnum := 0)
+                              (end2   : :fixnum := (string-length s2)))
   (%string-prefix-length-ci s1 start1 end1 s2 start2 end2))
 
-(def (string-suffix-length-ci s1 s2
-                              (start1 0) (end1 (string-length s1))
-                              (start2 0) (end2 (string-length s2)))
+(def (string-suffix-length-ci (s1     : :string)
+                              (s2     : :string)
+                              (start1 : :fixnum := 0)
+                              (end1   : :fixnum := (string-length s1))
+                              (start2 : :fixnum := 0)
+                              (end2   : :fixnum := (string-length s2)))
   (%string-suffix-length-ci s1 start1 end1 s2 start2 end2))
 
 (def (string-null? (s : :string))
+  => :boolean
   (zero? (string-length s)))
 
-(def (string-reverse (s : :string) (start : :fixnum := 0) (end : :fixnum := (string-length s)))
+(def (string-reverse (s     : :string)
+                     (start : :fixnum := 0)
+                     (end   : :fixnum := (string-length s)))
+  => :string
   (let* ((len (- end start))
          (ans (make-string len)))
     (do ((i start (+ i 1))
@@ -593,7 +639,10 @@
       (string-set! ans j (string-ref s i)))
     ans))
 
-(def (string-reverse! (s : :string) (start : :fixnum := 0) (end : :fixnum := (string-length s)))
+(def (string-reverse! (s     : :string)
+                      (start : :fixnum := 0)
+                      (end   : :fixnum := (string-length s)))
+  => :void
   (do ((i (- end 1) (- i 1))
        (j start (+ j 1)))
       ((<= i j))
@@ -601,30 +650,29 @@
       (string-set! s i (string-ref s j))
       (string-set! s j ci))))
 
-(def (string-every criterion
-                   (s : :string)
-                   (start : :fixnum := 0)
-                   (end : :fixnum := (string-length s)))
-                   => :boolean
-  (check-argument (<= 0 start (string-length s)) "string index" [start s])
-  (check-argument (<= 0 end (string-length s)) "string index" [end s])
-  (let ((pred (char-predicate criterion)))
-    (let loop ((i start :- :fixnum)) => :boolean
-      (or (fx>= i end)
-          (and (pred (string-ref s i))
-               (loop (fx+ i 1)))))))
+(def (string-every (criterion : CharCriterion)
+                   (s         : :string)
+                   (start     :~ (in-range-inclusive? 0 (string-length s)) :- :fixnum := 0)
+                   (end       :~ (in-range-inclusive? 0 (string-length s)) :- :fixnum := (string-length s)))
+  => :boolean
+  (let (pred (char-predicate criterion))
+    (let loop ((i start))
+      => :boolean
+      (if (< i end)
+        (and (pred (string-ref s i))
+             (loop (+ i 1)))
+        #t))))
 
-(def (string-any criterion
-                 (s : :string)
-                 (start : :fixnum := 0)
-                 (end : :fixnum := (string-length s))) => :t
-  (check-argument (<= 0 start (string-length s)) "string index" [start s])
-  (check-argument (<= 0 end (string-length s)) "string index" [end s])
-  (let ((pred (char-predicate criterion)))
-    (let loop ((i start :- :fixnum))
-      (and (fx< i end)
+(def (string-any (criterion : CharCriterion)
+                 (s         : :string)
+                 (start     :~ (in-range-inclusive? 0 (string-length s)) :- :fixnum := 0)
+                 (end       :~ (in-range-inclusive? 0 (string-length s)) :- :fixnum := (string-length s)))
+  => :t
+  (let (pred (char-predicate criterion))
+    (let loop ((i start))
+      (and (< i end)
            (or (pred (string-ref s i))
-               (loop (fx+ i 1)))))))
+               (loop (+ i 1)))))))
 
 ;;; string-concatenate        string-list -> string
 ;;; string-concatenate/shared string-list -> string
@@ -642,7 +690,8 @@
 ;;; particular, if it is applied to a singleton list, it is permitted to
 ;;; return the car of that list as its value.
 
-(def (string-concatenate (strings : :list)) => :string
+(def (string-concatenate (strings : (List :string)))
+  => :string
   (let* ((n (let loop ((ss strings) (acc 0))
                (if (pair? ss)
                  (loop (cdr ss) (fx+ acc (string-length (car ss))))
@@ -656,9 +705,16 @@
         result))))
 
 (def (string-append/shared . strings)
-  (string-concatenate/shared strings))
+  => :string
+  ;; Rest arguments already form a proper list. The length pass checks each string.
+  (%string-concatenate/shared strings))
 
-(def (string-concatenate/shared (strings : :list))
+(def (string-concatenate/shared (strings : (List :string)))
+  => :string
+  (%string-concatenate/shared strings))
+
+(def (%string-concatenate/shared strings)
+  => (:- :string)
   (let lp ((strings strings) (nchars 0) (first #f))
     (cond ((pair? strings)                ; Scan the args, add up total
            (let* ((string  (car strings)) ; length, remember 1st
@@ -679,14 +735,15 @@
                         (lp (cdr strings) (+ i slen)))))
                   ans)))))
 
-(def (string-fold (kons : :procedure)
-                  knil
-                  (s : :string)
-                  (start 0 : :fixnum)
-                  (end (string-length s) : :fixnum))
+(def {R I} (string-fold (kons  : (Fn (:char (U I R)) R))
+                        (knil  : I)
+                        (s     : :string)
+                        (start : :fixnum := 0)
+                        (end   : :fixnum := (string-length s)))
+  => (:- (U I R))
   (let lp ((v knil) (i start))
-    (if (fx< i end)
-      (lp (kons (string-ref s i) v) (fx+ i 1))
+    (if (< i end)
+      (lp (kons (string-ref s i) v) (+ i 1))
       v)))
 
 ;;; string-concatenate-reverse        string-list [final-string end] -> string
@@ -697,20 +754,20 @@
 ;;;     (reverse
 ;;;       (cons (substring final-string 0 end) string-list)))
 
-(def (string-concatenate-reverse
-      (string-list : :list)
-      (final : :string := "")
-      (end : :fixnum := (string-length final)))
+(def (string-concatenate-reverse (string-list : (List :string))
+                                 (final       : :string := "")
+                                 (end         : :fixnum := (string-length final)))
+  => :string
   (let ((len (let lp ((sum 0) (lis string-list))
                (if (pair? lis)
                  (lp (+ sum (string-length (car lis))) (cdr lis))
                  sum))))
     (%finish-string-concatenate-reverse len string-list final end)))
 
-(def (string-concatenate-reverse/shared
-      (string-list : :list)
-      (final : :string := "")
-      (end : :fixnum := (string-length final)))
+(def (string-concatenate-reverse/shared (string-list : (List :string))
+                                        (final       : :string := "")
+                                        (end         : :fixnum := (string-length final)))
+  => (:- :string)
   ;; Add up the lengths of all the strings in STRING-LIST; also get a
   ;; pointer NZLIST into STRING-LIST showing where the first non-zero-length
   ;; string starts.
@@ -728,11 +785,11 @@
            (else
             (%finish-string-concatenate-reverse len nzlist final end))))))
 
-(def (%finish-string-concatenate-reverse
-      (len : :fixnum)
-      (string-list : :list)
-      (final : :string)
-      (end : :fixnum))
+(def (%finish-string-concatenate-reverse (len         : :fixnum)
+                                         (string-list :^ (List :string))
+                                         (final       : :string)
+                                         (end         : :fixnum))
+  => :string
   (let ((ans (make-string (+ end len))))
     (string-copy! ans len final 0 end)
     (let lp ((i len) (lis string-list))
@@ -750,29 +807,31 @@
 ;;; string-delete char/pred string [start end]
 ;;; string-filter char/pred string [start end]
 
-(def (string-delete criterion
-                    (s : :string)
-                    (start 0 : :fixnum)
-                    (end (string-length s) : :fixnum)) => :string
+(def (string-delete (criterion : CharCriterion)
+                    (s         : :string)
+                    (start     : :fixnum := 0)
+                    (end       : :fixnum := (string-length s)))
+  => :string
   (let* ((pred (char-predicate criterion))
          (slen (- end start))
-	 (temp (make-string slen))
-	 (ans-len (string-fold (lambda ((c :- :char) (i :- :fixnum))
-                                 (if (criterion c) i
+         (temp (make-string slen))
+         (ans-len (string-fold (lambda (c (i :- :fixnum))
+                                 (if (pred c) i
                                      (begin (string-set! temp i c)
                                             (fx+ i 1))))
                                0 s start end)))
     (if (= ans-len slen) temp (substring temp 0 ans-len))))
 
-(def (string-filter criterion
-                    (s : :string)
-                    (start 0 : :fixnum)
-                    (end (string-length s) : :fixnum)) => :string
+(def (string-filter (criterion : CharCriterion)
+                    (s         : :string)
+                    (start     : :fixnum := 0)
+                    (end       : :fixnum := (string-length s)))
+  => :string
   (let* ((pred (char-predicate criterion))
          (slen (- end start))
-	 (temp (make-string slen))
-	 (ans-len (string-fold (lambda ((c :- :char) (i :- :fixnum))
-                                 (if (criterion c)
+         (temp (make-string slen))
+         (ans-len (string-fold (lambda (c (i :- :fixnum))
+                                 (if (pred c)
                                    (begin (string-set! temp i c)
                                           (fx+ i 1))
                                    i))

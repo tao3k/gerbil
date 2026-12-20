@@ -1,71 +1,63 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
-  (define gerbil/core/macro-object::timestamp 1789839213)
-  (begin
-    (define gerbil/core/macro-object#macro-object::t
-      (make-class-type
-       'gerbil/core#macro-object::t
-       'macro-object
-       (list)
-       '(macro)
-       '()
-       '#f))
-    (define gerbil/core/macro-object#macro-object?
-      (make-class-predicate gerbil/core/macro-object#macro-object::t))
-    (define gerbil/core/macro-object#make-macro-object
-      (lambda _%$args29309%_
-        (apply make-instance
-               gerbil/core/macro-object#macro-object::t
-               _%$args29309%_)))
-    (define gerbil/core/macro-object#macro-object-macro
-      (make-class-slot-accessor
-       gerbil/core/macro-object#macro-object::t
-       'macro))
-    (define gerbil/core/macro-object#macro-object-macro-set!
-      (make-class-slot-mutator
-       gerbil/core/macro-object#macro-object::t
-       'macro))
-    (define gerbil/core/macro-object#&macro-object-macro
-      (make-class-slot-unchecked-accessor
-       gerbil/core/macro-object#macro-object::t
-       'macro))
-    (define gerbil/core/macro-object#&macro-object-macro-set!
-      (make-class-slot-unchecked-mutator
-       gerbil/core/macro-object#macro-object::t
-       'macro))
-    (define gerbil/core/macro-object#macro-object::apply-macro-expander
-      (lambda (_%self29306%_ _%stx29307%_)
-        (gx#core-apply-expander
-         (let ((__obj29316 _%self29306%_))
-           (if (let ()
-                 (declare (not safe))
-                 (##structure-direct-instance-of?
-                  __obj29316
-                  'gerbil/core#macro-object::t))
-               (let ()
-                 (declare (not safe))
-                 (##unchecked-structure-ref __obj29316 '1 '#f '#f))
-               (class-slot-ref
-                gerbil/core/macro-object#macro-object::t
-                __obj29316
-                'macro)))
-         _%stx29307%_)))
-    (define gerbil/core/macro-object#macro-object::apply-macro-expander::specialize
-      (lambda (__klass29311 __method-table29312)
-        (let ((__macro29313
-               (let ((__slot29314 (class-slot-offset __klass29311 'macro)))
-                 (if __slot29314 __slot29314 (error '"Unknown slot" 'macro)))))
-          (lambda (_%self29306%_ _%stx29307%_)
-            (gx#core-apply-expander
-             (let ()
-               (declare (not safe))
-               (##unchecked-structure-ref _%self29306%_ __macro29313 '#f '#f))
-             _%stx29307%_)))))
-    (bind-specializer!
-     gerbil/core/macro-object#macro-object::apply-macro-expander
-     gerbil/core/macro-object#macro-object::apply-macro-expander::specialize)
-    (bind-method!
+  (define gerbil/core/macro-object#macro-object::t
+    (make-class-type
+     'gerbil/core#macro-object::t
+     'macro-object
+     (list)
+     '(macro)
+     '()
+     '#f))
+  (define gerbil/core/macro-object#macro-object?
+    (make-class-predicate gerbil/core/macro-object#macro-object::t))
+  (define gerbil/core/macro-object#make-macro-object
+    (lambda _%$args31480%_
+      (apply make-instance
+             gerbil/core/macro-object#macro-object::t
+             _%$args31480%_)))
+  (define gerbil/core/macro-object#macro-object-macro
+    (make-class-slot-accessor gerbil/core/macro-object#macro-object::t 'macro))
+  (define gerbil/core/macro-object#macro-object-macro-set!
+    (make-class-slot-mutator gerbil/core/macro-object#macro-object::t 'macro))
+  (define gerbil/core/macro-object#&macro-object-macro
+    (make-class-slot-unchecked-accessor
      gerbil/core/macro-object#macro-object::t
-     'apply-macro-expander
-     gerbil/core/macro-object#macro-object::apply-macro-expander
-     '#f)))
+     'macro))
+  (define gerbil/core/macro-object#&macro-object-macro-set!
+    (make-class-slot-unchecked-mutator
+     gerbil/core/macro-object#macro-object::t
+     'macro))
+  (define gerbil/core/macro-object#macro-object::apply-macro-expander
+    (lambda (_%self31477%_ _%stx31478%_)
+      (gx#core-apply-expander
+       (let ((__obj31487 _%self31477%_))
+         (if (##structure-direct-instance-of?
+              __obj31487
+              'gerbil/core#macro-object::t)
+             (##unchecked-structure-ref __obj31487 '1 '#f '#f)
+             (class-slot-ref
+              gerbil/core/macro-object#macro-object::t
+              __obj31487
+              'macro)))
+       _%stx31478%_)))
+  (define gerbil/core/macro-object#macro-object::apply-macro-expander::specialize
+    (lambda (__klass31482 __method-table31483)
+      (if (subclass? __klass31482 gerbil/core/macro-object#macro-object::t)
+          (let ((__macro31484
+                 (let ((__slot31485 (class-slot-offset __klass31482 'macro)))
+                   (if __slot31485
+                       __slot31485
+                       (error '"Unknown slot" 'macro)))))
+            (lambda (_%self31477%_ _%stx31478%_)
+              (gx#core-apply-expander
+               (##unchecked-structure-ref _%self31477%_ __macro31484 '#f '#f)
+               _%stx31478%_)))
+          gerbil/core/macro-object#macro-object::apply-macro-expander)))
+  (bind-specializer!
+   gerbil/core/macro-object#macro-object::apply-macro-expander
+   gerbil/core/macro-object#macro-object::apply-macro-expander::specialize)
+  (bind-method!
+   gerbil/core/macro-object#macro-object::t
+   'apply-macro-expander
+   gerbil/core/macro-object#macro-object::apply-macro-expander
+   '#f))

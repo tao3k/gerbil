@@ -204,7 +204,7 @@
                        "" "..first" "..second" "..third" "..fourth" "last"]
                       ["<one>" "<two>"])
          (transaction r w [""])
-         (transaction r w ["" "bytes"])
+         (transaction r w ["Subject: bytes" "" "bytes"] ["<one>" "<two>"])
          (quit r w))
        (lambda (addr await)
          (with-client addr
@@ -224,7 +224,8 @@
                                     "\nlast\r")
                          ["250 queued"])
                         (expect (SMTP-send-mail smtp "<sender>" "<one>") ["250 queued"])
-                        (expect (SMTP-send-mail smtp "<sender>" "<one>" (string->utf8 "bytes"))
+                        (expect (SMTP-send-mail smtp "<sender>" ["<one>" "<two>"]
+                                                Subject: "bytes" (string->utf8 "bytes"))
                                 ["250 queued"])
                         (SMTP-QUIT smtp))))))
 
@@ -350,6 +351,13 @@
                                                    (list (cons bad "value")) "body"))
                              contract-violation-error?))
                           ["bad\r\nRSET" "bad\nRSET" "bad\rRSET"])
+                        (for-each
+                          (lambda (recipients)
+                            (expect-error (lambda () (send-mail smtp "<sender>" recipients))
+                                          contract-violation-error?)
+                            (expect-error (lambda () (SMTP-send-mail smtp "<sender>" recipients))
+                                          contract-violation-error?))
+                          [["<one>" 42] (cons "<one>" "<two>")])
                         (SMTP-send-command smtp (string->utf8 "NOOP clean\r\n"))
                         (expect (SMTP-read-lines smtp) ["250 clean"])
                         (SMTP-QUIT smtp))))))

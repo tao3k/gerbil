@@ -11,14 +11,14 @@ namespace: #f
 
 (def gerbil-system-manifest
   [["Gerbil" :: (gerbil-version-string)]
-   ["Gambit" :: (system-version-string)]])
+   ["Mighty Gerbils Gambit" :: (system-version-string)]])
 
-(defmutable* build-manifest gerbil-system-manifest : :list)
+(defmutable* build-manifest gerbil-system-manifest
+  : (AList :string :string))
 
-(def (display-build-manifest (manifest : :list := __build-manifest)
+(def (display-build-manifest (manifest : (AList :string :string) := __build-manifest)
                              (port     : :port := (current-output-port)))
   (let ((p (cut display <> port))
-        (l (length manifest))
         (i 0))
     (for-each ;; we can't use for (for ((i (in-range l)) (layer manifest)) ...)
       (lambda (layer)
@@ -31,13 +31,15 @@ namespace: #f
       manifest)))
 
 (def (build-manifest/layer layer)
+  => (:- (AList :string :string))
   (let (l (assoc layer __build-manifest))
     (if l [l] [])))
 
 (def (build-manifest/head)
+  => (:- (AList :string :string))
   [(car __build-manifest)])
 
-(def (build-manifest-string (manifest : :list := __build-manifest))
+(def (build-manifest-string (manifest :^ (AList :string :string) := __build-manifest))
   => :string
   (call-with-output-string [] (lambda (p) (display-build-manifest manifest p))))
 

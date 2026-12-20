@@ -4,8 +4,8 @@
 
 (export #t)
 
-(def (shuffle (lst : :list) (rng default-random-source))
-  => :list
+(def (shuffle (lst : List) (rng default-random-source))
+  => List
   (vector->list
    (vector-shuffle!
     (list->vector lst)

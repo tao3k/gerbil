@@ -9,24 +9,77 @@ namespace: gx
           :gerbil/expander/top)
          (%#export #t)
          (%#define-runtime syntax-pattern::t gx#syntax-pattern::t)
-         (%#define-runtime syntax-pattern? gx#syntax-pattern?)
-         (%#define-runtime make-syntax-pattern gx#make-syntax-pattern)
-         (%#define-runtime syntax-pattern-id gx#syntax-pattern-id)
-         (%#define-runtime syntax-pattern-depth gx#syntax-pattern-depth)
-         (%#define-runtime syntax-pattern-e gx#syntax-pattern-e)
-         (%#define-runtime syntax-pattern-id-set! gx#syntax-pattern-id-set!)
+         (%#define-runtime
+          syntax-pattern?
+          gx#syntax-pattern?
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#syntax-pattern?))
+         (%#define-runtime
+          make-syntax-pattern
+          gx#make-syntax-pattern
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax syntax-pattern)))
+         (%#define-runtime
+          syntax-pattern-id
+          gx#syntax-pattern-id
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#syntax-pattern-id))
+         (%#define-runtime
+          syntax-pattern-depth
+          gx#syntax-pattern-depth
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#syntax-pattern-depth))
+         (%#define-runtime
+          syntax-pattern-e
+          gx#syntax-pattern-e
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#syntax-pattern-e))
+         (%#define-runtime
+          syntax-pattern-id-set!
+          gx#syntax-pattern-id-set!
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#syntax-pattern-id-set!))
          (%#define-runtime
           syntax-pattern-depth-set!
-          gx#syntax-pattern-depth-set!)
-         (%#define-runtime syntax-pattern-e-set! gx#syntax-pattern-e-set!)
-         (%#define-runtime &syntax-pattern-id gx#&syntax-pattern-id)
-         (%#define-runtime &syntax-pattern-depth gx#&syntax-pattern-depth)
-         (%#define-runtime &syntax-pattern-e gx#&syntax-pattern-e)
-         (%#define-runtime &syntax-pattern-id-set! gx#&syntax-pattern-id-set!)
+          gx#syntax-pattern-depth-set!
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#syntax-pattern-depth-set!))
+         (%#define-runtime
+          syntax-pattern-e-set!
+          gx#syntax-pattern-e-set!
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#syntax-pattern-e-set!))
+         (%#define-runtime
+          &syntax-pattern-id
+          gx#&syntax-pattern-id
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#&syntax-pattern-id))
+         (%#define-runtime
+          &syntax-pattern-depth
+          gx#&syntax-pattern-depth
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#&syntax-pattern-depth))
+         (%#define-runtime
+          &syntax-pattern-e
+          gx#&syntax-pattern-e
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#&syntax-pattern-e))
+         (%#define-runtime
+          &syntax-pattern-id-set!
+          gx#&syntax-pattern-id-set!
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#&syntax-pattern-id-set!))
          (%#define-runtime
           &syntax-pattern-depth-set!
-          gx#&syntax-pattern-depth-set!)
-         (%#define-runtime &syntax-pattern-e-set! gx#&syntax-pattern-e-set!)
+          gx#&syntax-pattern-depth-set!
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#&syntax-pattern-depth-set!))
+         (%#define-runtime
+          &syntax-pattern-e-set!
+          gx#&syntax-pattern-e-set!
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#&syntax-pattern-e-set!))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/expander/stxcase~1")))
@@ -49,14 +102,21 @@ namespace: gx
                             gx#macro-expand-syntax-case__2)
                            (%#define-runtime
                             macro-expand-syntax-case
-                            gx#macro-expand-syntax-case)))
+                            gx#macro-expand-syntax-case
+                            type:
+                            (%#ref gerbil/expander/stxcase~0~types#macro-expand-syntax-case))))
          (%#define-runtime syntax-local-pattern? gx#syntax-local-pattern?)
          (%#define-runtime
           syntax-check-splice-targets
-          gx#syntax-check-splice-targets)
+          gx#syntax-check-splice-targets
+          type:
+          (%#ref gerbil/expander/stxcase~0~types#syntax-check-splice-targets))
          (%#define-runtime syntax-split-splice gx#syntax-split-splice)
          (%#define-runtime
           syntax-split-splice->vector
           gx#syntax-split-splice->vector)
-         (%#define-syntax syntax-split-splice* |gx[:0:]#syntax-split-splice*|))
+         (%#define-syntax syntax-split-splice* |gx[:0:]#syntax-split-splice*|)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/expander/stxcase~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/expander/stxcase~0"))

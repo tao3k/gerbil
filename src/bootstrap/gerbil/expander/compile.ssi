@@ -69,7 +69,9 @@ namespace: gx
                             gx#core-compile-top-let-values%__0)
                            (%#define-runtime
                             core-compile-top-let-values%
-                            gx#core-compile-top-let-values%)))
+                            gx#core-compile-top-let-values%
+                            type:
+                            (%#ref gerbil/expander/compile~0~types#core-compile-top-let-values%))))
          (%#define-runtime
           core-compile-top-letrec-values%
           gx#core-compile-top-letrec-values%)
@@ -89,5 +91,8 @@ namespace: gx
           gx#core-compile-top-runtime-ref)
          (%#define-runtime
           core-compile-top-runtime-bind
-          gx#core-compile-top-runtime-bind))
+          gx#core-compile-top-runtime-bind)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/expander/compile~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/expander/compile~0"))

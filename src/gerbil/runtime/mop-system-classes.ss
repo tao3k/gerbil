@@ -42,7 +42,6 @@ namespace: #f
               symbolic::t
               symbol::t
               keyword::t
-              list::t
               pair::t
               null::t
               sequence::t
@@ -114,9 +113,8 @@ namespace: #f
 (defsystem-class keyword::t keyword (symbolic::t) ((acyclic: . #t)))
 
 ;; lists
-(defsystem-class list::t list (builtin::t))
-(defsystem-class pair::t pair (list::t subtyped::t))
-(defsystem-class null::t null (list::t atom::t) ((acyclic: . #t)))
+(defsystem-class pair::t pair (subtyped::t))
+(defsystem-class null::t null (atom::t) ((acyclic: . #t)))
 
 ;; sequences
 (defsystem-class sequence::t sequence (subtyped::t))
@@ -196,7 +194,8 @@ namespace: #f
       (not (class-type? (##structure-type obj)))))
 
 (defpred (builtin-subtyped? obj) :- :subtyped
-  (and (##subtyped? obj)
+  ;; Pairs, vectors, heap flonums and structures can have primary tags.
+  (and (##mem-allocated? obj)
        (builtin-object? obj)))
 
 (defpred (builtin-structure? obj) :- :structure
@@ -225,7 +224,7 @@ namespace: #f
 (defpred (absent-object? obj) :- :absent
   (eq? obj (macro-absent-obj)))
 
-(defpred (ddsl-token? obj) :- :dssl-token
+(defpred (dssl-token? obj) :- :dssl-token
   (or (eq? obj #!key)
       (eq? obj #!optional)
       (eq? obj #!rest)))
@@ -236,7 +235,7 @@ namespace: #f
 (defpred (dssl-optional? obj) :- :dssl-optional
   (eq? obj #!optional))
 
-(defpred (dssl-rest? obj) :- :dssl-key
+(defpred (dssl-rest? obj) :- :dssl-rest
   (eq? obj #!rest))
 
 (defpred (stflonum? obj) :- :stflonum
@@ -267,8 +266,9 @@ namespace: #f
    (macro-subtype-f64vector)))
 
 (defpred (sequence? obj) :- :sequence
-  (and (##subtyped? obj)
-       (##vector-ref __subtyped-class-sequence (##subtype obj))))
+  (if (##subtyped? obj)
+    (##vector-ref __subtyped-class-sequence (##subtype obj))
+    (##vector? obj)))
 
 (def __subtyped-class-hvector
   (subtype-property-vector

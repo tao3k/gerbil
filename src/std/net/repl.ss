@@ -19,7 +19,7 @@
 
 (defstruct repl-server-state
   ((mutex   : :mutex)
-   (clients : :list))
+   (clients : (List :thread-group)))
   final: #t)
 
 (defstruct repl-state
@@ -247,10 +247,12 @@
       (set! state.clients (remq1 tgroup state.clients)))))
 
 (def (repl-server-state-client-snapshot (state : repl-server-state))
+  => (List :thread-group)
   (with-lock state.mutex
     (lambda () state.clients)))
 
 (def (repl-server-state-take-clients! (state : repl-server-state))
+  => (List :thread-group)
   (with-lock state.mutex
     (lambda ()
       (let (clients state.clients)

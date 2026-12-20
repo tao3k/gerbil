@@ -29,11 +29,16 @@
         (prefix-in checked checked#)
         (prefix-in reexports reexport#))
 
-(defstruct ExportedImpl (base))
-(defmethod {value ExportedImpl}
-  (lambda (self x) (fx+ (ExportedImpl-base self) x)))
-(defmethod {other ExportedImpl}
-  (lambda (self) (ExportedImpl-base self)))
+(defstruct ExportedImpl ((base : :fixnum)))
+(def (add-value (self : ExportedImpl)
+                (x : :fixnum))
+  => :fixnum
+  (fx+ self.base x))
+(defmethod {value ExportedImpl} add-value interface: default#Public)
+(defmethod {value ExportedImpl} add-value interface: explicit#Explicit)
+(defmethod {value ExportedImpl} add-value interface: checked#Checked)
+(defmethod {other ExportedImpl} ExportedImpl-base interface: default#Other)
+(defmethod {other ExportedImpl} ExportedImpl-base interface: default#Derived)
 
 ;; Test actual imported bindings, including the absence of unchecked exports.
 (defsyntax (imported? stx)

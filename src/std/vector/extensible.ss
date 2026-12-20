@@ -1,6 +1,10 @@
 ;;; -*- gerbil -*-
 ;;; © fare, vyzo
-(export make-ExtensibleVector ExtensibleVector? ExtensibleVector-fill-pointer
+(export ExtensibleVectorOf
+        ExtensibleVector
+        make-ExtensibleVector
+        ExtensibleVector?
+        ExtensibleVector-fill-pointer
         vector->ExtensibleVector ExtensibleVector->vector
         list->ExtensibleVector ExtensibleVector->list
         memoize-recursive-sequence
@@ -32,10 +36,15 @@
 
 (declare (not safe))
 
-(defstruct ExtensibleVector ((vector : :vector)
-                             (fill-pointer : :fixnum))
-  transparent: #t
-  constructor: :init!)
+(deftemplate {T} ExtensibleVectorOf
+  (struct ()
+    ((vector : (Vector T))
+     (length : :fixnum))
+    transparent: #t
+    constructor: :init!
+    final: #t))
+
+(definstance ExtensibleVector (ExtensibleVectorOf :t))
 
 (defstruct ExtensibleU8Vector ((u8vector : :u8vector)
                                (fill-pointer : :fixnum))
@@ -47,9 +56,14 @@
   transparent: #t
   constructor: :init!)
 
-(defmethod {:init! ExtensibleVector}
-  (lambda (self (vector : :vector) (fp :~ nonnegative-fixnum? :- :fixnum))
-    (struct-instance-init! self vector fp)))
+(def {T} (init-vector! (self : (ExtensibleVectorOf T))
+                       (v    : :vector)
+                       (fp   :~ (in-range-inclusive? 0 (vector-length v)) :- :fixnum))
+  ;; The concrete slot contract checks the supplied storage once.
+  (set! self.vector v)
+  (set! self.length fp))
+
+(defmethod {:init! ExtensibleVectorOf::template} init-vector!)
 
 (defmethod {:init! ExtensibleU8Vector}
   (lambda (self (bytes : :u8vector) (fp :~ nonnegative-fixnum? :- :fixnum))
@@ -59,81 +73,105 @@
   (lambda (self (bytes : :u8vector) (fp :~ nonnegative-fixnum? :- :fixnum))
     (struct-instance-init! self bytes fp)))
 
-(def (vector->ExtensibleVector (v : :vector)) => ExtensibleVector
-  (make-ExtensibleVector v (vector-length v)))
+(def {T :> Result : (ExtensibleVectorOf T) := ExtensibleVector}
+  (vector->ExtensibleVector (v : :vector))
+  => Result
+  (Result v (vector-length v)))
 
-(def (list->ExtensibleVector (l : :list)) => ExtensibleVector
-  (__vector->ExtensibleVector (list->vector l)))
+(def {T :> Result : (ExtensibleVectorOf T) := ExtensibleVector}
+  (list->ExtensibleVector (l :^ (List T)))
+  => Result
+  (let (v (list->vector l))
+    (Result v (vector-length v))))
 
-(def (ExtensibleVector-ref (v : ExtensibleVector)
-                           (i :~ (in-range? 0 (##vector-length v.vector)) :- :fixnum))
-  (##vector-ref v.vector i))
+(def {T} (ExtensibleVector-fill-pointer (e : (ExtensibleVectorOf T)))
+  => :fixnum
+  e.length)
 
-(def (ExtensibleVector-set! (v : ExtensibleVector)
-                            (i :~ (in-range? 0 (##vector-length v.vector)) :- :fixnum)
-                            x)
-  (##vector-set! v.vector i x)
+;; Indexed operations can also address reserved slots past the fill pointer.
+(def {T} (ExtensibleVector-ref (e : (ExtensibleVectorOf T))
+                              (i :~ (in-range? 0 (vector-length e.vector)) :- :fixnum))
+  => (:- T)
+  (vector-ref e.vector i))
+
+(def {T} (ExtensibleVector-set! (e : (ExtensibleVectorOf T))
+                               (i :~ (in-range? 0 (vector-length e.vector)) :- :fixnum)
+                               (x : T))
+  => :void
+  (vector-set! e.vector i x)
   (void))
 
-(def ExtensibleVector-ref-set! ExtensibleVector-set!)
+(defalias ExtensibleVector-ref-set! ExtensibleVector-set!)
 
-(def (ExtensibleVector-extend! (e : ExtensibleVector)
-                               (ll :~ nonnegative-fixnum? :- :fixnum)
-                               (iv #f))
-  (let (v e.vector)
-    (when (fx> ll (vector-length v))
-      (let (vv (make-vector ll iv))
-        (set! e.vector vv)
-        (vector-copy! vv 0 v 0 (##vector-length v))
-        (void)))))
+(def {T} (grow-vector! (e  : (ExtensibleVectorOf T))
+                       (ll : :fixnum)
+                       (iv : T))
+  (let* ((v e.vector)
+         (vv (make-vector ll iv)))
+    (vector-copy! vv 0 v 0 (vector-length v))
+    ;; Both the old storage and the fill value already satisfy T.
+    (&ExtensibleVectorOf::template-unchecked-vector-set! e vv)
+    (void)))
 
-(def (ExtensibleVector-set-fill-pointer! (e : ExtensibleVector)
-                                         (fp :~ nonnegative-fixnum? :- :fixnum)
-                                         (iv #f)
-                                         (extend #t)) => (Maybe :fixnum)
-  (let (l (vector-length e.vector))
-    (let/cc return
-      (when (fx> fp l)
-        (unless (or (eq? extend #t) (and (fixnum? extend) (fx< 0 extend)))
-          (return #f))
-        (__ExtensibleVector-extend! e (if (eq? extend #t)
-                               (fxarithmetic-shift 1 (fxmax 4 (integer-length fp)))
-                               (fx+ extend fp))
-                           iv))
-      (set! e.fill-pointer fp)
-      fp)))
+(def {T} (ExtensibleVector-extend! (e  : (ExtensibleVectorOf T))
+                                  (ll :~ nonnegative-fixnum? :- :fixnum)
+                                  (iv #f))
+  => :void
+  (when (> ll (vector-length e.vector))
+    (grow-vector! e ll iv)))
 
-(def (ExtensibleVector-push! (e : ExtensibleVector)
-                             x
-                             (iv #f)
-                             (extend #t))
+(def {T} (ExtensibleVector-set-fill-pointer! (e  : (ExtensibleVectorOf T))
+                                            (fp :~ nonnegative-fixnum? :- :fixnum)
+                                            (iv #f)
+                                            (extend #t))
   => (Maybe :fixnum)
-  (let (i e.fill-pointer)
+  (cond
+   ((<= fp (vector-length e.vector))
+    (set! e.length fp)
+    fp)
+   ((or (eq? extend #t) (and (fixnum? extend) (< 0 extend)))
+    (grow-vector! e (if (eq? extend #t)
+                      (fxarithmetic-shift 1 (max 4 (integer-length fp)))
+                      (fx+ extend fp))
+                  iv)
+    (set! e.length fp)
+    fp)
+   (else #f)))
+
+(def {T} (ExtensibleVector-push! (e : (ExtensibleVectorOf T))
+                                (x : T)
+                                (iv (if (ExtensibleVector? e) #f x))
+                                (extend #t))
+  => (Maybe :fixnum)
+  (let (i e.length)
     (and (__ExtensibleVector-set-fill-pointer! e (fx1+ i) iv extend)
          (begin
-           (##vector-set! e.vector i x)
+           (vector-set! e.vector i x)
            i))))
 
-(def (ExtensibleVector->vector (e : ExtensibleVector)) => :vector
-  (vector-copy e.vector 0 e.fill-pointer))
+(def {T} (ExtensibleVector->vector (e : (ExtensibleVectorOf T)))
+  => (:- (Vector T))
+  (vector-copy e.vector 0 e.length))
 
-(def (ExtensibleVector->list (e : ExtensibleVector)) => :list
-  (vector->list e.vector 0 e.fill-pointer))
+(def {T} (ExtensibleVector->list (e : (ExtensibleVectorOf T)))
+  => (:- (List T))
+  (vector->list e.vector 0 e.length))
 
-;;; memoize the start of a recursively defined sequence
-(def (memoize-recursive-sequence (fun : :procedure)
-                                 init: (init : :list := [])
-                                 cache: (cache : ExtensibleVector := (list->ExtensibleVector init)))
+;; Publish only completed entries. Recursive calls can read the entire
+;; previous prefix, and a failed computation leaves the next index free.
+(def {T} (memoize-recursive-sequence (fun : (Fn (:fixnum) T))
+                                    init: (init :^ (List T) := [])
+                                    cache: (cache : (ExtensibleVectorOf T) := (list->ExtensibleVector init)))
+  => (:- (Fn (:fixnum) T))
   (lambda ((n :~ nonnegative-fixnum? :- :fixnum))
-    (def m cache.fill-pointer)
-    (if (fx< n m)
-      (##vector-ref cache.vector n)
-      (begin
-        (__ExtensibleVector-set-fill-pointer! cache (fx1+ n) (void) #t)
-        (let loop ((i m))
-          (def v (fun i))
-          (##vector-set! cache.vector i v)
-          (if (fx= i n) v (loop (fx1+ i))))))))
+    (let loop ()
+      (let (i cache.length)
+        (if (< n i)
+          (vector-ref cache.vector n)
+          (let (v (fun i))
+            ;; The contract on fun checks its result against the cache.
+            (__ExtensibleVector-push! cache v)
+            (if (= i n) v (loop))))))))
 
 (def (u8vector->ExtensibleU8Vector (b : :u8vector)) => ExtensibleU8Vector
   (make-ExtensibleU8Vector b (u8vector-length b)))
@@ -157,7 +195,7 @@
                                  (ll :~ nonnegative-fixnum? :- :fixnum)
                                  (iv :~ uint8? : :fixnum := 0))
   (let (b e.u8vector)
-    (when (fx> ll (u8vector-length b))
+    (when (> ll (u8vector-length b))
       (let (bb (make-u8vector ll iv))
         (set! e.u8vector bb)
         (subu8vector-move! b 0 e.fill-pointer bb 0)
@@ -170,10 +208,10 @@
   (let (l (u8vector-length e.u8vector))
     (let/cc return
       (when (> fp l)
-        (unless (or (eq? extend #t) (and (fixnum? extend) (fx< 0 extend)))
+        (unless (or (eq? extend #t) (and (fixnum? extend) (< 0 extend)))
           (return #f))
         (__ExtensibleU8Vector-extend! e (if (eq? extend #t)
-                                 (fxarithmetic-shift 1 (fxmax 4 (integer-length fp)))
+                                 (fxarithmetic-shift 1 (max 4 (integer-length fp)))
                                  (fx+ extend fp))
                              iv))
       (set! e.fill-pointer fp)
@@ -249,10 +287,10 @@
         (bl (n-bits->n-u8 fp)))
     (let/cc return
       (when (fx> bl l)
-        (unless (or (eq? extend #t) (and (fixnum? extend) (fx< 0 extend)))
+        (unless (or (eq? extend #t) (and (fixnum? extend) (< 0 extend)))
           (return #f))
         (__ExtensibleBitVector-extend! e (if (eq? extend #t)
-                             (fxarithmetic-shift 1 (fxmax 6 (integer-length fp)))
+                             (fxarithmetic-shift 1 (max 6 (integer-length fp)))
                              (fx+ extend fp))
                          iv))
       (set! e.fill-pointer fp)

@@ -86,13 +86,15 @@
                     (buf   :- :u8vector))
   => :fixnum
   (defrule (code i) (##char->integer (##string-ref str i)))
-  (def (one i)
+  (def (one (i :- :fixnum))
+    => :fixnum
     (if (and (fx< i end) (fx< (code i) #x80))
       (begin
-        (##u8vector-set! buf (fx- i start) (code i))
+        (u8vector-set! buf (fx- i start) (code i))
         (four (fx+ i 1)))
       i))
-  (def (four i)
+  (def (four (i :- :fixnum))
+    => :fixnum
     (if (fx<= (fx+ i 4) end)
       (let ((c0 (code i))
             (c1 (code (fx+ i 1)))
@@ -101,10 +103,10 @@
             (j (fx- i start)))
         (if (fx< (fxior c0 c1 c2 c3) #x80)
           (begin
-            (##u8vector-set! buf j c0)
-            (##u8vector-set! buf (fx+ j 1) c1)
-            (##u8vector-set! buf (fx+ j 2) c2)
-            (##u8vector-set! buf (fx+ j 3) c3)
+            (u8vector-set! buf j c0)
+            (u8vector-set! buf (fx+ j 1) c1)
+            (u8vector-set! buf (fx+ j 2) c2)
+            (u8vector-set! buf (fx+ j 3) c3)
             (four (fx+ i 4)))
           (one i)))
       (one i)))
@@ -248,10 +250,11 @@
                       where: where
                       irritants: ['offset k])))
   (let loop ((k start) (continuations 0))
+    => :fixnum
     (cond
      ((fx>= k end)
       (fx- (fx- end start) continuations))
-     ((fx< (##u8vector-ref bytes k) #x80)
+     ((fx< (u8vector-ref bytes k) #x80)
       (loop (fx+ k 1) continuations))
      (else
       (&utf8-check-run bytes k end continuations invalid loop)))))

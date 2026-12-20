@@ -3,9 +3,11 @@
 ;;; binary serde texts
 (import :std/test
         :std/error
-	./interface
+        :std/io
+        ./interface
+        ./scan
         ./serialize
-	./deserialize
+        ./deserialize
         ./marshal
         ./unmarshal
         ./serde-test-support)
@@ -46,7 +48,54 @@
       (check-marshal-unmarshal [])
       (check-marshal-unmarshal '(1 . 2))
       (check-marshal-unmarshal '(1 2 3))
-      (check-marshal-unmarshal '(1 2 3 . 4)))
+      (check-marshal-unmarshal '(1 2 3 . 4))
+      (check-marshal-unmarshal (iota 1000)))
+    (test-case "dotted lists inside other objects"
+      (check-marshal-unmarshal '((1 . 2) 3))
+      (check-marshal-unmarshal '#((1 . 2) 3))
+      (check-marshal-unmarshal '((a . 1) (b . "two") (c 3 . 4))))
+    (test-case "shared tails"
+      (for-each
+        (lambda (tail)
+          (for-each
+            (lambda (obj)
+              (let (copy (unmarshal (marshal obj)))
+                (check copy => obj)
+                (check (eq? (cdr (vector-ref copy 0)) (vector-ref copy 1)) => #t)))
+            [(vector (cons 1 tail) tail) (vector (cons 1 tail) tail (cons 2 tail))]))
+        [(list 2 3) (cons 2 3) (vector 2 3) (string #\a #\b)]))
+    (test-case "the number of bytes"
+      (for-each
+        (lambda (obj)
+          (let* ((writer (open-buffered-writer #f))
+                 (wrote (BufferedWriter-serialize writer obj (marshal-context))))
+            (check wrote => (u8vector-length (get-memory-output-u8vector writer)))))
+        (let (shared (list 1 2 3))
+          [[] '(1) '(1 . 2) (iota 10) '((1 2) (3 (4 5)) . 6)
+           [shared shared] (cons shared shared)
+           (vector) (vector 1) (vector 1 2 3) (vector shared '(4 5) shared)
+           (u8vector) (u8vector 1) (u8vector 1 2 3) "abc"])))
+    (test-case "sharing uses identity, including in DAG mode"
+      (let* ((x (list 1))
+             (y (list 1))
+             (data (vector x x y)))
+        (for-each
+         (lambda (dag?)
+           (let (v (unmarshal (marshal data (marshal-context dag: dag?))
+                               (unmarshal-environment dag: dag?)))
+             (check (eq? (vector-ref v 0) (vector-ref v 1)) => #t)
+             (check (eq? (vector-ref v 0) (vector-ref v 2)) => #f)))
+         [#t #f])))
+    (test-case "without compression only cycles need anchors"
+      (let ((ctx (marshal-context))
+            (x (list 1))
+            (cycle (vector #f)))
+        (set! (ScanContext-compress? (WriteContext-scan ctx)) #f)
+        (vector-set! cycle 0 cycle)
+        (let* ((v (unmarshal (marshal (vector x x cycle) ctx)))
+               (y (vector-ref v 2)))
+          (check (eq? (vector-ref v 0) (vector-ref v 1)) => #f)
+          (check (eq? (vector-ref y 0) y) => #t))))
     (test-case "cyclic lists"
       (let (x [1 . #f])
         (check-marshal-unmarshal x)
@@ -104,6 +153,44 @@
 	(check (hash-length obj) => 2)
 	(check (hash-ref obj 'a) => 1)
 	(check (hash-ref obj 'b) => 2)))
+    (test-case "table interfaces and storage classes"
+      (def (check-table ht key)
+        (hash-put! ht key 42)
+        (let (copy (unmarshal (marshal ht)))
+          (check (eq? (class-of copy) (class-of ht)) => #t)
+          (check (eq? (class-of (&interface-instance-object copy))
+                      (class-of (&interface-instance-object ht))) => #t)
+          (check (hash-ref copy key) => 42)))
+      (check-table (make-hash-table-eq) 'x)
+      (check-table (make-hash-table-eq seed: 1) 'x)
+      (check-table (make-hash-table-eqv) 1)
+      (check-table (make-hash-table-immediate) 1)
+      (check-table (make-hash-table-string) "x")
+      (check-table (make-hash-table-symbolic) 'x)
+      (check-table (make-hash-table test: string=? hash: string-hash) "x")
+      (check-table (:> Counts (make-hash-table-string)) "x")
+      (check-table (:> Counts (make-hash-table)) "x"))
+    (test-case "named tables resolve references before checking values"
+      (let (ht (make-hash-table-string))
+        (hash-put! ht "self" ht)
+        (let (copy (unmarshal (marshal ht)))
+          (check (eq? (hash-ref copy "self") copy) => #t)))
+      ;; A raw cast can assert an invalid contract. Decoding must verify it.
+      (check-exception (unmarshal (marshal (Counts (hash ("x" "bad")))))
+                       ContractViolation?)
+      (check-exception (unmarshal (marshal (Counts (hash (1 42)))))
+                       ContractViolation?))
+    (test-case "named tables obey class filters"
+      (let (ht (:> Counts (make-hash-table-string)))
+        (check-exception
+         (marshal ht (marshal-context allow-class: (lambda (k) (not (eq? k Counts::t)))))
+         ContractViolation?)
+        (check-exception
+         (unmarshal (marshal ht)
+                    (unmarshal-environment
+                     allow-class: (lambda (name)
+                                    (not (equal? name (symbol->string (class-type-id Counts::t)))))))
+         ContractViolation?)))
     (test-case "dag"
       (let ()
 	(def c (A b: #f))

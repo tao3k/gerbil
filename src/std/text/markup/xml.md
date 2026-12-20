@@ -59,7 +59,7 @@ What every reader and writer relies on is that slots hold values of their declar
 Parses a document from a u8vector, a string, an input port or a Reader.
 
 - A u8vector is UTF-8, or US-ASCII or ISO-8859-1 when its XML declaration says so. A UTF-8 byte order mark admits only a UTF-8 or US-ASCII declaration; UTF-16 raises "unsupported encoding (UTF-16)".
-- Ports and Readers are read to end of input from their current position, byte ports as bytes and character ports as text. A byte port that characters were already read from (with `read-char` or `peek-char`, so that its character buffer is not empty) is rejected: reading its bytes raises Gambit's "Input port character buffer is not empty" error.
+- Ports and Readers are read to end of input from their current position. Byte ports supply bytes directly unless a previous `peek-char` or `read-char` left decoded characters buffered. In that case the reader continues in text mode through EOF and encodes the characters as UTF-8.
 - The XML declaration's version is 1.0 or another 1.x version, read as 1.0, and its encoding name must be well formed for string input too, where it is otherwise ignored.
 - CDATA sections become text. Whitespace-only text is dropped unless `keep-space?`; comments are dropped, and the text around them merged, unless `keep-comments?`.
 - The DOCTYPE is kept without its internal subset, whose declarations are not processed. Only the predefined entities and character references are expanded: a reference to any other entity raises "invalid reference", even when the internal subset declares it.

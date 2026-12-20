@@ -82,7 +82,7 @@
    (end      : :fixnum)
    (width    : :fixnum)
    (text     : :string)
-   (styles   : :list)
+   (styles   : List)
    (checked? : :boolean)))
 
 (def (no-token (p : :fixnum)) => block-token
@@ -97,7 +97,7 @@
 (def (roman-character? (c : :char)) => :boolean
   (and (memv c '(#\i #\v #\x #\l #\c #\d #\m #\I #\V #\X #\L #\C #\D #\M)) #t))
 
-(def (list-styles (marker : :string)) => :list
+(def (list-styles (marker : :string)) => List
   (let (size (string-length marker))
     (cond
      ((and (= size 1) (memv (string-ref marker 0) '(#\- #\+ #\* #\:))) [marker])
@@ -198,22 +198,22 @@
    (indent                   : :fixnum)
    (width                    : :fixnum)
    (text                     : :string)
-   (styles                   : :list)
+   (styles                   : List)
    (checked?                 : :boolean)
-   (lines                    : :list)
-   (children                 : :list)
-   (attributes               : :list)
-   (pending                  : :list)
+   (lines                    : List)
+   (children                 : List)
+   (attributes               : List)
+   (pending                  : List)
    (tight?                   : :boolean)
    (blank?                   : :boolean)
-   (alignments               : :list)
+   (alignments               : List)
    (attribute-state          :? attribute-parser)
    (literal-attributes-until : :fixnum)))
 
 (defstruct block-parser
   ((input      : :string)
    (locations? : :boolean)
-   (frames     : :list)
+   (frames     : List)
    (depth      : :fixnum)
    (line       : source-slice)
    (position   : :fixnum)
@@ -247,7 +247,7 @@
   (fx- parser.position (source-slice-line-start (:- parser.line source-slice))))
 
 (def (touch-frames! (parser : block-parser)) => :void
-  (let (slice (:- parser.line source-slice))
+  (let (slice parser.line :- source-slice)
     (for-each (lambda ((frame :- block-frame)) => :void
                 (set! frame.last slice))
               parser.frames)))
@@ -257,12 +257,12 @@
                            (target : block-frame)) => :void
   (let loop ((frames parser.frames) (inside? #t)) => :void
     (when (pair? frames)
-      (let* ((frame (:- (car frames) block-frame))
+      (let* ((frame (car frames) :- block-frame)
              (inside? (and inside? (not (eq? frame target)))))
         (unless inside? (block-frame-last-set! frame (:- parser.line source-slice)))
         (loop (cdr frames) inside?)))))
 
-(def (near-list (parser : block-parser)) => :list
+(def (near-list (parser : block-parser)) => List
   (let (frames parser.frames)
     (cond ((eq? (block-frame-kind (:- (car frames) block-frame)) 'list) frames)
           ((and (pair? (cdr frames)) (eq? (block-frame-kind (:- (cadr frames) block-frame)) 'list)) (cdr frames))
@@ -278,7 +278,7 @@
          (near (near-list parser))
          (frame (new-frame kind (current-slice parser) (indentation parser))))
     (when (and (pair? near) (not (eq? kind 'item)))
-      (let (list-frame (:- (car near) block-frame))
+      (let (list-frame (car near) :- block-frame)
         (when (and (block-frame-blank? list-frame) (not (eq? kind 'list)))
           (block-frame-tight?-set! list-frame #f))
         (block-frame-blank?-set! list-frame #f)))
@@ -336,7 +336,7 @@
            (make-djot-code-block attrs [] source text (and (not (string=? info "")) info)))))
       ((table) (make-djot-table attrs [] source (cons (make-djot-caption [] [] #f []) children)))
       ((list)
-       (let (style (:- (car frame.styles) :string))
+       (let (style (car frame.styles) :- :string)
          (cond ((string=? style ":") (make-djot-definition-list attrs [] source children))
                ((char=? (string-ref style (- (string-length style) 1)) #\X)
                 (make-djot-task-list attrs [] source children frame.tight?))
@@ -345,7 +345,7 @@
                (else (make-djot-ordered-list attrs [] source children frame.tight?
                                              style (list-start frame.text style))))))
       ((item)
-       (let (style (:- (car frame.styles) :string))
+       (let (style (car frame.styles) :- :string)
          (cond
           ((string=? style ":")
            (let skip-definitions ((rest children) (hidden [])) => djot-definition-list-item
@@ -380,7 +380,7 @@
           (let (node (frame-node parser frame))
             (if (and (djot-caption? node) (pair? (block-frame-children parent))
                      (djot-table? (car (block-frame-children parent))))
-              (let* ((table (:- (car (block-frame-children parent)) djot-table))
+              (let* ((table (car (block-frame-children parent)) :- djot-table)
                      (table-source (djot-node-source table))
                      (caption-source (djot-node-source node)))
                 (djot-container-children-set! table (cons node (cdr (djot-container-children table))))
@@ -402,13 +402,13 @@
 ;;; Pipes inside escaped characters or equal-length backtick spans are not boundaries.
 (def (table-slices (input : :string)
                    (slice : source-slice)
-                   (p     : :fixnum)) => :list
+                   (p     : :fixnum)) => List
   ;; Reject non-table prefixes before scanning potentially long trailing space.
   (let (end (if (and (< p slice.end) (char=? (string-ref input p) #\|))
               (trim-horizontal input p slice.end) p))
     (if (or (>= (+ p 1) end) (not (char=? (string-ref input p) #\|))
             (not (char=? (string-ref input (- end 1)) #\|))) []
-            (let loop ((i (+ p 1)) (start (+ p 1)) (ticks 0) (cells [])) => :list
+            (let loop ((i (+ p 1)) (start (+ p 1)) (ticks 0) (cells [])) => List
               (cond
                ((= i end) (if (= start end) (reverse cells) []))
                ((char=? (string-ref input i) #\`)
@@ -434,7 +434,7 @@
       'none)))
 
 (def (align-row! (row        : djot-row)
-                 (alignments : :list)
+                 (alignments : List)
                  (head?      : :boolean)) => :void
   (set! row.head? head?)
   (let loop ((cells row.children) (aligns alignments)) => :void
@@ -488,7 +488,7 @@
 
 (def (recover-attributes! (parser : block-parser)
                           (frame  : block-frame)) => :void
-  (let (parent (:- (cadr parser.frames) block-frame))
+  (let (parent (cadr parser.frames) :- block-frame)
     (set! frame.kind 'paragraph)
     (set! frame.attributes (merge-attribute-groups (reverse (block-frame-pending parent))))
     (block-frame-pending-set! parent [])))
@@ -560,7 +560,7 @@
                 (set! parser.finished? #t)
                 #t))))
       ((attributes)
-       (let (attributes (:- frame.attribute-state attribute-parser))
+       (let (attributes frame.attribute-state :- attribute-parser)
          (cond
           ((eq? (attribute-parser-state attributes) 'done) #f)
           ((> (indentation parser) frame.indent)
@@ -665,7 +665,7 @@
   (skip-space! parser)
   (let* ((input parser.input)
          (p parser.position)
-         (slice (:- parser.line source-slice))
+         (slice parser.line :- source-slice)
          (end (source-slice-end slice))
          (blank? (= p end)))
     (when (and (block-parent? (tip parser)) (not blank?)) (open-frame! parser 'paragraph))
@@ -692,11 +692,11 @@
             (block-frame-blank?-set! (car near) #t))))))))
 
 (def (parse-blocks (input      : :string)
-                   (locations? : :boolean)) => :list
+                   (locations? : :boolean)) => List
   (let* ((initial (make-source-slice 0 0 1 0 0))
          (root (new-frame 'root initial 0))
          (parser (make-block-parser input locations? [root] 1 initial 0 #f)))
-    (let lines ((offset 0) (number 1)) => :list
+    (let lines ((offset 0) (number 1)) => List
       (if (= offset (string-length input))
         (begin
           (close-to! parser 1)
@@ -718,9 +718,9 @@
               (close-to! parser matched)
               (let start ((matched matched) (new-start? #f)) => :void
                 (skip-space! parser)
-                (let* ((parent (:- (list-ref (block-parser-frames parser)
-                                             (- (block-parser-depth parser) matched))
-                                   block-frame))
+                (let* ((parent (list-ref (block-parser-frames parser)
+                                         (- (block-parser-depth parser) matched))
+                               :- block-frame)
                        (token (if (or (block-parent? parent) (eq? (block-frame-kind parent) 'list))
                                 (classify-block parser parent) (no-token (block-parser-position parser)))))
                   (if (not (eq? (block-token-kind token) 'none))

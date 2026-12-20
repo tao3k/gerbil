@@ -59,15 +59,17 @@
   (keystore-transaction self (lambda (seeds index) (void)))
   (Keystore self))
 
+(definstance SeedIndex (Table :string :u8vector))
+
 ;; Serialize an operation and call proc with decrypted seeds and a DID-to-seed
 ;; index under the requested storage lock. Reload and authenticate each time,
 ;; rejecting duplicate identities. Proc must not retain the borrowed seeds.
 ;; Cleanup wipes seeds and releases both locks on success or failure. A fresh
 ;; native key may escape through get; managed-memory cleansing is best effort.
-(def (keystore-transaction (self : keystore)
-                           (proc : :procedure)
-                           (write? : :boolean := #f))
-  => :t
+(def {R} (keystore-transaction (self   : keystore)
+                               (proc   : (Fn ((List :u8vector) SeedIndex) R))
+                               (write? : :boolean := #f))
+  => (:- R)
   (do-with-lock self.mutex
     (when self.closed?
       (raise-contract-violation Keystore "keystore has been closed"))
@@ -75,13 +77,13 @@
     (unwind-protect
       (let (seeds (decrypt-keystore self.key self.salt (self.this.load-snapshot)))
         (unwind-protect
-          (let (index (make-hash-table))
+          (let (index (:> SeedIndex (make-hash-table-string)))
             (for-each
-             (lambda (seed)
+             (lambda ((seed : :u8vector))
                (let (did (keystore-seed->did seed))
-                 (when (hash-key? index did)
+                 (when (index.ref did #f)
                    (raise-contract-violation Keystore "duplicate key in snapshot"))
-                 (hash-put! index did seed)))
+                 (index.set! did seed)))
              seeds)
             (proc seeds index))
           (for-each wipe-keystore-bytes! seeds)))
@@ -119,9 +121,9 @@
       (begin
         (keystore-transaction
          self
-         (lambda (seeds index)
+         (lambda (seeds (index : SeedIndex))
            (let* ((did (keystore-normalize-did did))
-                  (seed (hash-get index did)))
+                  (seed (index.ref did #f)))
              (unless seed
                (raise-contract-violation Keystore "key not found"))
              (set! priv (bytes->ed25519-private-key seed))
@@ -129,8 +131,9 @@
                (raise-contract-violation Keystore "key identity mismatch"))
              priv)))
         ;; Ownership transfers only after cleanup and unlocking also succeed.
-        (set! success? #t)
-        priv)
+        (let (key priv : PrivKey)
+          (set! success? #t)
+          key))
       (when (and priv (not success?))
         (foreign-release! (PrivKey-key priv))))))
 
@@ -139,8 +142,8 @@
 ;; the public key API and cleanse the returned seed buffer even if saving fails.
 (def (keystore-insert! (self : keystore)
                        (priv : PrivKey)
-                       (seeds : :list)
-                       (index : HashTable))
+                       (seeds :^ (List :u8vector))
+                       (index : SeedIndex))
   => :string
   (let* ((did (private-key->did priv))
          (seed (private-key->private-bytes priv)))
@@ -150,7 +153,7 @@
           (raise-contract-violation Keystore "expected 32-byte Ed25519 seed"))
         (unless (equal? did (keystore-seed->did seed))
           (raise-contract-violation Keystore "key identity mismatch"))
-        (unless (hash-key? index did)
+        (unless (index.ref did #f)
           (self.this.save-snapshot! (encrypt-keystore self.key self.salt (cons seed seeds))))
         did)
       (wipe-keystore-bytes! seed))))
@@ -174,9 +177,13 @@
           (foreign-release! (PrivKey-key priv)))))
    #t))
 
-;; Return a sorted list of identities from a freshly authenticated read transaction.
-(def (keystore-list-keys (self : keystore)) => :list
-  (keystore-transaction self (lambda (seeds index) (list-sort string<? (hash-keys index)))))
+;; Only the public DIDs leave the transaction. Sort after both locks are released.
+(def (keystore-list-keys (self : keystore))
+  => (List :string)
+  (list-sort string<?
+    (keystore-transaction self
+      (lambda (seeds (index : SeedIndex))
+        (hash-keys index)))))
 
 ;; Serialize close against active operations and make closure final before
 ;; cleanup. Attempt key/salt cleansing and backend cleanup even if an earlier

@@ -27,8 +27,8 @@ Use `:std/os/process` to launch an executable, read its output, and wait for its
 
 ```scheme
 (def (start-process! (path : :string)
-                     (argv :~ (list-of? string?) :- :list)
-                     environment: (environment :~ (list-of? string?) :- :list :=
+                     (argv : (List :string))
+                     environment: (environment : (List :string) :=
                                   (map (lambda (entry) (string-append (car entry) "=" (cdr entry)))
                                        (get-environment-variables)))
                      directory: (directory : :string := (current-directory))

@@ -6,7 +6,7 @@
         :std/interface
         :std/iter/interface
         :std/iter/iterators)
-(export LRUCache LRUCache?
+(export LRUCacheOf LRUCache LRUCache?
         make-LRUCache
         lru-cache-ref lru-cache-get lru-cache-put! lru-cache-remove!
         LRUCache-size LRUCache-cap
@@ -17,32 +17,50 @@
 
 (deftype @Node Node)
 
-(defstruct LRUCache (ht (hd :- @Node) (tl :- @Node) size cap)
-  constructor: :init!
-  final: #t )
+(defstruct Node
+  (key val
+   (prev :- (Maybe @Node))
+   (next :- (Maybe @Node)))
+  final: #t)
 
-(defstruct Node (key val (prev :- @Node) (next :- @Node))
-  final: #t )
+(definstance NodeTable (Table :t Node))
 
-(defmethod {:init! LRUCache}
+(deftemplate {K V} LRUCacheOf
+  (struct ()
+    ((ht   :- NodeTable)
+     (hd   :- (Maybe Node))
+     (tl   :- (Maybe Node))
+     (size : :fixnum)
+     (cap  : :fixnum))
+    constructor: :init!
+    final: #t))
+
+(definstance LRUCache (LRUCacheOf :t :t))
+
+(defmethod {:init! LRUCacheOf::template}
   (lambda (self (cap :~ fx>1? :- :fixnum))
-    (struct-instance-init! self (make-hash-table) #f #f 0 cap)))
+    (struct-instance-init! self (:> NodeTable (make-hash-table)) #f #f 0 cap)))
 
 (def (fx>1? cap)
   (and (fixnum? cap) (fx> cap 1)))
 
-(def (lru-cache-ref (lru : LRUCache) key (default absent-obj))
-  (cond
-   ((hash-get lru.ht key)
-    => (lambda (n)
-         (using (n :- Node)
-           (lru-cache-touch! lru n)
-           n.val)))
-   ((eq? default absent-obj)
-    (raise-unbound-key lru-cache-ref lru key))
-   (else default)))
+(def (lru-cache-find-node (lru :- LRUCacheOf::template) key)
+  => (Maybe Node)
+  (alet (n (lru.ht.ref key #f))
+    (lru-cache-touch! lru n)
+    n))
 
-(def (lru-cache-touch! (lru :- LRUCache) (n :- Node))
+(def* {K V D} lru-cache-ref
+  (((lru : (LRUCacheOf K V)) (key : K))
+   => (:- V)
+   (cond ((lru-cache-find-node lru key) => &Node-val)
+         (else (raise-unbound-key lru-cache-ref lru key))))
+  (((lru : (LRUCacheOf K V)) (key : K) (default : D))
+   => (:- (U V D))
+   (cond ((lru-cache-find-node lru key) => &Node-val)
+         (else default))))
+
+(def (lru-cache-touch! (lru :- LRUCacheOf::template) (n :- Node))
   (using ((hd lru.hd :- Node)
           (tl lru.tl :- Node))
     (cond
@@ -65,84 +83,86 @@
         (set! n.prev #f)
         (set! lru.hd n))))))
 
-(def (lru-cache-get (lru : LRUCache) key)
+(def {K V} (lru-cache-get (lru : (LRUCacheOf K V))
+                          (key : K))
+  => (Maybe V)
   (lru-cache-ref lru key #f))
 
-(def (lru-cache-put! (lru : LRUCache) key val)
+(def {K V} (lru-cache-put! (lru : (LRUCacheOf K V))
+                           (key : K)
+                           (val : V))
   => :void
   (cond
-   ((hash-get lru.ht key)
+   ((lru.ht.ref key #f)
     => (lambda (n)
-         (using (n :- Node)
-           ;; update in-place
-           (set! n.val val)
-           ;; and move to front
-           (lru-cache-touch! lru n)
-           (void))))
+         ;; Update in place and move to the front.
+         (set! n.val val)
+         (lru-cache-touch! lru n)
+         (void)))
    (else
-    (let ((n (make-Node key val #f #f))
+    (let ((n (Node key val #f #f))
           (sz lru.size))
-      (using (n :- Node)
-        (hash-put! lru.ht key n)
-        (cond
-         ((fx= sz 0)
-          ;; empty cache
+      (lru.ht.set! key n)
+      (cond
+       ((fx= sz 0)
+        ;; empty cache
+        (set! lru.hd n)
+        (set! lru.tl n)
+        (set! lru.size 1))
+       ((fx< sz lru.cap)
+        ;; we have space, add to front
+        (using (hd lru.hd :- Node)
+          (set! hd.prev n)
+          (set! n.next hd)
           (set! lru.hd n)
-          (set! lru.tl n)
-          (set! lru.size 1))
-         ((fx< sz lru.cap)
-          ;; we have space, add to front
-          (using (hd lru.hd :- Node)
-            (set! hd.prev n)
-            (set! n.next hd)
-            (set! lru.hd n)
-            (set! lru.size (fx+ sz 1))))
-         (else
-          ;; cache is full, drop tail node and add to front
-          (using ((hd lru.hd :- Node)
-                  (tl lru.tl :- Node)
-                  (xl tl.prev :- Node)) ; cap > 1, so this is not #f
-            (hash-remove! lru.ht tl.key)
-            (set! xl.next #f)
-            (set! lru.tl xl)
-            (set! hd.prev n)
-            (set! n.next hd)
-            (set! lru.hd n)))))
+          (set! lru.size (fx+ sz 1))))
+       (else
+        ;; cache is full, drop tail node and add to front
+        (using ((hd lru.hd :- Node)
+                (tl lru.tl :- Node)
+                (xl tl.prev :- Node)) ; cap > 1, so this is not #f
+          (lru.ht.delete! tl.key)
+          (set! xl.next #f)
+          (set! lru.tl xl)
+          (set! hd.prev n)
+          (set! n.next hd)
+          (set! lru.hd n))))
       (void)))))
 
-(def (lru-cache-remove! (lru : LRUCache) key)
+(def {K V} (lru-cache-remove! (lru : (LRUCacheOf K V))
+                              (key : K))
   => :void
-  (alet (n (hash-get lru.ht key))
-    (using (n :- Node)
-      (hash-remove! lru.ht key)
-      (set! lru.size (fx- lru.size 1))
-      (cond
-       ((eq? n lru.hd)
-        (if (eq? n lru.tl)
-          (begin
-            (set! lru.hd #f)
-            (set! lru.tl #f))
-          (using (next n.next :- Node)
-            (set! next.prev #f)
-            (set! lru.hd next))))
-       ((eq? n lru.tl)
-        (using (prev n.prev :- Node)
-          (set! prev.next #f)
-          (set! lru.tl prev)))
-       (else
-        (using ((prev n.prev :- Node)
-                (next n.next :- Node))
-          (set! prev.next next)
-          (set! next.prev prev))))))
+  (alet (n (lru.ht.ref key #f))
+    (lru.ht.delete! key)
+    (set! lru.size (fx- lru.size 1))
+    (cond
+     ((eq? n lru.hd)
+      (if (eq? n lru.tl)
+        (begin
+          (set! lru.hd #f)
+          (set! lru.tl #f))
+        (using (next n.next :- Node)
+          (set! next.prev #f)
+          (set! lru.hd next))))
+     ((eq? n lru.tl)
+      (using (prev n.prev :- Node)
+        (set! prev.next #f)
+        (set! lru.tl prev)))
+     (else
+      (using ((prev n.prev :- Node)
+              (next n.next :- Node))
+        (set! prev.next next)
+        (set! next.prev prev)))))
   (void))
 
-(def (lru-cache-flush! (lru : LRUCache))
+(def {K V} (lru-cache-flush! (lru : (LRUCacheOf K V)))
   => :void
   (when (fx> lru.size 0)
-    (struct-instance-init! lru (make-hash-table) #f #f 0)
+    (struct-instance-init! lru (:> NodeTable (make-hash-table)) #f #f 0)
     (void)))
 
-(def (lru-cache-for-each (proc : :procedure) (lru : LRUCache))
+(def {K V} (lru-cache-for-each (proc : (Fn (K V) :t))
+                               (lru  : (LRUCacheOf K V)))
   => :void
   (let lp ((n lru.hd))
     => :void
@@ -151,28 +171,34 @@
         (proc n.key n.val)
         (lp n.next)))))
 
-(def (lru-cache-walk (proc : :procedure) (lru : LRUCache))
+(def {K V} (lru-cache-walk (proc : (Fn (K V) :t))
+                           (lru  : (LRUCacheOf K V)))
   => :void
   (lru-cache-for-each proc lru))
 
-(def (lru-cache-fold (proc : :procedure) iv (lru : LRUCache))
+(def {K V I R} (lru-cache-fold (proc : (Fn (K V (U I R)) R))
+                               (iv   : I)
+                               (lru  : (LRUCacheOf K V)))
+  => (:- (U I R))
   (let lp ((n lru.hd) (r iv))
     (if n
       (using (n :- Node)
         (lp n.next (proc n.key n.val r)))
       r)))
 
-(def (lru-cache-foldr (proc : :procedure) iv (lru : LRUCache))
+(def {K V I R} (lru-cache-foldr (proc : (Fn (K V (U I R)) R))
+                                (iv   : I)
+                                (lru  : (LRUCacheOf K V)))
+  => (:- (U I R))
   (let lp ((n lru.tl) (r iv))
     (if n
       (using (n :- Node)
         (lp n.prev (proc n.key n.val r)))
       r)))
 
-(def (lru-cache->list (lru : LRUCache))
-  => :list
-  (:- (lru-cache-foldr (lambda (k v r) (cons (cons k v) r)) [] lru)
-      :list))
+(def {K V} (lru-cache->list (lru : (LRUCacheOf K V)))
+  => (:- (AList K V))
+  (lru-cache-foldr (lambda (k v r) (cons (cons k v) r)) [] lru))
 
 ;;; iterators
 
@@ -190,14 +216,14 @@
              result))
          #!eof)))))
 
-(def (in-lru-cache-keys (lru : LRUCache))
+(def {K V} (in-lru-cache-keys (lru : (LRUCacheOf K V)))
   => Iterator
   (Iterator (make-LRUCacheIterator lru.hd (lambda (k _) k))))
 
-(def (in-lru-cache-values (lru : LRUCache))
+(def {K V} (in-lru-cache-values (lru : (LRUCacheOf K V)))
   => Iterator
   (Iterator (make-LRUCacheIterator lru.hd (lambda (_ v) v))))
 
-(implement Iterable LRUCache
+(implement Iterable LRUCacheOf::template
   (iter (lambda (self)
           (Iterator (make-LRUCacheIterator self.hd cons)))))

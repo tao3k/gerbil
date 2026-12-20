@@ -10,6 +10,9 @@ package: gerbil/core
         (phi: +2 "runtime"))
 (export #t (phi: +1 #t))
 
+;; Assignment is extensible in two places. A setq macro owns assignment to an
+;; identifier and a setf macro owns assignment to a compound place. Both see the
+;; complete set! form, including the value to store.
 (begin-syntax
   (defclass (setq-macro macro-object) ())
   (defclass (setf-macro macro-object) ())
@@ -22,10 +25,14 @@ package: gerbil/core
     (and (identifier? stx)
          (setq-macro? (syntax-local-value stx false))))
 
+  ;; The public dotted setter falls back here. Try a place transformer
+  ;; first. For an ordinary accessor call, derive its setter by appending
+  ;; -set! to the name. A variable assignment goes to %#set! with its
+  ;; binding intact.
   (def (expand-set! stx)
     (syntax-case stx ()
       ((_ (setf-id . _) expr)
-       (syntax-local-setf-macro? #'setfid)
+       (syntax-local-setf-macro? #'setf-id)
        (core-apply-expander (syntax-local-e #'setf-id) stx))
       ((_ (getf arg ...) expr)
        (identifier? #'getf)
@@ -38,6 +45,8 @@ package: gerbil/core
        (identifier? #'id)
        #'(%#set! id expr))))
 
+  ;; Reuse the source location of a rebuilt compound form. An identifier already
+  ;; carries the lexical context that determines its binding.
   (def (stx-re-source stx src)
     (if (identifier? stx) stx (stx-wrap-source (syntax-e stx) (stx-source src))))
 
@@ -60,6 +69,8 @@ package: gerbil/core
 (defsyntax (set! stx)
   (expand-set! stx))
 
+;; Capture every result before writing the first destination. Each destination
+;; can itself be a generalized place.
 (defsyntax (values-set! stx)
   (syntax-case stx ()
     ((_ tgt ... expr)
@@ -67,6 +78,8 @@ package: gerbil/core
        #'(let-values ((($e ...) expr))
            (set! tgt $e) ...)))))
 
+;; Nest dynamic bindings around the body. A later binding is installed within
+;; the dynamic extent of the earlier ones.
 (defrules parameterize ()
   ((_ () body ...)
    (let () body ...))
@@ -82,6 +95,8 @@ package: gerbil/core
    (identifier? #'id)
    (call/cc (lambda (id) body ...))))
 
+;; Put the body and cleanup in separate thunks so the runtime controls when the
+;; cleanup runs on exit.
 (defrules unwind-protect ()
   ((_ body postlude rest ...)
    (with-unwind-protect
@@ -130,6 +145,9 @@ package: gerbil/core
 (defrules catch ())
 (defrules finally ())
 
+;; Read the body up to the first handler. Lower all catch clauses to one handler
+;; that tries them in source order and raises the original exception if none
+;; matches. An outer finally protects both the body and the handler.
 (defsyntax (try stx)
   (def (generate-thunk body)
     (if (null? body)
@@ -203,6 +221,8 @@ package: gerbil/core
 (defrule (hash-eqv (key val) ...)
   (~hash-table make-hash-table-eqv (key val) ...))
 
+;; Allocate once using the number of literal entries as the size hint. The three
+;; public constructors differ in the table's key comparison.
 (defsyntax (~hash-table stx)
   (syntax-case stx ()
     ((_ make-ht entry ...)
@@ -219,12 +239,15 @@ package: gerbil/core
      (with-syntax ((e (string->bytes (stx-e #'str))))
        #'(quote e)))))
 
+;; Evaluate one phase up and quote the resulting datum into the program.
 (defsyntax (@eval stx)
   (syntax-case stx ()
     ((_ expr)
      (with-syntax ((result (eval-syntax+1 #'expr)))
        #'(quote result)))))
 
+;; Run the expression for its effect only during compilation. The expanded
+;; program receives a void expression.
 (defsyntax (eval-when-compile stx)
   (syntax-case stx ()
     ((_ expr)
@@ -233,6 +256,9 @@ package: gerbil/core
          (eval-syntax #'expr))
        #'(void)))))
 
+;; Build the identifier substitutions first, then apply them to the whole body.
+;; Each clause specifies where its new identifier gets its lexical context,
+;; which matters when a generated binding is referenced by another macro.
 (defsyntax (with-id stx)
   (syntax-case stx ()
     ((_ (clause ...) body ...)

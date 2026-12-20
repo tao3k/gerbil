@@ -3,6 +3,11 @@ package: gerbil/compiler
 namespace: gxc
 
 (%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash->list 0 hash->list)
+           (0 hash-get 0 hash-get)
+           (0 hash-put! 0 hash-put!))
           :gerbil/core/expander
           :gerbil/expander
           :gerbil/compiler/base
@@ -10,13 +15,25 @@ namespace: gxc
           :gerbil/compiler/compile
           :gerbil/compiler/optimize-base
           :gerbil/compiler/optimize-xform
+          :gerbil/compiler/optimize-flow
+          :gerbil/compiler/inference
+          :gerbil/compiler/optimize-inference
+          :gerbil/compiler/optimize-arithmetic
           :gerbil/compiler/optimize-top
           :gerbil/compiler/optimize-spec
           :gerbil/compiler/optimize-ann
           :gerbil/compiler/optimize-call)
          (%#export #t)
          (%#define-runtime optimizer-info-init! gxc#optimizer-info-init!)
-         (%#define-runtime optimize! gxc#optimize!)
+         (%#begin (%#define-runtime optimize!__% gxc#optimize!__%)
+                  (%#begin (%#define-runtime optimize!__0 gxc#optimize!__0)
+                           (%#define-runtime optimize!__1 gxc#optimize!__1)
+                           (%#define-runtime
+                            optimize!
+                            gxc#optimize!
+                            type:
+                            (%#ref gerbil/compiler/optimize~0~types#optimize!))))
+         (%#define-runtime builtin-ssxi-path gxc#builtin-ssxi-path)
          (%#define-runtime
           optimizer-load-builtin-ssxi
           gxc#optimizer-load-builtin-ssxi)
@@ -24,18 +41,80 @@ namespace: gxc
           optimizer-load-ssxi-deps
           gxc#optimizer-load-ssxi-deps)
          (%#define-runtime optimizer-load-ssxi gxc#optimizer-load-ssxi)
+         (%#define-runtime compiled-ssxi-sources gxc#compiled-ssxi-sources)
          (%#define-runtime optimizer-import-ssxi gxc#optimizer-import-ssxi)
          (%#define-runtime
-          optimizer-import-ssxi-by-id
-          gxc#optimizer-import-ssxi-by-id)
-         (%#define-runtime optimize-source gxc#optimize-source)
-         (%#define-runtime ::generate-ssxi::t gxc#::generate-ssxi::t)
-         (%#define-runtime ::generate-ssxi? gxc#::generate-ssxi?)
-         (%#define-runtime make-::generate-ssxi gxc#make-::generate-ssxi)
+          import-source-fixed-entries!
+          gxc#import-source-fixed-entries!)
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/compiler/optimize~1")))
-                  (%#define-syntax ::generate-ssxi |gxc[:0:]#::generate-ssxi|))
+                  (%#define-syntax
+                   @load-adjacent-ssxi!
+                   |gxc[:0:]#@load-adjacent-ssxi!|))
+         (%#define-runtime __load-adjacent-ssxi! gxc#__load-adjacent-ssxi!)
+         (%#define-runtime
+          load-adjacent-ssxi!
+          gxc#load-adjacent-ssxi!
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#load-adjacent-ssxi!)
+          macro:
+          @load-adjacent-ssxi!)
+         (%#define-syntax @read-ssxi! |gxc[:0:]#@read-ssxi!|)
+         (%#define-runtime __read-ssxi! gxc#__read-ssxi!)
+         (%#define-runtime
+          read-ssxi!
+          gxc#read-ssxi!
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#read-ssxi!)
+          macro:
+          @read-ssxi!)
+         (%#define-syntax @write-ssxi |gxc[:0:]#@write-ssxi|)
+         (%#define-runtime __write-ssxi gxc#__write-ssxi)
+         (%#define-runtime
+          write-ssxi
+          gxc#write-ssxi
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#write-ssxi)
+          macro:
+          @write-ssxi)
+         (%#begin (%#define-runtime check-source__% gxc#check-source__%)
+                  (%#begin (%#define-runtime
+                            check-source__0
+                            gxc#check-source__0)
+                           (%#define-runtime
+                            check-source__1
+                            gxc#check-source__1)
+                           (%#define-runtime
+                            check-source
+                            gxc#check-source
+                            type:
+                            (%#ref gerbil/compiler/optimize~0~types#check-source))))
+         (%#begin (%#define-runtime
+                   optimize-checked-source__%
+                   gxc#optimize-checked-source__%)
+                  (%#begin (%#define-runtime
+                            optimize-checked-source__0
+                            gxc#optimize-checked-source__0)
+                           (%#define-runtime
+                            optimize-checked-source
+                            gxc#optimize-checked-source
+                            type:
+                            (%#ref gerbil/compiler/optimize~0~types#optimize-checked-source))))
+         (%#define-runtime optimize-source gxc#optimize-source)
+         (%#define-runtime ::generate-ssxi::t gxc#::generate-ssxi::t)
+         (%#define-runtime
+          ::generate-ssxi?
+          gxc#::generate-ssxi?
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#::generate-ssxi?))
+         (%#define-runtime
+          make-::generate-ssxi
+          gxc#make-::generate-ssxi
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::generate-ssxi)))
+         (%#define-syntax ::generate-ssxi |gxc[:0:]#::generate-ssxi|)
          (%#define-runtime
           ::generate-ssxi-bind-methods!
           gxc#::generate-ssxi-bind-methods!)
@@ -44,23 +123,148 @@ namespace: gxc
           generate-ssxi-begin-syntax%
           gxc#generate-ssxi-begin-syntax%)
          (%#define-runtime generate-ssxi-module% gxc#generate-ssxi-module%)
+         (%#define-runtime fixed-entry-arity gxc#fixed-entry-arity)
          (%#define-runtime
           generate-ssxi-define-values%
           gxc#generate-ssxi-define-values%)
-         (%#define-runtime generate-ssxi-call% gxc#generate-ssxi-call%)
+         (%#define-runtime
+          ::method-declarations::t
+          gxc#::method-declarations::t)
+         (%#define-runtime
+          ::method-declarations?
+          gxc#::method-declarations?
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#::method-declarations?))
+         (%#define-runtime
+          ::method-declarations-emit
+          gxc#::method-declarations-emit
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#::method-declarations-emit))
+         (%#define-runtime
+          ::method-declarations-unchecked-emit-set!
+          gxc#::method-declarations-unchecked-emit-set!
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#::method-declarations-unchecked-emit-set!))
+         (%#define-runtime
+          &::method-declarations-emit
+          gxc#&::method-declarations-emit
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#&::method-declarations-emit))
+         (%#define-runtime
+          &::method-declarations-unchecked-emit-set!
+          gxc#&::method-declarations-unchecked-emit-set!
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#&::method-declarations-unchecked-emit-set!))
+         (%#define-syntax
+          ::method-declarations
+          |gxc[:0:]#::method-declarations|)
+         (%#define-syntax
+          @make-::method-declarations
+          |gxc[:0:]#@make-::method-declarations|)
+         (%#begin (%#define-runtime
+                   __make-::method-declarations__%
+                   gxc#__make-::method-declarations__%)
+                  (%#define-runtime
+                   __make-::method-declarations__@
+                   gxc#__make-::method-declarations__@)
+                  (%#define-runtime
+                   __make-::method-declarations
+                   gxc#__make-::method-declarations
+                   checked-entry:
+                   (%#quote-syntax make-::method-declarations)))
+         (%#begin (%#define-runtime
+                   make-::method-declarations__%
+                   gxc#make-::method-declarations__%)
+                  (%#define-runtime
+                   make-::method-declarations__@
+                   gxc#make-::method-declarations__@)
+                  (%#define-runtime
+                   make-::method-declarations
+                   gxc#make-::method-declarations
+                   type:
+                   (%#ref gerbil/compiler/optimize~0~types#make-::method-declarations)
+                   macro:
+                   @make-::method-declarations))
+         (%#define-syntax
+          @::method-declarations-emit-set!
+          |gxc[:0:]#@::method-declarations-emit-set!|)
+         (%#define-runtime
+          __::method-declarations-emit-set!
+          gxc#__::method-declarations-emit-set!)
+         (%#define-runtime
+          ::method-declarations-emit-set!
+          gxc#::method-declarations-emit-set!
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#::method-declarations-emit-set!)
+          macro:
+          @::method-declarations-emit-set!)
+         (%#define-runtime
+          ::method-declarations-bind-methods!
+          gxc#::method-declarations-bind-methods!)
+         (%#define-syntax
+          @collect-method-declarations
+          |gxc[:0:]#@collect-method-declarations|)
+         (%#begin (%#define-runtime
+                   __collect-method-declarations__%
+                   gxc#__collect-method-declarations__%)
+                  (%#define-runtime
+                   __collect-method-declarations__@
+                   gxc#__collect-method-declarations__@)
+                  (%#define-runtime
+                   __collect-method-declarations
+                   gxc#__collect-method-declarations
+                   checked-entry:
+                   (%#quote-syntax collect-method-declarations)))
+         (%#begin (%#define-runtime
+                   collect-method-declarations__%
+                   gxc#collect-method-declarations__%)
+                  (%#define-runtime
+                   collect-method-declarations__@
+                   gxc#collect-method-declarations__@)
+                  (%#define-runtime
+                   collect-method-declarations
+                   gxc#collect-method-declarations
+                   type:
+                   (%#ref gerbil/compiler/optimize~0~types#collect-method-declarations)
+                   macro:
+                   @collect-method-declarations))
+         (%#define-syntax
+          @collect-method-declaration%
+          |gxc[:0:]#@collect-method-declaration%|)
+         (%#define-runtime
+          __collect-method-declaration%
+          gxc#__collect-method-declaration%)
+         (%#define-runtime
+          collect-method-declaration%
+          gxc#collect-method-declaration%
+          type:
+          (%#ref gerbil/compiler/optimize~0~types#collect-method-declaration%)
+          macro:
+          @collect-method-declaration%)
          (%#define-runtime
           generate-ssxi-begin-annotation%
           gxc#generate-ssxi-begin-annotation%)
-         (%#define-runtime
-          !nullable-type::typedecl
-          gxc#!nullable-type::typedecl)
+         (%#define-runtime !unspecified::typedecl gxc#!unspecified::typedecl)
+         (%#define-runtime !abort::typedecl gxc#!abort::typedecl)
+         (%#define-runtime !values::typedecl gxc#!values::typedecl)
+         (%#define-runtime !application::typedecl gxc#!application::typedecl)
+         (%#define-runtime !union::typedecl gxc#!union::typedecl)
+         (%#define-runtime !nullable::typedecl gxc#!nullable::typedecl)
          (%#define-runtime !alias::typedecl gxc#!alias::typedecl)
          (%#define-runtime !class::typedecl gxc#!class::typedecl)
          (%#define-runtime !predicate::typedecl gxc#!predicate::typedecl)
+         (%#define-runtime
+          !instance-predicate::typedecl
+          gxc#!instance-predicate::typedecl)
+         (%#define-runtime
+          !interface-satisfiability-predicate::typedecl
+          gxc#!interface-satisfiability-predicate::typedecl)
          (%#define-runtime !constructor::typedecl gxc#!constructor::typedecl)
          (%#define-runtime !accessor::typedecl gxc#!accessor::typedecl)
          (%#define-runtime !mutator::typedecl gxc#!mutator::typedecl)
          (%#define-runtime !interface::typedecl gxc#!interface::typedecl)
+         (%#define-runtime !fn::typedecl gxc#!fn::typedecl)
+         (%#define-runtime !forall::typedecl gxc#!forall::typedecl)
          (%#define-runtime !lambda::typedecl gxc#!lambda::typedecl)
          (%#define-runtime !case-lambda::typedecl gxc#!case-lambda::typedecl)
          (%#define-runtime !kw-lambda::typedecl gxc#!kw-lambda::typedecl)
@@ -69,5 +273,14 @@ namespace: gxc
           gxc#!kw-lambda-primary::typedecl)
          (%#define-runtime
           !primitive-predicate::typedecl
-          gxc#!primitive-predicate::typedecl))
+          gxc#!primitive-predicate::typedecl)
+         (%#define-runtime
+          !primitive-lambda::typedecl
+          gxc#!primitive-lambda::typedecl)
+         (%#define-runtime
+          !primitive-case-lambda::typedecl
+          gxc#!primitive-case-lambda::typedecl)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize~0"))

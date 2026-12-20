@@ -13,22 +13,45 @@ package: gerbil/core
          (phi: +1 (import: MOP-1 MOP-2 MOP-3 MOP-4
                            MOP-system-classes)))
 
+;;; Bootstrap order
+;;;
+;;; MOP-1 emits the low-level definitions that create a class. MOP-2 uses them
+;;; to define the objects that describe types during expansion. MOP-3 gives
+;;; those objects their own syntax bindings. Only then can MOP-4 implement
+;;; defclass in terms of the information it publishes. MOP-5 supplies
+;;; descriptions for types that the runtime already owns.
+;;;
+;;; For typed slots and interface implementations, start in TypedMOP in
+;;; contract.ss. Both layers ultimately need the same runtime operations and the
+;;; same mapping from a source name to a descriptor.
 (module MOP-1
   (export #t (phi: +1 module-type-id make-class-type-id))
 
   (begin-syntax
-    (def (module-type-id type-t)
-      (cond
-       ((module-context-ns (current-expander-context))
-        => (lambda (ns) (stx-identifier type-t ns "#" type-t "::t")))
-       (else
-        (stx-identifier type-t type-t "::t"))))
 
+    ;; Include the definition phase in a generated type ID only above or below
+    ;; phase zero. A module can define the same class name at two phases, and an
+    ;; importer must distinguish their descriptors.
+    (def (module-type-id type-t)
+      (let ((ns (module-context-ns (current-expander-context)))
+            (phi (current-expander-phi)))
+        (cond
+         ((not (fxzero? phi))
+          (stx-identifier type-t (or ns "") "[" (number->string phi) "]#" type-t "::t"))
+         (ns (stx-identifier type-t ns "#" type-t "::t"))
+         (else (stx-identifier type-t type-t "::t")))))
+
+    ;; Module declarations need reproducible IDs across compilation units. A
+    ;; local declaration gets a fresh name instead.
     (def (make-class-type-id type-t)
       (if (module-context? (current-expander-context))
         (module-type-id type-t)
         (make-symbol "__" (gensym (stx-e type-t)) "::t")))
 
+    ;; Emit the descriptor and the operations named by the caller. @mop
+    ;; annotations identify generated procedures for the compiler even while the
+    ;; richer procedure type objects are being bootstrapped. The boolean on an
+    ;; accessor or mutator identifies the receiver check.
     (def (generate-typedef stx struct?)
       (def (wrap e-stx)
         (stx-wrap-source e-stx (stx-source stx)))
@@ -39,6 +62,15 @@ package: gerbil/core
 
       (def (class-opt? key)
         (memq (stx-e key) '(struct: slots: id: name: properties: constructor: final: mixin: metaclass:)))
+
+      ;; Low-level definitions can compute the descriptor properties at runtime.
+      (def (abstract-class? props)
+        (and props
+             (syntax-case props (quote)
+               ((quote alist)
+                (let (properties (syntax->datum #'alist))
+                  (and (or (agetq abstract: properties) (agetq system: properties)) #t)))
+               (_ 'unknown))))
 
       (syntax-case stx ()
         ((_ type-t super make instance? . rest)
@@ -66,6 +98,11 @@ package: gerbil/core
                          (stx-getq metaclass: #'rest))
                         ((slot ...)
                          (stx-map slot-name slots))
+                        (abstract? (abstract-class? (stx-getq properties: #'rest)))
+                        (abstract-decl
+                         (if (stx-e #'abstract?)
+                           #'(%#bind-runtime-properties! (type-t) (abstract: 'abstract?))
+                           #'(begin)))
                         (type-id
                          (or (stx-getq id: #'rest)
                              (make-class-type-id #'type-t)))
@@ -116,13 +153,15 @@ package: gerbil/core
                                                              mop-metaclass)
                                  make-type-rtd))))
                         (def-make
-                          (if (stx-false? #'make)
-                            #'(begin)
-                            (wrap
+                          (cond
+                           ((stx-false? #'make) #'(begin))
+                           ((stx-e #'abstract?)
+                            #'(def (make . args) (apply make-instance type-t args)))
+                           (else (wrap
                              #'(def make
                                  (begin-annotation (@mop.constructor mop-type-t)
                                    (lambda $args
-                                     (apply make-instance type-t $args)))))))
+                                     (apply make-instance type-t $args))))))))
                         (def-predicate
                           (wrap
                            #'(def instance?
@@ -165,6 +204,7 @@ package: gerbil/core
                           accessible-slots)))
            (wrap
             #'(begin def-type
+                     abstract-decl
                      def-predicate
                      def-make
                      def-getf ...
@@ -172,12 +212,21 @@ package: gerbil/core
                      def-ugetf ...
                      def-usetf ...)))))))
 
+  ;; Struct definitions request the layout restrictions of a struct from the
+  ;; common descriptor generator.
   (defsyntax (defstruct-type stx)
     (generate-typedef stx #t))
 
+  ;; Use the general class layout, which also admits mixin slots.
   (defsyntax (defclass-type stx)
     (generate-typedef stx #f)))
 
+;;; Expansion-time descriptors
+;;;
+;;; A runtime-type-info connects a syntax name to the binding of a runtime
+;;; descriptor. A class-type-info adds the hierarchy and the operations a macro
+;;; can select. Keep the references as identifiers so a renamed import still
+;;; points to the declaring module's bindings.
 (module MOP-2
   (import "expander" MOP-1)
   (export #t)
@@ -196,7 +245,9 @@ package: gerbil/core
       !runtime-type-name !runtime-type-name-set!)
      (type-descriptor ;; Identifier
       ;; the runtime identifier of the class's type descriptor
-      !runtime-type-descriptor !runtime-type-descriptor-set!)))
+      !runtime-type-descriptor !runtime-type-descriptor-set!)
+     (type-identifier ;; Syntax binding that names this type at its definition site.
+      !runtime-type-identifier !runtime-type-identifier-set!)))
 
   (defclass-type meta-object::t ()
     make-meta-object
@@ -281,6 +332,8 @@ package: gerbil/core
      (slot-offsets   ;; Maybe AList Symbol fixnum
       !class-type-slot-offsets !class-type-slot-offsets-set!)))
 
+  ;; In expression position (Point x y) expands to the constructor recorded on
+  ;; Point. Reject the application if the declaration provided no constructor.
   (def (class-type-info::apply-macro-expander self stx)
     (syntax-case stx ()
       ((_ arg ...)
@@ -294,7 +347,30 @@ package: gerbil/core
   (bind-method! class-type-info::t 'apply-macro-expander
                 class-type-info::apply-macro-expander)
 
-(def (syntax-local-runtime-type-info? stx (is? true))
+  ;; A type: property executes one phase above the binding it describes.
+  ;; Quoted names in that property refer to the binding's own phase.
+  (def (declaration-type-value id (lookup syntax-local-value))
+    (call-with-parameters (lambda () (lookup id))
+      current-expander-phi (fx1- (current-expander-phi))))
+
+  ;; Reconstruct a nominal type by looking up its original syntax binding. This
+  ;; preserves the identity of the provider's meta object.
+  (bind-method! runtime-type-info::t ':repr
+    (lambda (self)
+      ['%#call ['%#ref (quote-syntax declaration-type-value)]
+               ['%#quote-syntax (!runtime-type-identifier self)]]))
+
+  ;; Give the compiler the inputs needed to compute its own class layout. The
+  ;; direct slot list and the ordered supers are significant here.
+  (bind-method! class-type-info::t ':type
+    (lambda (self)
+      ['class (!class-type-id self) (!class-type-descriptor self)
+              (!class-type-super self) (!class-type-slots self)
+              (!class-type-constructor-method self) (!class-type-struct? self)
+              (!class-type-final? self) (!class-type-system? self)
+              (!class-type-metaclass self)]))
+
+  (def (syntax-local-runtime-type-info? stx (is? true))
     (and (identifier? stx)
          (alet (e (syntax-local-value stx false))
            (and (runtime-type-info? e)
@@ -306,6 +382,11 @@ package: gerbil/core
            (and (class-type-info? e)
                 (is? e))))))
 
+;;; Describe the descriptor classes themselves
+;;;
+;;; MOP-2 has supplied the constructors. Use them explicitly here to close the
+;;; bootstrap cycle. The fields and operation names below must agree with the
+;;; corresponding low-level definitions above.
 (module MOP-3
   (import MOP-2 (phi: +1 MOP-2))
   (export #t)
@@ -315,32 +396,38 @@ package: gerbil/core
     (make-class-type-info
      id: 'gerbil/core#runtime-type-info::t
      name: 'runtime-type-info
+     type-identifier: (quote-syntax runtime-type-info)
      super: []
-     slots: '(id name type-descriptor)
+     slots: '(id name type-descriptor type-identifier)
      type-descriptor: (quote-syntax runtime-type-info::t)
      constructor: (quote-syntax make-runtime-type-info)
      predicate: (quote-syntax runtime-type-info?)
           accessors:
      [['id :: (quote-syntax !runtime-type-id)]
       ['name :: (quote-syntax !runtime-type-name)]
-      ['type-descriptor :: (quote-syntax !runtime-type-descriptor)]]
+      ['type-descriptor :: (quote-syntax !runtime-type-descriptor)]
+      ['type-identifier :: (quote-syntax !runtime-type-identifier)]]
      mutators:
      [['id :: (quote-syntax !runtime-type-id-set!)]
       ['name :: (quote-syntax !runtime-type-name-set!)]
-      ['type-descriptor :: (quote-syntax !runtime-type-descriptor-set!)]]
+      ['type-descriptor :: (quote-syntax !runtime-type-descriptor-set!)]
+      ['type-identifier :: (quote-syntax !runtime-type-identifier-set!)]]
      unchecked-accessors:
      [['id :: (quote-syntax &!runtime-type-id)]
       ['name :: (quote-syntax &!runtime-type-name)]
-      ['type-descriptor :: (quote-syntax &!runtime-type-descriptor)]]
+      ['type-descriptor :: (quote-syntax &!runtime-type-descriptor)]
+      ['type-identifier :: (quote-syntax &!runtime-type-identifier)]]
      unchecked-mutators:
      [['id :: (quote-syntax &!runtime-type-id-set!)]
       ['name :: (quote-syntax &!runtime-type-name-set!)]
-      ['type-descriptor :: (quote-syntax &!runtime-type-descriptor-set!)]]))
+      ['type-descriptor :: (quote-syntax &!runtime-type-descriptor-set!)]
+      ['type-identifier :: (quote-syntax &!runtime-type-identifier-set!)]]))
 
   (defsyntax meta-object
     (make-class-type-info
      id: 'gerbil/core#meta-object::t
      name: 'meta-object
+     type-identifier: (quote-syntax meta-object)
      super: []
      slots: '(methods)
      type-descriptor: (quote-syntax meta-object::t)
@@ -359,6 +446,7 @@ package: gerbil/core
     (make-class-type-info
      id: 'gerbil/core#class-type-info::t
      name: 'class-type-info
+     type-identifier: (quote-syntax class-type-info)
      super: [(quote-syntax runtime-type-info) (quote-syntax meta-object)]
      slots: '(super slots
                     precedence-list
@@ -387,6 +475,7 @@ package: gerbil/core
       ['metaclass :: (quote-syntax !class-type-metaclass)]
       ['constructor-method :: (quote-syntax !class-type-constructor-method)]
       ['type-descriptor :: (quote-syntax !class-type-descriptor)]
+      ['type-identifier :: (quote-syntax !runtime-type-identifier)]
       ['constructor :: (quote-syntax !class-type-constructor)]
       ['predicate :: (quote-syntax !class-type-predicate)]
       ['accessors :: (quote-syntax !class-type-accessors)]
@@ -411,6 +500,7 @@ package: gerbil/core
       ['metaclass :: (quote-syntax !class-type-metaclass-set!)]
       ['constructor-method :: (quote-syntax !class-type-constructor-method-set!)]
       ['type-descriptor :: (quote-syntax !class-type-descriptor-set!)]
+      ['type-identifier :: (quote-syntax !runtime-type-identifier-set!)]
       ['constructor :: (quote-syntax !class-type-constructor-set!)]
       ['predicate :: (quote-syntax !class-type-predicate-set!)]
       ['accessors :: (quote-syntax !class-type-accessors-set!)]
@@ -435,6 +525,7 @@ package: gerbil/core
       ['metaclass :: (quote-syntax !class-type-metaclass)]
       ['constructor-method :: (quote-syntax &!class-type-constructor-method)]
       ['type-descriptor :: (quote-syntax &!class-type-descriptor)]
+      ['type-identifier :: (quote-syntax &!runtime-type-identifier)]
       ['constructor :: (quote-syntax &!class-type-constructor)]
       ['predicate :: (quote-syntax &!class-type-predicate)]
       ['accessors :: (quote-syntax &!class-type-accessors)]
@@ -459,6 +550,7 @@ package: gerbil/core
       ['metaclass :: (quote-syntax &!class-type-metaclass-set!)]
       ['constructor-method :: (quote-syntax &!class-type-constructor-method-set!)]
       ['type-descriptor :: (quote-syntax &!class-type-descriptor-set!)]
+      ['type-identifier :: (quote-syntax &!runtime-type-identifier-set!)]
       ['constructor :: (quote-syntax &!class-type-constructor-set!)]
       ['predicate :: (quote-syntax &!class-type-predicate-set!)]
       ['accessors :: (quote-syntax &!class-type-accessors-set!)]
@@ -471,6 +563,11 @@ package: gerbil/core
       ['slot-offset :: (quote-syntax &!class-type-slot-offset-set!)]
       ['methods :: (quote-syntax &!class-type-methods-set!)]])))
 
+;;; Ordinary class and method declarations
+;;;
+;;; A declaration such as (defstruct Point (x y)) introduces a runtime
+;;; descriptor Point::t and a syntax binding Point. The latter records how to
+;;; name the constructor, predicate and slot operations in an expansion.
 (module MOP-4
   (import MOP-1 (phi: +1 MOP-1 MOP-2 MOP-3))
   (export #t)
@@ -483,6 +580,9 @@ package: gerbil/core
               '(id: struct: name: constructor: transparent: final: print: equal: metaclass: acyclic:)))
       (stx-plist? stx body-opt?))
 
+    ;; Derive runtime names and syntax metadata together. A generating macro
+    ;; must use the same lexical context for a definition and for the identifier
+    ;; it records in the meta object.
     (def (generate-defclass stx id super-ref slots body)
       (def (wrap e-stx)
         (stx-wrap-source e-stx (stx-source stx)))
@@ -490,6 +590,9 @@ package: gerbil/core
       (def (make-id . args)
         (apply stx-identifier id args))
 
+      ;; Collect the inherited operations we need to expose under this class's
+      ;; name. A slot reached through two parents needs one set of names.
+      ;; Physical offsets are computed from the class layout.
       (def (get-mixin-slots super slots)
         (def tab (make-hash-table-eq))
         (def (dedup mixins)
@@ -670,6 +773,7 @@ package: gerbil/core
                            (make-class-type-info
                             id: meta-type-id
                             name: meta-type-name
+                            type-identifier: (quote-syntax type)
                             slots: meta-type-slots
                             super: meta-type-super
                             struct?: meta-type-struct?
@@ -691,6 +795,8 @@ package: gerbil/core
 
   (defalias define-struct defstruct)
 
+  ;; Resolve superclass declarations while their syntax bindings are visible.
+  ;; Pass only the direct supers and declared slots to the common generator.
   (defsyntax (defclass stx)
     (def (generate hd slots body)
       (syntax-case hd ()
@@ -710,6 +816,9 @@ package: gerbil/core
 
   (defalias define-class defclass)
 
+  ;; Give the implementation a binding before registering it. The local
+  ;; @next-method starts the search after the declaring class even when the
+  ;; actual receiver is an instance of a subclass.
   (defsyntax (defmethod stx)
     (def (wrap e-stx)
       (stx-wrap-source e-stx (stx-source stx)))
@@ -753,6 +862,9 @@ package: gerbil/core
         (else
          (raise-syntax-error #f "bad syntax; illegal method options" stx))))))
 
+  ;; This is the low-level brace application used while building the prelude.
+  ;; Both {obj.visit x} and {visit obj x} select the symbol visit dynamically.
+  ;; The typed prelude supplies its own @method binding.
   (defsyntax (@method stx)
     (def (dotted-identifier? id)
       (and (identifier? id)
@@ -785,6 +897,7 @@ package: gerbil/core
        (identifier? #'id)
        #'(call-method obj 'id arg ...))))
 
+  ;; Follow a path of symbolic slot reads from the receiver outward.
   (defrules @ ()
     ((_ obj id)
      (identifier? #'id)
@@ -792,6 +905,7 @@ package: gerbil/core
     ((recur obj id rest ...)
      (recur (recur obj id) rest ...)))
 
+  ;; Read the prefix of a path once and assign only its final slot.
   (defrules @-set! ()
     ((_ obj id val)
      (identifier? #'id)
@@ -799,6 +913,11 @@ package: gerbil/core
     ((recur obj id path ... last val)
      (recur (@ obj id path ...) last val))))
 
+;;; System class descriptions
+;;;
+;;; A runtime type can have a native representation with fields already laid out
+;;; by Gambit. Describe that representation to the expander without allocating a
+;;; new class.
 (module MOP-5
   (import (phi: +1 MOP-2))
   (export #t)
@@ -838,6 +957,8 @@ package: gerbil/core
               (iota (length fields) 1)))
         (emit-system-class stx klass fields field-offsets)))
 
+    ;; Publish the existing descriptor, predicate and any known field offsets.
+    ;; These fields do not introduce ordinary Gerbil slot operations.
     (def (emit-system-class stx klass fields field-offsets )
       (with-syntax ((type-id            (class-type-id klass))
                     (type-name          (class-type-name klass))
@@ -850,6 +971,7 @@ package: gerbil/core
             (make-class-type-info
              id:                  'type-id
              name:                'type-name
+             type-identifier:     (quote-syntax id)
              super:               [(quote-syntax super) ...]
              slots:               []
              system?:             #t
@@ -861,6 +983,8 @@ package: gerbil/core
              unchecked-mutators:  []
              slot-offsets:        [['field :: field-offset] ...]))))))
 
+  ;; Inspect the actual runtime descriptor during expansion. Only a class with a
+  ;; system type supplies a native field list.
   (defsyntax (defsystem-class-info stx)
     (syntax-case stx ()
       ((_ id type (super ...) predicate)
@@ -878,6 +1002,9 @@ package: gerbil/core
           (else
            (generate-simple-system-class stx klass))))))))
 
+;;; Declare the syntax names used by nominal contracts. Keep the ancestry here
+;;; synchronized with the runtime hierarchy so expansion and runtime membership
+;;; agree.
 (module MOP-system-classes
   (import MOP-5 (phi: +1 MOP-2))
   (export #t)
@@ -885,26 +1012,26 @@ package: gerbil/core
   ;; the root
   (defsystem-class-info :t t::t () true)
 
-  ;; class as a stystem class
-  (defsystem-class-info :class class::t (:t) class-type?)
-  ;; and as an instance
-  (defsyntax class
+  ;; The system type for class descriptors is also the base for metaclasses.
+  (defsyntax :class
     (make-class-type-info
      id: 'class
      name: 'class
+     type-identifier: (quote-syntax :class)
      super: [(quote-syntax :t)]
-     slots: '(id name super flags fields
+     slots: '(id name flags super fields
                  precedence-list slot-vector slot-table properties constructor methods
-                 specializer interface)
+                 specializer interface initializer)
      struct?: #t
+     system?: #t
      type-descriptor: (quote-syntax class::t)
      constructor: (quote-syntax make-class-type)
      predicate: (quote-syntax class-type?)
      accessors:
      [['id :: (quote-syntax class-type-id)]
       ['name :: (quote-syntax class-type-name)]
-      ['super :: (quote-syntax class-type-super)]
       ['flags :: (quote-syntax class-type-flags)]
+      ['super :: (quote-syntax class-type-super)]
       ['fields :: (quote-syntax class-type-fields)]
       ['precedence-list :: (quote-syntax class-type-precedence-list)]
       ['slot-vector :: (quote-syntax class-type-slot-vector)]
@@ -913,13 +1040,14 @@ package: gerbil/core
       ['constructor :: (quote-syntax class-type-constructor)]
       ['methods :: (quote-syntax class-type-methods)]
       ['specializer :: (quote-syntax class-type-specializer)]
-      ['interface :: (quote-syntax class-type-interface)]]
+      ['interface :: (quote-syntax class-type-interface)]
+      ['initializer :: (quote-syntax class-type-initializer)]]
      mutators: []                       ; read only
      unchecked-accessors:
      [['id :: (quote-syntax &class-type-id)]
       ['name :: (quote-syntax &class-type-name)]
-      ['super :: (quote-syntax &class-type-super)]
       ['flags :: (quote-syntax &class-type-flags)]
+      ['super :: (quote-syntax &class-type-super)]
       ['fields :: (quote-syntax &class-type-fields)]
       ['precedence-list :: (quote-syntax &class-type-precedence-list)]
       ['slot-vector :: (quote-syntax &class-type-slot-vector)]
@@ -928,7 +1056,8 @@ package: gerbil/core
       ['constructor :: (quote-syntax &class-type-constructor)]
       ['methods :: (quote-syntax &class-type-methods)]
       ['specializer :: (quote-syntax &class-type-specializer)]
-      ['interface :: (quote-syntax &class-type-interface)]]
+      ['interface :: (quote-syntax &class-type-interface)]
+      ['initializer :: (quote-syntax &class-type-initializer)]]
      unchecked-mutators: []             ; read only
      ))
 
@@ -974,9 +1103,8 @@ package: gerbil/core
   (defsystem-class-info :symbol symbol::t (:symbolic) symbol?)
   (defsystem-class-info :keyword keyword::t (:symbolic) keyword?)
 
-  (defsystem-class-info :list list::t (:builtin) list?)
-  (defsystem-class-info :pair pair::t (:list :subtyped) pair?)
-  (defsystem-class-info :null null::t (:list :atom) null?)
+  (defsystem-class-info :pair pair::t (:subtyped) pair?)
+  (defsystem-class-info :null null::t (:atom) null?)
 
   (defsystem-class-info :sequence sequence::t (:subtyped) sequence?)
   (defsystem-class-info :vector vector::t (:sequence) vector?)

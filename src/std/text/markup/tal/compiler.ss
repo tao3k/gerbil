@@ -30,14 +30,16 @@
   '("define" "switch" "condition" "repeat" "case" "content" "replace" "attributes"
     "omit-tag" "on-error"))
 
+(definstance TALNodeSet (Table XML :boolean))
+
 (defstruct TALCompiler
   ((h         :- HTMLEmitter)   ; serializes static markup into h.out
-   (positions :- HashTable)     ; of the template (TALTemplate)
-   (dynamic   :- HashTable)     ; of its elements, those that are dynamic? (mark-elements!)
-   (columns   :- HashTable)     ; of its elements, those that writes-column? (mark-elements!)
+   (positions :- TALPositions)  ; of the template (TALTemplate)
+   (dynamic   :- TALNodeSet)    ; of its elements, those that are dynamic? (mark-elements!)
+   (columns   :- TALNodeSet)    ; of its elements, those that writes-column? (mark-elements!)
    (fail      :- :procedure)    ; (fail offset message), does not return
    (user      :- :procedure)    ; (user datum offset) => syntax at the use site
-   (forms     :- :list)         ; forms of the current block, last first
+   (forms     :- List)         ; forms of the current block, last first
    (count     :- :fixnum))      ; temporaries made
   final: #t)
 
@@ -45,10 +47,10 @@
 ;;; the forms refer to the render as %r.
 (def (compile-tal-template (template :- TALTemplate)
                            (fail     :- :procedure)
-                           (user     :- :procedure)) => :list
+                           (user     :- :procedure)) => List
   (let* ((h (make-html-emitter (make-memory-output) #f))
-         (dynamic (make-hash-table-eq))
-         (columns (make-hash-table-eq))
+         (dynamic (:> TALNodeSet (make-hash-table-eq)))
+         (columns (:> TALNodeSet (make-hash-table-eq)))
          (c (make-TALCompiler h template.positions dynamic columns fail user '() 0)))
     (mark-elements! template.nodes dynamic columns)
     (block! c (lambda () (compile-nodes! c template.nodes context-free 0)))))
@@ -75,7 +77,7 @@
 
 ;;; The forms that thunk adds to a new block.
 (def (block! (c     :- TALCompiler)
-             (thunk :- :procedure)) => :list
+             (thunk :- :procedure)) => List
   (flush! c)
   (let (outer c.forms)
     (set! c.forms '())
@@ -93,14 +95,15 @@
 (def (position (c       :- TALCompiler)
                (node    :- XML)
                (default :- :fixnum)) => :fixnum
-  (hash-ref c.positions node default))
+  (c.positions.ref node default))
 
 ;;; Runs (write h) for markup at offset; writer errors are template errors.
-(def (static! (c      :- TALCompiler)
-              (offset :- :fixnum)
-              (write  :- :procedure)) => :t
+(def {R} (static! (c      :- TALCompiler)
+                  (offset :- :fixnum)
+                  (write  :- (Fn (HTMLEmitter) R)))
+  => (:- R)
   (with-catch
-   (lambda (e) (c.fail offset (writer-error-message e)))
+   (lambda (e) (abort! (c.fail offset (writer-error-message e))))
    (lambda () (write c.h))))
 
 (def (writer-error-message (e :- :t)) => :string
@@ -129,7 +132,7 @@
 ;;; TAL.
 (def (dynamic? (c    :- TALCompiler)
                (node :- XML)) => :boolean
-  (hash-get c.dynamic node))
+  (c.dynamic.ref node #f))
 
 ;;; Puts in dynamic the elements of nodes and their descendants that are or
 ;;; hold an element with TAL, and in columns the tal: elements and elements
@@ -138,40 +141,39 @@
 ;;; its subtree would walk the elements below it once for each element
 ;;; around them (markup-benchmark.ss modes tal-dynamic-spans and
 ;;; tal-template-columns).
-(def (mark-elements! (nodes   :- :list)
-                     (dynamic :- HashTable)
-                     (columns :- HashTable)) => :void
-  (def (mark-nodes! (nodes :- :list)) => :boolean
+(def (mark-elements! (nodes   :- List)
+                     (dynamic :- TALNodeSet)
+                     (columns :- TALNodeSet)) => :void
+  (def (mark-nodes! (nodes :- List)) => :boolean
     (let loop ((rest nodes) (any? #f))
       (if (pair? rest)
         (loop (cdr rest) (or (mark! (car rest)) any?))
-        any?)))
+        (and any? #t))))
   (def (mark! (node :- XML)) => :boolean
     (and (XMLElement? node)
          (using (el node :- XMLElement)
            (let* ((below? (mark-nodes! el.children))
                   (statements (tal-attributes el)))
-             (when (and (or (tal-element? el) (assoc "omit-tag" statements))
+             (when (and (or (tal-element? el)
+                            (ormap (lambda ((attr :- XMLAttribute))
+                                     (string=? attr.name.local "tal:omit-tag"))
+                                   statements))
                         (ormap (cut writes-column? columns <>) el.children))
-               (hash-put! columns el #t))
+               (columns.set! el #t))
              (and (or below? (tal-element? el) (pair? statements))
-                  (begin (hash-put! dynamic el #t) #t))))))
+                  (begin (dynamic.set! el #t) #t))))))
   (mark-nodes! nodes)
   (void))
 
 (def (tal-element? (el :- XMLElement)) => :boolean
   (tal-name? el.name.local))
 
-;;; The tal: attributes of el, as (statement value) lists.
-(def (tal-attributes (el :- XMLElement)) => :list
-  (filter-map (lambda ((attr :- XMLAttribute))
-                (let (local attr.name.local)
-                  (and (tal-name? local)
-                       [(substring local 4 (string-length local)) attr.value])))
-              el.attributes))
+(def (tal-attributes (el :- XMLElement)) => List
+  (filter (lambda ((attr :- XMLAttribute)) (tal-name? attr.name.local))
+          el.attributes))
 
 (def (compile-nodes! (c        :- TALCompiler)
-                     (nodes    :- :list)
+                     (nodes    :- List)
                      (context  :- :fixnum)
                      (offset   :- :fixnum)) => :void
   (for-each (cut compile-node! c <> context offset) nodes))
@@ -232,7 +234,7 @@
 (def (probe-tag (c       :- TALCompiler)
                 (offset  :- :fixnum)
                 (name    :- XMLName)
-                (attrs   :- :list)
+                (attrs   :- List)
                 (context :- :fixnum)) => :values
   (static! c offset (cut start-tag-info <> (unchecked-node XMLElement name attrs '()) context)))
 
@@ -265,27 +267,31 @@
    (on-error   :? :string))
   final: #t)
 
+(definstance TALStatementValues (Table :string :string))
+
 (def (element-statements (c      :- TALCompiler)
                          (el     :- XMLElement)
                          (offset :- :fixnum)) => TALStatements
-  (let ((table (make-hash-table))
+  (let ((table (:> TALStatementValues (make-hash-table-string)))
         (local el.name.local))
     (for-each
-      (lambda (statement)
-        (let (name (car statement))
+      (lambda ((attr :- XMLAttribute))
+        (let* ((key attr.name.local)
+               (name (substring key 4 (string-length key))))
           (unless (member name statement-names)
             (c.fail offset (string-append "<" local ">: unknown TAL attribute tal:" name)))
-          (hash-put! table name (cadr statement))))
+          (table.set! name attr.value)))
       (tal-attributes el))
-    (when (and (hash-get table "content") (hash-get table "replace"))
+    (when (and (table.ref "content" #f) (table.ref "replace" #f))
       (c.fail offset (string-append "<" local ">: tal:content and tal:replace together")))
-    (apply make-TALStatements (map (cut hash-get table <>) statement-names))))
+    (apply make-TALStatements
+           (map (lambda ((name :- :string)) (table.ref name #f)) statement-names))))
 
 ;;; The forms of str, read as Gerbil data.
 (def (read-forms (c      :- TALCompiler)
                  (offset :- :fixnum)
                  (what   :- :string)
-                 (str    :- :string)) => :list
+                 (str    :- :string)) => List
   (with-catch
    (lambda (e)
      (c.fail offset (string-append "tal:" what ": cannot read \"" str "\": "
@@ -301,7 +307,7 @@
 ;;; forms as one user expression: "" for none.
 (def (user-expression (c      :- TALCompiler)
                       (offset :- :fixnum)
-                      (forms  :- :list)) => :t
+                      (forms  :- List)) => :t
   (cond
    ((null? forms) "")
    ((null? (cdr forms)) (c.user (car forms) offset))
@@ -313,7 +319,7 @@
                   (offset :- :fixnum)
                   (what   :- :string)
                   (str    :- :string)
-                  (types  :- :list)) => :values
+                  (types  :- List)) => :values
   (let (forms (read-forms c offset what str))
     (if (and (pair? forms) (memq (car forms) types))
       (values (car forms) (cdr forms))
@@ -331,7 +337,7 @@
                    (type  :- :keyword)
                    (class :- :fixnum)
                    (local :- :string)
-                   (value :- :symbol)) => :list
+                   (value :- :symbol)) => List
   (cond
    ((eq? type raw:) ['tal-emit-raw! '%r value])
    ((class-has? class class-raw)
@@ -349,6 +355,9 @@
    (expr :- :t)
    (temp :- :symbol))
   final: #t)
+
+(definstance TALDynamicAttributes (Table (List :string) TALAttributeStatement))
+(definstance TALStaticKeys (Table (List :string) :boolean))
 
 (def (compile-element! (c       :- TALCompiler)
                        (el      :- XMLElement)
@@ -580,7 +589,7 @@
 ;;; expression) lists; set!: makes the next binding global.
 (def (define-bindings (c      :- TALCompiler)
                       (offset :- :fixnum)
-                      (str    :- :string)) => :list
+                      (str    :- :string)) => List
   (let loop ((forms (read-forms c offset "define" str)) (global? #f) (result '()))
     (cond
      ((null? forms) (reverse result))
@@ -602,7 +611,7 @@
 (def (attribute-statements (c      :- TALCompiler)
                            (el     :- XMLElement)
                            (offset :- :fixnum)
-                           (str    :- :string)) => :list
+                           (str    :- :string)) => List
   (let* ((ns (namespace-code el.name.uri))
          (annotation-xml? (and (string=? el.name.uri mathml-namespace-uri)
                                (string=? el.name.local "annotation-xml"))))
@@ -629,27 +638,28 @@
 ;;; dynamic attr) gives the entry of a dynamic one; attr is the static one
 ;;; it replaces, or #f. Names are found in tables, as a start tag may have
 ;;; any number of attributes (markup-benchmark.ss mode tal-attributes).
-(def (final-attributes (static  :- :list)
-                       (dynamic :- :list)
-                       (item    :- :procedure)) => :list
-  (def (key (name :- XMLName)) => :list
+(def (final-attributes (static  :- List)
+                       (dynamic :- List)
+                       (item    :- :procedure)) => List
+  (def (key (name :- XMLName))
+    => (List :string)
     [name.uri name.prefix (ascii-downcase name.local)])
-  (let ((dynamic-by-key (make-hash-table))
-        (static-keys (make-hash-table)))
+  (let ((dynamic-by-key (:> TALDynamicAttributes (make-hash-table)))
+        (static-keys (:> TALStaticKeys (make-hash-table))))
     (for-each (lambda ((dynamic :- TALAttributeStatement))
                 (let (k (key dynamic.name))
-                  (unless (hash-key? dynamic-by-key k)
-                    (hash-put! dynamic-by-key k dynamic))))
+                  (unless (dynamic-by-key.ref k #f)
+                    (dynamic-by-key.set! k dynamic))))
               dynamic)
     (for-each (lambda ((attr :- XMLAttribute))
-                (hash-put! static-keys (key attr.name) #t))
+                (static-keys.set! (key attr.name) #t))
               static)
     (append (map (lambda ((attr :- XMLAttribute))
-                   (let (dynamic (hash-get dynamic-by-key (key attr.name)))
+                   (let (dynamic (dynamic-by-key.ref (key attr.name) #f))
                      (if dynamic (item dynamic attr) attr)))
                  static)
             (filter-map (lambda ((dynamic :- TALAttributeStatement))
-                          (and (not (hash-key? static-keys (key dynamic.name)))
+                          (and (not (static-keys.ref (key dynamic.name) #f))
                                (item dynamic #f)))
                         dynamic))))
 
@@ -659,8 +669,8 @@
 (def (dynamic-start-tag! (c        :- TALCompiler)
                          (offset   :- :fixnum)
                          (template :- XMLElement)
-                         (static   :- :list)
-                         (dynamic  :- :list)) => :void
+                         (static   :- List)
+                         (dynamic  :- List)) => :void
   (let* ((local template.name.local)
          (uri template.name.uri)
          (ns (namespace-code uri)))
@@ -721,7 +731,7 @@
 ;;; True when node may write a col element where it stands: a col, or a
 ;;; tal: element or an element with tal:omit-tag holding one (columns, as
 ;;; mark-elements! fills it).
-(def (writes-column? (columns :- HashTable)
+(def (writes-column? (columns :- TALNodeSet)
                      (node    :- XML)) => :boolean
   (or (column-element? node)
-      (hash-get columns node)))
+      (columns.ref node #f)))

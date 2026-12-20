@@ -430,7 +430,7 @@
              (check (ConnectionParent-closed? p) => #t)
              (check (ConnectionParent-expire p) => expire)
              (check-eq? (ConnectionParent-socket p) socket)
-             (check (Queue-length (ConnectionScheduler-streams (ConnectionParent-scheduler p))) => 0))
+             (check (queue-length (ConnectionScheduler-streams (ConnectionParent-scheduler p))) => 0))
            (check-eq? (with-catch identity (cut connection-parent-next! p)) (ConnectionParent-error p))))
 
        (test-case "silent minimum header read wakes on external close and on fixed expiry"
@@ -804,7 +804,7 @@
                        (set! work (ConnectionScheduler-in-flight (ConnectionParent-scheduler p))))
                      (check (ConnectionWork-state work) => 'in-flight)
                      (check-eq? (ConnectionWork-stream work) io)
-                     (check (Queue-length (ConnectionScheduler-controls (ConnectionParent-scheduler p))) => 0)
+                     (check (queue-length (ConnectionScheduler-controls (ConnectionParent-scheduler p))) => 0)
                      (check (ConnectionScheduler-control-frames (ConnectionParent-scheduler p)) => (if (eq? kind 'data) 0 1))
                      (check (ConnectionScheduler-control-bytes (ConnectionParent-scheduler p))
                             => (case kind ((data) 0) ((fin) 13) (else 17)))

@@ -10,7 +10,8 @@ namespace: #f
 
 ;; predefine this so that we can raise it before it is defined (bootstrap)
 ;; it also needs to be a runtime binding, so we don't defmutable
-(def raise-contract-violation-error error)
+(def raise-contract-violation-error error
+  : :procedure)
 (set! raise-contract-violation-error raise-contract-violation-error)
 
 (defrules declare-inline ()
@@ -29,11 +30,11 @@ namespace: #f
        (cond
         ((##fx= (##vector-cas! mx 0 1 0) 0)
          (##vector-set! mx 1 (current-thread)))
-        ((##fx< spin max-spin)
+        ((< spin max-spin)
          (cond-expand
            ((not gerbil-smp)
             (##thread-yield!)))
-         (again (##fx+ spin 1)))
+         (again (+ spin 1)))
         (else
          (let (owner (##vector-ref mx 1))
            (cond
@@ -74,13 +75,13 @@ namespace: #f
 (def (file-newer? (file1 : :string)
                   (file2 : :string))
   => :boolean
-  (def (modification-time (file :- :string)) => :flonum
+  (def (modification-time (file :- :string))
     (time->seconds
      (file-info-last-modification-time
       (file-info file #t))))
 
-  (fl> (modification-time file1)
-       (modification-time file2)))
+  (> (modification-time file1)
+     (modification-time file2)))
 
 (def (create-directory* (dir   : :string)
                         (perms : :fixnum := #o755 ))
@@ -97,13 +98,13 @@ namespace: #f
       (create-directory path))))
 
   (unless (file-exists? dir)
-    (let lp ((start 0))
+    (let lp ((start 0 :- :fixnum))
       (cond
        ((string-index dir #\/ start)
-        => (lambda (x)
-             (when (fx> x 0)
+        => (lambda ((x :- :fixnum))
+             (when (> x 0)
                (create1 (substring dir 0 x)))
-             (lp (fx+ x 1))))
+             (lp (+ x 1))))
        (else
         (create1 dir)))))
   (void))
@@ -216,18 +217,35 @@ namespace: #f
   => :boolean
   (not (##mem-allocated? obj)))
 
-(def (nonnegative-fixnum? obj)
-  => :boolean
-  (and (fixnum? obj) (##fx>= obj 0)))
+;; Integer domains accepted by the homogeneous vector setters. Wide elements
+;; may be bignums, depending on the target word size.
+(defrules definteger-predicates ()
+  ((_ check <=? (name low high) ...)
+   (begin
+     (def (name x)
+       => :boolean
+       (and (check x) (<=? low x high))) ...)))
+
+(definteger-predicates fixnum? fx<=
+  (u8?  0 255)
+  (s8?  -128 127)
+  (u16? 0 65535)
+  (s16? -32768 32767))
+
+(definteger-predicates exact-integer? <=
+  (u32? 0 #xffffffff)
+  (s32? #x-80000000 #x7fffffff)
+  (u64? 0 #xffffffffffffffff)
+  (s64? #x-8000000000000000 #x7fffffffffffffff))
 
 (def (pair-or-null? obj)
   => :boolean
   (or (pair? obj) (null? obj)))
 
 (def (values-count obj)
-  => :fixnum
+  => (:- :fixnum)
   (if (##values? obj)
-    (:- (##values-length obj) :fixnum)
+    (##values-length obj)
     1))
 
 (declare-inline values-count
@@ -248,9 +266,9 @@ namespace: #f
     obj))
 
 (def (values->list obj)
-  => :list
+  => (:- List)
   (if (##values? obj)
-    (:- (##values->list obj) :list)
+    (##values->list obj)
     (list obj)))
 
 (declare-inline values->list
@@ -265,14 +283,21 @@ namespace: #f
          #'(%#let-values ((($values) expr))
                          (%#call recur (%#ref $values))))))))
 
-(def (foldl1 (f : :procedure) iv lst)
+(def {R I T} (foldl1 (f : (Fn (T (U I R)) R))
+                     (iv : I)
+                     (lst :^ (List T)))
+  => (:- (U I R))
   (let lp ((rest lst) (r iv))
     (match rest
       ([x . rest]
        (lp rest (f x r)))
       (else r))))
 
-(def (foldl2 (f : :procedure) iv lst1 lst2)
+(def {R I T1 T2} (foldl2 (f : (Fn (T1 T2 (U I R)) R))
+                         (iv : I)
+                         (lst1 :^ (List T1))
+                         (lst2 :^ (List T2)))
+  => (:- (U I R))
   (let lp ((rest1 lst1) (rest2 lst2) (r iv))
     (match rest1
       ([x1 . rest1]
@@ -282,13 +307,26 @@ namespace: #f
          (else r)))
       (else r))))
 
-(def* foldl
-  ((f iv lst)
-   (foldl1 f iv lst))
-  ((f iv lst1 lst2)
-   (foldl2 f iv lst1 lst2))
-  ((f iv lst1 lst2 . rest)
-   (apply foldl* f iv lst1 lst2 rest)))
+(def* {R I T1 T2 T3 T ...} foldl
+  (((f : (Fn (T1 (U I R)) R))
+    (iv : I)
+    (lst :^ (List T1)))
+   => (U I R)
+   (__foldl1 f iv lst))
+  (((f : (Fn (T1 T2 (U I R)) R))
+    (iv : I)
+    (lst1 :^ (List T1))
+    (lst2 :^ (List T2)))
+   => (U I R)
+   (__foldl2 f iv lst1 lst2))
+  (((f : (Fn (T1 T2 T3 T ... (U I R)) R))
+    (iv : I)
+    (lst1 :^ (List T1))
+    (lst2 :^ (List T2))
+    (lst3 :^ (List T3))
+    (rest :^ (List T)) ...)
+   => (:- (U I R))
+   (apply __foldl* f iv lst1 lst2 lst3 rest)))
 
 (def (foldl* (f : :procedure) iv . rest)
   (let recur ((iv iv) (rest rest))
@@ -296,18 +334,25 @@ namespace: #f
       (recur (apply f
                (:- (foldr1 (lambda (xs r) (cons (car xs) r))
                            (list iv) rest)
-                   :list))
+                   List))
              (map cdr rest))
       iv)))
 
-(def (foldr1 (f : :procedure) iv lst)
+(def {R I T} (foldr1 (f : (Fn (T (U I R)) R))
+                     (iv : I)
+                     (lst :^ (List T)))
+  => (:- (U I R))
   (let recur ((rest lst))
     (match rest
       ([x . rest]
        (f x (recur rest)))
       (else iv))))
 
-(def (foldr2 (f : :procedure) iv lst1 lst2)
+(def {R I T1 T2} (foldr2 (f : (Fn (T1 T2 (U I R)) R))
+                         (iv : I)
+                         (lst1 :^ (List T1))
+                         (lst2 :^ (List T2)))
+  => (:- (U I R))
   (let recur ((rest1 lst1) (rest2 lst2))
     (match rest1
       ([x1 . rest1]
@@ -317,13 +362,26 @@ namespace: #f
          (else iv)))
       (else iv))))
 
-(def* foldr
-  ((f iv lst)
-   (foldr1 f iv lst))
-  ((f iv lst1 lst2)
-   (foldr2 f iv lst1 lst2))
-  ((f iv lst1 lst2 . rest)
-   (apply foldr* f iv lst1 lst2 rest)))
+(def* {R I T1 T2 T3 T ...} foldr
+  (((f : (Fn (T1 (U I R)) R))
+    (iv : I)
+    (lst :^ (List T1)))
+   => (U I R)
+   (__foldr1 f iv lst))
+  (((f : (Fn (T1 T2 (U I R)) R))
+    (iv : I)
+    (lst1 :^ (List T1))
+    (lst2 :^ (List T2)))
+   => (U I R)
+   (__foldr2 f iv lst1 lst2))
+  (((f : (Fn (T1 T2 T3 T ... (U I R)) R))
+    (iv : I)
+    (lst1 :^ (List T1))
+    (lst2 :^ (List T2))
+    (lst3 :^ (List T3))
+    (rest :^ (List T)) ...)
+   => (:- (U I R))
+   (apply __foldr* f iv lst1 lst2 lst3 rest)))
 
 (def (foldr* (f : :procedure) iv . rest)
   (let recur ((rest rest))
@@ -332,7 +390,7 @@ namespace: #f
         (:- (foldr1 (lambda (xs r) (cons (car xs) r))
                     (list (recur (map cdr rest)))
                     rest)
-            :list))
+            List))
       iv)))
 
 ;; Destructively remove the empty lists from a list of lists, returns the list.
@@ -350,11 +408,12 @@ namespace: #f
 
 ;; : (List X) X -> (NonEmptyList X)
 (def (append1! l x)
-  => :list
+  => (:- List)
   (let (l2 [x])
     (if (pair? l)
-      (using (l :- :pair)
-        (begin (set-cdr! (##last-pair l) l2) l))
+      (begin
+        (set-cdr! (##last-pair l) l2)
+        l)
       l2)))
 
 ;; Append the elements of the list in the first argument to the front of the list
@@ -364,9 +423,9 @@ namespace: #f
 ;; and the tail with the reverse of the rhead up till then appended in front.
 ;; : (X -> Bool) (List X) (List X) -> (List X) (List X)
 (def (append-reverse-until (pred : :procedure) rhead tail)
-  => :values
+  => (Values :t :t)
   (let loop ((rhead rhead) (tail tail))
-    => :values
+    => (Values :t :t)
     (match rhead
       ([] (values [] tail))
       ([a :: r]
@@ -374,7 +433,68 @@ namespace: #f
          (values rhead tail)
          (loop r (cons a tail)))))))
 
-(def (andmap1 (f : :procedure) lst)
+(def* box-of?
+  (((pred : :procedure))
+   (lambda (value) (box-of? pred value)))
+  (((pred : :procedure) value)
+   => :boolean
+   (and (box? value) (pred (unbox value)) #t)))
+
+(def* pair-of?
+  (((head? : :procedure) (tail? : :procedure))
+   (lambda (val) (pair-of? head? tail? val)))
+  (((head? : :procedure) (tail? : :procedure) val)
+   => :boolean
+   (and (pair? val) (head? (car val)) (tail? (cdr val)) #t)))
+
+;; The predicate leaves the spine intact. Slow follows cells already visited
+;; by rest, advancing once for every two elements checked.
+(def* list-of?
+  (((pred : :procedure))
+   (lambda (xs) (list-of? pred xs)))
+  (((pred : :procedure) xs)
+   => :boolean
+   (let loop ((rest xs) (slow xs) (advance? #f))
+     => :boolean
+     (cond
+      ((pair? rest)
+       (and (pred (car rest))
+            (let ((next (cdr rest))
+                  (slow (if advance? (cdr slow) slow)))
+              (and (not (eq? next slow))
+                   (loop next slow (not advance?))))))
+      (else (null? rest))))))
+
+(def* vector-of?
+  (((pred : :procedure))
+   (lambda (v) (vector-of? pred v)))
+  (((pred : :procedure) v)
+   => :boolean
+   (and (vector? v)
+        (let (n (vector-length v))
+          (let loop ((i 0))
+            (or (= i n)
+                (and (pred (vector-ref v i))
+                     (loop (+ i 1)))))))))
+
+(def* plist-of?
+  (((key? : :procedure) (value? : :procedure))
+   (lambda (xs) (plist-of? key? value? xs)))
+  (((key? : :procedure) (value? : :procedure) xs)
+   => :boolean
+   (let loop ((rest xs) (slow xs))
+     => :boolean
+     (cond
+      ((pair? rest)
+       (and (key? (car rest))
+            (let (entry (cdr rest))
+              (and (pair? entry) (value? (car entry))
+                   (let ((next (cdr entry)) (slow (cdr slow)))
+                     (and (not (eq? next slow)) (loop next slow)))))))
+      (else (null? rest))))))
+
+(def {T} (andmap1 (f : (Fn (T) :t))
+                  (lst :^ (List T)))
   => :boolean
   (let lp ((rest lst))
     => :boolean
@@ -383,7 +503,9 @@ namespace: #f
        (and (f x) (lp rest)))
       (else #t))))
 
-(def (andmap2 (f : :procedure) lst1 lst2)
+(def {T1 T2} (andmap2 (f : (Fn (T1 T2) :t))
+                      (lst1 :^ (List T1))
+                      (lst2 :^ (List T2)))
   => :boolean
   (let lp ((rest1 lst1) (rest2 lst2))
     => :boolean
@@ -395,13 +517,23 @@ namespace: #f
          (else #t)))
       (else #t))))
 
-(def* andmap
-  ((f lst)
-   (andmap1 f lst))
-  ((f lst1 lst2)
-   (andmap2 f lst1 lst2))
-  ((f lst1 lst2 . rest)
-   (apply andmap* f lst1 lst2 rest)))
+(def* {T1 T2 T3 T ...} andmap
+  (((f : (Fn (T1) :t))
+    (lst :^ (List T1)))
+   => :boolean
+   (__andmap1 f lst))
+  (((f : (Fn (T1 T2) :t))
+    (lst1 :^ (List T1))
+    (lst2 :^ (List T2)))
+   => :boolean
+   (__andmap2 f lst1 lst2))
+  (((f : (Fn (T1 T2 T3 T ...) :t))
+    (lst1 :^ (List T1))
+    (lst2 :^ (List T2))
+    (lst3 :^ (List T3))
+    (rest :^ (List T)) ...)
+   => :boolean
+   (apply __andmap* f lst1 lst2 lst3 rest)))
 
 (def (andmap* (f : :procedure) . rest)
   => :boolean
@@ -412,14 +544,19 @@ namespace: #f
            (recur (map cdr rest)))
       #t)))
 
-(def (ormap1 (f : :procedure) lst)
+(def {R T} (ormap1 (f : (Fn (T) R))
+                   (lst :^ (List T)))
+  => (:- (Maybe R))
   (let lp ((rest lst))
     (match rest
       ([x . rest]
        (or (f x) (lp rest)))
       (else #f))))
 
-(def (ormap2 (f : :procedure) lst1 lst2)
+(def {R T1 T2} (ormap2 (f : (Fn (T1 T2) R))
+                       (lst1 :^ (List T1))
+                       (lst2 :^ (List T2)))
+  => (:- (Maybe R))
   (let lp ((rest1 lst1) (rest2 lst2))
     (match rest1
       ([x1 . rest1]
@@ -429,13 +566,23 @@ namespace: #f
          (else #f)))
       (else #f))))
 
-(def* ormap
-  ((f lst)
-   (ormap1 f lst))
-  ((f lst1 lst2)
-   (ormap2 f lst1 lst2))
-  ((f lst1 lst2 . rest)
-   (apply ormap* f lst1 lst2 rest)))
+(def* {R T1 T2 T3 T ...} ormap
+  (((f : (Fn (T1) R))
+    (lst :^ (List T1)))
+   => (Maybe R)
+   (__ormap1 f lst))
+  (((f : (Fn (T1 T2) R))
+    (lst1 :^ (List T1))
+    (lst2 :^ (List T2)))
+   => (Maybe R)
+   (__ormap2 f lst1 lst2))
+  (((f : (Fn (T1 T2 T3 T ...) R))
+    (lst1 :^ (List T1))
+    (lst2 :^ (List T2))
+    (lst3 :^ (List T3))
+    (rest :^ (List T)) ...)
+   => (:- (Maybe R))
+   (apply __ormap* f lst1 lst2 lst3 rest)))
 
 (def (ormap* (f : :procedure) . rest)
   (let recur ((rest rest))
@@ -444,10 +591,10 @@ namespace: #f
           (recur (map cdr rest)))
       #f)))
 
-(def (filter-map1 (f : :procedure) lst)
-  => :list
+(def {R T} (filter-map1 (f : (Fn (T) (Maybe R)))
+                        (lst :^ (List T)))
+  => (:- (List R))
   (let recur ((rest lst))
-    => :list
     (match rest
       ([x . rest]
        (cond
@@ -455,10 +602,11 @@ namespace: #f
         (else (recur rest))))
       (else []))))
 
-(def (filter-map2 (f : :procedure) lst1 lst2)
-  => :list
+(def {R T1 T2} (filter-map2 (f : (Fn (T1 T2) (Maybe R)))
+                            (lst1 :^ (List T1))
+                            (lst2 :^ (List T2)))
+  => (:- (List R))
   (let recur ((rest1 lst1) (rest2 lst2))
-    => :list
     (match rest1
       ([x1 . rest1]
        (match rest2
@@ -469,18 +617,27 @@ namespace: #f
          (else [])))
       (else []))))
 
-(def* filter-map
-  ((f lst)
-   (filter-map1 f lst))
-  ((f lst1 lst2)
-   (filter-map2 f lst1 lst2))
-  ((f lst1 lst2 . rest)
-   (apply filter-map* f lst1 lst2 rest)))
+(def* {R T1 T2 T3 T ...} filter-map
+  (((f : (Fn (T1) (Maybe R)))
+    (lst :^ (List T1)))
+   => (:- (List R))
+   (__filter-map1 f lst))
+  (((f : (Fn (T1 T2) (Maybe R)))
+    (lst1 :^ (List T1))
+    (lst2 :^ (List T2)))
+   => (:- (List R))
+   (__filter-map2 f lst1 lst2))
+  (((f : (Fn (T1 T2 T3 T ...) (Maybe R)))
+    (lst1 :^ (List T1))
+    (lst2 :^ (List T2))
+    (lst3 :^ (List T3))
+    (rest :^ (List T)) ...)
+   => (:- (List R))
+   (apply __filter-map* f lst1 lst2 lst3 rest)))
 
 (def (filter-map* (f : :procedure) . rest)
-  => :list
+  => (:- List)
   (let recur ((rest rest))
-    => :list
     (if (andmap1 pair? rest)
       (cond
        ((apply f (map car rest))
@@ -490,17 +647,31 @@ namespace: #f
       [])))
 
 (defrules defaget ()
-  ((_ aget assf)
-   (def (aget key lst (default #f))
-     (cond
-      ((and (pair? lst) (assf key lst)) => cdr)
-      ((procedure? default)
-       ((:- default :procedure) key))
-      (else default)))))
+  ((_ aget aget/else assf)
+   (begin
+     (def* {K V D} aget
+       ((key
+         (lst :^ (AList K V)))
+        => (:^ (Maybe V))
+        (:- (defaget fetch: assf key lst #f) (Maybe V)))
+       ((key
+         (lst :^ (AList K V))
+         (default : D))
+        => (:^ (U V D))
+        (:- (defaget fetch: assf key lst default) (U V D))))
+     (def {K V D} (aget/else key
+                             (lst :^ (AList K V))
+                             (on-miss : (Fn () D)))
+       => (:^ (U V D))
+       (:- (defaget fetch: assf key lst (on-miss)) (U V D)))))
+  ((_ fetch: assf key lst miss)
+   (cond
+    ((and (pair? lst) (assf key lst)) => cdr)
+    (else miss))))
 
-(defaget agetq assq)
-(defaget agetv assv)
-(defaget aget assoc)
+(defaget agetq agetq/else assq)
+(defaget agetv agetv/else assv)
+(defaget aget aget/else assoc)
 
 ;; backwards compatibility aliases until we switch to the new name
 (def assgetq agetq)
@@ -508,27 +679,42 @@ namespace: #f
 (def assget  aget)
 
 (defrules defpget ()
-  ((_ pget cmp)
-   (def (pget key lst (default #f))
-     (let lp ((rest lst))
-       (match rest
-         ([k v . rest]
-          (if (cmp k key) v (lp rest)))
-         (else
-          (if (procedure? default)
-            ((:- default :procedure) key)
-            default)))))))
+  ((_ pget pget/else cmp)
+   (begin
+     (def* {K V D} pget
+       ((key
+         (lst :^ (PList K V)))
+        => (:^ (Maybe V))
+        (:- (defpget lookup: cmp key lst #f) (Maybe V)))
+       ((key
+         (lst :^ (PList K V))
+         (default : D))
+        => (:^ (U V D))
+        (:- (defpget lookup: cmp key lst default) (U V D))))
+     (def {K V D} (pget/else key
+                             (lst :^ (PList K V))
+                             (on-miss : (Fn () D)))
+       => (:^ (U V D))
+       (:- (defpget lookup: cmp key lst (on-miss)) (U V D)))))
+  ((_ lookup: cmp key lst miss)
+   (let lp ((rest lst))
+     (match rest
+       ([k v . rest]
+        (if (cmp k key) v (lp rest)))
+       (else miss)))))
 
-(defpget pgetq eq?)
-(defpget pgetv eqv?)
-(defpget pget equal?)
+(defpget pgetq pgetq/else eq?)
+(defpget pgetv pgetv/else eqv?)
+(defpget pget pget/else equal?)
 
-(def (find (pred : :procedure) lst)
+(def {T} (find (pred : (Fn (T) :t))
+               (lst :^ (List T)))
   (cond
    ((memf pred lst) => ##car)
    (else #f)))
 
-(def (memf (proc : :procedure) lst)
+(def {T} (memf (proc : (Fn (T) :t))
+               (lst :^ (List T)))
   (let lp ((rest lst))
     (match rest
       ([hd . tl]
@@ -537,27 +723,33 @@ namespace: #f
 
 (defrules defremove1 ()
   ((_ remove cmp)
-   (def (remove el lst)
-     (let lp ((rest lst) (r []))
-       (match rest
-         ([hd . rest]
-          (if (cmp el hd)
-            (foldl1 cons rest r)
-            (lp rest (cons hd r))))
-         (else lst))))))
+   (def {T} (remove el
+                    (lst :^ (List T)))
+     => (:^ (List T))
+     (:- (let lp ((rest lst) (r []))
+           (match rest
+             ([hd . rest]
+              (if (cmp el hd)
+                (foldl1 cons rest r)
+                (lp rest (cons hd r))))
+             (else lst)))
+         (List T)))))
 
 (defremove1 remove1 equal?)
 (defremove1 remv1 eqv?)
 (defremove1 remq1 eq?)
 
-(def (remf (proc : :procedure) lst)
-  (let lp ((rest lst) (r []))
-    (match rest
-      ([hd . rest]
-       (if (proc hd)
-         (foldl1 cons rest r)
-         (lp rest (cons hd r))))
-      (else lst))))
+(def {T} (remf (proc : (Fn (T) :t))
+               (lst :^ (List T)))
+  => (:^ (List T))
+  (:- (let lp ((rest lst) (r []))
+        (match rest
+          ([hd . rest]
+           (if (proc hd)
+             (foldl1 cons rest r)
+             (lp rest (cons hd r))))
+          (else lst)))
+      (List T)))
 
 (def (1+ (x : :number)) => :number
   (+ x 1))
@@ -598,15 +790,16 @@ namespace: #f
 (def fx%
   fxremainder)
 (def (fx>=0? x) => :boolean
-  (and (fixnum? x) (##fx>= x 0)))
+  (and (fixnum? x) (>= x 0)))
+(def nonnegative-fixnum? fx>=0?)
 (def (fx>0? x) => :boolean
-  (and (fixnum? x) (##fx> x 0)))
+  (and (fixnum? x) (> x 0)))
 (def (fx=0? x) => :boolean
   (##fx= x 0))
 (def (fx<0? x) => :boolean
-  (and (fixnum? x) (##fx< x 0)))
+  (and (fixnum? x) (< x 0)))
 (def (fx<=0? x) => :boolean
-  (and (fixnum? x) (##fx<= x 0)))
+  (and (fixnum? x) (<= x 0)))
 
 (def (interned-symbol? x)
   => :boolean
@@ -630,7 +823,7 @@ namespace: #f
                                             value: x)))))
 
 (def* as-string
-  ((x)
+  ((x) => :string
    (cond
     ((string? x) x)
     ((symbol? x)
@@ -641,16 +834,38 @@ namespace: #f
      (number->string x))
     (else
      (call-with-output-string [] (cut display-as-string x <>)))))
-  (args
+  (args => :string
    (call-with-output-string [] (cut display-as-string args <>))))
 
+;; The parts of a template, one after the other as `display` shows them. `#"..."` is a call of
+;; this.
+(def (string-template . parts)
+  => :string
+  (let loop ((rest parts) (strings []))
+    (if (pair? rest)
+      (let (x (car rest))
+        (loop (cdr rest)
+              (cons (if (string? x) x (call-with-output-string [] (cut display x <>)))
+                    strings)))
+      (apply string-append (reverse! strings)))))
+
 (def* make-symbol
-  ((x) (if (interned-symbol? x) x (string->symbol (as-string x))))
-  (args (string->symbol (apply as-string args))))
+  ((x) => :symbol
+   (cond
+    ((not (symbol? x)) (string->symbol (as-string x)))
+    ((uninterned-symbol? x) (string->symbol (symbol->string x)))
+    (else x)))
+  (args => :symbol
+   (string->symbol (apply as-string args))))
 
 (def* make-keyword
-  ((x) (if (interned-keyword? x) x (string->keyword (as-string x))))
-  (args (string->keyword (apply as-string args))))
+  ((x) => :keyword
+   (cond
+    ((not (keyword? x)) (string->keyword (as-string x)))
+    ((uninterned-keyword? x) (string->keyword (keyword->string x)))
+    (else x)))
+  (args => :keyword
+   (string->keyword (apply as-string args))))
 
 (def (interned-keyword? x)
   => :boolean
@@ -689,8 +904,8 @@ namespace: #f
     (substring->bytes str 0 (string-length str) enc)))
 
 (def (substring->bytes (str : :string)
-                       (start :~ nonnegative-fixnum? :- :fixnum)
-                       (end :~ nonnegative-fixnum? :- :fixnum)
+                       (start :~ fx>=0? :- :fixnum)
+                       (end :~ fx>=0? :- :fixnum)
                        (enc 'UTF-8))
   => :u8vector
   (if (eq? enc 'UTF-8)
@@ -703,158 +918,118 @@ namespace: #f
   => :boolean
   (fxzero? (string-length str)))
 
-;; start is inclusive, end is exclusive, start < end, as per SRFI-13
-;; Like in SRFI-13, criterion can be a character or predicate,
-;; but it cannot be a "char-set" (no such notion here yet).
+;; Forward search uses [start, end). Inverted bounds denote an empty search.
 (def (string-index (str : :string)
-                   criterion
-                   (start :~ nonnegative-fixnum? :- :fixnum :=  0)
-                   (end :? :fixnum := #f))
+                   (criterion :~ (? (or char? procedure?)) :- (U :char (Fn (:char) :t)))
+                   (start :~ fx>=0? :- :fixnum := 0)
+                   (end :~ (maybe (in-range-inclusive? #f (string-length str)))
+                        :- (Maybe :fixnum) := #f))
+  => (:- (Maybe :fixnum))
   (let (end (or end (string-length str)))
-    (cond
-     ((< start 0)
-      (abort! (raise-contract-violation-error "invalid start for string-index"
-                                              value: [str start])))
-     ((> end (string-length str))
-      (abort! (raise-contract-violation-error "invalid end for string-index"
-                                              value: [str end])))
-     ((char? criterion)
-      (__string-index/char str criterion start end))
-     ((procedure? criterion)
-      (__string-index/pred str criterion start end))
-     (else
-      (abort! (raise-contract-violation-error "string-index criterion must be char or procedure"
-                                              value: criterion))))))
+    (if (char? criterion)
+      (__string-index/char str criterion start end)
+      (__string-index/pred str criterion start end))))
 
 (def (__string-index/char (str :- :string)
                           (char :- :char)
                           (start :- :fixnum)
                           (end :- :fixnum))
   (let lp ((k start))
-    (using (k :- :fixnum)
-      (and (fx< k end)
-           (if (eq? char (##string-ref str k))
-             k
-             (lp (fx+ k 1)))))))
+    (and (< k end)
+         (if (eq? char (##string-ref str k))
+           k
+           (lp (+ k 1))))))
 
 (def (__string-index/pred (str :- :string)
                           (pred? :- :procedure)
                           (start :- :fixnum)
                           (end :- :fixnum))
   (let lp ((k start))
-    (using (k :- :fixnum)
-      (and (fx< k end)
-           (if (pred? (##string-ref str k))
-             k
-             (lp (fx+ k 1)))))))
+    (and (< k end)
+         (if (pred? (##string-ref str k))
+           k
+           (lp (+ k 1))))))
 
-;; NB: API different from string-index or SRFI-13's string-index-right
-;; start and end are both inclusive, start >= end, and #f not accepted for the start or end
+;; Reverse search includes both bounds. A negative start denotes an empty search.
 (def (string-rindex (str : :string)
-                    criterion
-                    (start : :fixnum := (fx- (string-length str) 1))
-                    (end : :fixnum := 0))
-  (cond
-   ((>= start (string-length str))
-    (abort! (raise-contract-violation-error "invalid start for string-rindex"
-                                            value: [str start])))
-   ((< end 0)
-    (abort! (raise-contract-violation-error "invalid end for string-rindex"
-                                            value: [str end])))
-   ((char? criterion)
-    (__string-rindex/char str criterion start end))
-   ((procedure? criterion)
-    (__string-rindex/pred str criterion start end))
-   (else
-    (abort! (raise-contract-violation-error "string-rindex criterion must be char or procedure"
-                                            value: criterion)))))
+                    (criterion :~ (? (or char? procedure?)) :- (U :char (Fn (:char) :t)))
+                    (start :~ (in-range? #f (string-length str))
+                           :- :fixnum := (:- (- (string-length str) 1) :fixnum))
+                    (end :~ fx>=0? :- :fixnum := 0))
+  => (:- (Maybe :fixnum))
+  (if (char? criterion)
+    (__string-rindex/char str criterion start end)
+    (__string-rindex/pred str criterion start end)))
 
 (def (__string-rindex/char (str :- :string)
                            (char :- :char)
                            (start :- :fixnum)
                            (end :- :fixnum))
-  (let lp ((k start))
-    (using (k :- :fixnum)
-      (and (fx>= k end)
-           (if (eq? char (##string-ref str k))
-             k
-             (lp (fx- k 1)))))))
+  (let lp ((k start :- :fixnum))
+    (and (>= k end)
+         (if (eq? char (##string-ref str k))
+           k
+           (lp (- k 1))))))
 
 (def (__string-rindex/pred (str :- :string)
                            (pred? :- :procedure)
                            (start :- :fixnum)
                            (end :- :fixnum))
-  (let lp ((k start))
-    (using (k :- :fixnum)
-      (and (fx>= k end)
-           (if (pred? (##string-ref str k))
-             k
-             (lp (fx- k 1)))))))
+  (let lp ((k start :- :fixnum))
+    (and (>= k end)
+         (if (pred? (##string-ref str k))
+           k
+           (lp (- k 1))))))
 
 (def (string-split (str : :string) (char : :char))
-  => :list
+  => (:- (List :string))
   (let ((len (string-length str)))
-    (let lp ((start 0) (r '()))
-      => :list
-      (using (start :- :fixnum)
-        (cond
-         ((string-index str char start)
-          => (lambda (end)
-               (using (end :- :fixnum)
-                 (lp (fx+ end 1) (cons (##substring str start end) r)))))
-         ((fx< start len)
-          (:- (foldl cons (list (##substring str start len)) r) :list))
-         (else
-          (reverse! r)))))))
+    (let lp ((start 0 :- :fixnum) (r '()))
+      (cond
+       ((string-index str char start)
+        => (lambda ((end :- :fixnum))
+             (lp (+ end 1) (cons (##substring str start end) r))))
+       ((< start len)
+        (foldl cons (list (##substring str start len)) r))
+       (else
+        (reverse! r))))))
 
-(def (string-join strs join)
+(def (string-join (strs :^ (List :string))
+                  (join : (U :char :string)))
   => :string
   (def (join-length strs jlen)
-    (let lp ((rest strs) (len 0))
-      (using (len :- :fixnum)
-        (match rest
-          ([hd . rest]
-           (if (string? hd)
-             (using (hd :- :string)
-               (if (pair? rest)
-                 (lp rest
-                     (fx+ (string-length hd)
-                          jlen len))
-                 (fx+ (string-length hd)
-                      len)))
-             (abort! (raise-contract-violation-error "expected string"
-                                                     value: hd))))
-          (else 0)))))
+    => (:- :fixnum)
+    (let lp ((len 0 :- :fixnum) (rest strs))
+      (match rest
+        ([hd . rest]
+         (if (string? hd)
+           (if (pair? rest)
+             (lp (fx+ (string-length hd) jlen len) rest)
+             (fx+ (string-length hd)
+                  len))
+           (abort! (raise-contract-violation-error "expected string"
+                                                   value: hd))))
+        (else 0))))
 
-  (let* ((join
-          (:- (cond
-               ((char? join)
-                (string join))
-               ((string? join)
-                join)
-               (else
-                (abort! (raise-contract-violation-error "expected string or char"
-                                                        value: join))))
-              :string))
-          (jlen (string-length join))
-          (olen (:- (join-length strs jlen) :fixnum))
-          (ostr (make-string olen)))
-    (let lp ((rest strs) (k 0))
+  (let* ((join (if (char? join) (string join) (:- join :string)))
+         (jlen (string-length join))
+         (olen (join-length strs jlen))
+         (ostr (make-string olen)))
+    (let lp ((rest strs) (k 0 :- :fixnum))
       => :string
-      (using (k :- :fixnum)
-        (match rest
-          ([hd . rest]
-           (using (hd :- :string)
-             (let ((hdlen (string-length hd)))
-               (if (pair? rest)
-                 (begin
-                   (##substring-move! hd 0 hdlen ostr k)
-                   (##substring-move! join 0 jlen ostr (##fx+ k hdlen))
-                   (lp rest (fx+ k hdlen jlen)))
-                 (begin
-                   (##substring-move! hd 0 hdlen ostr k)
-                   ostr)))))
-          (else "")))))) ; empty
+      (match rest
+        ([hd . rest]
+         ;; join-length checked every element in the first traversal.
+         (let ((hdlen (string-length (:- hd :string))))
+           (if (pair? rest)
+             (let (end (+ k hdlen) :- :fixnum)
+               (##substring-move! hd 0 hdlen ostr k)
+               (##substring-move! join 0 jlen ostr end)
+               (lp rest (+ end jlen)))
+             (begin
+               (##substring-move! hd 0 hdlen ostr k)
+               ostr))))
+        (else ""))))) ; empty
 
 (def (read-u8vector (bytes : :u8vector)
                     (port  :~ input-port? :- :port)
@@ -862,18 +1037,16 @@ namespace: #f
                            := 0)
                     (end   :~ (in-range-inclusive? start (u8vector-length bytes))  :- :fixnum
                            := (u8vector-length bytes)))
-  => :fixnum
-  (:- (##read-subu8vector bytes start end port)
-      :fixnum))
+  => (:- :fixnum)
+  (##read-subu8vector bytes start end port))
 
 (def (write-u8vector (bytes : :u8vector)
                      (port  :~ output-port? :- :port)
                      (start :- :fixnum := 0)
                      (end   :~ (in-range-inclusive? start (u8vector-length bytes)) :- :fixnum
                             := (u8vector-length bytes)))
-  => :void
-  (:- (##write-subu8vector bytes start end port)
-      :void))
+  => (:- :void)
+  (##write-subu8vector bytes start end port))
 
 (defrules DBG ()
   ((_ . a) (DBG/1 1 . a)))

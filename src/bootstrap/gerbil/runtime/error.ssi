@@ -8,123 +8,303 @@ namespace: #f
           :gerbil/runtime/mop)
          (%#export #t)
          (%#define-runtime Exception::t Exception::t)
-         (%#define-runtime Exception? Exception?)
-         (%#define-runtime make-Exception make-Exception)
+         (%#define-runtime
+          Exception?
+          Exception?
+          type:
+          (%#ref gerbil/runtime/error~0~types#Exception?))
+         (%#define-runtime
+          make-Exception
+          make-Exception
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax Exception)))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/runtime/error~1")))
                   (%#define-syntax Exception |[:0:]#Exception|))
          (%#define-runtime StackTrace::t StackTrace::t)
-         (%#define-runtime StackTrace? StackTrace?)
-         (%#define-runtime make-StackTrace make-StackTrace)
-         (%#define-runtime StackTrace-continuation StackTrace-continuation)
+         (%#define-runtime
+          StackTrace?
+          StackTrace?
+          type:
+          (%#ref gerbil/runtime/error~0~types#StackTrace?))
+         (%#define-runtime
+          make-StackTrace
+          make-StackTrace
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax StackTrace)))
+         (%#define-runtime
+          StackTrace-continuation
+          StackTrace-continuation
+          type:
+          (%#ref gerbil/runtime/error~0~types#StackTrace-continuation))
          (%#define-runtime
           StackTrace-continuation-set!
-          StackTrace-continuation-set!)
-         (%#define-runtime &StackTrace-continuation &StackTrace-continuation)
+          StackTrace-continuation-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#StackTrace-continuation-set!))
+         (%#define-runtime
+          &StackTrace-continuation
+          &StackTrace-continuation
+          type:
+          (%#ref gerbil/runtime/error~0~types#&StackTrace-continuation))
          (%#define-runtime
           &StackTrace-continuation-set!
-          &StackTrace-continuation-set!)
+          &StackTrace-continuation-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&StackTrace-continuation-set!))
          (%#define-syntax StackTrace |[:0:]#StackTrace|)
          (%#define-runtime Error::t Error::t)
-         (%#define-runtime Error? Error?)
-         (%#define-runtime make-Error make-Error)
-         (%#define-runtime Error-message Error-message)
-         (%#define-runtime Error-irritants Error-irritants)
-         (%#define-runtime Error-where Error-where)
-         (%#define-runtime Error-continuation Error-continuation)
-         (%#define-runtime Error-message-set! Error-message-set!)
-         (%#define-runtime Error-irritants-set! Error-irritants-set!)
-         (%#define-runtime Error-where-set! Error-where-set!)
-         (%#define-runtime Error-continuation-set! Error-continuation-set!)
-         (%#define-runtime &Error-message &Error-message)
-         (%#define-runtime &Error-irritants &Error-irritants)
-         (%#define-runtime &Error-where &Error-where)
-         (%#define-runtime &Error-continuation &Error-continuation)
-         (%#define-runtime &Error-message-set! &Error-message-set!)
-         (%#define-runtime &Error-irritants-set! &Error-irritants-set!)
-         (%#define-runtime &Error-where-set! &Error-where-set!)
-         (%#define-runtime &Error-continuation-set! &Error-continuation-set!)
+         (%#define-runtime
+          Error?
+          Error?
+          type:
+          (%#ref gerbil/runtime/error~0~types#Error?))
+         (%#define-runtime
+          make-Error
+          make-Error
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax Error)))
+         (%#define-runtime
+          Error-message
+          Error-message
+          type:
+          (%#ref gerbil/runtime/error~0~types#Error-message))
+         (%#define-runtime
+          Error-irritants
+          Error-irritants
+          type:
+          (%#ref gerbil/runtime/error~0~types#Error-irritants))
+         (%#define-runtime
+          Error-where
+          Error-where
+          type:
+          (%#ref gerbil/runtime/error~0~types#Error-where))
+         (%#define-runtime
+          Error-continuation
+          Error-continuation
+          type:
+          (%#ref gerbil/runtime/error~0~types#Error-continuation))
+         (%#define-runtime
+          Error-message-set!
+          Error-message-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#Error-message-set!))
+         (%#define-runtime
+          Error-irritants-set!
+          Error-irritants-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#Error-irritants-set!))
+         (%#define-runtime
+          Error-where-set!
+          Error-where-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#Error-where-set!))
+         (%#define-runtime
+          Error-continuation-set!
+          Error-continuation-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#Error-continuation-set!))
+         (%#define-runtime
+          &Error-message
+          &Error-message
+          type:
+          (%#ref gerbil/runtime/error~0~types#&Error-message))
+         (%#define-runtime
+          &Error-irritants
+          &Error-irritants
+          type:
+          (%#ref gerbil/runtime/error~0~types#&Error-irritants))
+         (%#define-runtime
+          &Error-where
+          &Error-where
+          type:
+          (%#ref gerbil/runtime/error~0~types#&Error-where))
+         (%#define-runtime
+          &Error-continuation
+          &Error-continuation
+          type:
+          (%#ref gerbil/runtime/error~0~types#&Error-continuation))
+         (%#define-runtime
+          &Error-message-set!
+          &Error-message-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&Error-message-set!))
+         (%#define-runtime
+          &Error-irritants-set!
+          &Error-irritants-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&Error-irritants-set!))
+         (%#define-runtime
+          &Error-where-set!
+          &Error-where-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&Error-where-set!))
+         (%#define-runtime
+          &Error-continuation-set!
+          &Error-continuation-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&Error-continuation-set!))
          (%#define-syntax Error |[:0:]#Error|)
          (%#define-runtime ContractViolation::t ContractViolation::t)
-         (%#define-runtime ContractViolation? ContractViolation?)
-         (%#define-runtime make-ContractViolation make-ContractViolation)
-         (%#define-runtime ContractViolation-message ContractViolation-message)
          (%#define-runtime
-          ContractViolation-irritants
-          ContractViolation-irritants)
-         (%#define-runtime ContractViolation-where ContractViolation-where)
+          ContractViolation?
+          ContractViolation?
+          type:
+          (%#ref gerbil/runtime/error~0~types#ContractViolation?))
+         (%#define-runtime
+          make-ContractViolation
+          make-ContractViolation
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ContractViolation)))
          (%#define-runtime
           ContractViolation-continuation
-          ContractViolation-continuation)
+          ContractViolation-continuation
+          type:
+          (%#ref gerbil/runtime/error~0~types#ContractViolation-continuation))
          (%#define-runtime
-          ContractViolation-message-set!
-          ContractViolation-message-set!)
+          ContractViolation-message
+          ContractViolation-message
+          type:
+          (%#ref gerbil/runtime/error~0~types#ContractViolation-message))
          (%#define-runtime
-          ContractViolation-irritants-set!
-          ContractViolation-irritants-set!)
+          ContractViolation-irritants
+          ContractViolation-irritants
+          type:
+          (%#ref gerbil/runtime/error~0~types#ContractViolation-irritants))
          (%#define-runtime
-          ContractViolation-where-set!
-          ContractViolation-where-set!)
+          ContractViolation-where
+          ContractViolation-where
+          type:
+          (%#ref gerbil/runtime/error~0~types#ContractViolation-where))
          (%#define-runtime
           ContractViolation-continuation-set!
-          ContractViolation-continuation-set!)
+          ContractViolation-continuation-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#ContractViolation-continuation-set!))
          (%#define-runtime
-          &ContractViolation-message
-          &ContractViolation-message)
+          ContractViolation-message-set!
+          ContractViolation-message-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#ContractViolation-message-set!))
          (%#define-runtime
-          &ContractViolation-irritants
-          &ContractViolation-irritants)
-         (%#define-runtime &ContractViolation-where &ContractViolation-where)
+          ContractViolation-irritants-set!
+          ContractViolation-irritants-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#ContractViolation-irritants-set!))
+         (%#define-runtime
+          ContractViolation-where-set!
+          ContractViolation-where-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#ContractViolation-where-set!))
          (%#define-runtime
           &ContractViolation-continuation
-          &ContractViolation-continuation)
+          &ContractViolation-continuation
+          type:
+          (%#ref gerbil/runtime/error~0~types#&ContractViolation-continuation))
          (%#define-runtime
-          &ContractViolation-message-set!
-          &ContractViolation-message-set!)
+          &ContractViolation-message
+          &ContractViolation-message
+          type:
+          (%#ref gerbil/runtime/error~0~types#&ContractViolation-message))
          (%#define-runtime
-          &ContractViolation-irritants-set!
-          &ContractViolation-irritants-set!)
+          &ContractViolation-irritants
+          &ContractViolation-irritants
+          type:
+          (%#ref gerbil/runtime/error~0~types#&ContractViolation-irritants))
          (%#define-runtime
-          &ContractViolation-where-set!
-          &ContractViolation-where-set!)
+          &ContractViolation-where
+          &ContractViolation-where
+          type:
+          (%#ref gerbil/runtime/error~0~types#&ContractViolation-where))
          (%#define-runtime
           &ContractViolation-continuation-set!
-          &ContractViolation-continuation-set!)
+          &ContractViolation-continuation-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&ContractViolation-continuation-set!))
+         (%#define-runtime
+          &ContractViolation-message-set!
+          &ContractViolation-message-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&ContractViolation-message-set!))
+         (%#define-runtime
+          &ContractViolation-irritants-set!
+          &ContractViolation-irritants-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&ContractViolation-irritants-set!))
+         (%#define-runtime
+          &ContractViolation-where-set!
+          &ContractViolation-where-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&ContractViolation-where-set!))
          (%#define-syntax ContractViolation |[:0:]#ContractViolation|)
          (%#define-runtime RuntimeException::t RuntimeException::t)
-         (%#define-runtime RuntimeException? RuntimeException?)
-         (%#define-runtime make-RuntimeException make-RuntimeException)
+         (%#define-runtime
+          RuntimeException?
+          RuntimeException?
+          type:
+          (%#ref gerbil/runtime/error~0~types#RuntimeException?))
+         (%#define-runtime
+          make-RuntimeException
+          make-RuntimeException
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax RuntimeException)))
          (%#define-runtime
           RuntimeException-exception
-          RuntimeException-exception)
+          RuntimeException-exception
+          type:
+          (%#ref gerbil/runtime/error~0~types#RuntimeException-exception))
          (%#define-runtime
           RuntimeException-continuation
-          RuntimeException-continuation)
+          RuntimeException-continuation
+          type:
+          (%#ref gerbil/runtime/error~0~types#RuntimeException-continuation))
          (%#define-runtime
           RuntimeException-exception-set!
-          RuntimeException-exception-set!)
+          RuntimeException-exception-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#RuntimeException-exception-set!))
          (%#define-runtime
           RuntimeException-continuation-set!
-          RuntimeException-continuation-set!)
+          RuntimeException-continuation-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#RuntimeException-continuation-set!))
          (%#define-runtime
           &RuntimeException-exception
-          &RuntimeException-exception)
+          &RuntimeException-exception
+          type:
+          (%#ref gerbil/runtime/error~0~types#&RuntimeException-exception))
          (%#define-runtime
           &RuntimeException-continuation
-          &RuntimeException-continuation)
+          &RuntimeException-continuation
+          type:
+          (%#ref gerbil/runtime/error~0~types#&RuntimeException-continuation))
          (%#define-runtime
           &RuntimeException-exception-set!
-          &RuntimeException-exception-set!)
+          &RuntimeException-exception-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&RuntimeException-exception-set!))
          (%#define-runtime
           &RuntimeException-continuation-set!
-          &RuntimeException-continuation-set!)
+          &RuntimeException-continuation-set!
+          type:
+          (%#ref gerbil/runtime/error~0~types#&RuntimeException-continuation-set!))
          (%#define-syntax RuntimeException |[:0:]#RuntimeException|)
          (%#define-runtime
           gerbil-exception-handler-hook
           gerbil-exception-handler-hook)
          (%#define-runtime raise raise)
-         (%#define-runtime error error)
+         (%#define-runtime raise-continuable raise-continuable)
+         (%#define-runtime
+          error
+          error
+          type:
+          (%#ref gerbil/runtime/error~0~types#error))
          (%#begin (%#define-runtime
                    __raise-contract-violation-error__%
                    __raise-contract-violation-error__%)
@@ -133,24 +313,107 @@ namespace: #f
                    __raise-contract-violation-error__@)
                   (%#define-runtime
                    __raise-contract-violation-error
-                   __raise-contract-violation-error))
-         (%#define-runtime contract-violation-error? contract-violation-error?)
+                   __raise-contract-violation-error
+                   type:
+                   (%#ref gerbil/runtime/error~0~types#__raise-contract-violation-error)))
+         (%#define-runtime
+          contract-violation-error?
+          contract-violation-error?
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#make-slot-operation)
+                  (%#quote predicate)
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax ContractViolation))
+                  (%#quote #f)
+                  (%#quote #f)
+                  (%#quote #f)))
          (%#define-syntax
           @with-exception-handler
           |[:0:]#@with-exception-handler|)
-         (%#define-runtime __with-exception-handler __with-exception-handler)
+         (%#define-runtime
+          __with-exception-handler
+          __with-exception-handler
+          checked-entry:
+          (%#quote-syntax with-exception-handler)
+          type:
+          (%#ref gerbil/runtime/error~0~types#__with-exception-handler))
          (%#define-runtime
           with-exception-handler
           with-exception-handler
+          type:
+          (%#ref gerbil/runtime/error~0~types#with-exception-handler)
           macro:
           @with-exception-handler)
          (%#define-syntax @with-catch |[:0:]#@with-catch|)
-         (%#define-runtime __with-catch __with-catch)
-         (%#define-runtime with-catch with-catch macro: @with-catch)
-         (%#define-runtime with-exception-catcher with-exception-catcher)
+         (%#define-runtime
+          __with-catch
+          __with-catch
+          checked-entry:
+          (%#quote-syntax with-catch)
+          type:
+          (%#ref gerbil/runtime/error~0~types#__with-catch))
+         (%#define-runtime
+          with-catch
+          with-catch
+          type:
+          (%#ref gerbil/runtime/error~0~types#with-catch)
+          macro:
+          @with-catch)
+         (%#define-runtime
+          with-exception-catcher
+          with-exception-catcher
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#restore-quantified-type)
+                  (%#call (%#ref list)
+                          (%#let-values
+                           (((_g202413_)
+                             (%#call (%#ref ##structure)
+                                     (%#ref gx#syntax-quote::t)
+                                     (%#quote H)
+                                     (%#quote #f)
+                                     (%#call (%#ref gx#current-expander-context))
+                                     (%#quote ())
+                                     (%#quote #f))))
+                           (%#ref _g202413_))
+                          (%#let-values
+                           (((_g202414_)
+                             (%#call (%#ref ##structure)
+                                     (%#ref gx#syntax-quote::t)
+                                     (%#quote R)
+                                     (%#quote #f)
+                                     (%#call (%#ref gx#current-expander-context))
+                                     (%#quote ())
+                                     (%#quote #f))))
+                           (%#ref _g202414_)))
+                  (%#call (%#ref gerbil/core/contract~TypeInfo#restore-signature)
+                          (%#quote ((((handler required #f (: (Fn (:t) H)))
+                                      (thunk required #f (: (Fn () R))))
+                                     (U H R))))
+                          (%#quote #t)
+                          (%#quote lambda))))
          (%#define-runtime wrap-runtime-exception wrap-runtime-exception)
-         (%#define-runtime exception? exception?)
-         (%#define-runtime error? error?)
+         (%#define-runtime
+          exception?
+          exception?
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#make-slot-operation)
+                  (%#quote predicate)
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax Exception))
+                  (%#quote #f)
+                  (%#quote #f)
+                  (%#quote #f)))
+         (%#define-runtime
+          error?
+          error?
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#make-slot-operation)
+                  (%#quote predicate)
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax Error))
+                  (%#quote #f)
+                  (%#quote #f)
+                  (%#quote #f)))
          (%#define-runtime error-object? error-object?)
          (%#define-runtime error-message error-message)
          (%#define-runtime error-irritants error-irritants)
@@ -161,7 +424,9 @@ namespace: #f
                             display-exception__0)
                            (%#define-runtime
                             display-exception
-                            display-exception)))
+                            display-exception
+                            type:
+                            (%#ref gerbil/runtime/error~0~types#display-exception))))
          (%#begin (%#define-runtime Error:::init! Error:::init!)
                   (%#define-runtime
                    Error:::init!::specialize
@@ -833,21 +1098,11 @@ namespace: #f
          (%#extern
           (macro-wrong-number-of-values-exception?
            macro-wrong-number-of-values-exception?)
-          (macro-wrong-number-of-values-exception-code
-           macro-wrong-number-of-values-exception-code)
-          (macro-wrong-number-of-values-exception-rte
-           macro-wrong-number-of-values-exception-rte)
           (macro-wrong-number-of-values-exception-vals
            macro-wrong-number-of-values-exception-vals))
          (%#define-runtime
           wrong-number-of-values-exception?
           wrong-number-of-values-exception?)
-         (%#define-runtime
-          wrong-number-of-values-exception-code
-          wrong-number-of-values-exception-code)
-         (%#define-runtime
-          wrong-number-of-values-exception-rte
-          wrong-number-of-values-exception-rte)
          (%#define-runtime
           wrong-number-of-values-exception-vals
           wrong-number-of-values-exception-vals)
@@ -856,5 +1111,8 @@ namespace: #f
            macro-wrong-processor-c-return-exception?))
          (%#define-runtime
           wrong-processor-c-return-exception?
-          wrong-processor-c-return-exception?))
+          wrong-processor-c-return-exception?)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/runtime/error~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/error~0"))

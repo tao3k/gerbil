@@ -1,0 +1,88 @@
+;;; -*- Gerbil -*-
+;;; Compile this module both directly and after the experimental IR round trip.
+package: test
+(import (only-in :gerbil/compiler/base BUG CompilerBug? CompilerBug-message
+                 CompilerBug-irritants CompilerBug-where CompilerBug-continuation
+                 current-compile-context))
+(export main)
+
+(def (unpack-two x)
+  (let-values (((a b) (values x)))
+    (list a b)))
+
+(def (main)
+  (let (evaluations 0)
+    (let (failure
+          (parameterize ((current-compile-context 'native-flow-fixture))
+            (with-catch identity
+              (lambda ()
+                (BUG native-flow-fixture "native diagnostic"
+                     (begin (set! evaluations (+ evaluations 1)) 'detail))))))
+      (unless (and (= evaluations 1)
+                   (CompilerBug? failure)
+                   (equal? (CompilerBug-message failure) "BUG: native diagnostic")
+                   (equal? (CompilerBug-irritants failure)
+                           '(native-flow-fixture compilation-context: native-flow-fixture detail))
+                   (string-contains (CompilerBug-where failure) "flow-roundtrip.ss")
+                   (continuation? (CompilerBug-continuation failure)))
+        (error "native compiler bug diagnostic changed" failure))))
+  (unless (equal? (call-with-values
+                   (lambda () (begin (values 1 2) (if #t (values) (values 3))))
+                   list)
+                 [])
+    (error "zero values changed"))
+  (unless (equal? (call-with-values
+                   (lambda () (begin (values) (if #f (values 3) (values 4 5))))
+                   list)
+                 '(4 5))
+    (error "multiple values changed"))
+  (unless (equal? (unpack-two (values 1 2)) '(1 2))
+    (error "unary values did not forward its argument"))
+  (let-values (((a b) (values (values 3 4))))
+    (unless (equal? (list a b) '(3 4))
+      (error "nested values changed")))
+  (let (events [])
+    (def (mark x) (set! events (cons x events)) x)
+    (mark 'first)
+    (if (begin (mark 'test) #t)
+      (begin (mark 'yes) (if #f (mark 'wrong) (mark 'nested)))
+      (mark 'wrong))
+    (mark 'last)
+    (unless (equal? (reverse events) '(first test yes nested last))
+      (error "evaluation order changed" events)))
+  (let (x 0)
+    (let* ((get (lambda () x)) (same get))
+      (if #t (set! x 9) (set! x 10))
+      (unless (and (eq? get same) (= (get) 9))
+        (error "closure identity or captured location changed"))))
+  (unless (equal? (call-with-values
+                   (lambda ()
+                     (let loop ((n 20000))
+                       (if (= n 0) (values 'done n) (loop (- n 1)))))
+                   list)
+                 '(done 0))
+    (error "tail-call results changed"))
+  (unless (eq? (with-catch identity
+                (lambda () (if #t (raise 'caught) #f) 'unreachable))
+               'caught)
+    (error "catcher recovery changed"))
+  (unless (= (with-exception-handler (lambda (e) 17)
+               (lambda () (raise-continuable 'signal) 18))
+             18)
+    (error "continuable handler changed"))
+  (let (events [])
+    (let (result (call/cc
+                  (lambda (escape)
+                    (unwind-protect
+                      (begin (set! events (cons 'body events)) (escape 19))
+                      (set! events (cons 'cleanup events))))))
+      (unless (equal? (list result (reverse events)) '(19 (body cleanup)))
+        (error "continuation escape or cleanup changed"))))
+  (let ((resume #f) (count 0))
+    (let (result (call/cc (lambda (k) (set! resume k) 20)))
+      (set! count (+ count 1))
+      (if (= count 1)
+        (resume 21)
+        (unless (equal? (list result count) '(21 2))
+          (error "continuation reentry changed")))))
+  'ok)

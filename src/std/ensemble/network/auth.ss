@@ -18,6 +18,7 @@
         ./wire)
 (export (struct-out AuthCandidate
                     AuthSelection)
+        TokenSet
         proto:/network/connect
         proto:/network/connect/v0
         resolve-auth-expiration
@@ -58,8 +59,8 @@
 ;; Both overrides are contracted even when expire takes precedence.
 (def (resolve-auth-expiration (start          :~ uint64?          :- :integer)
                               (default-ttl    :~ positive-integer? :- :integer)
-                              ttl:    (ttl    :~ (? (or not positive-integer?)) := #f)
-                              expire: (expire :~ (? (or not uint64?))           := #f))
+                              ttl:    (ttl    :~ (? (or not positive-integer?)) :- (Maybe :integer) := #f)
+                              expire: (expire :~ (? (or not uint64?))           :- (Maybe :integer) := #f))
   => :integer
   (let (result (or expire (+ start (or ttl default-ttl))))
     (unless (and (uint64? result) (> result start))
@@ -79,7 +80,7 @@
 ;; only shorten the operation budget.
 (def (operation-deadline (start              :~ uint64?           :- :integer)
                          (timeout            :~ positive-integer? :- :integer)
-                         deadline: (deadline :~ (? (or not uint64?)) := #f))
+                         deadline: (deadline :~ (? (or not uint64?)) :- (Maybe :integer) := #f))
   => :integer
   (let (result (+ start timeout))
     (unless (uint64? result)
@@ -99,9 +100,9 @@
   (and (uint64? expire) (>= expire min-auth-expire) (>= expire headroom) (> expire now)))
 
 ;; list-sort is stable; do not mutate the caller's parent/bundle list.
-(def (order-auth-tokens (tokens : :list))
-  => :list
-  (list-sort (lambda ((a : Token) (b : Token)) (> a.expire b.expire)) tokens))
+(def (order-auth-tokens (tokens : (List Token)))
+  => (List Token)
+  (list-sort (lambda (a b) (> a.expire b.expire)) tokens))
 
 ;; Issue INVOKE tokens without encoding the outgoing bundle. Empty means
 ;; this local credential choice cannot cover the required lifetime.
@@ -115,7 +116,7 @@
                        (headroom :~ uint64? :- :integer)
                        (now      :~ uint64? :- :integer)
                        (parent   :? Token := #f))
-  => :list
+  => (List Token)
   (let ((issuer (ctx.normalize-did issuer))
         (audience (ctx.normalize-did audience)))
     (if (and (auth-lifetime? expire expire headroom now)
@@ -137,9 +138,11 @@
                        (headroom :~ uint64? :- :integer)
                        (now      :~ uint64? :- :integer)
                        (parent   :? Token := #f))
-  => :list
+  => (List :u8vector)
   (map marshal-token
        (make-auth-tokens ctx issuer audience protocol expire headroom now parent)))
+
+(definstance TokenSet (Table Token :boolean))
 
 ;; Adaptive grants have no policy sentinel expiration. Direct authority uses a
 ;; finite window; delegated authority uses the minimum of the entire parent chain.
@@ -154,7 +157,7 @@
                                 (now        :~ uint64? :- :integer)
                                 (window     :~ positive-integer? :- :integer)
                                 seed: (seed :? Token := #f))
-  => :list
+  => (List Token)
   (let* ((issuer (ctx.normalize-did issuer))
          (audience (ctx.normalize-did audience))
          (window-expire (+ now window)))
@@ -163,24 +166,24 @@
     (let (direct-expire (max window-expire required))
       (if (auth-lifetime? direct-expire required headroom now)
         (let ((tokens [(ctx.grant! INVOKE issuer audience protocol direct-expire)])
-              (seen (make-hash-table)))
+              (seen (:> TokenSet (make-hash-table))))
           (def (add-parent! (parent :- Token))
             => :void
             ;; Walk before structural hashing: malformed cyclic seeds must raise,
             ;; not hang in a horizon traversal or reach randomized child issuance.
-            (let* ((chain-seen (make-hash-table-eq))
+            (let* ((chain-seen (:> TokenSet (make-hash-table-eq)))
                    (expire
                     (let loop ((next parent :- Token) (expire parent.expire :- :integer))
                       => :integer
-                      (when (hash-get chain-seen next)
+                      (when (chain-seen.ref next #f)
                         (raise-bad-argument make-adaptive-auth-tokens "Cyclic delegation chain"))
-                      (hash-put! chain-seen next #t)
-                      (let (expire (:- (min expire next.expire) :integer))
+                      (chain-seen.set! next #t)
+                      (let (expire (min expire next.expire) :- :integer)
                         (if next.chain
                           (loop next.chain expire)
                           expire)))))
-              (unless (hash-get seen parent)
-                (hash-put! seen parent #t)
+              (unless (seen.ref parent #f)
+                (seen.set! parent #t)
                 (when (auth-lifetime? expire required headroom now)
                   (set! tokens
                     (cons (ctx.delegate! parent INVOKE issuer audience protocol expire) tokens))))))
@@ -234,42 +237,39 @@
 
 ;; Limit counts the bundle count and each blob's length prefix, not just token
 ;; bytes. Each fresh DAG context preserves marshal-token's independent encoding.
-(def (encode-auth-bundle (tokens : :list)
+(def (encode-auth-bundle (tokens : (List Token))
                          (limit  : :fixnum))
-  => :list
+  => (List :u8vector)
   (when (fx< limit 4)
     (raise-io-error encode-auth-bundle "Authentication bundle count exceeds byte limit" limit))
-  (let loop ((rest tokens :- :list)
-             (remaining (fx- limit 4) :- :fixnum)
-             (result [] :- :list))
-    => :list
+  (let loop ((rest tokens)
+             (remaining (fx- limit 4))
+             (result []))
     (if (null? rest)
       (reverse! result)
       (begin
         (when (fx< remaining 4)
           (raise-io-error encode-auth-bundle "Authentication token prefix exceeds byte limit"))
-        (using (token (car rest) : Token)
-          (let (bytes
-                (using (output (open-buffered-writer #f small-buffer-size) :- BufferedWriter)
-                  (unwind-protect
-                    (using (writer (BufferedWriter (auth-token-writer output (fx- remaining 4)))
-                                   :- BufferedWriter)
-                      (writer.serialize token (marshal-context dag: #t))
-                      (get-memory-output-u8vector output))
-                    (output.close))))
-            (loop (cdr rest) (fx- remaining 4 (u8vector-length bytes))
-                  (cons bytes result))))))))
+        (let (bytes
+              (let (output (open-buffered-writer #f small-buffer-size))
+                (unwind-protect
+                  (let (writer (BufferedWriter (auth-token-writer output (fx- remaining 4))))
+                    (writer.serialize (car rest) (marshal-context dag: #t))
+                    (get-memory-output-u8vector output))
+                  (output.close))))
+          (loop (cdr rest) (fx- remaining 4 (u8vector-length bytes))
+                (cons bytes result)))))))
 
 ;; Decode well-formed token blobs; any decoding exception aborts the operation.
-(def (decode-auth-bundle (blobs : :list))
-  => :list
+(def (decode-auth-bundle (blobs : (List :u8vector)))
+  => (List AuthCandidate)
   (let loop ((rest blobs) (index 0) (result []))
     (if (null? rest)
       (list-sort
        (lambda ((a :- AuthCandidate) (b :- AuthCandidate))
          (> a.token.expire b.token.expire))
        (reverse! result))
-      (let* ((bytes (: (car rest) :u8vector))
+      (let* ((bytes (car rest))
              (token (unmarshal-token bytes)))
         (loop (cdr rest) (fx1+ index)
               (cons (AuthCandidate index: index token: token bytes: bytes) result))))))
@@ -278,7 +278,7 @@
 ;; requires a matching, context-verified but short-lived credential; otherwise 3.
 ;; Current validity and context trust are independent of the captured headroom.
 (def (select-auth-candidate (ctx             : CapabilityContext)
-                            (candidates      : :list)
+                            (candidates      : (List AuthCandidate))
                             (issuer          : :string)
                             (audience        : :string)
                             (protocol        : :string)
@@ -291,8 +291,8 @@
     (let loop ((rest candidates) (reason reason-auth-failed))
       (if (null? rest)
         (AuthSelection reason: reason)
-        (using ((candidate (car rest) : AuthCandidate)
-                (token candidate.token :- Token))
+        (let* ((candidate (car rest) : AuthCandidate)
+               (token candidate.token))
           (if (and (fx= token.type INVOKE)
                     (equal? (ctx.normalize-did token.issuer) issuer)
                     (not (equal? token.audience "*"))

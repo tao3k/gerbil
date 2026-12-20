@@ -115,7 +115,7 @@
 (def (increment-atomic-counter! (counter : AtomicCounter) (increment : :fixnum := 1)) => :fixnum
   (let retry ()
     (let* ((v (AtomicCounter-v counter))
-           (oldval (vector-ref v 0))
+           (oldval (vector-ref v 0) : :fixnum)
            (newval (fx+ oldval increment)))
       (if (##fx= (##vector-cas! v 0 newval oldval) oldval)
         oldval

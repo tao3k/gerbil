@@ -35,7 +35,7 @@
 
 (interface (InputBuffer Closer)
   (fill! (buf : :u8vector) (rhi : :fixnum) (need : :fixnum))
-  => :void)
+  => :fixnum)
 
 (defcall-interface-method InputBuffer fill!
   (__bio-input-buffer-fill! obj buf rhi need))

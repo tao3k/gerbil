@@ -1,7 +1,8 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; MOP tests
-(import :std/test)
+(import :std/test
+        (only-in :gerbil/runtime/mop class-slot-ref class-slot-set!))
 (export mop-dispatch-test)
 
 (defclass A ())
@@ -9,8 +10,50 @@
 (defclass (C A) ())
 (defclass (D B C) ())
 
+(defclass Left ((a : :fixnum)))
+(defclass Right ((b : :fixnum)))
+(defclass (Joined Left Right) ((c : :fixnum)))
+
 (def mop-dispatch-test
   (test-suite "MOP dispatch"
+    (test-case "class-of distinguishes vectors, user classes and Gambit shadow classes"
+      (let (objects [(A) '#(1 2) (current-thread) (B) (vector) (A)])
+        (check (map class-of objects)
+               => [A::t vector::t thread::t B::t vector::t A::t])
+        (check (map sequence? objects) => [#f #t #f #f #t #f])
+        (check (map builtin-subtyped? objects) => [#f #t #t #f #t #f])))
+
+    (test-case "typed constructor follows descriptor order for sibling mixins"
+      (let (v (Joined a: 10 b: 20 c: 30))
+        (check (Left-a v) => 10)
+        (check (Right-b v) => 20)
+        (check (Joined-c v) => 30)))
+
+    (test-case "class slot lookup uses the receiver's layout"
+      (let (v (Joined a: 10 b: 20 c: 30))
+        (check (class-slot-ref Left::t v 'c) => 30)
+        (class-slot-set! Left::t v 'c 31)
+        (check (Joined-c v) => 31)
+        (check (with-catch error-message (cut class-slot-ref Left::t v 'missing))
+               => "Cannot find slot")
+        (check (with-catch error-message (cut class-slot-set! Left::t v 'missing 0))
+               => "Cannot find slot")
+        (check (with-catch error-message (cut class-slot-ref A::t v 'c))
+               => "not an instance")
+        (check (with-catch error-message (cut class-slot-set! Left::t #f 'a 0))
+               => "not an instance")))
+
+    (test-case "class accessor for an inherited struct field"
+      (defstruct Base (x))
+      (defclass (Child Base) (y))
+      (let ((get-x (make-class-slot-accessor Child::t 'x))
+            (set-x! (make-class-slot-mutator Child::t 'x))
+            (v (Child x: 10 y: 20)))
+        (check (get-x v) => 10)
+        (set-x! v 11)
+        (check (get-x v) => 11)
+        (check (Child-y v) => 20)))
+
     (test-case "bottom methods"
       (defmethod {identify :t}
         (lambda (obj) 't))
@@ -45,15 +88,27 @@
       (check {identify (C)} => 'C)
       (check {identify (D)} => 'D))
 
+    (test-case "system classes are abstract"
+      (for-each
+       (lambda (klass)
+         (check (class-type-abstract? klass) => #t)
+         (check (with-catch error-message (cut new-instance klass))
+                => "cannot instantiate abstract class"))
+       [t::t (class-of 1) (class-of (current-thread))]))
+
     (test-case "system class methods"
-      (defmethod {identify :list}
-        (lambda (obj) 'list))
+      (defmethod {identify :pair}
+        (lambda (obj) 'pair))
+      (defmethod {identify :null}
+        (lambda (obj) 'null))
       (defmethod {identify :number}
         (lambda (obj) 'number))
       (defmethod {identify :fixnum}
         (lambda (obj) 'fixnum))
 
-      (check {identify '(1 2 3)} => 'list)
+      (check {identify '(1 2 3)} => 'pair)
+      (check {identify '(a . b)} => 'pair)
+      (check {identify '()} => 'null)
       (check {identify 1} => 'fixnum)
       (check {identify 1.0} => 'number))
 

@@ -9,7 +9,7 @@
 
 ;;; Check combined block/inline nesting before recursive document finalization.
 ;;; Text and other atomic nodes do not introduce another open container.
-(def (check-document-nesting! (nodes : :list)
+(def (check-document-nesting! (nodes : List)
                               (depth : :fixnum)) => :void
   (for-each
     (lambda ((node : djot-node)) => :void
@@ -22,17 +22,22 @@
           (check-document-nesting! node.children (+ depth 1)))))
     nodes))
 
+(definstance ReferenceEntries (Table :string (Pair :string djot-reference)))
+(definstance FootnoteEntries (Table :string (Pair :string djot-footnote)))
+(definstance LabelSet (Table :string :boolean))
+(definstance HeadingSuffixes (Table :string :integer))
+
 ;;; Index definitions while collecting their ordered public alists. Definitions never
 ;;; remain in visible children, including definitions nested in quotes or lists.
 (def (collect-definitions! (document : djot-document)) => :void
-  (let ((references (make-hash-table))
-        (footnotes (make-hash-table))
+  (let ((references (:> ReferenceEntries (make-hash-table-string)))
+        (footnotes (:> FootnoteEntries (make-hash-table-string)))
         (reference-entries [])
         (footnote-entries []))
-    (def (collect (nodes : :list)) => :list
-      (let loop ((rest nodes) (result [])) => :list
+    (def (collect (nodes : List)) => List
+      (let loop ((rest nodes) (result [])) => List
         (if (null? rest) (reverse result)
-            (let (node (:- (car rest) djot-node))
+            (let (node (car rest) :- djot-node)
               (when (djot-container? node)
                 (using (node :- djot-container)
                   (set! node.children (collect node.children))))
@@ -41,21 +46,21 @@
                 (using (node :- djot-reference)
                   (unless (string=? node.label "")
                     (let* ((label (normalize-reference-label node.label))
-                           (entry (hash-get references label)))
+                           (entry (references.ref label #f)))
                       (set! node.label label)
                       (if entry (set-cdr! entry node)
                           (let (entry (cons label node))
-                            (hash-put! references label entry)
+                            (references.set! label entry)
                             (set! reference-entries (cons entry reference-entries))))))
                   (loop (cdr rest) result)))
                ((djot-footnote? node)
                 (using (node :- djot-footnote)
                   (let* ((label (normalize-reference-label node.label))
-                         (entry (hash-get footnotes label)))
+                         (entry (footnotes.ref label #f)))
                     (set! node.label label)
                     (if entry (set-cdr! entry node)
                         (let (entry (cons label node))
-                          (hash-put! footnotes label entry)
+                          (footnotes.set! label entry)
                           (set! footnote-entries (cons entry footnote-entries)))))
                   (loop (cdr rest) result)))
                (else (loop (cdr rest) (cons node result))))))))
@@ -90,34 +95,34 @@
 (def (node-identifier (node : djot-node)) => (Maybe :string)
   (let loop ((attributes node.attributes)) => (Maybe :string)
     (and (pair? attributes)
-         (let (attribute (:- (car attributes) djot-attribute))
+         (let (attribute (car attributes) :- djot-attribute)
            (if (string=? (djot-attribute-name attribute) "id")
              (djot-attribute-value attribute) (loop (cdr attributes)))))))
 
 (def (finalize-headings! (document : djot-document)) => :void
-  (let ((identifiers (make-hash-table))
-        (suffixes (make-hash-table))
-        (references (make-hash-table))
+  (let ((identifiers (:> LabelSet (make-hash-table-string)))
+        (suffixes (:> HeadingSuffixes (make-hash-table-string)))
+        (references (:> LabelSet (make-hash-table-string)))
         (automatic []))
     (for-each
       (lambda ((entry : :pair)) => :void
-        (hash-put! references (car entry) #t))
+        (references.set! (car entry) #t))
       document.references)
 
     (def (unique-identifier (text : :string)) => :string
       (let* ((base (heading-identifier-base text))
              (prefix (if (string=? base "") "s" base)))
-        (if (and (not (string=? base "")) (not (hash-get identifiers base))) base
-            (let loop ((suffix (or (hash-get suffixes prefix) 1))) => :string
+        (if (and (not (string=? base "")) (not (identifiers.ref base #f))) base
+            (let loop ((suffix (suffixes.ref prefix 1))) => :string
               (let (candidate (string-append prefix "-" (number->string suffix)))
-                (if (hash-get identifiers candidate) (loop (+ suffix 1))
+                (if (identifiers.ref candidate #f) (loop (+ suffix 1))
                     (begin
-                      (hash-put! suffixes prefix (+ suffix 1))
+                      (suffixes.set! prefix (+ suffix 1))
                       candidate)))))))
 
     (def (visit (node : djot-node)) => :void
       (let (identifier (node-identifier node))
-        (when identifier (hash-put! identifiers identifier #t)))
+        (when identifier (identifiers.set! identifier #t)))
       (when (djot-container? node)
         (using (node :- djot-container) (for-each visit node.children)))
       (when (djot-heading? node)
@@ -130,9 +135,9 @@
                  (label (normalize-reference-label text)))
             (unless (and explicit (not (string=? explicit "")))
               (set! node.auto-attributes [(make-djot-attribute "id" identifier)]))
-            (hash-put! identifiers identifier #t)
-            (unless (hash-get references label)
-              (hash-put! references label #t)
+            (identifiers.set! identifier #t)
+            (unless (references.ref label #f)
+              (references.set! label #t)
               (set! automatic
                 (cons (cons label
                             (make-djot-reference [] [] #f label (string-append "#" identifier)))
@@ -147,7 +152,7 @@
 (defstruct section-frame
   ((node     : djot-section)
    (level    : :fixnum)
-   (reversed : :list)))
+   (reversed : List)))
 
 ;;; Sections exist only at document level, not inside quotes, divs, lists or notes.
 (def (sectionize! (document : djot-document)) => :void

@@ -23,19 +23,26 @@
    (size     : :integer   := (expt 2 22))     ; log file size rotation trigger
    (backlog  : :integer   := (expt 2 24))     ; aggregate backlog size
    (flush    : :flonum    := 0.1)             ; log flush interval, seconds
-   (compress : :procedure := compress-gzip)   ; file compressor procedure lambda (path) => path
+   (compress : (Fn (:string) :string) := compress-gzip)
    (write    : :procedure := format-log-line) ; record write procedure: lambda (BufferedWriter Record) => :fixnum
    (accept   : :procedure := accept-all)      ; record filter procedure: lambda (Record) => :boolean
    )
   final: #t)
+
+(defstruct BacklogFile
+  ((path : :string)
+   (size : :integer))
+  final: #t)
+
+(definstance BacklogQueue (QueueOf BacklogFile))
 
 (defclass (LogRotateSink BasicLogger)
   ((opt      :- LogRotateOpt)
    (thread   :- :thread)
    (path     :- :string)
    (size     :- :fixnum)
-   (backlog  :- :fixnum)
-   (backlogq :- Queue)
+   (backlog  :- :integer)
+   (backlogq :- BacklogQueue)
    (file     :- Writer)
    (buffer   :- BufferedWriter))
   final: #t)
@@ -77,38 +84,36 @@
 
 (defmethod {__start LogRotateSink}
   (lambda (self)
-    ;; prepare the log dir
-    (unless (file-exists? self.opt.dir)
-      (create-directory* self.opt.dir))
-    ;; prepare the backlog
-    (let* ((prefix (string-append self.opt.file "~"))
-           (files  (directory-files self.opt.dir))
-           (files  (filter-map
-                    (lambda (f)
-                      (let (f (path-expand f self.opt.dir))
-                        (and (string-prefix? prefix f)
-                             (cons f (file-info f)))))
-                    files))
-           (files (list-sort
-                   (lambda ((a :- :pair) (b :- :pair))
-                     (let ((tma (file-info-creation-time (cdr a)))
-                           (tmb (file-info-creation-time (cdr b))))
-                       (fl< (time->seconds tma)
-                            (time->seconds tmb))))
-                   files)))
-      (for-each
-        (lambda ((p :- :pair))
-          (let ((file (car p))
-                (size (file-info-size (cdr p))))
-            (set! self.backlog (+ self.backlog size))
-            (enqueue! self.backlogq (cons file size ))))
-        files)
-    ;; prepare the output file
-    {self.__prepare})))
+    (let* ((path (path-expand self.opt.file self.opt.dir))
+           (dir (path-directory path))
+           (prefix (string-append (path-strip-directory path) "~"))
+           (backlogq (BacklogQueue)))
+      (unless (file-exists? dir)
+        (create-directory* dir))
+      (let* ((files (filter-map
+                     (lambda (name)
+                       (and (string-prefix? prefix name)
+                            (let* ((file (path-expand name dir))
+                                   (info (file-info file))
+                                   (time (time->seconds (file-info-creation-time info))))
+                              (cons time (BacklogFile file (file-info-size info))))))
+                     (directory-files dir)))
+             (files (list-sort (lambda ((a :- :pair) (b :- :pair))
+                                 (fl< (car a) (car b)))
+                               files)))
+        (set! self.backlog
+          (foldl (lambda ((file :- :pair) total)
+                   (let (entry (cdr file) :- BacklogFile)
+                     (enqueue! backlogq entry)
+                     (+ total entry.size)))
+                 0 files))
+        (set! self.backlogq backlogq))
+      (set! self.path path)
+      {self.__prepare})))
 
 (defmethod {__prepare LogRotateSink}
   (lambda (self)
-    (let* ((path (or self.path (path-expand self.opt.file self.opt.dir)))
+    (let* ((path self.path)
            (exists? (file-exists? path))
            (size
             (if exists?
@@ -120,7 +125,6 @@
             (open-file-writer path flags: (if exists? O_APPEND O_CREAT)))
            (buffer
             (open-buffered-writer file)))
-      (set! self.path path)
       (set! self.size size)
       (set! self.file file)
       (set! self.buffer buffer))))
@@ -137,13 +141,13 @@
       (when (file-exists? next-file)
         (delete-file next-file))
       ;; adjust the backlog
-      (enqueue! self.backlogq (cons compressed-file compressed-size))
+      (enqueue! self.backlogq (BacklogFile compressed-file compressed-size))
       (let loop ((backlog backlog))
         (if (and (> backlog self.opt.backlog)
                  (non-empty-queue? self.backlogq))
-          (with ([file . size] (dequeue! self.backlogq))
-            (delete-file file)
-            (loop (- backlog size)))
+          (let (entry (dequeue! self.backlogq))
+            (delete-file entry.path)
+            (loop (- backlog entry.size)))
           (set! self.backlog backlog)))
       ;; prepare the output file
       {self.__prepare})))

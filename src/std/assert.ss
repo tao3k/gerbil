@@ -32,7 +32,7 @@
 
   ;; srcloc-string : Stx -> String
   (def (srcloc-string stx)
-    (def loc (stx-source stx))
+    (def loc (AST-locat stx))
     (cond (loc (call-with-output-string "" (cut ##display-locat loc #t <>)))
           (else "?"))))
 

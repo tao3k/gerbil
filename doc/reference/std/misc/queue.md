@@ -243,6 +243,19 @@ error
 ```
 :::
 
+## queue-remove!
+
+`(queue-remove! q pred)` searches in FIFO order and unlinks the first element for
+which `pred` returns true. It returns `#t` on removal and `#f` on a miss.
+The predicate must leave the queue intact. If it raises, the queue is unchanged.
+
+## queue-remove-all!
+
+`(queue-remove-all! q pred)` visits the elements in FIFO order, unlinks every
+match, and returns the number removed. The predicate must leave the queue intact.
+If it raises, earlier removals remain in effect. Both procedures preserve the
+order of retained elements and use constant extra space.
+
 ## queue->list
 ``` scheme
 (queue->list q) -> list

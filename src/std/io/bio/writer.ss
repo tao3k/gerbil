@@ -80,7 +80,8 @@
       (+ (expt-cache.get bits) int))
     int))
 
-(defwriter-ext (write-sint writer (int : :integer) (len : :fixnum))
+(defwriter-ext (write-sint writer (int : :integer)
+                           (len :~ signed-byte-width? :- :fixnum))
   (writer.write-uint (complement-output int len) len))
 
 (defwriter-ext (write-s8 writer (int : :fixnum))
@@ -101,13 +102,13 @@
 (defwriter-ext (write-f32 writer (float  : :flonum))
   (let (buf (buffer-cache.get 4))
     (__float32-bytes! buf float)
-    (begin0 (writer.write buf)
+    (begin0 (writer.write buf 0 4)
       (buffer-cache.put! buf))))
 
 (defwriter-ext (write-f64 writer (float  : :flonum))
   (let (buf (buffer-cache.get 8))
     (__float64-bytes! buf float)
-    (begin0 (writer.write buf)
+    (begin0 (writer.write buf 0 8)
       (buffer-cache.put! buf))))
 
 (def (bio-write-varuint (bio : basic-output-buffer) (uint : :integer) (max-bits : :fixnum))
@@ -268,7 +269,7 @@
 
 (defwriter-ext (write-char-utf8 writer (char : :char))
   (if (is-output-buffer-instance? writer)
-    (using (bio (&interface-instance-object writer) :- basic-input-buffer)
+    (using (bio (&interface-instance-object writer) :- basic-output-buffer)
       (__check-buffer-open! write-char-utf8 bio)
       (if (fx<= 4 (u8vector-length bio.buf))
         (__bio-write-char-utf8 bio char)
@@ -283,7 +284,7 @@
         (loop (fx+ i 1) (fx+ result wrote)))
       result)))
 
-(def (bio-write-string-utf8 (bio   : basic-input-buffer)
+(def (bio-write-string-utf8 (bio   : basic-output-buffer)
                             (str   : :string)
                             (start : :fixnum)
                             (end   : :fixnum))

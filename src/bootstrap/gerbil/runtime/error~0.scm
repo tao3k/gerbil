@@ -1,3618 +1,3300 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
-  (define gerbil/runtime/error::timestamp 1789839223)
-  (begin
-    (define Exception::t
-      (let ((__tmp151691 (list)))
-        (declare (not safe))
-        (make-class-type 'Exception::t 'Exception __tmp151691 '() '() '#f)))
-    (define Exception?
-      (let () (declare (not safe)) (__make-class-predicate Exception::t)))
-    (define make-Exception
-      (lambda _%$args151609%_
-        (apply make-instance Exception::t _%$args151609%_)))
-    (define StackTrace::t
-      (let ((__tmp151692 (list)))
-        (declare (not safe))
-        (make-class-type
-         'StackTrace::t
-         'StackTrace
-         __tmp151692
-         '(continuation)
-         '((transparent: . #t))
-         '#f)))
-    (define StackTrace?
-      (let () (declare (not safe)) (__make-class-predicate StackTrace::t)))
-    (define make-StackTrace
-      (lambda _%$args151606%_
-        (apply make-instance StackTrace::t _%$args151606%_)))
-    (define StackTrace-continuation
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor StackTrace::t 'continuation)))
-    (define StackTrace-continuation-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator StackTrace::t 'continuation)))
-    (define &StackTrace-continuation
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor StackTrace::t 'continuation)))
-    (define &StackTrace-continuation-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator StackTrace::t 'continuation)))
-    (define Error::t
-      (let ((__tmp151693 (list StackTrace::t Exception::t)))
-        (declare (not safe))
-        (make-class-type
-         'Error::t
-         'Error
-         __tmp151693
-         '(message irritants where)
-         '((transparent: . #t))
-         ':init!)))
-    (define Error?
-      (let () (declare (not safe)) (__make-class-predicate Error::t)))
-    (define make-Error
-      (lambda _%$args151603%_ (apply make-instance Error::t _%$args151603%_)))
-    (define Error-message
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor Error::t 'message)))
-    (define Error-irritants
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor Error::t 'irritants)))
-    (define Error-where
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor Error::t 'where)))
-    (define Error-continuation
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor Error::t 'continuation)))
-    (define Error-message-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator Error::t 'message)))
-    (define Error-irritants-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator Error::t 'irritants)))
-    (define Error-where-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator Error::t 'where)))
-    (define Error-continuation-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator Error::t 'continuation)))
-    (define &Error-message
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor Error::t 'message)))
-    (define &Error-irritants
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor Error::t 'irritants)))
-    (define &Error-where
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor Error::t 'where)))
-    (define &Error-continuation
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor Error::t 'continuation)))
-    (define &Error-message-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator Error::t 'message)))
-    (define &Error-irritants-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator Error::t 'irritants)))
-    (define &Error-where-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator Error::t 'where)))
-    (define &Error-continuation-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator Error::t 'continuation)))
-    (define ContractViolation::t
-      (let ((__tmp151694 (list Error::t)))
-        (declare (not safe))
-        (make-class-type
-         'ContractViolation::t
-         'ContractViolation
-         __tmp151694
-         '()
-         '()
-         ':init!)))
-    (define ContractViolation?
-      (let ()
-        (declare (not safe))
-        (__make-class-predicate ContractViolation::t)))
-    (define make-ContractViolation
-      (lambda _%$args151600%_
-        (apply make-instance ContractViolation::t _%$args151600%_)))
-    (define ContractViolation-message
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor ContractViolation::t 'message)))
-    (define ContractViolation-irritants
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor ContractViolation::t 'irritants)))
-    (define ContractViolation-where
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor ContractViolation::t 'where)))
-    (define ContractViolation-continuation
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor ContractViolation::t 'continuation)))
-    (define ContractViolation-message-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator ContractViolation::t 'message)))
-    (define ContractViolation-irritants-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator ContractViolation::t 'irritants)))
-    (define ContractViolation-where-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator ContractViolation::t 'where)))
-    (define ContractViolation-continuation-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator ContractViolation::t 'continuation)))
-    (define &ContractViolation-message
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor ContractViolation::t 'message)))
-    (define &ContractViolation-irritants
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor
-         ContractViolation::t
-         'irritants)))
-    (define &ContractViolation-where
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor ContractViolation::t 'where)))
-    (define &ContractViolation-continuation
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor
-         ContractViolation::t
-         'continuation)))
-    (define &ContractViolation-message-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator ContractViolation::t 'message)))
-    (define &ContractViolation-irritants-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator ContractViolation::t 'irritants)))
-    (define &ContractViolation-where-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator ContractViolation::t 'where)))
-    (define &ContractViolation-continuation-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator
-         ContractViolation::t
-         'continuation)))
-    (define RuntimeException::t
-      (let ((__tmp151695 (list StackTrace::t Exception::t)))
-        (declare (not safe))
-        (make-class-type
-         'RuntimeException::t
-         'RuntimeException
-         __tmp151695
-         '(exception)
-         '((transparent: . #t))
-         '#f)))
-    (define RuntimeException?
-      (let ()
-        (declare (not safe))
-        (__make-class-predicate RuntimeException::t)))
-    (define make-RuntimeException
-      (lambda _%$args151597%_
-        (apply make-instance RuntimeException::t _%$args151597%_)))
-    (define RuntimeException-exception
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor RuntimeException::t 'exception)))
-    (define RuntimeException-continuation
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-accessor RuntimeException::t 'continuation)))
-    (define RuntimeException-exception-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator RuntimeException::t 'exception)))
-    (define RuntimeException-continuation-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-mutator RuntimeException::t 'continuation)))
-    (define &RuntimeException-exception
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor RuntimeException::t 'exception)))
-    (define &RuntimeException-continuation
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-accessor
-         RuntimeException::t
-         'continuation)))
-    (define &RuntimeException-exception-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator RuntimeException::t 'exception)))
-    (define &RuntimeException-continuation-set!
-      (let ()
-        (declare (not safe))
-        (__make-class-slot-unchecked-mutator
-         RuntimeException::t
-         'continuation)))
-    (define gerbil-exception-handler-hook
-      (lambda (_%exn151592%_ _%continue151593%_)
-        (let ((_%exn151595%_ (wrap-runtime-exception _%exn151592%_)))
-          (declare (not safe))
-          (##repl-exception-handler-hook _%exn151595%_ _%continue151593%_))))
+  (define Exception::t
+    (let ((__tmp202385 (list)))
+      (##fast-call
+       make-class-type
+       'Exception::t
+       'Exception
+       __tmp202385
+       '()
+       '()
+       '#f)))
+  (define Exception?
+    (let () (##fast-call __make-class-predicate Exception::t)))
+  (define make-Exception
+    (lambda _%$args202311%_
+      (##apply make-instance Exception::t _%$args202311%_)))
+  (define StackTrace::t
+    (let ((__tmp202386 (list)))
+      (##fast-call
+       make-class-type
+       'StackTrace::t
+       'StackTrace
+       __tmp202386
+       '(continuation)
+       '((transparent: . #t))
+       '#f)))
+  (define StackTrace?
+    (let () (##fast-call __make-class-predicate StackTrace::t)))
+  (define make-StackTrace
+    (lambda _%$args202308%_
+      (##apply make-instance StackTrace::t _%$args202308%_)))
+  (define StackTrace-continuation
     (let ()
-      (declare (not safe))
-      (##primordial-exception-handler-hook-set! gerbil-exception-handler-hook))
-    (define raise
-      (lambda (_%exn151588%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? StackTrace::t _%exn151588%_))
-            (if (let ()
-                  (declare (not safe))
-                  (unchecked-slot-ref _%exn151588%_ 'continuation))
-                '#!void
-                (let ((__tmp151696
-                       (lambda (_%cont151590%_)
-                         (let ()
-                           (declare (not safe))
-                           (unchecked-slot-set!
-                            _%exn151588%_
-                            'continuation
-                            _%cont151590%_)))))
-                  (declare (not safe))
-                  (##continuation-capture __tmp151696)))
-            '#!void)
-        (let () (declare (not safe)) (##raise _%exn151588%_))))
-    (define error
-      (lambda (_%message151585%_ . _%irritants151586%_)
-        (raise (let ((__obj151688
-                      (let ()
-                        (declare (not safe))
-                        (##structure Error::t '#f '#f '#f '#f))))
-                 (Error:::init!
-                  __obj151688
-                  _%message151585%_
-                  'irritants:
-                  _%irritants151586%_)
-                 __obj151688))))
-    (define __raise-contract-violation-error__%
-      (lambda (_%@@keywords151560%_
-               _%$%ctx151555151561%_
-               _%$%contract-expr151556151562%_
-               _%$%value151557151563%_
-               _%message151564%_)
-        (let* ((_%ctx151566%_
-                (if (eq? _%$%ctx151555151561%_ absent-value)
-                    '#f
-                    _%$%ctx151555151561%_))
-               (_%contract-expr151568%_
-                (if (eq? _%$%contract-expr151556151562%_ absent-value)
-                    '#f
-                    _%$%contract-expr151556151562%_))
-               (_%value151570%_
-                (if (eq? _%$%value151557151563%_ absent-value)
-                    '#f
-                    _%$%value151557151563%_)))
-          (raise (let ((__obj151689
-                        (let ()
-                          (declare (not safe))
-                          (##structure ContractViolation::t '#f '#f '#f '#f))))
-                   (ContractViolation:::init!
-                    __obj151689
-                    _%message151564%_
-                    'where:
-                    _%ctx151566%_
-                    'irritants:
-                    (cons 'contract:
-                          (cons _%contract-expr151568%_
-                                (cons 'value: (cons _%value151570%_ '())))))
-                   __obj151689)))))
-    (define __raise-contract-violation-error__@
-      (lambda (_%@@keywords151575%_ . _%args151576%_)
-        (apply __raise-contract-violation-error__%
-               _%@@keywords151575%_
-               (let ()
-                 (declare (not safe))
-                 (symbolic-table-ref
-                  _%@@keywords151575%_
-                  'context:
-                  absent-value))
-               (let ()
-                 (declare (not safe))
-                 (symbolic-table-ref
-                  _%@@keywords151575%_
-                  'contract:
-                  absent-value))
-               (let ()
-                 (declare (not safe))
-                 (symbolic-table-ref
-                  _%@@keywords151575%_
-                  'value:
-                  absent-value))
-               _%args151576%_)))
-    (define __raise-contract-violation-error
-      (lambda _%$%args151558151582%_
-        (apply keyword-dispatch
-               '#(context: #f value: contract:)
-               __raise-contract-violation-error__@
-               _%$%args151558151582%_)))
-    (set! raise-contract-violation-error __raise-contract-violation-error)
-    (define contract-violation-error? ContractViolation?)
-    (define __with-exception-handler
-      (lambda (_%handler151529%_ _%thunk151530%_)
-        (let* ((_%handler151533%_ _%handler151529%_)
-               (_%thunk151541%_ _%thunk151530%_)
-               (__tmp151697
-                (lambda (_%exn151550%_)
-                  (let ((_%exn151552%_ (wrap-runtime-exception _%exn151550%_)))
-                    (declare (not safe))
-                    (_%handler151533%_ _%exn151552%_)))))
-          (declare (not safe))
-          (##with-exception-handler __tmp151697 _%thunk151541%_))))
-    (define with-exception-handler
-      (lambda (_%handler151504%_ _%thunk151505%_)
-        (if (procedure? _%handler151504%_)
-            (let ((_%handler151509%_ _%handler151504%_))
-              (if (procedure? _%thunk151505%_)
-                  (let ((_%thunk151519%_ _%thunk151505%_))
-                    (__with-exception-handler
-                     _%handler151509%_
-                     _%thunk151519%_))
-                  (begin
-                    (raise-contract-violation-error
-                     '"contract violation"
-                     'context:
-                     '"\"gerbil/runtime/error.ss\"@60.54-60.59"
-                     'contract:
-                     'procedure?
-                     'value:
-                     _%thunk151505%_)
-                    '#!void)))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/error.ss\"@60.31-60.38"
-               'contract:
-               'procedure?
-               'value:
-               _%handler151504%_)
-              '#!void))))
-    (define __with-catch
-      (lambda (_%handler151446%_ _%thunk151447%_)
-        (let* ((_%handler151450%_ _%handler151446%_)
-               (_%thunk151458%_ _%thunk151447%_)
-               (__tmp151698
-                (lambda (_%cont151467%_)
-                  (let* ((_%handler151471%_
-                          (lambda (_%exn151469%_)
-                            (let ()
-                              (declare (not safe))
-                              (##continuation-graft
-                               _%cont151467%_
-                               _%handler151450%_
-                               _%exn151469%_))))
-                         (_%thunk151474%_ _%thunk151458%_)
-                         (_%handler151479%_ _%handler151471%_)
-                         (_%thunk151494%_ _%thunk151474%_))
-                    (__with-exception-handler
-                     _%handler151479%_
-                     _%thunk151494%_)))))
-          (declare (not safe))
-          (##continuation-capture __tmp151698))))
-    (define with-catch
-      (lambda (_%handler151421%_ _%thunk151422%_)
-        (if (procedure? _%handler151421%_)
-            (let ((_%handler151426%_ _%handler151421%_))
-              (if (procedure? _%thunk151422%_)
-                  (let ((_%thunk151436%_ _%thunk151422%_))
-                    (__with-catch _%handler151426%_ _%thunk151436%_))
-                  (begin
-                    (raise-contract-violation-error
-                     '"contract violation"
-                     'context:
-                     '"\"gerbil/runtime/error.ss\"@67.42-67.47"
-                     'contract:
-                     'procedure?
-                     'value:
-                     _%thunk151422%_)
-                    '#!void)))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/error.ss\"@67.19-67.26"
-               'contract:
-               'procedure?
-               'value:
-               _%handler151421%_)
-              '#!void))))
-    (define with-exception-catcher with-catch)
-    (define wrap-runtime-exception
-      (lambda (_%exn151408%_)
-        (if (or (heap-overflow-exception? _%exn151408%_)
-                (stack-overflow-exception? _%exn151408%_))
-            _%exn151408%_
-            (if (let ()
-                  (declare (not safe))
-                  (class-instance? Exception::t _%exn151408%_))
-                _%exn151408%_
-                (if (macro-exception? _%exn151408%_)
-                    (let ((_%rte151416%_
-                           (let ((__obj151690
-                                  (let ()
-                                    (declare (not safe))
-                                    (##structure
-                                     RuntimeException::t
-                                     '#f
-                                     '#f))))
-                             (let ()
-                               (declare (not safe))
-                               (##unchecked-structure-set!
-                                __obj151690
-                                _%exn151408%_
-                                '2
-                                '#f
-                                '#f))
-                             __obj151690)))
-                      (let ((__tmp151699
-                             (lambda (_%cont151418%_)
-                               (let ((__tmp151700
-                                      (let ()
-                                        (declare (not safe))
-                                        (##continuation-next _%cont151418%_))))
-                                 (declare (not safe))
-                                 (unchecked-slot-set!
-                                  _%rte151416%_
-                                  'continuation
-                                  __tmp151700)))))
-                        (declare (not safe))
-                        (##continuation-capture __tmp151699))
-                      _%rte151416%_)
-                    _%exn151408%_)))))
-    (define exception? Exception?)
-    (define error? Error?)
-    (define error-object?
-      (lambda (_%obj151403%_)
-        (let ((_%$e151405%_
-               (let ()
-                 (declare (not safe))
-                 (class-instance? Error::t _%obj151403%_))))
-          (if _%$e151405%_ _%$e151405%_ (error-exception? _%obj151403%_)))))
-    (define error-message
-      (lambda (_%obj151362%_)
-        (let ((_%$e151398%_
-               (let* ((_%obj151364%_ _%obj151362%_)
-                      (_%slot151367%_ 'message)
-                      (_%E151370%_ false)
-                      (_%slot151375%_ _%slot151367%_)
-                      (_%E151388%_ _%E151370%_))
-                 (declare (not safe))
-                 (__slot-ref__% _%obj151364%_ _%slot151375%_ _%E151388%_))))
-          (if _%$e151398%_
-              _%$e151398%_
-              (if (error-exception? _%obj151362%_)
-                  (error-exception-message _%obj151362%_)
-                  '#f)))))
-    (define error-irritants
-      (lambda (_%obj151357%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? Error::t _%obj151357%_))
-            (let ()
-              (declare (not safe))
-              (unchecked-slot-ref _%obj151357%_ 'irritants))
-            (if (error-exception? _%obj151357%_)
-                (error-exception-parameters _%obj151357%_)
-                '#f))))
-    (define error-trace
-      (lambda (_%obj151355%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? Error::t _%obj151355%_))
-            (let ()
-              (declare (not safe))
-              (unchecked-slot-ref _%obj151355%_ 'where))
-            '#f)))
-    (define display-exception__%
-      (lambda (_%e151316%_ _%port151317%_)
-        (let ((_%$e151339%_
-               (let* ((_%obj151319%_ _%e151316%_)
-                      (_%id151322%_ 'display-exception)
-                      (_%id151327%_ _%id151322%_))
-                 (declare (not safe))
-                 (__method-ref _%obj151319%_ _%id151327%_))))
-          (if _%$e151339%_
-              (_%$e151339%_ _%e151316%_ _%port151317%_)
-              (let ()
-                (declare (not safe))
-                (##default-display-exception _%e151316%_ _%port151317%_))))))
-    (define display-exception__0
-      (lambda (_%e151348%_)
-        (let ((_%port151350%_ (current-error-port)))
-          (display-exception__% _%e151348%_ _%port151350%_))))
-    (define display-exception
-      (lambda _g151701_
-        (let ((_g151702_ (let () (declare (not safe)) (##length _g151701_))))
-          (cond ((let () (declare (not safe)) (##fx= _g151702_ 1))
-                 (apply display-exception__0 _g151701_))
-                ((let () (declare (not safe)) (##fx= _g151702_ 2))
-                 (apply display-exception__% _g151701_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  display-exception
-                  _g151701_))))))
+      (##fast-call __make-class-slot-accessor StackTrace::t 'continuation)))
+  (define StackTrace-continuation-set!
     (let ()
-      (declare (not safe))
-      (##display-exception-hook-set! display-exception))
-    (define Error:::init!
-      (lambda (_%self151294%_ _%message151295%_ . _%rest151296%_)
-        (let* ((_%self151299%_ _%self151294%_)
-               (_%message151313%_
-                (if (string? _%message151295%_)
-                    _%message151295%_
-                    (call-with-output-string
-                     '""
-                     (lambda (_%$%g151308151310%_)
-                       (display _%message151295%_ _%$%g151308151310%_))))))
-          (let ()
-            (declare (not safe))
-            (unchecked-slot-set! _%self151299%_ 'message _%message151313%_))
-          (apply class-instance-init! _%self151299%_ _%rest151296%_))))
-    (define Error:::init!::specialize
-      (lambda (__klass151611 __method-table151612)
-        (let ((__message151613
-               (let ((__slot151614
-                      (let ()
-                        (declare (not safe))
-                        (class-slot-offset __klass151611 'message))))
-                 (if __slot151614
-                     __slot151614
-                     (error '"Unknown slot" 'message)))))
-          (lambda (_%self151294%_ _%message151295%_ . _%rest151296%_)
-            (let* ((_%self151299%_ _%self151294%_)
-                   (_%message151313%_
-                    (if (string? _%message151295%_)
-                        _%message151295%_
-                        (call-with-output-string
-                         '""
-                         (lambda (_%$%g151308151310%_)
-                           (display _%message151295%_ _%$%g151308151310%_))))))
-              (let ()
-                (declare (not safe))
-                (##unchecked-structure-set!
-                 _%self151299%_
-                 _%message151313%_
-                 __message151613
-                 '#f
-                 '#f))
-              (apply class-instance-init! _%self151299%_ _%rest151296%_))))))
+      (##fast-call __make-class-slot-mutator StackTrace::t 'continuation)))
+  (define &StackTrace-continuation
     (let ()
-      (declare (not safe))
-      (bind-specializer! Error:::init! Error:::init!::specialize))
+      (##fast-call
+       __make-class-slot-unchecked-accessor
+       StackTrace::t
+       'continuation)))
+  (define &StackTrace-continuation-set!
     (let ()
-      (declare (not safe))
-      (__bind-method!__% Error::t ':init! Error:::init! '#f))
-    (define ContractViolation:::init! Error:::init!)
+      (##fast-call
+       __make-class-slot-unchecked-mutator
+       StackTrace::t
+       'continuation)))
+  (define Error::t
+    (let ((__tmp202387 (list StackTrace::t Exception::t)))
+      (##fast-call
+       make-class-type
+       'Error::t
+       'Error
+       __tmp202387
+       '(message irritants where)
+       '((transparent: . #t))
+       ':init!)))
+  (define Error? (let () (##fast-call __make-class-predicate Error::t)))
+  (define make-Error
+    (lambda _%$args202305%_ (##apply make-instance Error::t _%$args202305%_)))
+  (define Error-message
+    (let () (##fast-call __make-class-slot-accessor Error::t 'message)))
+  (define Error-irritants
+    (let () (##fast-call __make-class-slot-accessor Error::t 'irritants)))
+  (define Error-where
+    (let () (##fast-call __make-class-slot-accessor Error::t 'where)))
+  (define Error-continuation
+    (let () (##fast-call __make-class-slot-accessor Error::t 'continuation)))
+  (define Error-message-set!
+    (let () (##fast-call __make-class-slot-mutator Error::t 'message)))
+  (define Error-irritants-set!
+    (let () (##fast-call __make-class-slot-mutator Error::t 'irritants)))
+  (define Error-where-set!
+    (let () (##fast-call __make-class-slot-mutator Error::t 'where)))
+  (define Error-continuation-set!
+    (let () (##fast-call __make-class-slot-mutator Error::t 'continuation)))
+  (define &Error-message
     (let ()
-      (declare (not safe))
-      (__bind-method!__%
-       ContractViolation::t
-       ':init!
-       ContractViolation:::init!
-       '#f))
-    (define dump-stack-trace? (make-parameter '#f))
-    (define Error::display-exception
-      (lambda (_%self150999%_ _%port151000%_)
-        (let ((_%self151003%_ _%self150999%_))
-          (let ((_%tmp-port151013%_ (open-output-string))
-                (_%display-error-newline151014%_
-                 (> (output-port-column _%port151000%_) '0)))
-            (fix-port-width! _%tmp-port151013%_)
-            (let ((__tmp151703
-                   (lambda ()
-                     (if _%display-error-newline151014%_ (newline) '#!void)
-                     (display '"*** ERROR IN ")
-                     (let ((_%$e151017%_
-                            (let ()
-                              (declare (not safe))
-                              (unchecked-slot-ref _%self151003%_ 'where))))
-                       (if _%$e151017%_ (display _%$e151017%_) (display '"?")))
-                     (let ((__tmp151704
-                            (let ((__tmp151705
-                                   (let ((_%obj151021%_ _%self151003%_))
-                                     (if (let ()
-                                           (declare (not safe))
-                                           (object? _%obj151021%_))
-                                         (let ((_%obj151026%_ _%obj151021%_))
-                                           (declare (not safe))
-                                           (__object-class _%obj151026%_))
-                                         (begin
-                                           (raise-contract-violation-error
-                                            '"contract violation"
-                                            'context:
-                                            'gerbil/runtime/error
-                                            'contract:
-                                            'object?
-                                            'value:
-                                            _%obj151021%_)
-                                           '#!void)))))
-                              (declare (not safe))
-                              (##type-name __tmp151705))))
-                       (declare (not safe))
-                       (display* '" [" __tmp151704 '"]: "))
-                     (let ((__tmp151706
-                            (let ()
-                              (declare (not safe))
-                              (unchecked-slot-ref _%self151003%_ 'message))))
-                       (declare (not safe))
-                       (displayln __tmp151706))
-                     (let ((_%irritants151041%_
-                            (let ()
-                              (declare (not safe))
-                              (unchecked-slot-ref _%self151003%_ 'irritants))))
-                       (if (null? _%irritants151041%_)
-                           '#!void
-                           (begin
-                             (display '"--- irritants: ")
-                             (for-each
-                              (lambda (_%obj151043%_)
-                                (if (u8vector? _%obj151043%_)
-                                    (let ((__tmp151707
-                                           (cons '<u8vector>
-                                                 (cons (let ()
-                                                         (declare (not safe))
-                                                         (##u8vector-length
-                                                          _%obj151043%_))
-                                                       '()))))
-                                      (declare (not safe))
-                                      (##write __tmp151707))
-                                    (let ()
-                                      (declare (not safe))
-                                      (##write _%obj151043%_)))
-                                (let ()
-                                  (declare (not safe))
-                                  (##write-char '#\space)))
-                              _%irritants151041%_)
-                             (newline))))
-                     (if (let () (declare (not safe)) (dump-stack-trace?))
-                         (let ((_%$%cont151044151046%_
-                                (let ()
-                                  (declare (not safe))
-                                  (unchecked-slot-ref
-                                   _%self151003%_
-                                   'continuation))))
-                           (if _%$%cont151044151046%_
-                               (let ((_%cont151048%_ _%$%cont151044151046%_))
-                                 (let ()
-                                   (declare (not safe))
-                                   (displayln '"--- continuation backtrace:"))
-                                 (display-continuation-backtrace
-                                  _%cont151048%_))
-                               '#f))
-                         '#!void))))
-              (declare (not safe))
-              (call-with-parameters__1
-               __tmp151703
-               current-output-port
-               _%tmp-port151013%_))
-            (let ((__tmp151708 (get-output-string _%tmp-port151013%_)))
-              (declare (not safe))
-              (##write-string __tmp151708 _%port151000%_))))))
-    (define Error::display-exception::specialize
-      (lambda (__klass151615 __method-table151616)
-        (let ((__message151617
-               (let ((__slot151621
-                      (let ()
-                        (declare (not safe))
-                        (class-slot-offset __klass151615 'message))))
-                 (if __slot151621
-                     __slot151621
-                     (error '"Unknown slot" 'message))))
-              (__where151618
-               (let ((__slot151622
-                      (let ()
-                        (declare (not safe))
-                        (class-slot-offset __klass151615 'where))))
-                 (if __slot151622
-                     __slot151622
-                     (error '"Unknown slot" 'where))))
-              (__continuation151619
-               (let ((__slot151623
-                      (let ()
-                        (declare (not safe))
-                        (class-slot-offset __klass151615 'continuation))))
-                 (if __slot151623
-                     __slot151623
-                     (error '"Unknown slot" 'continuation))))
-              (__irritants151620
-               (let ((__slot151624
-                      (let ()
-                        (declare (not safe))
-                        (class-slot-offset __klass151615 'irritants))))
-                 (if __slot151624
-                     __slot151624
-                     (error '"Unknown slot" 'irritants)))))
-          (lambda (_%self150999%_ _%port151000%_)
-            (let ((_%self151003%_ _%self150999%_))
-              (let ((_%tmp-port151013%_ (open-output-string))
-                    (_%display-error-newline151014%_
-                     (> (output-port-column _%port151000%_) '0)))
-                (fix-port-width! _%tmp-port151013%_)
-                (let ((__tmp151709
-                       (lambda ()
-                         (if _%display-error-newline151014%_ (newline) '#!void)
-                         (display '"*** ERROR IN ")
-                         (let ((_%$e151017%_
-                                (let ()
-                                  (declare (not safe))
-                                  (##unchecked-structure-ref
-                                   _%self151003%_
-                                   __where151618
-                                   '#f
-                                   '#f))))
-                           (if _%$e151017%_
-                               (display _%$e151017%_)
-                               (display '"?")))
-                         (let ((__tmp151710
-                                (let ((__tmp151711
-                                       (let ((_%obj151021%_ _%self151003%_))
-                                         (if (let ()
-                                               (declare (not safe))
-                                               (object? _%obj151021%_))
-                                             (let ((_%obj151026%_
-                                                    _%obj151021%_))
-                                               (declare (not safe))
-                                               (__object-class _%obj151026%_))
-                                             (begin
-                                               (raise-contract-violation-error
-                                                '"contract violation"
-                                                'context:
-                                                'gerbil/runtime/error
-                                                'contract:
-                                                'object?
-                                                'value:
-                                                _%obj151021%_)
-                                               '#!void)))))
-                                  (declare (not safe))
-                                  (##type-name __tmp151711))))
-                           (declare (not safe))
-                           (display* '" [" __tmp151710 '"]: "))
-                         (let ((__tmp151712
-                                (let ()
-                                  (declare (not safe))
-                                  (##unchecked-structure-ref
-                                   _%self151003%_
-                                   __message151617
-                                   '#f
-                                   '#f))))
-                           (declare (not safe))
-                           (displayln __tmp151712))
-                         (let ((_%irritants151041%_
-                                (let ()
-                                  (declare (not safe))
-                                  (##unchecked-structure-ref
-                                   _%self151003%_
-                                   __irritants151620
-                                   '#f
-                                   '#f))))
-                           (if (null? _%irritants151041%_)
-                               '#!void
-                               (begin
-                                 (display '"--- irritants: ")
-                                 (for-each
-                                  (lambda (_%obj151043%_)
-                                    (if (u8vector? _%obj151043%_)
-                                        (let ((__tmp151713
-                                               (cons '<u8vector>
-                                                     (cons (let ()
-                                                             (declare
-                                                               (not safe))
-                                                             (##u8vector-length
-                                                              _%obj151043%_))
-                                                           '()))))
-                                          (declare (not safe))
-                                          (##write __tmp151713))
-                                        (let ()
-                                          (declare (not safe))
-                                          (##write _%obj151043%_)))
-                                    (let ()
-                                      (declare (not safe))
-                                      (##write-char '#\space)))
-                                  _%irritants151041%_)
-                                 (newline))))
-                         (if (let () (declare (not safe)) (dump-stack-trace?))
-                             (let ((_%$%cont151044151046%_
-                                    (let ()
-                                      (declare (not safe))
-                                      (##unchecked-structure-ref
-                                       _%self151003%_
-                                       __continuation151619
-                                       '#f
-                                       '#f))))
-                               (if _%$%cont151044151046%_
-                                   (let ((_%cont151048%_
-                                          _%$%cont151044151046%_))
-                                     (let ()
-                                       (declare (not safe))
-                                       (displayln
-                                        '"--- continuation backtrace:"))
-                                     (display-continuation-backtrace
-                                      _%cont151048%_))
-                                   '#f))
-                             '#!void))))
-                  (declare (not safe))
-                  (call-with-parameters__1
-                   __tmp151709
-                   current-output-port
-                   _%tmp-port151013%_))
-                (let ((__tmp151714 (get-output-string _%tmp-port151013%_)))
-                  (declare (not safe))
-                  (##write-string __tmp151714 _%port151000%_))))))))
+      (##fast-call __make-class-slot-unchecked-accessor Error::t 'message)))
+  (define &Error-irritants
     (let ()
-      (declare (not safe))
-      (bind-specializer!
-       Error::display-exception
-       Error::display-exception::specialize))
+      (##fast-call __make-class-slot-unchecked-accessor Error::t 'irritants)))
+  (define &Error-where
     (let ()
-      (declare (not safe))
-      (__bind-method!__%
+      (##fast-call __make-class-slot-unchecked-accessor Error::t 'where)))
+  (define &Error-continuation
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-accessor
        Error::t
-       'display-exception
-       Error::display-exception
-       '#t))
-    (define RuntimeException::display-exception
-      (lambda (_%self150856%_ _%port150857%_)
-        (let* ((_%self150860%_ _%self150856%_)
-               (_%tmp-port150870%_ (open-output-string)))
-          (fix-port-width! _%tmp-port150870%_)
-          (let ((__tmp151715
-                 (let ()
-                   (declare (not safe))
-                   (unchecked-slot-ref _%self150860%_ 'exception))))
-            (declare (not safe))
-            (##default-display-exception __tmp151715 _%tmp-port150870%_))
-          (if (let () (declare (not safe)) (dump-stack-trace?))
-              (let ((_%$%cont150871150873%_
-                     (let ()
-                       (declare (not safe))
-                       (unchecked-slot-ref _%self150860%_ 'continuation))))
-                (if _%$%cont150871150873%_
-                    (let ((_%cont150875%_ _%$%cont150871150873%_))
-                      (display '"--- continuation backtrace:"
-                               _%tmp-port150870%_)
-                      (newline _%tmp-port150870%_)
-                      (display-continuation-backtrace
-                       _%cont150875%_
-                       _%tmp-port150870%_))
-                    '#f))
-              '#!void)
-          (let ((__tmp151716 (get-output-string _%tmp-port150870%_)))
-            (declare (not safe))
-            (##write-string __tmp151716 _%port150857%_)))))
-    (define RuntimeException::display-exception::specialize
-      (lambda (__klass151625 __method-table151626)
-        (let ((__exception151627
-               (let ((__slot151629
-                      (let ()
-                        (declare (not safe))
-                        (class-slot-offset __klass151625 'exception))))
-                 (if __slot151629
-                     __slot151629
-                     (error '"Unknown slot" 'exception))))
-              (__continuation151628
-               (let ((__slot151630
-                      (let ()
-                        (declare (not safe))
-                        (class-slot-offset __klass151625 'continuation))))
-                 (if __slot151630
-                     __slot151630
-                     (error '"Unknown slot" 'continuation)))))
-          (lambda (_%self150856%_ _%port150857%_)
-            (let* ((_%self150860%_ _%self150856%_)
-                   (_%tmp-port150870%_ (open-output-string)))
-              (fix-port-width! _%tmp-port150870%_)
-              (let ((__tmp151717
-                     (let ()
-                       (declare (not safe))
-                       (##unchecked-structure-ref
-                        _%self150860%_
-                        __exception151627
-                        '#f
-                        '#f))))
-                (declare (not safe))
-                (##default-display-exception __tmp151717 _%tmp-port150870%_))
-              (if (let () (declare (not safe)) (dump-stack-trace?))
-                  (let ((_%$%cont150871150873%_
-                         (let ()
-                           (declare (not safe))
-                           (##unchecked-structure-ref
-                            _%self150860%_
-                            __continuation151628
-                            '#f
-                            '#f))))
-                    (if _%$%cont150871150873%_
-                        (let ((_%cont150875%_ _%$%cont150871150873%_))
-                          (display '"--- continuation backtrace:"
-                                   _%tmp-port150870%_)
-                          (newline _%tmp-port150870%_)
-                          (display-continuation-backtrace
-                           _%cont150875%_
-                           _%tmp-port150870%_))
-                        '#f))
-                  '#!void)
-              (let ((__tmp151718 (get-output-string _%tmp-port150870%_)))
-                (declare (not safe))
-                (##write-string __tmp151718 _%port150857%_)))))))
+       'continuation)))
+  (define &Error-message-set!
     (let ()
-      (declare (not safe))
-      (bind-specializer!
-       RuntimeException::display-exception
-       RuntimeException::display-exception::specialize))
+      (##fast-call __make-class-slot-unchecked-mutator Error::t 'message)))
+  (define &Error-irritants-set!
     (let ()
-      (declare (not safe))
-      (__bind-method!__%
+      (##fast-call __make-class-slot-unchecked-mutator Error::t 'irritants)))
+  (define &Error-where-set!
+    (let () (##fast-call __make-class-slot-unchecked-mutator Error::t 'where)))
+  (define &Error-continuation-set!
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-mutator
+       Error::t
+       'continuation)))
+  (define ContractViolation::t
+    (let ((__tmp202388 (list Error::t)))
+      (##fast-call
+       make-class-type
+       'ContractViolation::t
+       'ContractViolation
+       __tmp202388
+       '()
+       '()
+       ':init!)))
+  (define ContractViolation?
+    (let () (##fast-call __make-class-predicate ContractViolation::t)))
+  (define make-ContractViolation
+    (lambda _%$args202302%_
+      (##apply make-instance ContractViolation::t _%$args202302%_)))
+  (define ContractViolation-continuation
+    (let ()
+      (##fast-call
+       __make-class-slot-accessor
+       ContractViolation::t
+       'continuation)))
+  (define ContractViolation-message
+    (let ()
+      (##fast-call __make-class-slot-accessor ContractViolation::t 'message)))
+  (define ContractViolation-irritants
+    (let ()
+      (##fast-call
+       __make-class-slot-accessor
+       ContractViolation::t
+       'irritants)))
+  (define ContractViolation-where
+    (let ()
+      (##fast-call __make-class-slot-accessor ContractViolation::t 'where)))
+  (define ContractViolation-continuation-set!
+    (let ()
+      (##fast-call
+       __make-class-slot-mutator
+       ContractViolation::t
+       'continuation)))
+  (define ContractViolation-message-set!
+    (let ()
+      (##fast-call __make-class-slot-mutator ContractViolation::t 'message)))
+  (define ContractViolation-irritants-set!
+    (let ()
+      (##fast-call __make-class-slot-mutator ContractViolation::t 'irritants)))
+  (define ContractViolation-where-set!
+    (let ()
+      (##fast-call __make-class-slot-mutator ContractViolation::t 'where)))
+  (define &ContractViolation-continuation
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-accessor
+       ContractViolation::t
+       'continuation)))
+  (define &ContractViolation-message
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-accessor
+       ContractViolation::t
+       'message)))
+  (define &ContractViolation-irritants
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-accessor
+       ContractViolation::t
+       'irritants)))
+  (define &ContractViolation-where
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-accessor
+       ContractViolation::t
+       'where)))
+  (define &ContractViolation-continuation-set!
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-mutator
+       ContractViolation::t
+       'continuation)))
+  (define &ContractViolation-message-set!
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-mutator
+       ContractViolation::t
+       'message)))
+  (define &ContractViolation-irritants-set!
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-mutator
+       ContractViolation::t
+       'irritants)))
+  (define &ContractViolation-where-set!
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-mutator
+       ContractViolation::t
+       'where)))
+  (define RuntimeException::t
+    (let ((__tmp202389 (list StackTrace::t Exception::t)))
+      (##fast-call
+       make-class-type
+       'RuntimeException::t
+       'RuntimeException
+       __tmp202389
+       '(exception)
+       '((transparent: . #t))
+       '#f)))
+  (define RuntimeException?
+    (let () (##fast-call __make-class-predicate RuntimeException::t)))
+  (define make-RuntimeException
+    (lambda _%$args202299%_
+      (##apply make-instance RuntimeException::t _%$args202299%_)))
+  (define RuntimeException-exception
+    (let ()
+      (##fast-call __make-class-slot-accessor RuntimeException::t 'exception)))
+  (define RuntimeException-continuation
+    (let ()
+      (##fast-call
+       __make-class-slot-accessor
        RuntimeException::t
-       'display-exception
-       RuntimeException::display-exception
-       '#f))
-    (define fix-port-width!
-      (lambda (_%port150728%_)
-        (if (macro-character-port? _%port150728%_)
-            (let ((_%old-width150730%_
-                   (macro-character-port-output-width _%port150728%_)))
-              (macro-character-port-output-width-set!
-               _%port150728%_
-               (lambda (_%port150732%_) '512))
-              _%old-width150730%_)
-            '#!void)))
-    (define reset-port-width!
-      (lambda (_%port150725%_ _%old-width150726%_)
-        (if (macro-character-port? _%port150725%_)
+       'continuation)))
+  (define RuntimeException-exception-set!
+    (let ()
+      (##fast-call __make-class-slot-mutator RuntimeException::t 'exception)))
+  (define RuntimeException-continuation-set!
+    (let ()
+      (##fast-call
+       __make-class-slot-mutator
+       RuntimeException::t
+       'continuation)))
+  (define &RuntimeException-exception
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-accessor
+       RuntimeException::t
+       'exception)))
+  (define &RuntimeException-continuation
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-accessor
+       RuntimeException::t
+       'continuation)))
+  (define &RuntimeException-exception-set!
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-mutator
+       RuntimeException::t
+       'exception)))
+  (define &RuntimeException-continuation-set!
+    (let ()
+      (##fast-call
+       __make-class-slot-unchecked-mutator
+       RuntimeException::t
+       'continuation)))
+  (define gerbil-exception-handler-hook
+    (lambda (_%exn202294%_ _%continue202295%_)
+      (let ((_%exn202297%_ (wrap-runtime-exception _%exn202294%_)))
+        (##repl-exception-handler-hook _%exn202297%_ _%continue202295%_))))
+  (##primordial-exception-handler-hook-set! gerbil-exception-handler-hook)
+  (define raise
+    (lambda (_%exn202290%_)
+      (if (let () (##fast-call class-instance? StackTrace::t _%exn202290%_))
+          (if (let ()
+                (##fast-call unchecked-slot-ref _%exn202290%_ 'continuation))
+              '#!void
+              (##continuation-capture
+               (lambda (_%cont202292%_)
+                 (let ()
+                   (##fast-call
+                    unchecked-slot-set!
+                    _%exn202290%_
+                    'continuation
+                    _%cont202292%_)))))
+          '#!void)
+      (##raise _%exn202290%_)
+      (##thread-end-with-uncaught-exception! _%exn202290%_)
+      '#!void))
+  (define raise-continuable
+    (lambda (_%exn202286%_)
+      (if (let () (##fast-call class-instance? StackTrace::t _%exn202286%_))
+          (if (let ()
+                (##fast-call unchecked-slot-ref _%exn202286%_ 'continuation))
+              '#!void
+              (##continuation-capture
+               (lambda (_%cont202288%_)
+                 (let ()
+                   (##fast-call
+                    unchecked-slot-set!
+                    _%exn202286%_
+                    'continuation
+                    _%cont202288%_)))))
+          '#!void)
+      (##raise _%exn202286%_)))
+  (define error
+    (lambda (_%message202283%_ . _%irritants202284%_)
+      (raise (let ((__obj202372 (##structure Error::t '#f '#f '#f '#f)))
+               (Error:::init!
+                __obj202372
+                _%message202283%_
+                'irritants:
+                _%irritants202284%_)
+               __obj202372))))
+  (define __raise-contract-violation-error__%
+    (lambda (_%@@keywords202258%_
+             _%$%ctx202253202259%_
+             _%$%contract-expr202254202260%_
+             _%$%value202255202261%_
+             _%message202262%_)
+      (let* ((_%ctx202264%_
+              (if (eq? _%$%ctx202253202259%_ absent-value)
+                  '#f
+                  _%$%ctx202253202259%_))
+             (_%contract-expr202266%_
+              (if (eq? _%$%contract-expr202254202260%_ absent-value)
+                  '#f
+                  _%$%contract-expr202254202260%_))
+             (_%value202268%_
+              (if (eq? _%$%value202255202261%_ absent-value)
+                  '#f
+                  _%$%value202255202261%_)))
+        (raise (let ((__obj202373
+                      (##structure ContractViolation::t '#f '#f '#f '#f)))
+                 (ContractViolation:::init!
+                  __obj202373
+                  _%message202262%_
+                  'where:
+                  _%ctx202264%_
+                  'irritants:
+                  (cons 'contract:
+                        (cons _%contract-expr202266%_
+                              (cons 'value: (cons _%value202268%_ '())))))
+                 __obj202373)))))
+  (define __raise-contract-violation-error__@
+    (letrec ((_g202393_
+              (lambda (_g202394_
+                       #!optional
+                       (_g202396_ '#!missing-argument)
+                       #!rest
+                       _g202395_)
+                (if (##vector? _g202394_)
+                    (let _g202397_ ((_g202399_ _g202396_) (_g202400_ #f))
+                      (cond ((##not (##pair? _g202399_))
+                             (##apply __raise-contract-violation-error__%
+                                      #f
+                                      absent-value
+                                      absent-value
+                                      absent-value
+                                      _g202396_))
+                            ((##keyword? (##car _g202399_))
+                             (let _g202398_ ((_g202399_ _g202399_)
+                                             (_g202390_ absent-value)
+                                             (_g202391_ absent-value)
+                                             (_g202392_ absent-value))
+                               (if (##pair? _g202399_)
+                                   (let ((_g202401_ (##car _g202399_))
+                                         (_g202402_ (##cdr _g202399_)))
+                                     (cond ((##not (##pair? _g202402_))
+                                            (##apply keyword-dispatch
+                                                     _g202394_
+                                                     _g202393_
+                                                     _g202396_))
+                                           ((and (##eq? _g202401_ 'context:)
+                                                 (##eq? _g202390_
+                                                        absent-value))
+                                            (_g202398_
+                                             (##cdr _g202402_)
+                                             (##car _g202402_)
+                                             _g202391_
+                                             _g202392_))
+                                           ((and (##eq? _g202401_ 'contract:)
+                                                 (##eq? _g202391_
+                                                        absent-value))
+                                            (_g202398_
+                                             (##cdr _g202402_)
+                                             _g202390_
+                                             (##car _g202402_)
+                                             _g202392_))
+                                           ((and (##eq? _g202401_ 'value:)
+                                                 (##eq? _g202392_
+                                                        absent-value))
+                                            (_g202398_
+                                             (##cdr _g202402_)
+                                             _g202390_
+                                             _g202391_
+                                             (##car _g202402_)))
+                                           (else
+                                            (##apply keyword-dispatch
+                                                     _g202394_
+                                                     _g202393_
+                                                     _g202396_))))
+                                   (if _g202400_
+                                       (begin
+                                         (##set-cdr! _g202400_ '())
+                                         (##apply __raise-contract-violation-error__%
+                                                  #f
+                                                  _g202390_
+                                                  _g202391_
+                                                  _g202392_
+                                                  _g202396_))
+                                       (__raise-contract-violation-error__%
+                                        #f
+                                        _g202390_
+                                        _g202391_
+                                        _g202392_)))))
+                            ((or (##eq? (##car _g202399_) '#!key)
+                                 (##eq? (##car _g202399_) '#!rest))
+                             (##apply keyword-dispatch
+                                      _g202394_
+                                      _g202393_
+                                      _g202396_))
+                            (else (_g202397_ (##cdr _g202399_) _g202399_))))
+                    (##apply __raise-contract-violation-error__%
+                             _g202394_
+                             (symbolic-table-ref
+                              _g202394_
+                              'context:
+                              absent-value)
+                             (symbolic-table-ref
+                              _g202394_
+                              'contract:
+                              absent-value)
+                             (symbolic-table-ref
+                              _g202394_
+                              'value:
+                              absent-value)
+                             (if (##eq? _g202396_ '#!missing-argument)
+                                 _g202395_
+                                 (##cons _g202396_ _g202395_)))))))
+      _g202393_))
+  (define __raise-contract-violation-error
+    (lambda _%$%args202256202280%_
+      (__raise-contract-violation-error__@
+       '#(context: #f value: contract:)
+       _%$%args202256202280%_)))
+  (set! raise-contract-violation-error
+        (let ((_%val202249%_ __raise-contract-violation-error)) _%val202249%_))
+  (define contract-violation-error? ContractViolation?)
+  (define __with-exception-handler
+    (lambda (_%handler202219%_ _%thunk202220%_)
+      (let* ((_%handler202230%_ _%handler202219%_)
+             (_%thunk202235%_ _%thunk202220%_))
+        (##with-exception-handler
+         (lambda (_%exn202246%_)
+           (let ((__tmp202403 (wrap-runtime-exception _%exn202246%_)))
+             (declare (not safe))
+             (_%handler202230%_ __tmp202403)))
+         _%thunk202235%_))))
+  (define with-exception-handler
+    (lambda (_%handler202186%_ _%thunk202187%_)
+      (if (procedure? _%handler202186%_)
+          (let ((_%handler202198%_ _%handler202186%_))
+            (if (procedure? _%thunk202187%_)
+                (let ((_%thunk202205%_ _%thunk202187%_))
+                  (declare (not safe))
+                  (__with-exception-handler _%handler202198%_ _%thunk202205%_))
+                (begin
+                  (let ()
+                    (declare (not safe))
+                    (raise-contract-violation-error
+                     '"contract violation"
+                     'context:
+                     '"\"gerbil/runtime/error.ss\"@72.37-72.42"
+                     'contract:
+                     'procedure?
+                     'value:
+                     _%thunk202187%_))
+                  '#!void)))
+          (begin
+            (let ()
+              (declare (not safe))
+              (raise-contract-violation-error
+               '"contract violation"
+               'context:
+               '"\"gerbil/runtime/error.ss\"@71.37-71.44"
+               'contract:
+               'procedure?
+               'value:
+               _%handler202186%_))
+            '#!void))))
+  (define __with-catch
+    (lambda (_%handler202130%_ _%thunk202131%_)
+      (let* ((_%handler202141%_ _%handler202130%_)
+             (_%thunk202146%_ _%thunk202131%_))
+        (##continuation-capture
+         (lambda (_%cont202157%_)
+           (let* ((_%handler202173%_
+                   (lambda (_%exn202167%_)
+                     (##continuation-graft
+                      _%cont202157%_
+                      _%handler202141%_
+                      _%exn202167%_)))
+                  (_%thunk202176%_ _%thunk202146%_))
+             (declare (not safe))
+             (__with-exception-handler _%handler202173%_ _%thunk202176%_)))))))
+  (define with-catch
+    (lambda (_%handler202097%_ _%thunk202098%_)
+      (if (procedure? _%handler202097%_)
+          (let ((_%handler202109%_ _%handler202097%_))
+            (if (procedure? _%thunk202098%_)
+                (let ((_%thunk202116%_ _%thunk202098%_))
+                  (declare (not safe))
+                  (__with-catch _%handler202109%_ _%thunk202116%_))
+                (begin
+                  (let ()
+                    (declare (not safe))
+                    (raise-contract-violation-error
+                     '"contract violation"
+                     'context:
+                     '"\"gerbil/runtime/error.ss\"@79.25-79.30"
+                     'contract:
+                     'procedure?
+                     'value:
+                     _%thunk202098%_))
+                  '#!void)))
+          (begin
+            (let ()
+              (declare (not safe))
+              (raise-contract-violation-error
+               '"contract violation"
+               'context:
+               '"\"gerbil/runtime/error.ss\"@78.25-78.32"
+               'contract:
+               'procedure?
+               'value:
+               _%handler202097%_))
+            '#!void))))
+  (define with-exception-catcher with-catch)
+  (define wrap-runtime-exception
+    (lambda (_%exn202078%_)
+      (if (or (heap-overflow-exception? _%exn202078%_)
+              (stack-overflow-exception? _%exn202078%_))
+          _%exn202078%_
+          (if (let () (##fast-call class-instance? Exception::t _%exn202078%_))
+              _%exn202078%_
+              (if (macro-exception? _%exn202078%_)
+                  (let ((_%rte202086%_
+                         (let ((__obj202374
+                                (##structure RuntimeException::t '#f '#f)))
+                           (##unchecked-structure-set!
+                            __obj202374
+                            _%exn202078%_
+                            '2
+                            '#f
+                            '#f)
+                           __obj202374)))
+                    (##continuation-capture
+                     (lambda (_%cont202091%_)
+                       (let ((__tmp202404
+                              (##continuation-next _%cont202091%_)))
+                         (##fast-call
+                          unchecked-slot-set!
+                          _%rte202086%_
+                          'continuation
+                          __tmp202404))))
+                    _%rte202086%_)
+                  _%exn202078%_)))))
+  (define exception? Exception?)
+  (define error? Error?)
+  (define error-object?
+    (lambda (_%obj202073%_)
+      (let ((_%$e202075%_
+             (let () (##fast-call class-instance? Error::t _%obj202073%_))))
+        (if _%$e202075%_ _%$e202075%_ (error-exception? _%obj202073%_)))))
+  (define error-message
+    (lambda (_%obj202038%_)
+      (let ((_%$e202068%_
+             (let* ((_%obj202040%_ _%obj202038%_)
+                    (_%slot202043%_ 'message)
+                    (_%E202046%_ false)
+                    (_%slot202053%_
+                     (let ((_%val202050%_ _%slot202043%_)) _%val202050%_))
+                    (_%E202064%_
+                     (let ((_%val202061%_ _%E202046%_)) _%val202061%_)))
+               (##fast-call
+                __slot-ref__%
+                _%obj202040%_
+                _%slot202053%_
+                _%E202064%_))))
+        (if _%$e202068%_
+            _%$e202068%_
+            (if (error-exception? _%obj202038%_)
+                (error-exception-message _%obj202038%_)
+                '#f)))))
+  (define error-irritants
+    (lambda (_%obj202033%_)
+      (if (let () (##fast-call class-instance? Error::t _%obj202033%_))
+          (let () (##fast-call unchecked-slot-ref _%obj202033%_ 'irritants))
+          (if (error-exception? _%obj202033%_)
+              (error-exception-parameters _%obj202033%_)
+              '#f))))
+  (define error-trace
+    (lambda (_%obj202031%_)
+      (if (let () (##fast-call class-instance? Error::t _%obj202031%_))
+          (let () (##fast-call unchecked-slot-ref _%obj202031%_ 'where))
+          '#f)))
+  (define display-exception__%
+    (lambda (_%e201994%_ _%port201995%_)
+      (let ((_%$e202015%_
+             (let* ((_%obj201997%_ _%e201994%_)
+                    (_%id202000%_ 'display-exception)
+                    (_%id202007%_
+                     (let ((_%val202004%_ _%id202000%_)) _%val202004%_)))
+               (##fast-call __method-ref _%obj201997%_ _%id202007%_))))
+        (if _%$e202015%_
+            (let ((_%f202018%_ _%$e202015%_))
+              (declare (not safe))
+              (_%f202018%_ _%e201994%_ _%port201995%_))
+            (##default-display-exception _%e201994%_ _%port201995%_)))))
+  (define display-exception__0
+    (lambda (_%e202024%_)
+      (let ((_%port202026%_ (current-error-port)))
+        (display-exception__% _%e202024%_ _%port202026%_))))
+  (define display-exception
+    (lambda (_g202405_ #!optional (_g202406_ '#!missing-argument))
+      (cond ((##eq? _g202406_ '#!missing-argument)
+             (display-exception__0 _g202405_))
+            (else (display-exception__% _g202405_ _g202406_)))))
+  (##display-exception-hook-set! display-exception)
+  (define Error:::init!
+    (lambda (_%self201963%_ _%message201964%_ . _%rest201965%_)
+      (let* ((_%self201975%_ _%self201963%_)
+             (_%message201991%_
+              (if (string? _%message201964%_)
+                  _%message201964%_
+                  (call-with-output-string
+                   '""
+                   (lambda (_%$%g201986201988%_)
+                     (display _%message201964%_ _%$%g201986201988%_))))))
+        (let ()
+          (##fast-call
+           unchecked-slot-set!
+           _%self201975%_
+           'message
+           _%message201991%_))
+        (##apply class-instance-init! _%self201975%_ _%rest201965%_))))
+  (define Error:::init!::specialize
+    (lambda (__klass202321 __method-table202322)
+      (let ((__message202323
+             (let ((__slot202324
+                    (let ()
+                      (##fast-call class-slot-offset __klass202321 'message))))
+               (if __slot202324
+                   __slot202324
+                   (error '"Unknown slot" 'message)))))
+        (lambda (_%self201963%_ _%message201964%_ . _%rest201965%_)
+          (let* ((_%self201975%_ _%self201963%_)
+                 (_%message201991%_
+                  (if (string? _%message201964%_)
+                      _%message201964%_
+                      (call-with-output-string
+                       '""
+                       (lambda (_%$%g201986201988%_)
+                         (display _%message201964%_ _%$%g201986201988%_))))))
+            (##unchecked-structure-set!
+             _%self201975%_
+             _%message201991%_
+             __message202323
+             '#f
+             '#f)
+            (##apply class-instance-init! _%self201975%_ _%rest201965%_))))))
+  (let ()
+    (##fast-call bind-specializer! Error:::init! Error:::init!::specialize))
+  (let () (##fast-call bind-method!__% Error::t ':init! Error:::init! '#f))
+  (define ContractViolation:::init! Error:::init!)
+  (let ()
+    (##fast-call
+     bind-method!__%
+     ContractViolation::t
+     ':init!
+     ContractViolation:::init!
+     '#f))
+  (define dump-stack-trace? (make-parameter '#f))
+  (define Error::display-exception
+    (lambda (_%self201663%_ _%port201664%_)
+      (let ((_%self201674%_ _%self201663%_))
+        (let ((_%tmp-port201686%_ (open-output-string))
+              (_%display-error-newline201687%_
+               (> (output-port-column _%port201664%_) '0)))
+          (fix-port-width! _%tmp-port201686%_)
+          (let ((__tmp202407
+                 (lambda ()
+                   (if _%display-error-newline201687%_ (newline) '#!void)
+                   (display '"*** ERROR IN ")
+                   (let ((_%$e201690%_
+                          (let ()
+                            (##fast-call
+                             unchecked-slot-ref
+                             _%self201674%_
+                             'where))))
+                     (if _%$e201690%_ (display _%$e201690%_) (display '"?")))
+                   (let ((__tmp202408
+                          (##type-name
+                           (let* ((_%obj201694%_ _%self201674%_)
+                                  (_%obj201701%_
+                                   (let ((_%val201698%_ _%obj201694%_))
+                                     (if (let ()
+                                           (##fast-call object? _%val201698%_))
+                                         _%val201698%_
+                                         (begin
+                                           (let ()
+                                             (declare (not safe))
+                                             (raise-contract-violation-error
+                                              '"contract violation"
+                                              'context:
+                                              'gerbil/runtime/error
+                                              'contract:
+                                              '(object? val)
+                                              'value:
+                                              _%val201698%_))
+                                           '#!void)))))
+                             (##fast-call __object-class _%obj201701%_)))))
+                     (declare (not safe))
+                     (display* '" [" __tmp202408 '"]: "))
+                   (let ((__tmp202409
+                          (let ()
+                            (##fast-call
+                             unchecked-slot-ref
+                             _%self201674%_
+                             'message))))
+                     (declare (not safe))
+                     (displayln __tmp202409))
+                   (let ((_%irritants201710%_
+                          (let ()
+                            (##fast-call
+                             unchecked-slot-ref
+                             _%self201674%_
+                             'irritants))))
+                     (if (null? _%irritants201710%_)
+                         '#!void
+                         (begin
+                           (display '"--- irritants: ")
+                           (for-each
+                            (lambda (_%obj201712%_)
+                              (if (u8vector? _%obj201712%_)
+                                  (##write (cons '<u8vector>
+                                                 (cons (##u8vector-length
+                                                        _%obj201712%_)
+                                                       '())))
+                                  (##write _%obj201712%_))
+                              (##write-char '#\space))
+                            _%irritants201710%_)
+                           (newline))))
+                   (if (let () (declare (not safe)) (dump-stack-trace?))
+                       (let ((_%$%cont201713201715%_
+                              (let ()
+                                (##fast-call
+                                 unchecked-slot-ref
+                                 _%self201674%_
+                                 'continuation))))
+                         (if _%$%cont201713201715%_
+                             (let ((_%cont201717%_ _%$%cont201713201715%_))
+                               (let ()
+                                 (declare (not safe))
+                                 (displayln '"--- continuation backtrace:"))
+                               (display-continuation-backtrace _%cont201717%_))
+                             '#f))
+                       '#!void))))
+            (##fast-call
+             call-with-parameters__1
+             __tmp202407
+             current-output-port
+             _%tmp-port201686%_))
+          (##write-string
+           (get-output-string _%tmp-port201686%_)
+           _%port201664%_)))))
+  (define Error::display-exception::specialize
+    (lambda (__klass202325 __method-table202326)
+      (let ((__irritants202327
+             (let ((__slot202331
+                    (let ()
+                      (##fast-call
+                       class-slot-offset
+                       __klass202325
+                       'irritants))))
+               (if __slot202331
+                   __slot202331
+                   (error '"Unknown slot" 'irritants))))
+            (__where202328
+             (let ((__slot202332
+                    (let ()
+                      (##fast-call class-slot-offset __klass202325 'where))))
+               (if __slot202332 __slot202332 (error '"Unknown slot" 'where))))
+            (__message202329
+             (let ((__slot202333
+                    (let ()
+                      (##fast-call class-slot-offset __klass202325 'message))))
+               (if __slot202333
+                   __slot202333
+                   (error '"Unknown slot" 'message))))
+            (__continuation202330
+             (let ((__slot202334
+                    (let ()
+                      (##fast-call
+                       class-slot-offset
+                       __klass202325
+                       'continuation))))
+               (if __slot202334
+                   __slot202334
+                   (error '"Unknown slot" 'continuation)))))
+        (lambda (_%self201663%_ _%port201664%_)
+          (let ((_%self201674%_ _%self201663%_))
+            (let ((_%tmp-port201686%_ (open-output-string))
+                  (_%display-error-newline201687%_
+                   (> (output-port-column _%port201664%_) '0)))
+              (fix-port-width! _%tmp-port201686%_)
+              (let ((__tmp202410
+                     (lambda ()
+                       (if _%display-error-newline201687%_ (newline) '#!void)
+                       (display '"*** ERROR IN ")
+                       (let ((_%$e201690%_
+                              (##unchecked-structure-ref
+                               _%self201674%_
+                               __where202328
+                               '#f
+                               '#f)))
+                         (if _%$e201690%_
+                             (display _%$e201690%_)
+                             (display '"?")))
+                       (let ((__tmp202411
+                              (##type-name
+                               (let* ((_%obj201694%_ _%self201674%_)
+                                      (_%obj201701%_
+                                       (let ((_%val201698%_ _%obj201694%_))
+                                         (if (let ()
+                                               (##fast-call
+                                                object?
+                                                _%val201698%_))
+                                             _%val201698%_
+                                             (begin
+                                               (let ()
+                                                 (declare (not safe))
+                                                 (raise-contract-violation-error
+                                                  '"contract violation"
+                                                  'context:
+                                                  'gerbil/runtime/error
+                                                  'contract:
+                                                  '(object? val)
+                                                  'value:
+                                                  _%val201698%_))
+                                               '#!void)))))
+                                 (##fast-call __object-class _%obj201701%_)))))
+                         (declare (not safe))
+                         (display* '" [" __tmp202411 '"]: "))
+                       (let ((__tmp202412
+                              (##unchecked-structure-ref
+                               _%self201674%_
+                               __message202329
+                               '#f
+                               '#f)))
+                         (declare (not safe))
+                         (displayln __tmp202412))
+                       (let ((_%irritants201710%_
+                              (##unchecked-structure-ref
+                               _%self201674%_
+                               __irritants202327
+                               '#f
+                               '#f)))
+                         (if (null? _%irritants201710%_)
+                             '#!void
+                             (begin
+                               (display '"--- irritants: ")
+                               (for-each
+                                (lambda (_%obj201712%_)
+                                  (if (u8vector? _%obj201712%_)
+                                      (##write (cons '<u8vector>
+                                                     (cons (##u8vector-length
+                                                            _%obj201712%_)
+                                                           '())))
+                                      (##write _%obj201712%_))
+                                  (##write-char '#\space))
+                                _%irritants201710%_)
+                               (newline))))
+                       (if (let () (declare (not safe)) (dump-stack-trace?))
+                           (let ((_%$%cont201713201715%_
+                                  (##unchecked-structure-ref
+                                   _%self201674%_
+                                   __continuation202330
+                                   '#f
+                                   '#f)))
+                             (if _%$%cont201713201715%_
+                                 (let ((_%cont201717%_ _%$%cont201713201715%_))
+                                   (let ()
+                                     (declare (not safe))
+                                     (displayln
+                                      '"--- continuation backtrace:"))
+                                   (display-continuation-backtrace
+                                    _%cont201717%_))
+                                 '#f))
+                           '#!void))))
+                (##fast-call
+                 call-with-parameters__1
+                 __tmp202410
+                 current-output-port
+                 _%tmp-port201686%_))
+              (##write-string
+               (get-output-string _%tmp-port201686%_)
+               _%port201664%_)))))))
+  (let ()
+    (##fast-call
+     bind-specializer!
+     Error::display-exception
+     Error::display-exception::specialize))
+  (let ()
+    (##fast-call
+     bind-method!__%
+     Error::t
+     'display-exception
+     Error::display-exception
+     '#t))
+  (define RuntimeException::display-exception
+    (lambda (_%self201511%_ _%port201512%_)
+      (let* ((_%self201522%_ _%self201511%_)
+             (_%tmp-port201534%_ (open-output-string)))
+        (fix-port-width! _%tmp-port201534%_)
+        (##default-display-exception
+         (let () (##fast-call unchecked-slot-ref _%self201522%_ 'exception))
+         _%tmp-port201534%_)
+        (if (let () (declare (not safe)) (dump-stack-trace?))
+            (let ((_%$%cont201535201537%_
+                   (let ()
+                     (##fast-call
+                      unchecked-slot-ref
+                      _%self201522%_
+                      'continuation))))
+              (if _%$%cont201535201537%_
+                  (let ((_%cont201539%_ _%$%cont201535201537%_))
+                    (display '"--- continuation backtrace:" _%tmp-port201534%_)
+                    (newline _%tmp-port201534%_)
+                    (display-continuation-backtrace
+                     _%cont201539%_
+                     _%tmp-port201534%_))
+                  '#f))
+            '#!void)
+        (##write-string
+         (get-output-string _%tmp-port201534%_)
+         _%port201512%_))))
+  (define RuntimeException::display-exception::specialize
+    (lambda (__klass202335 __method-table202336)
+      (let ((__exception202337
+             (let ((__slot202339
+                    (let ()
+                      (##fast-call
+                       class-slot-offset
+                       __klass202335
+                       'exception))))
+               (if __slot202339
+                   __slot202339
+                   (error '"Unknown slot" 'exception))))
+            (__continuation202338
+             (let ((__slot202340
+                    (let ()
+                      (##fast-call
+                       class-slot-offset
+                       __klass202335
+                       'continuation))))
+               (if __slot202340
+                   __slot202340
+                   (error '"Unknown slot" 'continuation)))))
+        (lambda (_%self201511%_ _%port201512%_)
+          (let* ((_%self201522%_ _%self201511%_)
+                 (_%tmp-port201534%_ (open-output-string)))
+            (fix-port-width! _%tmp-port201534%_)
+            (##default-display-exception
+             (##unchecked-structure-ref
+              _%self201522%_
+              __exception202337
+              '#f
+              '#f)
+             _%tmp-port201534%_)
+            (if (let () (declare (not safe)) (dump-stack-trace?))
+                (let ((_%$%cont201535201537%_
+                       (##unchecked-structure-ref
+                        _%self201522%_
+                        __continuation202338
+                        '#f
+                        '#f)))
+                  (if _%$%cont201535201537%_
+                      (let ((_%cont201539%_ _%$%cont201535201537%_))
+                        (display '"--- continuation backtrace:"
+                                 _%tmp-port201534%_)
+                        (newline _%tmp-port201534%_)
+                        (display-continuation-backtrace
+                         _%cont201539%_
+                         _%tmp-port201534%_))
+                      '#f))
+                '#!void)
+            (##write-string
+             (get-output-string _%tmp-port201534%_)
+             _%port201512%_))))))
+  (let ()
+    (##fast-call
+     bind-specializer!
+     RuntimeException::display-exception
+     RuntimeException::display-exception::specialize))
+  (let ()
+    (##fast-call
+     bind-method!__%
+     RuntimeException::t
+     'display-exception
+     RuntimeException::display-exception
+     '#f))
+  (define fix-port-width!
+    (lambda (_%port201383%_)
+      (if (macro-character-port? _%port201383%_)
+          (let ((_%old-width201385%_
+                 (macro-character-port-output-width _%port201383%_)))
             (macro-character-port-output-width-set!
-             _%port150725%_
-             _%old-width150726%_)
-            '#!void)))
-    (define datum-parsing-exception-filepos
-      (lambda (_%e150723%_)
-        (macro-readenv-filepos (datum-parsing-exception-readenv _%e150723%_))))
-    (define abandoned-mutex-exception?
-      (lambda (_%exn150717%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150717%_))
-            (let ((_%e150720%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150717%_ 'exception))))
-              (macro-abandoned-mutex-exception? _%e150720%_))
-            (macro-abandoned-mutex-exception? _%exn150717%_))))
-    (define cfun-conversion-exception?
-      (lambda (_%exn150713%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150713%_))
-            (let ((_%e150715%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150713%_ 'exception))))
-              (macro-cfun-conversion-exception? _%e150715%_))
-            (macro-cfun-conversion-exception? _%exn150713%_))))
-    (define cfun-conversion-exception-arguments
-      (lambda (_%exn150709%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150709%_))
-            (let ((_%e150711%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150709%_ 'exception))))
-              (if (macro-cfun-conversion-exception? _%e150711%_)
-                  (macro-cfun-conversion-exception-arguments _%e150711%_)
-                  (error '"not an instance"
-                         'cfun-conversion-exception?
-                         (cons 'cfun-conversion-exception-arguments
-                               (cons _%e150711%_ '())))))
-            (if (macro-cfun-conversion-exception? _%exn150709%_)
-                (macro-cfun-conversion-exception-arguments _%exn150709%_)
+             _%port201383%_
+             (lambda (_%port201387%_) '512))
+            _%old-width201385%_)
+          '#!void)))
+  (define reset-port-width!
+    (lambda (_%port201380%_ _%old-width201381%_)
+      (if (macro-character-port? _%port201380%_)
+          (macro-character-port-output-width-set!
+           _%port201380%_
+           _%old-width201381%_)
+          '#!void)))
+  (define datum-parsing-exception-filepos
+    (lambda (_%e201378%_)
+      (macro-readenv-filepos (datum-parsing-exception-readenv _%e201378%_))))
+  (define abandoned-mutex-exception?
+    (lambda (_%exn201372%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201372%_))
+          (let ((_%e201375%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201372%_ 'exception))))
+            (macro-abandoned-mutex-exception? _%e201375%_))
+          (macro-abandoned-mutex-exception? _%exn201372%_))))
+  (define cfun-conversion-exception?
+    (lambda (_%exn201368%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201368%_))
+          (let ((_%e201370%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201368%_ 'exception))))
+            (macro-cfun-conversion-exception? _%e201370%_))
+          (macro-cfun-conversion-exception? _%exn201368%_))))
+  (define cfun-conversion-exception-arguments
+    (lambda (_%exn201364%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201364%_))
+          (let ((_%e201366%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201364%_ 'exception))))
+            (if (macro-cfun-conversion-exception? _%e201366%_)
+                (macro-cfun-conversion-exception-arguments _%e201366%_)
                 (error '"not an instance"
                        'cfun-conversion-exception?
                        (cons 'cfun-conversion-exception-arguments
-                             (cons _%exn150709%_ '())))))))
-    (define cfun-conversion-exception-code
-      (lambda (_%exn150705%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150705%_))
-            (let ((_%e150707%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150705%_ 'exception))))
-              (if (macro-cfun-conversion-exception? _%e150707%_)
-                  (macro-cfun-conversion-exception-code _%e150707%_)
-                  (error '"not an instance"
-                         'cfun-conversion-exception?
-                         (cons 'cfun-conversion-exception-code
-                               (cons _%e150707%_ '())))))
-            (if (macro-cfun-conversion-exception? _%exn150705%_)
-                (macro-cfun-conversion-exception-code _%exn150705%_)
+                             (cons _%e201366%_ '())))))
+          (if (macro-cfun-conversion-exception? _%exn201364%_)
+              (macro-cfun-conversion-exception-arguments _%exn201364%_)
+              (error '"not an instance"
+                     'cfun-conversion-exception?
+                     (cons 'cfun-conversion-exception-arguments
+                           (cons _%exn201364%_ '())))))))
+  (define cfun-conversion-exception-code
+    (lambda (_%exn201360%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201360%_))
+          (let ((_%e201362%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201360%_ 'exception))))
+            (if (macro-cfun-conversion-exception? _%e201362%_)
+                (macro-cfun-conversion-exception-code _%e201362%_)
                 (error '"not an instance"
                        'cfun-conversion-exception?
                        (cons 'cfun-conversion-exception-code
-                             (cons _%exn150705%_ '())))))))
-    (define cfun-conversion-exception-message
-      (lambda (_%exn150701%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150701%_))
-            (let ((_%e150703%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150701%_ 'exception))))
-              (if (macro-cfun-conversion-exception? _%e150703%_)
-                  (macro-cfun-conversion-exception-message _%e150703%_)
-                  (error '"not an instance"
-                         'cfun-conversion-exception?
-                         (cons 'cfun-conversion-exception-message
-                               (cons _%e150703%_ '())))))
-            (if (macro-cfun-conversion-exception? _%exn150701%_)
-                (macro-cfun-conversion-exception-message _%exn150701%_)
+                             (cons _%e201362%_ '())))))
+          (if (macro-cfun-conversion-exception? _%exn201360%_)
+              (macro-cfun-conversion-exception-code _%exn201360%_)
+              (error '"not an instance"
+                     'cfun-conversion-exception?
+                     (cons 'cfun-conversion-exception-code
+                           (cons _%exn201360%_ '())))))))
+  (define cfun-conversion-exception-message
+    (lambda (_%exn201356%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201356%_))
+          (let ((_%e201358%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201356%_ 'exception))))
+            (if (macro-cfun-conversion-exception? _%e201358%_)
+                (macro-cfun-conversion-exception-message _%e201358%_)
                 (error '"not an instance"
                        'cfun-conversion-exception?
                        (cons 'cfun-conversion-exception-message
-                             (cons _%exn150701%_ '())))))))
-    (define cfun-conversion-exception-procedure
-      (lambda (_%exn150695%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150695%_))
-            (let ((_%e150698%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150695%_ 'exception))))
-              (if (macro-cfun-conversion-exception? _%e150698%_)
-                  (macro-cfun-conversion-exception-procedure _%e150698%_)
-                  (error '"not an instance"
-                         'cfun-conversion-exception?
-                         (cons 'cfun-conversion-exception-procedure
-                               (cons _%e150698%_ '())))))
-            (if (macro-cfun-conversion-exception? _%exn150695%_)
-                (macro-cfun-conversion-exception-procedure _%exn150695%_)
+                             (cons _%e201358%_ '())))))
+          (if (macro-cfun-conversion-exception? _%exn201356%_)
+              (macro-cfun-conversion-exception-message _%exn201356%_)
+              (error '"not an instance"
+                     'cfun-conversion-exception?
+                     (cons 'cfun-conversion-exception-message
+                           (cons _%exn201356%_ '())))))))
+  (define cfun-conversion-exception-procedure
+    (lambda (_%exn201350%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201350%_))
+          (let ((_%e201353%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201350%_ 'exception))))
+            (if (macro-cfun-conversion-exception? _%e201353%_)
+                (macro-cfun-conversion-exception-procedure _%e201353%_)
                 (error '"not an instance"
                        'cfun-conversion-exception?
                        (cons 'cfun-conversion-exception-procedure
-                             (cons _%exn150695%_ '())))))))
-    (define datum-parsing-exception?
-      (lambda (_%exn150691%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150691%_))
-            (let ((_%e150693%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150691%_ 'exception))))
-              (macro-datum-parsing-exception? _%e150693%_))
-            (macro-datum-parsing-exception? _%exn150691%_))))
-    (define datum-parsing-exception-kind
-      (lambda (_%exn150687%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150687%_))
-            (let ((_%e150689%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150687%_ 'exception))))
-              (if (macro-datum-parsing-exception? _%e150689%_)
-                  (macro-datum-parsing-exception-kind _%e150689%_)
-                  (error '"not an instance"
-                         'datum-parsing-exception?
-                         (cons 'datum-parsing-exception-kind
-                               (cons _%e150689%_ '())))))
-            (if (macro-datum-parsing-exception? _%exn150687%_)
-                (macro-datum-parsing-exception-kind _%exn150687%_)
+                             (cons _%e201353%_ '())))))
+          (if (macro-cfun-conversion-exception? _%exn201350%_)
+              (macro-cfun-conversion-exception-procedure _%exn201350%_)
+              (error '"not an instance"
+                     'cfun-conversion-exception?
+                     (cons 'cfun-conversion-exception-procedure
+                           (cons _%exn201350%_ '())))))))
+  (define datum-parsing-exception?
+    (lambda (_%exn201346%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201346%_))
+          (let ((_%e201348%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201346%_ 'exception))))
+            (macro-datum-parsing-exception? _%e201348%_))
+          (macro-datum-parsing-exception? _%exn201346%_))))
+  (define datum-parsing-exception-kind
+    (lambda (_%exn201342%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201342%_))
+          (let ((_%e201344%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201342%_ 'exception))))
+            (if (macro-datum-parsing-exception? _%e201344%_)
+                (macro-datum-parsing-exception-kind _%e201344%_)
                 (error '"not an instance"
                        'datum-parsing-exception?
                        (cons 'datum-parsing-exception-kind
-                             (cons _%exn150687%_ '())))))))
-    (define datum-parsing-exception-parameters
-      (lambda (_%exn150683%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150683%_))
-            (let ((_%e150685%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150683%_ 'exception))))
-              (if (macro-datum-parsing-exception? _%e150685%_)
-                  (macro-datum-parsing-exception-parameters _%e150685%_)
-                  (error '"not an instance"
-                         'datum-parsing-exception?
-                         (cons 'datum-parsing-exception-parameters
-                               (cons _%e150685%_ '())))))
-            (if (macro-datum-parsing-exception? _%exn150683%_)
-                (macro-datum-parsing-exception-parameters _%exn150683%_)
+                             (cons _%e201344%_ '())))))
+          (if (macro-datum-parsing-exception? _%exn201342%_)
+              (macro-datum-parsing-exception-kind _%exn201342%_)
+              (error '"not an instance"
+                     'datum-parsing-exception?
+                     (cons 'datum-parsing-exception-kind
+                           (cons _%exn201342%_ '())))))))
+  (define datum-parsing-exception-parameters
+    (lambda (_%exn201338%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201338%_))
+          (let ((_%e201340%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201338%_ 'exception))))
+            (if (macro-datum-parsing-exception? _%e201340%_)
+                (macro-datum-parsing-exception-parameters _%e201340%_)
                 (error '"not an instance"
                        'datum-parsing-exception?
                        (cons 'datum-parsing-exception-parameters
-                             (cons _%exn150683%_ '())))))))
-    (define datum-parsing-exception-readenv
-      (lambda (_%exn150677%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150677%_))
-            (let ((_%e150680%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150677%_ 'exception))))
-              (if (macro-datum-parsing-exception? _%e150680%_)
-                  (macro-datum-parsing-exception-readenv _%e150680%_)
-                  (error '"not an instance"
-                         'datum-parsing-exception?
-                         (cons 'datum-parsing-exception-readenv
-                               (cons _%e150680%_ '())))))
-            (if (macro-datum-parsing-exception? _%exn150677%_)
-                (macro-datum-parsing-exception-readenv _%exn150677%_)
+                             (cons _%e201340%_ '())))))
+          (if (macro-datum-parsing-exception? _%exn201338%_)
+              (macro-datum-parsing-exception-parameters _%exn201338%_)
+              (error '"not an instance"
+                     'datum-parsing-exception?
+                     (cons 'datum-parsing-exception-parameters
+                           (cons _%exn201338%_ '())))))))
+  (define datum-parsing-exception-readenv
+    (lambda (_%exn201332%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201332%_))
+          (let ((_%e201335%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201332%_ 'exception))))
+            (if (macro-datum-parsing-exception? _%e201335%_)
+                (macro-datum-parsing-exception-readenv _%e201335%_)
                 (error '"not an instance"
                        'datum-parsing-exception?
                        (cons 'datum-parsing-exception-readenv
-                             (cons _%exn150677%_ '())))))))
-    (define deadlock-exception?
-      (lambda (_%exn150671%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150671%_))
-            (let ((_%e150674%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150671%_ 'exception))))
-              (macro-deadlock-exception? _%e150674%_))
-            (macro-deadlock-exception? _%exn150671%_))))
-    (define divide-by-zero-exception?
-      (lambda (_%exn150667%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150667%_))
-            (let ((_%e150669%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150667%_ 'exception))))
-              (macro-divide-by-zero-exception? _%e150669%_))
-            (macro-divide-by-zero-exception? _%exn150667%_))))
-    (define divide-by-zero-exception-arguments
-      (lambda (_%exn150663%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150663%_))
-            (let ((_%e150665%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150663%_ 'exception))))
-              (if (macro-divide-by-zero-exception? _%e150665%_)
-                  (macro-divide-by-zero-exception-arguments _%e150665%_)
-                  (error '"not an instance"
-                         'divide-by-zero-exception?
-                         (cons 'divide-by-zero-exception-arguments
-                               (cons _%e150665%_ '())))))
-            (if (macro-divide-by-zero-exception? _%exn150663%_)
-                (macro-divide-by-zero-exception-arguments _%exn150663%_)
+                             (cons _%e201335%_ '())))))
+          (if (macro-datum-parsing-exception? _%exn201332%_)
+              (macro-datum-parsing-exception-readenv _%exn201332%_)
+              (error '"not an instance"
+                     'datum-parsing-exception?
+                     (cons 'datum-parsing-exception-readenv
+                           (cons _%exn201332%_ '())))))))
+  (define deadlock-exception?
+    (lambda (_%exn201326%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201326%_))
+          (let ((_%e201329%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201326%_ 'exception))))
+            (macro-deadlock-exception? _%e201329%_))
+          (macro-deadlock-exception? _%exn201326%_))))
+  (define divide-by-zero-exception?
+    (lambda (_%exn201322%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201322%_))
+          (let ((_%e201324%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201322%_ 'exception))))
+            (macro-divide-by-zero-exception? _%e201324%_))
+          (macro-divide-by-zero-exception? _%exn201322%_))))
+  (define divide-by-zero-exception-arguments
+    (lambda (_%exn201318%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201318%_))
+          (let ((_%e201320%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201318%_ 'exception))))
+            (if (macro-divide-by-zero-exception? _%e201320%_)
+                (macro-divide-by-zero-exception-arguments _%e201320%_)
                 (error '"not an instance"
                        'divide-by-zero-exception?
                        (cons 'divide-by-zero-exception-arguments
-                             (cons _%exn150663%_ '())))))))
-    (define divide-by-zero-exception-procedure
-      (lambda (_%exn150657%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150657%_))
-            (let ((_%e150660%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150657%_ 'exception))))
-              (if (macro-divide-by-zero-exception? _%e150660%_)
-                  (macro-divide-by-zero-exception-procedure _%e150660%_)
-                  (error '"not an instance"
-                         'divide-by-zero-exception?
-                         (cons 'divide-by-zero-exception-procedure
-                               (cons _%e150660%_ '())))))
-            (if (macro-divide-by-zero-exception? _%exn150657%_)
-                (macro-divide-by-zero-exception-procedure _%exn150657%_)
+                             (cons _%e201320%_ '())))))
+          (if (macro-divide-by-zero-exception? _%exn201318%_)
+              (macro-divide-by-zero-exception-arguments _%exn201318%_)
+              (error '"not an instance"
+                     'divide-by-zero-exception?
+                     (cons 'divide-by-zero-exception-arguments
+                           (cons _%exn201318%_ '())))))))
+  (define divide-by-zero-exception-procedure
+    (lambda (_%exn201312%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201312%_))
+          (let ((_%e201315%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201312%_ 'exception))))
+            (if (macro-divide-by-zero-exception? _%e201315%_)
+                (macro-divide-by-zero-exception-procedure _%e201315%_)
                 (error '"not an instance"
                        'divide-by-zero-exception?
                        (cons 'divide-by-zero-exception-procedure
-                             (cons _%exn150657%_ '())))))))
-    (define error-exception?
-      (lambda (_%exn150653%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150653%_))
-            (let ((_%e150655%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150653%_ 'exception))))
-              (macro-error-exception? _%e150655%_))
-            (macro-error-exception? _%exn150653%_))))
-    (define error-exception-message
-      (lambda (_%exn150649%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150649%_))
-            (let ((_%e150651%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150649%_ 'exception))))
-              (if (macro-error-exception? _%e150651%_)
-                  (macro-error-exception-message _%e150651%_)
-                  (error '"not an instance"
-                         'error-exception?
-                         (cons 'error-exception-message
-                               (cons _%e150651%_ '())))))
-            (if (macro-error-exception? _%exn150649%_)
-                (macro-error-exception-message _%exn150649%_)
+                             (cons _%e201315%_ '())))))
+          (if (macro-divide-by-zero-exception? _%exn201312%_)
+              (macro-divide-by-zero-exception-procedure _%exn201312%_)
+              (error '"not an instance"
+                     'divide-by-zero-exception?
+                     (cons 'divide-by-zero-exception-procedure
+                           (cons _%exn201312%_ '())))))))
+  (define error-exception?
+    (lambda (_%exn201308%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201308%_))
+          (let ((_%e201310%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201308%_ 'exception))))
+            (macro-error-exception? _%e201310%_))
+          (macro-error-exception? _%exn201308%_))))
+  (define error-exception-message
+    (lambda (_%exn201304%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201304%_))
+          (let ((_%e201306%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201304%_ 'exception))))
+            (if (macro-error-exception? _%e201306%_)
+                (macro-error-exception-message _%e201306%_)
                 (error '"not an instance"
                        'error-exception?
                        (cons 'error-exception-message
-                             (cons _%exn150649%_ '())))))))
-    (define error-exception-parameters
-      (lambda (_%exn150643%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150643%_))
-            (let ((_%e150646%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150643%_ 'exception))))
-              (if (macro-error-exception? _%e150646%_)
-                  (macro-error-exception-parameters _%e150646%_)
-                  (error '"not an instance"
-                         'error-exception?
-                         (cons 'error-exception-parameters
-                               (cons _%e150646%_ '())))))
-            (if (macro-error-exception? _%exn150643%_)
-                (macro-error-exception-parameters _%exn150643%_)
+                             (cons _%e201306%_ '())))))
+          (if (macro-error-exception? _%exn201304%_)
+              (macro-error-exception-message _%exn201304%_)
+              (error '"not an instance"
+                     'error-exception?
+                     (cons 'error-exception-message
+                           (cons _%exn201304%_ '())))))))
+  (define error-exception-parameters
+    (lambda (_%exn201298%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201298%_))
+          (let ((_%e201301%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201298%_ 'exception))))
+            (if (macro-error-exception? _%e201301%_)
+                (macro-error-exception-parameters _%e201301%_)
                 (error '"not an instance"
                        'error-exception?
                        (cons 'error-exception-parameters
-                             (cons _%exn150643%_ '())))))))
-    (define expression-parsing-exception?
-      (lambda (_%exn150639%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150639%_))
-            (let ((_%e150641%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150639%_ 'exception))))
-              (macro-expression-parsing-exception? _%e150641%_))
-            (macro-expression-parsing-exception? _%exn150639%_))))
-    (define expression-parsing-exception-kind
-      (lambda (_%exn150635%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150635%_))
-            (let ((_%e150637%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150635%_ 'exception))))
-              (if (macro-expression-parsing-exception? _%e150637%_)
-                  (macro-expression-parsing-exception-kind _%e150637%_)
-                  (error '"not an instance"
-                         'expression-parsing-exception?
-                         (cons 'expression-parsing-exception-kind
-                               (cons _%e150637%_ '())))))
-            (if (macro-expression-parsing-exception? _%exn150635%_)
-                (macro-expression-parsing-exception-kind _%exn150635%_)
+                             (cons _%e201301%_ '())))))
+          (if (macro-error-exception? _%exn201298%_)
+              (macro-error-exception-parameters _%exn201298%_)
+              (error '"not an instance"
+                     'error-exception?
+                     (cons 'error-exception-parameters
+                           (cons _%exn201298%_ '())))))))
+  (define expression-parsing-exception?
+    (lambda (_%exn201294%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201294%_))
+          (let ((_%e201296%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201294%_ 'exception))))
+            (macro-expression-parsing-exception? _%e201296%_))
+          (macro-expression-parsing-exception? _%exn201294%_))))
+  (define expression-parsing-exception-kind
+    (lambda (_%exn201290%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201290%_))
+          (let ((_%e201292%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201290%_ 'exception))))
+            (if (macro-expression-parsing-exception? _%e201292%_)
+                (macro-expression-parsing-exception-kind _%e201292%_)
                 (error '"not an instance"
                        'expression-parsing-exception?
                        (cons 'expression-parsing-exception-kind
-                             (cons _%exn150635%_ '())))))))
-    (define expression-parsing-exception-parameters
-      (lambda (_%exn150631%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150631%_))
-            (let ((_%e150633%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150631%_ 'exception))))
-              (if (macro-expression-parsing-exception? _%e150633%_)
-                  (macro-expression-parsing-exception-parameters _%e150633%_)
-                  (error '"not an instance"
-                         'expression-parsing-exception?
-                         (cons 'expression-parsing-exception-parameters
-                               (cons _%e150633%_ '())))))
-            (if (macro-expression-parsing-exception? _%exn150631%_)
-                (macro-expression-parsing-exception-parameters _%exn150631%_)
+                             (cons _%e201292%_ '())))))
+          (if (macro-expression-parsing-exception? _%exn201290%_)
+              (macro-expression-parsing-exception-kind _%exn201290%_)
+              (error '"not an instance"
+                     'expression-parsing-exception?
+                     (cons 'expression-parsing-exception-kind
+                           (cons _%exn201290%_ '())))))))
+  (define expression-parsing-exception-parameters
+    (lambda (_%exn201286%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201286%_))
+          (let ((_%e201288%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201286%_ 'exception))))
+            (if (macro-expression-parsing-exception? _%e201288%_)
+                (macro-expression-parsing-exception-parameters _%e201288%_)
                 (error '"not an instance"
                        'expression-parsing-exception?
                        (cons 'expression-parsing-exception-parameters
-                             (cons _%exn150631%_ '())))))))
-    (define expression-parsing-exception-source
-      (lambda (_%exn150625%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150625%_))
-            (let ((_%e150628%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150625%_ 'exception))))
-              (if (macro-expression-parsing-exception? _%e150628%_)
-                  (macro-expression-parsing-exception-source _%e150628%_)
-                  (error '"not an instance"
-                         'expression-parsing-exception?
-                         (cons 'expression-parsing-exception-source
-                               (cons _%e150628%_ '())))))
-            (if (macro-expression-parsing-exception? _%exn150625%_)
-                (macro-expression-parsing-exception-source _%exn150625%_)
+                             (cons _%e201288%_ '())))))
+          (if (macro-expression-parsing-exception? _%exn201286%_)
+              (macro-expression-parsing-exception-parameters _%exn201286%_)
+              (error '"not an instance"
+                     'expression-parsing-exception?
+                     (cons 'expression-parsing-exception-parameters
+                           (cons _%exn201286%_ '())))))))
+  (define expression-parsing-exception-source
+    (lambda (_%exn201280%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201280%_))
+          (let ((_%e201283%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201280%_ 'exception))))
+            (if (macro-expression-parsing-exception? _%e201283%_)
+                (macro-expression-parsing-exception-source _%e201283%_)
                 (error '"not an instance"
                        'expression-parsing-exception?
                        (cons 'expression-parsing-exception-source
-                             (cons _%exn150625%_ '())))))))
-    (define file-exists-exception?
-      (lambda (_%exn150621%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150621%_))
-            (let ((_%e150623%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150621%_ 'exception))))
-              (macro-file-exists-exception? _%e150623%_))
-            (macro-file-exists-exception? _%exn150621%_))))
-    (define file-exists-exception-arguments
-      (lambda (_%exn150617%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150617%_))
-            (let ((_%e150619%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150617%_ 'exception))))
-              (if (macro-file-exists-exception? _%e150619%_)
-                  (macro-file-exists-exception-arguments _%e150619%_)
-                  (error '"not an instance"
-                         'file-exists-exception?
-                         (cons 'file-exists-exception-arguments
-                               (cons _%e150619%_ '())))))
-            (if (macro-file-exists-exception? _%exn150617%_)
-                (macro-file-exists-exception-arguments _%exn150617%_)
+                             (cons _%e201283%_ '())))))
+          (if (macro-expression-parsing-exception? _%exn201280%_)
+              (macro-expression-parsing-exception-source _%exn201280%_)
+              (error '"not an instance"
+                     'expression-parsing-exception?
+                     (cons 'expression-parsing-exception-source
+                           (cons _%exn201280%_ '())))))))
+  (define file-exists-exception?
+    (lambda (_%exn201276%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201276%_))
+          (let ((_%e201278%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201276%_ 'exception))))
+            (macro-file-exists-exception? _%e201278%_))
+          (macro-file-exists-exception? _%exn201276%_))))
+  (define file-exists-exception-arguments
+    (lambda (_%exn201272%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201272%_))
+          (let ((_%e201274%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201272%_ 'exception))))
+            (if (macro-file-exists-exception? _%e201274%_)
+                (macro-file-exists-exception-arguments _%e201274%_)
                 (error '"not an instance"
                        'file-exists-exception?
                        (cons 'file-exists-exception-arguments
-                             (cons _%exn150617%_ '())))))))
-    (define file-exists-exception-procedure
-      (lambda (_%exn150611%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150611%_))
-            (let ((_%e150614%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150611%_ 'exception))))
-              (if (macro-file-exists-exception? _%e150614%_)
-                  (macro-file-exists-exception-procedure _%e150614%_)
-                  (error '"not an instance"
-                         'file-exists-exception?
-                         (cons 'file-exists-exception-procedure
-                               (cons _%e150614%_ '())))))
-            (if (macro-file-exists-exception? _%exn150611%_)
-                (macro-file-exists-exception-procedure _%exn150611%_)
+                             (cons _%e201274%_ '())))))
+          (if (macro-file-exists-exception? _%exn201272%_)
+              (macro-file-exists-exception-arguments _%exn201272%_)
+              (error '"not an instance"
+                     'file-exists-exception?
+                     (cons 'file-exists-exception-arguments
+                           (cons _%exn201272%_ '())))))))
+  (define file-exists-exception-procedure
+    (lambda (_%exn201266%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201266%_))
+          (let ((_%e201269%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201266%_ 'exception))))
+            (if (macro-file-exists-exception? _%e201269%_)
+                (macro-file-exists-exception-procedure _%e201269%_)
                 (error '"not an instance"
                        'file-exists-exception?
                        (cons 'file-exists-exception-procedure
-                             (cons _%exn150611%_ '())))))))
-    (define fixnum-overflow-exception?
-      (lambda (_%exn150607%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150607%_))
-            (let ((_%e150609%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150607%_ 'exception))))
-              (macro-fixnum-overflow-exception? _%e150609%_))
-            (macro-fixnum-overflow-exception? _%exn150607%_))))
-    (define fixnum-overflow-exception-arguments
-      (lambda (_%exn150603%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150603%_))
-            (let ((_%e150605%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150603%_ 'exception))))
-              (if (macro-fixnum-overflow-exception? _%e150605%_)
-                  (macro-fixnum-overflow-exception-arguments _%e150605%_)
-                  (error '"not an instance"
-                         'fixnum-overflow-exception?
-                         (cons 'fixnum-overflow-exception-arguments
-                               (cons _%e150605%_ '())))))
-            (if (macro-fixnum-overflow-exception? _%exn150603%_)
-                (macro-fixnum-overflow-exception-arguments _%exn150603%_)
+                             (cons _%e201269%_ '())))))
+          (if (macro-file-exists-exception? _%exn201266%_)
+              (macro-file-exists-exception-procedure _%exn201266%_)
+              (error '"not an instance"
+                     'file-exists-exception?
+                     (cons 'file-exists-exception-procedure
+                           (cons _%exn201266%_ '())))))))
+  (define fixnum-overflow-exception?
+    (lambda (_%exn201262%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201262%_))
+          (let ((_%e201264%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201262%_ 'exception))))
+            (macro-fixnum-overflow-exception? _%e201264%_))
+          (macro-fixnum-overflow-exception? _%exn201262%_))))
+  (define fixnum-overflow-exception-arguments
+    (lambda (_%exn201258%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201258%_))
+          (let ((_%e201260%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201258%_ 'exception))))
+            (if (macro-fixnum-overflow-exception? _%e201260%_)
+                (macro-fixnum-overflow-exception-arguments _%e201260%_)
                 (error '"not an instance"
                        'fixnum-overflow-exception?
                        (cons 'fixnum-overflow-exception-arguments
-                             (cons _%exn150603%_ '())))))))
-    (define fixnum-overflow-exception-procedure
-      (lambda (_%exn150597%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150597%_))
-            (let ((_%e150600%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150597%_ 'exception))))
-              (if (macro-fixnum-overflow-exception? _%e150600%_)
-                  (macro-fixnum-overflow-exception-procedure _%e150600%_)
-                  (error '"not an instance"
-                         'fixnum-overflow-exception?
-                         (cons 'fixnum-overflow-exception-procedure
-                               (cons _%e150600%_ '())))))
-            (if (macro-fixnum-overflow-exception? _%exn150597%_)
-                (macro-fixnum-overflow-exception-procedure _%exn150597%_)
+                             (cons _%e201260%_ '())))))
+          (if (macro-fixnum-overflow-exception? _%exn201258%_)
+              (macro-fixnum-overflow-exception-arguments _%exn201258%_)
+              (error '"not an instance"
+                     'fixnum-overflow-exception?
+                     (cons 'fixnum-overflow-exception-arguments
+                           (cons _%exn201258%_ '())))))))
+  (define fixnum-overflow-exception-procedure
+    (lambda (_%exn201252%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201252%_))
+          (let ((_%e201255%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201252%_ 'exception))))
+            (if (macro-fixnum-overflow-exception? _%e201255%_)
+                (macro-fixnum-overflow-exception-procedure _%e201255%_)
                 (error '"not an instance"
                        'fixnum-overflow-exception?
                        (cons 'fixnum-overflow-exception-procedure
-                             (cons _%exn150597%_ '())))))))
-    (define heap-overflow-exception?
-      (lambda (_%exn150591%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150591%_))
-            (let ((_%e150594%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150591%_ 'exception))))
-              (macro-heap-overflow-exception? _%e150594%_))
-            (macro-heap-overflow-exception? _%exn150591%_))))
-    (define inactive-thread-exception?
-      (lambda (_%exn150587%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150587%_))
-            (let ((_%e150589%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150587%_ 'exception))))
-              (macro-inactive-thread-exception? _%e150589%_))
-            (macro-inactive-thread-exception? _%exn150587%_))))
-    (define inactive-thread-exception-arguments
-      (lambda (_%exn150583%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150583%_))
-            (let ((_%e150585%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150583%_ 'exception))))
-              (if (macro-inactive-thread-exception? _%e150585%_)
-                  (macro-inactive-thread-exception-arguments _%e150585%_)
-                  (error '"not an instance"
-                         'inactive-thread-exception?
-                         (cons 'inactive-thread-exception-arguments
-                               (cons _%e150585%_ '())))))
-            (if (macro-inactive-thread-exception? _%exn150583%_)
-                (macro-inactive-thread-exception-arguments _%exn150583%_)
+                             (cons _%e201255%_ '())))))
+          (if (macro-fixnum-overflow-exception? _%exn201252%_)
+              (macro-fixnum-overflow-exception-procedure _%exn201252%_)
+              (error '"not an instance"
+                     'fixnum-overflow-exception?
+                     (cons 'fixnum-overflow-exception-procedure
+                           (cons _%exn201252%_ '())))))))
+  (define heap-overflow-exception?
+    (lambda (_%exn201246%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201246%_))
+          (let ((_%e201249%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201246%_ 'exception))))
+            (macro-heap-overflow-exception? _%e201249%_))
+          (macro-heap-overflow-exception? _%exn201246%_))))
+  (define inactive-thread-exception?
+    (lambda (_%exn201242%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201242%_))
+          (let ((_%e201244%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201242%_ 'exception))))
+            (macro-inactive-thread-exception? _%e201244%_))
+          (macro-inactive-thread-exception? _%exn201242%_))))
+  (define inactive-thread-exception-arguments
+    (lambda (_%exn201238%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201238%_))
+          (let ((_%e201240%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201238%_ 'exception))))
+            (if (macro-inactive-thread-exception? _%e201240%_)
+                (macro-inactive-thread-exception-arguments _%e201240%_)
                 (error '"not an instance"
                        'inactive-thread-exception?
                        (cons 'inactive-thread-exception-arguments
-                             (cons _%exn150583%_ '())))))))
-    (define inactive-thread-exception-procedure
-      (lambda (_%exn150577%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150577%_))
-            (let ((_%e150580%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150577%_ 'exception))))
-              (if (macro-inactive-thread-exception? _%e150580%_)
-                  (macro-inactive-thread-exception-procedure _%e150580%_)
-                  (error '"not an instance"
-                         'inactive-thread-exception?
-                         (cons 'inactive-thread-exception-procedure
-                               (cons _%e150580%_ '())))))
-            (if (macro-inactive-thread-exception? _%exn150577%_)
-                (macro-inactive-thread-exception-procedure _%exn150577%_)
+                             (cons _%e201240%_ '())))))
+          (if (macro-inactive-thread-exception? _%exn201238%_)
+              (macro-inactive-thread-exception-arguments _%exn201238%_)
+              (error '"not an instance"
+                     'inactive-thread-exception?
+                     (cons 'inactive-thread-exception-arguments
+                           (cons _%exn201238%_ '())))))))
+  (define inactive-thread-exception-procedure
+    (lambda (_%exn201232%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201232%_))
+          (let ((_%e201235%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201232%_ 'exception))))
+            (if (macro-inactive-thread-exception? _%e201235%_)
+                (macro-inactive-thread-exception-procedure _%e201235%_)
                 (error '"not an instance"
                        'inactive-thread-exception?
                        (cons 'inactive-thread-exception-procedure
-                             (cons _%exn150577%_ '())))))))
-    (define initialized-thread-exception?
-      (lambda (_%exn150573%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150573%_))
-            (let ((_%e150575%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150573%_ 'exception))))
-              (macro-initialized-thread-exception? _%e150575%_))
-            (macro-initialized-thread-exception? _%exn150573%_))))
-    (define initialized-thread-exception-arguments
-      (lambda (_%exn150569%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150569%_))
-            (let ((_%e150571%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150569%_ 'exception))))
-              (if (macro-initialized-thread-exception? _%e150571%_)
-                  (macro-initialized-thread-exception-arguments _%e150571%_)
-                  (error '"not an instance"
-                         'initialized-thread-exception?
-                         (cons 'initialized-thread-exception-arguments
-                               (cons _%e150571%_ '())))))
-            (if (macro-initialized-thread-exception? _%exn150569%_)
-                (macro-initialized-thread-exception-arguments _%exn150569%_)
+                             (cons _%e201235%_ '())))))
+          (if (macro-inactive-thread-exception? _%exn201232%_)
+              (macro-inactive-thread-exception-procedure _%exn201232%_)
+              (error '"not an instance"
+                     'inactive-thread-exception?
+                     (cons 'inactive-thread-exception-procedure
+                           (cons _%exn201232%_ '())))))))
+  (define initialized-thread-exception?
+    (lambda (_%exn201228%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201228%_))
+          (let ((_%e201230%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201228%_ 'exception))))
+            (macro-initialized-thread-exception? _%e201230%_))
+          (macro-initialized-thread-exception? _%exn201228%_))))
+  (define initialized-thread-exception-arguments
+    (lambda (_%exn201224%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201224%_))
+          (let ((_%e201226%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201224%_ 'exception))))
+            (if (macro-initialized-thread-exception? _%e201226%_)
+                (macro-initialized-thread-exception-arguments _%e201226%_)
                 (error '"not an instance"
                        'initialized-thread-exception?
                        (cons 'initialized-thread-exception-arguments
-                             (cons _%exn150569%_ '())))))))
-    (define initialized-thread-exception-procedure
-      (lambda (_%exn150563%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150563%_))
-            (let ((_%e150566%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150563%_ 'exception))))
-              (if (macro-initialized-thread-exception? _%e150566%_)
-                  (macro-initialized-thread-exception-procedure _%e150566%_)
-                  (error '"not an instance"
-                         'initialized-thread-exception?
-                         (cons 'initialized-thread-exception-procedure
-                               (cons _%e150566%_ '())))))
-            (if (macro-initialized-thread-exception? _%exn150563%_)
-                (macro-initialized-thread-exception-procedure _%exn150563%_)
+                             (cons _%e201226%_ '())))))
+          (if (macro-initialized-thread-exception? _%exn201224%_)
+              (macro-initialized-thread-exception-arguments _%exn201224%_)
+              (error '"not an instance"
+                     'initialized-thread-exception?
+                     (cons 'initialized-thread-exception-arguments
+                           (cons _%exn201224%_ '())))))))
+  (define initialized-thread-exception-procedure
+    (lambda (_%exn201218%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201218%_))
+          (let ((_%e201221%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201218%_ 'exception))))
+            (if (macro-initialized-thread-exception? _%e201221%_)
+                (macro-initialized-thread-exception-procedure _%e201221%_)
                 (error '"not an instance"
                        'initialized-thread-exception?
                        (cons 'initialized-thread-exception-procedure
-                             (cons _%exn150563%_ '())))))))
-    (define invalid-hash-number-exception?
-      (lambda (_%exn150559%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150559%_))
-            (let ((_%e150561%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150559%_ 'exception))))
-              (macro-invalid-hash-number-exception? _%e150561%_))
-            (macro-invalid-hash-number-exception? _%exn150559%_))))
-    (define invalid-hash-number-exception-arguments
-      (lambda (_%exn150555%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150555%_))
-            (let ((_%e150557%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150555%_ 'exception))))
-              (if (macro-invalid-hash-number-exception? _%e150557%_)
-                  (macro-invalid-hash-number-exception-arguments _%e150557%_)
-                  (error '"not an instance"
-                         'invalid-hash-number-exception?
-                         (cons 'invalid-hash-number-exception-arguments
-                               (cons _%e150557%_ '())))))
-            (if (macro-invalid-hash-number-exception? _%exn150555%_)
-                (macro-invalid-hash-number-exception-arguments _%exn150555%_)
+                             (cons _%e201221%_ '())))))
+          (if (macro-initialized-thread-exception? _%exn201218%_)
+              (macro-initialized-thread-exception-procedure _%exn201218%_)
+              (error '"not an instance"
+                     'initialized-thread-exception?
+                     (cons 'initialized-thread-exception-procedure
+                           (cons _%exn201218%_ '())))))))
+  (define invalid-hash-number-exception?
+    (lambda (_%exn201214%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201214%_))
+          (let ((_%e201216%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201214%_ 'exception))))
+            (macro-invalid-hash-number-exception? _%e201216%_))
+          (macro-invalid-hash-number-exception? _%exn201214%_))))
+  (define invalid-hash-number-exception-arguments
+    (lambda (_%exn201210%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201210%_))
+          (let ((_%e201212%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201210%_ 'exception))))
+            (if (macro-invalid-hash-number-exception? _%e201212%_)
+                (macro-invalid-hash-number-exception-arguments _%e201212%_)
                 (error '"not an instance"
                        'invalid-hash-number-exception?
                        (cons 'invalid-hash-number-exception-arguments
-                             (cons _%exn150555%_ '())))))))
-    (define invalid-hash-number-exception-procedure
-      (lambda (_%exn150549%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150549%_))
-            (let ((_%e150552%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150549%_ 'exception))))
-              (if (macro-invalid-hash-number-exception? _%e150552%_)
-                  (macro-invalid-hash-number-exception-procedure _%e150552%_)
-                  (error '"not an instance"
-                         'invalid-hash-number-exception?
-                         (cons 'invalid-hash-number-exception-procedure
-                               (cons _%e150552%_ '())))))
-            (if (macro-invalid-hash-number-exception? _%exn150549%_)
-                (macro-invalid-hash-number-exception-procedure _%exn150549%_)
+                             (cons _%e201212%_ '())))))
+          (if (macro-invalid-hash-number-exception? _%exn201210%_)
+              (macro-invalid-hash-number-exception-arguments _%exn201210%_)
+              (error '"not an instance"
+                     'invalid-hash-number-exception?
+                     (cons 'invalid-hash-number-exception-arguments
+                           (cons _%exn201210%_ '())))))))
+  (define invalid-hash-number-exception-procedure
+    (lambda (_%exn201204%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201204%_))
+          (let ((_%e201207%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201204%_ 'exception))))
+            (if (macro-invalid-hash-number-exception? _%e201207%_)
+                (macro-invalid-hash-number-exception-procedure _%e201207%_)
                 (error '"not an instance"
                        'invalid-hash-number-exception?
                        (cons 'invalid-hash-number-exception-procedure
-                             (cons _%exn150549%_ '())))))))
-    (define invalid-utf8-encoding-exception?
-      (lambda (_%exn150545%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150545%_))
-            (let ((_%e150547%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150545%_ 'exception))))
-              (macro-invalid-utf8-encoding-exception? _%e150547%_))
-            (macro-invalid-utf8-encoding-exception? _%exn150545%_))))
-    (define invalid-utf8-encoding-exception-arguments
-      (lambda (_%exn150541%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150541%_))
-            (let ((_%e150543%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150541%_ 'exception))))
-              (if (macro-invalid-utf8-encoding-exception? _%e150543%_)
-                  (macro-invalid-utf8-encoding-exception-arguments _%e150543%_)
-                  (error '"not an instance"
-                         'invalid-utf8-encoding-exception?
-                         (cons 'invalid-utf8-encoding-exception-arguments
-                               (cons _%e150543%_ '())))))
-            (if (macro-invalid-utf8-encoding-exception? _%exn150541%_)
-                (macro-invalid-utf8-encoding-exception-arguments _%exn150541%_)
+                             (cons _%e201207%_ '())))))
+          (if (macro-invalid-hash-number-exception? _%exn201204%_)
+              (macro-invalid-hash-number-exception-procedure _%exn201204%_)
+              (error '"not an instance"
+                     'invalid-hash-number-exception?
+                     (cons 'invalid-hash-number-exception-procedure
+                           (cons _%exn201204%_ '())))))))
+  (define invalid-utf8-encoding-exception?
+    (lambda (_%exn201200%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201200%_))
+          (let ((_%e201202%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201200%_ 'exception))))
+            (macro-invalid-utf8-encoding-exception? _%e201202%_))
+          (macro-invalid-utf8-encoding-exception? _%exn201200%_))))
+  (define invalid-utf8-encoding-exception-arguments
+    (lambda (_%exn201196%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201196%_))
+          (let ((_%e201198%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201196%_ 'exception))))
+            (if (macro-invalid-utf8-encoding-exception? _%e201198%_)
+                (macro-invalid-utf8-encoding-exception-arguments _%e201198%_)
                 (error '"not an instance"
                        'invalid-utf8-encoding-exception?
                        (cons 'invalid-utf8-encoding-exception-arguments
-                             (cons _%exn150541%_ '())))))))
-    (define invalid-utf8-encoding-exception-procedure
-      (lambda (_%exn150535%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150535%_))
-            (let ((_%e150538%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150535%_ 'exception))))
-              (if (macro-invalid-utf8-encoding-exception? _%e150538%_)
-                  (macro-invalid-utf8-encoding-exception-procedure _%e150538%_)
-                  (error '"not an instance"
-                         'invalid-utf8-encoding-exception?
-                         (cons 'invalid-utf8-encoding-exception-procedure
-                               (cons _%e150538%_ '())))))
-            (if (macro-invalid-utf8-encoding-exception? _%exn150535%_)
-                (macro-invalid-utf8-encoding-exception-procedure _%exn150535%_)
+                             (cons _%e201198%_ '())))))
+          (if (macro-invalid-utf8-encoding-exception? _%exn201196%_)
+              (macro-invalid-utf8-encoding-exception-arguments _%exn201196%_)
+              (error '"not an instance"
+                     'invalid-utf8-encoding-exception?
+                     (cons 'invalid-utf8-encoding-exception-arguments
+                           (cons _%exn201196%_ '())))))))
+  (define invalid-utf8-encoding-exception-procedure
+    (lambda (_%exn201190%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201190%_))
+          (let ((_%e201193%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201190%_ 'exception))))
+            (if (macro-invalid-utf8-encoding-exception? _%e201193%_)
+                (macro-invalid-utf8-encoding-exception-procedure _%e201193%_)
                 (error '"not an instance"
                        'invalid-utf8-encoding-exception?
                        (cons 'invalid-utf8-encoding-exception-procedure
-                             (cons _%exn150535%_ '())))))))
-    (define join-timeout-exception?
-      (lambda (_%exn150531%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150531%_))
-            (let ((_%e150533%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150531%_ 'exception))))
-              (macro-join-timeout-exception? _%e150533%_))
-            (macro-join-timeout-exception? _%exn150531%_))))
-    (define join-timeout-exception-arguments
-      (lambda (_%exn150527%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150527%_))
-            (let ((_%e150529%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150527%_ 'exception))))
-              (if (macro-join-timeout-exception? _%e150529%_)
-                  (macro-join-timeout-exception-arguments _%e150529%_)
-                  (error '"not an instance"
-                         'join-timeout-exception?
-                         (cons 'join-timeout-exception-arguments
-                               (cons _%e150529%_ '())))))
-            (if (macro-join-timeout-exception? _%exn150527%_)
-                (macro-join-timeout-exception-arguments _%exn150527%_)
+                             (cons _%e201193%_ '())))))
+          (if (macro-invalid-utf8-encoding-exception? _%exn201190%_)
+              (macro-invalid-utf8-encoding-exception-procedure _%exn201190%_)
+              (error '"not an instance"
+                     'invalid-utf8-encoding-exception?
+                     (cons 'invalid-utf8-encoding-exception-procedure
+                           (cons _%exn201190%_ '())))))))
+  (define join-timeout-exception?
+    (lambda (_%exn201186%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201186%_))
+          (let ((_%e201188%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201186%_ 'exception))))
+            (macro-join-timeout-exception? _%e201188%_))
+          (macro-join-timeout-exception? _%exn201186%_))))
+  (define join-timeout-exception-arguments
+    (lambda (_%exn201182%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201182%_))
+          (let ((_%e201184%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201182%_ 'exception))))
+            (if (macro-join-timeout-exception? _%e201184%_)
+                (macro-join-timeout-exception-arguments _%e201184%_)
                 (error '"not an instance"
                        'join-timeout-exception?
                        (cons 'join-timeout-exception-arguments
-                             (cons _%exn150527%_ '())))))))
-    (define join-timeout-exception-procedure
-      (lambda (_%exn150521%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150521%_))
-            (let ((_%e150524%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150521%_ 'exception))))
-              (if (macro-join-timeout-exception? _%e150524%_)
-                  (macro-join-timeout-exception-procedure _%e150524%_)
-                  (error '"not an instance"
-                         'join-timeout-exception?
-                         (cons 'join-timeout-exception-procedure
-                               (cons _%e150524%_ '())))))
-            (if (macro-join-timeout-exception? _%exn150521%_)
-                (macro-join-timeout-exception-procedure _%exn150521%_)
+                             (cons _%e201184%_ '())))))
+          (if (macro-join-timeout-exception? _%exn201182%_)
+              (macro-join-timeout-exception-arguments _%exn201182%_)
+              (error '"not an instance"
+                     'join-timeout-exception?
+                     (cons 'join-timeout-exception-arguments
+                           (cons _%exn201182%_ '())))))))
+  (define join-timeout-exception-procedure
+    (lambda (_%exn201176%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201176%_))
+          (let ((_%e201179%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201176%_ 'exception))))
+            (if (macro-join-timeout-exception? _%e201179%_)
+                (macro-join-timeout-exception-procedure _%e201179%_)
                 (error '"not an instance"
                        'join-timeout-exception?
                        (cons 'join-timeout-exception-procedure
-                             (cons _%exn150521%_ '())))))))
-    (define keyword-expected-exception?
-      (lambda (_%exn150517%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150517%_))
-            (let ((_%e150519%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150517%_ 'exception))))
-              (macro-keyword-expected-exception? _%e150519%_))
-            (macro-keyword-expected-exception? _%exn150517%_))))
-    (define keyword-expected-exception-arguments
-      (lambda (_%exn150513%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150513%_))
-            (let ((_%e150515%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150513%_ 'exception))))
-              (if (macro-keyword-expected-exception? _%e150515%_)
-                  (macro-keyword-expected-exception-arguments _%e150515%_)
-                  (error '"not an instance"
-                         'keyword-expected-exception?
-                         (cons 'keyword-expected-exception-arguments
-                               (cons _%e150515%_ '())))))
-            (if (macro-keyword-expected-exception? _%exn150513%_)
-                (macro-keyword-expected-exception-arguments _%exn150513%_)
+                             (cons _%e201179%_ '())))))
+          (if (macro-join-timeout-exception? _%exn201176%_)
+              (macro-join-timeout-exception-procedure _%exn201176%_)
+              (error '"not an instance"
+                     'join-timeout-exception?
+                     (cons 'join-timeout-exception-procedure
+                           (cons _%exn201176%_ '())))))))
+  (define keyword-expected-exception?
+    (lambda (_%exn201172%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201172%_))
+          (let ((_%e201174%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201172%_ 'exception))))
+            (macro-keyword-expected-exception? _%e201174%_))
+          (macro-keyword-expected-exception? _%exn201172%_))))
+  (define keyword-expected-exception-arguments
+    (lambda (_%exn201168%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201168%_))
+          (let ((_%e201170%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201168%_ 'exception))))
+            (if (macro-keyword-expected-exception? _%e201170%_)
+                (macro-keyword-expected-exception-arguments _%e201170%_)
                 (error '"not an instance"
                        'keyword-expected-exception?
                        (cons 'keyword-expected-exception-arguments
-                             (cons _%exn150513%_ '())))))))
-    (define keyword-expected-exception-procedure
-      (lambda (_%exn150507%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150507%_))
-            (let ((_%e150510%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150507%_ 'exception))))
-              (if (macro-keyword-expected-exception? _%e150510%_)
-                  (macro-keyword-expected-exception-procedure _%e150510%_)
-                  (error '"not an instance"
-                         'keyword-expected-exception?
-                         (cons 'keyword-expected-exception-procedure
-                               (cons _%e150510%_ '())))))
-            (if (macro-keyword-expected-exception? _%exn150507%_)
-                (macro-keyword-expected-exception-procedure _%exn150507%_)
+                             (cons _%e201170%_ '())))))
+          (if (macro-keyword-expected-exception? _%exn201168%_)
+              (macro-keyword-expected-exception-arguments _%exn201168%_)
+              (error '"not an instance"
+                     'keyword-expected-exception?
+                     (cons 'keyword-expected-exception-arguments
+                           (cons _%exn201168%_ '())))))))
+  (define keyword-expected-exception-procedure
+    (lambda (_%exn201162%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201162%_))
+          (let ((_%e201165%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201162%_ 'exception))))
+            (if (macro-keyword-expected-exception? _%e201165%_)
+                (macro-keyword-expected-exception-procedure _%e201165%_)
                 (error '"not an instance"
                        'keyword-expected-exception?
                        (cons 'keyword-expected-exception-procedure
-                             (cons _%exn150507%_ '())))))))
-    (define length-mismatch-exception?
-      (lambda (_%exn150503%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150503%_))
-            (let ((_%e150505%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150503%_ 'exception))))
-              (macro-length-mismatch-exception? _%e150505%_))
-            (macro-length-mismatch-exception? _%exn150503%_))))
-    (define length-mismatch-exception-arg-id
-      (lambda (_%exn150499%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150499%_))
-            (let ((_%e150501%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150499%_ 'exception))))
-              (if (macro-length-mismatch-exception? _%e150501%_)
-                  (macro-length-mismatch-exception-arg-id _%e150501%_)
-                  (error '"not an instance"
-                         'length-mismatch-exception?
-                         (cons 'length-mismatch-exception-arg-id
-                               (cons _%e150501%_ '())))))
-            (if (macro-length-mismatch-exception? _%exn150499%_)
-                (macro-length-mismatch-exception-arg-id _%exn150499%_)
+                             (cons _%e201165%_ '())))))
+          (if (macro-keyword-expected-exception? _%exn201162%_)
+              (macro-keyword-expected-exception-procedure _%exn201162%_)
+              (error '"not an instance"
+                     'keyword-expected-exception?
+                     (cons 'keyword-expected-exception-procedure
+                           (cons _%exn201162%_ '())))))))
+  (define length-mismatch-exception?
+    (lambda (_%exn201158%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201158%_))
+          (let ((_%e201160%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201158%_ 'exception))))
+            (macro-length-mismatch-exception? _%e201160%_))
+          (macro-length-mismatch-exception? _%exn201158%_))))
+  (define length-mismatch-exception-arg-id
+    (lambda (_%exn201154%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201154%_))
+          (let ((_%e201156%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201154%_ 'exception))))
+            (if (macro-length-mismatch-exception? _%e201156%_)
+                (macro-length-mismatch-exception-arg-id _%e201156%_)
                 (error '"not an instance"
                        'length-mismatch-exception?
                        (cons 'length-mismatch-exception-arg-id
-                             (cons _%exn150499%_ '())))))))
-    (define length-mismatch-exception-arguments
-      (lambda (_%exn150495%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150495%_))
-            (let ((_%e150497%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150495%_ 'exception))))
-              (if (macro-length-mismatch-exception? _%e150497%_)
-                  (macro-length-mismatch-exception-arguments _%e150497%_)
-                  (error '"not an instance"
-                         'length-mismatch-exception?
-                         (cons 'length-mismatch-exception-arguments
-                               (cons _%e150497%_ '())))))
-            (if (macro-length-mismatch-exception? _%exn150495%_)
-                (macro-length-mismatch-exception-arguments _%exn150495%_)
+                             (cons _%e201156%_ '())))))
+          (if (macro-length-mismatch-exception? _%exn201154%_)
+              (macro-length-mismatch-exception-arg-id _%exn201154%_)
+              (error '"not an instance"
+                     'length-mismatch-exception?
+                     (cons 'length-mismatch-exception-arg-id
+                           (cons _%exn201154%_ '())))))))
+  (define length-mismatch-exception-arguments
+    (lambda (_%exn201150%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201150%_))
+          (let ((_%e201152%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201150%_ 'exception))))
+            (if (macro-length-mismatch-exception? _%e201152%_)
+                (macro-length-mismatch-exception-arguments _%e201152%_)
                 (error '"not an instance"
                        'length-mismatch-exception?
                        (cons 'length-mismatch-exception-arguments
-                             (cons _%exn150495%_ '())))))))
-    (define length-mismatch-exception-procedure
-      (lambda (_%exn150489%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150489%_))
-            (let ((_%e150492%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150489%_ 'exception))))
-              (if (macro-length-mismatch-exception? _%e150492%_)
-                  (macro-length-mismatch-exception-procedure _%e150492%_)
-                  (error '"not an instance"
-                         'length-mismatch-exception?
-                         (cons 'length-mismatch-exception-procedure
-                               (cons _%e150492%_ '())))))
-            (if (macro-length-mismatch-exception? _%exn150489%_)
-                (macro-length-mismatch-exception-procedure _%exn150489%_)
+                             (cons _%e201152%_ '())))))
+          (if (macro-length-mismatch-exception? _%exn201150%_)
+              (macro-length-mismatch-exception-arguments _%exn201150%_)
+              (error '"not an instance"
+                     'length-mismatch-exception?
+                     (cons 'length-mismatch-exception-arguments
+                           (cons _%exn201150%_ '())))))))
+  (define length-mismatch-exception-procedure
+    (lambda (_%exn201144%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201144%_))
+          (let ((_%e201147%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201144%_ 'exception))))
+            (if (macro-length-mismatch-exception? _%e201147%_)
+                (macro-length-mismatch-exception-procedure _%e201147%_)
                 (error '"not an instance"
                        'length-mismatch-exception?
                        (cons 'length-mismatch-exception-procedure
-                             (cons _%exn150489%_ '())))))))
-    (define mailbox-receive-timeout-exception?
-      (lambda (_%exn150485%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150485%_))
-            (let ((_%e150487%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150485%_ 'exception))))
-              (macro-mailbox-receive-timeout-exception? _%e150487%_))
-            (macro-mailbox-receive-timeout-exception? _%exn150485%_))))
-    (define mailbox-receive-timeout-exception-arguments
-      (lambda (_%exn150481%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150481%_))
-            (let ((_%e150483%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150481%_ 'exception))))
-              (if (macro-mailbox-receive-timeout-exception? _%e150483%_)
-                  (macro-mailbox-receive-timeout-exception-arguments
-                   _%e150483%_)
-                  (error '"not an instance"
-                         'mailbox-receive-timeout-exception?
-                         (cons 'mailbox-receive-timeout-exception-arguments
-                               (cons _%e150483%_ '())))))
-            (if (macro-mailbox-receive-timeout-exception? _%exn150481%_)
-                (macro-mailbox-receive-timeout-exception-arguments
-                 _%exn150481%_)
+                             (cons _%e201147%_ '())))))
+          (if (macro-length-mismatch-exception? _%exn201144%_)
+              (macro-length-mismatch-exception-procedure _%exn201144%_)
+              (error '"not an instance"
+                     'length-mismatch-exception?
+                     (cons 'length-mismatch-exception-procedure
+                           (cons _%exn201144%_ '())))))))
+  (define mailbox-receive-timeout-exception?
+    (lambda (_%exn201140%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201140%_))
+          (let ((_%e201142%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201140%_ 'exception))))
+            (macro-mailbox-receive-timeout-exception? _%e201142%_))
+          (macro-mailbox-receive-timeout-exception? _%exn201140%_))))
+  (define mailbox-receive-timeout-exception-arguments
+    (lambda (_%exn201136%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201136%_))
+          (let ((_%e201138%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201136%_ 'exception))))
+            (if (macro-mailbox-receive-timeout-exception? _%e201138%_)
+                (macro-mailbox-receive-timeout-exception-arguments _%e201138%_)
                 (error '"not an instance"
                        'mailbox-receive-timeout-exception?
                        (cons 'mailbox-receive-timeout-exception-arguments
-                             (cons _%exn150481%_ '())))))))
-    (define mailbox-receive-timeout-exception-procedure
-      (lambda (_%exn150475%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150475%_))
-            (let ((_%e150478%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150475%_ 'exception))))
-              (if (macro-mailbox-receive-timeout-exception? _%e150478%_)
-                  (macro-mailbox-receive-timeout-exception-procedure
-                   _%e150478%_)
-                  (error '"not an instance"
-                         'mailbox-receive-timeout-exception?
-                         (cons 'mailbox-receive-timeout-exception-procedure
-                               (cons _%e150478%_ '())))))
-            (if (macro-mailbox-receive-timeout-exception? _%exn150475%_)
-                (macro-mailbox-receive-timeout-exception-procedure
-                 _%exn150475%_)
+                             (cons _%e201138%_ '())))))
+          (if (macro-mailbox-receive-timeout-exception? _%exn201136%_)
+              (macro-mailbox-receive-timeout-exception-arguments _%exn201136%_)
+              (error '"not an instance"
+                     'mailbox-receive-timeout-exception?
+                     (cons 'mailbox-receive-timeout-exception-arguments
+                           (cons _%exn201136%_ '())))))))
+  (define mailbox-receive-timeout-exception-procedure
+    (lambda (_%exn201130%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201130%_))
+          (let ((_%e201133%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201130%_ 'exception))))
+            (if (macro-mailbox-receive-timeout-exception? _%e201133%_)
+                (macro-mailbox-receive-timeout-exception-procedure _%e201133%_)
                 (error '"not an instance"
                        'mailbox-receive-timeout-exception?
                        (cons 'mailbox-receive-timeout-exception-procedure
-                             (cons _%exn150475%_ '())))))))
-    (define module-not-found-exception?
-      (lambda (_%exn150471%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150471%_))
-            (let ((_%e150473%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150471%_ 'exception))))
-              (macro-module-not-found-exception? _%e150473%_))
-            (macro-module-not-found-exception? _%exn150471%_))))
-    (define module-not-found-exception-arguments
-      (lambda (_%exn150467%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150467%_))
-            (let ((_%e150469%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150467%_ 'exception))))
-              (if (macro-module-not-found-exception? _%e150469%_)
-                  (macro-module-not-found-exception-arguments _%e150469%_)
-                  (error '"not an instance"
-                         'module-not-found-exception?
-                         (cons 'module-not-found-exception-arguments
-                               (cons _%e150469%_ '())))))
-            (if (macro-module-not-found-exception? _%exn150467%_)
-                (macro-module-not-found-exception-arguments _%exn150467%_)
+                             (cons _%e201133%_ '())))))
+          (if (macro-mailbox-receive-timeout-exception? _%exn201130%_)
+              (macro-mailbox-receive-timeout-exception-procedure _%exn201130%_)
+              (error '"not an instance"
+                     'mailbox-receive-timeout-exception?
+                     (cons 'mailbox-receive-timeout-exception-procedure
+                           (cons _%exn201130%_ '())))))))
+  (define module-not-found-exception?
+    (lambda (_%exn201126%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201126%_))
+          (let ((_%e201128%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201126%_ 'exception))))
+            (macro-module-not-found-exception? _%e201128%_))
+          (macro-module-not-found-exception? _%exn201126%_))))
+  (define module-not-found-exception-arguments
+    (lambda (_%exn201122%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201122%_))
+          (let ((_%e201124%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201122%_ 'exception))))
+            (if (macro-module-not-found-exception? _%e201124%_)
+                (macro-module-not-found-exception-arguments _%e201124%_)
                 (error '"not an instance"
                        'module-not-found-exception?
                        (cons 'module-not-found-exception-arguments
-                             (cons _%exn150467%_ '())))))))
-    (define module-not-found-exception-procedure
-      (lambda (_%exn150461%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150461%_))
-            (let ((_%e150464%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150461%_ 'exception))))
-              (if (macro-module-not-found-exception? _%e150464%_)
-                  (macro-module-not-found-exception-procedure _%e150464%_)
-                  (error '"not an instance"
-                         'module-not-found-exception?
-                         (cons 'module-not-found-exception-procedure
-                               (cons _%e150464%_ '())))))
-            (if (macro-module-not-found-exception? _%exn150461%_)
-                (macro-module-not-found-exception-procedure _%exn150461%_)
+                             (cons _%e201124%_ '())))))
+          (if (macro-module-not-found-exception? _%exn201122%_)
+              (macro-module-not-found-exception-arguments _%exn201122%_)
+              (error '"not an instance"
+                     'module-not-found-exception?
+                     (cons 'module-not-found-exception-arguments
+                           (cons _%exn201122%_ '())))))))
+  (define module-not-found-exception-procedure
+    (lambda (_%exn201116%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201116%_))
+          (let ((_%e201119%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201116%_ 'exception))))
+            (if (macro-module-not-found-exception? _%e201119%_)
+                (macro-module-not-found-exception-procedure _%e201119%_)
                 (error '"not an instance"
                        'module-not-found-exception?
                        (cons 'module-not-found-exception-procedure
-                             (cons _%exn150461%_ '())))))))
-    (define multiple-c-return-exception?
-      (lambda (_%exn150455%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150455%_))
-            (let ((_%e150458%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150455%_ 'exception))))
-              (macro-multiple-c-return-exception? _%e150458%_))
-            (macro-multiple-c-return-exception? _%exn150455%_))))
-    (define no-such-file-or-directory-exception?
-      (lambda (_%exn150451%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150451%_))
-            (let ((_%e150453%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150451%_ 'exception))))
-              (macro-no-such-file-or-directory-exception? _%e150453%_))
-            (macro-no-such-file-or-directory-exception? _%exn150451%_))))
-    (define no-such-file-or-directory-exception-arguments
-      (lambda (_%exn150447%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150447%_))
-            (let ((_%e150449%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150447%_ 'exception))))
-              (if (macro-no-such-file-or-directory-exception? _%e150449%_)
-                  (macro-no-such-file-or-directory-exception-arguments
-                   _%e150449%_)
-                  (error '"not an instance"
-                         'no-such-file-or-directory-exception?
-                         (cons 'no-such-file-or-directory-exception-arguments
-                               (cons _%e150449%_ '())))))
-            (if (macro-no-such-file-or-directory-exception? _%exn150447%_)
+                             (cons _%e201119%_ '())))))
+          (if (macro-module-not-found-exception? _%exn201116%_)
+              (macro-module-not-found-exception-procedure _%exn201116%_)
+              (error '"not an instance"
+                     'module-not-found-exception?
+                     (cons 'module-not-found-exception-procedure
+                           (cons _%exn201116%_ '())))))))
+  (define multiple-c-return-exception?
+    (lambda (_%exn201110%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201110%_))
+          (let ((_%e201113%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201110%_ 'exception))))
+            (macro-multiple-c-return-exception? _%e201113%_))
+          (macro-multiple-c-return-exception? _%exn201110%_))))
+  (define no-such-file-or-directory-exception?
+    (lambda (_%exn201106%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201106%_))
+          (let ((_%e201108%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201106%_ 'exception))))
+            (macro-no-such-file-or-directory-exception? _%e201108%_))
+          (macro-no-such-file-or-directory-exception? _%exn201106%_))))
+  (define no-such-file-or-directory-exception-arguments
+    (lambda (_%exn201102%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201102%_))
+          (let ((_%e201104%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201102%_ 'exception))))
+            (if (macro-no-such-file-or-directory-exception? _%e201104%_)
                 (macro-no-such-file-or-directory-exception-arguments
-                 _%exn150447%_)
+                 _%e201104%_)
                 (error '"not an instance"
                        'no-such-file-or-directory-exception?
                        (cons 'no-such-file-or-directory-exception-arguments
-                             (cons _%exn150447%_ '())))))))
-    (define no-such-file-or-directory-exception-procedure
-      (lambda (_%exn150441%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150441%_))
-            (let ((_%e150444%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150441%_ 'exception))))
-              (if (macro-no-such-file-or-directory-exception? _%e150444%_)
-                  (macro-no-such-file-or-directory-exception-procedure
-                   _%e150444%_)
-                  (error '"not an instance"
-                         'no-such-file-or-directory-exception?
-                         (cons 'no-such-file-or-directory-exception-procedure
-                               (cons _%e150444%_ '())))))
-            (if (macro-no-such-file-or-directory-exception? _%exn150441%_)
+                             (cons _%e201104%_ '())))))
+          (if (macro-no-such-file-or-directory-exception? _%exn201102%_)
+              (macro-no-such-file-or-directory-exception-arguments
+               _%exn201102%_)
+              (error '"not an instance"
+                     'no-such-file-or-directory-exception?
+                     (cons 'no-such-file-or-directory-exception-arguments
+                           (cons _%exn201102%_ '())))))))
+  (define no-such-file-or-directory-exception-procedure
+    (lambda (_%exn201096%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201096%_))
+          (let ((_%e201099%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201096%_ 'exception))))
+            (if (macro-no-such-file-or-directory-exception? _%e201099%_)
                 (macro-no-such-file-or-directory-exception-procedure
-                 _%exn150441%_)
+                 _%e201099%_)
                 (error '"not an instance"
                        'no-such-file-or-directory-exception?
                        (cons 'no-such-file-or-directory-exception-procedure
-                             (cons _%exn150441%_ '())))))))
-    (define noncontinuable-exception?
-      (lambda (_%exn150437%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150437%_))
-            (let ((_%e150439%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150437%_ 'exception))))
-              (macro-noncontinuable-exception? _%e150439%_))
-            (macro-noncontinuable-exception? _%exn150437%_))))
-    (define noncontinuable-exception-reason
-      (lambda (_%exn150431%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150431%_))
-            (let ((_%e150434%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150431%_ 'exception))))
-              (if (macro-noncontinuable-exception? _%e150434%_)
-                  (macro-noncontinuable-exception-reason _%e150434%_)
-                  (error '"not an instance"
-                         'noncontinuable-exception?
-                         (cons 'noncontinuable-exception-reason
-                               (cons _%e150434%_ '())))))
-            (if (macro-noncontinuable-exception? _%exn150431%_)
-                (macro-noncontinuable-exception-reason _%exn150431%_)
+                             (cons _%e201099%_ '())))))
+          (if (macro-no-such-file-or-directory-exception? _%exn201096%_)
+              (macro-no-such-file-or-directory-exception-procedure
+               _%exn201096%_)
+              (error '"not an instance"
+                     'no-such-file-or-directory-exception?
+                     (cons 'no-such-file-or-directory-exception-procedure
+                           (cons _%exn201096%_ '())))))))
+  (define noncontinuable-exception?
+    (lambda (_%exn201092%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201092%_))
+          (let ((_%e201094%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201092%_ 'exception))))
+            (macro-noncontinuable-exception? _%e201094%_))
+          (macro-noncontinuable-exception? _%exn201092%_))))
+  (define noncontinuable-exception-reason
+    (lambda (_%exn201086%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201086%_))
+          (let ((_%e201089%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201086%_ 'exception))))
+            (if (macro-noncontinuable-exception? _%e201089%_)
+                (macro-noncontinuable-exception-reason _%e201089%_)
                 (error '"not an instance"
                        'noncontinuable-exception?
                        (cons 'noncontinuable-exception-reason
-                             (cons _%exn150431%_ '())))))))
-    (define nonempty-input-port-character-buffer-exception?
-      (lambda (_%exn150427%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150427%_))
-            (let ((_%e150429%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150427%_ 'exception))))
-              (macro-nonempty-input-port-character-buffer-exception?
-               _%e150429%_))
+                             (cons _%e201089%_ '())))))
+          (if (macro-noncontinuable-exception? _%exn201086%_)
+              (macro-noncontinuable-exception-reason _%exn201086%_)
+              (error '"not an instance"
+                     'noncontinuable-exception?
+                     (cons 'noncontinuable-exception-reason
+                           (cons _%exn201086%_ '())))))))
+  (define nonempty-input-port-character-buffer-exception?
+    (lambda (_%exn201082%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201082%_))
+          (let ((_%e201084%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201082%_ 'exception))))
             (macro-nonempty-input-port-character-buffer-exception?
-             _%exn150427%_))))
-    (define nonempty-input-port-character-buffer-exception-arguments
-      (lambda (_%exn150423%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150423%_))
-            (let ((_%e150425%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150423%_ 'exception))))
-              (if (macro-nonempty-input-port-character-buffer-exception?
-                   _%e150425%_)
-                  (macro-nonempty-input-port-character-buffer-exception-arguments
-                   _%e150425%_)
-                  (error '"not an instance"
-                         'nonempty-input-port-character-buffer-exception?
-                         (cons 'nonempty-input-port-character-buffer-exception-arguments
-                               (cons _%e150425%_ '())))))
+             _%e201084%_))
+          (macro-nonempty-input-port-character-buffer-exception?
+           _%exn201082%_))))
+  (define nonempty-input-port-character-buffer-exception-arguments
+    (lambda (_%exn201078%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201078%_))
+          (let ((_%e201080%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201078%_ 'exception))))
             (if (macro-nonempty-input-port-character-buffer-exception?
-                 _%exn150423%_)
+                 _%e201080%_)
                 (macro-nonempty-input-port-character-buffer-exception-arguments
-                 _%exn150423%_)
+                 _%e201080%_)
                 (error '"not an instance"
                        'nonempty-input-port-character-buffer-exception?
                        (cons 'nonempty-input-port-character-buffer-exception-arguments
-                             (cons _%exn150423%_ '())))))))
-    (define nonempty-input-port-character-buffer-exception-procedure
-      (lambda (_%exn150417%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150417%_))
-            (let ((_%e150420%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150417%_ 'exception))))
-              (if (macro-nonempty-input-port-character-buffer-exception?
-                   _%e150420%_)
-                  (macro-nonempty-input-port-character-buffer-exception-procedure
-                   _%e150420%_)
-                  (error '"not an instance"
-                         'nonempty-input-port-character-buffer-exception?
-                         (cons 'nonempty-input-port-character-buffer-exception-procedure
-                               (cons _%e150420%_ '())))))
+                             (cons _%e201080%_ '())))))
+          (if (macro-nonempty-input-port-character-buffer-exception?
+               _%exn201078%_)
+              (macro-nonempty-input-port-character-buffer-exception-arguments
+               _%exn201078%_)
+              (error '"not an instance"
+                     'nonempty-input-port-character-buffer-exception?
+                     (cons 'nonempty-input-port-character-buffer-exception-arguments
+                           (cons _%exn201078%_ '())))))))
+  (define nonempty-input-port-character-buffer-exception-procedure
+    (lambda (_%exn201072%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201072%_))
+          (let ((_%e201075%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201072%_ 'exception))))
             (if (macro-nonempty-input-port-character-buffer-exception?
-                 _%exn150417%_)
+                 _%e201075%_)
                 (macro-nonempty-input-port-character-buffer-exception-procedure
-                 _%exn150417%_)
+                 _%e201075%_)
                 (error '"not an instance"
                        'nonempty-input-port-character-buffer-exception?
                        (cons 'nonempty-input-port-character-buffer-exception-procedure
-                             (cons _%exn150417%_ '())))))))
-    (define nonprocedure-operator-exception?
-      (lambda (_%exn150413%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150413%_))
-            (let ((_%e150415%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150413%_ 'exception))))
-              (macro-nonprocedure-operator-exception? _%e150415%_))
-            (macro-nonprocedure-operator-exception? _%exn150413%_))))
-    (define nonprocedure-operator-exception-arguments
-      (lambda (_%exn150409%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150409%_))
-            (let ((_%e150411%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150409%_ 'exception))))
-              (if (macro-nonprocedure-operator-exception? _%e150411%_)
-                  (macro-nonprocedure-operator-exception-arguments _%e150411%_)
-                  (error '"not an instance"
-                         'nonprocedure-operator-exception?
-                         (cons 'nonprocedure-operator-exception-arguments
-                               (cons _%e150411%_ '())))))
-            (if (macro-nonprocedure-operator-exception? _%exn150409%_)
-                (macro-nonprocedure-operator-exception-arguments _%exn150409%_)
+                             (cons _%e201075%_ '())))))
+          (if (macro-nonempty-input-port-character-buffer-exception?
+               _%exn201072%_)
+              (macro-nonempty-input-port-character-buffer-exception-procedure
+               _%exn201072%_)
+              (error '"not an instance"
+                     'nonempty-input-port-character-buffer-exception?
+                     (cons 'nonempty-input-port-character-buffer-exception-procedure
+                           (cons _%exn201072%_ '())))))))
+  (define nonprocedure-operator-exception?
+    (lambda (_%exn201068%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201068%_))
+          (let ((_%e201070%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201068%_ 'exception))))
+            (macro-nonprocedure-operator-exception? _%e201070%_))
+          (macro-nonprocedure-operator-exception? _%exn201068%_))))
+  (define nonprocedure-operator-exception-arguments
+    (lambda (_%exn201064%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201064%_))
+          (let ((_%e201066%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201064%_ 'exception))))
+            (if (macro-nonprocedure-operator-exception? _%e201066%_)
+                (macro-nonprocedure-operator-exception-arguments _%e201066%_)
                 (error '"not an instance"
                        'nonprocedure-operator-exception?
                        (cons 'nonprocedure-operator-exception-arguments
-                             (cons _%exn150409%_ '())))))))
-    (define nonprocedure-operator-exception-code
-      (lambda (_%exn150405%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150405%_))
-            (let ((_%e150407%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150405%_ 'exception))))
-              (if (macro-nonprocedure-operator-exception? _%e150407%_)
-                  (macro-nonprocedure-operator-exception-code _%e150407%_)
-                  (error '"not an instance"
-                         'nonprocedure-operator-exception?
-                         (cons 'nonprocedure-operator-exception-code
-                               (cons _%e150407%_ '())))))
-            (if (macro-nonprocedure-operator-exception? _%exn150405%_)
-                (macro-nonprocedure-operator-exception-code _%exn150405%_)
+                             (cons _%e201066%_ '())))))
+          (if (macro-nonprocedure-operator-exception? _%exn201064%_)
+              (macro-nonprocedure-operator-exception-arguments _%exn201064%_)
+              (error '"not an instance"
+                     'nonprocedure-operator-exception?
+                     (cons 'nonprocedure-operator-exception-arguments
+                           (cons _%exn201064%_ '())))))))
+  (define nonprocedure-operator-exception-code
+    (lambda (_%exn201060%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201060%_))
+          (let ((_%e201062%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201060%_ 'exception))))
+            (if (macro-nonprocedure-operator-exception? _%e201062%_)
+                (macro-nonprocedure-operator-exception-code _%e201062%_)
                 (error '"not an instance"
                        'nonprocedure-operator-exception?
                        (cons 'nonprocedure-operator-exception-code
-                             (cons _%exn150405%_ '())))))))
-    (define nonprocedure-operator-exception-operator
-      (lambda (_%exn150401%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150401%_))
-            (let ((_%e150403%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150401%_ 'exception))))
-              (if (macro-nonprocedure-operator-exception? _%e150403%_)
-                  (macro-nonprocedure-operator-exception-operator _%e150403%_)
-                  (error '"not an instance"
-                         'nonprocedure-operator-exception?
-                         (cons 'nonprocedure-operator-exception-operator
-                               (cons _%e150403%_ '())))))
-            (if (macro-nonprocedure-operator-exception? _%exn150401%_)
-                (macro-nonprocedure-operator-exception-operator _%exn150401%_)
+                             (cons _%e201062%_ '())))))
+          (if (macro-nonprocedure-operator-exception? _%exn201060%_)
+              (macro-nonprocedure-operator-exception-code _%exn201060%_)
+              (error '"not an instance"
+                     'nonprocedure-operator-exception?
+                     (cons 'nonprocedure-operator-exception-code
+                           (cons _%exn201060%_ '())))))))
+  (define nonprocedure-operator-exception-operator
+    (lambda (_%exn201056%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201056%_))
+          (let ((_%e201058%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201056%_ 'exception))))
+            (if (macro-nonprocedure-operator-exception? _%e201058%_)
+                (macro-nonprocedure-operator-exception-operator _%e201058%_)
                 (error '"not an instance"
                        'nonprocedure-operator-exception?
                        (cons 'nonprocedure-operator-exception-operator
-                             (cons _%exn150401%_ '())))))))
-    (define nonprocedure-operator-exception-rte
-      (lambda (_%exn150395%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150395%_))
-            (let ((_%e150398%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150395%_ 'exception))))
-              (if (macro-nonprocedure-operator-exception? _%e150398%_)
-                  (macro-nonprocedure-operator-exception-rte _%e150398%_)
-                  (error '"not an instance"
-                         'nonprocedure-operator-exception?
-                         (cons 'nonprocedure-operator-exception-rte
-                               (cons _%e150398%_ '())))))
-            (if (macro-nonprocedure-operator-exception? _%exn150395%_)
-                (macro-nonprocedure-operator-exception-rte _%exn150395%_)
+                             (cons _%e201058%_ '())))))
+          (if (macro-nonprocedure-operator-exception? _%exn201056%_)
+              (macro-nonprocedure-operator-exception-operator _%exn201056%_)
+              (error '"not an instance"
+                     'nonprocedure-operator-exception?
+                     (cons 'nonprocedure-operator-exception-operator
+                           (cons _%exn201056%_ '())))))))
+  (define nonprocedure-operator-exception-rte
+    (lambda (_%exn201050%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201050%_))
+          (let ((_%e201053%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201050%_ 'exception))))
+            (if (macro-nonprocedure-operator-exception? _%e201053%_)
+                (macro-nonprocedure-operator-exception-rte _%e201053%_)
                 (error '"not an instance"
                        'nonprocedure-operator-exception?
                        (cons 'nonprocedure-operator-exception-rte
-                             (cons _%exn150395%_ '())))))))
-    (define not-in-compilation-context-exception?
-      (lambda (_%exn150391%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150391%_))
-            (let ((_%e150393%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150391%_ 'exception))))
-              (macro-not-in-compilation-context-exception? _%e150393%_))
-            (macro-not-in-compilation-context-exception? _%exn150391%_))))
-    (define not-in-compilation-context-exception-arguments
-      (lambda (_%exn150387%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150387%_))
-            (let ((_%e150389%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150387%_ 'exception))))
-              (if (macro-not-in-compilation-context-exception? _%e150389%_)
-                  (macro-not-in-compilation-context-exception-arguments
-                   _%e150389%_)
-                  (error '"not an instance"
-                         'not-in-compilation-context-exception?
-                         (cons 'not-in-compilation-context-exception-arguments
-                               (cons _%e150389%_ '())))))
-            (if (macro-not-in-compilation-context-exception? _%exn150387%_)
+                             (cons _%e201053%_ '())))))
+          (if (macro-nonprocedure-operator-exception? _%exn201050%_)
+              (macro-nonprocedure-operator-exception-rte _%exn201050%_)
+              (error '"not an instance"
+                     'nonprocedure-operator-exception?
+                     (cons 'nonprocedure-operator-exception-rte
+                           (cons _%exn201050%_ '())))))))
+  (define not-in-compilation-context-exception?
+    (lambda (_%exn201046%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201046%_))
+          (let ((_%e201048%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201046%_ 'exception))))
+            (macro-not-in-compilation-context-exception? _%e201048%_))
+          (macro-not-in-compilation-context-exception? _%exn201046%_))))
+  (define not-in-compilation-context-exception-arguments
+    (lambda (_%exn201042%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201042%_))
+          (let ((_%e201044%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201042%_ 'exception))))
+            (if (macro-not-in-compilation-context-exception? _%e201044%_)
                 (macro-not-in-compilation-context-exception-arguments
-                 _%exn150387%_)
+                 _%e201044%_)
                 (error '"not an instance"
                        'not-in-compilation-context-exception?
                        (cons 'not-in-compilation-context-exception-arguments
-                             (cons _%exn150387%_ '())))))))
-    (define not-in-compilation-context-exception-procedure
-      (lambda (_%exn150381%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150381%_))
-            (let ((_%e150384%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150381%_ 'exception))))
-              (if (macro-not-in-compilation-context-exception? _%e150384%_)
-                  (macro-not-in-compilation-context-exception-procedure
-                   _%e150384%_)
-                  (error '"not an instance"
-                         'not-in-compilation-context-exception?
-                         (cons 'not-in-compilation-context-exception-procedure
-                               (cons _%e150384%_ '())))))
-            (if (macro-not-in-compilation-context-exception? _%exn150381%_)
+                             (cons _%e201044%_ '())))))
+          (if (macro-not-in-compilation-context-exception? _%exn201042%_)
+              (macro-not-in-compilation-context-exception-arguments
+               _%exn201042%_)
+              (error '"not an instance"
+                     'not-in-compilation-context-exception?
+                     (cons 'not-in-compilation-context-exception-arguments
+                           (cons _%exn201042%_ '())))))))
+  (define not-in-compilation-context-exception-procedure
+    (lambda (_%exn201036%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201036%_))
+          (let ((_%e201039%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201036%_ 'exception))))
+            (if (macro-not-in-compilation-context-exception? _%e201039%_)
                 (macro-not-in-compilation-context-exception-procedure
-                 _%exn150381%_)
+                 _%e201039%_)
                 (error '"not an instance"
                        'not-in-compilation-context-exception?
                        (cons 'not-in-compilation-context-exception-procedure
-                             (cons _%exn150381%_ '())))))))
-    (define number-of-arguments-limit-exception?
-      (lambda (_%exn150377%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150377%_))
-            (let ((_%e150379%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150377%_ 'exception))))
-              (macro-number-of-arguments-limit-exception? _%e150379%_))
-            (macro-number-of-arguments-limit-exception? _%exn150377%_))))
-    (define number-of-arguments-limit-exception-arguments
-      (lambda (_%exn150373%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150373%_))
-            (let ((_%e150375%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150373%_ 'exception))))
-              (if (macro-number-of-arguments-limit-exception? _%e150375%_)
-                  (macro-number-of-arguments-limit-exception-arguments
-                   _%e150375%_)
-                  (error '"not an instance"
-                         'number-of-arguments-limit-exception?
-                         (cons 'number-of-arguments-limit-exception-arguments
-                               (cons _%e150375%_ '())))))
-            (if (macro-number-of-arguments-limit-exception? _%exn150373%_)
+                             (cons _%e201039%_ '())))))
+          (if (macro-not-in-compilation-context-exception? _%exn201036%_)
+              (macro-not-in-compilation-context-exception-procedure
+               _%exn201036%_)
+              (error '"not an instance"
+                     'not-in-compilation-context-exception?
+                     (cons 'not-in-compilation-context-exception-procedure
+                           (cons _%exn201036%_ '())))))))
+  (define number-of-arguments-limit-exception?
+    (lambda (_%exn201032%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201032%_))
+          (let ((_%e201034%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201032%_ 'exception))))
+            (macro-number-of-arguments-limit-exception? _%e201034%_))
+          (macro-number-of-arguments-limit-exception? _%exn201032%_))))
+  (define number-of-arguments-limit-exception-arguments
+    (lambda (_%exn201028%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201028%_))
+          (let ((_%e201030%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201028%_ 'exception))))
+            (if (macro-number-of-arguments-limit-exception? _%e201030%_)
                 (macro-number-of-arguments-limit-exception-arguments
-                 _%exn150373%_)
+                 _%e201030%_)
                 (error '"not an instance"
                        'number-of-arguments-limit-exception?
                        (cons 'number-of-arguments-limit-exception-arguments
-                             (cons _%exn150373%_ '())))))))
-    (define number-of-arguments-limit-exception-procedure
-      (lambda (_%exn150367%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150367%_))
-            (let ((_%e150370%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150367%_ 'exception))))
-              (if (macro-number-of-arguments-limit-exception? _%e150370%_)
-                  (macro-number-of-arguments-limit-exception-procedure
-                   _%e150370%_)
-                  (error '"not an instance"
-                         'number-of-arguments-limit-exception?
-                         (cons 'number-of-arguments-limit-exception-procedure
-                               (cons _%e150370%_ '())))))
-            (if (macro-number-of-arguments-limit-exception? _%exn150367%_)
+                             (cons _%e201030%_ '())))))
+          (if (macro-number-of-arguments-limit-exception? _%exn201028%_)
+              (macro-number-of-arguments-limit-exception-arguments
+               _%exn201028%_)
+              (error '"not an instance"
+                     'number-of-arguments-limit-exception?
+                     (cons 'number-of-arguments-limit-exception-arguments
+                           (cons _%exn201028%_ '())))))))
+  (define number-of-arguments-limit-exception-procedure
+    (lambda (_%exn201022%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201022%_))
+          (let ((_%e201025%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201022%_ 'exception))))
+            (if (macro-number-of-arguments-limit-exception? _%e201025%_)
                 (macro-number-of-arguments-limit-exception-procedure
-                 _%exn150367%_)
+                 _%e201025%_)
                 (error '"not an instance"
                        'number-of-arguments-limit-exception?
                        (cons 'number-of-arguments-limit-exception-procedure
-                             (cons _%exn150367%_ '())))))))
-    (define os-exception?
-      (lambda (_%exn150363%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150363%_))
-            (let ((_%e150365%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150363%_ 'exception))))
-              (macro-os-exception? _%e150365%_))
-            (macro-os-exception? _%exn150363%_))))
-    (define os-exception-arguments
-      (lambda (_%exn150359%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150359%_))
-            (let ((_%e150361%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150359%_ 'exception))))
-              (if (macro-os-exception? _%e150361%_)
-                  (macro-os-exception-arguments _%e150361%_)
-                  (error '"not an instance"
-                         'os-exception?
-                         (cons 'os-exception-arguments
-                               (cons _%e150361%_ '())))))
-            (if (macro-os-exception? _%exn150359%_)
-                (macro-os-exception-arguments _%exn150359%_)
+                             (cons _%e201025%_ '())))))
+          (if (macro-number-of-arguments-limit-exception? _%exn201022%_)
+              (macro-number-of-arguments-limit-exception-procedure
+               _%exn201022%_)
+              (error '"not an instance"
+                     'number-of-arguments-limit-exception?
+                     (cons 'number-of-arguments-limit-exception-procedure
+                           (cons _%exn201022%_ '())))))))
+  (define os-exception?
+    (lambda (_%exn201018%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201018%_))
+          (let ((_%e201020%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201018%_ 'exception))))
+            (macro-os-exception? _%e201020%_))
+          (macro-os-exception? _%exn201018%_))))
+  (define os-exception-arguments
+    (lambda (_%exn201014%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201014%_))
+          (let ((_%e201016%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201014%_ 'exception))))
+            (if (macro-os-exception? _%e201016%_)
+                (macro-os-exception-arguments _%e201016%_)
                 (error '"not an instance"
                        'os-exception?
-                       (cons 'os-exception-arguments
-                             (cons _%exn150359%_ '())))))))
-    (define os-exception-code
-      (lambda (_%exn150355%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150355%_))
-            (let ((_%e150357%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150355%_ 'exception))))
-              (if (macro-os-exception? _%e150357%_)
-                  (macro-os-exception-code _%e150357%_)
-                  (error '"not an instance"
-                         'os-exception?
-                         (cons 'os-exception-code (cons _%e150357%_ '())))))
-            (if (macro-os-exception? _%exn150355%_)
-                (macro-os-exception-code _%exn150355%_)
+                       (cons 'os-exception-arguments (cons _%e201016%_ '())))))
+          (if (macro-os-exception? _%exn201014%_)
+              (macro-os-exception-arguments _%exn201014%_)
+              (error '"not an instance"
+                     'os-exception?
+                     (cons 'os-exception-arguments
+                           (cons _%exn201014%_ '())))))))
+  (define os-exception-code
+    (lambda (_%exn201010%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201010%_))
+          (let ((_%e201012%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201010%_ 'exception))))
+            (if (macro-os-exception? _%e201012%_)
+                (macro-os-exception-code _%e201012%_)
                 (error '"not an instance"
                        'os-exception?
-                       (cons 'os-exception-code (cons _%exn150355%_ '())))))))
-    (define os-exception-message
-      (lambda (_%exn150351%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150351%_))
-            (let ((_%e150353%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150351%_ 'exception))))
-              (if (macro-os-exception? _%e150353%_)
-                  (macro-os-exception-message _%e150353%_)
-                  (error '"not an instance"
-                         'os-exception?
-                         (cons 'os-exception-message (cons _%e150353%_ '())))))
-            (if (macro-os-exception? _%exn150351%_)
-                (macro-os-exception-message _%exn150351%_)
+                       (cons 'os-exception-code (cons _%e201012%_ '())))))
+          (if (macro-os-exception? _%exn201010%_)
+              (macro-os-exception-code _%exn201010%_)
+              (error '"not an instance"
+                     'os-exception?
+                     (cons 'os-exception-code (cons _%exn201010%_ '())))))))
+  (define os-exception-message
+    (lambda (_%exn201006%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201006%_))
+          (let ((_%e201008%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201006%_ 'exception))))
+            (if (macro-os-exception? _%e201008%_)
+                (macro-os-exception-message _%e201008%_)
                 (error '"not an instance"
                        'os-exception?
-                       (cons 'os-exception-message
-                             (cons _%exn150351%_ '())))))))
-    (define os-exception-procedure
-      (lambda (_%exn150345%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150345%_))
-            (let ((_%e150348%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150345%_ 'exception))))
-              (if (macro-os-exception? _%e150348%_)
-                  (macro-os-exception-procedure _%e150348%_)
-                  (error '"not an instance"
-                         'os-exception?
-                         (cons 'os-exception-procedure
-                               (cons _%e150348%_ '())))))
-            (if (macro-os-exception? _%exn150345%_)
-                (macro-os-exception-procedure _%exn150345%_)
+                       (cons 'os-exception-message (cons _%e201008%_ '())))))
+          (if (macro-os-exception? _%exn201006%_)
+              (macro-os-exception-message _%exn201006%_)
+              (error '"not an instance"
+                     'os-exception?
+                     (cons 'os-exception-message (cons _%exn201006%_ '())))))))
+  (define os-exception-procedure
+    (lambda (_%exn201000%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn201000%_))
+          (let ((_%e201003%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn201000%_ 'exception))))
+            (if (macro-os-exception? _%e201003%_)
+                (macro-os-exception-procedure _%e201003%_)
                 (error '"not an instance"
                        'os-exception?
-                       (cons 'os-exception-procedure
-                             (cons _%exn150345%_ '())))))))
-    (define permission-denied-exception?
-      (lambda (_%exn150341%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150341%_))
-            (let ((_%e150343%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150341%_ 'exception))))
-              (macro-permission-denied-exception? _%e150343%_))
-            (macro-permission-denied-exception? _%exn150341%_))))
-    (define permission-denied-exception-arguments
-      (lambda (_%exn150337%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150337%_))
-            (let ((_%e150339%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150337%_ 'exception))))
-              (if (macro-permission-denied-exception? _%e150339%_)
-                  (macro-permission-denied-exception-arguments _%e150339%_)
-                  (error '"not an instance"
-                         'permission-denied-exception?
-                         (cons 'permission-denied-exception-arguments
-                               (cons _%e150339%_ '())))))
-            (if (macro-permission-denied-exception? _%exn150337%_)
-                (macro-permission-denied-exception-arguments _%exn150337%_)
+                       (cons 'os-exception-procedure (cons _%e201003%_ '())))))
+          (if (macro-os-exception? _%exn201000%_)
+              (macro-os-exception-procedure _%exn201000%_)
+              (error '"not an instance"
+                     'os-exception?
+                     (cons 'os-exception-procedure
+                           (cons _%exn201000%_ '())))))))
+  (define permission-denied-exception?
+    (lambda (_%exn200996%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200996%_))
+          (let ((_%e200998%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200996%_ 'exception))))
+            (macro-permission-denied-exception? _%e200998%_))
+          (macro-permission-denied-exception? _%exn200996%_))))
+  (define permission-denied-exception-arguments
+    (lambda (_%exn200992%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200992%_))
+          (let ((_%e200994%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200992%_ 'exception))))
+            (if (macro-permission-denied-exception? _%e200994%_)
+                (macro-permission-denied-exception-arguments _%e200994%_)
                 (error '"not an instance"
                        'permission-denied-exception?
                        (cons 'permission-denied-exception-arguments
-                             (cons _%exn150337%_ '())))))))
-    (define permission-denied-exception-procedure
-      (lambda (_%exn150331%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150331%_))
-            (let ((_%e150334%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150331%_ 'exception))))
-              (if (macro-permission-denied-exception? _%e150334%_)
-                  (macro-permission-denied-exception-procedure _%e150334%_)
-                  (error '"not an instance"
-                         'permission-denied-exception?
-                         (cons 'permission-denied-exception-procedure
-                               (cons _%e150334%_ '())))))
-            (if (macro-permission-denied-exception? _%exn150331%_)
-                (macro-permission-denied-exception-procedure _%exn150331%_)
+                             (cons _%e200994%_ '())))))
+          (if (macro-permission-denied-exception? _%exn200992%_)
+              (macro-permission-denied-exception-arguments _%exn200992%_)
+              (error '"not an instance"
+                     'permission-denied-exception?
+                     (cons 'permission-denied-exception-arguments
+                           (cons _%exn200992%_ '())))))))
+  (define permission-denied-exception-procedure
+    (lambda (_%exn200986%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200986%_))
+          (let ((_%e200989%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200986%_ 'exception))))
+            (if (macro-permission-denied-exception? _%e200989%_)
+                (macro-permission-denied-exception-procedure _%e200989%_)
                 (error '"not an instance"
                        'permission-denied-exception?
                        (cons 'permission-denied-exception-procedure
-                             (cons _%exn150331%_ '())))))))
-    (define range-exception?
-      (lambda (_%exn150327%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150327%_))
-            (let ((_%e150329%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150327%_ 'exception))))
-              (macro-range-exception? _%e150329%_))
-            (macro-range-exception? _%exn150327%_))))
-    (define range-exception-arg-id
-      (lambda (_%exn150323%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150323%_))
-            (let ((_%e150325%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150323%_ 'exception))))
-              (if (macro-range-exception? _%e150325%_)
-                  (macro-range-exception-arg-id _%e150325%_)
-                  (error '"not an instance"
-                         'range-exception?
-                         (cons 'range-exception-arg-id
-                               (cons _%e150325%_ '())))))
-            (if (macro-range-exception? _%exn150323%_)
-                (macro-range-exception-arg-id _%exn150323%_)
+                             (cons _%e200989%_ '())))))
+          (if (macro-permission-denied-exception? _%exn200986%_)
+              (macro-permission-denied-exception-procedure _%exn200986%_)
+              (error '"not an instance"
+                     'permission-denied-exception?
+                     (cons 'permission-denied-exception-procedure
+                           (cons _%exn200986%_ '())))))))
+  (define range-exception?
+    (lambda (_%exn200982%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200982%_))
+          (let ((_%e200984%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200982%_ 'exception))))
+            (macro-range-exception? _%e200984%_))
+          (macro-range-exception? _%exn200982%_))))
+  (define range-exception-arg-id
+    (lambda (_%exn200978%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200978%_))
+          (let ((_%e200980%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200978%_ 'exception))))
+            (if (macro-range-exception? _%e200980%_)
+                (macro-range-exception-arg-id _%e200980%_)
                 (error '"not an instance"
                        'range-exception?
-                       (cons 'range-exception-arg-id
-                             (cons _%exn150323%_ '())))))))
-    (define range-exception-arguments
-      (lambda (_%exn150319%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150319%_))
-            (let ((_%e150321%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150319%_ 'exception))))
-              (if (macro-range-exception? _%e150321%_)
-                  (macro-range-exception-arguments _%e150321%_)
-                  (error '"not an instance"
-                         'range-exception?
-                         (cons 'range-exception-arguments
-                               (cons _%e150321%_ '())))))
-            (if (macro-range-exception? _%exn150319%_)
-                (macro-range-exception-arguments _%exn150319%_)
+                       (cons 'range-exception-arg-id (cons _%e200980%_ '())))))
+          (if (macro-range-exception? _%exn200978%_)
+              (macro-range-exception-arg-id _%exn200978%_)
+              (error '"not an instance"
+                     'range-exception?
+                     (cons 'range-exception-arg-id
+                           (cons _%exn200978%_ '())))))))
+  (define range-exception-arguments
+    (lambda (_%exn200974%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200974%_))
+          (let ((_%e200976%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200974%_ 'exception))))
+            (if (macro-range-exception? _%e200976%_)
+                (macro-range-exception-arguments _%e200976%_)
                 (error '"not an instance"
                        'range-exception?
                        (cons 'range-exception-arguments
-                             (cons _%exn150319%_ '())))))))
-    (define range-exception-procedure
-      (lambda (_%exn150313%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150313%_))
-            (let ((_%e150316%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150313%_ 'exception))))
-              (if (macro-range-exception? _%e150316%_)
-                  (macro-range-exception-procedure _%e150316%_)
-                  (error '"not an instance"
-                         'range-exception?
-                         (cons 'range-exception-procedure
-                               (cons _%e150316%_ '())))))
-            (if (macro-range-exception? _%exn150313%_)
-                (macro-range-exception-procedure _%exn150313%_)
+                             (cons _%e200976%_ '())))))
+          (if (macro-range-exception? _%exn200974%_)
+              (macro-range-exception-arguments _%exn200974%_)
+              (error '"not an instance"
+                     'range-exception?
+                     (cons 'range-exception-arguments
+                           (cons _%exn200974%_ '())))))))
+  (define range-exception-procedure
+    (lambda (_%exn200968%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200968%_))
+          (let ((_%e200971%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200968%_ 'exception))))
+            (if (macro-range-exception? _%e200971%_)
+                (macro-range-exception-procedure _%e200971%_)
                 (error '"not an instance"
                        'range-exception?
                        (cons 'range-exception-procedure
-                             (cons _%exn150313%_ '())))))))
-    (define rpc-remote-error-exception?
-      (lambda (_%exn150309%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150309%_))
-            (let ((_%e150311%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150309%_ 'exception))))
-              (macro-rpc-remote-error-exception? _%e150311%_))
-            (macro-rpc-remote-error-exception? _%exn150309%_))))
-    (define rpc-remote-error-exception-arguments
-      (lambda (_%exn150305%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150305%_))
-            (let ((_%e150307%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150305%_ 'exception))))
-              (if (macro-rpc-remote-error-exception? _%e150307%_)
-                  (macro-rpc-remote-error-exception-arguments _%e150307%_)
-                  (error '"not an instance"
-                         'rpc-remote-error-exception?
-                         (cons 'rpc-remote-error-exception-arguments
-                               (cons _%e150307%_ '())))))
-            (if (macro-rpc-remote-error-exception? _%exn150305%_)
-                (macro-rpc-remote-error-exception-arguments _%exn150305%_)
+                             (cons _%e200971%_ '())))))
+          (if (macro-range-exception? _%exn200968%_)
+              (macro-range-exception-procedure _%exn200968%_)
+              (error '"not an instance"
+                     'range-exception?
+                     (cons 'range-exception-procedure
+                           (cons _%exn200968%_ '())))))))
+  (define rpc-remote-error-exception?
+    (lambda (_%exn200964%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200964%_))
+          (let ((_%e200966%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200964%_ 'exception))))
+            (macro-rpc-remote-error-exception? _%e200966%_))
+          (macro-rpc-remote-error-exception? _%exn200964%_))))
+  (define rpc-remote-error-exception-arguments
+    (lambda (_%exn200960%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200960%_))
+          (let ((_%e200962%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200960%_ 'exception))))
+            (if (macro-rpc-remote-error-exception? _%e200962%_)
+                (macro-rpc-remote-error-exception-arguments _%e200962%_)
                 (error '"not an instance"
                        'rpc-remote-error-exception?
                        (cons 'rpc-remote-error-exception-arguments
-                             (cons _%exn150305%_ '())))))))
-    (define rpc-remote-error-exception-message
-      (lambda (_%exn150301%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150301%_))
-            (let ((_%e150303%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150301%_ 'exception))))
-              (if (macro-rpc-remote-error-exception? _%e150303%_)
-                  (macro-rpc-remote-error-exception-message _%e150303%_)
-                  (error '"not an instance"
-                         'rpc-remote-error-exception?
-                         (cons 'rpc-remote-error-exception-message
-                               (cons _%e150303%_ '())))))
-            (if (macro-rpc-remote-error-exception? _%exn150301%_)
-                (macro-rpc-remote-error-exception-message _%exn150301%_)
+                             (cons _%e200962%_ '())))))
+          (if (macro-rpc-remote-error-exception? _%exn200960%_)
+              (macro-rpc-remote-error-exception-arguments _%exn200960%_)
+              (error '"not an instance"
+                     'rpc-remote-error-exception?
+                     (cons 'rpc-remote-error-exception-arguments
+                           (cons _%exn200960%_ '())))))))
+  (define rpc-remote-error-exception-message
+    (lambda (_%exn200956%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200956%_))
+          (let ((_%e200958%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200956%_ 'exception))))
+            (if (macro-rpc-remote-error-exception? _%e200958%_)
+                (macro-rpc-remote-error-exception-message _%e200958%_)
                 (error '"not an instance"
                        'rpc-remote-error-exception?
                        (cons 'rpc-remote-error-exception-message
-                             (cons _%exn150301%_ '())))))))
-    (define rpc-remote-error-exception-procedure
-      (lambda (_%exn150295%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150295%_))
-            (let ((_%e150298%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150295%_ 'exception))))
-              (if (macro-rpc-remote-error-exception? _%e150298%_)
-                  (macro-rpc-remote-error-exception-procedure _%e150298%_)
-                  (error '"not an instance"
-                         'rpc-remote-error-exception?
-                         (cons 'rpc-remote-error-exception-procedure
-                               (cons _%e150298%_ '())))))
-            (if (macro-rpc-remote-error-exception? _%exn150295%_)
-                (macro-rpc-remote-error-exception-procedure _%exn150295%_)
+                             (cons _%e200958%_ '())))))
+          (if (macro-rpc-remote-error-exception? _%exn200956%_)
+              (macro-rpc-remote-error-exception-message _%exn200956%_)
+              (error '"not an instance"
+                     'rpc-remote-error-exception?
+                     (cons 'rpc-remote-error-exception-message
+                           (cons _%exn200956%_ '())))))))
+  (define rpc-remote-error-exception-procedure
+    (lambda (_%exn200950%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200950%_))
+          (let ((_%e200953%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200950%_ 'exception))))
+            (if (macro-rpc-remote-error-exception? _%e200953%_)
+                (macro-rpc-remote-error-exception-procedure _%e200953%_)
                 (error '"not an instance"
                        'rpc-remote-error-exception?
                        (cons 'rpc-remote-error-exception-procedure
-                             (cons _%exn150295%_ '())))))))
-    (define scheduler-exception?
-      (lambda (_%exn150291%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150291%_))
-            (let ((_%e150293%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150291%_ 'exception))))
-              (macro-scheduler-exception? _%e150293%_))
-            (macro-scheduler-exception? _%exn150291%_))))
-    (define scheduler-exception-reason
-      (lambda (_%exn150285%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150285%_))
-            (let ((_%e150288%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150285%_ 'exception))))
-              (if (macro-scheduler-exception? _%e150288%_)
-                  (macro-scheduler-exception-reason _%e150288%_)
-                  (error '"not an instance"
-                         'scheduler-exception?
-                         (cons 'scheduler-exception-reason
-                               (cons _%e150288%_ '())))))
-            (if (macro-scheduler-exception? _%exn150285%_)
-                (macro-scheduler-exception-reason _%exn150285%_)
+                             (cons _%e200953%_ '())))))
+          (if (macro-rpc-remote-error-exception? _%exn200950%_)
+              (macro-rpc-remote-error-exception-procedure _%exn200950%_)
+              (error '"not an instance"
+                     'rpc-remote-error-exception?
+                     (cons 'rpc-remote-error-exception-procedure
+                           (cons _%exn200950%_ '())))))))
+  (define scheduler-exception?
+    (lambda (_%exn200946%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200946%_))
+          (let ((_%e200948%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200946%_ 'exception))))
+            (macro-scheduler-exception? _%e200948%_))
+          (macro-scheduler-exception? _%exn200946%_))))
+  (define scheduler-exception-reason
+    (lambda (_%exn200940%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200940%_))
+          (let ((_%e200943%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200940%_ 'exception))))
+            (if (macro-scheduler-exception? _%e200943%_)
+                (macro-scheduler-exception-reason _%e200943%_)
                 (error '"not an instance"
                        'scheduler-exception?
                        (cons 'scheduler-exception-reason
-                             (cons _%exn150285%_ '())))))))
-    (define sfun-conversion-exception?
-      (lambda (_%exn150281%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150281%_))
-            (let ((_%e150283%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150281%_ 'exception))))
-              (macro-sfun-conversion-exception? _%e150283%_))
-            (macro-sfun-conversion-exception? _%exn150281%_))))
-    (define sfun-conversion-exception-arguments
-      (lambda (_%exn150277%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150277%_))
-            (let ((_%e150279%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150277%_ 'exception))))
-              (if (macro-sfun-conversion-exception? _%e150279%_)
-                  (macro-sfun-conversion-exception-arguments _%e150279%_)
-                  (error '"not an instance"
-                         'sfun-conversion-exception?
-                         (cons 'sfun-conversion-exception-arguments
-                               (cons _%e150279%_ '())))))
-            (if (macro-sfun-conversion-exception? _%exn150277%_)
-                (macro-sfun-conversion-exception-arguments _%exn150277%_)
+                             (cons _%e200943%_ '())))))
+          (if (macro-scheduler-exception? _%exn200940%_)
+              (macro-scheduler-exception-reason _%exn200940%_)
+              (error '"not an instance"
+                     'scheduler-exception?
+                     (cons 'scheduler-exception-reason
+                           (cons _%exn200940%_ '())))))))
+  (define sfun-conversion-exception?
+    (lambda (_%exn200936%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200936%_))
+          (let ((_%e200938%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200936%_ 'exception))))
+            (macro-sfun-conversion-exception? _%e200938%_))
+          (macro-sfun-conversion-exception? _%exn200936%_))))
+  (define sfun-conversion-exception-arguments
+    (lambda (_%exn200932%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200932%_))
+          (let ((_%e200934%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200932%_ 'exception))))
+            (if (macro-sfun-conversion-exception? _%e200934%_)
+                (macro-sfun-conversion-exception-arguments _%e200934%_)
                 (error '"not an instance"
                        'sfun-conversion-exception?
                        (cons 'sfun-conversion-exception-arguments
-                             (cons _%exn150277%_ '())))))))
-    (define sfun-conversion-exception-code
-      (lambda (_%exn150273%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150273%_))
-            (let ((_%e150275%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150273%_ 'exception))))
-              (if (macro-sfun-conversion-exception? _%e150275%_)
-                  (macro-sfun-conversion-exception-code _%e150275%_)
-                  (error '"not an instance"
-                         'sfun-conversion-exception?
-                         (cons 'sfun-conversion-exception-code
-                               (cons _%e150275%_ '())))))
-            (if (macro-sfun-conversion-exception? _%exn150273%_)
-                (macro-sfun-conversion-exception-code _%exn150273%_)
+                             (cons _%e200934%_ '())))))
+          (if (macro-sfun-conversion-exception? _%exn200932%_)
+              (macro-sfun-conversion-exception-arguments _%exn200932%_)
+              (error '"not an instance"
+                     'sfun-conversion-exception?
+                     (cons 'sfun-conversion-exception-arguments
+                           (cons _%exn200932%_ '())))))))
+  (define sfun-conversion-exception-code
+    (lambda (_%exn200928%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200928%_))
+          (let ((_%e200930%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200928%_ 'exception))))
+            (if (macro-sfun-conversion-exception? _%e200930%_)
+                (macro-sfun-conversion-exception-code _%e200930%_)
                 (error '"not an instance"
                        'sfun-conversion-exception?
                        (cons 'sfun-conversion-exception-code
-                             (cons _%exn150273%_ '())))))))
-    (define sfun-conversion-exception-message
-      (lambda (_%exn150269%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150269%_))
-            (let ((_%e150271%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150269%_ 'exception))))
-              (if (macro-sfun-conversion-exception? _%e150271%_)
-                  (macro-sfun-conversion-exception-message _%e150271%_)
-                  (error '"not an instance"
-                         'sfun-conversion-exception?
-                         (cons 'sfun-conversion-exception-message
-                               (cons _%e150271%_ '())))))
-            (if (macro-sfun-conversion-exception? _%exn150269%_)
-                (macro-sfun-conversion-exception-message _%exn150269%_)
+                             (cons _%e200930%_ '())))))
+          (if (macro-sfun-conversion-exception? _%exn200928%_)
+              (macro-sfun-conversion-exception-code _%exn200928%_)
+              (error '"not an instance"
+                     'sfun-conversion-exception?
+                     (cons 'sfun-conversion-exception-code
+                           (cons _%exn200928%_ '())))))))
+  (define sfun-conversion-exception-message
+    (lambda (_%exn200924%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200924%_))
+          (let ((_%e200926%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200924%_ 'exception))))
+            (if (macro-sfun-conversion-exception? _%e200926%_)
+                (macro-sfun-conversion-exception-message _%e200926%_)
                 (error '"not an instance"
                        'sfun-conversion-exception?
                        (cons 'sfun-conversion-exception-message
-                             (cons _%exn150269%_ '())))))))
-    (define sfun-conversion-exception-procedure
-      (lambda (_%exn150263%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150263%_))
-            (let ((_%e150266%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150263%_ 'exception))))
-              (if (macro-sfun-conversion-exception? _%e150266%_)
-                  (macro-sfun-conversion-exception-procedure _%e150266%_)
-                  (error '"not an instance"
-                         'sfun-conversion-exception?
-                         (cons 'sfun-conversion-exception-procedure
-                               (cons _%e150266%_ '())))))
-            (if (macro-sfun-conversion-exception? _%exn150263%_)
-                (macro-sfun-conversion-exception-procedure _%exn150263%_)
+                             (cons _%e200926%_ '())))))
+          (if (macro-sfun-conversion-exception? _%exn200924%_)
+              (macro-sfun-conversion-exception-message _%exn200924%_)
+              (error '"not an instance"
+                     'sfun-conversion-exception?
+                     (cons 'sfun-conversion-exception-message
+                           (cons _%exn200924%_ '())))))))
+  (define sfun-conversion-exception-procedure
+    (lambda (_%exn200918%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200918%_))
+          (let ((_%e200921%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200918%_ 'exception))))
+            (if (macro-sfun-conversion-exception? _%e200921%_)
+                (macro-sfun-conversion-exception-procedure _%e200921%_)
                 (error '"not an instance"
                        'sfun-conversion-exception?
                        (cons 'sfun-conversion-exception-procedure
-                             (cons _%exn150263%_ '())))))))
-    (define stack-overflow-exception?
-      (lambda (_%exn150257%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150257%_))
-            (let ((_%e150260%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150257%_ 'exception))))
-              (macro-stack-overflow-exception? _%e150260%_))
-            (macro-stack-overflow-exception? _%exn150257%_))))
-    (define started-thread-exception?
-      (lambda (_%exn150253%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150253%_))
-            (let ((_%e150255%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150253%_ 'exception))))
-              (macro-started-thread-exception? _%e150255%_))
-            (macro-started-thread-exception? _%exn150253%_))))
-    (define started-thread-exception-arguments
-      (lambda (_%exn150249%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150249%_))
-            (let ((_%e150251%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150249%_ 'exception))))
-              (if (macro-started-thread-exception? _%e150251%_)
-                  (macro-started-thread-exception-arguments _%e150251%_)
-                  (error '"not an instance"
-                         'started-thread-exception?
-                         (cons 'started-thread-exception-arguments
-                               (cons _%e150251%_ '())))))
-            (if (macro-started-thread-exception? _%exn150249%_)
-                (macro-started-thread-exception-arguments _%exn150249%_)
+                             (cons _%e200921%_ '())))))
+          (if (macro-sfun-conversion-exception? _%exn200918%_)
+              (macro-sfun-conversion-exception-procedure _%exn200918%_)
+              (error '"not an instance"
+                     'sfun-conversion-exception?
+                     (cons 'sfun-conversion-exception-procedure
+                           (cons _%exn200918%_ '())))))))
+  (define stack-overflow-exception?
+    (lambda (_%exn200912%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200912%_))
+          (let ((_%e200915%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200912%_ 'exception))))
+            (macro-stack-overflow-exception? _%e200915%_))
+          (macro-stack-overflow-exception? _%exn200912%_))))
+  (define started-thread-exception?
+    (lambda (_%exn200908%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200908%_))
+          (let ((_%e200910%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200908%_ 'exception))))
+            (macro-started-thread-exception? _%e200910%_))
+          (macro-started-thread-exception? _%exn200908%_))))
+  (define started-thread-exception-arguments
+    (lambda (_%exn200904%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200904%_))
+          (let ((_%e200906%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200904%_ 'exception))))
+            (if (macro-started-thread-exception? _%e200906%_)
+                (macro-started-thread-exception-arguments _%e200906%_)
                 (error '"not an instance"
                        'started-thread-exception?
                        (cons 'started-thread-exception-arguments
-                             (cons _%exn150249%_ '())))))))
-    (define started-thread-exception-procedure
-      (lambda (_%exn150243%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150243%_))
-            (let ((_%e150246%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150243%_ 'exception))))
-              (if (macro-started-thread-exception? _%e150246%_)
-                  (macro-started-thread-exception-procedure _%e150246%_)
-                  (error '"not an instance"
-                         'started-thread-exception?
-                         (cons 'started-thread-exception-procedure
-                               (cons _%e150246%_ '())))))
-            (if (macro-started-thread-exception? _%exn150243%_)
-                (macro-started-thread-exception-procedure _%exn150243%_)
+                             (cons _%e200906%_ '())))))
+          (if (macro-started-thread-exception? _%exn200904%_)
+              (macro-started-thread-exception-arguments _%exn200904%_)
+              (error '"not an instance"
+                     'started-thread-exception?
+                     (cons 'started-thread-exception-arguments
+                           (cons _%exn200904%_ '())))))))
+  (define started-thread-exception-procedure
+    (lambda (_%exn200898%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200898%_))
+          (let ((_%e200901%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200898%_ 'exception))))
+            (if (macro-started-thread-exception? _%e200901%_)
+                (macro-started-thread-exception-procedure _%e200901%_)
                 (error '"not an instance"
                        'started-thread-exception?
                        (cons 'started-thread-exception-procedure
-                             (cons _%exn150243%_ '())))))))
-    (define terminated-thread-exception?
-      (lambda (_%exn150239%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150239%_))
-            (let ((_%e150241%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150239%_ 'exception))))
-              (macro-terminated-thread-exception? _%e150241%_))
-            (macro-terminated-thread-exception? _%exn150239%_))))
-    (define terminated-thread-exception-arguments
-      (lambda (_%exn150235%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150235%_))
-            (let ((_%e150237%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150235%_ 'exception))))
-              (if (macro-terminated-thread-exception? _%e150237%_)
-                  (macro-terminated-thread-exception-arguments _%e150237%_)
-                  (error '"not an instance"
-                         'terminated-thread-exception?
-                         (cons 'terminated-thread-exception-arguments
-                               (cons _%e150237%_ '())))))
-            (if (macro-terminated-thread-exception? _%exn150235%_)
-                (macro-terminated-thread-exception-arguments _%exn150235%_)
+                             (cons _%e200901%_ '())))))
+          (if (macro-started-thread-exception? _%exn200898%_)
+              (macro-started-thread-exception-procedure _%exn200898%_)
+              (error '"not an instance"
+                     'started-thread-exception?
+                     (cons 'started-thread-exception-procedure
+                           (cons _%exn200898%_ '())))))))
+  (define terminated-thread-exception?
+    (lambda (_%exn200894%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200894%_))
+          (let ((_%e200896%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200894%_ 'exception))))
+            (macro-terminated-thread-exception? _%e200896%_))
+          (macro-terminated-thread-exception? _%exn200894%_))))
+  (define terminated-thread-exception-arguments
+    (lambda (_%exn200890%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200890%_))
+          (let ((_%e200892%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200890%_ 'exception))))
+            (if (macro-terminated-thread-exception? _%e200892%_)
+                (macro-terminated-thread-exception-arguments _%e200892%_)
                 (error '"not an instance"
                        'terminated-thread-exception?
                        (cons 'terminated-thread-exception-arguments
-                             (cons _%exn150235%_ '())))))))
-    (define terminated-thread-exception-procedure
-      (lambda (_%exn150229%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150229%_))
-            (let ((_%e150232%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150229%_ 'exception))))
-              (if (macro-terminated-thread-exception? _%e150232%_)
-                  (macro-terminated-thread-exception-procedure _%e150232%_)
-                  (error '"not an instance"
-                         'terminated-thread-exception?
-                         (cons 'terminated-thread-exception-procedure
-                               (cons _%e150232%_ '())))))
-            (if (macro-terminated-thread-exception? _%exn150229%_)
-                (macro-terminated-thread-exception-procedure _%exn150229%_)
+                             (cons _%e200892%_ '())))))
+          (if (macro-terminated-thread-exception? _%exn200890%_)
+              (macro-terminated-thread-exception-arguments _%exn200890%_)
+              (error '"not an instance"
+                     'terminated-thread-exception?
+                     (cons 'terminated-thread-exception-arguments
+                           (cons _%exn200890%_ '())))))))
+  (define terminated-thread-exception-procedure
+    (lambda (_%exn200884%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200884%_))
+          (let ((_%e200887%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200884%_ 'exception))))
+            (if (macro-terminated-thread-exception? _%e200887%_)
+                (macro-terminated-thread-exception-procedure _%e200887%_)
                 (error '"not an instance"
                        'terminated-thread-exception?
                        (cons 'terminated-thread-exception-procedure
-                             (cons _%exn150229%_ '())))))))
-    (define type-exception?
-      (lambda (_%exn150225%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150225%_))
-            (let ((_%e150227%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150225%_ 'exception))))
-              (macro-type-exception? _%e150227%_))
-            (macro-type-exception? _%exn150225%_))))
-    (define type-exception-arg-id
-      (lambda (_%exn150221%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150221%_))
-            (let ((_%e150223%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150221%_ 'exception))))
-              (if (macro-type-exception? _%e150223%_)
-                  (macro-type-exception-arg-id _%e150223%_)
-                  (error '"not an instance"
-                         'type-exception?
-                         (cons 'type-exception-arg-id
-                               (cons _%e150223%_ '())))))
-            (if (macro-type-exception? _%exn150221%_)
-                (macro-type-exception-arg-id _%exn150221%_)
+                             (cons _%e200887%_ '())))))
+          (if (macro-terminated-thread-exception? _%exn200884%_)
+              (macro-terminated-thread-exception-procedure _%exn200884%_)
+              (error '"not an instance"
+                     'terminated-thread-exception?
+                     (cons 'terminated-thread-exception-procedure
+                           (cons _%exn200884%_ '())))))))
+  (define type-exception?
+    (lambda (_%exn200880%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200880%_))
+          (let ((_%e200882%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200880%_ 'exception))))
+            (macro-type-exception? _%e200882%_))
+          (macro-type-exception? _%exn200880%_))))
+  (define type-exception-arg-id
+    (lambda (_%exn200876%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200876%_))
+          (let ((_%e200878%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200876%_ 'exception))))
+            (if (macro-type-exception? _%e200878%_)
+                (macro-type-exception-arg-id _%e200878%_)
                 (error '"not an instance"
                        'type-exception?
-                       (cons 'type-exception-arg-id
-                             (cons _%exn150221%_ '())))))))
-    (define type-exception-arguments
-      (lambda (_%exn150217%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150217%_))
-            (let ((_%e150219%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150217%_ 'exception))))
-              (if (macro-type-exception? _%e150219%_)
-                  (macro-type-exception-arguments _%e150219%_)
-                  (error '"not an instance"
-                         'type-exception?
-                         (cons 'type-exception-arguments
-                               (cons _%e150219%_ '())))))
-            (if (macro-type-exception? _%exn150217%_)
-                (macro-type-exception-arguments _%exn150217%_)
+                       (cons 'type-exception-arg-id (cons _%e200878%_ '())))))
+          (if (macro-type-exception? _%exn200876%_)
+              (macro-type-exception-arg-id _%exn200876%_)
+              (error '"not an instance"
+                     'type-exception?
+                     (cons 'type-exception-arg-id
+                           (cons _%exn200876%_ '())))))))
+  (define type-exception-arguments
+    (lambda (_%exn200872%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200872%_))
+          (let ((_%e200874%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200872%_ 'exception))))
+            (if (macro-type-exception? _%e200874%_)
+                (macro-type-exception-arguments _%e200874%_)
                 (error '"not an instance"
                        'type-exception?
                        (cons 'type-exception-arguments
-                             (cons _%exn150217%_ '())))))))
-    (define type-exception-procedure
-      (lambda (_%exn150213%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150213%_))
-            (let ((_%e150215%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150213%_ 'exception))))
-              (if (macro-type-exception? _%e150215%_)
-                  (macro-type-exception-procedure _%e150215%_)
-                  (error '"not an instance"
-                         'type-exception?
-                         (cons 'type-exception-procedure
-                               (cons _%e150215%_ '())))))
-            (if (macro-type-exception? _%exn150213%_)
-                (macro-type-exception-procedure _%exn150213%_)
+                             (cons _%e200874%_ '())))))
+          (if (macro-type-exception? _%exn200872%_)
+              (macro-type-exception-arguments _%exn200872%_)
+              (error '"not an instance"
+                     'type-exception?
+                     (cons 'type-exception-arguments
+                           (cons _%exn200872%_ '())))))))
+  (define type-exception-procedure
+    (lambda (_%exn200868%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200868%_))
+          (let ((_%e200870%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200868%_ 'exception))))
+            (if (macro-type-exception? _%e200870%_)
+                (macro-type-exception-procedure _%e200870%_)
                 (error '"not an instance"
                        'type-exception?
                        (cons 'type-exception-procedure
-                             (cons _%exn150213%_ '())))))))
-    (define type-exception-type-id
-      (lambda (_%exn150207%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150207%_))
-            (let ((_%e150210%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150207%_ 'exception))))
-              (if (macro-type-exception? _%e150210%_)
-                  (macro-type-exception-type-id _%e150210%_)
-                  (error '"not an instance"
-                         'type-exception?
-                         (cons 'type-exception-type-id
-                               (cons _%e150210%_ '())))))
-            (if (macro-type-exception? _%exn150207%_)
-                (macro-type-exception-type-id _%exn150207%_)
+                             (cons _%e200870%_ '())))))
+          (if (macro-type-exception? _%exn200868%_)
+              (macro-type-exception-procedure _%exn200868%_)
+              (error '"not an instance"
+                     'type-exception?
+                     (cons 'type-exception-procedure
+                           (cons _%exn200868%_ '())))))))
+  (define type-exception-type-id
+    (lambda (_%exn200862%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200862%_))
+          (let ((_%e200865%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200862%_ 'exception))))
+            (if (macro-type-exception? _%e200865%_)
+                (macro-type-exception-type-id _%e200865%_)
                 (error '"not an instance"
                        'type-exception?
-                       (cons 'type-exception-type-id
-                             (cons _%exn150207%_ '())))))))
-    (define unbound-global-exception?
-      (lambda (_%exn150203%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150203%_))
-            (let ((_%e150205%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150203%_ 'exception))))
-              (macro-unbound-global-exception? _%e150205%_))
-            (macro-unbound-global-exception? _%exn150203%_))))
-    (define unbound-global-exception-code
-      (lambda (_%exn150199%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150199%_))
-            (let ((_%e150201%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150199%_ 'exception))))
-              (if (macro-unbound-global-exception? _%e150201%_)
-                  (macro-unbound-global-exception-code _%e150201%_)
-                  (error '"not an instance"
-                         'unbound-global-exception?
-                         (cons 'unbound-global-exception-code
-                               (cons _%e150201%_ '())))))
-            (if (macro-unbound-global-exception? _%exn150199%_)
-                (macro-unbound-global-exception-code _%exn150199%_)
+                       (cons 'type-exception-type-id (cons _%e200865%_ '())))))
+          (if (macro-type-exception? _%exn200862%_)
+              (macro-type-exception-type-id _%exn200862%_)
+              (error '"not an instance"
+                     'type-exception?
+                     (cons 'type-exception-type-id
+                           (cons _%exn200862%_ '())))))))
+  (define unbound-global-exception?
+    (lambda (_%exn200858%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200858%_))
+          (let ((_%e200860%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200858%_ 'exception))))
+            (macro-unbound-global-exception? _%e200860%_))
+          (macro-unbound-global-exception? _%exn200858%_))))
+  (define unbound-global-exception-code
+    (lambda (_%exn200854%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200854%_))
+          (let ((_%e200856%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200854%_ 'exception))))
+            (if (macro-unbound-global-exception? _%e200856%_)
+                (macro-unbound-global-exception-code _%e200856%_)
                 (error '"not an instance"
                        'unbound-global-exception?
                        (cons 'unbound-global-exception-code
-                             (cons _%exn150199%_ '())))))))
-    (define unbound-global-exception-rte
-      (lambda (_%exn150195%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150195%_))
-            (let ((_%e150197%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150195%_ 'exception))))
-              (if (macro-unbound-global-exception? _%e150197%_)
-                  (macro-unbound-global-exception-rte _%e150197%_)
-                  (error '"not an instance"
-                         'unbound-global-exception?
-                         (cons 'unbound-global-exception-rte
-                               (cons _%e150197%_ '())))))
-            (if (macro-unbound-global-exception? _%exn150195%_)
-                (macro-unbound-global-exception-rte _%exn150195%_)
+                             (cons _%e200856%_ '())))))
+          (if (macro-unbound-global-exception? _%exn200854%_)
+              (macro-unbound-global-exception-code _%exn200854%_)
+              (error '"not an instance"
+                     'unbound-global-exception?
+                     (cons 'unbound-global-exception-code
+                           (cons _%exn200854%_ '())))))))
+  (define unbound-global-exception-rte
+    (lambda (_%exn200850%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200850%_))
+          (let ((_%e200852%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200850%_ 'exception))))
+            (if (macro-unbound-global-exception? _%e200852%_)
+                (macro-unbound-global-exception-rte _%e200852%_)
                 (error '"not an instance"
                        'unbound-global-exception?
                        (cons 'unbound-global-exception-rte
-                             (cons _%exn150195%_ '())))))))
-    (define unbound-global-exception-variable
-      (lambda (_%exn150189%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150189%_))
-            (let ((_%e150192%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150189%_ 'exception))))
-              (if (macro-unbound-global-exception? _%e150192%_)
-                  (macro-unbound-global-exception-variable _%e150192%_)
-                  (error '"not an instance"
-                         'unbound-global-exception?
-                         (cons 'unbound-global-exception-variable
-                               (cons _%e150192%_ '())))))
-            (if (macro-unbound-global-exception? _%exn150189%_)
-                (macro-unbound-global-exception-variable _%exn150189%_)
+                             (cons _%e200852%_ '())))))
+          (if (macro-unbound-global-exception? _%exn200850%_)
+              (macro-unbound-global-exception-rte _%exn200850%_)
+              (error '"not an instance"
+                     'unbound-global-exception?
+                     (cons 'unbound-global-exception-rte
+                           (cons _%exn200850%_ '())))))))
+  (define unbound-global-exception-variable
+    (lambda (_%exn200844%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200844%_))
+          (let ((_%e200847%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200844%_ 'exception))))
+            (if (macro-unbound-global-exception? _%e200847%_)
+                (macro-unbound-global-exception-variable _%e200847%_)
                 (error '"not an instance"
                        'unbound-global-exception?
                        (cons 'unbound-global-exception-variable
-                             (cons _%exn150189%_ '())))))))
-    (define unbound-key-exception?
-      (lambda (_%exn150185%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150185%_))
-            (let ((_%e150187%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150185%_ 'exception))))
-              (macro-unbound-key-exception? _%e150187%_))
-            (macro-unbound-key-exception? _%exn150185%_))))
-    (define unbound-key-exception-arguments
-      (lambda (_%exn150181%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150181%_))
-            (let ((_%e150183%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150181%_ 'exception))))
-              (if (macro-unbound-key-exception? _%e150183%_)
-                  (macro-unbound-key-exception-arguments _%e150183%_)
-                  (error '"not an instance"
-                         'unbound-key-exception?
-                         (cons 'unbound-key-exception-arguments
-                               (cons _%e150183%_ '())))))
-            (if (macro-unbound-key-exception? _%exn150181%_)
-                (macro-unbound-key-exception-arguments _%exn150181%_)
+                             (cons _%e200847%_ '())))))
+          (if (macro-unbound-global-exception? _%exn200844%_)
+              (macro-unbound-global-exception-variable _%exn200844%_)
+              (error '"not an instance"
+                     'unbound-global-exception?
+                     (cons 'unbound-global-exception-variable
+                           (cons _%exn200844%_ '())))))))
+  (define unbound-key-exception?
+    (lambda (_%exn200840%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200840%_))
+          (let ((_%e200842%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200840%_ 'exception))))
+            (macro-unbound-key-exception? _%e200842%_))
+          (macro-unbound-key-exception? _%exn200840%_))))
+  (define unbound-key-exception-arguments
+    (lambda (_%exn200836%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200836%_))
+          (let ((_%e200838%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200836%_ 'exception))))
+            (if (macro-unbound-key-exception? _%e200838%_)
+                (macro-unbound-key-exception-arguments _%e200838%_)
                 (error '"not an instance"
                        'unbound-key-exception?
                        (cons 'unbound-key-exception-arguments
-                             (cons _%exn150181%_ '())))))))
-    (define unbound-key-exception-procedure
-      (lambda (_%exn150175%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150175%_))
-            (let ((_%e150178%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150175%_ 'exception))))
-              (if (macro-unbound-key-exception? _%e150178%_)
-                  (macro-unbound-key-exception-procedure _%e150178%_)
-                  (error '"not an instance"
-                         'unbound-key-exception?
-                         (cons 'unbound-key-exception-procedure
-                               (cons _%e150178%_ '())))))
-            (if (macro-unbound-key-exception? _%exn150175%_)
-                (macro-unbound-key-exception-procedure _%exn150175%_)
+                             (cons _%e200838%_ '())))))
+          (if (macro-unbound-key-exception? _%exn200836%_)
+              (macro-unbound-key-exception-arguments _%exn200836%_)
+              (error '"not an instance"
+                     'unbound-key-exception?
+                     (cons 'unbound-key-exception-arguments
+                           (cons _%exn200836%_ '())))))))
+  (define unbound-key-exception-procedure
+    (lambda (_%exn200830%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200830%_))
+          (let ((_%e200833%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200830%_ 'exception))))
+            (if (macro-unbound-key-exception? _%e200833%_)
+                (macro-unbound-key-exception-procedure _%e200833%_)
                 (error '"not an instance"
                        'unbound-key-exception?
                        (cons 'unbound-key-exception-procedure
-                             (cons _%exn150175%_ '())))))))
-    (define unbound-os-environment-variable-exception?
-      (lambda (_%exn150171%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150171%_))
-            (let ((_%e150173%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150171%_ 'exception))))
-              (macro-unbound-os-environment-variable-exception? _%e150173%_))
-            (macro-unbound-os-environment-variable-exception? _%exn150171%_))))
-    (define unbound-os-environment-variable-exception-arguments
-      (lambda (_%exn150167%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150167%_))
-            (let ((_%e150169%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150167%_ 'exception))))
-              (if (macro-unbound-os-environment-variable-exception?
-                   _%e150169%_)
-                  (macro-unbound-os-environment-variable-exception-arguments
-                   _%e150169%_)
-                  (error '"not an instance"
-                         'unbound-os-environment-variable-exception?
-                         (cons 'unbound-os-environment-variable-exception-arguments
-                               (cons _%e150169%_ '())))))
-            (if (macro-unbound-os-environment-variable-exception?
-                 _%exn150167%_)
+                             (cons _%e200833%_ '())))))
+          (if (macro-unbound-key-exception? _%exn200830%_)
+              (macro-unbound-key-exception-procedure _%exn200830%_)
+              (error '"not an instance"
+                     'unbound-key-exception?
+                     (cons 'unbound-key-exception-procedure
+                           (cons _%exn200830%_ '())))))))
+  (define unbound-os-environment-variable-exception?
+    (lambda (_%exn200826%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200826%_))
+          (let ((_%e200828%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200826%_ 'exception))))
+            (macro-unbound-os-environment-variable-exception? _%e200828%_))
+          (macro-unbound-os-environment-variable-exception? _%exn200826%_))))
+  (define unbound-os-environment-variable-exception-arguments
+    (lambda (_%exn200822%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200822%_))
+          (let ((_%e200824%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200822%_ 'exception))))
+            (if (macro-unbound-os-environment-variable-exception? _%e200824%_)
                 (macro-unbound-os-environment-variable-exception-arguments
-                 _%exn150167%_)
+                 _%e200824%_)
                 (error '"not an instance"
                        'unbound-os-environment-variable-exception?
                        (cons 'unbound-os-environment-variable-exception-arguments
-                             (cons _%exn150167%_ '())))))))
-    (define unbound-os-environment-variable-exception-procedure
-      (lambda (_%exn150161%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150161%_))
-            (let ((_%e150164%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150161%_ 'exception))))
-              (if (macro-unbound-os-environment-variable-exception?
-                   _%e150164%_)
-                  (macro-unbound-os-environment-variable-exception-procedure
-                   _%e150164%_)
-                  (error '"not an instance"
-                         'unbound-os-environment-variable-exception?
-                         (cons 'unbound-os-environment-variable-exception-procedure
-                               (cons _%e150164%_ '())))))
-            (if (macro-unbound-os-environment-variable-exception?
-                 _%exn150161%_)
+                             (cons _%e200824%_ '())))))
+          (if (macro-unbound-os-environment-variable-exception? _%exn200822%_)
+              (macro-unbound-os-environment-variable-exception-arguments
+               _%exn200822%_)
+              (error '"not an instance"
+                     'unbound-os-environment-variable-exception?
+                     (cons 'unbound-os-environment-variable-exception-arguments
+                           (cons _%exn200822%_ '())))))))
+  (define unbound-os-environment-variable-exception-procedure
+    (lambda (_%exn200816%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200816%_))
+          (let ((_%e200819%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200816%_ 'exception))))
+            (if (macro-unbound-os-environment-variable-exception? _%e200819%_)
                 (macro-unbound-os-environment-variable-exception-procedure
-                 _%exn150161%_)
+                 _%e200819%_)
                 (error '"not an instance"
                        'unbound-os-environment-variable-exception?
                        (cons 'unbound-os-environment-variable-exception-procedure
-                             (cons _%exn150161%_ '())))))))
-    (define unbound-serial-number-exception?
-      (lambda (_%exn150157%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150157%_))
-            (let ((_%e150159%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150157%_ 'exception))))
-              (macro-unbound-serial-number-exception? _%e150159%_))
-            (macro-unbound-serial-number-exception? _%exn150157%_))))
-    (define unbound-serial-number-exception-arguments
-      (lambda (_%exn150153%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150153%_))
-            (let ((_%e150155%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150153%_ 'exception))))
-              (if (macro-unbound-serial-number-exception? _%e150155%_)
-                  (macro-unbound-serial-number-exception-arguments _%e150155%_)
-                  (error '"not an instance"
-                         'unbound-serial-number-exception?
-                         (cons 'unbound-serial-number-exception-arguments
-                               (cons _%e150155%_ '())))))
-            (if (macro-unbound-serial-number-exception? _%exn150153%_)
-                (macro-unbound-serial-number-exception-arguments _%exn150153%_)
+                             (cons _%e200819%_ '())))))
+          (if (macro-unbound-os-environment-variable-exception? _%exn200816%_)
+              (macro-unbound-os-environment-variable-exception-procedure
+               _%exn200816%_)
+              (error '"not an instance"
+                     'unbound-os-environment-variable-exception?
+                     (cons 'unbound-os-environment-variable-exception-procedure
+                           (cons _%exn200816%_ '())))))))
+  (define unbound-serial-number-exception?
+    (lambda (_%exn200812%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200812%_))
+          (let ((_%e200814%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200812%_ 'exception))))
+            (macro-unbound-serial-number-exception? _%e200814%_))
+          (macro-unbound-serial-number-exception? _%exn200812%_))))
+  (define unbound-serial-number-exception-arguments
+    (lambda (_%exn200808%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200808%_))
+          (let ((_%e200810%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200808%_ 'exception))))
+            (if (macro-unbound-serial-number-exception? _%e200810%_)
+                (macro-unbound-serial-number-exception-arguments _%e200810%_)
                 (error '"not an instance"
                        'unbound-serial-number-exception?
                        (cons 'unbound-serial-number-exception-arguments
-                             (cons _%exn150153%_ '())))))))
-    (define unbound-serial-number-exception-procedure
-      (lambda (_%exn150147%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150147%_))
-            (let ((_%e150150%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150147%_ 'exception))))
-              (if (macro-unbound-serial-number-exception? _%e150150%_)
-                  (macro-unbound-serial-number-exception-procedure _%e150150%_)
-                  (error '"not an instance"
-                         'unbound-serial-number-exception?
-                         (cons 'unbound-serial-number-exception-procedure
-                               (cons _%e150150%_ '())))))
-            (if (macro-unbound-serial-number-exception? _%exn150147%_)
-                (macro-unbound-serial-number-exception-procedure _%exn150147%_)
+                             (cons _%e200810%_ '())))))
+          (if (macro-unbound-serial-number-exception? _%exn200808%_)
+              (macro-unbound-serial-number-exception-arguments _%exn200808%_)
+              (error '"not an instance"
+                     'unbound-serial-number-exception?
+                     (cons 'unbound-serial-number-exception-arguments
+                           (cons _%exn200808%_ '())))))))
+  (define unbound-serial-number-exception-procedure
+    (lambda (_%exn200802%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200802%_))
+          (let ((_%e200805%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200802%_ 'exception))))
+            (if (macro-unbound-serial-number-exception? _%e200805%_)
+                (macro-unbound-serial-number-exception-procedure _%e200805%_)
                 (error '"not an instance"
                        'unbound-serial-number-exception?
                        (cons 'unbound-serial-number-exception-procedure
-                             (cons _%exn150147%_ '())))))))
-    (define uncaught-exception?
-      (lambda (_%exn150143%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150143%_))
-            (let ((_%e150145%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150143%_ 'exception))))
-              (macro-uncaught-exception? _%e150145%_))
-            (macro-uncaught-exception? _%exn150143%_))))
-    (define uncaught-exception-arguments
-      (lambda (_%exn150139%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150139%_))
-            (let ((_%e150141%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150139%_ 'exception))))
-              (if (macro-uncaught-exception? _%e150141%_)
-                  (macro-uncaught-exception-arguments _%e150141%_)
-                  (error '"not an instance"
-                         'uncaught-exception?
-                         (cons 'uncaught-exception-arguments
-                               (cons _%e150141%_ '())))))
-            (if (macro-uncaught-exception? _%exn150139%_)
-                (macro-uncaught-exception-arguments _%exn150139%_)
+                             (cons _%e200805%_ '())))))
+          (if (macro-unbound-serial-number-exception? _%exn200802%_)
+              (macro-unbound-serial-number-exception-procedure _%exn200802%_)
+              (error '"not an instance"
+                     'unbound-serial-number-exception?
+                     (cons 'unbound-serial-number-exception-procedure
+                           (cons _%exn200802%_ '())))))))
+  (define uncaught-exception?
+    (lambda (_%exn200798%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200798%_))
+          (let ((_%e200800%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200798%_ 'exception))))
+            (macro-uncaught-exception? _%e200800%_))
+          (macro-uncaught-exception? _%exn200798%_))))
+  (define uncaught-exception-arguments
+    (lambda (_%exn200794%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200794%_))
+          (let ((_%e200796%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200794%_ 'exception))))
+            (if (macro-uncaught-exception? _%e200796%_)
+                (macro-uncaught-exception-arguments _%e200796%_)
                 (error '"not an instance"
                        'uncaught-exception?
                        (cons 'uncaught-exception-arguments
-                             (cons _%exn150139%_ '())))))))
-    (define uncaught-exception-procedure
-      (lambda (_%exn150135%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150135%_))
-            (let ((_%e150137%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150135%_ 'exception))))
-              (if (macro-uncaught-exception? _%e150137%_)
-                  (macro-uncaught-exception-procedure _%e150137%_)
-                  (error '"not an instance"
-                         'uncaught-exception?
-                         (cons 'uncaught-exception-procedure
-                               (cons _%e150137%_ '())))))
-            (if (macro-uncaught-exception? _%exn150135%_)
-                (macro-uncaught-exception-procedure _%exn150135%_)
+                             (cons _%e200796%_ '())))))
+          (if (macro-uncaught-exception? _%exn200794%_)
+              (macro-uncaught-exception-arguments _%exn200794%_)
+              (error '"not an instance"
+                     'uncaught-exception?
+                     (cons 'uncaught-exception-arguments
+                           (cons _%exn200794%_ '())))))))
+  (define uncaught-exception-procedure
+    (lambda (_%exn200790%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200790%_))
+          (let ((_%e200792%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200790%_ 'exception))))
+            (if (macro-uncaught-exception? _%e200792%_)
+                (macro-uncaught-exception-procedure _%e200792%_)
                 (error '"not an instance"
                        'uncaught-exception?
                        (cons 'uncaught-exception-procedure
-                             (cons _%exn150135%_ '())))))))
-    (define uncaught-exception-reason
-      (lambda (_%exn150129%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150129%_))
-            (let ((_%e150132%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150129%_ 'exception))))
-              (if (macro-uncaught-exception? _%e150132%_)
-                  (macro-uncaught-exception-reason _%e150132%_)
-                  (error '"not an instance"
-                         'uncaught-exception?
-                         (cons 'uncaught-exception-reason
-                               (cons _%e150132%_ '())))))
-            (if (macro-uncaught-exception? _%exn150129%_)
-                (macro-uncaught-exception-reason _%exn150129%_)
+                             (cons _%e200792%_ '())))))
+          (if (macro-uncaught-exception? _%exn200790%_)
+              (macro-uncaught-exception-procedure _%exn200790%_)
+              (error '"not an instance"
+                     'uncaught-exception?
+                     (cons 'uncaught-exception-procedure
+                           (cons _%exn200790%_ '())))))))
+  (define uncaught-exception-reason
+    (lambda (_%exn200784%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200784%_))
+          (let ((_%e200787%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200784%_ 'exception))))
+            (if (macro-uncaught-exception? _%e200787%_)
+                (macro-uncaught-exception-reason _%e200787%_)
                 (error '"not an instance"
                        'uncaught-exception?
                        (cons 'uncaught-exception-reason
-                             (cons _%exn150129%_ '())))))))
-    (define uninitialized-thread-exception?
-      (lambda (_%exn150125%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150125%_))
-            (let ((_%e150127%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150125%_ 'exception))))
-              (macro-uninitialized-thread-exception? _%e150127%_))
-            (macro-uninitialized-thread-exception? _%exn150125%_))))
-    (define uninitialized-thread-exception-arguments
-      (lambda (_%exn150121%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150121%_))
-            (let ((_%e150123%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150121%_ 'exception))))
-              (if (macro-uninitialized-thread-exception? _%e150123%_)
-                  (macro-uninitialized-thread-exception-arguments _%e150123%_)
-                  (error '"not an instance"
-                         'uninitialized-thread-exception?
-                         (cons 'uninitialized-thread-exception-arguments
-                               (cons _%e150123%_ '())))))
-            (if (macro-uninitialized-thread-exception? _%exn150121%_)
-                (macro-uninitialized-thread-exception-arguments _%exn150121%_)
+                             (cons _%e200787%_ '())))))
+          (if (macro-uncaught-exception? _%exn200784%_)
+              (macro-uncaught-exception-reason _%exn200784%_)
+              (error '"not an instance"
+                     'uncaught-exception?
+                     (cons 'uncaught-exception-reason
+                           (cons _%exn200784%_ '())))))))
+  (define uninitialized-thread-exception?
+    (lambda (_%exn200780%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200780%_))
+          (let ((_%e200782%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200780%_ 'exception))))
+            (macro-uninitialized-thread-exception? _%e200782%_))
+          (macro-uninitialized-thread-exception? _%exn200780%_))))
+  (define uninitialized-thread-exception-arguments
+    (lambda (_%exn200776%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200776%_))
+          (let ((_%e200778%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200776%_ 'exception))))
+            (if (macro-uninitialized-thread-exception? _%e200778%_)
+                (macro-uninitialized-thread-exception-arguments _%e200778%_)
                 (error '"not an instance"
                        'uninitialized-thread-exception?
                        (cons 'uninitialized-thread-exception-arguments
-                             (cons _%exn150121%_ '())))))))
-    (define uninitialized-thread-exception-procedure
-      (lambda (_%exn150115%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150115%_))
-            (let ((_%e150118%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150115%_ 'exception))))
-              (if (macro-uninitialized-thread-exception? _%e150118%_)
-                  (macro-uninitialized-thread-exception-procedure _%e150118%_)
-                  (error '"not an instance"
-                         'uninitialized-thread-exception?
-                         (cons 'uninitialized-thread-exception-procedure
-                               (cons _%e150118%_ '())))))
-            (if (macro-uninitialized-thread-exception? _%exn150115%_)
-                (macro-uninitialized-thread-exception-procedure _%exn150115%_)
+                             (cons _%e200778%_ '())))))
+          (if (macro-uninitialized-thread-exception? _%exn200776%_)
+              (macro-uninitialized-thread-exception-arguments _%exn200776%_)
+              (error '"not an instance"
+                     'uninitialized-thread-exception?
+                     (cons 'uninitialized-thread-exception-arguments
+                           (cons _%exn200776%_ '())))))))
+  (define uninitialized-thread-exception-procedure
+    (lambda (_%exn200770%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200770%_))
+          (let ((_%e200773%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200770%_ 'exception))))
+            (if (macro-uninitialized-thread-exception? _%e200773%_)
+                (macro-uninitialized-thread-exception-procedure _%e200773%_)
                 (error '"not an instance"
                        'uninitialized-thread-exception?
                        (cons 'uninitialized-thread-exception-procedure
-                             (cons _%exn150115%_ '())))))))
-    (define unknown-keyword-argument-exception?
-      (lambda (_%exn150111%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150111%_))
-            (let ((_%e150113%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150111%_ 'exception))))
-              (macro-unknown-keyword-argument-exception? _%e150113%_))
-            (macro-unknown-keyword-argument-exception? _%exn150111%_))))
-    (define unknown-keyword-argument-exception-arguments
-      (lambda (_%exn150107%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150107%_))
-            (let ((_%e150109%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150107%_ 'exception))))
-              (if (macro-unknown-keyword-argument-exception? _%e150109%_)
-                  (macro-unknown-keyword-argument-exception-arguments
-                   _%e150109%_)
-                  (error '"not an instance"
-                         'unknown-keyword-argument-exception?
-                         (cons 'unknown-keyword-argument-exception-arguments
-                               (cons _%e150109%_ '())))))
-            (if (macro-unknown-keyword-argument-exception? _%exn150107%_)
+                             (cons _%e200773%_ '())))))
+          (if (macro-uninitialized-thread-exception? _%exn200770%_)
+              (macro-uninitialized-thread-exception-procedure _%exn200770%_)
+              (error '"not an instance"
+                     'uninitialized-thread-exception?
+                     (cons 'uninitialized-thread-exception-procedure
+                           (cons _%exn200770%_ '())))))))
+  (define unknown-keyword-argument-exception?
+    (lambda (_%exn200766%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200766%_))
+          (let ((_%e200768%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200766%_ 'exception))))
+            (macro-unknown-keyword-argument-exception? _%e200768%_))
+          (macro-unknown-keyword-argument-exception? _%exn200766%_))))
+  (define unknown-keyword-argument-exception-arguments
+    (lambda (_%exn200762%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200762%_))
+          (let ((_%e200764%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200762%_ 'exception))))
+            (if (macro-unknown-keyword-argument-exception? _%e200764%_)
                 (macro-unknown-keyword-argument-exception-arguments
-                 _%exn150107%_)
+                 _%e200764%_)
                 (error '"not an instance"
                        'unknown-keyword-argument-exception?
                        (cons 'unknown-keyword-argument-exception-arguments
-                             (cons _%exn150107%_ '())))))))
-    (define unknown-keyword-argument-exception-procedure
-      (lambda (_%exn150101%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150101%_))
-            (let ((_%e150104%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150101%_ 'exception))))
-              (if (macro-unknown-keyword-argument-exception? _%e150104%_)
-                  (macro-unknown-keyword-argument-exception-procedure
-                   _%e150104%_)
-                  (error '"not an instance"
-                         'unknown-keyword-argument-exception?
-                         (cons 'unknown-keyword-argument-exception-procedure
-                               (cons _%e150104%_ '())))))
-            (if (macro-unknown-keyword-argument-exception? _%exn150101%_)
+                             (cons _%e200764%_ '())))))
+          (if (macro-unknown-keyword-argument-exception? _%exn200762%_)
+              (macro-unknown-keyword-argument-exception-arguments
+               _%exn200762%_)
+              (error '"not an instance"
+                     'unknown-keyword-argument-exception?
+                     (cons 'unknown-keyword-argument-exception-arguments
+                           (cons _%exn200762%_ '())))))))
+  (define unknown-keyword-argument-exception-procedure
+    (lambda (_%exn200756%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200756%_))
+          (let ((_%e200759%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200756%_ 'exception))))
+            (if (macro-unknown-keyword-argument-exception? _%e200759%_)
                 (macro-unknown-keyword-argument-exception-procedure
-                 _%exn150101%_)
+                 _%e200759%_)
                 (error '"not an instance"
                        'unknown-keyword-argument-exception?
                        (cons 'unknown-keyword-argument-exception-procedure
-                             (cons _%exn150101%_ '())))))))
-    (define unterminated-process-exception?
-      (lambda (_%exn150097%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150097%_))
-            (let ((_%e150099%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150097%_ 'exception))))
-              (macro-unterminated-process-exception? _%e150099%_))
-            (macro-unterminated-process-exception? _%exn150097%_))))
-    (define unterminated-process-exception-arguments
-      (lambda (_%exn150093%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150093%_))
-            (let ((_%e150095%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150093%_ 'exception))))
-              (if (macro-unterminated-process-exception? _%e150095%_)
-                  (macro-unterminated-process-exception-arguments _%e150095%_)
-                  (error '"not an instance"
-                         'unterminated-process-exception?
-                         (cons 'unterminated-process-exception-arguments
-                               (cons _%e150095%_ '())))))
-            (if (macro-unterminated-process-exception? _%exn150093%_)
-                (macro-unterminated-process-exception-arguments _%exn150093%_)
+                             (cons _%e200759%_ '())))))
+          (if (macro-unknown-keyword-argument-exception? _%exn200756%_)
+              (macro-unknown-keyword-argument-exception-procedure
+               _%exn200756%_)
+              (error '"not an instance"
+                     'unknown-keyword-argument-exception?
+                     (cons 'unknown-keyword-argument-exception-procedure
+                           (cons _%exn200756%_ '())))))))
+  (define unterminated-process-exception?
+    (lambda (_%exn200752%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200752%_))
+          (let ((_%e200754%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200752%_ 'exception))))
+            (macro-unterminated-process-exception? _%e200754%_))
+          (macro-unterminated-process-exception? _%exn200752%_))))
+  (define unterminated-process-exception-arguments
+    (lambda (_%exn200748%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200748%_))
+          (let ((_%e200750%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200748%_ 'exception))))
+            (if (macro-unterminated-process-exception? _%e200750%_)
+                (macro-unterminated-process-exception-arguments _%e200750%_)
                 (error '"not an instance"
                        'unterminated-process-exception?
                        (cons 'unterminated-process-exception-arguments
-                             (cons _%exn150093%_ '())))))))
-    (define unterminated-process-exception-procedure
-      (lambda (_%exn150087%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150087%_))
-            (let ((_%e150090%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150087%_ 'exception))))
-              (if (macro-unterminated-process-exception? _%e150090%_)
-                  (macro-unterminated-process-exception-procedure _%e150090%_)
-                  (error '"not an instance"
-                         'unterminated-process-exception?
-                         (cons 'unterminated-process-exception-procedure
-                               (cons _%e150090%_ '())))))
-            (if (macro-unterminated-process-exception? _%exn150087%_)
-                (macro-unterminated-process-exception-procedure _%exn150087%_)
+                             (cons _%e200750%_ '())))))
+          (if (macro-unterminated-process-exception? _%exn200748%_)
+              (macro-unterminated-process-exception-arguments _%exn200748%_)
+              (error '"not an instance"
+                     'unterminated-process-exception?
+                     (cons 'unterminated-process-exception-arguments
+                           (cons _%exn200748%_ '())))))))
+  (define unterminated-process-exception-procedure
+    (lambda (_%exn200742%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200742%_))
+          (let ((_%e200745%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200742%_ 'exception))))
+            (if (macro-unterminated-process-exception? _%e200745%_)
+                (macro-unterminated-process-exception-procedure _%e200745%_)
                 (error '"not an instance"
                        'unterminated-process-exception?
                        (cons 'unterminated-process-exception-procedure
-                             (cons _%exn150087%_ '())))))))
-    (define wrong-number-of-arguments-exception?
-      (lambda (_%exn150083%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150083%_))
-            (let ((_%e150085%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150083%_ 'exception))))
-              (macro-wrong-number-of-arguments-exception? _%e150085%_))
-            (macro-wrong-number-of-arguments-exception? _%exn150083%_))))
-    (define wrong-number-of-arguments-exception-arguments
-      (lambda (_%exn150079%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150079%_))
-            (let ((_%e150081%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150079%_ 'exception))))
-              (if (macro-wrong-number-of-arguments-exception? _%e150081%_)
-                  (macro-wrong-number-of-arguments-exception-arguments
-                   _%e150081%_)
-                  (error '"not an instance"
-                         'wrong-number-of-arguments-exception?
-                         (cons 'wrong-number-of-arguments-exception-arguments
-                               (cons _%e150081%_ '())))))
-            (if (macro-wrong-number-of-arguments-exception? _%exn150079%_)
+                             (cons _%e200745%_ '())))))
+          (if (macro-unterminated-process-exception? _%exn200742%_)
+              (macro-unterminated-process-exception-procedure _%exn200742%_)
+              (error '"not an instance"
+                     'unterminated-process-exception?
+                     (cons 'unterminated-process-exception-procedure
+                           (cons _%exn200742%_ '())))))))
+  (define wrong-number-of-arguments-exception?
+    (lambda (_%exn200738%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200738%_))
+          (let ((_%e200740%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200738%_ 'exception))))
+            (macro-wrong-number-of-arguments-exception? _%e200740%_))
+          (macro-wrong-number-of-arguments-exception? _%exn200738%_))))
+  (define wrong-number-of-arguments-exception-arguments
+    (lambda (_%exn200734%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200734%_))
+          (let ((_%e200736%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200734%_ 'exception))))
+            (if (macro-wrong-number-of-arguments-exception? _%e200736%_)
                 (macro-wrong-number-of-arguments-exception-arguments
-                 _%exn150079%_)
+                 _%e200736%_)
                 (error '"not an instance"
                        'wrong-number-of-arguments-exception?
                        (cons 'wrong-number-of-arguments-exception-arguments
-                             (cons _%exn150079%_ '())))))))
-    (define wrong-number-of-arguments-exception-procedure
-      (lambda (_%exn150073%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150073%_))
-            (let ((_%e150076%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150073%_ 'exception))))
-              (if (macro-wrong-number-of-arguments-exception? _%e150076%_)
-                  (macro-wrong-number-of-arguments-exception-procedure
-                   _%e150076%_)
-                  (error '"not an instance"
-                         'wrong-number-of-arguments-exception?
-                         (cons 'wrong-number-of-arguments-exception-procedure
-                               (cons _%e150076%_ '())))))
-            (if (macro-wrong-number-of-arguments-exception? _%exn150073%_)
+                             (cons _%e200736%_ '())))))
+          (if (macro-wrong-number-of-arguments-exception? _%exn200734%_)
+              (macro-wrong-number-of-arguments-exception-arguments
+               _%exn200734%_)
+              (error '"not an instance"
+                     'wrong-number-of-arguments-exception?
+                     (cons 'wrong-number-of-arguments-exception-arguments
+                           (cons _%exn200734%_ '())))))))
+  (define wrong-number-of-arguments-exception-procedure
+    (lambda (_%exn200728%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200728%_))
+          (let ((_%e200731%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200728%_ 'exception))))
+            (if (macro-wrong-number-of-arguments-exception? _%e200731%_)
                 (macro-wrong-number-of-arguments-exception-procedure
-                 _%exn150073%_)
+                 _%e200731%_)
                 (error '"not an instance"
                        'wrong-number-of-arguments-exception?
                        (cons 'wrong-number-of-arguments-exception-procedure
-                             (cons _%exn150073%_ '())))))))
-    (define wrong-number-of-values-exception?
-      (lambda (_%exn150069%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150069%_))
-            (let ((_%e150071%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150069%_ 'exception))))
-              (macro-wrong-number-of-values-exception? _%e150071%_))
-            (macro-wrong-number-of-values-exception? _%exn150069%_))))
-    (define wrong-number-of-values-exception-code
-      (lambda (_%exn150065%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150065%_))
-            (let ((_%e150067%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150065%_ 'exception))))
-              (if (macro-wrong-number-of-values-exception? _%e150067%_)
-                  (macro-wrong-number-of-values-exception-code _%e150067%_)
-                  (error '"not an instance"
-                         'wrong-number-of-values-exception?
-                         (cons 'wrong-number-of-values-exception-code
-                               (cons _%e150067%_ '())))))
-            (if (macro-wrong-number-of-values-exception? _%exn150065%_)
-                (macro-wrong-number-of-values-exception-code _%exn150065%_)
-                (error '"not an instance"
-                       'wrong-number-of-values-exception?
-                       (cons 'wrong-number-of-values-exception-code
-                             (cons _%exn150065%_ '())))))))
-    (define wrong-number-of-values-exception-rte
-      (lambda (_%exn150061%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150061%_))
-            (let ((_%e150063%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150061%_ 'exception))))
-              (if (macro-wrong-number-of-values-exception? _%e150063%_)
-                  (macro-wrong-number-of-values-exception-rte _%e150063%_)
-                  (error '"not an instance"
-                         'wrong-number-of-values-exception?
-                         (cons 'wrong-number-of-values-exception-rte
-                               (cons _%e150063%_ '())))))
-            (if (macro-wrong-number-of-values-exception? _%exn150061%_)
-                (macro-wrong-number-of-values-exception-rte _%exn150061%_)
-                (error '"not an instance"
-                       'wrong-number-of-values-exception?
-                       (cons 'wrong-number-of-values-exception-rte
-                             (cons _%exn150061%_ '())))))))
-    (define wrong-number-of-values-exception-vals
-      (lambda (_%exn150055%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150055%_))
-            (let ((_%e150058%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150055%_ 'exception))))
-              (if (macro-wrong-number-of-values-exception? _%e150058%_)
-                  (macro-wrong-number-of-values-exception-vals _%e150058%_)
-                  (error '"not an instance"
-                         'wrong-number-of-values-exception?
-                         (cons 'wrong-number-of-values-exception-vals
-                               (cons _%e150058%_ '())))))
-            (if (macro-wrong-number-of-values-exception? _%exn150055%_)
-                (macro-wrong-number-of-values-exception-vals _%exn150055%_)
+                             (cons _%e200731%_ '())))))
+          (if (macro-wrong-number-of-arguments-exception? _%exn200728%_)
+              (macro-wrong-number-of-arguments-exception-procedure
+               _%exn200728%_)
+              (error '"not an instance"
+                     'wrong-number-of-arguments-exception?
+                     (cons 'wrong-number-of-arguments-exception-procedure
+                           (cons _%exn200728%_ '())))))))
+  (define wrong-number-of-values-exception?
+    (lambda (_%exn200724%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200724%_))
+          (let ((_%e200726%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200724%_ 'exception))))
+            (macro-wrong-number-of-values-exception? _%e200726%_))
+          (macro-wrong-number-of-values-exception? _%exn200724%_))))
+  (define wrong-number-of-values-exception-vals
+    (lambda (_%exn200718%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200718%_))
+          (let ((_%e200721%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200718%_ 'exception))))
+            (if (macro-wrong-number-of-values-exception? _%e200721%_)
+                (macro-wrong-number-of-values-exception-vals _%e200721%_)
                 (error '"not an instance"
                        'wrong-number-of-values-exception?
                        (cons 'wrong-number-of-values-exception-vals
-                             (cons _%exn150055%_ '())))))))
-    (define wrong-processor-c-return-exception?
-      (lambda (_%exn150049%_)
-        (if (let ()
-              (declare (not safe))
-              (class-instance? RuntimeException::t _%exn150049%_))
-            (let ((_%e150052%_
-                   (let ()
-                     (declare (not safe))
-                     (unchecked-slot-ref _%exn150049%_ 'exception))))
-              (macro-wrong-processor-c-return-exception? _%e150052%_))
-            (macro-wrong-processor-c-return-exception? _%exn150049%_))))))
+                             (cons _%e200721%_ '())))))
+          (if (macro-wrong-number-of-values-exception? _%exn200718%_)
+              (macro-wrong-number-of-values-exception-vals _%exn200718%_)
+              (error '"not an instance"
+                     'wrong-number-of-values-exception?
+                     (cons 'wrong-number-of-values-exception-vals
+                           (cons _%exn200718%_ '())))))))
+  (define wrong-processor-c-return-exception?
+    (lambda (_%exn200712%_)
+      (if (let ()
+            (##fast-call class-instance? RuntimeException::t _%exn200712%_))
+          (let ((_%e200715%_
+                 (let ()
+                   (##fast-call unchecked-slot-ref _%exn200712%_ 'exception))))
+            (macro-wrong-processor-c-return-exception? _%e200715%_))
+          (macro-wrong-processor-c-return-exception? _%exn200712%_)))))

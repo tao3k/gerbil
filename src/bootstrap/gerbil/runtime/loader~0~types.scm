@@ -1,0 +1,68 @@
+(declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
+(begin
+  (define |[1]#_g228034_|
+    (##structure
+     gx#syntax-quote::t
+     'List
+     #f
+     (gx#import-module '(:gerbil/core/contract TypeReference))
+     '()
+     #f))
+  (define |[1]#_g228035_|
+    (##structure
+     gx#syntax-quote::t
+     ':t
+     #f
+     (gx#import-module '(:gerbil/core/mop MOP-system-classes))
+     '()
+     #f))
+  (define |[1]#_g228036_|
+    (##structure
+     gx#syntax-quote::t
+     ':string
+     #f
+     (gx#import-module '(:gerbil/core/mop MOP-system-classes))
+     '()
+     #f))
+  (begin
+    (define gerbil/runtime/loader~0~types#__load-path
+      (gerbil/core/contract~TypeInfo#make-type-application-info
+       '|gerbil/core/contract~TypeReference[:0:]#List|
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g228034_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g228035_|)
+       (list (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g228036_|))))
+    (define gerbil/runtime/loader~0~types#load-path
+      (gerbil/core/contract~TypeInfo#restore-signature
+       '((() (List :string)))
+       '#t
+       'lambda))
+    (define gerbil/runtime/loader~0~types#add-load-path!
+      (gerbil/core/contract~TypeInfo#restore-signature
+       '((((paths rest #f ())) #f))
+       '#t
+       'lambda))
+    (define gerbil/runtime/loader~0~types#set-load-path!
+      (gerbil/core/contract~TypeInfo#restore-signature
+       '((((paths required #f (: (List :string)))) #f))
+       '#t
+       'lambda))
+    (define gerbil/runtime/loader~0~types#load-module
+      (gerbil/core/contract~TypeInfo#restore-signature
+       '((((modpath required #f (: :string))) #f))
+       '#t
+       'lambda))
+    (define gerbil/runtime/loader~0~types#reload-module!
+      (gerbil/core/contract~TypeInfo#restore-signature
+       '((((modpath required #f (: :string))) #f))
+       '#t
+       'lambda))
+    (define gerbil/runtime/loader~0~types#list-modules
+      (gerbil/core/contract~TypeInfo#restore-signature
+       '((() (AList :string :t)))
+       '#t
+       'lambda))
+    (define gerbil/runtime/loader~0~types#module-load-order
+      (gerbil/core/contract~TypeInfo#restore-signature
+       '((((modpath required #f (: :string))) :integer))
+       '#t
+       'lambda))))

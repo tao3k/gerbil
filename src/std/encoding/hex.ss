@@ -5,12 +5,14 @@
 (export hex-encode hexlify
         hex-decode unhexlify
         hex-decode-byte hex-decode-nibble
+        hex-digit-value
         hex unhex unhex*)
 
 (begin-syntax
   (def hexes% "0123456789abcdef")
   (def unhexes%
-    (let (unhexes (make-u8vector 103 255)) ;; (char->integer #\f) == 102
+    ;; Cover every input byte so byte-oriented decoders need no bounds test.
+    (let (unhexes (make-u8vector 256 255))
       (let loop ((i 0))
         (if (fx<= i 15)
           (let ((c (string-ref hexes% i)))
@@ -18,10 +20,9 @@
             (u8vector-set! unhexes (char->integer (char-upcase c)) i)
             (loop (fx1+ i)))
           unhexes))))
-  (def length-unhexes% (u8vector-length unhexes%))) ;; 103
+  (def length-unhexes% (u8vector-length unhexes%)))
 
 (def hexes (@eval hexes%))
-(defrule (unhexes) (@eval unhexes%))
 (defrule (length-unhexes) (@eval length-unhexes%))
 
 
@@ -48,12 +49,18 @@
   => :char
   (##string-ref hexes u4))
 
+;; Return the digit in 0..15 for an ASCII hex byte, or 255 for any
+;; other byte. The sentinel lets callers validate before combining digits.
+(definline (hex-digit-value (byte : :fixnum))
+  => :fixnum
+  (let (digits (@eval unhexes%))
+    (u8vector-ref digits byte)))
+
 (def (unhex* (char : :char))
-  ;; returns nibble (0..15) or #f if char is not a hex digit
   (let (i (char->integer char))
-    (and (fx< i (length-unhexes))
-       (let (d (##u8vector-ref (unhexes) i))
-         (and (##fx< d 16) d)))))
+    (and (< i (length-unhexes))
+         (let (d (hex-digit-value i))
+           (and (< d 16) d)))))
 
 (def (unhex (char : :char))
   => :fixnum

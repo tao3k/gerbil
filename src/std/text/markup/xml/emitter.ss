@@ -11,7 +11,7 @@
 ;;;
 ;;; Nodes are immutable (./types): slots are trusted at their declared types.
 (import :std/error
-        (only-in :std/struct/rbtree RBTree make-RBTree rbtree-ref rbtree-put! string-cmp)
+        (only-in :std/struct/rbtree RBTreeOf rbtree-get rbtree-put! string-cmp)
         (only-in :std/encoding/utf8 &put-utf8!)
         :std/io/bio/types
         ../output
@@ -22,17 +22,32 @@
         emit-xml!)
 (declare (not safe))
 
+;;; The namespaces prefix is bound to by the open elements, innermost first;
+;;; empty while it is unbound.
+(defstruct XMLPrefixScope
+  ((prefix     :- :string)
+   (namespaces :- List))   ; XMLNamespaceScope values
+  final: #t)
+
+;;; The prefixes the open elements bound to uri, innermost first; a prefix
+;;; may since have been bound again, to another namespace.
+(defstruct XMLNamespaceScope
+  ((uri      :- :string)
+   (prefixes :- List))     ; XMLPrefixScope values
+  final: #t)
+
 ;;; The scopes in effect by prefix or namespace, found as the reader finds
 ;;; prefixes (./scanner): in a list of the first max-listed-scopes, then in
 ;;; a red-black tree, O(log n) for n of them whatever strings the tree's
 ;;; author chose. A listed scope leaves the list when nothing binds it, so
 ;;; that a document whose declarations come and go keeps finding its
 ;;; namespaces there; the tree keeps its scopes, as the reader's does.
-(defstruct XMLScopeTable
-  ((listed :- :list)   ; (key . scope) of the first max-listed-scopes keys
-   (count  :- :fixnum) ; entries in listed
-   (tree   :? RBTree)) ; scope by key for the others, or #f
-  final: #t)
+(deftemplate {S} XMLScopeTable
+  (struct ()
+    ((listed :- (AList :string S))
+     (count  :- :fixnum)
+     (tree   :? (RBTreeOf :string S)))
+    final: #t))
 
 ;;; With none listed (max-listed-scopes 0), writing small namespace-heavy
 ;;; documents took 37% more instructions and 35% more cycles
@@ -40,24 +55,10 @@
 ;;; 700).
 (def max-listed-scopes 8)
 
-(def (make-scope-table) => XMLScopeTable
-  (make-XMLScopeTable '() 0 #f))
-
-;;; The scope of key in table, or #f.
-(def (scope-ref (table :- XMLScopeTable)
-                (key   :- :string)) => :t
-  (let loop ((rest table.listed))
-    (cond
-     ((pair? rest)
-      (if (string-same? key (##car (##car rest)))
-        (##cdr (##car rest))
-        (loop (##cdr rest))))
-     (table.tree (rbtree-ref table.tree key #f))
-     (else #f))))
-
 ;;; Removes scope from the list of table, when listed.
-(def (scope-unlist! (table :- XMLScopeTable)
-                    (scope :- :t)) => :void
+(def {S} (scope-unlist! (table :- (XMLScopeTable S))
+                        (scope : S))
+  => :void
   (let loop ((rest table.listed) (kept '()))
     (when (pair? rest)
       (if (eq? (##cdr (##car rest)) scope)
@@ -66,19 +67,42 @@
           (set! table.count (fx- table.count 1)))
         (loop (##cdr rest) (cons (##car rest) kept))))))
 
-;;; Stores scope under key, which table does not hold.
-(def (scope-put! (table :- XMLScopeTable)
-                 (key   :- :string)
-                 (scope :- :t)) => :void
-  (if (fx< table.count max-listed-scopes)
-    (begin
-      (set! table.listed (cons (cons key scope) table.listed))
-      (set! table.count (fx+ table.count 1)))
-    (rbtree-put! (or table.tree
-                     (let (tree (make-RBTree string-cmp))
-                       (set! table.tree tree)
-                       tree))
-                 key scope)))
+;;; Each table constructs its own nested tree when the ninth key arrives.
+(defrule (define-scope-table Table Scope Tree ref intern!)
+  (begin
+    (definstance Table (XMLScopeTable Scope))
+
+    (def (ref (table :- Table)
+              (key   :- :string))
+      => (Maybe Scope)
+      (let loop ((rest table.listed))
+        (cond
+         ((pair? rest)
+          (if (string-same? key (##car (##car rest)))
+            (:- (##cdr (##car rest)) Scope)
+            (loop (##cdr rest))))
+         (else (alet (tree table.tree) (rbtree-get tree key))))))
+
+    (def (intern! (table :- Table)
+                  (key   :- :string))
+      => Scope
+      (or (ref table key)
+          (let (scope (Scope key '()))
+            (if (fx< table.count max-listed-scopes)
+              (begin
+                (set! table.listed (cons (cons key scope) table.listed))
+                (set! table.count (fx+ table.count 1)))
+              (rbtree-put! (or table.tree
+                               (let (tree (Tree string-cmp))
+                                 (set! table.tree tree)
+                                 tree))
+                           key scope))
+            scope)))))
+
+(define-scope-table PrefixScopes XMLPrefixScope PrefixScopes::tree
+  prefix-ref intern-prefix!)
+(define-scope-table NamespaceScopes XMLNamespaceScope NamespaceScopes::tree
+  namespace-ref intern-namespace!)
 
 ;;; The namespace state of a write, over its output. The prefix bindings in
 ;;; effect are kept as the reader keeps them (./scanner): a stack of
@@ -86,36 +110,22 @@
 ;;; their element, with a stack of prefixes per namespace for bound-prefix.
 (defstruct XMLEmitter
   ((out        :- basic-output-buffer)
-   (prefixes   :- XMLScopeTable) ; XMLPrefixScope by prefix
-   (namespaces :- XMLScopeTable) ; XMLNamespaceScope by namespace
-   (declared   :- :list)    ; XMLPrefixScope values the current element bound
+   (prefixes   :- PrefixScopes) ; XMLPrefixScope by prefix
+   (namespaces :- NamespaceScopes) ; XMLNamespaceScope by namespace
+   (declared   :- List)    ; XMLPrefixScope values the current element bound
    (default-ns :- :string)
    (generated  :- :fixnum)) ; count of generated prefixes
   final: #t)
 
-;;; The namespaces prefix is bound to by the open elements, innermost first;
-;;; empty while it is unbound.
-(defstruct XMLPrefixScope
-  ((prefix     :- :string)
-   (namespaces :- :list))   ; XMLNamespaceScope values
-  final: #t)
-
-;;; The prefixes the open elements bound to uri, innermost first; a prefix
-;;; may since have been bound again, to another namespace.
-(defstruct XMLNamespaceScope
-  ((uri      :- :string)
-   (prefixes :- :list))     ; XMLPrefixScope values
-  final: #t)
-
 ;;; An emitter at the top level, writing to out.
 (def (make-xml-emitter (out :- basic-output-buffer)) => XMLEmitter
-  (make-XMLEmitter out (make-scope-table) (make-scope-table) '() "" 0))
+  (XMLEmitter out (PrefixScopes '() 0 #f) (NamespaceScopes '() 0 #f) '() "" 0))
 
 ;;; escaping
 
 ;;; XML escape tables (../output): C0 controls other than TAB, LF and CR are
 ;;; not representable.
-(def (make-escape-table (escapes :- :list)) => :u8vector
+(def (make-escape-table (escapes :- List)) => :u8vector
   (let (table (make-u8vector 128 escape-none))
     (let loop ((b 0))
       (when (fx< b (ascii #\space))
@@ -216,7 +226,7 @@
       (raise-bad-argument write-xml (namespace-declaration-error "" local "" value) name))
     (emit-attribute! out "" local value)))
 
-(def (any-namespaced-attribute? (attrs :- :list)) => :boolean
+(def (any-namespaced-attribute? (attrs :- List)) => :boolean
   (let loop ((rest attrs))
     (and (pair? rest)
          (using (attr (##car rest) :- XMLAttribute)
@@ -227,7 +237,7 @@
 
 (def (bound-uri (em     :- XMLEmitter)
                 (prefix :- :string)) => (Maybe :string)
-  (using (scope (scope-ref em.prefixes prefix) :? XMLPrefixScope)
+  (let (scope (prefix-ref em.prefixes prefix))
     (cond
      ((and scope (pair? scope.namespaces))
       (using (ns (##car scope.namespaces) :- XMLNamespaceScope)
@@ -246,7 +256,7 @@
 ;;; all been bound again.
 (def (bound-prefix (em  :- XMLEmitter)
                    (uri :- :string)) => (Maybe :string)
-  (using (ns (scope-ref em.namespaces uri) :? XMLNamespaceScope)
+  (let (ns (namespace-ref em.namespaces uri))
     (let loop ((rest (if ns ns.prefixes '())) (stale 0))
       (cond
        ((and (pair? rest) (fx<= stale max-stale-prefixes))
@@ -261,16 +271,8 @@
 (def (bind-prefix! (em     :- XMLEmitter)
                    (prefix :- :string)
                    (uri    :- :string)) => :void
-  (using ((scope (or (scope-ref em.prefixes prefix)
-                     (let (scope (make-XMLPrefixScope prefix '()))
-                       (scope-put! em.prefixes prefix scope)
-                       scope))
-                 :- XMLPrefixScope)
-          (ns (or (scope-ref em.namespaces uri)
-                  (let (ns (make-XMLNamespaceScope uri '()))
-                    (scope-put! em.namespaces uri ns)
-                    ns))
-              :- XMLNamespaceScope))
+  (let ((scope (intern-prefix! em.prefixes prefix))
+        (ns (intern-namespace! em.namespaces uri)))
     (set! scope.namespaces (cons ns scope.namespaces))
     (set! ns.prefixes (cons scope ns.prefixes))
     (set! em.declared (cons scope em.declared))))
@@ -292,7 +294,7 @@
 
 ;;; True when attrs include a declaration for prefix ("" for the default
 ;;; namespace).
-(def (declared-here? (attrs  :- :list)
+(def (declared-here? (attrs  :- List)
                      (prefix :- :string)) => :boolean
   (let loop ((rest attrs))
     (and (pair? rest)
@@ -310,7 +312,7 @@
 (def (emit-namespaced-attributes! (em     :- XMLEmitter)
                                   (uri    :- :string)
                                   (prefix :- :string)
-                                  (attrs  :- :list)) => :void
+                                  (attrs  :- List)) => :void
   (let loop ((rest attrs))
     (when (pair? rest)
       (using (attr (##car rest) :- XMLAttribute)
@@ -414,7 +416,7 @@
 
 ;;; Writes the children of an element, or a prolog or epilog.
 (def (emit-children! (em   :- XMLEmitter)
-                     (kids :- :list)) => :void
+                     (kids :- List)) => :void
   (let loop ((rest kids))
     (when (pair? rest)
       (emit-node! em (##car rest))

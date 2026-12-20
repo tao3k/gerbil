@@ -9,8 +9,7 @@
 (def (iter obj) => Iterator
   (cond
    ((Iterator? obj) obj)
-   ((try-Iterator obj)
-    => (lambda ((iter :- Iterator)) => Iterator iter))
+   ((try-Iterator obj))
    ((Iterable? obj)
     (using (iterable obj :- Iterable)
       (iterable.iter)))
@@ -160,12 +159,17 @@
          (set! self.cursor '#!eof)
          cursor))))))
 
-(def (in-list (lst : :list))
+(def (list-iter (cursor : (U :pair :null)))
   => Iterator
-  (Iterator (list-iterator lst)))
+  (Iterator (list-iterator cursor)))
 
-(implement Iterable :list
-  (iter __in-list))
+(def (in-list (lst : List))
+  => Iterator
+  (__list-iter lst))
+
+(implement Iterable
+  (:pair (iter __list-iter))
+  (:null (iter __list-iter)))
 
 (defstruct vector-iterator
   ((vector :- :vector)
@@ -210,7 +214,7 @@
        (let loop ((cursor self.cursor :- :fixnum))
          (if (fx< cursor end)
            (let (k (vector-ref tab cursor))
-             (if (eq? k unused-obj)
+             (if (or (eq? k unused-obj) (eq? k deleted-obj))
                (loop (fx+ cursor 2))
                (let (v (vector-ref tab (fx+ cursor 1)))
                  (set! self.cursor (fx+ cursor 2))
@@ -221,28 +225,29 @@
   => Iterator
   (Iterator (raw-table-iterator tab iter-e)))
 
-(def (hash-iter (ht : HashTable) (iter-e : :procedure))
+(def {K V} (hash-iter (ht     : (Table K V))
+                      (iter-e : (Fn (K V) :t)))
   => Iterator
   (in-coroutine
    (lambda ((yield :- :procedure))
      (ht.for-each
       (lambda (k v) (yield (iter-e k v)))))))
 
-(def (in-hash (ht : HashTable))
+(def (in-hash (ht : Table::template))
   => Iterator
   (let (tab (&interface-instance-object ht))
     (if (raw-table? tab)
       (raw-table-iter tab hash-iter-e)
       (hash-iter ht hash-iter-e))))
 
-(def (in-hash-keys (ht : HashTable))
+(def (in-hash-keys (ht : Table::template))
   => Iterator
   (let (tab (&interface-instance-object ht))
     (if (raw-table? tab)
       (raw-table-iter tab hash-iter-key-e)
       (hash-iter ht hash-iter-key-e))))
 
-(def (in-hash-values (ht : HashTable))
+(def (in-hash-values (ht : Table::template))
   => Iterator
   (let (tab (&interface-instance-object ht))
     (if (raw-table? tab)
@@ -253,7 +258,7 @@
 (def (hash-iter-key-e k v) k)
 (def (hash-iter-value-e k v) v)
 
-(implement Iterable HashTable
+(implement Iterable Table::template
   (iter __in-hash))
 
 (defstruct coroutine-iterator

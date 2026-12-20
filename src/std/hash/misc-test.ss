@@ -6,8 +6,97 @@
         :std/test)
 
 (export hash-test)
+
+(definstance Counts (Table :string :fixnum))
+(definstance Totals (Table :string :fixnum))
+(definstance Names (Table :fixnum :string))
+
+(def (unexpected-miss)
+  (error "unexpected table miss"))
+
 (def hash-test
   (test-suite "test :std/hash/misc"
+    (test-case "table equality requires the same concrete class"
+      (def counts (:> Counts (make-hash-table-string)))
+      (def totals (:> Totals (make-hash-table-string)))
+      (def names (:> Names (make-hash-table)))
+      (check (hash=? counts totals) => #f)
+      (hash-put! counts "a" 1)
+      (hash-put! totals "a" 1)
+      (hash-put! names 1 "a")
+      (check (hash=? counts names) => #f)
+      (check (hash=? names counts) => #f)
+      (check (hash=? counts totals) => #f)
+      (check (equal-hash? (hash ("a" 1)) counts) => #f)
+      (check (hash=? counts (hash-copy counts)) => #t))
+
+    (test-case "lookups and updates preserve named table contracts"
+      (def h (:> Counts (make-hash-table-string)))
+      (check (hash-ref/else h "a" (lambda () 'absent)) => 'absent)
+      (check (hash-empty? h) => #t)
+      (check (hash-ensure-ref h "a" (lambda () 3)) => 3)
+      (check (let-hash h .$a) => 3)
+      (check (hash-ensure-modify! h "a" unexpected-miss 1+) => 4)
+      (check-exception (hash-ensure-ref h "b" (lambda () 'wrong)) contract-violation-error?)
+      (check-exception (hash-ensure-modify! h "a" unexpected-miss number->string) contract-violation-error?)
+      (check (hash->list h) => '(("a" . 4)))
+      (check (values->list (hash-ensure-removed! h "a")) => '(4 #t)))
+
+    (test-case "subsets and merges preserve the source instance"
+      (def h (:> Counts (make-hash-table-string)))
+      (hash-put! h "a" 1)
+      (hash-put! h "b" 2)
+      (def (keep k v) (odd? v))
+      (def dest (:> Counts (make-hash-table-string)))
+      (check (Counts? (hash-filter h keep)) => #t)
+      (check (Counts? (hash-remove h keep)) => #t)
+      (check (Counts? (hash-remove-value h 2)) => #t)
+      (check (Counts? (hash-restrict-keys h '("a"))) => #t)
+      (check (hash-filter h keep dest) => dest :: eq?)
+      (check (hash->list dest) => '(("a" . 1)))
+      (hash-put! dest "a" 3)
+      (def merged (hash-merge/override h dest))
+      (check (Counts? merged) => #t)
+      (check (hash-ref merged "a") => 3)
+      (check (hash-ref h "a") => 1))
+
+    (test-case "locked traversal writes to an independently locked destination"
+      (def h (:> Counts (make-hash-table-string lock: (make-mutex))))
+      (hash-put! h "a" 1)
+      (def copy (:> Counts (make-hash-table-string lock: (make-mutex))))
+      (check (hash-filter h (lambda (k v) #t) copy) => copy :: eq?)
+      (check (Counts? copy) => #t)
+      (check (hash=? h copy) => #t)
+      (hash-put! copy "a" 2)
+      (check (hash-ref (hash-merge/override h copy) "a") => 2)
+      (check (hash-ref h "a") => 1))
+
+    (test-case "type-changing operations select a general or explicit destination"
+      (def h (:> Counts (make-hash-table-string)))
+      (def names (:> Names (make-hash-table)))
+      (hash-put! h "a" 1)
+      (def inverted (invert-hash h))
+      (check (HashTable? inverted) => #t)
+      (check (hash-ref inverted 1) => "a")
+      (check (invert-hash h to: names) => names :: eq?)
+      (check (hash-ref names 1) => "a")
+      (check (hash-ref (invert-hash/fold h) 1) => '("a"))
+      (check (hash-ref (hash-value-map h number->string) "a") => "1")
+      (check (hash-key-value-map (lambda (k v) (cons (1+ v) k)) h names) => names :: eq?)
+      (check (hash-ref names 2) => "a")
+      (def incremented (:> Counts (make-hash-table-string)))
+      (check (hash-value-map h 1+ to: incremented) => incremented :: eq?)
+      (check (hash-ref incremented "a") => 2)
+      (check-exception ((car [hash-value-map]) h number->string to: h)
+                       contract-violation-error?))
+
+    (test-case "vector inversion groups indices by the projected key"
+      (def counts (:> Counts (make-hash-table-string)))
+      (check (invert-hash<-vector/fold #(1 2 1 1) key: number->string
+                                      nil: 0 cons: + to: counts)
+             => counts :: eq?)
+      (check (hash->list/sort counts string<?) => '(("1" . 5) ("2" . 1))))
+
     (test-case "hash-empty?"
       (check (hash-empty? (hash (1 "a") (2 "b") (3 "c"))) => #f)
       (check (hash-empty? (hash (a 1))) => #f)
@@ -17,14 +106,14 @@
              => '((1 . "a") (2 . "b") (3 . "c") (4 . "d") (5 . "e"))))
     (test-case "hash-ref/else"
       (def h (hash (a 1) (b 2)))
-      (check (hash-ref/else h 'a error) => 1)
-      (check (hash-ref/else h 'b error) => 2)
+      (check (hash-ref/else h 'a unexpected-miss) => 1)
+      (check (hash-ref/else h 'b unexpected-miss) => 2)
       (check (hash-ref/else h 'c (lambda () 3)) => 3)
       (check (hash-ref/else h 'c (lambda () 5)) => 5))
     (test-case "hash-ensure-ref"
       (def h (hash (a 1) (b 2)))
-      (check (hash-ensure-ref h 'a error) => 1)
-      (check (hash-ensure-ref h 'b error) => 2)
+      (check (hash-ensure-ref h 'a unexpected-miss) => 1)
+      (check (hash-ensure-ref h 'b unexpected-miss) => 2)
       (check (hash-ensure-ref h 'c (lambda () 3)) => 3)
       (check (hash-ensure-ref h 'c (lambda () 5)) => 3))
     (test-case "invert-hash"

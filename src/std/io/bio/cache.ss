@@ -9,42 +9,16 @@
 (export #t)
 (declare (not safe))
 
-(defstruct (ExptCache Cache)
-  ((expts :- :vector))
-  final: #t)
-
-(implement CacheOps ExptCache
-  (size
-   (lambda (self)
-     (do-with-spin-lock self.lock : :fixnum
-       (for/fold (r 0) (e self.expts)
-         (unless (immediate? e) (fx+ r 1))))))
-  (flush!
-   (lambda (self)
-     (do-with-spin-lock self.lock
-       (for (i (in-range 64))
-         (let (e (vector-ref self.expts i))
-           (unless (immediate? e)
-             (vector-set! self.expts i #f))))))))
-
-(def __expt-cache
-  (ExptCache '/system/cache/bio/expt (SpinLock) (make-vector 64 #f)))
-
-(global-cache-register! __expt-cache)
-
-(def (expt-cache.get (len :- :fixnum))
+(def (expt-cache.get (len :~ fx>=0? :- :fixnum))
   => :integer
-  (using (cache __expt-cache : ExptCache)
-    (do-with-spin-lock cache.lock :- :integer
-      (if (fx<= len (vector-length cache.expts))
-        (let (index (fx- len 1))
-          (cond
-           ((vector-ref cache.expts index))
-           (else
-            (let (e (expt 2 len))
-              (vector-set! cache.expts index e)
-              e)))
-          (expt 2 len))))))
+  ;; Signed codecs use 2^bits and 2^(bits-1). Embed the common powers as constants.
+  (def powers (@eval (list->vector (map (lambda (n) (arithmetic-shift 1 n)) (iota 65)))))
+  (if (< len (vector-length powers))
+    (:- (vector-ref powers len) :integer)
+    (arithmetic-shift 1 len)))
+
+;; The signed codecs express the byte width in bits using a fixnum shift.
+(def signed-byte-width? (in-range-inclusive? 1 (fxarithmetic-shift-right (##greatest-fixnum) 3)))
 
 (defstruct (BufferCache Cache)
   ((caches         :- :vector)
@@ -59,17 +33,24 @@
          (fx+ r (__cache-size cache))))))
   (flush!
    (lambda (self)
-     (do-with-spin-lock self.lock :- :fixnum
+     (do-with-spin-lock self.lock
        (for (cache (in-vector self.caches) when cache :- ObjectCache)
          (__cache-flush! cache))))))
 
+(def __buffer-cache-bucket-count (integer-length (##greatest-fixnum)))
+
 (def __buffer-cache
   (BufferCache '/system/cache/bio/buffer (SpinLock)
-               (make-vector 64 #f)
+               (make-vector __buffer-cache-bucket-count #f)
                DEFAULT-OBJECT-CACHE-SIZE))
 
 (global-cache-register! __buffer-cache)
 
+;; On a cold miss above the largest power-of-two fixnum, allocate exactly size.
+(def (__buffer-cache-allocation-size (size :- :fixnum) (bucket :- :fixnum))
+  (if (fx< bucket __buffer-cache-bucket-count) (fxshift 1 bucket) size))
+
+;; Return a working buffer with capacity at least size. Its length can be larger.
 (def (buffer-cache.get (size : :fixnum))
   => :u8vector
   (cond
@@ -85,7 +66,7 @@
                => :u8vector
                (:- (object-cache-get ocache) :u8vector)))
          (else
-          (make-u8vector size))))))
+          (make-u8vector (__buffer-cache-allocation-size size bucket)))))))
    ((fxzero? size)
     #u8())
    (else
@@ -107,7 +88,7 @@
                      (object-cache-put! ocache buf)))
                (else
                 (let (ocache
-                      (ObjectCache (make-symbol "system/cache/bio/buffer/" size)
+                      (ObjectCache (make-symbol "system/cache/bio/buffer/" bucket-size)
                                    (SpinLock)
                                    []
                                    0

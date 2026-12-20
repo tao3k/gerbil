@@ -36,9 +36,10 @@
 ;; Headers come from read-headers!, which canonicalizes names and retains
 ;; occurrences. Validate before URL construction, body setup or mux dispatch.
 (def (validate-request-host! (proto   : :string)
-                             (headers : :list))
+                             (headers : (AList :string :string)))
   => :void
-  (let loop ((rest headers :- :list) (seen? #f :- :boolean))
+  (let loop ((rest headers :- (AList :string :string))
+             (seen? #f     :- :boolean))
     => :void
     (if (pair? rest)
       (if (equal? (caar rest) "Host")
@@ -53,7 +54,7 @@
 ;; are accepted: comma lists are rejected, not repaired. Separate occurrences
 ;; must agree numerically; generic arithmetic preserves arbitrarily large values.
 ;; Returns #f when absent, otherwise an exact nonnegative integer.
-(def (request-content-length (headers : :list))
+(def (request-content-length (headers : (AList :string :string)))
   => (Maybe :integer)
   (def (parse-length (value : :string))
     => :integer
@@ -68,7 +69,8 @@
             (unless (fx<= 0 digit 9)
               (raise-malformed-content-length request-content-length "nondecimal Content-Length"))
             (loop (fx1+ index) (+ (* length 10) digit)))))))
-  (let loop ((rest headers :- :list) (length #f :? :integer))
+  (let loop ((rest headers :- (AList :string :string))
+             (length #f    :? :integer))
     => (Maybe :integer)
     (if (pair? rest)
       (if (equal? (caar rest) "Content-Length")
@@ -84,10 +86,11 @@
 ;; forbids Transfer-Encoding; leave other versions to the existing 505 dispatch.
 ;; Headers are canonicalized and content-length has already been validated.
 (def (request-chunked? (proto          : :string)
-                      (headers        : :list)
-                      (content-length :? :integer))
+                       (headers        :- (AList :string :string))
+                       (content-length :? :integer))
   => :boolean
-  (let loop ((rest headers :- :list) (chunked? #f :- :boolean))
+  (let loop ((rest headers :- (AList :string :string))
+             (chunked? #f  :- :boolean))
     => :boolean
     (if (pair? rest)
       (if (equal? (caar rest) "Transfer-Encoding")
@@ -99,15 +102,16 @@
         (loop (cdr rest) chunked?))
       chunked?)))
 
-(def (new-request (method : :string)
-                  (target : :string)
-                  (proto  : :string)
-                  (headers : :list)
+(def (new-request (method  : :string)
+                  (target  : :string)
+                  (proto   : :string)
+                  (headers : (AList :string :string))
                   (sock    : StreamSocket)
                   (reader  : BufferedReader)
                   (log     : Logger))
   => Request
-  (let* ((content-length (request-content-length headers))
+  (validate-request-host! proto headers)
+  (let* ((content-length (__request-content-length headers))
          (chunked? (request-chunked? proto headers content-length))
          (url
           (if (string-contains target "://")
@@ -138,8 +142,8 @@
   ((ctx              :- RequestContext)
    (acted            :- :symbol)
    (proto            :- :string)
-   (request-headers  :- :list)
-   (response-headers :- :list)
+   (request-headers  :- (AList :string :string))
+   (response-headers :- (AList :string :string))
    (redirect         :- :procedure)
    (chunked          :- Writer)
    (compressed       :- Writer))
@@ -147,7 +151,7 @@
 
 (def (new-response-handler (ctx      : RequestContext)
                            (url      : URL)
-                           (headers  : :list)
+                           (headers  : (AList :string :string))
                            (redirect : :procedure))
   => ResponseHandler
   (ResponseHandler
@@ -163,11 +167,12 @@
 
 (def (response-handler-act! (self : response-handler) (how : :symbol))
   => :void
-  (response-handler-check-act! self how)1
+  (response-handler-check-act! self how)
   (set! self.acted how))
 
 (def compress-threshold 4096)
 
+;; ResponseHandler checks caller-supplied headers before the first write.
 (implement ResponseHandler response-handler
   (write!
    (lambda (self status headers body)
@@ -204,7 +209,7 @@
              (write-header! self.ctx.writer
                             "Content-Encoding"
                             "identity"))))
-     (write-headers! self.ctx.writer headers)
+     (__write-headers! self.ctx.writer headers)
      (write-newline! self.ctx.writer)
      (when (fx> body-length 0)
        (if compress-method
@@ -246,7 +251,7 @@
          (write-header! self.ctx.writer
                         "Content-Encoding"
                         "identity"))
-       (write-headers! self.ctx.writer headers)
+       (__write-headers! self.ctx.writer headers)
        (write-newline! self.ctx.writer)
        (self.ctx.writer.flush)
        (let* ((chunked
@@ -272,7 +277,7 @@
      (using (status Switching-Protocols : Status)
        (write-status-line! self.ctx.writer self.proto status.code status.text)
        (write-header! self.ctx.writer "Connection" "upgrade")
-       (write-headers! self.ctx.writer headers)
+       (__write-headers! self.ctx.writer headers)
        (write-newline! self.ctx.writer)
        (self.ctx.writer.flush)
        self.ctx)))

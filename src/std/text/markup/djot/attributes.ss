@@ -21,15 +21,17 @@
       (and (memv c '(#\_ #\: #\-)) #t)))
 
 ;;; Values are accumulated as fragments: repeated classes never copy their prefix.
-(defstruct attribute-entry ((name : :string) (values : :list)))
+(defstruct attribute-entry ((name : :string) (values : List)))
+
+(definstance AttributeIndex (Table :string attribute-entry))
 
 ;;; Pending key/id/bare values hold characters; quoted values also hold string chunks.
 (defstruct attribute-parser
   ((state      : :symbol)
    (key        : :string)
-   (fragments  : :list)
-   (entries    : :list)
-   (index      :? HashTable)))
+   (fragments  : List)
+   (entries    : List)
+   (index      :? AttributeIndex)))
 
 (def (new-attribute-parser) => attribute-parser
   (make-attribute-parser 'start "" [] [] #f))
@@ -39,10 +41,10 @@
 (def (find-attribute-entry (parser : attribute-parser)
                            (name   : :string)) => (Maybe attribute-entry)
   (let (index parser.index)
-    (if index (hash-get index name)
+    (if index (index.ref name #f)
         (let loop ((entries parser.entries)) => (Maybe attribute-entry)
           (and (pair? entries)
-               (let (entry (:- (car entries) attribute-entry))
+               (let (entry (car entries) :- attribute-entry)
                  (if (string=? name (attribute-entry-name entry)) entry
                      (loop (cdr entries)))))))))
 
@@ -60,13 +62,12 @@
              (index parser.index))
         (set! parser.entries entries)
         (cond
-         (index (hash-put! index name entry))
+         (index (index.set! name entry))
          ((fx> (length entries) 8)
-          (let (index (make-hash-table))
+          (let (index (:> AttributeIndex (make-hash-table-string)))
             (for-each
-              (lambda ((value : :t)) => :void
-                (let (value (:- value attribute-entry))
-                  (hash-put! index (attribute-entry-name value) value)))
+              (lambda ((entry :- attribute-entry))
+                (index.set! entry.name entry))
               entries)
             (set! parser.index index))))))))
 
@@ -77,18 +78,18 @@
       (attribute-entry-values-set! entry [])
       (add-attribute! parser name ""))))
 
-(def (attribute-parser-attributes (parser : attribute-parser)) => :list
+(def (attribute-parser-attributes (parser : attribute-parser)) => List
   (map (lambda ((entry : attribute-entry)) => djot-attribute
          (make-djot-attribute entry.name
                               (string-concatenate-reverse entry.values)))
        (reverse parser.entries)))
 
 ;;; Preserve first-key order, combine classes, and let the last other value win.
-(def (merge-attribute-groups (groups : :list)) => :list
+(def (merge-attribute-groups (groups : List)) => List
   (if (null? groups) []
       (let (parser (new-attribute-parser))
         (for-each
-          (lambda ((group : :list)) => :void
+          (lambda ((group : List)) => :void
             (for-each
               (lambda ((a : djot-attribute)) => :void
                 (add-attribute! parser
@@ -98,8 +99,8 @@
           groups)
         (attribute-parser-attributes parser))))
 
-(def (merge-attributes (left  : :list)
-                       (right : :list)) => :list
+(def (merge-attributes (left  : List)
+                       (right : List)) => List
   (merge-attribute-groups [left right]))
 
 (def (finish-attribute! (parser : attribute-parser)) => :void

@@ -40,6 +40,7 @@
         make-HTMLDocument
         HTMLDocument-children
         html-document-doctype
+        HTMLNode
         html-node?)
 
 ;;; Markup written as is: raw, unsanitized HTML, not checked.
@@ -83,10 +84,13 @@
     (set! self.public-id public-id)
     (set! self.system-id system-id)))
 
+(deftype HTMLNode (U XMLElement XMLText XMLComment XMLPI HTMLRaw))
+(deftype HTMLDocumentChild (U HTMLDoctype HTMLNode))
+
 ;;; A document: its top-level nodes in document order, among them at most
 ;;; one HTMLDoctype, before every element and text node.
 (defstruct (HTMLDocument XML)
-  ((children :- :list))
+  ((children :- (List HTMLDocumentChild)))
   constructor: :init!
   final: #t)
 
@@ -94,7 +98,7 @@
 ;;; HTMLDoctype, after only comments and processing instructions, where the
 ;;; parser reads a DOCTYPE.
 (defmethod {:init! HTMLDocument}
-  (lambda (self (children :~ (list-of? html-document-child?) :- :list))
+  (lambda (self (children : (List HTMLDocumentChild)))
     (let loop ((rest children) (doctype-place? #t))
       (when (pair? rest)
         (let (child (car rest))
@@ -114,7 +118,3 @@
 ;;; instruction or raw markup.
 (def (html-node? (x : :t)) => :boolean
   (or (XMLElement? x) (XMLText? x) (XMLComment? x) (XMLPI? x) (HTMLRaw? x)))
-
-;;; Child of a document: an HTML node or a DOCTYPE.
-(def (html-document-child? (x : :t)) => :boolean
-  (or (HTMLDoctype? x) (html-node? x)))

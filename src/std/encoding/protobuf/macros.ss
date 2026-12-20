@@ -294,7 +294,6 @@
                   (bio-read! (stx-identifier id "read-" id "!"))
                   (&bio-read! (stx-identifier id "__BufferedReader-read-" id "!"))
                   (id::t     (stx-identifier id id "::t"))
-                  (field-count (length fields))
                   ((cases ...)
                    (make-read-cases id fields))
                   ((read-init ...)
@@ -303,7 +302,7 @@
                    (make-read-fini id fields)))
       #'(begin
           (defreader-ext* (bio-read buf)
-            (let (obj (make-object id::t (fx1+ field-count)))
+            (let (obj (new-instance id::t))
               (&bio-read! buf obj)
               obj))
           (defreader-ext* (bio-read! buf obj)
@@ -430,10 +429,14 @@
                   (id? (stx-identifier id id "?"))
                   (error-message
                    (string-append "Expected instance of " (symbol->string (stx-e id)))))
+      ;; Each field returns the number of bytes it wrote, and the writer
+      ;; returns the total. let* keeps the fields in order.
       #'(defwriter-ext* (bio-write buf obj)
           (unless (id? obj)
             (error error-message obj))
-          write-field ...)))
+          (let* ((wr 0)
+                 (wr (fx+ wr write-field)) ...)
+            wr))))
 
   (def (make-bio-write-field id field)
     (def (make-write-e type bio-write-e)
@@ -452,9 +455,9 @@
                             (tag (type-tag type))
                             ((_ bio-write-e) (type-unchecked-io-methods type))
                             (do-write (make-write-e type #'bio-write-e)))
-               #'(let (val (getf obj))
-                   (%%app-dotted buf.write-field key (quote tag))
-                   do-write))))
+               #'(let* ((val (getf obj))
+                        (n (%%app-dotted buf.write-field key (quote tag))))
+                   (fx+ n do-write)))))
           ((optional:)
            (with ([key type] rest)
              (with-syntax* ((key key)
@@ -464,8 +467,9 @@
                #'(cond
                   ((getf obj)
                    => (lambda (val)
-                        (%%app-dotted buf.write-field key (quote tag))
-                        do-write))))))
+                        (let (n (%%app-dotted buf.write-field key (quote tag)))
+                          (fx+ n do-write))))
+                  (else 0)))))
           ((repeated:)
            (with ([key type] rest)
              (with-syntax* ((key key)
@@ -473,18 +477,18 @@
                             ((_ bio-write-e) (type-unchecked-io-methods type))
                             (do-write (make-write-e type #'bio-write-e)))
                #'(let (vals (getf obj))
-                   (for-each
-                     (lambda (val)
-                       (%%app-dotted buf.write-field key (quote tag))
-                       do-write)
-                     vals)))))
+                   (foldl
+                     (lambda (val wr)
+                       (let (n (%%app-dotted buf.write-field key (quote tag)))
+                         (fx+ wr n do-write)))
+                     0 vals)))))
           ((packed:)
            (with ([key type] rest)
              (with-syntax ((key key)
                            ((_ bio-write-e) (type-unchecked-io-methods type)))
-               #'(let (vals (getf obj))
-                   (%%app-dotted buf.write-field key (quote VARLEN))
-                   (%%app-dotted buf.write-packed vals bio-write-e)))))
+               #'(let* ((vals (getf obj))
+                        (n (%%app-dotted buf.write-field key (quote VARLEN))))
+                   (fx+ n (%%app-dotted buf.write-packed vals bio-write-e))))))
           ((map:)
            (with ([key key-type value-type] rest)
              (with-syntax* ((key key)
@@ -499,16 +503,18 @@
                #'(cond
                   ((getf obj)
                    => (lambda (hash)
-                        (for-each
-                          (lambda (kv)
+                        (foldl
+                          (lambda (kv wr)
                             (with ([k . v] kv)
-                              (%%app-dotted buf.write-field key (quote VARLEN))
-                              (%%app-dotted buf.write-key-value-pair k v
-                                                        (quote key-tag)
-                                                        bio-write-key-e
-                                                        (quote value-tag)
-                                                        write-value-e)))
-                          (hash->list hash))))))))
+                              (let (n (%%app-dotted buf.write-field key (quote VARLEN)))
+                                (fx+ wr n
+                                     (%%app-dotted buf.write-key-value-pair k v
+                                                               (quote key-tag)
+                                                               bio-write-key-e
+                                                               (quote value-tag)
+                                                               write-value-e)))))
+                          0 (hash->list hash))))
+                  (else 0)))))
           ((oneof:)
            (with-syntax (((cases ...)
                           (map (match <>
@@ -520,8 +526,8 @@
                                                  (do-write
                                                   (make-write-e type #'bio-write-e)))
                                     #'((kw)
-                                       (%%app-dotted buf.write-field key (quote tag))
-                                       do-write))))
+                                       (let (n (%%app-dotted buf.write-field key (quote tag)))
+                                         (fx+ n do-write))))))
                                rest)))
              #'(cond
                 ((getf obj)
@@ -530,7 +536,8 @@
                        (case kw
                          cases ...
                          (else
-                          (error "Unexpected oneof" kw val)))))))))
+                          (error "Unexpected oneof" kw val))))))
+                (else 0))))
           (else
            (error "Unexpected specifier" specifier field))))))
 

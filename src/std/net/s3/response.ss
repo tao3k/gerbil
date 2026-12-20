@@ -17,8 +17,9 @@
 
 ;;; The document element of a response body, decoded as UTF-8 unless its XML
 ;;; declaration names another encoding.
-(def (s3-response-root (content : :u8vector)) => XMLElement
-  (using (doc (read-xml content keep-space?: #t) :- XMLDocument)
+(def (s3-response-root (content : :u8vector))
+  => XMLElement
+  (let (doc (read-xml content keep-space?: #t))
     doc.root))
 
 (def (s3-name? (name  : XMLName)
@@ -36,73 +37,70 @@
 
 ;;; The first element among nodes and their descendants, in document order,
 ;;; whose name satisfies (name? name local), or #f.
-(def (find-element (nodes : :list)
-                   (name? : :procedure)
-                   (local : :string))
+(def (find-element (nodes :^ (List XML))
+                   (name? :  (Fn (XMLName :string) :t))
+                   (local :  :string))
   => (Maybe XMLElement)
   (let find ((nodes nodes))
     (match nodes
       ([node . rest]
        (if (XMLElement? node)
-         (using (el node :- XMLElement)
-           (if (name? el.name local)
-             el
-             (or (find el.children)
-                 (find rest))))
+         (if (name? (XMLElement-name node) local)
+           node
+           (or (find (XMLElement-children node))
+               (find rest)))
          (find rest)))
       (else #f))))
 
 ;;; The text of el's first child, the value the SXML client read with cadr;
 ;;; an element without text is a malformed response.
-(def (element-text (el : XMLElement)) => :string
+(def (element-text (el : XMLElement))
+  => :string
   (match el.children
     ([(? XMLText? text) . _]
-     (using (text :- XMLText)
-       text.data))
+     (XMLText-data text))
     (else
      (raise-io-error element-text "S3 response element without text"
                      el.name.local))))
 
-;;; The Name of each Bucket in the first Buckets element; #f for a Bucket
-;;; without a Name.
-(def (s3-bucket-names (root : XMLElement)) => :list
-  (using (buckets (find-element [root] s3-name? "Buckets") :? XMLElement)
-    (if buckets
-      (map (lambda ((bucket :- XMLElement))
-             (let (name (find-element bucket.children s3-name? "Name"))
-               (and name (element-text name))))
-           (filter (lambda (node)
-                     (and (XMLElement? node)
-                          (using (el node :- XMLElement)
-                            (s3-name? el.name "Bucket"))))
-                   buckets.children))
-      [])))
+;;; Every Bucket in the first Buckets element must have a Name.
+(def (s3-bucket-names (root : XMLElement))
+  => (List :string)
+  (let (buckets (find-element [root] s3-name? "Buckets"))
+    (filter-map
+     (lambda (node)
+       (and (XMLElement? node)
+            (s3-name? (XMLElement-name node) "Bucket")
+            (cond
+             ((find-element (XMLElement-children node) s3-name? "Name") => element-text)
+             (else (raise-io-error s3-bucket-names "S3 Bucket without a Name")))))
+     (if buckets buckets.children []))))
 
-;;; The text of every Key element in document order, not searching inside a
-;;; Key.
-(def (s3-object-keys (root : XMLElement)) => :list
-  (reverse
+;;; Stop descending at each Key and restore document order once.
+(def (s3-object-keys (root : XMLElement))
+  => (List :string)
+  (reverse!
    (let collect ((nodes [root]) (keys []))
      (match nodes
        ([node . rest]
         (if (XMLElement? node)
-          (using (el node :- XMLElement)
-            (if (s3-name? el.name "Key")
-              (collect rest (cons (element-text el) keys))
-              (collect rest (collect el.children keys))))
+          (if (s3-name? (XMLElement-name node) "Key")
+            (collect rest (cons (element-text node) keys))
+            (collect rest (collect (XMLElement-children node) keys)))
           (collect rest keys)))
        (else keys)))))
 
 ;;; The Code of the response's Error element, or "Unknown" when it has none;
 ;;; #f without an Error element. Unqualified Error and Code elements come
 ;;; first, then those in an S3 namespace.
-(def (s3-response-error-code (root : XMLElement)) => (Maybe :string)
-  (using (err (or (find-element [root] unqualified-name? "Error")
-                  (find-element [root] s3-name? "Error"))
-              :? XMLElement)
+(def (s3-response-error-code (root : XMLElement))
+  => (Maybe :string)
+  (let (err (or (find-element [root] unqualified-name? "Error")
+                (find-element [root] s3-name? "Error")))
     (and err
-         (let (code (or (find-element err.children unqualified-name? "Code")
-                        (find-element err.children s3-name? "Code")))
+         (let* ((children (XMLElement-children err))
+                (code (or (find-element children unqualified-name? "Code")
+                          (find-element children s3-name? "Code"))))
            (if code
              (element-text code)
              "Unknown")))))

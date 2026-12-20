@@ -111,7 +111,7 @@
 ;; Descriptors are private; callers supply fields in the documented wire order.
 (def (payload-layout (type  : :fixnum)
                      (unix? : :boolean))
-  => :list
+  => (List :symbol)
   (case type
     ((#x01) '(u16 string challenge u64 positive32 positive32 mode))
     ((#x02) (if unix? '(bundle signature) '(bundle)))
@@ -215,8 +215,8 @@
 
 ;; The same traversal measures/validates first, then writes to an exact buffer.
 ;; In the measuring pass even UTF-8 conversion is deferred until the total fits.
-(def (write-payload-fields (layout :  :list)
-                           (fields :  :list)
+(def (write-payload-fields (layout :  (List :symbol))
+                           (fields :  List)
                            (output :? :u8vector)
                            (limit  :  :fixnum))
   => :fixnum
@@ -243,14 +243,13 @@
       (when prefix? (number size 4 0))
       (let (start (reserve size))
         (when output (subu8vector-move! value 0 size output start)))))
-  (def (bundle (tokens : :list))
+  (def (bundle (tokens : (List :u8vector)))
     (number (length tokens) 4 0)
     (for-each (lambda (token) (blob token #f #t)) tokens))
   (unless (fx= (length layout) (length fields))
     (raise-io-error write-payload-fields "Wrong payload field count"))
   (for-each
-    (lambda ((kind :- :symbol)
-             value)
+    (lambda (kind value)
       (case kind
         ((mode)
          (unless (and (fixnum? value) (fx<= lease-mode-fixed value lease-mode-adaptive))
@@ -281,20 +280,20 @@
 ;; unix? is explicit local transport state, never an option decoded from the peer.
 ;; A payload codec has no stream ID or phase information; validate its header too.
 (def (frame-payload-size (type   : :fixnum)
-                         (fields : :list)
+                         (fields : List)
                          (limits : ConnectionLimits))
   => :fixnum
   (write-payload-fields (payload-layout type #f) fields #f
                         (:- (min (payload-limit type limits) (##greatest-fixnum)) :fixnum)))
 
 (def (encode-frame-payload (type           : :fixnum)
-                           (fields         : :list)
+                           (fields         : List)
                            limits: (limits : ConnectionLimits := (ConnectionLimits))
                            unix?: (unix?   : :boolean := #f))
   => :u8vector
   (let* ((layout (payload-layout type unix?))
          ;; Output buffers use fixnum indices even if a wire ceiling is larger.
-         (limit (:- (min (payload-limit type limits) (##greatest-fixnum)) :fixnum))
+         (limit (min (payload-limit type limits) (##greatest-fixnum)) :- :fixnum)
          (size (write-payload-fields layout fields #f limit))
          (output (make-u8vector size)))
     (write-payload-fields layout fields output size)
@@ -337,7 +336,7 @@
   (when (> end (payload-limit type limits))
     (raise-io-error decode-frame-payload "Payload exceeds limit" type end))
   (let (fields
-        (map (lambda ((kind :- :symbol))
+        (map (lambda (kind)
                (case kind
                  ((mode)
                   (let (value (u8vector-ref bytes (take 1)))

@@ -31,7 +31,7 @@
    (cons (shell-word arg) (shell-args rest ...))))
 
 (defstruct shell-command
-  ((argv :- :list)
+  ((argv :- List)
    (in   :? :procedure)
    (out  :? :procedure)
    (err  :? :procedure)
@@ -78,11 +78,13 @@
   => Process
   (let (name (car cmd.argv))
     (def (start path)
+      => Process
       (start-process! path cmd.argv stdin-redirection: pipe-in?))
     (if (string-index name #\/)
       (start name)
       ;; string-split omits a final empty field. Terminate every PATH entry, including the last.
       (let loop ((dirs (string-split (string-append (getenv "PATH" "/bin:/usr/bin") ":") #\:)) (denied #f))
+        => Process
         (if (null? dirs)
           (if denied (raise denied) (raise-os-error $ ENOENT name))
           (let (path (path-expand name (path-expand (car dirs))))
@@ -112,7 +114,7 @@
   (let (signal (fxand status #x7f))
     (if (fxzero? signal) (fxarithmetic-shift-right status 8) (fx+ 128 signal))))
 
-(def (run-pipeline (commands : :list) (status-only? : :boolean))
+(def (run-pipeline (commands : List) (status-only? : :boolean))
   => :t
   (def children [])
   (def workers [])

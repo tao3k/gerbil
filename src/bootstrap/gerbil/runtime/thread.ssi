@@ -9,7 +9,11 @@ namespace: #f
           :gerbil/runtime/hash)
          (%#export #t)
          (%#define-runtime __system_thread-group __system_thread-group)
-         (%#define-runtime system-thread-group system-thread-group)
+         (%#define-runtime
+          system-thread-group
+          system-thread-group
+          type:
+          (%#ref gerbil/runtime/thread~0~types#system-thread-group))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/runtime/thread~1")))
@@ -20,6 +24,8 @@ namespace: #f
          (%#define-runtime
           make-system-thread
           make-system-thread
+          type:
+          (%#ref gerbil/runtime/thread~0~types#make-system-thread)
           macro:
           @make-system-thread)
          (%#define-syntax @system-thread! |[:0:]#@system-thread!|)
@@ -27,27 +33,63 @@ namespace: #f
          (%#define-runtime
           system-thread!
           system-thread!
+          type:
+          (%#ref gerbil/runtime/thread~0~types#system-thread!)
           macro:
           @system-thread!)
          (%#define-syntax @system-actor! |[:0:]#@system-actor!|)
          (%#define-runtime __system-actor! __system-actor!)
-         (%#define-runtime system-actor! system-actor! macro: @system-actor!)
+         (%#define-runtime
+          system-actor!
+          system-actor!
+          type:
+          (%#ref gerbil/runtime/thread~0~types#system-actor!)
+          macro:
+          @system-actor!)
          (%#define-syntax @spawn |[:0:]#@spawn|)
          (%#define-runtime __spawn __spawn)
-         (%#define-runtime spawn spawn macro: @spawn)
+         (%#define-runtime
+          spawn
+          spawn
+          type:
+          (%#ref gerbil/runtime/thread~0~types#spawn)
+          macro:
+          @spawn)
          (%#define-syntax @spawn/name |[:0:]#@spawn/name|)
          (%#define-runtime __spawn/name __spawn/name)
-         (%#define-runtime spawn/name spawn/name macro: @spawn/name)
+         (%#define-runtime
+          spawn/name
+          spawn/name
+          type:
+          (%#ref gerbil/runtime/thread~0~types#spawn/name)
+          macro:
+          @spawn/name)
          (%#define-syntax @spawn/group |[:0:]#@spawn/group|)
          (%#define-runtime __spawn/group __spawn/group)
-         (%#define-runtime spawn/group spawn/group macro: @spawn/group)
+         (%#define-runtime
+          spawn/group
+          spawn/group
+          type:
+          (%#ref gerbil/runtime/thread~0~types#spawn/group)
+          macro:
+          @spawn/group)
          (%#define-syntax @spawn-actor |[:0:]#@spawn-actor|)
          (%#define-runtime __spawn-actor __spawn-actor)
-         (%#define-runtime spawn-actor spawn-actor macro: @spawn-actor)
+         (%#define-runtime
+          spawn-actor
+          spawn-actor
+          type:
+          (%#ref gerbil/runtime/thread~0~types#spawn-actor)
+          macro:
+          @spawn-actor)
          (%#begin (%#define-runtime spawn-thread__% spawn-thread__%)
                   (%#begin (%#define-runtime spawn-thread__0 spawn-thread__0)
                            (%#define-runtime spawn-thread__1 spawn-thread__1)
-                           (%#define-runtime spawn-thread spawn-thread)))
+                           (%#define-runtime
+                            spawn-thread
+                            spawn-thread
+                            type:
+                            (%#ref gerbil/runtime/thread~0~types#spawn-thread))))
          (%#define-runtime thread-main thread-main)
          (%#begin (%#define-runtime thread-local-ref__% thread-local-ref__%)
                   (%#begin (%#define-runtime
@@ -55,19 +97,53 @@ namespace: #f
                             thread-local-ref__0)
                            (%#define-runtime
                             thread-local-ref
-                            thread-local-ref)))
+                            thread-local-ref
+                            type:
+                            (%#ref gerbil/runtime/thread~0~types#thread-local-ref))))
          (%#define-runtime thread-local-get thread-local-get)
          (%#define-runtime thread-local-set! thread-local-set!)
          (%#define-runtime thread-local-delete! thread-local-delete!)
          (%#define-runtime thread-local-table thread-local-table)
          (%#define-runtime
           __primordial-thread-locals
-          __primordial-thread-locals)
-         (%#define-runtime __thread-locals __thread-locals)
+          __primordial-thread-locals
+          inferred-type:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#let-values
+                   (((_g226845_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote HashTable)
+                             (%#quote #f)
+                             (%#call (%#ref gx#import-module)
+                                     (%#quote :gerbil/runtime/hash))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g226845_))))
+         (%#define-runtime
+          __thread-locals
+          __thread-locals
+          inferred-type:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#let-values
+                   (((_g226846_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote HashTable)
+                             (%#quote #f)
+                             (%#call (%#ref gx#import-module)
+                                     (%#quote :gerbil/runtime/hash))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g226846_))))
          (%#define-runtime __thread-locals-mutex __thread-locals-mutex)
          (%#define-runtime
           __unhandled-actor-exception-hook
-          __unhandled-actor-exception-hook)
+          __unhandled-actor-exception-hook
+          mutable:
+          #t
+          type:
+          (%#ref gerbil/runtime/thread~0~types#__unhandled-actor-exception-hook))
          (%#define-runtime
           unhandled-actor-exception-hook
           unhandled-actor-exception-hook)
@@ -80,17 +156,39 @@ namespace: #f
          (%#define-runtime
           unhandled-actor-exception-hook-set!
           unhandled-actor-exception-hook-set!
+          type:
+          (%#ref gerbil/runtime/thread~0~types#unhandled-actor-exception-hook-set!)
           macro:
           @unhandled-actor-exception-hook-set!)
          (%#define-runtime current-thread-group current-thread-group)
          (%#define-syntax @with-lock |[:0:]#@with-lock|)
-         (%#define-runtime __with-lock __with-lock)
-         (%#define-runtime with-lock with-lock macro: @with-lock)
+         (%#define-runtime
+          __with-lock
+          __with-lock
+          checked-entry:
+          (%#quote-syntax with-lock)
+          type:
+          (%#ref gerbil/runtime/thread~0~types#__with-lock))
+         (%#define-runtime
+          with-lock
+          with-lock
+          type:
+          (%#ref gerbil/runtime/thread~0~types#with-lock)
+          macro:
+          @with-lock)
          (%#define-syntax @with-dynamic-lock |[:0:]#@with-dynamic-lock|)
-         (%#define-runtime __with-dynamic-lock __with-dynamic-lock)
+         (%#define-runtime
+          __with-dynamic-lock
+          __with-dynamic-lock
+          checked-entry:
+          (%#quote-syntax with-dynamic-lock)
+          type:
+          (%#ref gerbil/runtime/thread~0~types#__with-dynamic-lock))
          (%#define-runtime
           with-dynamic-lock
           with-dynamic-lock
+          type:
+          (%#ref gerbil/runtime/thread~0~types#with-dynamic-lock)
           macro:
           @with-dynamic-lock)
          (%#define-syntax
@@ -114,6 +212,8 @@ namespace: #f
                            (%#define-runtime
                             with-exception-stack-trace
                             with-exception-stack-trace
+                            type:
+                            (%#ref gerbil/runtime/thread~0~types#with-exception-stack-trace)
                             macro:
                             @with-exception-stack-trace)))
          (%#begin (%#define-runtime dump-stack-trace!__% dump-stack-trace!__%)
@@ -122,15 +222,26 @@ namespace: #f
                             dump-stack-trace!__0)
                            (%#define-runtime
                             dump-stack-trace!
-                            dump-stack-trace!)))
+                            dump-stack-trace!
+                            type:
+                            (%#ref gerbil/runtime/thread~0~types#dump-stack-trace!))))
          (%#define-syntax @thread-dead? |[:0:]#@thread-dead?|)
          (%#define-runtime __thread-dead? __thread-dead?)
-         (%#define-runtime thread-dead? thread-dead? macro: @thread-dead?)
+         (%#define-runtime
+          thread-dead?
+          thread-dead?
+          type:
+          (%#ref gerbil/runtime/thread~0~types#thread-dead?)
+          macro:
+          @thread-dead?)
          (%#extern
           (actor-thread? actor-thread?)
           (construct-actor-thread construct-actor-thread)
           (actor-thread-state actor-thread-state)
           (actor-thread-state-set! actor-thread-state-set!)
           (actor-thread-locals actor-thread-locals)
-          (actor-thread-locals-set! actor-thread-locals-set!)))
+          (actor-thread-locals-set! actor-thread-locals-set!))
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/runtime/thread~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/thread~0"))

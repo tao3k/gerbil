@@ -14,7 +14,7 @@
 
 (def (native-spawn-monitor! (fds    : process_fds)
                             (helper : :string)
-                            (argv   : :list))
+                            (argv   : List))
   => :void
   (let (result (ffi-spawn-monitor (raw-c-struct-body fds) helper argv))
     (when (fxnegative? result)
@@ -26,8 +26,8 @@
 ;; The device records the exit status independently of the three IO streams.
 (def (native-raw-spawn! (fds         : process_fds)
                         (path        : :string)
-                        (argv        : :list)
-                        (environment : :list)
+                        (argv        : List)
+                        (environment : List)
                         (directory   : :string)
                         (terminal?   : :boolean))
   => :foreign

@@ -11,7 +11,7 @@
            ./inotify)
    (export inotify-test)
 
-   (def (find-inotify-event (events : :list)
+   (def (find-inotify-event (events : List)
                             (wd : :fixnum)
                             (name : :string)
                             (mask : :fixnum))
@@ -19,7 +19,7 @@
      (cond
       ((null? events) #f)
       (else
-       (let (event (:- (car events) InotifyEvent))
+       (let (event (car events) :- InotifyEvent)
          (if (and (fx= (InotifyEvent-wd event) wd)
                   (equal? (InotifyEvent-name event) name)
                   (not (fxzero? (fxand (InotifyEvent-mask event) mask))))

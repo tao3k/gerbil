@@ -539,8 +539,7 @@ graceful retirement and parent shutdown do not require a new wire RESET.
 Entry-based progress avoids an ID lookup per hook in this sweep. Ordinary status/
 admission work is O(N); cancellation can additionally traverse the bounded control
 queue, so the entire failure sweep is not claimed to be strictly O(N). Queue
-iteration never mutates its source registry. Existing prepared replacement and
-peek/enqueue/dequeue ownership rules remain unchanged.
+iteration never mutates its source registry. Cancellation unlinks work from the control queue.
 
 The next wait uses the minimum installed **connection** deadline, public pending-opening
 deadline, renewal request/round/deferred cutoff or automatic trigger, **active** stream
@@ -741,11 +740,10 @@ deliberately leaves active staging to the worker finalizer, including after clos
 Cancellation is idempotent and does not cancel already selected work. Immediate
 queue removal prevents cancelled tombstones from accumulating across repeated
 admission/cancellation cycles.
-Head cancellation dequeues directly without allocation. Non-head cancellation
-traverses the original queue directly and builds a separate FIFO containing retained work,
-then installs it before releasing the cancelled work's budget and storage. A failed
-preparation leaves the original queue, work states and accounting unchanged, so
-close can still find and cancel every queued reservation through its head-only path.
+Head cancellation dequeues directly. For any other work, `queue-remove!` searches
+by identity and unlinks the matching cell before cancellation releases its budget
+and storage. Each queued reservation appears once. If the search raises, close can
+still find and cancel every queued reservation through its head-only path.
 
 Renewal reply publication locally owns its newly reserved work until owner-list
 attachment, fill and wake publication complete. If attachment raises before the
@@ -893,13 +891,9 @@ callbacks; failure raises `IOError`, and a missing ID otherwise does nothing.
 Raw unselected controls are still the parent's responsibility, not attached to the
 entry. This registry intentionally has no ID allocation, parity, high-water mark
 or late-frame policy; the enclosing owner supplies them and must never reuse IDs.
-Removal prepares a separate FIFO just like non-head control cancellation, installing
-it only on success. Iterator, predicate or enqueue failure cannot orphan the target
-or unrelated streams; scheduler close still owns their abort obligations. Preparation
-uses bounded O(n) temporary queue storage and preserves retained FIFO order.
-The nonmutating `connection-queue-remove(queue, remove?) -> Queue` helper is exported
-only from this private implementation module for failure-boundary tests, not through
-a public facade. Its predicate must not mutate the original queue or scheduler.
+Registration enforces unique stream IDs. Once the scheduler finds and verifies
+the entry, removal unlinks it by identity in the existing FIFO. The search uses
+constant extra space and preserves the order of the remaining entries.
 
 ## Transport Completion
 
@@ -1157,7 +1151,7 @@ waits for output, and interrupt abort after managed credit/FIN commitment follow
 encoding failure. They observe actual wait states rather than relying on scheduling
 delays, checking ownership and accounting before releasing the test's locks.
 Removal regressions raise the identical controlled exception from the real helper's
-predicate after copying one retained entry and excluding the target. They verify
+predicate during the search, before unlinking the target. They verify
 original queue identity, contents, control states/budgets, successful cancellation
 retry, retained in-flight accounting, and scheduler-driven close aborts before the
 fixture's independent fallback cleanup. Successful registry removal covers middle,
@@ -1168,9 +1162,8 @@ rotation relies on `std/struct/queue` allocating its new node before linking it.
 
 A separate managed RESET regression source-loads the unchanged RESET, cancellation
 and private lookup definitions into a test-only lexical module at expansion time.
-Its queue-removal wrapper delegates to the real compiled preparation helper, with a
-scoped predicate visit fault after copying the retained head and excluding managed
-credit. The exception therefore comes through the actual RESET cancellation path,
+Its queue-removal wrapper calls the compiled `queue-remove!` and raises while
+testing the managed credit, after visiting the retained head. The exception therefore comes through the actual RESET cancellation path,
 not merely a direct helper call. Both local and peer RESET check exact exception
 identity, unchanged original control FIFO/states/budget, retained registry, aborted
 target and failed Writer.close. Each is tested with ordinary compiled-API retry and

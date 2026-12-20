@@ -2,6 +2,22 @@
 (import :std/test (only-in :std/error contract-violation-error? ContextError?) ./option)
 (export option-test)
 
+(definstance Count (SomeOf :fixnum))
+(definstance Offset (SomeOf :fixnum))
+(definstance Text (SomeOf :string))
+
+(def (next-count (n : Count))
+  => Count
+  (option-map 1+ n))
+
+(def {T} (map-identity (opt : (SomeOf T)))
+  => (SomeOf T)
+  (option-map identity opt))
+
+(def (count-value (opt :? Count))
+  => :fixnum
+  (option-ref opt))
+
 (def option-test
   (test-suite "test :std/struct/option"
     (test-case "absence and presence"
@@ -29,6 +45,32 @@
       (check (Some-value (Some #f)) => #f)
       (check (match (Some []) ((Some x) x)) => []))
 
+    (test-case "selecting the concrete result of value->option"
+      (def (count-option x (absent #f))
+        => (Maybe Count)
+        (:> Count (value->option x absent)))
+      (check-function count-option
+        42 => (Count 42)
+        #f => #f
+        'missing 'missing => #f
+        "bad" =>! contract-violation-error?)
+      (check (:> Offset (value->option 42)) => (Offset 42))
+      (check (apply value->option [42]) => (Some 42)))
+
+    (test-case "mapping preserves the concrete instance and checks its payload"
+      (def n (Count 4))
+      (def successor (next-count n))
+      (check (Count? successor) => #t)
+      (check (count-value successor) => 5)
+      (check (count-value n) => 4)
+      (check (eq? n (option-map identity n)) => #f)
+      (check (Offset? (map-identity (Offset 4))) => #t)
+      (check (Count? (map-identity n)) => #t)
+      (check (option-map string-length (Text "four")) =>! contract-violation-error?)
+      (check (option-map string-length (Some "four")) => (Some 4))
+      (check (option-bind (Text "four") (lambda (s) (Count (string-length s)))) => n)
+      (check (option-map/list identity [n (Count 5)]) => (Some [4 5])))
+
     (test-case "extracting values and defaults"
       (check-function option-ref
         (Some 1) => 1
@@ -36,7 +78,7 @@
         (Some #f) => #f
         #f =>! (lambda (e) (and (ContextError? e)
                                (eq? (car (error-irritants e)) 'option-ref)))
-        #f absent-value =>! ContextError?
+        #f absent-value => absent-value
         (Some absent-value) => absent-value
         #f #f => #f
         #f 42 => 42

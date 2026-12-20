@@ -21,10 +21,13 @@
         ../html/scanner
         ../html/atoms)
 (export read-tal-template
+        TALPositions
         (struct-out TALTemplate)
         template-attribute-name
         tal-name?
         tal-offset-locator)
+
+(definstance TALPositions (Table XML :fixnum))
 
 ;;; A template: its top-level nodes (XMLElement, XMLText, XMLComment,
 ;;; XMLPI, HTMLDoctype) and their source positions: an eq? table from
@@ -32,8 +35,8 @@
 ;;; first text node of each run, to the byte offset where it starts in the
 ;;; template's UTF-8 encoding.
 (defstruct TALTemplate
-  ((nodes     :- :list)
-   (positions :- HashTable))
+  ((nodes     :- List)
+   (positions :- TALPositions))
   final: #t)
 
 ;;; An open element. p-scope?, li and dd/dt are what the parser would find
@@ -48,9 +51,9 @@
    (name     :- XMLName)
    (ns       :- :fixnum)
    (context  :- :fixnum)     ; namespace rules for start tags among its children
-   (attrs    :- :list)       ; in order
-   (kids     :- :list)       ; children, last first
-   (text     :- :list)       ; text not yet a node, last piece first
+   (attrs    :- List)       ; in order
+   (kids     :- List)       ; children, last first
+   (text     :- List)       ; text not yet a node, last piece first
    (text-at  :- :fixnum)     ; offset of the first piece of text
    (offset   :- :fixnum)
    (tal?     :- :boolean)
@@ -93,7 +96,7 @@
    #f))
 
 ;;; The closers of el in optional-end-closers, or #f.
-(def (optional-end-closers-of (el :- TALOpenElement)) => (Maybe :list)
+(def (optional-end-closers-of (el :- TALOpenElement)) => (Maybe List)
   (and (fx= el.ns ns-html)
        (fx<= el.atom known-atom-count)
        (vector-ref optional-end-closers el.atom)))
@@ -125,7 +128,7 @@
                         (fail :- :procedure)) => TALTemplate
   (let* ((buf (string->scan-input str))
          (tz (scan-input->html-tokenizer buf 0 (fx- (u8vector-length buf) 1) #t))
-         (positions (make-hash-table-eq))
+         (positions (:> TALPositions (make-hash-table-eq)))
          (root (make-TALOpenElement "" 0 (unchecked-node XMLName "" "" "") ns-html context-html
                                     '() '() '() 0 0 #f #f #f #f #f))
          (stack [root])
@@ -137,15 +140,16 @@
       (def (flush-text! (el :- TALOpenElement))
         (unless (null? el.text)
           (let (node (unchecked-node XMLText (string-concatenate (reverse el.text))))
-            (hash-put! positions node el.text-at)
+            (positions.set! node el.text-at)
             (set! el.kids (cons node el.kids))
             (set! el.text '()))))
 
-      (def (add-node! node offset)
+      (def (add-node! (node   : XML)
+                      (offset : :fixnum))
         (using (el (current) :- TALOpenElement)
           (flush-text! el)
           (set! el.newline? #f)
-          (hash-put! positions node offset)
+          (positions.set! node offset)
           (set! el.kids (cons node el.kids))))
 
       (def (add-text! text offset)

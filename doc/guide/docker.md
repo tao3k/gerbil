@@ -1,81 +1,60 @@
 # Gerbil in Docker
 
-You can run Gerbil in docker using our prebuilt containers.
+A project that uses the typed prelude needs an image built from a
+matching Gerbil revision. You can check an existing image with
+`gerbil version` or build one from the same Git commit as your checkout.
 
-We offer two official docker images based on Alpine Linux:
-- `gerbil` is the base image, configured  without shared libraries.
-- `gerbilxx` is the full image, configured without shared libraries and with C++ enabled.
-  It also includes all the foreign dependencies required by the officially supported
-  external packages.
-- Supported architectures are `aarch64` and `x86_64`.
-- `:latest` always points at the last release, e.g. `v0.18.1`
-- `:master` points to the latest merge into the `master` branch.
+## Build a development image
 
-Alpine was chosen due to the static compilation environment and capabilities it provides.
+Here is a Dockerfile for a Debian-based development environment. The
+build expects a revision reachable from the repository inside the
+container. For a private branch, use a repository the builder can read.
 
-If you want to build your own container, perhaps based on some other
-distribution, you can use our
-[Dockerfile](https://git.cons.io/mighty-gerbils/gerbil/tree/master/docker/Dockerfile).
-
-## Running Gerbil in Docker
-
-`docker run -it gerbil/gerbil` will invoke the Gerbil repl.
-
-## Building static executable binaries using the `gerbilxx` image.
-
-Here is an example of building a static binary for a gerbil project.
-
-### `build.ss`
-```
-#!/usr/bin/env gxi
-;; -*- Gerbil -*-
-
-(import :std/build-script)
-
-(defbuild-script
-  '("confluence/client"
-	(exe: "confluence/confluence")))
+```dockerfile
+FROM debian:bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash build-essential ca-certificates git libssl-dev libsqlite3-dev zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+ARG REPO=https://git.cons.io/mighty-gerbils/gerbil.git
+ARG REV
+ARG JOBS=4
+RUN git clone "$REPO" /usr/src/gerbil \
+    && cd /usr/src/gerbil \
+    && git checkout "$REV" \
+    && ./configure --enable-march= \
+    && make -j"$JOBS" \
+    && make install
+ENV PATH="/opt/gerbil/bin:${PATH}"
+WORKDIR /work
+CMD ["gxi"]
 ```
 
-### `Makefile`
-```
-PROJECT := confluence
+From the Gerbil checkout, with the Dockerfile in the current directory,
+pass the commit explicitly. Sending the Dockerfile on standard input
+keeps the checkout and its build products out of the build context.
 
-ARCH := $(shell uname -m)
-DOCKER_IMAGE := "gerbil/gerbilxx:$(ARCH)"
-
-default: linux-static-docker
-
-build-release:
-	/opt/gerbil/bin/gxpkg link $(PROJECT) /src || true
-	/opt/gerbil/bin/gxpkg deps -i
-    /opt/gerbil/bin/gxpkg build --release $(PROJECT)
-
-linux-static-docker: clean
-	docker run -it \
-	-e GERBIL_PATH=/src/.gerbil \
-	-e USER=$(USER) \
-	-v $(PWD):/src:z \
-	$(DOCKER_IMAGE) \
-	make -C /src build-release
-
-clean:
-	rm -rf .gerbil
-
-install:
-	mv .gerbil/bin/$(PROJECT) /usr/local/bin/$(PROJECT)
+```sh
+docker build --build-arg REV="$(git rev-parse HEAD)" -t gerbil-dev - < Dockerfile
+docker run --rm gerbil-dev gerbil version
+docker run --rm -it gerbil-dev
 ```
 
-## Building docker images
+The empty `--enable-march=` leaves the target CPU choice to the C
+compiler. The normal source build tunes for the build machine on
+Linux. That's worth considering if you're going to run the image on
+different hardware.
 
-There are several variations you can build out on docker.
-We produce `ubuntu` and `fedora` images for `x86_64` used in
-the creation of the `deb` and `rpm` packages.
+## Build a project
 
-### Build using custom branch
+From the directory containing the project's `gerbil.pkg`, mount the
+sources and run the same [project commands](./getting-started.md)
+as on the host.
 
-`cd gerbil/docker && make gerbil BRANCH=my-fixup-branch`
+```sh
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD:/work" gerbil-dev sh -ec 'gerbil deps -i && gerbil build'
+```
 
-### Building from your own repository
-
-`cd gerbil/docker && make gerbil REPO=my-github-user/gerbil`
+The build products land in the mounted project's `.gerbil` directory.
+Use a fresh checkout if the host and the container have different
+toolchains. Compiled modules are native code.

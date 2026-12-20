@@ -5,79 +5,266 @@ namespace: gx
 (%#begin (%#import :gerbil/expander/common)
          (%#export #t)
          (%#define-runtime identifier-wrap::t gx#identifier-wrap::t)
-         (%#define-runtime identifier-wrap? gx#identifier-wrap?)
-         (%#define-runtime make-identifier-wrap gx#make-identifier-wrap)
-         (%#define-runtime identifier-wrap-marks gx#identifier-wrap-marks)
-         (%#define-runtime identifier-wrap-e gx#identifier-wrap-e)
-         (%#define-runtime identifier-wrap-source gx#identifier-wrap-source)
+         (%#define-runtime
+          identifier-wrap?
+          gx#identifier-wrap?
+          type:
+          (%#ref gerbil/expander/stx~0~types#identifier-wrap?))
+         (%#define-runtime
+          make-identifier-wrap
+          gx#make-identifier-wrap
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax identifier-wrap)))
+         (%#define-runtime
+          identifier-wrap-marks
+          gx#identifier-wrap-marks
+          type:
+          (%#ref gerbil/expander/stx~0~types#identifier-wrap-marks))
+         (%#define-runtime
+          identifier-wrap-e
+          gx#identifier-wrap-e
+          type:
+          (%#ref gerbil/expander/stx~0~types#identifier-wrap-e))
+         (%#define-runtime
+          identifier-wrap-source
+          gx#identifier-wrap-source
+          type:
+          (%#ref gerbil/expander/stx~0~types#identifier-wrap-source))
          (%#define-runtime
           identifier-wrap-marks-set!
-          gx#identifier-wrap-marks-set!)
-         (%#define-runtime identifier-wrap-e-set! gx#identifier-wrap-e-set!)
+          gx#identifier-wrap-marks-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#identifier-wrap-marks-set!))
+         (%#define-runtime
+          identifier-wrap-e-set!
+          gx#identifier-wrap-e-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#identifier-wrap-e-set!))
          (%#define-runtime
           identifier-wrap-source-set!
-          gx#identifier-wrap-source-set!)
-         (%#define-runtime &identifier-wrap-marks gx#&identifier-wrap-marks)
-         (%#define-runtime &identifier-wrap-e gx#&identifier-wrap-e)
-         (%#define-runtime &identifier-wrap-source gx#&identifier-wrap-source)
+          gx#identifier-wrap-source-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#identifier-wrap-source-set!))
+         (%#define-runtime
+          &identifier-wrap-marks
+          gx#&identifier-wrap-marks
+          type:
+          (%#ref gerbil/expander/stx~0~types#&identifier-wrap-marks))
+         (%#define-runtime
+          &identifier-wrap-e
+          gx#&identifier-wrap-e
+          type:
+          (%#ref gerbil/expander/stx~0~types#&identifier-wrap-e))
+         (%#define-runtime
+          &identifier-wrap-source
+          gx#&identifier-wrap-source
+          type:
+          (%#ref gerbil/expander/stx~0~types#&identifier-wrap-source))
          (%#define-runtime
           &identifier-wrap-marks-set!
-          gx#&identifier-wrap-marks-set!)
-         (%#define-runtime &identifier-wrap-e-set! gx#&identifier-wrap-e-set!)
+          gx#&identifier-wrap-marks-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&identifier-wrap-marks-set!))
+         (%#define-runtime
+          &identifier-wrap-e-set!
+          gx#&identifier-wrap-e-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&identifier-wrap-e-set!))
          (%#define-runtime
           &identifier-wrap-source-set!
-          gx#&identifier-wrap-source-set!)
+          gx#&identifier-wrap-source-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&identifier-wrap-source-set!))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/expander/stx~1")))
                   (%#define-syntax identifier-wrap |gx[:0:]#identifier-wrap|))
          (%#define-runtime syntax-wrap::t gx#syntax-wrap::t)
-         (%#define-runtime syntax-wrap? gx#syntax-wrap?)
-         (%#define-runtime make-syntax-wrap gx#make-syntax-wrap)
-         (%#define-runtime syntax-wrap-mark gx#syntax-wrap-mark)
-         (%#define-runtime syntax-wrap-e gx#syntax-wrap-e)
-         (%#define-runtime syntax-wrap-source gx#syntax-wrap-source)
-         (%#define-runtime syntax-wrap-mark-set! gx#syntax-wrap-mark-set!)
-         (%#define-runtime syntax-wrap-e-set! gx#syntax-wrap-e-set!)
-         (%#define-runtime syntax-wrap-source-set! gx#syntax-wrap-source-set!)
-         (%#define-runtime &syntax-wrap-mark gx#&syntax-wrap-mark)
-         (%#define-runtime &syntax-wrap-e gx#&syntax-wrap-e)
-         (%#define-runtime &syntax-wrap-source gx#&syntax-wrap-source)
-         (%#define-runtime &syntax-wrap-mark-set! gx#&syntax-wrap-mark-set!)
-         (%#define-runtime &syntax-wrap-e-set! gx#&syntax-wrap-e-set!)
+         (%#define-runtime
+          syntax-wrap?
+          gx#syntax-wrap?
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-wrap?))
+         (%#define-runtime
+          make-syntax-wrap
+          gx#make-syntax-wrap
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax syntax-wrap)))
+         (%#define-runtime
+          syntax-wrap-mark
+          gx#syntax-wrap-mark
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-wrap-mark))
+         (%#define-runtime
+          syntax-wrap-e
+          gx#syntax-wrap-e
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-wrap-e))
+         (%#define-runtime
+          syntax-wrap-source
+          gx#syntax-wrap-source
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-wrap-source))
+         (%#define-runtime
+          syntax-wrap-mark-set!
+          gx#syntax-wrap-mark-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-wrap-mark-set!))
+         (%#define-runtime
+          syntax-wrap-e-set!
+          gx#syntax-wrap-e-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-wrap-e-set!))
+         (%#define-runtime
+          syntax-wrap-source-set!
+          gx#syntax-wrap-source-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-wrap-source-set!))
+         (%#define-runtime
+          &syntax-wrap-mark
+          gx#&syntax-wrap-mark
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-wrap-mark))
+         (%#define-runtime
+          &syntax-wrap-e
+          gx#&syntax-wrap-e
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-wrap-e))
+         (%#define-runtime
+          &syntax-wrap-source
+          gx#&syntax-wrap-source
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-wrap-source))
+         (%#define-runtime
+          &syntax-wrap-mark-set!
+          gx#&syntax-wrap-mark-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-wrap-mark-set!))
+         (%#define-runtime
+          &syntax-wrap-e-set!
+          gx#&syntax-wrap-e-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-wrap-e-set!))
          (%#define-runtime
           &syntax-wrap-source-set!
-          gx#&syntax-wrap-source-set!)
+          gx#&syntax-wrap-source-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-wrap-source-set!))
          (%#define-syntax syntax-wrap |gx[:0:]#syntax-wrap|)
          (%#define-runtime syntax-quote::t gx#syntax-quote::t)
-         (%#define-runtime syntax-quote? gx#syntax-quote?)
-         (%#define-runtime make-syntax-quote gx#make-syntax-quote)
-         (%#define-runtime syntax-quote-context gx#syntax-quote-context)
-         (%#define-runtime syntax-quote-marks gx#syntax-quote-marks)
-         (%#define-runtime syntax-quote-e gx#syntax-quote-e)
-         (%#define-runtime syntax-quote-source gx#syntax-quote-source)
+         (%#define-runtime
+          syntax-quote?
+          gx#syntax-quote?
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote?))
+         (%#define-runtime
+          make-syntax-quote
+          gx#make-syntax-quote
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax syntax-quote)))
+         (%#define-runtime
+          syntax-quote-context
+          gx#syntax-quote-context
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote-context))
+         (%#define-runtime
+          syntax-quote-marks
+          gx#syntax-quote-marks
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote-marks))
+         (%#define-runtime
+          syntax-quote-binding
+          gx#syntax-quote-binding
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote-binding))
+         (%#define-runtime
+          syntax-quote-e
+          gx#syntax-quote-e
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote-e))
+         (%#define-runtime
+          syntax-quote-source
+          gx#syntax-quote-source
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote-source))
          (%#define-runtime
           syntax-quote-context-set!
-          gx#syntax-quote-context-set!)
-         (%#define-runtime syntax-quote-marks-set! gx#syntax-quote-marks-set!)
-         (%#define-runtime syntax-quote-e-set! gx#syntax-quote-e-set!)
+          gx#syntax-quote-context-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote-context-set!))
+         (%#define-runtime
+          syntax-quote-marks-set!
+          gx#syntax-quote-marks-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote-marks-set!))
+         (%#define-runtime
+          syntax-quote-binding-set!
+          gx#syntax-quote-binding-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote-binding-set!))
+         (%#define-runtime
+          syntax-quote-e-set!
+          gx#syntax-quote-e-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote-e-set!))
          (%#define-runtime
           syntax-quote-source-set!
-          gx#syntax-quote-source-set!)
-         (%#define-runtime &syntax-quote-context gx#&syntax-quote-context)
-         (%#define-runtime &syntax-quote-marks gx#&syntax-quote-marks)
-         (%#define-runtime &syntax-quote-e gx#&syntax-quote-e)
-         (%#define-runtime &syntax-quote-source gx#&syntax-quote-source)
+          gx#syntax-quote-source-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#syntax-quote-source-set!))
+         (%#define-runtime
+          &syntax-quote-context
+          gx#&syntax-quote-context
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-quote-context))
+         (%#define-runtime
+          &syntax-quote-marks
+          gx#&syntax-quote-marks
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-quote-marks))
+         (%#define-runtime
+          &syntax-quote-binding
+          gx#&syntax-quote-binding
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-quote-binding))
+         (%#define-runtime
+          &syntax-quote-e
+          gx#&syntax-quote-e
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-quote-e))
+         (%#define-runtime
+          &syntax-quote-source
+          gx#&syntax-quote-source
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-quote-source))
          (%#define-runtime
           &syntax-quote-context-set!
-          gx#&syntax-quote-context-set!)
+          gx#&syntax-quote-context-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-quote-context-set!))
          (%#define-runtime
           &syntax-quote-marks-set!
-          gx#&syntax-quote-marks-set!)
-         (%#define-runtime &syntax-quote-e-set! gx#&syntax-quote-e-set!)
+          gx#&syntax-quote-marks-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-quote-marks-set!))
+         (%#define-runtime
+          &syntax-quote-binding-set!
+          gx#&syntax-quote-binding-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-quote-binding-set!))
+         (%#define-runtime
+          &syntax-quote-e-set!
+          gx#&syntax-quote-e-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-quote-e-set!))
          (%#define-runtime
           &syntax-quote-source-set!
-          gx#&syntax-quote-source-set!)
+          gx#&syntax-quote-source-set!
+          type:
+          (%#ref gerbil/expander/stx~0~types#&syntax-quote-source-set!))
          (%#define-syntax syntax-quote |gx[:0:]#syntax-quote|)
          (%#define-runtime identifier? gx#identifier?)
          (%#define-runtime identifier-quote? gx#identifier-quote?)
@@ -92,10 +279,18 @@ namespace: gx
                            (%#define-runtime
                             datum->syntax__1
                             gx#datum->syntax__1)
-                           (%#define-runtime datum->syntax gx#datum->syntax)))
+                           (%#define-runtime
+                            datum->syntax
+                            gx#datum->syntax
+                            type:
+                            (%#ref gerbil/expander/stx~0~types#datum->syntax))))
          (%#begin (%#define-runtime stx-unwrap__% gx#stx-unwrap__%)
                   (%#begin (%#define-runtime stx-unwrap__0 gx#stx-unwrap__0)
-                           (%#define-runtime stx-unwrap gx#stx-unwrap)))
+                           (%#define-runtime
+                            stx-unwrap
+                            gx#stx-unwrap
+                            type:
+                            (%#ref gerbil/expander/stx~0~types#stx-unwrap))))
          (%#define-runtime stx-wrap gx#stx-wrap)
          (%#define-runtime stx-rewrap gx#stx-rewrap)
          (%#define-runtime stx-apply-mark gx#stx-apply-mark)
@@ -121,7 +316,11 @@ namespace: gx
          (%#define-runtime stx-eqv? gx#stx-eqv?)
          (%#define-runtime stx-equal? gx#stx-equal?)
          (%#define-runtime stx-false? gx#stx-false?)
-         (%#define-runtime stx-identifier gx#stx-identifier)
+         (%#define-runtime
+          stx-identifier
+          gx#stx-identifier
+          type:
+          (%#ref gerbil/expander/stx~0~types#stx-identifier))
          (%#define-runtime stx-identifier-marks gx#stx-identifier-marks)
          (%#define-runtime stx-identifier-marks* gx#stx-identifier-marks*)
          (%#define-runtime stx-identifier-context gx#stx-identifier-context)
@@ -129,16 +328,28 @@ namespace: gx
          (%#begin (%#define-runtime genident__% gx#genident__%)
                   (%#begin (%#define-runtime genident__0 gx#genident__0)
                            (%#define-runtime genident__1 gx#genident__1)
-                           (%#define-runtime genident gx#genident)))
+                           (%#define-runtime
+                            genident
+                            gx#genident
+                            type:
+                            (%#ref gerbil/expander/stx~0~types#genident))))
          (%#define-runtime gentemps gx#gentemps)
          (%#define-runtime syntax->list gx#syntax->list)
          (%#define-runtime stx-car gx#stx-car)
          (%#define-runtime stx-cdr gx#stx-cdr)
          (%#define-runtime stx-length gx#stx-length)
-         (%#define-runtime stx-for-each gx#stx-for-each)
+         (%#define-runtime
+          stx-for-each
+          gx#stx-for-each
+          type:
+          (%#ref gerbil/expander/stx~0~types#stx-for-each))
          (%#define-runtime stx-for-each1 gx#stx-for-each1)
          (%#define-runtime stx-for-each2 gx#stx-for-each2)
-         (%#define-runtime stx-map gx#stx-map)
+         (%#define-runtime
+          stx-map
+          gx#stx-map
+          type:
+          (%#ref gerbil/expander/stx~0~types#stx-map))
          (%#define-runtime stx-map1 gx#stx-map1)
          (%#define-runtime stx-map2 gx#stx-map2)
          (%#define-runtime stx-andmap gx#stx-andmap)
@@ -152,15 +363,28 @@ namespace: gx
          (%#define-runtime stx-list-ref gx#stx-list-ref)
          (%#begin (%#define-runtime stx-plist?__% gx#stx-plist?__%)
                   (%#begin (%#define-runtime stx-plist?__0 gx#stx-plist?__0)
-                           (%#define-runtime stx-plist? gx#stx-plist?)))
+                           (%#define-runtime
+                            stx-plist?
+                            gx#stx-plist?
+                            type:
+                            (%#ref gerbil/expander/stx~0~types#stx-plist?))))
          (%#begin (%#define-runtime stx-getq__% gx#stx-getq__%)
                   (%#begin (%#define-runtime stx-getq__0 gx#stx-getq__0)
-                           (%#define-runtime stx-getq gx#stx-getq)))
+                           (%#define-runtime
+                            stx-getq
+                            gx#stx-getq
+                            type:
+                            (%#ref gerbil/expander/stx~0~types#stx-getq))))
          (%#begin (%#define-runtime stx-plist-assq__% gx#stx-plist-assq__%)
                   (%#begin (%#define-runtime
                             stx-plist-assq__0
                             gx#stx-plist-assq__0)
                            (%#define-runtime
                             stx-plist-assq
-                            gx#stx-plist-assq))))
+                            gx#stx-plist-assq
+                            type:
+                            (%#ref gerbil/expander/stx~0~types#stx-plist-assq))))
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/expander/stx~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/expander/stx~0"))

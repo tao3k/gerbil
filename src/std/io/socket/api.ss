@@ -43,38 +43,36 @@
   (let (sock (socket-connect addr SOCK_STREAM IPPROTO_TCP timeo))
     (with-error-device-close sock
      (socket-device-setsockopt sock IPPROTO_TCP.TCP_NODELAY 1))
-    (using (stream-sock (make-stream-socket sock) : stream-socket)
+    (let (stream-sock (stream-socket sock))
       (set! stream-sock.remote addr)
       (StreamSocket stream-sock))))
 
 (def (tcp-listen (addr : InetAddress)
                  backlog:  (backlog  : :fixnum := default-listen-backlog)
-                 sockopts: (sockopts : :list   := default-listen-sockopts))
+                 sockopts: (sockopts : (AList SockOpt :t) := default-listen-sockopts))
   => ServerSocket
   (let (sock (socket-listen addr SOCK_STREAM IPPROTO_TCP backlog sockopts))
-    (using (server-sock (make-basic-server-socket sock) : basic-server-socket)
-      (ServerSocket server-sock))))
+    (ServerSocket (basic-server-socket sock))))
 
 (def (unix-connect (addr  : UnixAddress)
                    (timeo : IOTimeout := !NoTimeout))
   => StreamSocket
   (let (sock (socket-connect addr SOCK_STREAM 0 timeo))
-    (using (stream-sock (make-stream-socket sock) : stream-socket)
+    (let (stream-sock (stream-socket sock))
       (set! stream-sock.remote addr)
       (StreamSocket stream-sock))))
 
 (def (unix-listen (addr : UnixAddress)
                   backlog:  (backlog  : :fixnum := default-listen-backlog)
-                  sockopts: (sockopts : :list   := default-listen-sockopts))
+                  sockopts: (sockopts : (AList SockOpt :t) := default-listen-sockopts))
   => ServerSocket
   (let (sock (socket-listen addr SOCK_STREAM 0 backlog sockopts))
-    (using (server-sock (make-basic-server-socket sock) : basic-server-socket)
-      (ServerSocket server-sock))))
+    (ServerSocket (basic-server-socket sock))))
 
 (def (stream-connect (addr  : Address)
                      (timeo : IOTimeout := default-connect-timeout))
   => StreamSocket
-  (using (addr (resolve->endpoint addr) :- EndpointAddress)
+  (let (addr (resolve->endpoint addr))
     (case addr.domain
       ((inet4 inet6)
        (tcp-connect addr timeo))
@@ -85,9 +83,9 @@
 
 (def (stream-listen (addr : Address)
                     backlog:  (backlog  : :fixnum := default-listen-backlog)
-                    sockopts: (sockopts : :list   := default-listen-sockopts))
+                    sockopts: (sockopts : (AList SockOpt :t) := default-listen-sockopts))
   => ServerSocket
-  (using (addr (resolve->endpoint addr) :- EndpointAddress)
+  (let (addr (resolve->endpoint addr))
     (case addr.domain
       ((inet4 inet6)
        (tcp-listen addr backlog: backlog sockopts: sockopts))

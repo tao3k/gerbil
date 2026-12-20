@@ -70,7 +70,7 @@
 
 ;;; The tokenizer's name hash of an ASCII name.
 (def (name-hash (name : :string)) => :fixnum
-  (let loop ((k 0) (h fnv-basis))
+  (let loop ((k 0) (h fnv-basis : :fixnum))
     (if (fx< k (string-length name))
       (loop (fx+ k 1) (fnv h (char->integer (string-ref name k))))
       h)))
@@ -79,7 +79,7 @@
 
 (def (write-numbers (port    : :port)
                     (prefix  : :string)
-                    (numbers : :list)
+                    (numbers : List)
                     (suffix  : :string)) => :void
   (display prefix port)
   (let loop ((rest numbers) (column (string-length prefix)) (first? #t))
@@ -128,7 +128,7 @@
 ;;; trie nodes
 
 (defstruct EntityTrie
-  ((edges :- :list)       ; alist byte -> EntityTrie
+  ((edges :- List)       ; alist byte -> EntityTrie
    (value :- :fixnum))    ; 1 + value index, or 0
   transparent: #t)
 
@@ -148,7 +148,7 @@
 
 ;;; The trie's nodes in depth-first preorder (root first), so a name's chain
 ;;; of nodes is mostly contiguous.
-(def (trie-nodes (root : EntityTrie)) => :list
+(def (trie-nodes (root : EntityTrie)) => List
   (let loop ((stack [root]) (out '()))
     (if (null? stack)
       (reverse out)

@@ -273,6 +273,7 @@
     "vector/extensible"
     "vector/vector"
 
+    "number/flonum"
     "number/misc"
     "number/prime"
     "number/decimal"

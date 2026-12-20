@@ -70,7 +70,7 @@
     (do-syscall (__inotify-rm-watch-syscall in.fd wd))))
 
 (def (inotify (in : InotifyDevice) (timeo : :t := #f))
-  => (Maybe :list)                   ; list of InotifyEvent, or #f on timeout
+  => (Maybe List)                   ; list of InotifyEvent, or #f on timeout
   (let ((timeo (timeout->deadline timeo))
         (buf (get-inotify-buffer)))
     (let loop ()
@@ -85,7 +85,7 @@
          (else #f))))))
 
 (def (inotify-events (buf : :u8vector) (rd : :fixnum))
-  => :list
+  => List
   (let loop ((off 0) (events []))
     (cond
      ((fx= off rd)

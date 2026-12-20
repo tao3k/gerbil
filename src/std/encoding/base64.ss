@@ -256,7 +256,8 @@
            i
            x))))
 
-    (define (get-output-u8vector)
+    (def (get-output-u8vector)
+      => (:- :u8vector)
       (let ((ptr (vector-ref state 0))
             (fifo (vector-ref state 1)))
         (if (and (< 0 ptr) (<= ptr chunk-len))
@@ -396,7 +397,8 @@
            i
            c))))
 
-    (define (get-output-string)
+    (def (get-output-string)
+      => (:- :string)
       (let ((ptr (vector-ref state 0))
             (fifo (vector-ref state 1)))
         (if (and (< 0 ptr) (<= ptr chunk-len))

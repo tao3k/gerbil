@@ -205,6 +205,7 @@ Returns the next value in *pq* without popping it from the priority queue like
 ```
 
 Returns the contents of the priority queue as a list, without modifying the priority queue.
+In v0.19, `:std/struct/pqueue` exports this operation as `pqueue->list`. The list follows heap-array order. Use `in-pqueue` to traverse a copy in priority order. Use `in-pqueue!` or iterate over the queue itself to pop elements as you go.
 
 ::: tip Examples:
 ``` scheme

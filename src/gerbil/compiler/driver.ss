@@ -5,10 +5,12 @@ prelude: "../core"
 package: gerbil/compiler
 namespace: gxc
 
-(import "../expander"
+(import (only-in "../runtime/hash" HashTable hash-get hash-key? hash-keys hash-put! hash-ref hash-remove!)
+        "../expander"
         "../runtime/error"
         "base"
         "compile"
+        "optimize-base"
         "optimize")
 (export compile-module compile-exe
         compile-module-source source-build-outputs source-build-native-jobs
@@ -16,7 +18,7 @@ namespace: gxc
         compile-dependency-graph dependency-graph-modules
         (struct-out ModuleDependencies)
         module-build-dependencies module-dependencies->datum datum->module-dependencies
-        module-source-changed? module-stale-source module-file-id)
+        module-source-file? module-source-changed? module-stale-source module-file-id)
 
 (extern namespace: #f gerbil-path) ;; needed until bootstrap re-generated
 
@@ -50,7 +52,7 @@ namespace: gxc
   (collect-compile-output! path))
 
 ;; Only names cross the process boundary; no expansion contexts survive discovery.
-(defstruct ModuleDependencies ((id :- :symbol) (imports :- :list)) final: #t)
+(defstruct ModuleDependencies ((id :- :symbol) (imports :- List)) final: #t)
 
 (def (module-file-id (id : :symbol))
   => :symbol
@@ -71,21 +73,7 @@ namespace: gxc
         (alet (prelude (core-context-prelude mod))
           (visit prelude))
         (for-each visit (module-context-import mod))
-        ;; Find locally defined constituents in binding tables, including higher
-        ;; phases. Dependency edges themselves come from each module's imports.
-        (visit-bindings mod mod)))
-    (def (visit-bindings context owner)
-      (alet (table (expander-context-table context))
-        (hash-for-each
-          (lambda (_ binding)
-            (when (syntax-binding? binding)
-              (let (value (syntax-binding-e binding))
-                (when (and (module-context? value)
-                           (eq? (phi-context-super value) owner))
-                  (visit-module value)))))
-          table))
-      (alet (up (phi-context-up context))
-        (visit-bindings up owner)))
+        (for-each visit-module (module-context-submodules mod))))
     (def (visit in)
       (cond
        ((or (module-context? in) (prelude-context? in))
@@ -100,6 +88,13 @@ namespace: gxc
        ((import-set? in) (visit (import-set-source in)))
        (else (raise-compile-error "unexpected module import" in))))
     (visit-module ctx)))
+
+;; Scheme library manifests participate in the same build graph as .ss
+;; modules. Raw .scm inputs can also be foreign compilation units.
+(def (module-source-file? (path : :string))
+  => :boolean
+  (let (ext (path-extension path))
+    (or (equal? ext ".ss") (equal? ext ".sld"))))
 
 ;; Associate the first observation with this expansion. Keep it on a mismatch
 ;; so that retrying with the same stale context still detects the edit.
@@ -121,7 +116,7 @@ namespace: gxc
       (let (file (if (prelude-context? ctx) (prelude-context-path ctx) (module-source-path ctx)))
         (hash-put! checked ctx #f)
         (and (string? file)
-             (or (equal? file path) (equal? (path-extension file) ".ss"))
+             (or (equal? file path) (module-source-file? file))
              (let (changed
                    (cond
                     ((module-source-changed? ctx file) file)
@@ -135,9 +130,9 @@ namespace: gxc
                changed)))))
   (visit ctx))
 
-(def (module-build-dependencies (path : :string) (checked (make-hash-table-eq)))
+(def (module-build-dependencies (path : :string) (checked : HashTable := (make-hash-table-eq)))
   => ModuleDependencies
-  (if (member (path-extension path) '(".ss" ".ssi"))
+  (if (or (module-source-file? path) (equal? (path-extension path) ".ssi"))
     (let ((import (current-expander-module-import)) (imports (make-hash-table-eq)))
       (def (stale? ctx) (module-stale-source ctx path checked import))
       (def (fresh-import source reload?)
@@ -149,17 +144,18 @@ namespace: gxc
                 (when (stale? prelude) (fresh-import (prelude-context-path prelude) #f)))
               (import source #t))
             ctx)))
-      (parameterize ((current-expander-module-import fresh-import))
-        (let* ((ctx (import-module path)) (id (expander-context-id ctx)))
-          (stale? ctx)
-          (for-each-module-dependency ctx (lambda (owner _) (hash-put! imports owner #t)))
-          (ModuleDependencies id
-            (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
-              (hash-keys imports))))))
+      (let (id (parameterize ((current-expander-module-import fresh-import))
+                 (let (ctx (import-module path))
+                   (stale? ctx)
+                   (for-each-module-dependency ctx (lambda (owner _) (hash-put! imports owner #t)))
+                   (expander-context-id ctx))))
+        (ModuleDependencies id
+          (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
+            (hash-keys imports)))))
     (ModuleDependencies (make-symbol path) [])))
 
 (def (module-dependencies->datum (dependencies : ModuleDependencies))
-  => :list
+  => List
   ['module-dependencies 1
    (ModuleDependencies-id dependencies)
    (ModuleDependencies-imports dependencies)])
@@ -177,14 +173,14 @@ namespace: gxc
 ;; Expand a batch in one compiler process. Its module cache is shared only for
 ;; this process lifetime; the parent receives plain names and edges, never ASTs.
 ;; No optimizer, code generation, output directories or native jobs are needed.
-(def (compile-dependency-graph (paths : :list) (opts []))
-  => :list
-  (parameterize ((current-compilation-target (or (pgetq target: opts) 'C))
-                 (current-expander-compiling? #t))
-    ['dependency-graph 1
-      (let (checked (make-hash-table-eq))
-        (map (lambda (path) (module-dependencies->datum (module-build-dependencies path checked)))
-          paths))]))
+(def (compile-dependency-graph (paths : List) (opts []))
+  => List
+  ['dependency-graph 1
+   (parameterize ((current-compilation-target (or (pgetq target: opts) 'C))
+                  (current-expander-compiling? #t))
+     (let (checked (make-hash-table-eq))
+       (map (lambda (path) (module-dependencies->datum (module-build-dependencies path checked)))
+         paths)))])
 
 (def (dependency-graph-modules packet)
   (match packet
@@ -195,7 +191,7 @@ namespace: gxc
 ;; The result contains data only, so a source worker can write it for its parent.
 ;; Collection finishes after the complete module, including all phases, is emitted.
 (def (compile-module-source (srcpath : :string) (opts []))
-  => :list
+  => List
   (let ((outputs []) (jobs []))
     (parameterize ((current-compile-output-collector (lambda (path) (set! outputs (cons path outputs))))
                    (current-compile-native-job-collector (lambda (job) (set! jobs (cons job jobs)))))
@@ -204,12 +200,12 @@ namespace: gxc
 
 (def (source-build-outputs result)
   (match result
-    (['source-build 1 outputs _] (: outputs :list))
+    (['source-build 1 outputs _] (: outputs List))
     (else (error "invalid source build result" result))))
 
 (def (source-build-native-jobs result)
   (match result
-    (['source-build 1 _ jobs] (: jobs :list))
+    (['source-build 1 _ jobs] (: jobs List))
     (else (error "invalid source build result" result))))
 
 (def +gerbil-gsc+ #f)
@@ -264,8 +260,7 @@ namespace: gxc
     "gerbil/runtime/interface"
     "gerbil/runtime/hash"
     "gerbil/runtime/thread"
-    "gerbil/runtime/syntax"
-    "gerbil/runtime/eval"
+    "gerbil/runtime/readtable"
     "gerbil/runtime/repl"
     "gerbil/runtime/loader"
     "gerbil/runtime/init"
@@ -274,6 +269,14 @@ namespace: gxc
 (def (delete-directory* dir)
   (delete-file-or-directory dir #t))
 
+(def (target-fixnum-bounds target opts)
+  (if (and (eq? target 'C) (not (or (pgetq portable: opts) (pgetq portable-fixnums: opts))))
+    native-fixnum-bounds
+    portable-fixnum-bounds))
+
+;; Establish compilation options for one source path. Once expansion has
+;; produced a module context, compile-top-module coordinates the passes over its
+;; code.
 (def (compile-module srcpath (opts []))
   (unless (string? srcpath)
     (raise-compile-error "Invalid module source path" srcpath))
@@ -286,9 +289,8 @@ namespace: gxc
 		       (or (pgetq gsc-options: opts) [])))
          (keep-scm?   (pgetq keep-scm: opts))
          (verbosity   (pgetq verbose: opts))
-         (optimize    (pgetq optimize: opts))
+         (optimize    (pgetq optimize: opts #t))
          (debug       (pgetq debug: opts))
-         (gen-ssxi    (pgetq generate-ssxi: opts))
          (parallel?   (pgetq parallel: opts)))
 
     (when outdir
@@ -300,9 +302,14 @@ namespace: gxc
                    (current-compile-gsc-options gsc-options)
                    (current-compile-keep-scm keep-scm?)
                    (current-compile-verbose verbosity)
+                   (current-compile-budgets (compiler-budgets opts))
+                   (current-compile-warnings-as-errors (pgetq warnings-as-errors: opts))
+                   (current-compile-warning-groups
+                    (append (map compiler-warning-option (pgetq warning-groups: opts []))
+                            compiler-warning-groups))
                    (current-compile-optimize optimize)
+                   (current-compile-fixnum-bounds (target-fixnum-bounds target opts))
                    (current-compile-debug debug)
-                   (current-compile-generate-ssxi gen-ssxi)
                    (current-compile-timestamp (compile-timestamp))
                    (current-compile-context `((compile-module ,srcpath)))
                    (current-compile-identifiers (make-bound-identifier-table))
@@ -310,7 +317,7 @@ namespace: gxc
                    (current-compilation-target target)
                    (current-expander-compiling? #t))
       (verbose "compile " srcpath)
-      (compile-top-module (with-driver-mutex (import-module srcpath))))))
+      (compile-top-module (with-driver-mutex (import-module srcpath)) opts))))
 
 (def (compile-exe srcpath (opts []))
   (unless (string? srcpath)
@@ -331,9 +338,15 @@ namespace: gxc
     (parameterize ((current-compile-output-dir outdir)
                    (current-compile-invoke-gsc invoke-gsc?)
                    (current-compilation-target target)
+                   (current-compile-fixnum-bounds (target-fixnum-bounds target opts))
                    (current-compile-gsc-options gsc-options)
                    (current-compile-keep-scm keep-scm?)
                    (current-compile-verbose verbosity)
+                   (current-compile-budgets (compiler-budgets opts))
+                   (current-compile-warnings-as-errors (pgetq warnings-as-errors: opts))
+                   (current-compile-warning-groups
+                    (append (map compiler-warning-option (pgetq warning-groups: opts []))
+                            compiler-warning-groups))
                    (current-compile-debug debug)
                    (current-compile-timestamp (compile-timestamp))
                    (current-compile-context `((compile-exe ,srcpath)))
@@ -347,6 +360,56 @@ namespace: gxc
   (if (pgetq full-program-optimization: opts)
     (compile-executable-module/full-program-optimization ctx opts)
     (compile-executable-module/separate ctx opts)))
+
+(def (module-link-options (modules : List))
+  ;; Modules are linked dependency first. Unix archive search needs libraries
+  ;; requested by their dependents first, keeping the last mention of a library.
+  (def system-options
+    (cond-expand
+     ((or freebsd netbsd) ["-lutil" "-lm" "-lpthread"])
+     (else ["-ldl" "-lm"])))
+  (let (options
+        (foldl
+         (lambda ((scm : :string) (options : List))
+           (let (path (string-append (path-strip-extension scm) ".ldd"))
+             (if (file-exists? path)
+               (append (call-with-input-file path read) options)
+               options)))
+         system-options modules))
+    ;; Preserve groups, framework operands and other positional linker options.
+    (if (andmap (lambda ((opt : :string))
+                  (or (string-prefix? "-l" opt) (string-prefix? "-L" opt)))
+                options)
+      (let loop ((rest options) (dirs []) (result []))
+        (match rest
+          ([opt . rest]
+           (cond
+            ((string-prefix? "-L" opt)
+             (if (member opt dirs)
+               (loop rest dirs result)
+               (loop rest (cons opt dirs) (cons opt result))))
+            ((member opt rest)
+             (loop rest dirs result))
+            (else
+             (loop rest dirs (cons opt result)))))
+          (else (reverse result))))
+      options)))
+
+(def object-file-lock-command
+  (delay-atomic
+    (cond
+     ((zero? (shell-command "command -v flock >/dev/null 2>&1")) '("flock"))
+     ((zero? (shell-command "command -v lockf >/dev/null 2>&1")) '("lockf" "-k"))
+     (else (raise-compile-error "Object compilation requires flock or lockf on PATH" #f)))))
+
+(def (invoke-with-object-file-lock object source program args)
+  ;; Keep the lock file: waiters must all lock the same inode. The command
+  ;; under the lock rechecks freshness and, if needed, becomes the compiler.
+  (let (command (force object-file-lock-command))
+    (invoke (car command)
+      [(cdr command) ... (string-append object ".lock") "/bin/sh" "-c"
+       "[ -z \"$1\" ] || [ ! -f \"$2\" ] || [ \"$1\" -nt \"$2\" ] || exit 0; shift 2; exec \"$@\""
+       "sh" (or source "") object program args ...])))
 
 (def (compile-executable-module/separate ctx opts)
   (def (generate-stub builtin-modules)
@@ -362,9 +425,6 @@ namespace: gxc
                    (with-catch void (lambda () (force-output (current-error-port))))))))
       (write '(gerbil-main))
       (newline)))
-
-  (def (get-libgerbil-ld-opts gerbil-libdir)
-    (call-with-input-file (path-expand "libgerbil.ldd" gerbil-libdir) read))
 
   (def (replace-extension path ext)
     (string-append (path-strip-extension path) ext))
@@ -441,10 +501,9 @@ namespace: gxc
            (output_-c        (replace-extension output-scm "_.c"))
            (output_-o        (replace-extension output-scm (string-append "_" compiler-obj-suffix)))
            (gsc-link-opts    (gsc-link-options))
-           (gsc-cc-opts      (gsc-cc-options static: #t))
+           (gsc-cc-opts      (gsc-cc-options static: #f))
            (gsc-static-opts  (gsc-static-include-options gerbil-staticdir))
            (output-ld-opts   (gcc-ld-options))
-           (libgerbil-ld-opts (get-libgerbil-ld-opts gerbil-libdir))
            (rpath (gerbil-rpath gerbil-libdir))
            (builtin-modules
             (remove-duplicates
@@ -453,35 +512,8 @@ namespace: gxc
                           (cons ctx deps))))))
 
       (def (compile-obj scm-path c-path)
-        (let (o-path (replace-extension c-path compiler-obj-suffix))
-          (let* ((lock (string-append o-path ".lock"))
-                 (locked #f)
-                 (unlock
-                  (lambda ()
-                    (close-port locked)
-                    (delete-file lock))))
-            (let retry ()
-              (if (file-exists? lock)
-                (begin
-                  (thread-sleep! .01)
-                  (retry))
-                (begin
-                  (set! locked
-                    (with-catch false (cut open-file [path: lock create: #t])))
-                  (unless locked
-                    (retry)))))
-
-            (unwind-protect
-              (when (or (not (file-exists? o-path))
-                        (not scm-path)
-                        (file-newer? scm-path o-path))
-                (let (gsc-cc-opts (gsc-cc-options static: #f))
-                  (invoke (gerbil-gsc)
-                          ["-obj"
-                           gsc-cc-opts ...
-                           gsc-static-opts ...
-                           c-path])))
-              (unlock)))))
+        (invoke-with-object-file-lock (replace-extension c-path compiler-obj-suffix)
+          scm-path (gerbil-gsc) ["-obj" gsc-cc-opts ... gsc-static-opts ... c-path]))
 
       (with-driver-mutex (create-directory* (path-directory output-bin)))
       (with-output-to-scheme-file output-scm
@@ -508,7 +540,7 @@ namespace: gxc
                          output-ld-opts ...
                          (if (gerbil-enable-shared?) [rpath] []) ...
                          "-L" gerbil-libdir "-lgambit"
-                         libgerbil-ld-opts ...])
+                         (module-link-options [libgerbil-scm ... src-deps-scm ... src-bin-scm]) ...])
                 ;; clean up
                 (for-each delete-file [output-c output_-c output-o output_-o])))
           (if (current-compile-parallel)
@@ -617,11 +649,7 @@ namespace: gxc
            (gsc-link-opts
             (append gsc-link-opts gsc-gx-macros))
            (rpath
-            (gerbil-rpath gerbil-libdir))
-           (default-ld-options
-             (cond-expand
-               ((or freebsd netbsd) ["-lutil" "-lm"])
-               (else ["-ldl" "-lm"]))))
+            (gerbil-rpath gerbil-libdir)))
       (with-driver-mutex (create-directory* (path-directory output-bin)))
       (with-output-to-scheme-file output-scm
         (cut generate-stub [runtime ... deps ... bin-scm]))
@@ -638,7 +666,7 @@ namespace: gxc
                          output-o output-o_ output-ld-opts ...
                          (if (gerbil-enable-shared?) [rpath] []) ...
                          "-L" gerbil-libdir "-lgambit"
-                         default-ld-options ...])))
+                         (module-link-options [runtime ... deps ... bin-scm]) ...])))
           (if (current-compile-parallel)
             (add-compile-job! compile-it)
             (compile-it))))))
@@ -795,33 +823,82 @@ namespace: gxc
 (def (file-empty? path)
   (zero? (file-info-size (file-info path #t))))
 
-(def (compile-top-module ctx)
+;; This is the boundary between expansion and compilation. Verify the expanded
+;; tree, optionally optimize it, then assign names shared by all output
+;; sections. The .ssi describes bindings for the expander and the .ssxi supplies
+;; facts to later compiler invocations.
+(def (compile-top-module ctx opts)
   (parameterize ((current-expander-context ctx)
                  (current-expander-phi 0)
+                 ;; Verification and SSXI generation need the same declaration tables.
+                 (current-compile-optimizer-info
+                  (if (current-compile-optimize)
+                    (current-compile-optimizer-info)
+                    (make-optimizer-info)))
                  (current-expander-marks [])
                  (current-compile-symbol-table
                   (make-symbol-table))
                  (current-compile-runtime-sections
                   (make-hash-table-eq))
+                 ;; not tried for other targets
+                 (current-compile-keyword-entries
+                  (and (eq? (current-compilation-target) 'C) (make-hash-table-eq)))
                  (current-compile-runtime-names
                   (make-hash-table)))
-    (verbose "compile " (expander-context-id ctx))
-    (when (current-compile-optimize)
-      (with-driver-mutex (optimize! ctx)))
+    ;; The distributed bootstrap must respect the target build's host policy.
+    (def method-modules
+      (and (eq? (current-compilation-target) 'C) hybrid-hosts?
+           (not (pgetq portable: opts)) (make-hash-table-eq)))
+    (def source-records
+      (begin
+        (verbose "compile " (expander-context-id ctx))
+        (with-driver-mutex
+          (optimize! ctx (current-compile-optimize) method-modules))))
     (collect-bindings ctx)
 
-    (compile-runtime-code ctx)
+    (compile-runtime-code ctx method-modules)
+    ;; A failed rebuild must never pair a new SSI with stale effects.
+    (let (path (compile-output-file ctx #f ".ssxi"))
+      (hash-remove! compiled-ssxi-sources (path-expand path))
+      (when (file-exists? path)
+        (delete-file path)))
     (compile-meta-code ctx)
 
-    (when (and (current-compile-optimize)
-               (current-compile-generate-ssxi))
-      (compile-ssxi-code ctx))))
+    (compile-ssxi-code ctx ['begin (apply-generate-ssxi (module-context-code ctx)) source-records ...])))
 
 (def (collect-bindings ctx)
   (apply-collect-bindings
    (module-context-code ctx)))
 
-(def (compile-runtime-code ctx)
+;; An explicit host choice applies to every module. Gerbil's
+;; --enable-multiple-hosts reaches Gambit as --disable-single-host.
+(def hybrid-hosts?
+  (not (find (lambda (arg)
+               (or (equal? arg "--disable-single-host")
+                   (equal? arg "--enable-single-host")
+                   (string-prefix? "--enable-single-host=" arg)))
+             (string-split (configure-command-string) #\'))))
+
+;; Keep local calls in a single C function for small, single-entry programs.
+;; Ignore syntax, re-exports and duplicate names for the same binding.
+;; Registered methods are additional entry points outside the export list.
+(def (single-entry-module? ctx)
+  (let lp ((rest (module-context-export ctx)) (entry #f))
+    (match rest
+      ([out . rest]
+       (let (bind (and (fxzero? (module-export-phi out)) (core-resolve-module-export out)))
+         (cond
+          ((not (and (module-binding? bind) (eq? ctx (module-binding-context bind))))
+           (lp rest entry))
+          ((or (not entry) (eq? entry bind))
+           (lp rest bind))
+          (else #f))))
+      (else #t))))
+
+;; Generate a loader even for a module with no runtime expressions of its own.
+;; If a phase-zero body exists, record its section for the interface and load it
+;; after its dependencies.
+(def (compile-runtime-code ctx method-modules)
   (def (compile1 ctx)
     (let* ((code (module-context-code ctx))
            (rtm  (let (idstr (module-id->path-string (expander-context-id ctx)))
@@ -831,11 +908,6 @@ namespace: gxc
         (hash-put! (current-compile-runtime-sections) ctx rtm))
       (generate-runtime-code ctx code (and rtc? rtm))))
 
-  (def (context-timestamp ctx)
-    (string->symbol
-     (string-append (symbol->string (expander-context-id ctx))
-                    "::timestamp")))
-
   (def (generate-runtime-code ctx code rtm)
     (let* ((runtime-code? (and rtm #t))
            (lifts (box []))
@@ -844,17 +916,17 @@ namespace: gxc
                  (parameterize ((current-expander-context ctx)
                                 (current-expander-phi 0)
                                 (current-compile-lift lifts)
-                                (current-compile-marks (make-hash-table-eq)))
+                                (current-compile-marks (make-hash-table-eq))
+                                (current-compile-fixed-entries
+                                 (and (current-compile-optimize)
+                                      (eq? (current-compilation-target) 'C)
+                                      (optimizer-info-fixed-entries (current-compile-optimizer-info)))))
                    (apply-generate-runtime code))))
            (runtime-code
             (and runtime-code?
                  (if (null? (unbox lifts))
                    runtime-code
                    ['begin (reverse (unbox lifts)) ... runtime-code])))
-           (runtime-code
-            (and runtime-code?
-                 ['begin `(define ,(context-timestamp ctx) ,(current-compile-timestamp))
-                         runtime-code]))
            (loader-code
             (parameterize ((current-expander-context ctx))
               (apply-generate-loader code)))
@@ -864,7 +936,13 @@ namespace: gxc
            (scmrt (compile-output-file ctx #f ".scm"))
            (scms (compile-static-output-file ctx)))
       (when runtime-code?
-        (compile-scm-file scm0 runtime-code))
+        ;; Gambit knows the final label count after lifting and inlining.
+        ;; Keep the choice with the Scheme source for static builds too.
+        (compile-scm-file scm0
+          (if (and method-modules (not (hash-get method-modules ctx)) (single-entry-module? ctx))
+            ['begin '(##meta-info cc-options "-D___SINGLE_HOST -D___SINGLE_HOST_LIMIT=4096")
+                    runtime-code]
+            runtime-code)))
       (parameterize ((current-compile-gsc-options #f))
         (compile-scm-file scmrt loader-code))
       (when (file-exists? scms)
@@ -882,6 +960,9 @@ namespace: gxc
           (compile1 ctx)))
       all-modules)))
 
+;; Write the interface with the module's prelude and namespace. Emit the
+;; executable blocks accumulated by the meta generator separately so importers
+;; can load compiled transformers.
 (def (compile-meta-code ctx)
   (def (compile-ssi code)
     (let* ((path (compile-output-file ctx #f ".ssi"))
@@ -917,44 +998,39 @@ namespace: gxc
              (parameterize ((current-expander-context phi-ctx)
                             (current-expander-phi phi))
                (generate-runtime-phi code)))
-         (compile-scm-file (compile-output-file ctx n ".scm") code #t)))))
+         ;; Numbered syntax sections share the outer compilation unit.
+         ;; Named type sections belong to the module that declares the types.
+         (compile-scm-file (compile-output-file (if (string? n) phi-ctx ctx) n ".scm")
+                           code #t)))))
 
   (let ((values ssi-code phi-code)
         (generate-meta-code ctx))
     (compile-ssi ssi-code)
     (for-each compile-phi phi-code)))
 
-(def (compile-ssxi-code ctx)
-  (let* ((path (compile-output-file ctx #f ".ssxi.ss"))
-         (code (apply-generate-ssxi (module-context-code ctx)))
-         (idstr (symbol->string (expander-context-id ctx)))
-         (pkg
-          (cond
-           ((string-rindex idstr #\/)
-            => (lambda (x) (string->symbol (substring idstr 0 x))))
-           (else #f))))
-
+;; Publish the complete sidecar by renaming a temporary file. Associate it with
+;; this expansion only after the rename succeeds.
+(def (compile-ssxi-code (ctx :- module-context) records)
+  (let* ((path (compile-output-file ctx #f ".ssxi"))
+         (tmp (string-append path "." (number->string (##current-time-point)))))
     (verbose "compile " path)
-    (with-output-to-scheme-file path
-      (lambda ()
-        (displayln "prelude: :gerbil/compiler/ssxi")
-        (when pkg (displayln "package: " pkg))
-        (newline)
-        (pretty-print code)))))
+    (unwind-protect
+      (begin
+        (call-with-output-file [path: tmp . scheme-file-settings]
+          (lambda (port)
+            (write-ssxi (expander-context-id ctx) records port)))
+        (rename-file tmp path #t)
+        (hash-put! compiled-ssxi-sources (path-expand path) ctx)
+        (collect-compile-output! path))
+      (when (file-exists? tmp)
+        (delete-file tmp)))))
 
 (def (generate-meta-code ctx)
   ;; => ssi-code [[phi-ctx phi n phi-code] ...]
   (let* ((state (make-meta-state ctx))
-         (ssi-code (apply-generate-meta (module-context-code ctx) state: state)))
+         (ssi-code (generate-meta-type-section state
+                     (lambda () (apply-generate-meta (module-context-code ctx) state: state)))))
     (values ssi-code (meta-state-end! state))))
-
-(def (generate-runtime-phi stx)
-  (let (lifts (box []))
-    (parameterize ((current-compile-lift lifts)
-                   (current-compile-marks (make-hash-table-eq)))
-      (let (code (apply-generate-runtime-phi stx))
-        (if (null? (unbox lifts)) code
-            ['begin (reverse (unbox lifts)) ... code])))))
 
 (def (lift-nested-modules ctx)
   (let (modules (box []))
@@ -1073,21 +1149,17 @@ namespace: gxc
 
 (def (queue-native-compile-job! job)
   => :void
-  (add-compile-job! (cut execute-native-compile-job! job) job)
+  (match job
+    (['gsc 1 path directory _ _]
+     (queue-compile-job! (cut execute-native-compile-job! job) job
+                         (file-size (path-expand path directory))))
+    (else (error "invalid native compile job" job)))
   (void))
 
 (def (gsc-compile-file path phi?)
   (execute-native-compile-job! (make-native-compile-job path phi?)))
 
 (def (compile-output-file ctx n ext)
-  (def (module-relative-path ctx)
-    (path-strip-directory (module-id->path-string (expander-context-id ctx))))
-
-  (def (module-source-directory ctx)
-    (path-directory
-     (let (mpath (module-context-path ctx))
-       (if (string? mpath) mpath (last mpath)))))
-
   (def (section-string n)
     (cond
      ((number? n) (number->string n))
@@ -1096,24 +1168,10 @@ namespace: gxc
      (else
       (raise-compile-error "Unexpected section" n))))
 
-  (def (file-name path)
-    (if n
-      (string-append path "~" (section-string n) ext)
-      (string-append path ext)))
-
-  (def (file-path)
-    (cond
-     ((current-compile-output-dir)
-      => (lambda (outdir)
-           (path-expand
-            (file-name (module-id->path-string (expander-context-id ctx)))
-            outdir)))
-     (else
-      (path-expand
-       (file-name (module-relative-path ctx))
-       (module-source-directory ctx)))))
-
-  (let (path (file-path))
+  (let* ((base (compile-module-output-base ctx))
+         (path (if n
+                 (string-append base "~" (section-string n) ext)
+                 (string-append base ext))))
     (with-driver-mutex (create-directory* (path-directory path)))
     path))
 

@@ -87,15 +87,15 @@
 
 (def (json->alist json)
   (cond
-   ((AList? json) (walist->list json))
+   ((WrappedAList? json) (walist->list json))
    ((hash-table? json) (hash->list json))
-   (else (raise-bad-argument json->alist "AList or hash" json))))
+   (else (raise-bad-argument json->alist "WrappedAList or hash" json))))
 
 (def (trivial-object->json x)
   (check-argument (##structure? x) "structure" x)
   (let ((type (##structure-type x)))
-    (walist (map (match <> ([name . index] (cons name (##structure-ref x index type name))))
-                 (class-type-printable-slots type)))))
+    (__walist (map (match <> ([name . index] (cons name (##structure-ref x index type name))))
+                   (class-type-printable-slots type)))))
 
 (def (trivial-json->object strukt json (defaults_ #f))
   (def defaults (or defaults_ (hash)))
@@ -121,7 +121,7 @@
       (##structure-set! object v p strukt 'trivial-json-object->struct)))
   (cond
    ((hash-table? json) (for (((values k v) (in-hash json))) (handle-slot k v)))
-   ((AList? json) (for (((cons k v) (walist->list json))) (handle-slot k v)))
+   ((WrappedAList? json) (for (((cons k v) (walist->list json))) (handle-slot k v)))
    (else (raise-bad-argument trivial-json->object "json object" json)))
   (def unbounds
     (with-list-builder (c)

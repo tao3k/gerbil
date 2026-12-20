@@ -1,0 +1,353 @@
+prelude: :gerbil/core
+package: gerbil/compiler
+namespace: gxc
+
+(%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-update! 0 hash-update!)
+           (0 hash-get 0 hash-get)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!)
+           (0 hash-ref 0 hash-ref))
+          (spec: (:gerbil/runtime/table) (0 symbolic-hash 0 symbolic-hash))
+          (spec:
+           (:gerbil/compiler/base)
+           (0 warn-budget-exhausted 0 warn-budget-exhausted)
+           (0 current-compile-budgets 0 current-compile-budgets)
+           (0 &compile-budgets-inference 0 &compile-budgets-inference)))
+         (%#export
+          (spec: 0 make-inference-rules make-inference-rules)
+          (spec: 0 inference-add-rule! inference-add-rule!)
+          (spec: 0 inference-query inference-query)
+          (spec: 0 inference-obligations inference-obligations)
+          (spec: 0 inference-consequences inference-consequences)
+          (spec: 0 inference-integer-result inference-integer-result)
+          (spec: 0 inference-proof inference-proof)
+          (spec: 0 inference-proof::t inference-proof::t)
+          (spec: 0 make-inference-proof make-inference-proof)
+          (spec: 0 inference-proof? inference-proof?)
+          (spec: 0 inference-proof-goal inference-proof-goal)
+          (spec: 0 inference-proof-source inference-proof-source)
+          (spec: 0 inference-proof-premises inference-proof-premises)
+          (spec: 0 inference-proof-goal-set! inference-proof-goal-set!)
+          (spec: 0 inference-proof-source-set! inference-proof-source-set!)
+          (spec: 0 inference-proof-premises-set! inference-proof-premises-set!)
+          (spec: 0 inference-answer inference-answer)
+          (spec: 0 inference-answer::t inference-answer::t)
+          (spec: 0 make-inference-answer make-inference-answer)
+          (spec: 0 inference-answer? inference-answer?)
+          (spec: 0 inference-answer-status inference-answer-status)
+          (spec: 0 inference-answer-proof inference-answer-proof)
+          (spec: 0 inference-answer-status-set! inference-answer-status-set!)
+          (spec: 0 inference-answer-proof-set! inference-answer-proof-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/compiler/inference~1")))
+                  (%#define-syntax
+                   @inference-proof
+                   |gxc[:0:]#@inference-proof|))
+         (%#define-runtime inference-proof::t gxc#inference-proof::t)
+         (%#define-runtime
+          inference-proof?
+          gxc#inference-proof?
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-proof?))
+         (%#define-runtime
+          make-inference-proof
+          gxc#make-inference-proof
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax inference-proof)))
+         (%#define-runtime
+          inference-proof-goal
+          gxc#inference-proof-goal
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-proof-goal))
+         (%#define-runtime
+          inference-proof-source
+          gxc#inference-proof-source
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-proof-source))
+         (%#define-runtime
+          inference-proof-premises
+          gxc#inference-proof-premises
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-proof-premises))
+         (%#define-runtime
+          inference-proof-goal-set!
+          gxc#inference-proof-goal-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-proof-goal-set!))
+         (%#define-runtime
+          inference-proof-source-set!
+          gxc#inference-proof-source-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-proof-source-set!))
+         (%#define-runtime
+          inference-proof-premises-set!
+          gxc#inference-proof-premises-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-proof-premises-set!))
+         (%#define-runtime
+          &inference-proof-goal
+          gxc#&inference-proof-goal
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-proof-goal))
+         (%#define-runtime
+          &inference-proof-source
+          gxc#&inference-proof-source
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-proof-source))
+         (%#define-runtime
+          &inference-proof-premises
+          gxc#&inference-proof-premises
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-proof-premises))
+         (%#define-runtime
+          &inference-proof-goal-set!
+          gxc#&inference-proof-goal-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-proof-goal-set!))
+         (%#define-runtime
+          &inference-proof-source-set!
+          gxc#&inference-proof-source-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-proof-source-set!))
+         (%#define-runtime
+          &inference-proof-premises-set!
+          gxc#&inference-proof-premises-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-proof-premises-set!))
+         (%#define-syntax inference-proof |gxc[:0:]#inference-proof|)
+         (%#define-runtime inference-answer::t gxc#inference-answer::t)
+         (%#define-runtime
+          inference-answer?
+          gxc#inference-answer?
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-answer?))
+         (%#define-runtime
+          inference-answer-status
+          gxc#inference-answer-status
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-answer-status))
+         (%#define-runtime
+          inference-answer-proof
+          gxc#inference-answer-proof
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-answer-proof))
+         (%#define-runtime
+          inference-answer-unchecked-status-set!
+          gxc#inference-answer-unchecked-status-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-answer-unchecked-status-set!))
+         (%#define-runtime
+          inference-answer-unchecked-proof-set!
+          gxc#inference-answer-unchecked-proof-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-answer-unchecked-proof-set!))
+         (%#define-runtime
+          &inference-answer-status
+          gxc#&inference-answer-status
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-answer-status))
+         (%#define-runtime
+          &inference-answer-proof
+          gxc#&inference-answer-proof
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-answer-proof))
+         (%#define-runtime
+          &inference-answer-unchecked-status-set!
+          gxc#&inference-answer-unchecked-status-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-answer-unchecked-status-set!))
+         (%#define-runtime
+          &inference-answer-unchecked-proof-set!
+          gxc#&inference-answer-unchecked-proof-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-answer-unchecked-proof-set!))
+         (%#define-syntax inference-answer |gxc[:0:]#inference-answer|)
+         (%#define-syntax
+          @make-inference-answer
+          |gxc[:0:]#@make-inference-answer|)
+         (%#define-runtime __make-inference-answer gxc#__make-inference-answer)
+         (%#define-runtime
+          make-inference-answer
+          gxc#make-inference-answer
+          type:
+          (%#ref gerbil/compiler/inference~0~types#make-inference-answer)
+          macro:
+          @make-inference-answer)
+         (%#define-syntax
+          @inference-answer-status-set!
+          |gxc[:0:]#@inference-answer-status-set!|)
+         (%#define-runtime
+          __inference-answer-status-set!
+          gxc#__inference-answer-status-set!)
+         (%#define-runtime
+          inference-answer-status-set!
+          gxc#inference-answer-status-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-answer-status-set!)
+          macro:
+          @inference-answer-status-set!)
+         (%#define-syntax
+          @inference-answer-proof-set!
+          |gxc[:0:]#@inference-answer-proof-set!|)
+         (%#define-runtime
+          __inference-answer-proof-set!
+          gxc#__inference-answer-proof-set!)
+         (%#define-runtime
+          inference-answer-proof-set!
+          gxc#inference-answer-proof-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-answer-proof-set!)
+          macro:
+          @inference-answer-proof-set!)
+         (%#define-runtime inference-guard::t gxc#inference-guard::t)
+         (%#define-runtime
+          inference-guard?
+          gxc#inference-guard?
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-guard?))
+         (%#define-runtime
+          inference-guard-arity
+          gxc#inference-guard-arity
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-guard-arity))
+         (%#define-runtime
+          inference-guard-test
+          gxc#inference-guard-test
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-guard-test))
+         (%#define-runtime
+          inference-guard-unchecked-arity-set!
+          gxc#inference-guard-unchecked-arity-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-guard-unchecked-arity-set!))
+         (%#define-runtime
+          inference-guard-unchecked-test-set!
+          gxc#inference-guard-unchecked-test-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-guard-unchecked-test-set!))
+         (%#define-runtime
+          &inference-guard-arity
+          gxc#&inference-guard-arity
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-guard-arity))
+         (%#define-runtime
+          &inference-guard-test
+          gxc#&inference-guard-test
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-guard-test))
+         (%#define-runtime
+          &inference-guard-unchecked-arity-set!
+          gxc#&inference-guard-unchecked-arity-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-guard-unchecked-arity-set!))
+         (%#define-runtime
+          &inference-guard-unchecked-test-set!
+          gxc#&inference-guard-unchecked-test-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#&inference-guard-unchecked-test-set!))
+         (%#define-syntax inference-guard |gxc[:0:]#inference-guard|)
+         (%#define-syntax
+          @make-inference-guard
+          |gxc[:0:]#@make-inference-guard|)
+         (%#define-runtime __make-inference-guard gxc#__make-inference-guard)
+         (%#define-runtime
+          make-inference-guard
+          gxc#make-inference-guard
+          type:
+          (%#ref gerbil/compiler/inference~0~types#make-inference-guard)
+          macro:
+          @make-inference-guard)
+         (%#define-syntax
+          @inference-guard-arity-set!
+          |gxc[:0:]#@inference-guard-arity-set!|)
+         (%#define-runtime
+          __inference-guard-arity-set!
+          gxc#__inference-guard-arity-set!)
+         (%#define-runtime
+          inference-guard-arity-set!
+          gxc#inference-guard-arity-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-guard-arity-set!)
+          macro:
+          @inference-guard-arity-set!)
+         (%#define-syntax
+          @inference-guard-test-set!
+          |gxc[:0:]#@inference-guard-test-set!|)
+         (%#define-runtime
+          __inference-guard-test-set!
+          gxc#__inference-guard-test-set!)
+         (%#define-runtime
+          inference-guard-test-set!
+          gxc#inference-guard-test-set!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-guard-test-set!)
+          macro:
+          @inference-guard-test-set!)
+         (%#define-runtime integer-comparison gxc#integer-comparison)
+         (%#define-runtime integer-operations gxc#integer-operations)
+         (%#define-runtime
+          inference-integer-result
+          gxc#inference-integer-result)
+         (%#define-runtime inference-guards gxc#inference-guards)
+         (%#define-runtime make-inference-rules gxc#make-inference-rules)
+         (%#define-runtime inference-variable? gxc#inference-variable?)
+         (%#define-syntax @inference-add-rule! |gxc[:0:]#@inference-add-rule!|)
+         (%#define-runtime __inference-add-rule! gxc#__inference-add-rule!)
+         (%#define-runtime
+          inference-add-rule!
+          gxc#inference-add-rule!
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-add-rule!)
+          macro:
+          @inference-add-rule!)
+         (%#define-runtime inference-match gxc#inference-match)
+         (%#define-runtime inference-substitute gxc#inference-substitute)
+         (%#define-syntax
+          @inference-obligations
+          |gxc[:0:]#@inference-obligations|)
+         (%#define-runtime __inference-obligations gxc#__inference-obligations)
+         (%#define-runtime
+          inference-obligations
+          gxc#inference-obligations
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-obligations)
+          macro:
+          @inference-obligations)
+         (%#begin (%#define-runtime
+                   inference-consequences__%
+                   gxc#inference-consequences__%)
+                  (%#begin (%#define-runtime
+                            inference-consequences__0
+                            gxc#inference-consequences__0)
+                           (%#define-runtime
+                            inference-consequences
+                            gxc#inference-consequences
+                            type:
+                            (%#ref gerbil/compiler/inference~0~types#inference-consequences))))
+         (%#begin (%#define-runtime inference-query__% gxc#inference-query__%)
+                  (%#begin (%#define-runtime
+                            inference-query__0
+                            gxc#inference-query__0)
+                           (%#define-runtime
+                            inference-query
+                            gxc#inference-query
+                            type:
+                            (%#ref gerbil/compiler/inference~0~types#inference-query))))
+         (%#define-syntax @inference-search |gxc[:0:]#@inference-search|)
+         (%#define-runtime __inference-search gxc#__inference-search)
+         (%#define-runtime
+          inference-search
+          gxc#inference-search
+          type:
+          (%#ref gerbil/compiler/inference~0~types#inference-search)
+          macro:
+          @inference-search)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/inference~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/compiler/inference~0"))

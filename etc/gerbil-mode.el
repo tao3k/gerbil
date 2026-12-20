@@ -119,7 +119,7 @@
     (gerbil-message string)))
 
 (defun gerbil-reload-file (fname)
-  (let ((string (concat "(reload \"" fname "\")\n")))
+  (let ((string (concat "(reload! \"" fname "\")\n")))
     (comint-check-source fname)
     (comint-send-string
      (scheme-proc)
@@ -396,6 +396,11 @@
    '("\\_<\\(=>\\)"
      (1 font-lock-builtin-face)))
   (gerbil-fontlock-add
+   `(,(lambda (limit)
+        (let ((case-fold-search nil))
+          (re-search-forward (rx "(" (* space) (group "U") symbol-end) limit t)))
+     (1 font-lock-type-face)))
+  (gerbil-fontlock-add
    '("\\(#?[`',]\\)"
      (1 font-lock-keyword-face)))
   (gerbil-fontlock-add
@@ -408,6 +413,40 @@
   (gerbil-fontlock-add
    '("(\\(@\\)"
      (1 font-lock-variable-name-face)))
+  (rx-let ((gap (or (any " \t\r\n") (seq ";" (* nonl) "\n")))
+           (id-char (or (syntax word) (syntax symbol) "@")))
+    ;; Group 2 in a parameterized definition is the parameter list. Highlight each
+    ;; identifier separately so whitespace and comments keep their faces.
+    (let ((parameters `(,(rx (+ id-char))
+                        (prog1 (match-end 2) (goto-char (match-beginning 2)))
+                        (goto-char (match-end 0))
+                        (0 font-lock-type-face))))
+      (gerbil-fontlock-add
+       `(,(rx "(" (group (or "def" "def*")) symbol-end (* gap)
+              "{" (group (* (or id-char gap))) "}" (* gap)
+              (optional "(" (* gap)) (group (+ id-char)))
+         (1 font-lock-keyword-face)
+         (3 font-lock-function-name-face)
+         ,parameters))
+      (gerbil-fontlock-add
+       `(,(rx "(" (group "deftemplate") symbol-end (* gap)
+              "{" (group (* (or id-char gap))) "}" (* gap) (group (+ id-char)))
+         (1 font-lock-keyword-face)
+         (3 font-lock-type-face)
+         ,parameters))
+      (gerbil-fontlock-add
+       `(,(rx "(" (group "definstance") symbol-end (+ gap) (group (+ id-char))
+              (optional (* gap) "(" (* gap) (group (+ id-char))))
+         (1 font-lock-keyword-face)
+         (2 font-lock-type-face)
+         (3 font-lock-type-face nil t)))
+      (gerbil-fontlock-add
+       `(,(rx "(" (group "deftype") symbol-end (* gap)
+              "(" (* gap) (group-n 3 (+ id-char)) (+ gap)
+              (group-n 2 (* (or id-char gap))) ")")
+         (1 font-lock-keyword-face)
+         (3 font-lock-type-face)
+         ,parameters))))
   (gerbil-fontlock-add
    '("(\\(def\\)\\s-+(?\\(@*\\sw+\\)"
      (1 font-lock-keyword-face)
@@ -546,6 +585,7 @@
   "Gerbil" "Major mode for Gerbil."
   (setq scheme-program-name gerbil-program-name)
   (setq-local comment-start ";;")
+  (setq-local font-lock-multiline t)
   (gerbil-init))
 
 ;;;###autoload

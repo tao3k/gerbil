@@ -51,8 +51,8 @@
        (again)))))
 
 (def (socks-request-handler (sock : StreamSocket) allow-bind?)
-  (using ((reader (open-buffered-reader (sock.reader) 384) : BufferedReader)
-          (writer (open-buffered-writer (sock.writer) 384) : BufferedWriter))
+  (let ((reader (open-buffered-reader (sock.reader) 384))
+        (writer (open-buffered-writer (sock.writer) 384)))
     (let (vn (reader.read-u8!))
       (try
        (case vn
@@ -131,7 +131,7 @@
                      (resolved (resolve->endpoint (DNSAddress host port))))
                 (when (sensitive-host? (InetAddress-net resolved))
                   (raise-io-error socks4-connect "attempt to connect to local host"))
-                (using (proxy-sock (tcp-connect resolved default-connect-timeout) : StreamSocket)
+                (let (proxy-sock (tcp-connect resolved default-connect-timeout))
                   (let* ((peer-address (proxy-sock.peer-address))
                          (host (IPAddress-bytes (InetAddress-net peer-address)))
                          (port (InetAddress-port peer-address)))
@@ -192,13 +192,13 @@
      ((not (equal? host (IPAddress-bytes inaddr-any4)))
       (raise-io-error socks4-bind "bad host binding" host))
      (else
-      (using (srv-sock (tcp-listen (InetAddress inaddr-any4 0) backlog: 1) : ServerSocket)
+      (let (srv-sock (tcp-listen (InetAddress inaddr-any4 0) backlog: 1))
         (let* ((binding-address (srv-sock.address))
                (host (IPAddress-bytes (InetAddress-net binding-address)))
                (port (InetAddress-port  binding-address)))
           (accept! host port)
           (try
-           (using (proxy-sock (srv-sock.accept) : StreamSocket)
+           (let (proxy-sock (srv-sock.accept))
              (let* ((binding-address (proxy-sock.peer-address))
                     (host (IPAddress-bytes (InetAddress-net binding-address)))
                     (port (InetAddress-port binding-address)))
@@ -298,7 +298,7 @@
               (resolved (resolve->endpoint (DNSAddress host port))))
          (when (sensitive-host? (InetAddress-net resolved))
            (raise-io-error socks4-connect "attempt to connect to local host"))
-         (using (proxy-sock (tcp-connect resolved default-connect-timeout) :- StreamSocket)
+         (let (proxy-sock (tcp-connect resolved default-connect-timeout))
            (let* ((peer-address (proxy-sock.peer-address))
                   (host (IPAddress-bytes (InetAddress-net peer-address)))
                   (port (InetAddress-port peer-address)))
@@ -330,14 +330,13 @@
     (writer.flush))
 
   (def (listen! host)
-    (using (srv-sock (tcp-listen (InetAddress host 0) backlog: 1)
-                     : ServerSocket)
+    (let (srv-sock (tcp-listen (InetAddress host 0) backlog: 1))
       (let* ((binding-address (srv-sock.address))
              (host (IPAddress-bytes (InetAddress-net binding-address)))
              (port (InetAddress-port binding-address)))
         (accept! host port))
       (try
-       (using (proxy-sock (srv-sock.accept) : StreamSocket)
+       (let (proxy-sock (srv-sock.accept))
          (let* ((binding-address (srv-sock.address))
                 (host (IPAddress-bytes (InetAddress-net binding-address)))
                 (port (InetAddress-port binding-address)))

@@ -174,7 +174,7 @@
    ;; Snapshot actual NetworkJob handles under the owner's mutex. These private
    ;; classes are not exported; slot-ref is observation only, never a fake Network.
    (def (opening-test-jobs (network : Network))
-     => :list
+     => List
      (let (impl (interface-instance-object network))
        (do-with-lock (slot-ref impl 'mutex)
          (map (lambda (job) (slot-ref job 'worker)) (slot-ref impl 'jobs)))))
@@ -266,7 +266,7 @@
                            (check entry.cancelled? => (not linked?))
                            (check entry.accepted? => linked?)
                            (check entry.registered? => linked?)
-                           (check (Queue-length p.scheduler.streams) => (if linked? 1 0))
+                           (check (queue-length p.scheduler.streams) => (if linked? 1 0))
                            (if linked?
                              (begin
                                (check entry.phase => 'accepted)
@@ -311,7 +311,7 @@
                              (check entry.error ? Timeout?))))
                        (check entry.accepted? => #f)
                        (check entry.registered? => #f)
-                       (check (Queue-length p.scheduler.streams) => 0)
+                       (check (queue-length p.scheduler.streams) => 0)
                        (when entry.io (check entry.io.state.aborted? => #t))
                        (check p.closed? => #f)
                        (check p.scheduler.closed? => #f)))))))
@@ -359,7 +359,7 @@
                            (check entry.control.bytes => #u8())
                            (check p.scheduler.control-frames => 0)
                            (check p.scheduler.control-bytes => 0)
-                           (check (Queue-length p.scheduler.controls) => 0)
+                           (check (queue-length p.scheduler.controls) => 0)
                            (check p.closed? => #f))))
                      (api-record! control 'fail #t))))
                new-network opening-test-config))))
@@ -644,7 +644,7 @@
                            (check p.scheduler.control-frames => 1)
                            (check (ConnectionWork-state barrier) => 'reserved)
                            (check (memq entry impl.openings) => #f)
-                           (check (Queue-length p.scheduler.streams) => 0)
+                           (check (queue-length p.scheduler.streams) => 0)
                            (check p.closed? => #f))))
                      ;; Do not use a local open here: it has its own pre-admission
                      ;; reaper and would repair the bug before checking capacity.
@@ -1005,7 +1005,7 @@
                              (check e2.staging? => #t)
                              (check e1.control.state => 'staging)
                              (check e2.control.state => 'staging)
-                             (check (Queue-length p.scheduler.controls) => 0)
+                             (check (queue-length p.scheduler.controls) => 0)
                              (check e1.id => 0)
                              (check e2.id => 0)
                              (check p.scheduler.control-frames => 2)
@@ -1023,7 +1023,7 @@
                              (check e1.done? => #f)
                              (check e1.pending? => #t)
                              (check e1.control.state => 'staging)
-                             (check (Queue-length p.scheduler.controls) => 0)
+                             (check (queue-length p.scheduler.controls) => 0)
                              (check p.scheduler.control-frames => 2)
                              (check p.scheduler.control-bytes => (* 2 (+ frame-header-size 4096))))
                            ;; More than one receive window must cross the sibling:
@@ -1067,7 +1067,7 @@
                              (check e2.staging? => #t)
                              (check e1.control.state => 'staging)
                              (check e2.control.state => 'staging)
-                             (check (Queue-length p.scheduler.controls) => 0)
+                             (check (queue-length p.scheduler.controls) => 0)
                              (check p.scheduler.control-frames => 2)
                              (check p.scheduler.control-bytes => (* 2 (+ frame-header-size 4096))))
                            (api-record! control 'release e1.protocol)
@@ -1083,7 +1083,7 @@
                              (check e2.control.bytes => #u8())
                              (check p.scheduler.control-frames => 0)
                              (check p.scheduler.control-bytes => 0)
-                             (check (Queue-length p.scheduler.controls) => 0))))
+                             (check (queue-length p.scheduler.controls) => 0))))
                        (begin
                          (api-record! control 'release "/opening/staging-first/v0")
                          (api-record! control 'release "/opening/staging-second/v0"))))))
@@ -1138,7 +1138,7 @@
                              (check e1.control.state => 'staging)
                              (check e2.control.state => 'released)
                              (check e2.phase => 'sent)
-                             (check (Queue-length p.scheduler.controls) => 0)
+                             (check (queue-length p.scheduler.controls) => 0)
                              (check e1.id => 0)
                              (check e2.id => 1)
                              (check p.local-open-id => 1))

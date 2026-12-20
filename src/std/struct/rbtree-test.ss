@@ -3,13 +3,44 @@
 ;;; :std/struct/rbtree test
 
 (import :std/struct/rbtree
+        (only-in :std/error contract-violation-error?)
         :std/iter
         :std/test)
 (export rbtree-test)
 
 
+(definstance Counters (RBTreeOf :symbol :fixnum))
+
+(def (copy-counters (tree : Counters))
+  => Counters
+  (rbtree-copy tree))
+
 (def rbtree-test
   (test-suite "test :std/struct/rbtree"
+    (test-case "typed tree persists across copies and updates"
+      (def t (:> Counters (list->rbtree symbol-cmp '((b . 2) (a . 1)))))
+      (def copy (copy-counters t))
+      (def updated (rbtree-put t 'c 3))
+      (def removed (rbtree-remove updated 'a))
+      (def put! (car [rbtree-put!]))
+      (def update! (car [rbtree-update!]))
+      (check (Counters? copy) => #t)
+      (check (Counters? updated) => #t)
+      (check (Counters? removed) => #t)
+      (check (rbtree->list removed) => '((b . 2) (c . 3)))
+      (rbtree-clear! copy)
+      (check (rbtree->list t) => '((a . 1) (b . 2)))
+      (check (put! t 42 3) =>! contract-violation-error?)
+      (check (hash-put! (HashTable t) 'a "bad") =>! contract-violation-error?)
+      (check (update! t 'a (lambda (_) 'bad)) =>! contract-violation-error?)
+      (check (rbtree-ref t 'a) => 1)
+      (check (eq? (rbtree-ref t 'c absent-value) absent-value) => #t))
+
+    (test-case "the query sentinel can also be stored"
+      (def t (RBTree -))
+      (rbtree-put! t 1 absent-value)
+      (check (eq? (rbtree-ref t 1) absent-value) => #t))
+
     (test-case "test rbtree ops"
       (def t (RBTree -))
       (check (rbtree-empty? t) => #t)
@@ -79,7 +110,7 @@
         (t.set! 4 'd)
         (check (t.ref 4 #f) => 'd)
         ;; update! (applies proc to existing value)
-        (t.update! 1 symbol->string 'x)
+        (t.update! 1 (lambda (v) (if (symbol? v) (symbol->string v) v)) 'x)
         (check (t.ref 1 #f) => "a")
         ;; update! on missing key: proc receives the default value
         (t.update! 10 (lambda (v) (list 'was v)) 'missing)
@@ -108,6 +139,13 @@
             (check (t3.ref 1 #f) => #f)
             (t3.set! 99 'z)
             (check (t3.ref 99 #f) => 'z)))
+        ;; The tree's methods already return wrapped tables.
+        (let ((snapshot (hash-copy t))
+              (empty (hash-new t)))
+          (check (hash-ref snapshot 3) => 'c)
+          (check (hash-length empty) => 0)
+          (hash-put! empty 3 'z)
+          (check (hash-ref t 3) => 'c))
         ;; clear!
         (t.clear!)
         (check (rbtree-empty? t-raw) => #t)

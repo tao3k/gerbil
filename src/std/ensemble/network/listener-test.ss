@@ -16,9 +16,9 @@
 
 (defclass TestListenerMonitor
   ((thread : :thread := (current-thread))
-   (listeners : :list := [])
-   (clients : :list := [])
-   (accepted : :list := [])
+   (listeners : List := [])
+   (clients : List := [])
+   (accepted : List := [])
    (reject-first? : :boolean := #f)
    (close-self? : :boolean := #f)
    (fail-accept? : :boolean := #f)

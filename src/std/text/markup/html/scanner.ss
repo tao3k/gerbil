@@ -8,7 +8,7 @@
 ;;; by transcribing the state machine: text, attribute values and names are
 ;;; bulk scans, and the program counter implies most other states.
 (import :std/error
-        (only-in :std/struct/rbtree RBTree make-RBTree rbtree-ref rbtree-put! string-cmp)
+        (only-in :std/struct/rbtree RBTreeOf rbtree-ref rbtree-put! string-cmp)
         (only-in :std/encoding/utf8
                  &put-utf8!
                  &utf8-sequence-length
@@ -73,6 +73,8 @@
 (defconst html-token-doctype 6)
 (defconst html-token-pi 7)
 
+(definstance HTMLAtomTree (RBTreeOf :string :fixnum))
+
 ;;; The token html-tokenizer-next! returned is left in the registers below,
 ;;; valid until the next call:
 ;;; - characters: UTF-8 text-bytes[text-start, text-end) of text-chars
@@ -117,7 +119,7 @@
    (names           :- :vector)   ; HTMLNameEntry table (open addressing)
    (name-count      :- :fixnum)   ; names interned in this tokenizer
    (atom-names      :- :vector)   ; name of atom known-atom-count + 1 + k at k
-   (overflow        :? RBTree)    ; names past max-probes, or #f
+   (overflow        :? HTMLAtomTree)    ; names past max-probes, or #f
    (seen            :- :vector)   ; atom -> serial of the last tag with that attribute
    (serial          :- :fixnum))  ; serial of the current tag
   final: #t)
@@ -167,7 +169,7 @@
   (let (x (fx- (fxior b #x20) (ascii #\a)))
     (and (fx>= x 0) (fx< x 26))))
 
-(def (text-table (stops :- :list)) => :u8vector
+(def (text-table (stops :- List)) => :u8vector
   (make-byte-table
    (lambda (b)
      (cond
@@ -219,7 +221,7 @@
 (defconst name-nul 3)            ; NUL, including the sentinel
 (defconst name-stop 4)
 
-(def (name-table (stops :- :list)) => :u8vector
+(def (name-table (stops :- List)) => :u8vector
   (make-byte-table
    (lambda (b)
      (cond
@@ -260,7 +262,8 @@
                  (s  :- :fixnum)
                  (e  :- :fixnum)) => :fixnum
   (let ((buf tz.buf))
-    (let loop ((k s) (n 0))
+    (let loop ((k s :- :fixnum) (n 0 :- :fixnum))
+      => :fixnum
       (cond
        ((fx>= k e) n)
        ((fx< (##u8vector-ref buf k) #x80) (loop (fx+ k 1) n))
@@ -302,7 +305,8 @@
                     (replace-nul? :- :boolean)) => :fixnum
   (let (buf tz.buf)
     (set! tz.scratch.whi 0)
-    (let loop ((seg s) (j s) (n 0))
+    (let loop ((seg s) (j s) (n 0 :- :fixnum))
+      => :fixnum
       (if (fx< j e)
         (let (b (##u8vector-ref buf j))
           (cond
@@ -397,9 +401,9 @@
         (loop (fx+ k 1))))
     (set! tz.names new)))
 
-(def (overflow-tree (tz :- HTMLTokenizer)) => RBTree
+(def (overflow-tree (tz :- HTMLTokenizer)) => HTMLAtomTree
   (or tz.overflow
-      (let (tree (make-RBTree string-cmp))
+      (let (tree (HTMLAtomTree string-cmp))
         (set! tz.overflow tree)
         tree)))
 
@@ -498,7 +502,7 @@
                     (loop (fx+ k 1))))))))
 
 (def (html-atom-name (tz   :- HTMLTokenizer)
-                     (atom :- :fixnum)) => :string
+                     (atom :- :fixnum)) => (:- :string)
   (if (fx<= atom known-atom-count)
     (##vector-ref known-atom-names atom)
     (##vector-ref tz.atom-names (fx- atom (fx+ known-atom-count 1)))))
@@ -540,7 +544,8 @@
                 (table :- :u8vector)) => :fixnum
   (let ((buf tz.buf)
         (end tz.end))
-    (let loop ((k j) (h h) (plain? #t))
+    (let loop ((k j :- :fixnum) (h h) (plain? #t))
+      => :fixnum
       (let* ((b (##u8vector-ref buf k))
              (c (##u8vector-ref table b)))
         (cond
@@ -551,6 +556,7 @@
             (when (fx= len 0)
               (invalid-utf8 k))
             (let hash ((m 0) (h h))
+              => :fixnum
               (if (fx< m len)
                 (hash (fx+ m 1) (fnv h (##u8vector-ref buf (fx+ k m))))
                 (loop (fx+ k len) h plain?)))))
@@ -591,7 +597,8 @@
                             (k          :- :fixnum)
                             (attribute? :- :boolean)) => :fixnum
   (let (buf tz.buf)
-    (let loop ((node node) (k k) (best-end -1) (best-value 0))
+    (let loop ((node node) (k k :- :fixnum) (best-end -1 :- :fixnum) (best-value 0))
+      => :fixnum
       (let* ((v (##u16vector-ref entity-node-value node))
              (best-end (if (fx> v 0) k best-end))
              (best-value (if (fx> v 0) v best-value))
@@ -627,7 +634,7 @@
          (b (##u8vector-ref buf k))
          (hex? (or (fx= b (ascii #\x)) (fx= b (ascii #\X))))
          (start (if hex? (fx+ k 1) k)))
-    (let loop ((j start) (code 0))
+    (let loop ((j start :- :fixnum) (code 0))
       (let* ((b (##u8vector-ref buf j))
              (digit (cond
                      ((and (fx>= b (ascii #\0)) (fx<= b (ascii #\9))) (fx- b (ascii #\0)))
@@ -744,6 +751,7 @@
   (let ((buf tz.buf)
         (end tz.end))
     (let loop ((j i) (seg i) (n 0) (rewritten? #f))
+      => :fixnum
       (defrule (resume k m) (loop k seg m rewritten?))
       (let* ((j (skip-plain buf table j))
              (c (##u8vector-ref table (##u8vector-ref buf j))))
@@ -833,6 +841,7 @@
   (let ((buf tz.buf)
         (end tz.end))
     (let loop ((j i) (state script-plain) (n 0) (rewrite? #f))
+      => :fixnum
       (defrule (other s)
         (cond
          ((fx<= s script-escaped) s)
@@ -897,6 +906,7 @@
   (let ((buf tz.buf)
         (end tz.end))
     (let loop ((j i) (n 0) (rewrite? #f))
+      => :fixnum
       (defrule (resume k m) (loop k m rewrite?))
       (let* ((j (skip-plain buf cdata-class j))
              (c (##u8vector-ref cdata-class (##u8vector-ref buf j))))
@@ -971,6 +981,7 @@
   (let ((buf tz.buf)
         (end tz.end))
     (let loop ((j i) (seg i) (n 0) (rewritten? #f))
+      => :fixnum
       (defrule (resume k m) (loop k seg m rewritten?))
       (let* ((j (skip-plain buf table j))
              (c (##u8vector-ref table (##u8vector-ref buf j))))
@@ -1008,6 +1019,7 @@
         (end tz.end)
         (table unquoted-class))
     (let loop ((j i) (seg i) (n 0) (rewritten? #f))
+      => :fixnum
       (defrule (resume k m) (loop k seg m rewritten?))
       (let* ((j (skip-plain buf table j))
              (c (##u8vector-ref table (##u8vector-ref buf j))))
@@ -1210,6 +1222,7 @@
           (emit e))
          (else (loop (fx+ e 1))))))
     (def (identifier k q public?)
+      => :fixnum
       (let loop ((e k))
         (let (b (##u8vector-ref buf e))
           (defrule (set-id!)
@@ -1240,6 +1253,7 @@
           (set! tz.force-quirks? #t)
           (bogus k)))))
     (def (after-identifier k public?)
+      => :fixnum
       (let* ((k (skip-space buf k))
              (b (##u8vector-ref buf k)))
         (cond

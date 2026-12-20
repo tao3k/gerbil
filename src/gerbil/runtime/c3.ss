@@ -21,7 +21,7 @@ namespace: #f
                    struct: (struct? (lambda (_) #f))
                    eq: (eq eq?)
                    get-name: (get-name identity))
-  => :values
+  => (Values :t :t)
   (c4-linearize* (reverse rhead) (list supers)
                  get-precedence-list: get-precedence-list
                  suffix: struct?
@@ -55,7 +55,7 @@ namespace: #f
                     super-suffix: (super-suffix (lambda (x) (find suffix? (cdr (get-precedence-list x)))))
                     eq: (eq eq?)
                     get-name: (get-name identity))
-  => :values
+  => (Values :t :t)
   (set! parents (remove-nulls! parents)) ;; allow but remove nulls, e.g. [(get-supers)] when no supers
   (cond
    ((null? parents) ;; 0 parents: it's a base class

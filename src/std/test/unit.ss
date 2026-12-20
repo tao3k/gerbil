@@ -87,7 +87,7 @@
 
 (defrule (do-check-output ctx expr output)
   (do-check! ctx expr
-    (let ((expected-output (: output :string))
+    (let ((expected-output output : :string)
           (capture (open-output-u8vector)))
       (parameterize ((current-output-port capture))
         expr)
@@ -102,7 +102,7 @@
 
 (defrule (do-check-output-u8vector ctx expr output)
   (do-check! ctx expr
-    (let ((expected-output (: output :u8vector))
+    (let ((expected-output output : :u8vector)
           (capture (open-output-u8vector)))
       (parameterize ((current-output-port capture))
         expr)
@@ -134,8 +134,8 @@
    (with-syntax
        ((where
          (cond
-          ((or (stx-source #'ctx)
-               (stx-source stx))
+          ((or (AST-locat #'ctx)
+               (AST-locat stx))
            => (lambda (locat)
                 (call-with-output-string "" (cut ##display-locat locat #t <>))))
           (else

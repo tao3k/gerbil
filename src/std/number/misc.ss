@@ -11,8 +11,15 @@
         floor-align ceiling-align
         real->sign
         uint? sint? positive-integer?
-        uint1? uint8? uint16? uint32? uint64?
-        sint8? sint16? sint32? sint64?
+        uint1?
+        (rename: u8? uint8?)
+        (rename: u16? uint16?)
+        (rename: u32? uint32?)
+        (rename: u64? uint64?)
+        (rename: s8? sint8?)
+        (rename: s16? sint16?)
+        (rename: s32? sint32?)
+        (rename: s64? sint64?)
         n-bits->n-u8 uint-length-in-u8 sint-length-in-u8
         uint-below?
         uint-of-length?
@@ -42,11 +49,12 @@
   (((x : :real)) => :real x)
   (() +inf.0)
   (l => :real (xmin/list l)))
-(def (xmin/list (l : :list)) => :real
-  (reduce xmin +inf.0 l))
+(def (xmin/list (l : List)) => :real
+  (: (reduce xmin +inf.0 l) :real))
 (defrule (xmin! x y ...)
   (set! x (xmin x y ...)))
-(def (xmin/map (f : :procedure) (l : :list) (base : :real := +inf.0)) => :real
+(def (xmin/map (f : :procedure) (l : List) (base : :real := +inf.0))
+  => (:- :real)
   (let/cc return
     (when (eqv? base -inf.0) (return -inf.0))
     (for-each (lambda (i)
@@ -61,11 +69,12 @@
   (((x : :real)) => :real x)
   (() -inf.0)
   (l => :real (xmax/list l)))
-(def (xmax/list (l : :list)) => :real
-  (reduce xmax -inf.0 l))
+(def (xmax/list (l : List)) => :real
+  (: (reduce xmax -inf.0 l) :real))
 (defrule (xmax! x y ...)
   (set! x (xmax x y ...)))
-(def (xmax/map (f : :procedure) (l : :list) (base : :real := -inf.0)) => :real
+(def (xmax/map (f : :procedure) (l : List) (base : :real := -inf.0))
+  => (:- :real)
   (let/cc return
     (when (eqv? base +inf.0) (return +inf.0))
     (for-each (lambda (i)
@@ -102,7 +111,7 @@
     (l (post-increment! n (apply + l)))))
 
 (def (integer-part (real : :real)) => :integer
-  (if (exact-integer? real) real (inexact->exact (truncate real))))
+  (if (exact-integer? real) real (:- (inexact->exact (truncate real)) :integer)))
 
 (def (fractional-part (real : :real)) => :real
   (if (exact-integer? real) 0 (- real (integer-part real))))
@@ -123,32 +132,8 @@
 (definline (uint1? (n : :t)) => :boolean
   (or (eq? n 0) (eq? n 1)))
 
-(definline (uint8? (n : :t)) => :boolean
-  (and (nonnegative-fixnum? n) (fx<= n 255)))
-
-(definline (uint16? (n : :t)) => :boolean
-  (and (nonnegative-fixnum? n) (fx<= n 65535)))
-
-(definline (uint32? (n : :t)) => :boolean
-  (and (exact-integer? n) (<= 0 n (@eval (1- (expt 2 32))))))
-
-(definline (uint64? (n : :t)) => :boolean
-  (and (exact-integer? n) (<= 0 n (@eval (1- (expt 2 64))))))
-
 (definline (sint? (n : :t)) => :boolean
   (exact-integer? n))
-
-(definline (sint8? (n : :t)) => :boolean
-  (and (fixnum? n) (fx<= -128 n 127)))
-
-(definline (sint16? (n : :t)) => :boolean
-  (and (fixnum? n) (fx<= -32768 n 32767)))
-
-(definline (sint32? (n : :t)) => :boolean
-  (and (exact-integer? n) (<= (- (expt 2 31)) n (@eval (1- (expt 2 31))))))
-
-(definline (sint64? (n : :t)) => :boolean
-  (and (exact-integer? n) (<= (- (expt 2 63)) n (@eval (1- (expt 2 63))))))
 
 (definline (positive-integer? (n : :t)) => :boolean
   (and (exact-integer? n) (positive? n)))
@@ -215,7 +200,8 @@
 
 ;; Given integers a and b, return values x y d such that
 ;; d is (non-negative) gcd of a and b, and a*x+b*y=d
-(def (bezout (a : :integer) (b : :integer)) => :values
+(def (bezout (a : :integer) (b : :integer))
+  => (:- (Values :integer :integer :integer))
   (def (eea a b) ;; Extended Euclid's Algorithm, where b is non-negative
     (if (zero? b)
       (if (negative? a) (values -1 0 (- a)) (values 1 0 a))
@@ -245,7 +231,7 @@
               (n :~ not-zero? : :integer)) => :integer
   (let-values (((x _ d) (bezout b n))) ;; b*x+n*y=d
     (when (= d 0) (error "divisor is zero modulo" b n))
-    (let-values (((q r) (floor/ a d))) ;; a = d*q+r = b*x*q + q*y*n +r ;; 0<=r<d
+    (let-values (((q r) (:- (floor/ a d) (Values :integer :integer)))) ;; 0 <= r < d
       (unless (= r 0) (error "integers do not divide modulo" a b n))
       (* x q))))
 
@@ -254,8 +240,8 @@
                     (x : :integer)
                     (e : :integer)
                     (n : :integer)) => :integer
-  (if (zero? n) (* a (expt x e))
-      (letrec (f (lambda (a x e)
+  (if (zero? n) (: (* a (expt x e)) :integer)
+      (letrec (f (lambda ((a :- :integer) x e)
                    (if (zero? e)
                      a
                      (let (he (half e))
@@ -282,7 +268,8 @@
 ;; largest natural integer n such that b**n <= a
 (def (integer-log (a :~ positive-integer? :- :integer)
                   (b :~ valid-base? :- :integer)) => :integer
-  (def (downward q n p bs)
+  (def (downward q (n :- :integer) p bs)
+    => :integer
     ;; q is a divided n times by b already, b**p is too large to divide q,
     ;; and the earlier powers of b are in bs
     (def pp (half p))
@@ -292,6 +279,7 @@
                                ((nq nn) (if (zero? qq) (values q n) (values qq (+ n pp)))))
                    (downward nq nn pp br)))))
   (def (upward a bp p bps) ;; find a power of 2, p, such that b to the power 2*p is greater than a
+    => :integer
     (define-values (q r) (floor/ a bp))
     (if (zero? q)
       (downward a (1- p) p bps)
@@ -307,21 +295,26 @@
 
 ;; return (values q p) such a=q*2**p and q is odd
 ;; : Integer* -> Integer* Nat
-(def (factor-out-powers-of-2 (n :~ not-zero? : :integer)) => :values
+(def (factor-out-powers-of-2 (n :~ not-zero? : :integer))
+  => (Values :integer :fixnum)
   (let (p (first-set-bit n))
     (values (arithmetic-shift n (- p)) p)))
 
 ;; return (values q p) such a=q*b**p and b does not divide q
 ;; : Integer* Nat -> Integer* Nat
 (def (factor-out-powers (a :~ not-zero? : :integer)
-                        (b :~ valid-base? :- :integer)) => :values
+                        (b :~ valid-base? :- :integer))
+  => (Values :integer :integer)
   (def (downward a bp p n bps) ;; we know (what remains of) a is not divisible by bp*bp
+    ;; floor/ on exact integers and addition of exponents both preserve exactness.
+    => (:- (Values :integer :integer))
     (define-values (q r) (floor/ a bp))
     (define-values (aa nn) (if (zero? r) (values q (+ n p)) (values a n)))
     (match bps
       ([] (values aa nn))
       ([bbp . bbps] (downward aa bbp (half p) nn bbps))))
   (def (upward a bp p n bps) ;; find a power of 2, p, such that b to the power p doesn't divide a
+    => (Values :integer :integer)
     (define-values (q r) (floor/ a bp))
     (if (zero? r)
       (upward q (* bp bp) (+ p p) (+ n p) (cons bp bps))

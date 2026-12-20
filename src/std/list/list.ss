@@ -412,11 +412,15 @@
 
 ;;; REDUCE and REDUCE-RIGHT only use RIDENTITY in the empty-list case.
 ;;; These cannot meaningfully be n-ary.
-(def (reduce (f : :procedure) ridentity (lis : :list))
+(def (reduce (f : :procedure)
+             ridentity
+             (lis : List))
   (if (null? lis) ridentity
       (foldl f (car lis) (cdr lis))))
 
-(def (reduce-right (f : :procedure) ridentity (lis : :list))
+(def (reduce-right (f : :procedure)
+                   ridentity
+                   (lis : List))
   (if (null? lis) ridentity
       (let recur ((head (car lis)) (lis (cdr lis)))
 	(if (pair? lis)

@@ -20,16 +20,16 @@
 (interface (PeekableReader Reader)
   ;; reads a single byte
   ;; returns the byte or eof object
-  (read-u8) => :t
+  (read-u8) => (U :fixnum :eof)
   ;; peeks the next byte
   ;; returns the byte or eof object
-  (peek-u8) => :t)
+  (peek-u8) => (U :fixnum :eof))
 
 (deftype @BufferedReader BufferedReader)
 (interface (BufferedReader PeekableReader)
   ;; puts back some bytes previously read; can also inject bytes.
   ;; - previous-input is a u8 or a list of u8s injected back into the buffer
-  (put-back (previous-input :~ (previous-input? fixnum?)))
+  (put-back (previous-input : (U :fixnum (List :fixnum))))
   => :void
 
   ;; skips the next count bytes of input

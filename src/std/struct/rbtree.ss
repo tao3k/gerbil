@@ -9,7 +9,7 @@
         :std/interface
         :std/iter/interface
         :std/iter/iterators)
-(export RBTree RBTree? make-RBTree
+(export RBTreeOf RBTree RBTree? make-RBTree
         rbtree-ref rbtree-get
         rbtree-put! rbtree-put
         rbtree-update! rbtree-update
@@ -32,42 +32,66 @@
         RBTree-cmp)
 
 ;; rbtree structure
-(defstruct RBTree (root (cmp :- :procedure))
-  final: #t constructor: :init!)
+(deftemplate {K V} RBTreeOf
+  (struct ()
+    (root
+     (cmp : (Fn (K K) :t)))
+    final: #t constructor: :init!))
 
-(defmethod {:init! RBTree}
+(definstance RBTree (RBTreeOf :t :t))
+
+(defmethod {:init! RBTreeOf::template}
   (lambda (self (cmp : :procedure) (root +empty+))
     (struct-instance-init! self root cmp)))
 
-(def (rbtree-ref (t : RBTree) key (default absent-obj))
-  (let (r (tree-ref t.cmp t.root key default))
-    (if (eq? r absent-obj)
-      (raise-unbound-key rbtree-ref t key)
-      r)))
+(def* {K V D} rbtree-ref
+  (((t : (RBTreeOf K V)) (key : K))
+   => (:- V)
+   (cond ((tree-find t.cmp t.root key) => &Tree-value)
+         (else (raise-unbound-key rbtree-ref t key))))
+  (((t : (RBTreeOf K V)) (key : K) (default : D))
+   => (:- (U V D))
+   (cond ((tree-find t.cmp t.root key) => &Tree-value)
+         (else default))))
 
-(def (rbtree-get (t : RBTree) key)
+(def {K V} (rbtree-get (t   : (RBTreeOf K V))
+                       (key : K))
+  => (Maybe V)
   (rbtree-ref t key #f))
 
-(def (rbtree-put! (t : RBTree) key value)
+(def {K V} (rbtree-put! (t     : (RBTreeOf K V))
+                        (key   : K)
+                        (value : V))
   => :void
   (set! t.root (tree-insert t.cmp t.root key value))
   (void))
 
-(def (rbtree-put (t : RBTree) key value)
-  => RBTree
-  (RBTree t.cmp (tree-insert t.cmp t.root key value)))
+(def {K V} (rbtree-put (t     : (RBTreeOf K V))
+                       (key   : K)
+                       (value : V))
+  => (:- (RBTreeOf K V))
+  (let (new (rbtree-copy t))
+    (set! new.root (tree-insert t.cmp t.root key value))
+    new))
 
-(def (rbtree-update! (t : RBTree) key (update : :procedure) (default (void)))
-  => :void
-  (let (value (rbtree-ref t key default))
-    (rbtree-put! t key (update value))))
+(def* {K V D} rbtree-update!
+  (((t : (RBTreeOf K V)) (key : K) (update : (Fn ((U V :void)) V)))
+   => :void
+   (rbtree-update! t key update #!void))
+  (((t : (RBTreeOf K V)) (key : K) (update : (Fn ((U V D)) V)) (default : D))
+   => :void
+   (rbtree-put! t key (update (rbtree-ref t key default)))))
 
-(def (rbtree-update (t : RBTree) key (update : :procedure) (default (void)))
-  => RBTree
-  (let (value (rbtree-ref t key default))
-    (rbtree-put t key (update value))))
+(def* {K V D} rbtree-update
+  (((t : (RBTreeOf K V)) (key : K) (update : (Fn ((U V :void)) V)))
+   => (:- (RBTreeOf K V))
+   (rbtree-update t key update #!void))
+  (((t : (RBTreeOf K V)) (key : K) (update : (Fn ((U V D)) V)) (default : D))
+   => (:- (RBTreeOf K V))
+   (rbtree-put t key (update (rbtree-ref t key default)))))
 
-(def (rbtree-remove! (t : RBTree) key)
+(def {K V} (rbtree-remove! (t   : (RBTreeOf K V))
+                           (key : K))
   => :void
   (cond
    ((tree-delete t.cmp t.root key)
@@ -75,33 +99,37 @@
          (set! t.root new-root))))
   (void))
 
-(def (rbtree-remove (t : RBTree) key)
-  => RBTree
+(def {K V} (rbtree-remove (t   : (RBTreeOf K V))
+                          (key : K))
+  => (:- (RBTreeOf K V))
   (cond
    ((tree-delete t.cmp t.root key)
     => (lambda (new-root)
-         (RBTree t.cmp new-root)))
+         (let (new (rbtree-copy t))
+           (set! new.root new-root)
+           new)))
    (else t)))
 
-(def (rbtree-empty? (t : RBTree))
+(def {K V} (rbtree-empty? (t : (RBTreeOf K V)))
   => :boolean
   (Empty? t.root))
 
-(def (rbtree-copy (t : RBTree))
-  => RBTree
-  (RBTree t.cmp t.root))
+(def {Q} (rbtree-copy (t :~ RBTreeOf::instance? : Q))
+  => (:- Q)
+  (struct-copy t))
 
-(def (rbtree-clear! (t : RBTree))
+(def {K V} (rbtree-clear! (t : (RBTreeOf K V)))
   => :void
   (set! t.root +empty+)
   (void))
 
 ;; O(n) — rbtree does not track size; add a size field to the struct for O(1) if needed
-(def (rbtree-size (t : RBTree))
-  => :fixnum
+(def {K V} (rbtree-size (t : (RBTreeOf K V)))
+  => (:- :fixnum)
   (rbtree-fold (lambda (_k _v r) (fx1+ r)) 0 t))
 
-(def (rbtree-for-each (proc : :procedure) (t : RBTree))
+(def {K V} (rbtree-for-each (proc : (Fn (K V) :t))
+                            (t    : (RBTreeOf K V)))
   => :void
   (let loop ((root t.root))
     => :void
@@ -113,7 +141,8 @@
       ((Empty)
        (void)))))
 
-(def (rbtree-for-eachr (proc : :procedure) (t : RBTree))
+(def {K V} (rbtree-for-eachr (proc : (Fn (K V) :t))
+                             (t    : (RBTreeOf K V)))
   => :void
   (let loop ((root t.root))
     => :void
@@ -125,7 +154,10 @@
       ((Empty)
        (void)))))
 
-(def (rbtree-fold (proc : :procedure) iv (t : RBTree))
+(def {K V I R} (rbtree-fold (proc : (Fn (K V (U I R)) R))
+                            (iv   : I)
+                            (t    : (RBTreeOf K V)))
+  => (:- (U I R))
   (let (r iv)
     (rbtree-for-each
      (lambda (k v)
@@ -133,7 +165,10 @@
      t)
     r))
 
-(def (rbtree-foldr (proc : :procedure) iv (t : RBTree))
+(def {K V I R} (rbtree-foldr (proc : (Fn (K V (U I R)) R))
+                             (iv   : I)
+                             (t    : (RBTreeOf K V)))
+  => (:- (U I R))
   (let (r iv)
     (rbtree-for-eachr
      (lambda (k v)
@@ -141,23 +176,19 @@
      t)
     r))
 
-(def (rbtree->list (t : RBTree))
-  => :list
-  (:- (rbtree-foldr
-       (lambda (k v r) (cons (cons k v) r))
-       [] t)
-      :list))
+(def {K V} (rbtree->list (t : (RBTreeOf K V)))
+  => (:- (AList K V))
+  (rbtree-foldr (lambda (k v r) (cons (cons k v) r)) [] t))
 
-(def (rbtree->listr (t : RBTree))
-  => :list
-  (:- (rbtree-fold
-       (lambda (k v r) (cons (cons k v) r))
-       [] t)
-      :list))
+(def {K V} (rbtree->listr (t : (RBTreeOf K V)))
+  => (:- (AList K V))
+  (rbtree-fold (lambda (k v r) (cons (cons k v) r)) [] t))
 
-(def (list->rbtree (cmp : :procedure) (lst : :list))
-  => RBTree
-  (let (t (RBTree cmp))
+(def {K V :> Result : (RBTreeOf K V) := RBTree}
+  (list->rbtree (cmp : :procedure)
+                (lst :^ (AList K V)))
+  => Result
+  (let (t (Result cmp))
     (for-each
       (match <>
         ([k . v] (rbtree-put! t k v)))
@@ -173,7 +204,7 @@
     ((Empty) stack)))
 
 ;; The initial stack for in-order iteration from the root.
-(def (iterator-head (t : RBTree))
+(def (iterator-head (t : RBTreeOf::template))
   (push-left [] t.root))
 
 (defstruct RBTreeIterator (stack (value :- :procedure))
@@ -190,26 +221,36 @@
            (self.value key value))))
        (else #!eof)))))
 
-(def (in-rbtree-keys (t : RBTree))
+(def {K V} (in-rbtree-keys (t : (RBTreeOf K V)))
   => Iterator
   (Iterator (make-RBTreeIterator (iterator-head t) (lambda (k _) k))))
 
-(def (in-rbtree-values (t : RBTree))
+(def {K V} (in-rbtree-values (t : (RBTreeOf K V)))
   => Iterator
   (Iterator (make-RBTreeIterator (iterator-head t) (lambda (_ v) v))))
 
-(implement Iterable RBTree
+(implement Iterable RBTreeOf::template
   (iter (lambda (self)
           (Iterator (make-RBTreeIterator (iterator-head self) cons)))))
 
-(implement HashTable RBTree
-  (ref      (lambda (self key default) (rbtree-ref self key default)))
+;; Table supplies the result parameter when the tree is viewed through its interface.
+(def {K V D} (rbtree-table-ref (self    :- RBTreeOf::template)
+                               (key     : K)
+                               (default : D))
+  => (:- (U V D))
+  (rbtree-ref self key default))
+
+(implement Table::template RBTreeOf::template
+  (ref      rbtree-table-ref)
   (set!     (lambda (self key val) (rbtree-put! self key val)))
   (update!  (lambda (self key proc default) (rbtree-update! self key proc default)))
   (delete!  (lambda (self key) (rbtree-remove! self key)))
   (for-each (lambda (self proc) (rbtree-for-each proc self)))
   (copy     (lambda (self) (HashTable (rbtree-copy self))))
-  (new      (lambda (self size-hint) (HashTable (RBTree self.cmp))))
+  (new      (lambda (self size-hint)
+              (let (new (rbtree-copy self))
+                (rbtree-clear! new)
+                (HashTable new))))
   (clear!   (lambda (self) (rbtree-clear! self)))
   (length   (lambda (self) (rbtree-size self))))
 
@@ -223,8 +264,8 @@
       => :fixnum
       (using (i :- :fixnum)
         (if (fx< i len)
-          (let ((ca (:- (##string-ref a i) :char))
-                (cb (:- (##string-ref b i) :char)))
+          (let ((ca (##string-ref a i) :- :char)
+                (cb (##string-ref b i) :- :char))
             (if (eq? ca cb)
               (lp (fx+ i 1))
               (fx- (char->integer ca) (char->integer cb))))
@@ -328,14 +369,14 @@
              (let (b1 (ins b))
                (Tree 'black a b1 yk y)))))))))
 
-(def (tree-ref cmp root key default)
+(def (tree-find cmp root key)
   (let loop ((root root))
     (match root
-      ((Empty) default)
-      ((Tree c a b yk y)
+      ((Empty) #f)
+      ((Tree _ a b yk _)
        (dispatch-on-key (cmp key yk)
          (loop a)
-         y
+         root
          (loop b))))))
 
 (def (tree-delete cmp root key)

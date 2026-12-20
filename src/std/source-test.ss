@@ -5,6 +5,12 @@
 
 (def source-test
   (test-suite "test :std/source"
+    (test-case "source macros follow nested syntax"
+      (defsyntax (generated-location stx)
+        (let (origin (datum->syntax #f 'origin (##make-locat "generated.ss" 42 #f)))
+          (with-syntax ((ctx (datum->syntax #f 'target origin)))
+            #'[(this-source-file ctx) (this-source-position ctx) (this-source-location ctx)])))
+      (check-equal? (generated-location) ["generated.ss" 42 (##make-locat "generated.ss" 42 #f)]))
     (test-case "simple tests"
       (check-equal? this-position ;; position of "this-source-position" on top of file.
                     #x00140002) ;; Line 8 (7 counting from from 0), column 21, in Gambit encoding.

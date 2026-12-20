@@ -20,12 +20,12 @@
 
 (interface (DB Driver)
   ;; execute an SQL statement
-  (exec! (sql : :string) (args : :list))
+  (exec! (sql : :string) (args : List))
   => :void
 
   ;; perform a query
-  (query (sql : :string) (args : :list))
-  => :list
+  (query (sql : :string) (args : List))
+  => List
 
   ;; begin a transaction
   (begin!)
@@ -43,7 +43,7 @@
 ;; SQL (preared) Statement interface
 (interface (Statement Closer)
   ;; bind arguments to a statement
-  (bind! (args : :list))
+  (bind! (args : List))
   => :void
 
   ;; execute a statement

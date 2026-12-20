@@ -10,6 +10,9 @@ package: gerbil/core
 
 (export #t)
 
+;;; Sugar-1 builds the binding and control forms needed to write Sugar-2. At
+;;; this point procedure definitions and transformers use lambda% directly. The
+;;; later layers can use the extended lambda syntax.
 (module Sugar-1
   (export #t)
 
@@ -36,6 +39,9 @@ package: gerbil/core
        (syntax-rules ()
          ((_ . args) fender body)))))
 
+  ;; The procedure shorthand here lets us define the lambda transformer itself.
+  ;; Sugar-3 introduces defsyntax once lambda is available at the transformer's
+  ;; phase.
   (defrules defsyntax% ()
     ((_ (id . args) body ...)
      (identifier? #'id)
@@ -62,6 +68,9 @@ package: gerbil/core
      (let-values (hd)
        (recur rest body ...))))
 
+  ;; A named let immediately applies a recursive procedure. Keep @loop around
+  ;; the entire application so the compiler sees both the initial arguments and
+  ;; the recursive binding.
   (defrules let ()
     ((_ id ((var arg) ... . rest) body ...)
      (identifier? #'id)
@@ -84,6 +93,9 @@ package: gerbil/core
     ((_ hd body ...)
      (~let letrec*-values hd body ...)))
 
+  ;; Normalize the single-binding shorthand and (values ...) heads once for the
+  ;; four let forms. The supplied values form determines the scope of the
+  ;; initializers.
   (defsyntax% (~let stx)
     (define-values (let-head?)
       (lambda% (x)
@@ -121,20 +133,29 @@ package: gerbil/core
      (let ($e x)
        (if $e $e (recur . rest)))))
 
-  (defrules cond (else =>)
-    ((_) #!void)
-    ((_ (else body ...))
+  ;; Share the clause walk with the typed prelude. The receive macro controls
+  ;; just the (test => K) case, where a typed binding can carry information from
+  ;; the test into an inline receiver.
+  (defrule (cond . clauses)
+    (~cond ~cond-receive . clauses))
+
+  (defrule (~cond-receive test K tail)
+    (let ($e test)
+      (if $e (K $e) tail)))
+
+  (defrules ~cond (else =>)
+    ((_ receive) #!void)
+    ((_ receive (else body ...))
      (let () body ...))
-    ((_ (else . _) . _)
+    ((_ receive (else . _) . _)
      (syntax-error "bad syntax; misplaced else"))
-    ((recur (test) . rest)
+    ((recur receive (test) . rest)
      (let ($e test)
-       (if $e $e (recur . rest))))
-    ((recur (test => K) . rest)
-     (let ($e test)
-       (if $e (K $e) (recur . rest))))
-    ((recur (test body ...) . rest)
-     (if test (let () body ...) (recur . rest))))
+       (if $e $e (recur receive . rest))))
+    ((recur receive (test => K) . rest)
+     (receive test K (recur receive . rest)))
+    ((recur receive (test body ...) . rest)
+     (if test (let () body ...) (recur receive . rest))))
 
   (defrules when ()
     ((_ test expr rest ...)
@@ -154,11 +175,17 @@ package: gerbil/core
   (defrules compilation-target? ()
     ((_ sym) (eq? (current-compilation-target) 'sym))))
 
+;;; Sugar-2 defines the procedure syntax used by the rest of the prelude. It
+;;; also chooses how to implement case while the clause datums are available at
+;;; expansion time.
 (module Sugar-2
   (import Sugar-1 (phi: +1 Sugar-1))
   (export #t)
 
   ;; begin with lambda
+  ;; Simple argument lists go straight to lambda%. For optional and keyword
+  ;; arguments, separate the body from argument dispatch. @rich-lambda
+  ;; identifies the generated group for the compiler's arm lifting pass.
   (defsyntax% (lambda stx)
     (define (simple-lambda? hd)
       (stx-andmap identifier? hd))
@@ -274,6 +301,8 @@ package: gerbil/core
             (if (stx-null? rest) ids (cons rest ids))
             stx)))))
 
+    ;; Put the user body in one procedure that receives all positional
+    ;; arguments, including the values of any defaults.
     (define (generate-opt-primary pre opt tail body)
       (with-syntax (((pre ...)
                      pre)
@@ -283,6 +312,9 @@ package: gerbil/core
                     (body body))
         #'(lambda% (pre ... opt ... . tail) . body)))
 
+    ;; Build a case-lambda arm for each accepted positional arity. Each arm
+    ;; supplies just the missing arguments before calling the shared
+    ;; implementation.
     (define (generate-opt-dispatch primary pre opt tail)
       (cons (list pre (generate-opt-clause primary pre opt))
             (generate-opt-dispatch* primary pre opt tail)))
@@ -321,6 +353,8 @@ package: gerbil/core
                    (syntax/loc stx
                      (apply primary pre ... opt ... tail)))))))))
 
+    ;; Nest the bindings in formal order so a later default can refer to earlier
+    ;; arguments.
     (define (generate-opt-clause primary pre opt)
       (let recur ((opt-rest opt) (right '()))
         (if (pair? opt-rest)
@@ -341,6 +375,9 @@ package: gerbil/core
             (syntax/loc stx
               (primary pre ... opt ...))))))
 
+    ;; Extract keyword values from the dispatch table and pass them to the body
+    ;; as arguments. Testing against absent-value distinguishes an omitted
+    ;; argument from an explicit #f.
     (define (generate-kw-primary key kwargs args body)
       (define (make-body kwargs kwvals)
         (if (pair? kwargs)
@@ -367,17 +404,25 @@ package: gerbil/core
             (lambda (kwvar kwval ... . args)
               body))))
 
+      ;; Without #!key the body can't see the table, so the entry is marked
+      ;; with the keywords it accepts: the compiler may then call it with the
+      ;; arguments as they are and look for those keywords itself.
       (define (make-dispatch main)
         (with-syntax* ((kwvar (or key (syntax-local-introduce '@@keywords)))
+                       ((kw ...) (map car kwargs))
                        ((get-kw ...)
                         (map (lambda% (kwarg)
                                (with-syntax ((key (car kwarg)))
                                  #'(symbolic-table-ref kwvar 'key absent-value)))
                              kwargs))
-                       (main main))
-          (syntax/loc stx
-            (lambda (kwvar . args)
-              (apply main kwvar get-kw ... args)))))
+                       (main main)
+                       (entry
+                        (syntax/loc stx
+                          (lambda (kwvar . args)
+                            (apply main kwvar get-kw ... args)))))
+          (if key
+            #'entry
+            #'(begin-annotation (@kw-entry kw ...) entry))))
 
       (with-syntax* ((main-id (genident 'kw-lambda-main))
                      (dispatch (make-dispatch #'main-id))
@@ -396,6 +441,9 @@ package: gerbil/core
                     ($args (genident 'args)))
         #'(lambda% $args (apply keyword-dispatch 'pht K $args))))
 
+    ;; Find a table size at expansion time that gives each declared keyword its
+    ;; own position. The runtime dispatcher can then check a candidate with a
+    ;; single probe.
     (define (generate-kw-table kws)
       (let rehash ((pht (make-vector (length kws) #f)))
         (let lp ((rest kws))
@@ -430,8 +478,9 @@ package: gerbil/core
                       (dispatch
                        (syntax/loc stx
                          (case-lambda clause ...))))
-         #'(let-values ((($primary) primary))
-             dispatch)))
+         #'(begin-annotation @rich-lambda
+             (let-values ((($primary) primary))
+               dispatch))))
       ((_ hd . body)
        (kw-lambda? #'hd)
        (with-syntax* ((_ (check-duplicate-bindings #'hd))
@@ -446,9 +495,12 @@ package: gerbil/core
                        (stx-wrap-source
                         (generate-kw-dispatch #'$primary kwargs (not key))
                         (stx-source stx))))
-         #'(let-values ((($primary) primary))
-             dispatch)))))
+         #'(begin-annotation @rich-lambda
+             (let-values ((($primary) primary))
+               dispatch))))))
 
+  ;; Peel one argument list from a curried head at a time. For example, (def ((f
+  ;; x) y) body) becomes (def (f x) (lambda (y) body)).
   (defrules def ()
     ((_ ((head . rest) . args) body ...)
      (def (head . rest)
@@ -482,6 +534,9 @@ package: gerbil/core
      (identifier-list? #'hd)
      (define-values hd expr)))
 
+  ;; Save the key once, including for clauses that pass it to a receiver. ~case
+  ;; separates the datums from their bodies and chooses a dispatch strategy
+  ;; based on the number and kinds of datums.
   (defrules case ()
     ((_ expr clause ...)
      (let ($e expr)
@@ -567,6 +622,8 @@ package: gerbil/core
                       cont E)))))
             (_ default)))))
 
+    ;; Assign one index per clause. Several datums can lead to the same body
+    ;; without duplicating that body in the expansion.
     (define (datum-dispatch-index datums)
       (let lp ((rest datums) (ix 0) (r '()))
         (syntax-case rest ()
@@ -587,6 +644,9 @@ package: gerbil/core
                     (lp (cdr rest)))))
             #f))))
 
+    ;; Find a modulus with no collisions among the clause datums. Other inputs
+    ;; can still hit an occupied entry, so the generated code must compare the
+    ;; key with the stored datum before using its index.
     (define (generate-hash-dispatch-table indexes hash-e)
       (let lp ((len (*  2 (length indexes))))
         (let* ((hs (map (lambda% (x) (hash-e (car x))) indexes))
@@ -855,6 +915,8 @@ package: gerbil/core
           (else
            (generate-generic-dispatch #'e datums dispatch default)))))))
 
+  ;; Choose the comparison for each literal when generating a short sequence of
+  ;; tests.
   (defsyntax% (~case-test stx)
     (syntax-case stx ()
       ((_ datum e)
@@ -869,6 +931,9 @@ package: gerbil/core
           (else
            #'(equal? 'datum e)))))))
 
+  ;; Once a key has matched, x is a valid clause index. Split large groups by
+  ;; index and emit the last few alternatives directly. The offset d keeps the
+  ;; indices relative to the original group.
   (defrules ~case-dispatch ()
     ((_ x K ...)
      (~case-dispatch* 0 x K ...)))
@@ -930,7 +995,13 @@ package: gerbil/core
      (letrec ((id (lambda hd body ...)))
        id)))
 
-  (defsyntax% (alet stx)
+  (defrule (alet . args)
+    (~alet let . args))
+
+  ;; In alet, evaluate the initializers into temporaries in parallel scope. Bind
+  ;; the user names only if every result is true. The caller supplies let or its
+  ;; typed counterpart so the test and binding logic stays shared.
+  (defsyntax% (~alet stx)
     (define (let-bind? x)
       (syntax-case x ()
         ((hd e) (let-head?  #'hd))
@@ -948,37 +1019,35 @@ package: gerbil/core
          (stx-andmap identifier? #'ids))
         (_ (identifier? x))))
 
-    (define (let-head x)
-      (syntax-case x (values)
-        ((values . ids) #'ids)
-        (_ (list x))))
-
     (syntax-case stx ()
-      ((recur (hd e) . body)
+      ((recur bind (hd e) . body)
        (let-head? #'hd)
-       #'(recur ((hd e)) . body))
-      ((_ ((e)) body ...)       ; fast path for alet* test expressions
+       #'(recur bind ((hd e)) . body))
+      ((_ bind ((e)) body ...)       ; fast path for alet* test expressions
        #'(and e (let () body ...)))
-      ((_ (bind ...) body ...)
-       (stx-andmap let-bind? #'(bind ...))
+      ((_ bind (clause ...) body ...)
+       (stx-andmap let-bind? #'(clause ...))
        (with-syntax* ((((hd e) ...)
-                       (stx-map let-bind #'(bind ...)))
+                       (stx-map let-bind #'(clause ...)))
                       (($e ...)
-                       (gentemps #'(hd ...)))
-                      ((hd-bind ...)
-                       (stx-map let-head #'(hd ...))))
-         #'(let-values ((($e) e) ...)
+                       (gentemps #'(hd ...))))
+         #'(bind (($e e) ...)
              (and $e ...
-                  (let-values ((hd-bind $e) ...)
+                  (bind ((hd $e) ...)
                     body ...)))))))
 
-  (defrules alet* ()
-    ((_ ()) #t)
-    ((_ () body ...)
+  (defrule (alet* . args)
+    (~alet* alet . args))
+
+  ;; Each alet* step guards the next initializer and makes its bindings visible
+  ;; there. A clause containing just an expression acts as a test.
+  (defrules ~alet* ()
+    ((_ bind ()) #t)
+    ((_ bind () body ...)
      (let () body ...))
-    ((recur (hd . rest) body ...)
-     (alet (hd)
-       (recur rest body ...))))
+    ((recur bind (hd . rest) body ...)
+     (bind (hd)
+       (recur bind rest body ...))))
 
   (defalias and-let* alet*)
 
@@ -1000,6 +1069,27 @@ package: gerbil/core
      (cons x (recur . xs)))
     ((_ . tl) tl))
 
+  ;; #"text ${datum} text", or #$tag"text ${datum} text", where the tag is a procedure or a macro
+  (defrules @template ()
+    ((_ #f texts datum ...)
+     (~template () texts datum ...))
+    ((_ tag texts datum ...)
+     (tag 'texts datum ...)))
+
+  (defrules ~template ()
+    ((_ () (text)) text)
+    ((_ parts (""))
+     (string-template . parts))
+    ((_ (part ...) (text))
+     (string-template part ... text))
+    ((recur (part ...) ("" . texts) datum . data)
+     (recur (part ... datum) texts . data))
+    ((recur (part ...) (text . texts) datum . data)
+     (recur (part ... text datum) texts . data)))
+
+  ;; force accepts an ordinary value, so a literal needs no promise. Only a
+  ;; delayed computation needs to choose between the ordinary and atomic
+  ;; constructors.
   (defrules delay (quote)
     ((_ datum)
      (stx-datum? #'datum)
@@ -1053,6 +1143,8 @@ package: gerbil/core
   (defrules <> ())
   (defrules <...> ()))
 
+;;; Sugar-3 can now define transformers using the same procedure syntax at both
+;;; phases.
 (module Sugar-3
   (import Sugar-1 Sugar-2 (phi: +1 Sugar-1 Sugar-2))
   (export #t)
@@ -1066,6 +1158,8 @@ package: gerbil/core
      (identifier? #'id)
      (define-syntax id expr)))
 
+  ;; Introduce stx in the definition's context so the clauses can refer to their
+  ;; entire input by that name.
   (defsyntax (defsyntax-case stx)
     (syntax-case stx ()
       ((_ name (lit ...) clause ...)
@@ -1075,6 +1169,8 @@ package: gerbil/core
                (syntax-case $stx (lit ...)
                  clause ...)))))))
 
+  ;; A constant is an identifier macro that substitutes a quoted datum at each
+  ;; use.
   (defrules defconst (quote)
     ((_ id (quote expr))
      (identifier? #'id)

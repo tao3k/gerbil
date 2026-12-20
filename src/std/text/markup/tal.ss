@@ -22,7 +22,7 @@
   ;; (values text path line column), line and column (0-based) where the
   ;; text starts in path, or path #f.
   (def (template-source stx kind spec)
-    (let* ((locat (stx-source stx))
+    (let* ((locat (AST-locat stx))
            (container (and locat (##locat-container locat)))
            (source-path (and container (##container->path container))))
       (if (eq? kind file:)
@@ -31,7 +31,7 @@
           (values (call-with-input-file [path: path char-encoding: 'UTF-8]
                     (lambda (port) (or (read-line port #f) "")))
                   path 0 0))
-        (let* ((locat (stx-source spec))
+        (let* ((locat (AST-locat spec))
                (position (and locat (##locat-start-position locat))))
           (values (stx-e spec)
                   source-path

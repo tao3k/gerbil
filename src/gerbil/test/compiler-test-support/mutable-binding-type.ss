@@ -1,9 +1,9 @@
 (def var [])
 
-(def (get-var) => :list
+(def (get-var) => List
   var)
 
-(def (set-var! (o : :list))
+(def (set-var! (o : List))
   (set! var o))
 
 (def (set-vars! . args)

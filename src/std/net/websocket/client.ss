@@ -13,12 +13,13 @@
         ./socket)
 (export websocket-connect)
 
-(def (websocket-connect (url              : :t)
-                        redirect:         (redirect          : :boolean := #f)
-                        headers:          (headers           : :list := [])
-                        ssl-context:      (ssl-context       :~ SSL_CTX?                            :- :foreign := (default-client-ssl-context))
-                        protocol:         (proto             :~ (lambda (p) (or (not p) (string? p))) :- :t       := #f)
-                        max-frame-size:   (max-frame-size    : :fixnum := default-max-frame-size))
+;; HTTP checks the complete header list before connecting.
+(def (websocket-connect (url : :t)
+                        redirect:       (redirect       :  :boolean := #f)
+                        headers:        (headers        :^ (AList :string :string) := [])
+                        ssl-context:    (ssl-context    :~ SSL_CTX? :- :foreign := (default-client-ssl-context))
+                        protocol:       (proto          :? :string := #f)
+                        max-frame-size: (max-frame-size :  :fixnum := default-max-frame-size))
   => WebSocket
   (let* ((nonce (random-bytes 16))
          (nonce64 (base64-encode nonce))
@@ -27,19 +28,19 @@
                    ["Sec-Websocket-Key" . nonce64]
                    ["Sec-Websocket-Version" . +websocket-version+]
                    (if proto [["Sec-Websocket-Protocol" . proto]] []) ...
-                   (or headers []) ...])
+                   :: headers])
          (req (http-get url
                         headers: headers
                         follow-redirects: redirect
                         ssl-context: ssl-context)))
     (try
-     (let (status (Request-status req))
+     (let (status req.status)
        (unless (fx= status 101)
          (raise-io-error websocket-connect
                          "Unexpected server response"
                          url status (utf8->string (Request-content req)))))
 
-     (let* ((rheaders (Request-headers req))
+     (let* ((rheaders req.headers)
             (Sec-Websocket-Protocol (aget "Sec-Websocket-Protocol" rheaders))
             (accept64 (aget "Sec-Websocket-Accept" rheaders))
             (verify64 (base64-encode
@@ -59,9 +60,7 @@
                              "bad server response; unexpected protocol"
                              url Sec-Websocket-Protocol))))
 
-       (WebSocket (make-websocket (Request-sock req)
-                                  (Request-reader req)
-                                  (Request-writer req)
+       (WebSocket (make-websocket req.sock req.reader req.writer
                                   #f    ; client socket
                                   Sec-Websocket-Protocol
                                   max-frame-size)))
@@ -70,8 +69,8 @@
        (Request-close req)
        (raise e)))))
 
-(def (websocket-verify-headers! (url      : :t)
-                                (rheaders : :list))
+(def (websocket-verify-headers! (url      :  :t)
+                                (rheaders :- (AList :string :string)))
   => :void
   (let ((Connection (aget "Connection" rheaders))
         (Upgrade (aget "Upgrade" rheaders))

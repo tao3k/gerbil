@@ -59,9 +59,9 @@
 
 ;; dns addresses
 (defstruct (DNSAddress Address)
-  ((host :- :string)
-   (port :- :fixnum)
-   (resolved :- :list))
+  ((host     :- :string)
+   (port     :- :fixnum)
+   (resolved :- (List InetAddress)))
   transparent: #t
   acyclic: #t
   constructor: :init!

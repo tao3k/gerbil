@@ -126,11 +126,15 @@
       (fail scram-client-final-server-message!
             "Malformed server message; missing verifier or error" msg)))))
 
-(def (scram-Hi (hmac : :procedure) (passwd : :string) (salt : :u8vector) (count : :fixnum))
+(def (scram-Hi (hmac   : (Fn (:u8vector :u8vector) :u8vector))
+               (passwd : :string)
+               (salt   : :u8vector)
+               (count  : :fixnum))
   => :u8vector
   (let* ((key (string->utf8 passwd))
          (u1 (hmac key (u8vector-append salt '#u8(0 0 0 1)))))
-    (let lp ((i 1) (ui u1) (hi u1))
+    (let lp ((i 1) (ui u1) (hi u1 : :u8vector))
+      => :u8vector
       (if (fx< i count)
         (let* ((ui+1 (hmac key ui))
                (hi+1 (bytes-xor ui+1 hi)))
@@ -152,7 +156,7 @@
       (BUG 'bytes-xor "Cannot xor bytes; length mismatch" a b))))
 
 (def (scram-parse-message (msg : :string))
-  => :list
+  => (AList :string (Maybe :string))
   (try
    (map (lambda (str)
           (cond

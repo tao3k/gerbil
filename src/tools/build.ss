@@ -8,6 +8,7 @@
     "gxtest"
     "gxpkg"
     "gxtags"
+    "gxprof"
 
     "gxhttpd/opt"
     "gxhttpd/config"
@@ -21,8 +22,6 @@
 
 #;(defbuild-script
   '(
-    "gxprof"
-
     "gxensemble/opt"
     "gxensemble/util"
     "gxensemble/cmd"

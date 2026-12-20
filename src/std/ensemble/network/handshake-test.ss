@@ -53,7 +53,7 @@
                             (client : StreamSocket)
                             (peer : :procedure)
                             (body : :procedure)
-                            (wait : :real := 10)) => :list
+                            (wait : :real := 10)) => List
     (let ((joined? #f)
           (worker (spawn
                    (lambda ()
@@ -150,7 +150,7 @@
     (check candidate.committed? => committed?)
     (check-exception (Reader-read candidate.reader (make-u8vector 1) 0 1 1) Closed?))
 
-  (def (handshake-test-writers (group : :thread-group)) => :list
+  (def (handshake-test-writers (group : :thread-group)) => List
     (filter (lambda ((thread : :thread))
               (eq? (thread-name thread) 'network-handshake-write))
             (thread-group->thread-list group)))

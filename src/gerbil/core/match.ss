@@ -15,7 +15,15 @@ package: gerbil/core
                 syntax-local-match-macro?
                 match-pattern?))
 
+;; The public macros at the end bind each input expression once. At expansion
+;; time we parse each pattern, collect its variables, then generate tests with
+;; explicit success and failure continuations. The compiler can use the @match
+;; annotations to optimize that control flow.
 (begin-syntax
+
+  ;; A match macro has a pattern interpretation in addition to its ordinary
+  ;; expression expansion. Only bindings of this class receive the match:
+  ;; request from the parser.
   (defclass (match-macro macro-object) ()
     id: gerbil/core#match-macro::t)
 
@@ -23,6 +31,9 @@ package: gerbil/core
     (and (identifier? stx)
          (match-macro? (syntax-local-value stx false))))
 
+  ;; Keep identifiers and expressions as syntax in the tagged tree. The
+  ;; generator needs their original bindings when it emits predicates, accessors
+  ;; and the variables introduced by the pattern.
   ;; private
   (def (parse-match-pattern stx (match-stx #f))
     (def (parse1 hd)
@@ -157,6 +168,8 @@ package: gerbil/core
                [datum: (stx-e #'datum)])
         (_ (parse-error hd))))
 
+    ;; Each ordinary element consumes a pair. An ellipsis records both the
+    ;; repeated pattern and the pattern for the remaining tail.
     (def (parse-list body)
       (syntax-case body ()
         ((:: tl)
@@ -176,6 +189,8 @@ package: gerbil/core
           (else
            (parse-error body))))))
 
+    ;; A fixed sequence can use direct indexed reads. Reuse the list matcher for
+    ;; patterns that need to split the sequence.
     (def (parse-vector body)
       (if (simple-vector? body)
         [simple: (stx-map parse1 body)]
@@ -206,6 +221,8 @@ package: gerbil/core
 
     (parse1 stx))
 
+  ;; The shorthand in with needs to distinguish a single pattern binding from a
+  ;; group of bindings. Only a syntax error means the candidate failed to parse.
   (def (match-pattern? stx)
     (call/cc
       (lambda (E)
@@ -217,6 +234,8 @@ package: gerbil/core
                (E! e))))
          (lambda () (parse-match-pattern stx) #t)))))
 
+  ;; Collect the formals of the success continuation. For a repeated subpattern
+  ;; this also determines which values the loop must accumulate.
   (def (match-pattern-vars ptree)
     (def (loop ptree vars K)
       (syntax-case ptree ()
@@ -281,6 +300,9 @@ package: gerbil/core
 
     (loop ptree [] values))
 
+  ;; K and E are pieces of generated code. For example, (? pred pat) tests pred
+  ;; and matches pat against the original target. With (? pred => pat) we bind
+  ;; the result once and match that value on success. Both use E on failure.
   (def (generate-match1 stx tgt ptree K E)
     (def (generate1 tgt ptree K E)
       (with-syntax ((target tgt))
@@ -397,6 +419,9 @@ package: gerbil/core
            ['let #'((id target)) K])
           ((any:) K))))
 
+    ;; Accumulate each variable in reverse order. On the first mismatch, pass
+    ;; the still unconsumed suffix to the rest of the pattern and reverse the
+    ;; accumulators once. The failing element may match the next pattern.
     (def (generate-splice tgt hd rest K E)
       (with-syntax* (((var ...)
                       (match-pattern-vars hd))
@@ -429,6 +454,8 @@ package: gerbil/core
                         loop-E))))
             ($loop target init ...))))
 
+    ;; The surrounding shape test justifies the unchecked reads. Each successful
+    ;; subpattern continues with the next offset.
     (def (generate-simple-vector tgt body start ref K E)
       (let recur ((rest body) (off start))
         (syntax-case rest ()
@@ -443,6 +470,8 @@ package: gerbil/core
                           E)]))
           (_ K))))
 
+    ;; Convert once for the list matcher. struct->list puts the descriptor
+    ;; before the fields, so skip that first element.
     (def (generate-list-vector tgt body ->list K E)
       (with-syntax* (($tgt (genident 'e))
                      (target tgt)
@@ -459,6 +488,8 @@ package: gerbil/core
         ['let #'(($tgt target->list))
           (generate1 #'$tgt body K E)]))
 
+    ;; The predicate guards all field reads. A positional pattern can stop after
+    ;; a prefix of the fields.
     (def (generate-struct info tgt body K E)
       (syntax-case body ()
         ((simple: body)
@@ -485,6 +516,8 @@ package: gerbil/core
                             E)])))
           (_ K))))
 
+    ;; Enumerate the inherited fields first, in the order used to construct the
+    ;; structure. Resolve the unchecked accessors while expanding the pattern.
     (def (struct-field-accessors info)
       (let recur ((next [info]))
         (if (null? next)
@@ -496,6 +529,8 @@ package: gerbil/core
                                (raise-syntax-error #f "no accessor for struct slot" stx info slot)))
                          (!class-type-slots ti)))))))
 
+    ;; A class pattern selects fields by keyword. Resolve only the requested
+    ;; slots and diagnose an unknown name at the pattern.
     (def (generate-class info tgt body K E)
       ['if [(!class-type-predicate info) tgt]
         (generate-class-body info tgt body K E)
@@ -520,6 +555,9 @@ package: gerbil/core
 
     (generate1 tgt ptree K E))
 
+  ;; match* is the common clause generator. Check the pattern count against the
+  ;; number of inputs and collect clauses in reverse order so each clause can
+  ;; refer to its successor.
   (def (generate-match* stx tgt-lst clauses)
     (def (parse-body hd-len)
       (let lp ((rest clauses) (r []))
@@ -555,6 +593,9 @@ package: gerbil/core
                                     stx #'hd))))
           (_ r))))
 
+    ;; Keep the inputs and original patterns for the final diagnostic. @abort
+    ;; tells the compiler that exhausting the alternatives cannot return a value
+    ;; to the enclosing expression.
     (def (generate-body body)
       (with-syntax* (($E (genident 'E))
                      ((target ...)
@@ -575,6 +616,8 @@ package: gerbil/core
                           body))))
         #'(begin-annotation @match match-expr)))
 
+    ;; Bind each remaining alternative once as a failure continuation. Several
+    ;; tests in the preceding pattern may branch to the same alternative.
     (def (generate-clauses rest E)
       (syntax-case rest ()
         ((hd)
@@ -597,6 +640,8 @@ package: gerbil/core
                     rest-body))))))
         (_ ['begin-annotation '@match-body E])))
 
+    ;; A clause succeeds only after every target matches. Pass the bound
+    ;; variables to a single copy of the user's body.
     (def (generate1 clause body E)
       (with-syntax (($K (genident 'K))
                     ((var ...)
@@ -623,6 +668,8 @@ package: gerbil/core
 
     (generate-body (parse-body (stx-length tgt-lst))))
 
+  ;; Give each ordinary match clause a one-element pattern list. Preserve the
+  ;; special position of else.
   (def (generate-match stx tgt clauses)
     (def (reclause clause)
       (syntax-case clause (else)
@@ -635,6 +682,8 @@ package: gerbil/core
 
     (generate-match* stx [tgt] (stx-map reclause clauses))))
 
+;; The <> form makes a unary procedure. The <...> form matches a list of all
+;; arguments. An ordinary match saves its input before trying any alternatives.
 (defsyntax (match stx)
   (syntax-case stx (<> <...>)
     ((_ <> . clauses)
@@ -669,6 +718,8 @@ package: gerbil/core
        #'(let (($e e) ...)
            body)))))
 
+;; with is a single-clause match*. Nesting with forms for with* brings each
+;; pattern's variables into scope for subsequent initializers.
 (defrules with ()
   ((_ () body ...)
    (let () body ...))
@@ -685,6 +736,9 @@ package: gerbil/core
   ((_ () body ...)
    (let () body ...)))
 
+;; Expand compound predicates with short-circuit evaluation. In the procedure
+;; forms, => passes the test result to K and :: can pass the original object or
+;; a projection of it.
 (defrules ? (and or not =>)
   ((recur (and pred ...) obj)
    (and (recur pred obj) ...))
@@ -709,6 +763,8 @@ package: gerbil/core
      (and (recur pred $obj)
           (K (proc $obj))))))
 
+;; The parser adds match: to request the pattern transformer. Strip that marker
+;; before applying it so both transformers see the source form as written.
 (defrules defsyntax-for-match ()
   ((_ id match-e macro-e)
    (identifier? #'id)

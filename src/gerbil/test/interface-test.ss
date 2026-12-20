@@ -3,7 +3,10 @@
 ;;; interface unit-test
 (import :std/test
         :std/interface
-        (only-in :gerbil/runtime/error contract-violation-error?))
+        (only-in :gerbil/runtime/error contract-violation-error?)
+        (only-in :gerbil/runtime/interface interface-descriptor-methods interface-instance
+                 interface-subclass?
+                 resolve-interface-prototype with-prototype))
 (export interface-test)
 
 (defstruct X (x))
@@ -23,25 +26,34 @@
   (c x))
 
 (defmethod {a X}
-  (lambda (self arg) (+ (X-x self) arg)))
+  (lambda (self arg) (+ (X-x self) arg))
+  interface: A)
 (defmethod {b X}
-  (lambda (self arg) (- (X-x self) arg)))
+  (lambda (self arg) (- (X-x self) arg))
+  interface: B)
 (defmethod {c X}
-  (lambda (self arg) (* (X-x self) arg)))
+  (lambda (self arg) (* (X-x self) arg))
+  interface: C)
 
 (defmethod {a Y}
   (lambda (self arg)
-    (* (+ (X-x self) arg) (Y-y self))))
+    (* (+ (X-x self) arg) (Y-y self)))
+  interface: A)
 (defmethod {b Y}
   (lambda (self arg)
-    (* (- (X-x self) arg) (Y-y self))))
+    (* (- (X-x self) arg) (Y-y self)))
+  interface: B)
 (defmethod {c Y}
   (lambda (self arg)
-    (* (X-x self) (Y-y self) arg)))
+    (* (X-x self) (Y-y self) arg))
+  interface: C)
+
+(defstruct DynamicOnly ())
+(defmethod {a DynamicOnly} (lambda (self x) x))
 
 (interface KeywordMethod
   (combine (a : :fixnum) (b : :fixnum)
-           scale: (scale : :fixnum := 2))
+           scale: (scale 2 : :fixnum))
   => :fixnum)
 
 (defmethod {combine X}
@@ -50,10 +62,11 @@
   interface: KeywordMethod)
 
 (@implement KeywordMethod X)
+(defcall-interface-method KeywordMethod combine (combine-default obj a b))
 
 (interface RestMethods
-  (collect . args) => :list
-  (prepend (first : :fixnum) . args) => :list)
+  (collect . args) => List
+  (prepend (first : :fixnum) . args) => List)
 
 (defmethod {collect X}
   (lambda (self . args) (cons (X-x self) args))
@@ -63,13 +76,33 @@
   interface: RestMethods)
 (@implement RestMethods X)
 
-(definterface-extension-method RestMethods (extend self . args) => :list
+(definterface-extension-method RestMethods (extend self . args) => List
   (apply RestMethods-collect self args))
-(definterface-extension-method RestMethods (extend-from self (first : :fixnum) . args) => :list
+(definterface-extension-method RestMethods (extend-from self (first : :fixnum) . args) => List
   (cons first args))
 
 (def interface-test
   (test-suite "test :std/interface"
+    (test-case "late method binding preserves unrelated interface prototypes"
+      (defstruct CacheBase () abstract: #t)
+      (defstruct (Item CacheBase) ())
+      (defmethod {a Item} (lambda (_ x) x) interface: A)
+      (@implement A Item)
+      (let (item (Item))
+        (def (a-prototype)
+          (let ((values prototype _) (resolve-interface-prototype (@interface-descriptor A) item))
+            prototype))
+        (let (before (a-prototype))
+          (defmethod {b CacheBase} (lambda (_ x) x) interface: B)
+          (check (B-b (B item) 42) => 42)
+          (check (eq? before (a-prototype)) => #t))))
+    (test-case "adapt a wrapper through its abstract superclass"
+      (defstruct (Wrapper interface-instance) () abstract: #t)
+      (defstruct (View Wrapper) ())
+      (let* ((raw (make-X 10))
+             (view (make-View raw)))
+        (check (interface-subclass? View::t) => #t)
+        (check (A-a (A view) 2) => 12)))
     (test-case "nullable interface binding"
       (def evaluations 0)
       (def bodies 0)
@@ -79,16 +112,25 @@
             (set! bodies (+ bodies 1))
             (check (if obj (obj.a 1) #f) => (and value 2))
             (check (not obj) => (not value))))
-        (list #f (make-X 1) (A (make-X 1))))
-      (check evaluations => 3)
-      (check bodies => 3)
+        (list #f (A (make-X 1))))
+      (check evaluations => 2)
+      (check bodies => 2)
       (check (:? #f A) => #f)
-      (check-exception (using (obj 42 :? A) obj) interface-cast-error?)
+      (check-exception (:? (make-X 1) A) contract-violation-error?)
+      (check-exception (using (obj 42 :? A) obj) contract-violation-error?)
       (check-exception (using (obj #f :? A) (obj.?a 1)) contract-violation-error?))
+    (test-case "prototype calls enforce the method contract on raw and wrapped receivers"
+      (let (x (X 0))
+        (for-each
+         (lambda (obj)
+           (check (combine-default obj 3 4) => 14)
+           (check-exception (combine-default obj 3 "bad") contract-violation-error?))
+         [x (KeywordMethod x)])))
     (test-case "typed method positional and keyword arguments"
       (using (obj (KeywordMethod (make-X 0)) : KeywordMethod)
         (check (obj.combine 3 4) => 14)
-        (check (obj.combine 3 4 scale: 3) => 21)))
+        (check (obj.combine 3 4 scale: 3) => 21)
+        (check-exception (obj.combine 3 4 scale: "bad") contract-violation-error?)))
 
     (test-case "rest-only interface and extension methods"
       (using (obj (RestMethods (make-X 1)) : RestMethods)
@@ -125,6 +167,32 @@
          (lambda (proc)
            (check-exception (proc obj "bad") contract-violation-error?))
          [RestMethods-prepend RestMethods-extend-from])))
+
+    (test-case "a bare dynamic method cannot satisfy an interface"
+      (let (obj (DynamicOnly))
+        (check {obj.a 7} => 7)
+        (check (is-A? obj) => #f)
+        (check-exception (A obj) interface-cast-error?)))
+
+    (test-case "failed casts report the missing method on cache hits"
+      (defstruct Empty ())
+      (def (missing-method thunk)
+        (with-catch
+          (lambda (e)
+            (if (interface-cast-error? e)
+              (pgetq method: (error-irritants e))
+              (raise e)))
+          thunk))
+      (let* ((obj (Empty))
+             (a (car (interface-descriptor-methods (@interface-descriptor A))))
+             (descriptor (@interface-descriptor B))
+             (b (car (interface-descriptor-methods descriptor))))
+        (check (missing-method (cut A obj)) => a)
+        (check (missing-method (cut A obj)) => a)
+        (check (is-B? obj) => #f)
+        (check (missing-method (cut B obj)) => b)
+        (check (missing-method (cut resolve-interface-prototype descriptor obj)) => b)
+        (check (missing-method (cut with-prototype descriptor obj void void)) => b)))
 
     (test-case "test dispatch"
       (def x (make-X 1))

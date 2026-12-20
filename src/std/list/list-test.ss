@@ -3,12 +3,18 @@
 (import
   :std/error
   :std/list/list
+  :std/list/random
   :std/test)
 
 (def (copy-list lst) (foldr cons '() lst))
 
 (def list-test
   (test-suite "test :std/misc/list"
+    (test-case "random selection requires a nonempty list"
+      (check (list-random-ref [#f]) => #f)
+      (check-exception (list-random-ref []) ContractViolation?)
+      (check-exception (list-random-ref (cons 1 2)) type-exception?))
+
     (test-case "test same length"
       (for-each (lambda (a b)
                   (for-each (lambda (f) (check-equal? (f a b) #t))

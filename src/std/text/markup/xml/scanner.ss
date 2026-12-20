@@ -4,7 +4,7 @@
 ;;; Unchecked internals; :std/text/markup/xml/reader checks arguments and
 ;;; supplies the input buffer.
 (import :std/error
-        (only-in :std/struct/rbtree RBTree make-RBTree rbtree-ref rbtree-put! string-cmp)
+        (only-in :std/struct/rbtree RBTreeOf rbtree-get rbtree-put! string-cmp)
         (only-in :std/encoding/utf8
                  &put-utf8!
                  &utf8-encode
@@ -106,6 +106,15 @@
 
 ;;; state
 
+;;; The namespaces a prefix is bound to by the open elements, innermost
+;;; first; empty while it is unbound. Declarations push onto it and their
+;;; element's end pops them, so a lookup is a field read (expat's design).
+(defstruct XMLPrefixBinding
+  ((uris :- List))
+  final: #t)
+
+(definstance XMLPrefixTree (RBTreeOf :string XMLPrefixBinding))
+
 ;;; value is the result register: scanning procedures return the next index
 ;;; and leave the token they produced here, so no multiple values are
 ;;; allocated on the hot path.
@@ -117,10 +126,10 @@
    (names      :- :vector)   ; qname intern table (open addressing)
    (name-count :- :fixnum)
    (stack      :- :vector)   ; open element frames
-   (prefixes   :- :list)     ; (prefix . XMLPrefixBinding) of the first few prefixes
+   (prefixes   :- List)     ; (prefix . XMLPrefixBinding) of the first few prefixes
    (prefix-count :- :fixnum) ; entries in prefixes
-   (prefix-tree :? RBTree)   ; XMLPrefixBinding by prefix for the others, or #f
-   (declared   :- :list)     ; XMLPrefixBinding values the current start tag pushed
+   (prefix-tree :? XMLPrefixTree)   ; XMLPrefixBinding by prefix for the others, or #f
+   (declared   :- List)     ; XMLPrefixBinding values the current start tag pushed
    (default-ns :- :string)
    (pending    :- :vector)   ; start tag's prefixed and xmlns attributes
    (keep-space? :- :boolean) ; keep whitespace-only text
@@ -133,13 +142,6 @@
 (defconst kind-prefixed 1)
 (defconst kind-xmlns 2)          ; the attribute name xmlns
 (defconst kind-xmlns-prefix 3)   ; xmlns:prefix
-
-;;; The namespaces a prefix is bound to by the open elements, innermost
-;;; first; empty while it is unbound. Declarations push onto it and their
-;;; element's end pops them, so a lookup is a field read (expat's design).
-(defstruct XMLPrefixBinding
-  ((uris :- :list))
-  final: #t)
 
 ;;; Interned qualified name, keyed by its bytes.
 (defstruct XMLQNameEntry
@@ -237,6 +239,7 @@
 ;;; XML also rejects U+FFFE and U+FFFF.
 (defrule (high-run st buf j continuations loop)
   (let run ((k j) (n continuations))
+    => :fixnum
     (if (fx< (##u8vector-ref buf k) #x80)
       (loop k n)
       (let (len (xml-char-length st buf k))
@@ -331,7 +334,7 @@
                   (colon-ok? :- :boolean)) => :fixnum
   (let (buf st.buf)
     (defrule (bad) (scan-error st s "invalid name"))
-    (let loop ((i s) (start? #t) (colon -1))
+    (let loop ((i s :- :fixnum) (start? #t) (colon -1 :- :fixnum))
       (if (fx< i e)
         (let (b (##u8vector-ref buf i))
           (cond
@@ -438,7 +441,7 @@
 (def (scan-qname (st :- XMLScanner)
                  (i  :- :fixnum)) => :fixnum
   (let (buf st.buf)
-    (let loop ((j i) (h fnv-basis))
+    (let loop ((j i :- :fixnum) (h fnv-basis))
       (let (b (##u8vector-ref buf j))
         (if (name-byte? b)
           (loop (fx+ j 1) (fnv h b))
@@ -459,9 +462,9 @@
     (cond
      ((pair? rest)
       (if (string-same? prefix (##car (##car rest)))
-        (##cdr (##car rest))
+        (:- (##cdr (##car rest)) XMLPrefixBinding)
         (loop (##cdr rest))))
-     ((and st.prefix-tree (rbtree-ref st.prefix-tree prefix #f)))
+     ((alet (tree st.prefix-tree) (rbtree-get tree prefix)))
      (else
       (let (binding (make-XMLPrefixBinding (if (string=? prefix "xml") [xml-namespace-uri] [])))
         (if (fx< st.prefix-count max-listed-prefixes)
@@ -469,7 +472,7 @@
             (set! st.prefixes (cons (cons prefix binding) st.prefixes))
             (set! st.prefix-count (fx+ st.prefix-count 1)))
           (rbtree-put! (or st.prefix-tree
-                           (let (tree (make-RBTree string-cmp))
+                           (let (tree (XMLPrefixTree string-cmp))
                              (set! st.prefix-tree tree)
                              tree))
                        prefix binding))
@@ -597,6 +600,7 @@
   (let ((buf st.buf)
         (table attribute-class))
     (let loop ((j i) (continuations 0))
+      => :fixnum
       (let* ((j (skip-plain buf table j))
              (b (##u8vector-ref buf j))
              (c (##u8vector-ref table b)))
@@ -670,10 +674,10 @@
 ;;; that only errors pay for attribute positions.
 (def (attribute-offset (st    :- XMLScanner)
                        (i     :- :fixnum)
-                       (attrs :- :list)
+                       (attrs :- List)
                        (attr  :- XMLAttribute)) => :fixnum
   (let (buf st.buf)
-    (let loop ((j (skip-space buf i)) (rest attrs))
+    (let loop ((j (skip-space buf i) :- :fixnum) (rest attrs))
       (if (or (not (pair? rest)) (eq? (##car rest) attr))
         j
         (let* ((e (let name ((k j))
@@ -689,7 +693,7 @@
 (def (declare-namespaces! (st    :- XMLScanner)
                           (count :- :fixnum)
                           (start :- :fixnum)
-                          (attrs :- :list)) => :void
+                          (attrs :- List)) => :void
   (let loop ((k 0))
     (when (fx< k count)
       (using ((attr (##vector-ref st.pending (fx* 2 k)) :- XMLAttribute)
@@ -716,7 +720,7 @@
 ;;; Names the count pending attributes of attrs, the attributes of a start
 ;;; tag with its attributes from start.
 (def (resolve-attribute-names! (st    :- XMLScanner)
-                               (attrs :- :list)
+                               (attrs :- List)
                                (count :- :fixnum)
                                (start :- :fixnum)) => :void
   (let loop ((k 0))
@@ -748,7 +752,7 @@
 ;;; attribute-heavy XML (markup-benchmark.ss mode xml-read-attributes, SIZE
 ;;; 1000, ITERATIONS 300).
 (def (check-distinct-attributes! (st    :- XMLScanner)
-                                 (attrs :- :list)
+                                 (attrs :- List)
                                  (total :- :fixnum)
                                  (start :- :fixnum)) => :void
   (let (attr (if (fx<= total pairwise-attribute-limit)
@@ -819,6 +823,7 @@
   (let ((buf st.buf)
         (table text-class))
     (let loop ((j i) (continuations 0))
+      => :fixnum
       (let* ((j (skip-plain buf table j))
              (c (##u8vector-ref table (##u8vector-ref buf j))))
         (cond
@@ -853,7 +858,7 @@
 (def (scan-text/rewrite (st :- XMLScanner)
                         (i  :- :fixnum)) => :fixnum
   (let (buf st.buf)
-    (let loop ((seg i) (j i))
+    (let loop ((seg i :- :fixnum) (j i :- :fixnum))
       (let (c (##u8vector-ref text-class (##u8vector-ref buf j)))
         (cond
          ((fx= c class-plain)
@@ -1002,9 +1007,9 @@
                   (qs       :- :fixnum)
                   (qe       :- :fixnum)
                   (name     :- XMLName)
-                  (attrs    :- :list)
-                  (kids     :- :list)
-                  (declared :- :list)
+                  (attrs    :- List)
+                  (kids     :- List)
+                  (declared :- List)
                   (ns       :- :string)) => :void
   (let* ((stack st.stack)
          (base (fx* depth frame-size))
@@ -1320,7 +1325,7 @@
 ;;; Misc* after the root element: processing instructions are kept, comments
 ;;; and whitespace skipped.
 (def (scan-epilog (st :- XMLScanner)
-                  (i  :- :fixnum)) => :list
+                  (i  :- :fixnum)) => List
   (let ((buf st.buf)
         (end st.end))
     (let loop ((i i) (misc '()))

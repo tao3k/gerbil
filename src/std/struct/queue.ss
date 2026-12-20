@@ -5,91 +5,129 @@
         :std/interface
         :std/iter/interface
         :std/iter/iterators)
-(export Queue Queue?
+(export QueueOf Queue Queue?
         make-Queue
         Queue-length
+        queue-length
         queue-empty?
         non-empty-queue?
         enqueue!
         enqueue-front!
         dequeue!
         queue-peek
+        queue-remove!
+        queue-remove-all!
         queue->list
         QueueIterator QueueIterator?
         in-queue)
 
-(defstruct Queue ((front  :- :list)
-                  (back   :- :pair)
-                  (length :- :fixnum))
-  constructor: :init!
-  final: #t)
+(deftemplate {T} QueueOf
+  (struct ()
+    ((front  : (List T))
+     (back   : (Maybe (Pair T (List T))))
+     (length : :fixnum))
+    constructor: :init!
+    final: #t))
 
-(defmethod {:init! Queue}
+(definstance Queue (QueueOf :t))
+
+(defmethod {:init! QueueOf::template}
   (lambda (self)
     (set! self.front [])
     (set! self.length 0)))
 
-(def (queue-empty? (q : Queue))
+(def {T} (queue-length (q : (QueueOf T)))
+  => :fixnum
+  q.length)
+
+(def {T} (queue-empty? (q : (QueueOf T)))
   => :boolean
   (null? q.front))
 
-(def (non-empty-queue? (q : Queue))
+(def {T} (non-empty-queue? (q : (QueueOf T)))
   => :boolean
   (pair? q.front))
 
-(def (enqueue! (q : Queue) v)
+(def {T} (enqueue! (q : (QueueOf T))
+                   (v : T))
   => :void
-  (if (null? q.front)
-    (let (front [v])
-      (set! q.front front)
-      (set! q.back front)
-      (set! q.length 1))
-    (let (new-back [v])
-      (set! (cdr (:- q.back :pair)) new-back)
-      (set! q.back new-back)
-      (set! q.length (fx1+ q.length)))))
+  (let* ((back q.back) (cell [v]))
+    (set! q.back cell)
+    (if back (set! (cdr back) cell) (set! q.front cell))
+    (set! q.length (fx1+ q.length))))
 
-(def (enqueue-front! (q : Queue) v)
+(def {T} (enqueue-front! (q : (QueueOf T))
+                         (v : T))
   => :void
-  (if (queue-empty? q)
-    (enqueue! q v)
-    (let (new-front (cons v q.front))
-      (set! q.front new-front)
-      (set! q.length (fx1+ q.length)))))
+  (let (front (cons v q.front))
+    (unless (pair? q.front)
+      (set! q.back front))
+    (set! q.front front)
+    (set! q.length (fx1+ q.length))))
 
-(def (dequeue! (q : Queue) (default absent-value))
-  => :t
-  (cond
-   ((eq? q.front q.back)
-    (let (v (car q.front))
-      (set! q.front [])
-      (set! q.back #f)
-      (set! q.length 0)
-      v))
-   ((pair? q.front)
-    (let ((v (car (:- q.front :pair)))
-          (new-front (cdr (:- q.front :pair))))
-      (set! q.front new-front)
-      (set! q.length (fx1- q.length))
-      v))
-   ((eq? default absent-value)
-    (raise-context-error dequeue! "cannot dequeue; empty queue" q))
-   (else default)))
+(def (dequeue-cell! (q :- QueueOf::template))
+  (let (front q.front)
+    (and (pair? front)
+         (let (rest (cdr front))
+           (set! q.front rest)
+           (when (null? rest)
+             (set! q.back #f))
+           (set! q.length (fx1- q.length))
+           front))))
 
-(def (queue-peek (q : Queue) (default absent-obj))
-  => :t
-  (cond
-   ((pair? q.front)
-    (car (:- q.front :pair)))
-   ((eq? default absent-obj)
-    (raise-context-error queue-peek "cannot peek; empty queue" q))
-   (else default)))
+(def* {T D} dequeue!
+  (((q : (QueueOf T)))
+   => (:- T)
+   (cond ((dequeue-cell! q) => car)
+         (else (raise-context-error dequeue! "cannot dequeue; empty queue" q))))
+  (((q : (QueueOf T)) (default : D))
+   => (:- (U T D))
+   (cond ((dequeue-cell! q) => car)
+         (else default))))
 
-(def (queue->list (q : Queue))
-  => :list
+(def* {T D} queue-peek
+  (((q : (QueueOf T)))
+   => (:- T)
+   (let (front q.front)
+     (if (pair? front) (car front)
+       (raise-context-error queue-peek "cannot peek; empty queue" q))))
+  (((q : (QueueOf T)) (default : D))
+   => (:- (U T D))
+   (let (front q.front)
+     (if (pair? front) (car front) default))))
+
+(def (unlink-cell! (q :- QueueOf::template) prev next)
+  (if prev (set-cdr! prev next) (set! q.front next))
+  (when (null? next) (set! q.back prev))
+  (set! q.length (fx1- q.length)))
+
+(def {T} (queue-remove! (q       : (QueueOf T))
+                        (remove? : (Fn (T) :t)))
+  => :boolean
+  (let loop ((prev #f) (cell q.front))
+    (and (pair? cell)
+         (let (next (cdr cell))
+           (if (remove? (car cell))
+             (begin (unlink-cell! q prev next) #t)
+             (loop cell next))))))
+
+(def {T} (queue-remove-all! (q       : (QueueOf T))
+                            (remove? : (Fn (T) :t)))
+  => :fixnum
+  (let (length q.length)
+    (let loop ((prev #f) (cell q.front))
+      (when (pair? cell)
+        (let (next (cdr cell))
+          (if (remove? (car cell))
+            (begin (unlink-cell! q prev next) (loop prev next))
+            (loop cell next)))))
+    (fx- length q.length)))
+
+(def {T} (queue->list (q : (QueueOf T)))
+  => (:- (List T))
   (list-copy q.front))
 
-(defstruct QueueIterator ((q :- Queue))
+(defstruct QueueIterator ((q :- QueueOf::template))
   final: #t)
 
 (implement Iterator QueueIterator
@@ -101,11 +139,11 @@
 
 ;; Traverse the existing links without copying or consuming the queue.
 ;; This is not a snapshot; callers must not mutate the queue during iteration.
-(def (in-queue (q : Queue))
+(def {T} (in-queue (q : (QueueOf T)))
   => Iterator
   (__in-list q.front))
 
-(implement Iterable Queue
+(implement Iterable QueueOf::template
   (iter
    (lambda (self)
      (Iterator (make-QueueIterator self)))))

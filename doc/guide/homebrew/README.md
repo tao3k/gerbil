@@ -4,13 +4,16 @@
 brew install mighty-gerbils/gerbil/gerbil-scheme
 ```
 
-That will install the last point release + any fixes or updates.
+Check the installed version with `gerbil version`. The formula can
+target a different release from the development guide.
 
 
-## HEAD of master
+## Building from the tap's development source
 
-If you want to install the HEAD of master that can be done.
+To select the development source configured by the tap, use
 
 ```sh
 brew install --debug --verbose --HEAD mighty-gerbils/gerbil/gerbil-scheme
 ```
+
+For a specific branch or commit, follow [the macOS source build](../macos.md).

@@ -2,10 +2,9 @@
 ;;; © vyzo, fare
 ;;; wrapped associative lists
 (import :std/error
-        :std/interface
-        ./alist)
+        :std/interface)
 (export
-  AList AList?
+  WrappedAList WrappedAList?
   PureAList PureAList?
   MutAList MutAList?
   WAList WAListq WAListv MutWAList MutWAListq MutWAListv
@@ -22,7 +21,7 @@
   walist!
   walistq!
   walistv!
-  walist->list
+  (rename: ConcreteAList-alist walist->list)
   wanull
   wanullq
   wanullv
@@ -48,10 +47,11 @@
   waremove
   waremove!)
 
-(defstruct AList ()
+(defstruct WrappedAList ()
   transparent: #t)
 
-(defstruct (ConcreteAList AList) ((alist :- :list))
+(defstruct (ConcreteAList WrappedAList)
+  ((alist :- (AList :t :t)))
   transparent: #t)
 
 (defstruct (PureAList ConcreteAList) ()
@@ -115,31 +115,18 @@
   (__wa-cons! obj k v)
   :- :void)
 
-;; low level constructor
+;; The checked entry validates the spine and entries in a single traversal.
 (defrule (deflist proc klass)
-  (def (proc (lst :- :list)) => klass
+  (def (proc (lst : (AList :t :t)))
+    => klass
     (klass lst)))
 
-(deflist ___walist   WAList)
-(deflist ___walistq  WAListq)
-(deflist ___walistv  WAListv)
-(deflist ___walist!  MutWAList)
-(deflist ___walistq! MutWAListq)
-(deflist ___walistv! MutWAListv)
-
-;; safe constructor
-(defrule (deflist/check proc klass kons)
-  (def (proc (lst : :list)) => klass
-    (if (alist? lst)
-      (kons lst)
-      (raise-bad-argument proc "associative list" lst))))
-
-(deflist/check walist   WAList     ___walist)
-(deflist/check walistq  WAListq    ___walistq)
-(deflist/check walistv  WAListv    ___walistv)
-(deflist/check walist!  MutWAList  ___walist!)
-(deflist/check walistq! MutWAListq ___walistq!)
-(deflist/check walistv! MutWAListv ___walistv!)
+(deflist walist   WAList)
+(deflist walistq  WAListq)
+(deflist walistv  WAListv)
+(deflist walist!  MutWAList)
+(deflist walistq! MutWAListq)
+(deflist walistv! MutWAListv)
 
 (defrule (defcollect macro wrap)
   (defrule (macro arg (... ...))
@@ -154,31 +141,27 @@
 (defcollect wacollect   __walist)
 (defcollect wacollectq  __walistq)
 (defcollect wacollectv  __walistv)
-(defcollect wacollect!  __walist)
-(defcollect wacollectq! __walistq)
-(defcollect wacollectv! __walistv)
-
-;; list extraction
-(def walist->list ConcreteAList-alist)
+(defcollect wacollect!  __walist!)
+(defcollect wacollectq! __walistq!)
+(defcollect wacollectv! __walistv!)
 
 ;; null constructors
-(def ___wanull  (___walist  []))
-(def ___wanullq (___walistq []))
-(def ___wanullv (___walistv []))
+(def ___wanull  (__walist  []))
+(def ___wanullq (__walistq []))
+(def ___wanullv (__walistv []))
 
 (def (wanull)  => WAList  ___wanull)
 (def (wanullq) => WAListq ___wanullq)
 (def (wanullv) => WAListv ___wanullv)
 
-(def (wanull!)  => MutWAList  (___walist!  []))
-(def (wanullq!) => MutWAListq (___walistq! []))
-(def (wanullv!) => MutWAListv (___walistv! []))
+(def (wanull!)  => MutWAList  (__walist!  []))
+(def (wanullq!) => MutWAListq (__walistq! []))
+(def (wanullv!) => MutWAListv (__walistv! []))
 
 ;; predicates
 (def (wanull? obj)
   (and (ConcreteAList? obj)
-       (using (w obj :- ConcreteAList)
-         (null? w.alist))))
+       (null? (ConcreteAList-alist obj))))
 
 ;; extension constructors
 (defrule (@undefined-method where method)
@@ -193,11 +176,12 @@
   (__wa-cons! wa k v)
   wa)
 
-(def (wassoc (wa : AList) k)
+(def (wassoc (wa : WrappedAList) k)
   => (Maybe :pair)
   (__wa-assoc wa k))
 
-(def (wassf (wa : AList) (proc : :procedure))
+(def (wassf (wa   : WrappedAList)
+            (proc : :procedure))
   => (Maybe :pair)
   (__wa-assf wa proc))
 
@@ -240,7 +224,7 @@
          (testf
           (lambda ((p :- :pair) k)
             (op-test (car p) k))))
-    (using (front w.alist :- :list)
+    (let (front w.alist)
       (if (pair? front)
         (if (testf (car front) k)
           (set! (cdr (car front)) v)
@@ -275,10 +259,10 @@
          (testf
           (lambda ((p :- :pair) k)
             (op-test (car p) k))))
-    (using (front w.alist :- :list)
+    (let (front w.alist)
       (when (pair? front)
         (if (testf (car front) k)
-          (set! w.alist (:- (cdr front) :list))
+          (set! w.alist (cdr front))
           (let loop ((rest (cdr front)) (prev front))
             (match rest
               ([hd . tl]

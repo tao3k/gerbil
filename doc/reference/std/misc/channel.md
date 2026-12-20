@@ -139,18 +139,21 @@ error
 ```
 :::
 
-## channel-sync
+## channel-sync and channel-sync*
 ``` scheme
-(channel-sync ch val ...) -> void | error
+(channel-sync ch val)      -> void | error
+(channel-sync* ch val ...) -> void | error
 
   ch      := channel to write to
   val ... := values to send to ch
 ```
 
-Forcefully writes *val ...* to *ch*, ignoring the channel's buffer limit. Useful
-for sending special values that indicate a bi-directional out-of-band
-communication request between consumers and producers without blocking. Sending
-data to an already closed channel will signal an error.
+Both procedures send without waiting for space in the buffer. `channel-sync`
+sends one value. `channel-sync*` enqueues its values in order under one lock.
+On a typed channel, a rejected value leaves the whole batch unsent. Use
+`channel-sync*` for code that previously passed multiple values to `channel-sync`.
+For example, a producer can send a continuation token even when the buffer is
+full. Sending to a closed channel raises an error.
 
 ::: tip Examples:
 ``` scheme

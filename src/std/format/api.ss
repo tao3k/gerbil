@@ -27,7 +27,7 @@
   (def (fold-format-string-for-stx stx fmt args)
     (let* ((fold-char
             (lambda ((char   :- :char)
-                (result :- :list))
+                (result :- List))
               (cons `(char ,char)
                     result)))
            (fold-int
@@ -110,8 +110,7 @@
           (ops    (fold-format-ops-for-stx stx writer ctx ops)))
      (with-syntax ((writer writer) (ctx ctx) ((op ...) ops))
        #'(let (ctx (format-context))
-           (using (writer (open-buffered-writer #f very-small-buffer-size)
-                          :- BufferedWriter)
+           (let (writer (open-buffered-writer #f very-small-buffer-size))
              op ...
              (get-memory-output-string-utf8 writer))))))
   ((_ fmt-string arg ...)
@@ -137,11 +136,9 @@
            (cond
             ((try-BufferedWriter output)
              => (lambda ((writer :- BufferedWriter))
-                  => :fixnum
                   (do-write (wr 0) op ... wr)))
             (else
-             (using (writer (open-buffered-writer output very-small-buffer-size)
-                            :- BufferedWriter)
+             (let (writer (open-buffered-writer output very-small-buffer-size))
                (begin0
                    (do-write (wr 0) op ... wr)
                  (buffer-detach! writer)))))))))

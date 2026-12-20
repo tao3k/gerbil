@@ -7,6 +7,14 @@
 
 (def alist-test
   (test-suite "test :std/misc/alist"
+    (test-case "alist? requires a finite list of pairs"
+      (def cycle [['a . 1]])
+      (set-cdr! cycle cycle)
+      (check (alist? cycle) => #f)
+      (check (alist? '((a . 1) . b)) => #f)
+      (check (alist? '((a . 1) b)) => #f)
+      (check (alist? '((a . 1) (b))) => #t)
+      (check (alist? []) => #t))
     (test-case "test assq-set!"
       (check-equal? (let (a [['a . 1]['b . 2]]) (asetq! a 'a 3) a) '((a . 3) (b . 2)))
       (check-equal? (let (a [['a . 1]['b . 2]]) (asetq! a 'b 4) a) '((a . 1) (b . 4)))

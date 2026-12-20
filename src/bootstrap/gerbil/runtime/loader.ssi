@@ -8,14 +8,78 @@ namespace: #f
           :gerbil/runtime/util
           :gerbil/runtime/hash
           :gerbil/runtime/thread)
-         (%#define-runtime __modules __modules)
+         (%#define-runtime __scheme-source __scheme-source)
+         (%#define-runtime load-scheme load-scheme)
+         (%#define-runtime
+          __modules
+          __modules
+          inferred-type:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#let-values
+                   (((_g228031_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote HashTable)
+                             (%#quote #f)
+                             (%#call (%#ref gx#import-module)
+                                     (%#quote :gerbil/runtime/hash))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g228031_))))
          (%#define-runtime __load-mx __load-mx)
          (%#define-runtime __load-cv __load-cv)
-         (%#define-runtime __load-path __load-path)
-         (%#define-runtime __load-order __load-order)
-         (%#define-runtime __load-order-next __load-order-next)
-         (%#define-runtime load-path load-path)
-         (%#define-runtime add-load-path! add-load-path!)
+         (%#define-runtime
+          __load-path
+          __load-path
+          mutable:
+          #t
+          type:
+          (%#ref gerbil/runtime/loader~0~types#__load-path))
+         (%#define-runtime
+          __load-order
+          __load-order
+          inferred-type:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#let-values
+                   (((_g228032_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote HashTable)
+                             (%#quote #f)
+                             (%#call (%#ref gx#import-module)
+                                     (%#quote :gerbil/runtime/hash))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g228032_))))
+         (%#define-runtime
+          __load-order-next
+          __load-order-next
+          mutable:
+          #t
+          type:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#let-values
+                   (((_g228033_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote :integer)
+                             (%#quote #f)
+                             (%#call (%#ref gx#import-module)
+                                     (%#quote (:gerbil/core/mop
+                                               MOP-system-classes)))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g228033_))))
+         (%#define-runtime
+          load-path
+          load-path
+          type:
+          (%#ref gerbil/runtime/loader~0~types#load-path))
+         (%#define-runtime
+          add-load-path!
+          add-load-path!
+          type:
+          (%#ref gerbil/runtime/loader~0~types#add-load-path!))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/runtime/loader~1")))
@@ -24,25 +88,44 @@ namespace: #f
          (%#define-runtime
           set-load-path!
           set-load-path!
+          type:
+          (%#ref gerbil/runtime/loader~0~types#set-load-path!)
           macro:
           @set-load-path!)
          (%#define-syntax @load-module |[:0:]#@load-module|)
          (%#define-runtime __load-module __load-module)
-         (%#define-runtime load-module load-module macro: @load-module)
+         (%#define-runtime
+          load-module
+          load-module
+          type:
+          (%#ref gerbil/runtime/loader~0~types#load-module)
+          macro:
+          @load-module)
          (%#define-syntax @reload-module! |[:0:]#@reload-module!|)
          (%#define-runtime __reload-module! __reload-module!)
          (%#define-runtime
           reload-module!
           reload-module!
+          type:
+          (%#ref gerbil/runtime/loader~0~types#reload-module!)
           macro:
           @reload-module!)
          (%#define-runtime __find-library-module __find-library-module)
-         (%#define-runtime list-modules list-modules)
+         (%#define-runtime
+          list-modules
+          list-modules
+          type:
+          (%#ref gerbil/runtime/loader~0~types#list-modules))
          (%#define-syntax @module-load-order |[:0:]#@module-load-order|)
          (%#define-runtime __module-load-order __module-load-order)
          (%#define-runtime
           module-load-order
           module-load-order
+          type:
+          (%#ref gerbil/runtime/loader~0~types#module-load-order)
           macro:
-          @module-load-order))
+          @module-load-order)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/runtime/loader~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/loader~0"))

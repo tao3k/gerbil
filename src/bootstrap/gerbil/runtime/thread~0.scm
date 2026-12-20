@@ -1,411 +1,450 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
-  (define gerbil/runtime/thread::timestamp 1789839224)
-  (begin
-    (define __system_thread-group (make-thread-group 'system))
-    (define system-thread-group (lambda () __system_thread-group))
-    (define __make-system-thread
-      (lambda (_%thunk175919%_ _%name175920%_)
-        (let* ((_%thunk175923%_ _%thunk175919%_)
-               (_%name175931%_ _%name175920%_))
-          (make-thread
-           (lambda () (thread-main _%thunk175923%_))
-           _%name175931%_
-           (system-thread-group)))))
-    (define make-system-thread
-      (lambda (_%thunk175894%_ _%name175895%_)
-        (if (procedure? _%thunk175894%_)
-            (let ((_%thunk175899%_ _%thunk175894%_))
-              (if (symbol? _%name175895%_)
-                  (let ((_%name175909%_ _%name175895%_))
-                    (__make-system-thread _%thunk175899%_ _%name175909%_))
-                  (begin
-                    (raise-contract-violation-error
-                     '"contract violation"
-                     'context:
-                     '"\"gerbil/runtime/thread.ss\"@18.48-18.52"
-                     'contract:
-                     'symbol?
-                     'value:
-                     _%name175895%_)
-                    '#!void)))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@18.27-18.32"
-               'contract:
-               'procedure?
-               'value:
-               _%thunk175894%_)
-              '#!void))))
-    (define __system-thread!
-      (lambda (_%thunk175841%_ _%name175842%_)
-        (let* ((_%thunk175845%_ _%thunk175841%_)
-               (_%name175853%_ _%name175842%_))
-          (thread-start!
-           (let* ((_%thunk175862%_ _%thunk175845%_)
-                  (_%name175865%_ _%name175853%_)
-                  (_%thunk175870%_ _%thunk175862%_)
-                  (_%name175884%_ _%name175865%_))
-             (__make-system-thread _%thunk175870%_ _%name175884%_))))))
-    (define system-thread!
-      (lambda (_%thunk175816%_ _%name175817%_)
-        (if (procedure? _%thunk175816%_)
-            (let ((_%thunk175821%_ _%thunk175816%_))
-              (if (symbol? _%name175817%_)
-                  (let ((_%name175831%_ _%name175817%_))
-                    (__system-thread! _%thunk175821%_ _%name175831%_))
-                  (begin
-                    (raise-contract-violation-error
-                     '"contract violation"
-                     'context:
-                     '"\"gerbil/runtime/thread.ss\"@21.44-21.48"
-                     'contract:
-                     'symbol?
-                     'value:
-                     _%name175817%_)
-                    '#!void)))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@21.23-21.28"
-               'contract:
-               'procedure?
-               'value:
-               _%thunk175816%_)
-              '#!void))))
-    (define __system-actor!
-      (lambda (_%thunk175729%_ _%name175730%_)
-        (let* ((_%thunk175733%_ _%thunk175729%_)
-               (_%name175741%_ _%name175730%_)
-               (_%f175750%_ _%thunk175733%_)
-               (_%args175753%_ '())
-               (_%name175756%_ _%name175741%_)
-               (_%tgroup175759%_ (system-thread-group))
-               (_%f175764%_ _%f175750%_)
-               (_%args175780%_ _%args175753%_)
-               (_%name175790%_ _%name175756%_))
-          (if (or (not _%tgroup175759%_) '#t)
-              (let ((_%tgroup175806%_ _%tgroup175759%_))
-                (__spawn-actor
-                 _%f175764%_
-                 _%args175780%_
-                 _%name175790%_
-                 _%tgroup175806%_))
-              (begin
-                (raise-contract-violation-error
-                 '"contract violation"
-                 'context:
-                 'gerbil/runtime/thread
-                 'contract:
-                 '(? (or not thread-group?))
-                 'value:
-                 _%tgroup175759%_)
-                '#!void)))))
-    (define system-actor!
-      (lambda (_%thunk175704%_ _%name175705%_)
-        (if (procedure? _%thunk175704%_)
-            (let ((_%thunk175709%_ _%thunk175704%_))
-              (if (symbol? _%name175705%_)
-                  (let ((_%name175719%_ _%name175705%_))
-                    (__system-actor! _%thunk175709%_ _%name175719%_))
-                  (begin
-                    (raise-contract-violation-error
-                     '"contract violation"
-                     'context:
-                     '"\"gerbil/runtime/thread.ss\"@24.43-24.47"
-                     'contract:
-                     'symbol?
-                     'value:
-                     _%name175705%_)
-                    '#!void)))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@24.22-24.27"
-               'contract:
-               'procedure?
-               'value:
-               _%thunk175704%_)
-              '#!void))))
-    (define __spawn
-      (lambda (_%f175625%_ . _%args175626%_)
-        (let* ((_%f175629%_ _%f175625%_)
-               (_%f175638%_ _%f175629%_)
-               (_%args175641%_ _%args175626%_)
-               (_%name175644%_ '#!void)
-               (_%tgroup175647%_ '#f)
-               (_%f175652%_ _%f175638%_)
-               (_%args175668%_ _%args175641%_)
-               (_%name175678%_ _%name175644%_))
-          (if (let ((_%$e175690%_ '#t)) (and _%$e175690%_ _%$e175690%_))
-              (let ((_%tgroup175694%_ _%tgroup175647%_))
-                (__spawn-actor
-                 _%f175652%_
-                 _%args175668%_
-                 _%name175678%_
-                 _%tgroup175694%_))
-              (begin
-                (raise-contract-violation-error
-                 '"contract violation"
-                 'context:
-                 'gerbil/runtime/thread
-                 'contract:
-                 '(? (or not thread-group?))
-                 'value:
-                 _%tgroup175647%_)
-                '#!void)))))
-    (define spawn
-      (lambda (_%f175610%_ . _%args175611%_)
-        (if (procedure? _%f175610%_)
-            (let ((_%f175615%_ _%f175610%_))
-              (declare (not safe))
-              (##apply __spawn _%f175615%_ _%args175611%_))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@28.14-28.15"
-               'contract:
-               'procedure?
-               'value:
-               _%f175610%_)
-              '#!void))))
-    (define __spawn/name
-      (lambda (_%name175530%_ _%f175531%_ . _%args175532%_)
-        (let* ((_%f175535%_ _%f175531%_)
-               (_%f175544%_ _%f175535%_)
-               (_%args175547%_ _%args175532%_)
-               (_%name175550%_ _%name175530%_)
-               (_%tgroup175553%_ '#f)
-               (_%f175558%_ _%f175544%_)
-               (_%args175574%_ _%args175547%_)
-               (_%name175584%_ _%name175550%_))
-          (if (let ((_%$e175596%_ '#t)) (and _%$e175596%_ _%$e175596%_))
-              (let ((_%tgroup175600%_ _%tgroup175553%_))
-                (__spawn-actor
-                 _%f175558%_
-                 _%args175574%_
-                 _%name175584%_
-                 _%tgroup175600%_))
-              (begin
-                (raise-contract-violation-error
-                 '"contract violation"
-                 'context:
-                 'gerbil/runtime/thread
-                 'contract:
-                 '(? (or not thread-group?))
-                 'value:
-                 _%tgroup175553%_)
-                '#!void)))))
-    (define spawn/name
-      (lambda (_%name175514%_ _%f175515%_ . _%args175516%_)
-        (if (procedure? _%f175515%_)
-            (let ((_%f175520%_ _%f175515%_))
-              (declare (not safe))
-              (##apply __spawn/name _%name175514%_ _%f175520%_ _%args175516%_))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@33.24-33.25"
-               'contract:
-               'procedure?
-               'value:
-               _%f175515%_)
-              '#!void))))
-    (define __spawn/group
-      (lambda (_%name175431%_ _%f175432%_ . _%args175433%_)
-        (let* ((_%f175436%_ _%f175432%_)
-               (_%tgroup175445%_ (make-thread-group _%name175431%_))
-               (_%f175447%_ _%f175436%_)
-               (_%args175450%_ _%args175433%_)
-               (_%name175453%_ _%name175431%_)
-               (_%tgroup175456%_ _%tgroup175445%_)
-               (_%f175461%_ _%f175447%_)
-               (_%args175478%_ _%args175450%_)
-               (_%name175488%_ _%name175453%_))
-          (if (or (not _%tgroup175456%_) '#t)
-              (let ((_%tgroup175504%_ _%tgroup175456%_))
-                (__spawn-actor
-                 _%f175461%_
-                 _%args175478%_
-                 _%name175488%_
-                 _%tgroup175504%_))
-              (begin
-                (raise-contract-violation-error
-                 '"contract violation"
-                 'context:
-                 'gerbil/runtime/thread
-                 'contract:
-                 '(? (or not thread-group?))
-                 'value:
-                 _%tgroup175456%_)
-                '#!void)))))
-    (define spawn/group
-      (lambda (_%name175415%_ _%f175416%_ . _%args175417%_)
-        (if (procedure? _%f175416%_)
-            (let ((_%f175421%_ _%f175416%_))
-              (declare (not safe))
-              (##apply __spawn/group
-                       _%name175415%_
-                       _%f175421%_
-                       _%args175417%_))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@38.25-38.26"
-               'contract:
-               'procedure?
-               'value:
-               _%f175416%_)
-              '#!void))))
-    (define __spawn-actor
-      (lambda (_%f175329%_ _%args175330%_ _%name175331%_ _%tgroup175332%_)
-        (let* ((_%f175335%_ _%f175329%_)
-               (_%args175343%_ _%args175330%_)
-               (_%name175351%_ _%name175331%_)
-               (_%tgroup175359%_ _%tgroup175332%_)
-               (_%thunk175369%_
-                (if (null? _%args175343%_)
-                    _%f175335%_
-                    (lambda ()
+  (define __system_thread-group (make-thread-group 'system))
+  (define system-thread-group (lambda () __system_thread-group))
+  (define __make-system-thread
+    (lambda (_%thunk226779%_ _%name226780%_)
+      (let* ((_%thunk226789%_ _%thunk226779%_) (_%name226794%_ _%name226780%_))
+        (make-thread
+         (lambda () (thread-main _%thunk226789%_))
+         _%name226794%_
+         (system-thread-group)))))
+  (define make-system-thread
+    (lambda (_%thunk226748%_ _%name226749%_)
+      (let* ((_%thunk226761%_
+              (let ((_%val226758%_ _%thunk226748%_))
+                (if (procedure? _%val226758%_)
+                    _%val226758%_
+                    (begin
                       (let ()
                         (declare (not safe))
-                        (##apply _%f175335%_ _%args175343%_)))))
-               (_%thunk175406%_
-                (lambda ()
-                  (let* ((_%thunk175372%_ _%thunk175369%_)
-                         (_%error-port175375%_ (current-error-port))
-                         (_%thunk175380%_ _%thunk175372%_)
-                         (_%error-port175396%_ _%error-port175375%_))
-                    (__with-exception-stack-trace__%
-                     _%thunk175380%_
-                     _%error-port175396%_))))
-               (_%tgroup175411%_
-                (let ((_%$e175408%_ _%tgroup175359%_))
-                  (if _%$e175408%_ _%$e175408%_ (current-thread-group)))))
-          (thread-start!
-           (thread-init!
-            (construct-actor-thread '#f '#f)
-            (lambda () (thread-main _%thunk175406%_))
-            _%name175351%_
-            _%tgroup175411%_)))))
-    (define spawn-actor
-      (lambda (_%f175276%_ _%args175277%_ _%name175278%_ _%tgroup175279%_)
-        (if (procedure? _%f175276%_)
-            (let ((_%f175283%_ _%f175276%_))
-              (if (list? _%args175277%_)
-                  (let* ((_%args175293%_ _%args175277%_)
-                         (_%name175303%_ _%name175278%_))
-                    (if (or (not _%tgroup175279%_)
-                            (thread-group? _%tgroup175279%_))
-                        (let ((_%tgroup175319%_ _%tgroup175279%_))
-                          (__spawn-actor
-                           _%f175283%_
-                           _%args175293%_
-                           _%name175303%_
-                           _%tgroup175319%_))
-                        (begin
-                          (raise-contract-violation-error
-                           '"contract violation"
-                           'context:
-                           '"\"gerbil/runtime/thread.ss\"@46.20-46.26"
-                           'contract:
-                           '(? (or not thread-group?))
-                           'value:
-                           _%tgroup175279%_)
-                          '#!void)))
-                  (begin
-                    (raise-contract-violation-error
-                     '"contract violation"
-                     'context:
-                     '"\"gerbil/runtime/thread.ss\"@44.20-44.24"
-                     'contract:
-                     'list?
-                     'value:
-                     _%args175277%_)
-                    '#!void)))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@43.20-43.21"
-               'contract:
-               'procedure?
-               'value:
-               _%f175276%_)
-              '#!void))))
-    (define spawn-thread__%
-      (lambda (_%thunk175253%_ _%name175254%_ _%tgroup175255%_)
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@18.27-18.32"
+                         'contract:
+                         '(procedure? val)
+                         'value:
+                         _%val226758%_))
+                      '#!void))))
+             (_%name226769%_
+              (let ((_%val226766%_ _%name226749%_))
+                (if (symbol? _%val226766%_)
+                    _%val226766%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@18.48-18.52"
+                         'contract:
+                         '(symbol? val)
+                         'value:
+                         _%val226766%_))
+                      '#!void)))))
+        (__make-system-thread _%thunk226761%_ _%name226769%_))))
+  (define __system-thread!
+    (lambda (_%thunk226699%_ _%name226700%_)
+      (let* ((_%thunk226709%_ _%thunk226699%_) (_%name226714%_ _%name226700%_))
         (thread-start!
-         (make-thread
-          (lambda () (thread-main _%thunk175253%_))
-          _%name175254%_
-          _%tgroup175255%_))))
-    (define spawn-thread__0
-      (lambda (_%thunk175261%_)
-        (let* ((_%name175263%_ absent-obj) (_%tgroup175265%_ absent-obj))
-          (spawn-thread__% _%thunk175261%_ _%name175263%_ _%tgroup175265%_))))
-    (define spawn-thread__1
-      (lambda (_%thunk175267%_ _%name175268%_)
-        (let ((_%tgroup175270%_ absent-obj))
-          (spawn-thread__% _%thunk175267%_ _%name175268%_ _%tgroup175270%_))))
-    (define spawn-thread
-      (lambda _g176254_
-        (let ((_g176255_ (let () (declare (not safe)) (##length _g176254_))))
-          (cond ((let () (declare (not safe)) (##fx= _g176255_ 1))
-                 (apply spawn-thread__0 _g176254_))
-                ((let () (declare (not safe)) (##fx= _g176255_ 2))
-                 (apply spawn-thread__1 _g176254_))
-                ((let () (declare (not safe)) (##fx= _g176255_ 3))
-                 (apply spawn-thread__% _g176254_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  spawn-thread
-                  _g176254_))))))
-    (define thread-main
-      (lambda (_%thunk175184%_)
-        (let* ((_%handler175223%_
-                (lambda (_%exn175186%_)
-                  (let ((__tmp176256
-                         (lambda (_%cont175188%_)
-                           (if (procedure? __unhandled-actor-exception-hook)
-                               (let* ((_%handler175190%_ void)
-                                      (_%thunk175194%_
-                                       (lambda ()
-                                         (__unhandled-actor-exception-hook
-                                          _%cont175188%_
-                                          _%exn175186%_)))
-                                      (_%handler175199%_ _%handler175190%_)
-                                      (_%thunk175213%_ _%thunk175194%_))
-                                 (declare (not safe))
-                                 (__with-catch
-                                  _%handler175199%_
-                                  _%thunk175213%_))
-                               '#!void)
-                           (let ((__tmp176257
-                                  (let ()
-                                    (declare (not safe))
-                                    (##continuation-last _%cont175188%_))))
-                             (declare (not safe))
-                             (##continuation-graft
-                              __tmp176257
-                              ##primordial-exception-handler
-                              _%exn175186%_)))))
-                    (declare (not safe))
-                    (##continuation-capture __tmp176256))))
-               (_%thunk175226%_ _%thunk175184%_)
-               (_%handler175231%_ _%handler175223%_))
-          (if (procedure? _%thunk175226%_)
-              (let ((_%thunk175242%_ _%thunk175226%_))
+         (let* ((_%thunk226724%_ _%thunk226709%_)
+                (_%name226727%_ _%name226714%_)
+                (_%thunk226734%_
+                 (let ((_%val226731%_ _%thunk226724%_)) _%val226731%_))
+                (_%name226744%_
+                 (let ((_%val226741%_ _%name226727%_)) _%val226741%_)))
+           (__make-system-thread _%thunk226734%_ _%name226744%_))))))
+  (define system-thread!
+    (lambda (_%thunk226668%_ _%name226669%_)
+      (let* ((_%thunk226681%_
+              (let ((_%val226678%_ _%thunk226668%_))
+                (if (procedure? _%val226678%_)
+                    _%val226678%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@21.23-21.28"
+                         'contract:
+                         '(procedure? val)
+                         'value:
+                         _%val226678%_))
+                      '#!void))))
+             (_%name226689%_
+              (let ((_%val226686%_ _%name226669%_))
+                (if (symbol? _%val226686%_)
+                    _%val226686%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@21.44-21.48"
+                         'contract:
+                         '(symbol? val)
+                         'value:
+                         _%val226686%_))
+                      '#!void)))))
+        (__system-thread! _%thunk226681%_ _%name226689%_))))
+  (define __system-actor!
+    (lambda (_%thunk226595%_ _%name226596%_)
+      (let* ((_%thunk226605%_ _%thunk226595%_)
+             (_%name226610%_ _%name226596%_)
+             (_%f226620%_ _%thunk226605%_)
+             (_%args226623%_ '())
+             (_%name226626%_ _%name226610%_)
+             (_%tgroup226629%_ (system-thread-group))
+             (_%f226636%_ (let ((_%val226633%_ _%f226620%_)) _%val226633%_))
+             (_%args226650%_ _%args226623%_)
+             (_%name226653%_ _%name226626%_)
+             (_%tgroup226664%_ _%tgroup226629%_))
+        (__spawn-actor
+         _%f226636%_
+         _%args226650%_
+         _%name226653%_
+         _%tgroup226664%_))))
+  (define system-actor!
+    (lambda (_%thunk226564%_ _%name226565%_)
+      (let* ((_%thunk226577%_
+              (let ((_%val226574%_ _%thunk226564%_))
+                (if (procedure? _%val226574%_)
+                    _%val226574%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@24.22-24.27"
+                         'contract:
+                         '(procedure? val)
+                         'value:
+                         _%val226574%_))
+                      '#!void))))
+             (_%name226585%_
+              (let ((_%val226582%_ _%name226565%_))
+                (if (symbol? _%val226582%_)
+                    _%val226582%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@24.43-24.47"
+                         'contract:
+                         '(symbol? val)
+                         'value:
+                         _%val226582%_))
+                      '#!void)))))
+        (__system-actor! _%thunk226577%_ _%name226585%_))))
+  (define __spawn
+    (lambda (_%f226494%_ . _%args226495%_)
+      (let* ((_%f226504%_ _%f226494%_)
+             (_%f226516%_ _%f226504%_)
+             (_%args226519%_ _%args226495%_)
+             (_%name226522%_ '#!void)
+             (_%tgroup226525%_ '#f)
+             (_%f226532%_ (let ((_%val226529%_ _%f226516%_)) _%val226529%_))
+             (_%args226546%_
+              (let ((_%val226541%_ _%args226519%_))
+                (if (let () (##fast-call list-of?__1 true _%val226541%_))
+                    _%val226541%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         'gerbil/runtime/thread
+                         'contract:
+                         '((lambda (val) (and (true val) (list-of? true val)))
+                           val)
+                         'value:
+                         _%val226541%_))
+                      '#!void))))
+             (_%name226549%_ _%name226522%_)
+             (_%tgroup226560%_ _%tgroup226525%_))
+        (__spawn-actor
+         _%f226532%_
+         _%args226546%_
+         _%name226549%_
+         _%tgroup226560%_))))
+  (define spawn
+    (lambda (_%f226469%_ . _%args226470%_)
+      (let ((_%f226482%_
+             (let ((_%val226479%_ _%f226469%_))
+               (if (procedure? _%val226479%_)
+                   _%val226479%_
+                   (begin
+                     (let ()
+                       (declare (not safe))
+                       (raise-contract-violation-error
+                        '"contract violation"
+                        'context:
+                        '"\"gerbil/runtime/thread.ss\"@28.14-28.15"
+                        'contract:
+                        '(procedure? val)
+                        'value:
+                        _%val226479%_))
+                     '#!void)))))
+        (##apply __spawn _%f226482%_ _%args226470%_))))
+  (define __spawn/name
+    (lambda (_%name226398%_ _%f226399%_ . _%args226400%_)
+      (let* ((_%f226409%_ _%f226399%_)
+             (_%f226421%_ _%f226409%_)
+             (_%args226424%_ _%args226400%_)
+             (_%name226427%_ _%name226398%_)
+             (_%tgroup226430%_ '#f)
+             (_%f226437%_ (let ((_%val226434%_ _%f226421%_)) _%val226434%_))
+             (_%args226451%_
+              (let ((_%val226446%_ _%args226424%_))
+                (if (let () (##fast-call list-of?__1 true _%val226446%_))
+                    _%val226446%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         'gerbil/runtime/thread
+                         'contract:
+                         '((lambda (val) (and (true val) (list-of? true val)))
+                           val)
+                         'value:
+                         _%val226446%_))
+                      '#!void))))
+             (_%name226454%_ _%name226427%_)
+             (_%tgroup226465%_ _%tgroup226430%_))
+        (__spawn-actor
+         _%f226437%_
+         _%args226451%_
+         _%name226454%_
+         _%tgroup226465%_))))
+  (define spawn/name
+    (lambda (_%name226372%_ _%f226373%_ . _%args226374%_)
+      (let ((_%f226386%_
+             (let ((_%val226383%_ _%f226373%_))
+               (if (procedure? _%val226383%_)
+                   _%val226383%_
+                   (begin
+                     (let ()
+                       (declare (not safe))
+                       (raise-contract-violation-error
+                        '"contract violation"
+                        'context:
+                        '"\"gerbil/runtime/thread.ss\"@33.24-33.25"
+                        'contract:
+                        '(procedure? val)
+                        'value:
+                        _%val226383%_))
+                     '#!void)))))
+        (##apply __spawn/name _%name226372%_ _%f226386%_ _%args226374%_))))
+  (define __spawn/group
+    (lambda (_%name226298%_ _%f226299%_ . _%args226300%_)
+      (let* ((_%f226309%_ _%f226299%_)
+             (_%tgroup226321%_ (make-thread-group _%name226298%_))
+             (_%f226323%_ _%f226309%_)
+             (_%args226326%_ _%args226300%_)
+             (_%name226329%_ _%name226298%_)
+             (_%tgroup226332%_ _%tgroup226321%_)
+             (_%f226339%_ (let ((_%val226336%_ _%f226323%_)) _%val226336%_))
+             (_%args226354%_
+              (let ((_%val226349%_ _%args226326%_))
+                (if (let () (##fast-call list-of?__1 true _%val226349%_))
+                    _%val226349%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         'gerbil/runtime/thread
+                         'contract:
+                         '((lambda (val) (and (true val) (list-of? true val)))
+                           val)
+                         'value:
+                         _%val226349%_))
+                      '#!void))))
+             (_%name226357%_ _%name226329%_)
+             (_%tgroup226368%_ _%tgroup226332%_))
+        (__spawn-actor
+         _%f226339%_
+         _%args226354%_
+         _%name226357%_
+         _%tgroup226368%_))))
+  (define spawn/group
+    (lambda (_%name226272%_ _%f226273%_ . _%args226274%_)
+      (let ((_%f226286%_
+             (let ((_%val226283%_ _%f226273%_))
+               (if (procedure? _%val226283%_)
+                   _%val226283%_
+                   (begin
+                     (let ()
+                       (declare (not safe))
+                       (raise-contract-violation-error
+                        '"contract violation"
+                        'context:
+                        '"\"gerbil/runtime/thread.ss\"@38.25-38.26"
+                        'contract:
+                        '(procedure? val)
+                        'value:
+                        _%val226283%_))
+                     '#!void)))))
+        (##apply __spawn/group _%name226272%_ _%f226286%_ _%args226274%_))))
+  (define __spawn-actor
+    (lambda (_%f226200%_ _%args226201%_ _%name226202%_ _%tgroup226203%_)
+      (let* ((_%f226212%_ _%f226200%_)
+             (_%args226217%_ _%args226201%_)
+             (_%name226220%_ _%name226202%_)
+             (_%tgroup226223%_ _%tgroup226203%_)
+             (_%thunk226234%_
+              (if (null? _%args226217%_)
+                  _%f226212%_
+                  (lambda ()
+                    (let ((_g226827_ _%f226212%_) (_g226828_ _%args226217%_))
+                      (if (list? _g226828_)
+                          (##apply _g226827_ _g226828_)
+                          (apply _g226827_ _g226828_))))))
+             (_%thunk226263%_
+              (lambda ()
+                (let* ((_%thunk226237%_ _%thunk226234%_)
+                       (_%error-port226240%_ (current-error-port))
+                       (_%thunk226247%_
+                        (let ((_%val226244%_ _%thunk226237%_)) _%val226244%_))
+                       (_%error-port226259%_
+                        (let ((_%val226256%_ _%error-port226240%_))
+                          _%val226256%_)))
+                  (__with-exception-stack-trace__%
+                   _%thunk226247%_
+                   _%error-port226259%_))))
+             (_%tgroup226268%_
+              (let ((_%$e226265%_ _%tgroup226223%_))
+                (if _%$e226265%_ _%$e226265%_ (current-thread-group)))))
+        (thread-start!
+         (thread-init!
+          (construct-actor-thread '#f '#f)
+          (lambda () (thread-main _%thunk226263%_))
+          _%name226220%_
+          _%tgroup226268%_)))))
+  (define spawn-actor
+    (lambda (_%f226151%_ _%args226152%_ _%name226153%_ _%tgroup226154%_)
+      (let* ((_%f226166%_
+              (let ((_%val226163%_ _%f226151%_))
+                (if (procedure? _%val226163%_)
+                    _%val226163%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@43.20-43.21"
+                         'contract:
+                         '(procedure? val)
+                         'value:
+                         _%val226163%_))
+                      '#!void))))
+             (_%args226176%_
+              (let ((_%val226171%_ _%args226152%_))
+                (if (let () (##fast-call list-of?__1 true _%val226171%_))
+                    _%val226171%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@44.20-44.24"
+                         'contract:
+                         '((lambda (val) (and (true val) (list-of? true val)))
+                           val)
+                         'value:
+                         _%val226171%_))
+                      '#!void))))
+             (_%name226179%_ _%name226153%_)
+             (_%tgroup226190%_
+              (let ((_%val226182%_ _%tgroup226154%_))
+                (if (or (not _%val226182%_) (thread-group? _%val226182%_))
+                    _%val226182%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@46.20-46.26"
+                         'contract:
+                         '((lambda (val) (or (not val) (thread-group? val)))
+                           val)
+                         'value:
+                         _%val226182%_))
+                      '#!void)))))
+        (__spawn-actor
+         _%f226166%_
+         _%args226176%_
+         _%name226179%_
+         _%tgroup226190%_))))
+  (define spawn-thread__%
+    (lambda (_%thunk226128%_ _%name226129%_ _%tgroup226130%_)
+      (thread-start!
+       (make-thread
+        (lambda () (thread-main _%thunk226128%_))
+        _%name226129%_
+        _%tgroup226130%_))))
+  (define spawn-thread__0
+    (lambda (_%thunk226136%_)
+      (let* ((_%name226138%_ absent-obj) (_%tgroup226140%_ absent-obj))
+        (spawn-thread__% _%thunk226136%_ _%name226138%_ _%tgroup226140%_))))
+  (define spawn-thread__1
+    (lambda (_%thunk226142%_ _%name226143%_)
+      (let ((_%tgroup226145%_ absent-obj))
+        (spawn-thread__% _%thunk226142%_ _%name226143%_ _%tgroup226145%_))))
+  (define spawn-thread
+    (lambda (_g226833_
+             #!optional
+             (_g226834_ '#!missing-argument)
+             (_g226835_ '#!missing-argument))
+      (cond ((##eq? _g226834_ '#!missing-argument) (spawn-thread__0 _g226833_))
+            ((##eq? _g226835_ '#!missing-argument)
+             (spawn-thread__1 _g226833_ _g226834_))
+            (else (spawn-thread__% _g226833_ _g226834_ _g226835_)))))
+  (define thread-main
+    (lambda (_%thunk226084%_)
+      (let* ((_%handler226117%_
+              (lambda (_%exn226092%_)
+                (##continuation-capture
+                 (lambda (_%cont226098%_)
+                   (if (procedure? __unhandled-actor-exception-hook)
+                       (let* ((_%handler226106%_ void)
+                              (_%thunk226110%_
+                               (lambda ()
+                                 (__unhandled-actor-exception-hook
+                                  _%cont226098%_
+                                  _%exn226092%_))))
+                         (##fast-call
+                          __with-catch
+                          _%handler226106%_
+                          _%thunk226110%_))
+                       '#!void)
+                   (##continuation-graft
+                    (##continuation-last _%cont226098%_)
+                    ##primordial-exception-handler
+                    _%exn226092%_)))))
+             (_%thunk226120%_ _%thunk226084%_))
+        (if (procedure? _%thunk226120%_)
+            (let ()
+              (##fast-call
+               __with-exception-handler
+               _%handler226117%_
+               _%thunk226120%_))
+            (begin
+              (let ()
                 (declare (not safe))
-                (__with-exception-handler _%handler175231%_ _%thunk175242%_))
-              (begin
                 (raise-contract-violation-error
                  '"contract violation"
                  'context:
@@ -413,380 +452,498 @@
                  'contract:
                  'procedure?
                  'value:
-                 _%thunk175226%_)
-                '#!void)))))
-    (define thread-local-ref__%
-      (lambda (_%key175143%_ _%default175144%_)
-        (let* ((_%tab175146%_ (thread-local-table))
-               (_%h175148%_ _%tab175146%_)
-               (_%key175151%_ _%key175143%_)
-               (_%default175154%_ _%default175144%_)
-               (_%h175158%_
-                (let ()
-                  (declare (not safe))
-                  (cast HashTable::interface _%h175148%_)))
-               (_%h175160%_ _%h175158%_))
-          (declare (not safe))
-          (__hash-ref__% _%h175160%_ _%key175151%_ _%default175154%_))))
-    (define thread-local-ref__0
-      (lambda (_%key175177%_)
-        (let ((_%default175179%_ absent-obj))
-          (thread-local-ref__% _%key175177%_ _%default175179%_))))
-    (define thread-local-ref
-      (lambda _g176258_
-        (let ((_g176259_ (let () (declare (not safe)) (##length _g176258_))))
-          (cond ((let () (declare (not safe)) (##fx= _g176259_ 1))
-                 (apply thread-local-ref__0 _g176258_))
-                ((let () (declare (not safe)) (##fx= _g176259_ 2))
-                 (apply thread-local-ref__% _g176258_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  thread-local-ref
-                  _g176258_))))))
-    (define thread-local-get
-      (lambda (_%key175140%_) (thread-local-ref__% _%key175140%_ '#f)))
-    (define thread-local-set!
-      (lambda (_%key175109%_ _%value175110%_)
-        (let* ((_%tab175112%_ (thread-local-table))
-               (_%h175114%_ _%tab175112%_)
-               (_%key175117%_ _%key175109%_)
-               (_%value175120%_ _%value175110%_)
-               (_%h175124%_
-                (let ()
-                  (declare (not safe))
-                  (cast HashTable::interface _%h175114%_)))
-               (_%h175126%_ _%h175124%_))
-          (declare (not safe))
-          (__hash-put! _%h175126%_ _%key175117%_ _%value175120%_))))
-    (define thread-local-delete!
-      (lambda (_%key175083%_)
-        (let* ((_%tab175085%_ (thread-local-table))
-               (_%h175087%_ _%tab175085%_)
-               (_%key175090%_ _%key175083%_)
-               (_%h175094%_
-                (let ()
-                  (declare (not safe))
-                  (cast HashTable::interface _%h175087%_)))
-               (_%h175096%_ _%h175094%_))
-          (declare (not safe))
-          (__hash-remove! _%h175096%_ _%key175090%_))))
-    (define thread-local-table
-      (lambda ()
-        (let ((_%thr175014%_ (current-thread)))
-          (if (actor-thread? _%thr175014%_)
-              (let ((_%$e175017%_ (actor-thread-locals _%thr175014%_)))
-                (if _%$e175017%_
-                    _%$e175017%_
-                    (let ((_%tab175021%_
-                           (let () (declare (not safe)) (make-hash-table-eq))))
-                      (actor-thread-locals-set! _%thr175014%_ _%tab175021%_)
-                      _%tab175021%_)))
-              (if (eq? _%thr175014%_ ##primordial-thread)
-                  __primordial-thread-locals
-                  (let ()
-                    (mutex-lock! __thread-locals-mutex)
-                    (let ((_%$e175048%_
-                           (let* ((_%h175025%_ __thread-locals)
-                                  (_%key175028%_ _%thr175014%_)
-                                  (_%h175032%_ _%h175025%_)
-                                  (_%h175034%_ _%h175032%_))
-                             (declare (not safe))
-                             (__hash-get _%h175034%_ _%key175028%_))))
-                      (if _%$e175048%_
-                          (let ()
-                            (mutex-unlock! __thread-locals-mutex)
-                            _%$e175048%_)
-                          (let ((_%tab175054%_
-                                 (let ()
-                                   (declare (not safe))
-                                   (make-hash-table-eq))))
-                            (let* ((_%h175056%_ __thread-locals)
-                                   (_%key175059%_ _%thr175014%_)
-                                   (_%value175062%_ _%tab175054%_)
-                                   (_%h175066%_ _%h175056%_)
-                                   (_%h175068%_ _%h175066%_))
-                              (declare (not safe))
-                              (__hash-put!
-                               _%h175068%_
-                               _%key175059%_
-                               _%value175062%_))
-                            (mutex-unlock! __thread-locals-mutex)
-                            _%tab175054%_)))))))))
-    (define __primordial-thread-locals
-      (let () (declare (not safe)) (make-hash-table-eq)))
-    (define __thread-locals
-      (let () (declare (not safe)) (make-hash-table-eq 'weak-keys: '#t)))
-    (define __thread-locals-mutex (make-mutex 'thread-locals))
-    (define __unhandled-actor-exception-hook '#f)
-    (define unhandled-actor-exception-hook
-      (lambda () __unhandled-actor-exception-hook))
-    (define __unhandled-actor-exception-hook-set!
-      (lambda (_%new-value175000%_)
-        (let ((_%new-value175003%_ _%new-value175000%_))
-          (set! __unhandled-actor-exception-hook _%new-value175003%_))))
-    (define unhandled-actor-exception-hook-set!
-      (lambda (_%new-value174979%_)
-        (if (or (not _%new-value174979%_) (procedure? _%new-value174979%_))
-            (let ((_%new-value174990%_ _%new-value174979%_))
-              (__unhandled-actor-exception-hook-set! _%new-value174990%_))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               'gerbil/runtime/thread
-               'contract:
-               '(? (or not procedure?))
-               'value:
-               _%new-value174979%_)
-              '#!void))))
-    (define current-thread-group
-      (lambda () (thread-thread-group (current-thread))))
-    (define __with-lock
-      (lambda (_%mx174886%_ _%proc174887%_)
-        (let* ((_%mx174890%_ _%mx174886%_)
-               (_%proc174898%_ _%proc174887%_)
-               (_%handler174907%_ (current-exception-handler))
-               (_%handler174946%_
-                (lambda (_%e174909%_)
-                  (let* ((_%handler174911%_ void)
-                         (_%thunk174915%_
-                          (lambda ()
-                            (mutex-unlock! _%mx174890%_)
+                 _%thunk226120%_))
+              '#!void)))))
+  (define thread-local-ref__%
+    (lambda (_%key226030%_ _%default226031%_)
+      (let* ((_%tab226033%_ (thread-local-table))
+             (_%h226044%_ _%tab226033%_)
+             (_%key226047%_ _%key226030%_)
+             (_%default226050%_ _%default226031%_))
+        (if (##structure-instance-of? _%h226044%_ 'Table::template::t)
+            (let ((_%key226072%_
+                   (let ((_%owner226064%_ _%h226044%_)
+                         (_%candidate226066%_ _%key226047%_))
+                     ((let* ((_%obj226069%_ _%owner226064%_)
+                             (__method226829
+                              (let ()
+                                (##fast-call
+                                 method-ref
+                                 _%obj226069%_
+                                 '|[:0:]#Table::check-argument-0|))))
+                        (if __method226829
                             (let ()
                               (declare (not safe))
-                              (_%handler174907%_ _%e174909%_))))
-                         (_%handler174920%_ _%handler174911%_)
-                         (_%thunk174936%_ _%thunk174915%_))
-                    (declare (not safe))
-                    (__with-catch _%handler174920%_ _%thunk174936%_))
-                  (let ()
-                    (declare (not safe))
-                    (##thread-end-with-uncaught-exception! _%e174909%_))))
-               (_%thunk174952%_
-                (lambda ()
-                  (mutex-lock! _%mx174890%_)
-                  (let ((_%result174950%_
-                         (let () (declare (not safe)) (_%proc174898%_))))
-                    (mutex-unlock! _%mx174890%_)
-                    _%result174950%_)))
-               (_%handler174957%_ _%handler174946%_)
-               (_%thunk174968%_ _%thunk174952%_))
-          (declare (not safe))
-          (__with-exception-handler _%handler174957%_ _%thunk174968%_))))
-    (define with-lock
-      (lambda (_%mx174861%_ _%proc174862%_)
-        (if (mutex? _%mx174861%_)
-            (let ((_%mx174866%_ _%mx174861%_))
-              (if (procedure? _%proc174862%_)
-                  (let ((_%proc174876%_ _%proc174862%_))
-                    (__with-lock _%mx174866%_ _%proc174876%_))
-                  (begin
-                    (raise-contract-violation-error
-                     '"contract violation"
-                     'context:
-                     '"\"gerbil/runtime/thread.ss\"@138.32-138.36"
-                     'contract:
-                     'procedure?
-                     'value:
-                     _%proc174862%_)
-                    '#!void)))
+                              (__method226829 _%obj226069%_))
+                            (begin
+                              (let ()
+                                (declare (not safe))
+                                (error '"Missing method"
+                                       _%obj226069%_
+                                       '|[:0:]#Table::check-argument-0|))
+                              '#!void)))
+                      _%candidate226066%_))))
+              (##fast-call
+               __hash-ref__case1
+               _%h226044%_
+               _%key226072%_
+               _%default226050%_))
             (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@138.18-138.20"
-               'contract:
-               'mutex?
-               'value:
-               _%mx174861%_)
-              '#!void))))
-    (define __with-dynamic-lock
-      (lambda (_%mx174838%_ _%proc174839%_)
-        (let* ((_%mx174842%_ _%mx174838%_) (_%proc174850%_ _%proc174839%_))
-          (let ((__tmp176261 (lambda () (mutex-lock! _%mx174842%_)))
-                (__tmp176260 (lambda () (mutex-unlock! _%mx174842%_))))
-            (declare (not safe))
-            (##dynamic-wind __tmp176261 _%proc174850%_ __tmp176260)))))
-    (define with-dynamic-lock
-      (lambda (_%mx174813%_ _%proc174814%_)
-        (if (mutex? _%mx174813%_)
-            (let ((_%mx174818%_ _%mx174813%_))
-              (if (procedure? _%proc174814%_)
-                  (let ((_%proc174828%_ _%proc174814%_))
-                    (__with-dynamic-lock _%mx174818%_ _%proc174828%_))
-                  (begin
-                    (raise-contract-violation-error
-                     '"contract violation"
-                     'context:
-                     '"\"gerbil/runtime/thread.ss\"@154.40-154.44"
-                     'contract:
-                     'procedure?
-                     'value:
-                     _%proc174814%_)
-                    '#!void)))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@154.26-154.28"
-               'contract:
-               'mutex?
-               'value:
-               _%mx174813%_)
-              '#!void))))
-    (define __with-exception-stack-trace__%
-      (lambda (_%thunk174744%_ _%error-port174745%_)
-        (let* ((_%thunk174748%_ _%thunk174744%_)
-               (_%error-port174756%_ _%error-port174745%_)
-               (_%handler174771%_
-                (let ((_%E174765%_ (current-exception-handler)))
-                  (lambda (_%exn174767%_)
-                    (let ((__tmp176262
-                           (lambda (_%cont174769%_)
-                             (if (let ()
-                                   (declare (not safe))
-                                   (dump-stack-trace?))
-                                 (dump-stack-trace!__%
-                                  _%cont174769%_
-                                  _%exn174767%_
-                                  _%error-port174756%_)
-                                 '#!void)
+              (let ()
+                (declare (not safe))
+                (raise-contract-violation-error
+                 '"contract violation"
+                 'context:
+                 'gerbil/runtime/thread
+                 'contract:
+                 '(Table::template? h)
+                 'value:
+                 _%h226044%_))
+              '#!void)))))
+  (define thread-local-ref__0
+    (lambda (_%key226077%_)
+      (let ((_%default226079%_ absent-obj))
+        (thread-local-ref__% _%key226077%_ _%default226079%_))))
+  (define thread-local-ref
+    (lambda (_g226836_ #!optional (_g226837_ '#!missing-argument))
+      (cond ((##eq? _g226837_ '#!missing-argument)
+             (thread-local-ref__0 _g226836_))
+            (else (thread-local-ref__% _g226836_ _g226837_)))))
+  (define thread-local-get
+    (lambda (_%key226027%_) (thread-local-ref__% _%key226027%_ '#f)))
+  (define thread-local-set!
+    (lambda (_%key225975%_ _%value225976%_)
+      (let* ((_%tab225978%_ (thread-local-table))
+             (_%h225987%_ _%tab225978%_)
+             (_%key225990%_ _%key225975%_)
+             (_%value225993%_ _%value225976%_))
+        (if (##structure-instance-of? _%h225987%_ 'Table::template::t)
+            (let* ((_%key226015%_
+                    (let ((_%owner226007%_ _%h225987%_)
+                          (_%candidate226009%_ _%key225990%_))
+                      ((let* ((_%obj226012%_ _%owner226007%_)
+                              (__method226830
+                               (let ()
+                                 (##fast-call
+                                  method-ref
+                                  _%obj226012%_
+                                  '|[:0:]#Table::check-argument-0|))))
+                         (if __method226830
                              (let ()
                                (declare (not safe))
-                               (_%E174765%_ _%exn174767%_)))))
-                      (declare (not safe))
-                      (##continuation-capture __tmp176262)))))
-               (_%thunk174774%_ _%thunk174748%_)
-               (_%handler174779%_ _%handler174771%_)
-               (_%thunk174793%_ _%thunk174774%_))
-          (declare (not safe))
-          (__with-exception-handler _%handler174779%_ _%thunk174793%_))))
-    (define __with-exception-stack-trace__0
-      (lambda (_%thunk174806%_)
-        (let ((_%error-port174808%_ (current-error-port)))
-          (__with-exception-stack-trace__%
-           _%thunk174806%_
-           _%error-port174808%_))))
-    (define __with-exception-stack-trace
-      (lambda _g176263_
-        (let ((_g176264_ (let () (declare (not safe)) (##length _g176263_))))
-          (cond ((let () (declare (not safe)) (##fx= _g176264_ 1))
-                 (apply __with-exception-stack-trace__0 _g176263_))
-                ((let () (declare (not safe)) (##fx= _g176264_ 2))
-                 (apply __with-exception-stack-trace__% _g176263_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  __with-exception-stack-trace
-                  _g176263_))))))
-    (define with-exception-stack-trace__%
-      (lambda (_%thunk174708%_ _%error-port174709%_)
-        (if (procedure? _%thunk174708%_)
-            (let ((_%thunk174713%_ _%thunk174708%_))
-              (if (port? _%error-port174709%_)
-                  (let ((_%error-port174723%_ _%error-port174709%_))
-                    (__with-exception-stack-trace__%
-                     _%thunk174713%_
-                     _%error-port174723%_))
-                  (begin
-                    (raise-contract-violation-error
-                     '"contract violation"
-                     'context:
-                     '"\"gerbil/runtime/thread.ss\"@162.35-162.45"
-                     'contract:
-                     'port?
-                     'value:
-                     _%error-port174709%_)
-                    '#!void)))
+                               (__method226830 _%obj226012%_))
+                             (begin
+                               (let ()
+                                 (declare (not safe))
+                                 (error '"Missing method"
+                                        _%obj226012%_
+                                        '|[:0:]#Table::check-argument-0|))
+                               '#!void)))
+                       _%candidate226009%_)))
+                   (_%value226025%_
+                    (let ((_%owner226017%_ _%h225987%_)
+                          (_%candidate226019%_ _%value225993%_))
+                      ((let* ((_%obj226022%_ _%owner226017%_)
+                              (__method226831
+                               (let ()
+                                 (##fast-call
+                                  method-ref
+                                  _%obj226022%_
+                                  '|[:0:]#Table::check-argument-1|))))
+                         (if __method226831
+                             (let ()
+                               (declare (not safe))
+                               (__method226831 _%obj226022%_))
+                             (begin
+                               (let ()
+                                 (declare (not safe))
+                                 (error '"Missing method"
+                                        _%obj226022%_
+                                        '|[:0:]#Table::check-argument-1|))
+                               '#!void)))
+                       _%candidate226019%_))))
+              (##fast-call
+               __hash-put!
+               _%h225987%_
+               _%key226015%_
+               _%value226025%_))
             (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@161.35-161.40"
-               'contract:
-               'procedure?
-               'value:
-               _%thunk174708%_)
-              '#!void))))
-    (define with-exception-stack-trace__0
-      (lambda (_%thunk174736%_)
-        (let ((_%error-port174738%_ (current-error-port)))
-          (with-exception-stack-trace__%
-           _%thunk174736%_
-           _%error-port174738%_))))
-    (define with-exception-stack-trace
-      (lambda _g176265_
-        (let ((_g176266_ (let () (declare (not safe)) (##length _g176265_))))
-          (cond ((let () (declare (not safe)) (##fx= _g176266_ 1))
-                 (apply with-exception-stack-trace__0 _g176265_))
-                ((let () (declare (not safe)) (##fx= _g176266_ 2))
-                 (apply with-exception-stack-trace__% _g176265_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  with-exception-stack-trace
-                  _g176265_))))))
-    (define dump-stack-trace!__%
-      (lambda (_%cont174689%_ _%exn174690%_ _%error-port174691%_)
-        (let ((_%out174693%_ (open-output-string)))
-          (let () (declare (not safe)) (fix-port-width! _%out174693%_))
-          (display '"*** Unhandled exception in " _%out174693%_)
-          (display (current-thread) _%out174693%_)
-          (newline _%out174693%_)
-          (let ()
-            (declare (not safe))
-            (display-exception__% _%exn174690%_ _%out174693%_))
-          (if (let ()
+              (let ()
                 (declare (not safe))
-                (class-instance? StackTrace::t _%exn174690%_))
-              '#!void
-              (begin
-                (display '"Continuation backtrace: " _%out174693%_)
-                (newline _%out174693%_)
-                (display-continuation-backtrace _%cont174689%_ _%out174693%_)))
-          (let ((__tmp176267 (get-output-string _%out174693%_)))
-            (declare (not safe))
-            (##write-string __tmp176267 _%error-port174691%_)))))
-    (define dump-stack-trace!__0
-      (lambda (_%cont174698%_ _%exn174699%_)
-        (let ((_%error-port174701%_ (current-error-port)))
-          (dump-stack-trace!__%
-           _%cont174698%_
-           _%exn174699%_
-           _%error-port174701%_))))
-    (define dump-stack-trace!
-      (lambda _g176268_
-        (let ((_g176269_ (let () (declare (not safe)) (##length _g176268_))))
-          (cond ((let () (declare (not safe)) (##fx= _g176269_ 2))
-                 (apply dump-stack-trace!__0 _g176268_))
-                ((let () (declare (not safe)) (##fx= _g176269_ 3))
-                 (apply dump-stack-trace!__% _g176268_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  dump-stack-trace!
-                  _g176268_))))))
-    (define __thread-dead?
-      (lambda (_%thread174676%_)
-        (let ((_%thread174679%_ _%thread174676%_))
-          (not (macro-thread-end-condvar _%thread174679%_)))))
-    (define thread-dead?
-      (lambda (_%thread174662%_)
-        (if (thread? _%thread174662%_)
-            (let ((_%thread174666%_ _%thread174662%_))
-              (__thread-dead? _%thread174666%_))
+                (raise-contract-violation-error
+                 '"contract violation"
+                 'context:
+                 'gerbil/runtime/thread
+                 'contract:
+                 '(Table::template? h)
+                 'value:
+                 _%h225987%_))
+              '#!void)))))
+  (define thread-local-delete!
+    (lambda (_%key225938%_)
+      (let* ((_%tab225940%_ (thread-local-table))
+             (_%h225949%_ _%tab225940%_)
+             (_%key225952%_ _%key225938%_))
+        (if (##structure-instance-of? _%h225949%_ 'Table::template::t)
+            (let ((_%key225973%_
+                   (let ((_%owner225965%_ _%h225949%_)
+                         (_%candidate225967%_ _%key225952%_))
+                     ((let* ((_%obj225970%_ _%owner225965%_)
+                             (__method226832
+                              (let ()
+                                (##fast-call
+                                 method-ref
+                                 _%obj225970%_
+                                 '|[:0:]#Table::check-argument-0|))))
+                        (if __method226832
+                            (let ()
+                              (declare (not safe))
+                              (__method226832 _%obj225970%_))
+                            (begin
+                              (let ()
+                                (declare (not safe))
+                                (error '"Missing method"
+                                       _%obj225970%_
+                                       '|[:0:]#Table::check-argument-0|))
+                              '#!void)))
+                      _%candidate225967%_))))
+              (##fast-call __hash-remove! _%h225949%_ _%key225973%_))
             (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/thread.ss\"@188.21-188.27"
-               'contract:
-               'thread?
-               'value:
-               _%thread174662%_)
-              '#!void))))
-    (define-type-of-thread
-     actor-thread
-     constructor:
-     construct-actor-thread
-     id:
-     actor::t
-     state
-     locals)))
+              (let ()
+                (declare (not safe))
+                (raise-contract-violation-error
+                 '"contract violation"
+                 'context:
+                 'gerbil/runtime/thread
+                 'contract:
+                 '(Table::template? h)
+                 'value:
+                 _%h225949%_))
+              '#!void)))))
+  (define thread-local-table
+    (lambda ()
+      (let ((_%thr225832%_ (current-thread)))
+        (if (actor-thread? _%thr225832%_)
+            (let ((_%$e225835%_ (actor-thread-locals _%thr225832%_)))
+              (if _%$e225835%_
+                  _%$e225835%_
+                  (let ((_%tab225839%_
+                         (let () (declare (not safe)) (make-hash-table-eq))))
+                    (actor-thread-locals-set! _%thr225832%_ _%tab225839%_)
+                    _%tab225839%_)))
+            (if (eq? _%thr225832%_ ##primordial-thread)
+                __primordial-thread-locals
+                (let ()
+                  (mutex-lock! __thread-locals-mutex)
+                  (let ((_%$e225881%_
+                         (let* ((_%h225855%_ __thread-locals)
+                                (_%key225858%_ _%thr225832%_)
+                                (_%key225879%_
+                                 (let ((_%owner225871%_ _%h225855%_)
+                                       (_%candidate225873%_ _%key225858%_))
+                                   _%candidate225873%_)))
+                           (##fast-call
+                            __hash-get
+                            _%h225855%_
+                            _%key225879%_))))
+                    (if _%$e225881%_
+                        (let ((_%tab225885%_ _%$e225881%_))
+                          (mutex-unlock! __thread-locals-mutex)
+                          _%tab225885%_)
+                        (let ((_%tab225889%_
+                               (let ()
+                                 (declare (not safe))
+                                 (make-hash-table-eq))))
+                          (let* ((_%h225898%_ __thread-locals)
+                                 (_%key225901%_ _%thr225832%_)
+                                 (_%value225904%_ _%tab225889%_)
+                                 (_%key225926%_
+                                  (let ((_%owner225918%_ _%h225898%_)
+                                        (_%candidate225920%_ _%key225901%_))
+                                    _%candidate225920%_))
+                                 (_%value225936%_
+                                  (let ((_%owner225928%_ _%h225898%_)
+                                        (_%candidate225930%_ _%value225904%_))
+                                    _%candidate225930%_)))
+                            (##fast-call
+                             __hash-put!
+                             _%h225898%_
+                             _%key225926%_
+                             _%value225936%_))
+                          (mutex-unlock! __thread-locals-mutex)
+                          _%tab225889%_)))))))))
+  (define __primordial-thread-locals
+    (let () (declare (not safe)) (make-hash-table-eq)))
+  (define __thread-locals
+    (let () (declare (not safe)) (make-hash-table-eq 'weak-keys: '#t)))
+  (define __thread-locals-mutex (make-mutex 'thread-locals))
+  (define __unhandled-actor-exception-hook '#f)
+  (define unhandled-actor-exception-hook
+    (lambda () __unhandled-actor-exception-hook))
+  (define __unhandled-actor-exception-hook-set!
+    (lambda (_%new-value225793%_)
+      (let ((_%new-value225802%_ _%new-value225793%_))
+        (set! __unhandled-actor-exception-hook _%new-value225802%_))))
+  (define unhandled-actor-exception-hook-set!
+    (lambda (_%new-value225763%_)
+      (let ((_%new-value225781%_
+             (let ((_%val225773%_ _%new-value225763%_))
+               (if (or (not _%val225773%_) (procedure? _%val225773%_))
+                   _%val225773%_
+                   (begin
+                     (let ()
+                       (declare (not safe))
+                       (raise-contract-violation-error
+                        '"contract violation"
+                        'context:
+                        'gerbil/runtime/thread
+                        'contract:
+                        '((lambda (val) (or (not val) (procedure? val))) val)
+                        'value:
+                        _%val225773%_))
+                     '#!void)))))
+        (__unhandled-actor-exception-hook-set! _%new-value225781%_))))
+  (define current-thread-group
+    (lambda () (thread-thread-group (current-thread))))
+  (define __with-lock
+    (lambda (_%mx225687%_ _%proc225688%_)
+      (let* ((_%mx225698%_ _%mx225687%_)
+             (_%proc225703%_ _%proc225688%_)
+             (_%handler225714%_ (current-exception-handler))
+             (_%handler225746%_
+              (lambda (_%e225724%_)
+                (let* ((_%handler225735%_ void)
+                       (_%thunk225739%_
+                        (lambda ()
+                          (mutex-unlock! _%mx225698%_)
+                          (let ()
+                            (declare (not safe))
+                            (_%handler225714%_ _%e225724%_)))))
+                  (##fast-call __with-catch _%handler225735%_ _%thunk225739%_))
+                (##thread-end-with-uncaught-exception! _%e225724%_)))
+             (_%thunk225755%_
+              (lambda ()
+                (mutex-lock! _%mx225698%_)
+                (let ((_%result225750%_
+                       (let () (declare (not safe)) (_%proc225703%_))))
+                  (mutex-unlock! _%mx225698%_)
+                  _%result225750%_))))
+        (##fast-call
+         __with-exception-handler
+         _%handler225746%_
+         _%thunk225755%_))))
+  (define with-lock
+    (lambda (_%mx225654%_ _%proc225655%_)
+      (let ((_%mx225668%_
+             (let ((_%val225665%_ _%mx225654%_))
+               (if (mutex? _%val225665%_)
+                   _%val225665%_
+                   (begin
+                     (let ()
+                       (declare (not safe))
+                       (raise-contract-violation-error
+                        '"contract violation"
+                        'context:
+                        '"\"gerbil/runtime/thread.ss\"@138.22-138.24"
+                        'contract:
+                        '(mutex? val)
+                        'value:
+                        _%val225665%_))
+                     '#!void)))))
+        (if (procedure? _%proc225655%_)
+            (let ((_%proc225674%_ _%proc225655%_))
+              (declare (not safe))
+              (__with-lock _%mx225668%_ _%proc225674%_))
+            (begin
+              (let ()
+                (declare (not safe))
+                (raise-contract-violation-error
+                 '"contract violation"
+                 'context:
+                 '"\"gerbil/runtime/thread.ss\"@139.22-139.26"
+                 'contract:
+                 'procedure?
+                 'value:
+                 _%proc225655%_))
+              '#!void)))))
+  (define __with-dynamic-lock
+    (lambda (_%mx225623%_ _%proc225624%_)
+      (let* ((_%mx225634%_ _%mx225623%_) (_%proc225639%_ _%proc225624%_))
+        (##dynamic-wind
+         (lambda () (mutex-lock! _%mx225634%_))
+         _%proc225639%_
+         (lambda () (mutex-unlock! _%mx225634%_))))))
+  (define with-dynamic-lock
+    (lambda (_%mx225590%_ _%proc225591%_)
+      (let ((_%mx225604%_
+             (let ((_%val225601%_ _%mx225590%_))
+               (if (mutex? _%val225601%_)
+                   _%val225601%_
+                   (begin
+                     (let ()
+                       (declare (not safe))
+                       (raise-contract-violation-error
+                        '"contract violation"
+                        'context:
+                        '"\"gerbil/runtime/thread.ss\"@156.30-156.32"
+                        'contract:
+                        '(mutex? val)
+                        'value:
+                        _%val225601%_))
+                     '#!void)))))
+        (if (procedure? _%proc225591%_)
+            (let ((_%proc225610%_ _%proc225591%_))
+              (declare (not safe))
+              (__with-dynamic-lock _%mx225604%_ _%proc225610%_))
+            (begin
+              (let ()
+                (declare (not safe))
+                (raise-contract-violation-error
+                 '"contract violation"
+                 'context:
+                 '"\"gerbil/runtime/thread.ss\"@157.30-157.34"
+                 'contract:
+                 'procedure?
+                 'value:
+                 _%proc225591%_))
+              '#!void)))))
+  (define __with-exception-stack-trace__%
+    (lambda (_%thunk225531%_ _%error-port225532%_)
+      (let* ((_%thunk225541%_ _%thunk225531%_)
+             (_%error-port225546%_ _%error-port225532%_)
+             (_%handler225568%_
+              (let ((_%E225562%_ (current-exception-handler)))
+                (lambda (_%exn225564%_)
+                  (##continuation-capture
+                   (lambda (_%cont225566%_)
+                     (if (let () (declare (not safe)) (dump-stack-trace?))
+                         (dump-stack-trace!__%
+                          _%cont225566%_
+                          _%exn225564%_
+                          _%error-port225546%_)
+                         '#!void)
+                     (let ()
+                       (declare (not safe))
+                       (_%E225562%_ _%exn225564%_)))))))
+             (_%thunk225571%_ _%thunk225541%_))
+        (##fast-call
+         __with-exception-handler
+         _%handler225568%_
+         _%thunk225571%_))))
+  (define __with-exception-stack-trace__0
+    (lambda (_%thunk225581%_)
+      (let ((_%error-port225583%_ (current-error-port)))
+        (__with-exception-stack-trace__%
+         _%thunk225581%_
+         _%error-port225583%_))))
+  (define __with-exception-stack-trace
+    (lambda (_g226838_ #!optional (_g226839_ '#!missing-argument))
+      (cond ((##eq? _g226839_ '#!missing-argument)
+             (__with-exception-stack-trace__0 _g226838_))
+            (else (__with-exception-stack-trace__% _g226838_ _g226839_)))))
+  (define with-exception-stack-trace__%
+    (lambda (_%thunk225489%_ _%error-port225490%_)
+      (let* ((_%thunk225502%_
+              (let ((_%val225499%_ _%thunk225489%_))
+                (if (procedure? _%val225499%_)
+                    _%val225499%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@165.35-165.40"
+                         'contract:
+                         '(procedure? val)
+                         'value:
+                         _%val225499%_))
+                      '#!void))))
+             (_%error-port225510%_
+              (let ((_%val225507%_ _%error-port225490%_))
+                (if (port? _%val225507%_)
+                    _%val225507%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/thread.ss\"@166.35-166.45"
+                         'contract:
+                         '(port? val)
+                         'value:
+                         _%val225507%_))
+                      '#!void)))))
+        (__with-exception-stack-trace__%
+         _%thunk225502%_
+         _%error-port225510%_))))
+  (define with-exception-stack-trace__0
+    (lambda (_%thunk225523%_)
+      (let ((_%error-port225525%_ (current-error-port)))
+        (with-exception-stack-trace__% _%thunk225523%_ _%error-port225525%_))))
+  (define with-exception-stack-trace
+    (lambda (_g226840_ #!optional (_g226841_ '#!missing-argument))
+      (cond ((##eq? _g226841_ '#!missing-argument)
+             (with-exception-stack-trace__0 _g226840_))
+            (else (with-exception-stack-trace__% _g226840_ _g226841_)))))
+  (define dump-stack-trace!__%
+    (lambda (_%cont225470%_ _%exn225471%_ _%error-port225472%_)
+      (let ((_%out225474%_ (open-output-string)))
+        (let () (##fast-call fix-port-width! _%out225474%_))
+        (display '"*** Unhandled exception in " _%out225474%_)
+        (display (current-thread) _%out225474%_)
+        (newline _%out225474%_)
+        (let () (##fast-call display-exception__% _%exn225471%_ _%out225474%_))
+        (if (let () (##fast-call class-instance? StackTrace::t _%exn225471%_))
+            '#!void
+            (begin
+              (display '"Continuation backtrace: " _%out225474%_)
+              (newline _%out225474%_)
+              (display-continuation-backtrace _%cont225470%_ _%out225474%_)))
+        (##write-string
+         (get-output-string _%out225474%_)
+         _%error-port225472%_))))
+  (define dump-stack-trace!__0
+    (lambda (_%cont225479%_ _%exn225480%_)
+      (let ((_%error-port225482%_ (current-error-port)))
+        (dump-stack-trace!__%
+         _%cont225479%_
+         _%exn225480%_
+         _%error-port225482%_))))
+  (define dump-stack-trace!
+    (lambda (_g226842_ _g226843_ #!optional (_g226844_ '#!missing-argument))
+      (cond ((##eq? _g226844_ '#!missing-argument)
+             (dump-stack-trace!__0 _g226842_ _g226843_))
+            (else (dump-stack-trace!__% _g226842_ _g226843_ _g226844_)))))
+  (define __thread-dead?
+    (lambda (_%thread225448%_)
+      (let ((_%thread225457%_ _%thread225448%_))
+        (not (macro-thread-end-condvar _%thread225457%_)))))
+  (define thread-dead?
+    (lambda (_%thread225424%_)
+      (let ((_%thread225436%_
+             (let ((_%val225433%_ _%thread225424%_))
+               (if (thread? _%val225433%_)
+                   _%val225433%_
+                   (begin
+                     (let ()
+                       (declare (not safe))
+                       (raise-contract-violation-error
+                        '"contract violation"
+                        'context:
+                        '"\"gerbil/runtime/thread.ss\"@192.21-192.27"
+                        'contract:
+                        '(thread? val)
+                        'value:
+                        _%val225433%_))
+                     '#!void)))))
+        (__thread-dead? _%thread225436%_))))
+  (define-type-of-thread
+   actor-thread
+   constructor:
+   construct-actor-thread
+   id:
+   actor::t
+   state
+   locals))

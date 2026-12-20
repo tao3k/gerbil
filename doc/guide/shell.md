@@ -1,62 +1,89 @@
-# The Interactive Gerbil Shell
+# The interactive shell
 
-The interactive shell that you get when you run `gxi` is a larger environment than the Gerbil core language. It imports the `:gerbil/gambit` prelude and also provides some functionality that is mainly useful for interactive development.
+Run `gxi` without arguments for an interactive Gerbil session. The
+interpreter loads `lib/init.ss` from the installation and then
+`~/.gerbil/init.ss` if it exists. The first file imports `:std/interactive`,
+which provides the operations below. A script that needs them can import
+the module explicitly.
 
-## Interactive Development Macros
+## Working in a project
 
-These macros are only available in the interactive shell.
+From the directory containing `gerbil.pkg` in the
+[example project](./getting-started.md), run
 
-### reload
-
-```
-(reload module-path ...)
-```
-
-Reloads the module given by the module path and then imports the freshly reloaded module. The module path is the same as you would use in a import form; a string will reload a source loaded module while a library module path will reload a compiled module as applicable in the load path. Top defined modules are ignored.
-
-### enter!
-
-```
-(enter! module-path)
+```sh
+gerbil env gxi
 ```
 
-Starts a repl using the syntactic context of a given module, which is first evaluated.
-
-### @expand and @expand1
-
-```
-(@expand form)
-(@expand1 form)
+```scheme
+(import :example/hello/lib)
+(greeting "Grace")                  ; "Hello, Grace!"
+(load-path)
 ```
 
-These two macros perform macro expansion, pretty print the result, and return the expanded syntax for inspection. The difference lies in the function used to perform the expansion. `@expand` uses core-expand* which expands until the outer form is a core macro. `@expand1` uses core-expand1 which performs a single step expansion.
+`gerbil env` runs a command with the project's workspace and tools.
+`(load-path)` shows the directories the interpreter actually searches.
+Use `(add-load-path! "/path/to/lib")` to prepend a directory for this
+session.
 
-### macro-expand and macro-expand1
+## Reload
 
+After editing a source file and rebuilding the library, reload the
+module into the session.
+
+```scheme
+(reload! :example/hello/lib)
+(greeting "Grace")
 ```
-(macro-expand quoted-form)
-(macro-expand1 quoted-form)
+
+`reload!` takes one or more module paths and imports the new bindings.
+A string such as `(reload! "hello/lib.ss")` reads the named source file.
+A library path uses the module search path. To reload the loaded modules
+under a common prefix in their original load order, use
+`(reload-all! "example/hello/")`. The prefix is a string without the
+leading colon.
+
+Reloading a library doesn't re-expand code that used one of its macros.
+Rebuild the clients too if you change an expansion. When you change a
+class layout, start a fresh session so old instances don't survive.
+
+## Enter a module
+
+```scheme
+(enter! :example/hello/lib)
 ```
 
-Procedural forms of `@expand` and `@expand1`.
+This starts a nested REPL in the module's syntactic context. You can
+inspect internal bindings without exporting them.
 
-## Customizing the Interactive Shell
+## Inspect an expansion
 
-Whenever gxi is run interactively, after loading and initializing the runtime and expander, it loads the library interactive initialization file `$GERBIL_INSTALL_PREFIX/lib/init.ss` (source: init.ss) which greets the user, imports the `:gerbil/gambit` prelude module and provides the interactive development forms documented above.
-
-After loading the library initialization file, gxi checks for a user specific interactive initialization file. If the file `~/.gerbil/init.ss` exists, then it is loaded in the top (interaction) environment. This allows you to customize your interactive Gerbil shell.
-
-Here is a small example `~/.gerbil/init.ss` that provides useful functionality:
-
+```scheme
+(@expand1 (when ready? (run)))
+(@expand (when ready? (run)))
+(@expand-expr (let (x 1) (+ x 2)))
 ```
-;;; -*- Gerbil -*-
 
-;; add your work environment's source tree to the load path
-(add-load-path "/path/to/your/gerbil/project/src")
+`@expand1` performs one expansion step. `@expand` continues until the
+outer form is a core form. `@expand-expr` expands an entire expression,
+including its subexpressions. These macros print the expansion and return
+a syntax object. To work on data you already have, use the corresponding
+procedures.
 
-;; only useful if you intend to do core Gerbil development
-;; (add-load-path (path-expand "src" (getenv "GERBIL_SRCDIR")))
-
-;; import your personal gerbil libraries
-(import :my/stuff :more/of/my/stuff)
+```scheme
+(def form '(when ready? (run)))
+(macro-expand1 form)
+(macro-expand form)
+(macro-expand-expr '(let (x 1) (+ x 2)))
 ```
+
+## Personal initialization
+
+Put imports you use at the prompt in `~/.gerbil/init.ss`. For example,
+
+```scheme
+(import :gerbil/base :std/iter :std/format)
+```
+
+A program run as `gxi program.ss` skips interactive initialization.
+Put the imports the program needs in its own source.

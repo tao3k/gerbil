@@ -33,7 +33,7 @@ returns a fresh list of newly issued Token objects in stable descending expirati
 order, without marshaling the outgoing credentials. It has the same positional
 arguments and contracts as `make-auth-bundle`: a `CapabilityContext`, three strings,
 three u64 integers (`expire`, `headroom`, `now`), and an optional Token parent
-defaulting to `#f`; the return type is `:list`. With no parent it uses
+defaulting to `#f`. It returns `(List Token)`. With no parent it uses
 `CapabilityContext.provide!`; with a supplied parent it uses `delegate!` to create
 a singleton INVOKE list. The requested expiration must cover the fixed headroom
 and remain live. A supplied parent must cover that entire expiration, so delegation
@@ -49,7 +49,7 @@ serialization internally; `make-auth-tokens` only separates issuance from retain
 outgoing blob construction.
 
 `make-adaptive-auth-tokens(ctx, issuer, audience, protocol, required, headroom, now,
-window, seed: #f) -> :list` is a separate internal issuance path. Context and
+window, seed: #f) -> (List Token)` is a separate internal issuance path. Context and
 identity/protocol types match the fixed helper; `required`, `headroom`, and `now`
 are u64 integers, `window` is a positive exact integer number of seconds, and
 `seed:` is a nullable Token. Zero `required` means no explicit lower bound, not
@@ -101,7 +101,7 @@ in the context's listing order; it does not silently skip corrupt credentials.
 Its signing/context exceptions propagate through network construction, as do all
 exceptions from the supplied-parent path. No exception contents are inspected.
 
-`encode-auth-bundle(tokens: :list, limit: :fixnum) -> :list` encodes already-issued
+`encode-auth-bundle(tokens: (List Token), limit: :fixnum) -> (List :u8vector)` encodes already-issued
 Tokens without reordering them. Its cumulative byte allowance includes the
 four-byte bundle count and every four-byte blob-length prefix:
 `4 + sum(4 + blob-length) <= limit`. The returned list contains only the opaque

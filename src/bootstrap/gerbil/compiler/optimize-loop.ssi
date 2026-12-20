@@ -1,0 +1,811 @@
+prelude: :gerbil/core
+package: gerbil/compiler
+namespace: gxc
+
+(%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-update! 0 hash-update!)
+           (0 hash-get 0 hash-get)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!))
+          :gerbil/expander
+          :gerbil/compiler/base
+          :gerbil/compiler/method
+          :gerbil/compiler/inference
+          :gerbil/compiler/optimize-base
+          :gerbil/compiler/optimize-flow
+          :gerbil/compiler/optimize-xform
+          :gerbil/compiler/optimize-top)
+         (%#export
+          (spec: 0 peel-proof-loop peel-proof-loop)
+          (spec: 0 improve-loop-region improve-loop-region)
+          (spec: 0 find-loop-uses find-loop-uses)
+          (spec: 0 loop-index-relations loop-index-relations)
+          (spec: 0 loop-spine-result loop-spine-result)
+          (spec: 0 loop-spine-inputs loop-spine-inputs))
+         (%#define-runtime ::loop-uses::t gxc#::loop-uses::t)
+         (%#define-runtime
+          ::loop-uses?
+          gxc#::loop-uses?
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-uses?))
+         (%#define-runtime
+          ::loop-uses-id
+          gxc#::loop-uses-id
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-uses-id))
+         (%#define-runtime
+          ::loop-uses-record
+          gxc#::loop-uses-record
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-uses-record))
+         (%#define-runtime
+          ::loop-uses-tests
+          gxc#::loop-uses-tests
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-uses-tests))
+         (%#define-runtime
+          ::loop-uses-id-set!
+          gxc#::loop-uses-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-uses-id-set!))
+         (%#define-runtime
+          ::loop-uses-unchecked-record-set!
+          gxc#::loop-uses-unchecked-record-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-uses-unchecked-record-set!))
+         (%#define-runtime
+          ::loop-uses-tests-set!
+          gxc#::loop-uses-tests-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-uses-tests-set!))
+         (%#define-runtime
+          &::loop-uses-id
+          gxc#&::loop-uses-id
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::loop-uses-id))
+         (%#define-runtime
+          &::loop-uses-record
+          gxc#&::loop-uses-record
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::loop-uses-record))
+         (%#define-runtime
+          &::loop-uses-tests
+          gxc#&::loop-uses-tests
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::loop-uses-tests))
+         (%#define-runtime
+          &::loop-uses-id-set!
+          gxc#&::loop-uses-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::loop-uses-id-set!))
+         (%#define-runtime
+          &::loop-uses-unchecked-record-set!
+          gxc#&::loop-uses-unchecked-record-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::loop-uses-unchecked-record-set!))
+         (%#define-runtime
+          &::loop-uses-tests-set!
+          gxc#&::loop-uses-tests-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::loop-uses-tests-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/compiler/optimize-loop~1")))
+                  (%#define-syntax ::loop-uses |gxc[:0:]#::loop-uses|))
+         (%#define-syntax @make-::loop-uses |gxc[:0:]#@make-::loop-uses|)
+         (%#begin (%#define-runtime
+                   __make-::loop-uses__%
+                   gxc#__make-::loop-uses__%)
+                  (%#define-runtime
+                   __make-::loop-uses__@
+                   gxc#__make-::loop-uses__@)
+                  (%#define-runtime
+                   __make-::loop-uses
+                   gxc#__make-::loop-uses
+                   checked-entry:
+                   (%#quote-syntax make-::loop-uses)))
+         (%#begin (%#define-runtime
+                   make-::loop-uses__%
+                   gxc#make-::loop-uses__%)
+                  (%#define-runtime
+                   make-::loop-uses__@
+                   gxc#make-::loop-uses__@)
+                  (%#define-runtime
+                   make-::loop-uses
+                   gxc#make-::loop-uses
+                   type:
+                   (%#ref gerbil/compiler/optimize-loop~0~types#make-::loop-uses)
+                   macro:
+                   @make-::loop-uses))
+         (%#define-syntax
+          @::loop-uses-record-set!
+          |gxc[:0:]#@::loop-uses-record-set!|)
+         (%#define-runtime
+          __::loop-uses-record-set!
+          gxc#__::loop-uses-record-set!)
+         (%#define-runtime
+          ::loop-uses-record-set!
+          gxc#::loop-uses-record-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-uses-record-set!)
+          macro:
+          @::loop-uses-record-set!)
+         (%#define-runtime
+          ::loop-uses-bind-methods!
+          gxc#::loop-uses-bind-methods!)
+         (%#define-syntax @find-loop-uses |gxc[:0:]#@find-loop-uses|)
+         (%#begin (%#define-runtime
+                   __find-loop-uses__%
+                   gxc#__find-loop-uses__%)
+                  (%#define-runtime
+                   __find-loop-uses__@
+                   gxc#__find-loop-uses__@)
+                  (%#define-runtime
+                   __find-loop-uses
+                   gxc#__find-loop-uses
+                   checked-entry:
+                   (%#quote-syntax find-loop-uses)))
+         (%#begin (%#define-runtime find-loop-uses__% gxc#find-loop-uses__%)
+                  (%#define-runtime find-loop-uses__@ gxc#find-loop-uses__@)
+                  (%#define-runtime
+                   find-loop-uses
+                   gxc#find-loop-uses
+                   type:
+                   (%#ref gerbil/compiler/optimize-loop~0~types#find-loop-uses)
+                   macro:
+                   @find-loop-uses))
+         (%#define-syntax @loop-use-ref% |gxc[:0:]#@loop-use-ref%|)
+         (%#define-runtime __loop-use-ref% gxc#__loop-use-ref%)
+         (%#define-runtime
+          loop-use-ref%
+          gxc#loop-use-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#loop-use-ref%)
+          macro:
+          @loop-use-ref%)
+         (%#define-syntax @loop-use-call% |gxc[:0:]#@loop-use-call%|)
+         (%#define-runtime __loop-use-call% gxc#__loop-use-call%)
+         (%#define-runtime
+          loop-use-call%
+          gxc#loop-use-call%
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#loop-use-call%)
+          macro:
+          @loop-use-call%)
+         (%#define-syntax @loop-use-if% |gxc[:0:]#@loop-use-if%|)
+         (%#define-runtime __loop-use-if% gxc#__loop-use-if%)
+         (%#define-runtime
+          loop-use-if%
+          gxc#loop-use-if%
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#loop-use-if%)
+          macro:
+          @loop-use-if%)
+         (%#define-runtime ::spine-uses::t gxc#::spine-uses::t)
+         (%#define-runtime
+          ::spine-uses?
+          gxc#::spine-uses?
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses?))
+         (%#define-runtime
+          ::spine-uses-locals
+          gxc#::spine-uses-locals
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-locals))
+         (%#define-runtime
+          ::spine-uses-links
+          gxc#::spine-uses-links
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-links))
+         (%#define-runtime
+          ::spine-uses-id
+          gxc#::spine-uses-id
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-id))
+         (%#define-runtime
+          ::spine-uses-record
+          gxc#::spine-uses-record
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-record))
+         (%#define-runtime
+          ::spine-uses-tests
+          gxc#::spine-uses-tests
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-tests))
+         (%#define-runtime
+          ::spine-uses-unchecked-locals-set!
+          gxc#::spine-uses-unchecked-locals-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-unchecked-locals-set!))
+         (%#define-runtime
+          ::spine-uses-unchecked-links-set!
+          gxc#::spine-uses-unchecked-links-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-unchecked-links-set!))
+         (%#define-runtime
+          ::spine-uses-id-set!
+          gxc#::spine-uses-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-id-set!))
+         (%#define-runtime
+          ::spine-uses-unchecked-record-set!
+          gxc#::spine-uses-unchecked-record-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-unchecked-record-set!))
+         (%#define-runtime
+          ::spine-uses-tests-set!
+          gxc#::spine-uses-tests-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-tests-set!))
+         (%#define-runtime
+          &::spine-uses-locals
+          gxc#&::spine-uses-locals
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-uses-locals))
+         (%#define-runtime
+          &::spine-uses-links
+          gxc#&::spine-uses-links
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-uses-links))
+         (%#define-runtime
+          &::spine-uses-id
+          gxc#&::spine-uses-id
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-uses-id))
+         (%#define-runtime
+          &::spine-uses-record
+          gxc#&::spine-uses-record
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-uses-record))
+         (%#define-runtime
+          &::spine-uses-tests
+          gxc#&::spine-uses-tests
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-uses-tests))
+         (%#define-runtime
+          &::spine-uses-unchecked-locals-set!
+          gxc#&::spine-uses-unchecked-locals-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-uses-unchecked-locals-set!))
+         (%#define-runtime
+          &::spine-uses-unchecked-links-set!
+          gxc#&::spine-uses-unchecked-links-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-uses-unchecked-links-set!))
+         (%#define-runtime
+          &::spine-uses-id-set!
+          gxc#&::spine-uses-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-uses-id-set!))
+         (%#define-runtime
+          &::spine-uses-unchecked-record-set!
+          gxc#&::spine-uses-unchecked-record-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-uses-unchecked-record-set!))
+         (%#define-runtime
+          &::spine-uses-tests-set!
+          gxc#&::spine-uses-tests-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-uses-tests-set!))
+         (%#define-syntax ::spine-uses |gxc[:0:]#::spine-uses|)
+         (%#define-syntax @make-::spine-uses |gxc[:0:]#@make-::spine-uses|)
+         (%#begin (%#define-runtime
+                   __make-::spine-uses__%
+                   gxc#__make-::spine-uses__%)
+                  (%#define-runtime
+                   __make-::spine-uses__@
+                   gxc#__make-::spine-uses__@)
+                  (%#define-runtime
+                   __make-::spine-uses
+                   gxc#__make-::spine-uses
+                   checked-entry:
+                   (%#quote-syntax make-::spine-uses)))
+         (%#begin (%#define-runtime
+                   make-::spine-uses__%
+                   gxc#make-::spine-uses__%)
+                  (%#define-runtime
+                   make-::spine-uses__@
+                   gxc#make-::spine-uses__@)
+                  (%#define-runtime
+                   make-::spine-uses
+                   gxc#make-::spine-uses
+                   type:
+                   (%#ref gerbil/compiler/optimize-loop~0~types#make-::spine-uses)
+                   macro:
+                   @make-::spine-uses))
+         (%#define-syntax
+          @::spine-uses-locals-set!
+          |gxc[:0:]#@::spine-uses-locals-set!|)
+         (%#define-runtime
+          __::spine-uses-locals-set!
+          gxc#__::spine-uses-locals-set!)
+         (%#define-runtime
+          ::spine-uses-locals-set!
+          gxc#::spine-uses-locals-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-locals-set!)
+          macro:
+          @::spine-uses-locals-set!)
+         (%#define-syntax
+          @::spine-uses-links-set!
+          |gxc[:0:]#@::spine-uses-links-set!|)
+         (%#define-runtime
+          __::spine-uses-links-set!
+          gxc#__::spine-uses-links-set!)
+         (%#define-runtime
+          ::spine-uses-links-set!
+          gxc#::spine-uses-links-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-links-set!)
+          macro:
+          @::spine-uses-links-set!)
+         (%#define-syntax
+          @::spine-uses-record-set!
+          |gxc[:0:]#@::spine-uses-record-set!|)
+         (%#define-runtime
+          __::spine-uses-record-set!
+          gxc#__::spine-uses-record-set!)
+         (%#define-runtime
+          ::spine-uses-record-set!
+          gxc#::spine-uses-record-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-uses-record-set!)
+          macro:
+          @::spine-uses-record-set!)
+         (%#define-runtime
+          ::spine-uses-bind-methods!
+          gxc#::spine-uses-bind-methods!)
+         (%#define-syntax @find-spine-uses |gxc[:0:]#@find-spine-uses|)
+         (%#begin (%#define-runtime
+                   __find-spine-uses__%
+                   gxc#__find-spine-uses__%)
+                  (%#define-runtime
+                   __find-spine-uses__@
+                   gxc#__find-spine-uses__@)
+                  (%#define-runtime
+                   __find-spine-uses
+                   gxc#__find-spine-uses
+                   checked-entry:
+                   (%#quote-syntax find-spine-uses)))
+         (%#begin (%#define-runtime find-spine-uses__% gxc#find-spine-uses__%)
+                  (%#define-runtime find-spine-uses__@ gxc#find-spine-uses__@)
+                  (%#define-runtime
+                   find-spine-uses
+                   gxc#find-spine-uses
+                   type:
+                   (%#ref gerbil/compiler/optimize-loop~0~types#find-spine-uses)
+                   macro:
+                   @find-spine-uses))
+         (%#define-syntax @spine-use-let% |gxc[:0:]#@spine-use-let%|)
+         (%#define-runtime __spine-use-let% gxc#__spine-use-let%)
+         (%#define-runtime
+          spine-use-let%
+          gxc#spine-use-let%
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#spine-use-let%)
+          macro:
+          @spine-use-let%)
+         (%#define-syntax @spine-use-ref% |gxc[:0:]#@spine-use-ref%|)
+         (%#define-runtime __spine-use-ref% gxc#__spine-use-ref%)
+         (%#define-runtime
+          spine-use-ref%
+          gxc#spine-use-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#spine-use-ref%)
+          macro:
+          @spine-use-ref%)
+         (%#define-syntax @spine-use-call% |gxc[:0:]#@spine-use-call%|)
+         (%#define-runtime __spine-use-call% gxc#__spine-use-call%)
+         (%#define-runtime
+          spine-use-call%
+          gxc#spine-use-call%
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#spine-use-call%)
+          macro:
+          @spine-use-call%)
+         (%#define-runtime loop-spine-inputs gxc#loop-spine-inputs)
+         (%#define-syntax
+          @loop-index-relations
+          |gxc[:0:]#@loop-index-relations|)
+         (%#define-runtime __loop-index-relations gxc#__loop-index-relations)
+         (%#define-runtime
+          loop-index-relations
+          gxc#loop-index-relations
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#loop-index-relations)
+          macro:
+          @loop-index-relations)
+         (%#define-runtime ::loop-copy-barrier::t gxc#::loop-copy-barrier::t)
+         (%#define-runtime
+          ::loop-copy-barrier?
+          gxc#::loop-copy-barrier?
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-copy-barrier?))
+         (%#define-runtime
+          ::loop-copy-barrier-calls
+          gxc#::loop-copy-barrier-calls
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-copy-barrier-calls))
+         (%#define-runtime
+          ::loop-copy-barrier-calls-set!
+          gxc#::loop-copy-barrier-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::loop-copy-barrier-calls-set!))
+         (%#define-runtime
+          &::loop-copy-barrier-calls
+          gxc#&::loop-copy-barrier-calls
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::loop-copy-barrier-calls))
+         (%#define-runtime
+          &::loop-copy-barrier-calls-set!
+          gxc#&::loop-copy-barrier-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::loop-copy-barrier-calls-set!))
+         (%#define-syntax ::loop-copy-barrier |gxc[:0:]#::loop-copy-barrier|)
+         (%#begin (%#define-runtime
+                   make-::loop-copy-barrier__%
+                   gxc#make-::loop-copy-barrier__%)
+                  (%#define-runtime
+                   make-::loop-copy-barrier__@
+                   gxc#make-::loop-copy-barrier__@)
+                  (%#define-runtime
+                   make-::loop-copy-barrier
+                   gxc#make-::loop-copy-barrier
+                   type:
+                   (%#ref gerbil/compiler/optimize-loop~0~types#make-::loop-copy-barrier)))
+         (%#define-runtime
+          ::loop-copy-barrier-bind-methods!
+          gxc#::loop-copy-barrier-bind-methods!)
+         (%#define-runtime apply-loop-copy-barrier gxc#apply-loop-copy-barrier)
+         (%#define-runtime loop-copy-annotation% gxc#loop-copy-annotation%)
+         (%#define-syntax @loop-copy-call% |gxc[:0:]#@loop-copy-call%|)
+         (%#define-runtime __loop-copy-call% gxc#__loop-copy-call%)
+         (%#define-runtime
+          loop-copy-call%
+          gxc#loop-copy-call%
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#loop-copy-call%)
+          macro:
+          @loop-copy-call%)
+         (%#define-runtime loop-back-edge gxc#loop-back-edge)
+         (%#define-runtime loop-carried-facts gxc#loop-carried-facts)
+         (%#begin (%#define-runtime
+                   rewrite-loop-checks!__%
+                   gxc#rewrite-loop-checks!__%)
+                  (%#begin (%#define-runtime
+                            rewrite-loop-checks!__0
+                            gxc#rewrite-loop-checks!__0)
+                           (%#define-runtime
+                            rewrite-loop-checks!
+                            gxc#rewrite-loop-checks!
+                            type:
+                            (%#ref gerbil/compiler/optimize-loop~0~types#rewrite-loop-checks!))))
+         (%#define-runtime improve-loop-region gxc#improve-loop-region)
+         (%#define-runtime loop-operator gxc#loop-operator)
+         (%#define-runtime install-peeled-worker! gxc#install-peeled-worker!)
+         (%#define-runtime has-loop-extent? gxc#has-loop-extent?)
+         (%#define-runtime loop-index-base gxc#loop-index-base)
+         (%#define-syntax
+          @loop-index-invariants
+          |gxc[:0:]#@loop-index-invariants|)
+         (%#define-runtime __loop-index-invariants gxc#__loop-index-invariants)
+         (%#define-runtime
+          loop-index-invariants
+          gxc#loop-index-invariants
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#loop-index-invariants)
+          macro:
+          @loop-index-invariants)
+         (%#define-runtime specialize-loop-body gxc#specialize-loop-body)
+         (%#define-syntax @peel-proof-loop |gxc[:0:]#@peel-proof-loop|)
+         (%#define-runtime __peel-proof-loop gxc#__peel-proof-loop)
+         (%#define-runtime
+          peel-proof-loop
+          gxc#peel-proof-loop
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#peel-proof-loop)
+          macro:
+          @peel-proof-loop)
+         (%#define-runtime ::spine-builder::t gxc#::spine-builder::t)
+         (%#define-runtime
+          ::spine-builder?
+          gxc#::spine-builder?
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder?))
+         (%#define-runtime
+          ::spine-builder-loop
+          gxc#::spine-builder-loop
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-loop))
+         (%#define-runtime
+          ::spine-builder-acc
+          gxc#::spine-builder-acc
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-acc))
+         (%#define-runtime
+          ::spine-builder-position
+          gxc#::spine-builder-position
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-position))
+         (%#define-runtime
+          ::spine-builder-arity
+          gxc#::spine-builder-arity
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-arity))
+         (%#define-runtime
+          ::spine-builder-seed
+          gxc#::spine-builder-seed
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-seed))
+         (%#define-runtime
+          ::spine-builder-family
+          gxc#::spine-builder-family
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-family))
+         (%#define-runtime
+          ::spine-builder-element-type
+          gxc#::spine-builder-element-type
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-element-type))
+         (%#define-runtime
+          ::spine-builder-helpers
+          gxc#::spine-builder-helpers
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-helpers))
+         (%#define-runtime
+          ::spine-builder-protected
+          gxc#::spine-builder-protected
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-protected))
+         (%#define-runtime
+          ::spine-builder-result
+          gxc#::spine-builder-result
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-result))
+         (%#define-runtime
+          ::spine-builder-loop-set!
+          gxc#::spine-builder-loop-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-loop-set!))
+         (%#define-runtime
+          ::spine-builder-acc-set!
+          gxc#::spine-builder-acc-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-acc-set!))
+         (%#define-runtime
+          ::spine-builder-position-set!
+          gxc#::spine-builder-position-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-position-set!))
+         (%#define-runtime
+          ::spine-builder-arity-set!
+          gxc#::spine-builder-arity-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-arity-set!))
+         (%#define-runtime
+          ::spine-builder-seed-set!
+          gxc#::spine-builder-seed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-seed-set!))
+         (%#define-runtime
+          ::spine-builder-family-set!
+          gxc#::spine-builder-family-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-family-set!))
+         (%#define-runtime
+          ::spine-builder-unchecked-element-type-set!
+          gxc#::spine-builder-unchecked-element-type-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-unchecked-element-type-set!))
+         (%#define-runtime
+          ::spine-builder-helpers-set!
+          gxc#::spine-builder-helpers-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-helpers-set!))
+         (%#define-runtime
+          ::spine-builder-protected-set!
+          gxc#::spine-builder-protected-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-protected-set!))
+         (%#define-runtime
+          ::spine-builder-result-set!
+          gxc#::spine-builder-result-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-result-set!))
+         (%#define-runtime
+          &::spine-builder-loop
+          gxc#&::spine-builder-loop
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-loop))
+         (%#define-runtime
+          &::spine-builder-acc
+          gxc#&::spine-builder-acc
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-acc))
+         (%#define-runtime
+          &::spine-builder-position
+          gxc#&::spine-builder-position
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-position))
+         (%#define-runtime
+          &::spine-builder-arity
+          gxc#&::spine-builder-arity
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-arity))
+         (%#define-runtime
+          &::spine-builder-seed
+          gxc#&::spine-builder-seed
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-seed))
+         (%#define-runtime
+          &::spine-builder-family
+          gxc#&::spine-builder-family
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-family))
+         (%#define-runtime
+          &::spine-builder-element-type
+          gxc#&::spine-builder-element-type
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-element-type))
+         (%#define-runtime
+          &::spine-builder-helpers
+          gxc#&::spine-builder-helpers
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-helpers))
+         (%#define-runtime
+          &::spine-builder-protected
+          gxc#&::spine-builder-protected
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-protected))
+         (%#define-runtime
+          &::spine-builder-result
+          gxc#&::spine-builder-result
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-result))
+         (%#define-runtime
+          &::spine-builder-loop-set!
+          gxc#&::spine-builder-loop-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-loop-set!))
+         (%#define-runtime
+          &::spine-builder-acc-set!
+          gxc#&::spine-builder-acc-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-acc-set!))
+         (%#define-runtime
+          &::spine-builder-position-set!
+          gxc#&::spine-builder-position-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-position-set!))
+         (%#define-runtime
+          &::spine-builder-arity-set!
+          gxc#&::spine-builder-arity-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-arity-set!))
+         (%#define-runtime
+          &::spine-builder-seed-set!
+          gxc#&::spine-builder-seed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-seed-set!))
+         (%#define-runtime
+          &::spine-builder-family-set!
+          gxc#&::spine-builder-family-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-family-set!))
+         (%#define-runtime
+          &::spine-builder-unchecked-element-type-set!
+          gxc#&::spine-builder-unchecked-element-type-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-unchecked-element-type-set!))
+         (%#define-runtime
+          &::spine-builder-helpers-set!
+          gxc#&::spine-builder-helpers-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-helpers-set!))
+         (%#define-runtime
+          &::spine-builder-protected-set!
+          gxc#&::spine-builder-protected-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-protected-set!))
+         (%#define-runtime
+          &::spine-builder-result-set!
+          gxc#&::spine-builder-result-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#&::spine-builder-result-set!))
+         (%#define-syntax ::spine-builder |gxc[:0:]#::spine-builder|)
+         (%#define-syntax
+          @make-::spine-builder
+          |gxc[:0:]#@make-::spine-builder|)
+         (%#begin (%#define-runtime
+                   __make-::spine-builder__%
+                   gxc#__make-::spine-builder__%)
+                  (%#define-runtime
+                   __make-::spine-builder__@
+                   gxc#__make-::spine-builder__@)
+                  (%#define-runtime
+                   __make-::spine-builder
+                   gxc#__make-::spine-builder
+                   checked-entry:
+                   (%#quote-syntax make-::spine-builder)))
+         (%#begin (%#define-runtime
+                   make-::spine-builder__%
+                   gxc#make-::spine-builder__%)
+                  (%#define-runtime
+                   make-::spine-builder__@
+                   gxc#make-::spine-builder__@)
+                  (%#define-runtime
+                   make-::spine-builder
+                   gxc#make-::spine-builder
+                   type:
+                   (%#ref gerbil/compiler/optimize-loop~0~types#make-::spine-builder)
+                   macro:
+                   @make-::spine-builder))
+         (%#define-syntax
+          @::spine-builder-element-type-set!
+          |gxc[:0:]#@::spine-builder-element-type-set!|)
+         (%#define-runtime
+          __::spine-builder-element-type-set!
+          gxc#__::spine-builder-element-type-set!)
+         (%#define-runtime
+          ::spine-builder-element-type-set!
+          gxc#::spine-builder-element-type-set!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#::spine-builder-element-type-set!)
+          macro:
+          @::spine-builder-element-type-set!)
+         (%#define-runtime
+          ::spine-builder-bind-methods!
+          gxc#::spine-builder-bind-methods!)
+         (%#define-syntax @spine-independent? |gxc[:0:]#@spine-independent?|)
+         (%#define-runtime __spine-independent? gxc#__spine-independent?)
+         (%#define-runtime
+          spine-independent?
+          gxc#spine-independent?
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#spine-independent?)
+          macro:
+          @spine-independent?)
+         (%#define-syntax @spine-builder-let% |gxc[:0:]#@spine-builder-let%|)
+         (%#define-runtime __spine-builder-let% gxc#__spine-builder-let%)
+         (%#define-runtime
+          spine-builder-let%
+          gxc#spine-builder-let%
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#spine-builder-let%)
+          macro:
+          @spine-builder-let%)
+         (%#define-runtime spine-builder-if% gxc#spine-builder-if%)
+         (%#define-syntax @spine-builder-ref% |gxc[:0:]#@spine-builder-ref%|)
+         (%#define-runtime __spine-builder-ref% gxc#__spine-builder-ref%)
+         (%#define-runtime
+          spine-builder-ref%
+          gxc#spine-builder-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#spine-builder-ref%)
+          macro:
+          @spine-builder-ref%)
+         (%#define-syntax @spine-include! |gxc[:0:]#@spine-include!|)
+         (%#define-runtime __spine-include! gxc#__spine-include!)
+         (%#define-runtime
+          spine-include!
+          gxc#spine-include!
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#spine-include!)
+          macro:
+          @spine-include!)
+         (%#define-syntax @spine-builder-call% |gxc[:0:]#@spine-builder-call%|)
+         (%#define-runtime __spine-builder-call% gxc#__spine-builder-call%)
+         (%#define-runtime
+          spine-builder-call%
+          gxc#spine-builder-call%
+          type:
+          (%#ref gerbil/compiler/optimize-loop~0~types#spine-builder-call%)
+          macro:
+          @spine-builder-call%)
+         (%#define-runtime loop-spine-result gxc#loop-spine-result)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-loop~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-loop~0"))

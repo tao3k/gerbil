@@ -4,10 +4,12 @@
 
 (export sigv4-test)
 
-(import (only-in :std/test test-suite test-case check)
+(import (only-in :std/test test-suite test-case check check-exception)
+        (only-in :std/error contract-violation-error?)
         (only-in :std/crypto/digest sha256)
         (only-in :std/encoding/hex hex-encode)
-        (only-in ./sigv4 aws4-canonical-query-string aws4-canonical-request aws4-sign aws4-auth))
+        (only-in ./sigv4 aws4-canonical-query-string aws4-canonical-request
+                 aws4-sign-request aws4-sign aws4-auth))
 
 (def host "storage.googleapis.com")
 (def uri "/")
@@ -51,6 +53,28 @@
                ["Action" :: "Get"]])
              =>
              "Action=Get&Action=List&empty=&space=a%20b"))
+
+    (test-case "signing uses the wire query and merges duplicate headers"
+      (def query [["tag" :: "b c"] ["limit" :: 42] ["acl" :: #f] ["tag" :: "a"]])
+      (def fields [["X-Tag" :: "one"] ["Host" :: host] ["x-tag" :: " two "]])
+      (let ((values encoded auth)
+            (aws4-sign-request scope timestamp secret-key access-key
+                               verb: 'GET uri: uri query: query headers: fields hash: hash))
+        (check encoded => "acl=&limit=42&tag=a&tag=b%20c")
+        (check auth
+               => (aws4-auth scope
+                             (string-join ["GET" uri encoded (string-append "host:" host)
+                                           "x-tag:one,two" "" "host;x-tag" hex]
+                                          #\newline)
+                             timestamp fields secret-key access-key))))
+
+    (test-case "reject non-string query names and header values"
+      (check-exception (aws4-canonical-query-string [[42 :: "value"]])
+                       contract-violation-error?)
+      (check-exception
+       (aws4-sign-request scope timestamp secret-key access-key
+                          verb: 'GET uri: uri query: [] headers: [["X-Tag" :: 42]] hash: hash)
+       contract-violation-error?))
 
     (test-case "aws4-canonical-request"
       (check (aws4-canonical-request verb: 'GET uri: uri query: [] hash: hash headers: headers)

@@ -266,7 +266,7 @@
   (cond
    ((RuntimeException? e)
     (tal-error-message (RuntimeException-exception e)))
-   ((error-message e))
+   ((let (message (error-message e)) (and (string? message) message)))
    (else
     (call-with-output-string
      "" (lambda (port)

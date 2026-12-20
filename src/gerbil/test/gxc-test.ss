@@ -3,7 +3,8 @@
 ;;; gxc compilation test
 (import :std/test
         :std/io/tempfile)
-(export gxc-test make-test test-setup! test-cleanup!)
+(export gxc-test procedure-specializer-test traversal-warning-test budget-warning-test
+        make-test test-setup! test-cleanup!)
 
 (extern namespace: #f this-source-file)
 
@@ -18,7 +19,8 @@
 
 (def (test-cleanup!)
   (setenv "GERBIL_PATH")
-  (delete-file-or-directory gerbil-path #t))
+  (when (file-exists? gerbil-path)
+    (delete-file-or-directory gerbil-path #t)))
 
 (def (invoke proc args)
   (let (proc (open-process
@@ -50,11 +52,233 @@
 (def module-source-file
   (path-expand "test-lib.ss" this-directory))
 
+(def (call-with-test-compiler name test)
+  (call-with-temporary-directory name
+    (lambda (dir)
+      (def (write-source! name forms)
+        (call-with-output-file (path-expand name dir)
+          (lambda (port)
+            (display "package: test\n" port)
+            (for-each (lambda (form) (write form port) (newline port)) forms))))
+      (def (compile! name status . flags)
+        (let* ((path (string-append "GERBIL_LOADPATH=" dir ":" (getenv "GERBIL_LOADPATH" "")))
+               (child (open-input-process
+                       [path: "env" arguments: [path "gxc" "-d" dir flags ... (path-expand name dir)]
+                        stderr-redirection: #t]))
+               (out (read-line child #f)))
+          (unwind-protect
+            (check (zero? (process-status child)) => status)
+            (close-port child))
+          (if (string? out) out "")))
+      (test dir write-source! compile!))))
+
+(def traversal-warning-test
+  (test-suite "traversal warnings"
+    (test-case "warn only for a residual scan on a recursive path"
+      (call-with-test-compiler "traversals"
+        (lambda (dir write-source! compile!)
+          ;; A residual scan of the loop input can make a linear walk
+          ;; quadratic. An entry check or a proved tail needs no warning.
+          (write-source! "walk.ss"
+            '((export #t)
+              (def (peek (xs : List)) (car xs))
+              (def (walk (xs : List) advance)
+                (let loop ((rest xs))
+                  (when (pair? rest) (peek rest) (loop (advance rest)))))))
+          (check (string-contains (compile! "walk.ss" #t "-S" "-Wtraversal") "[-Wtraversal]") ? integer?)
+          (check (compile! "walk.ss" #t "-S" "-Werror" "-Wno-traversal") => "")
+          (check (string-contains (compile! "walk.ss" #f "-S" "-Werror") "[-Wtraversal]") ? integer?)
+          (write-source! "walk.ss"
+            '((export #t)
+              (def (peek (xs : List)) (car xs))
+              (def (walk (xs : List))
+                (let loop ((rest xs))
+                  (when (pair? rest) (peek rest) (loop (cdr rest)))))
+              (def (finish xs advance)
+                (let loop ((rest xs))
+                  (if (pair? rest) (loop (advance rest)) (peek rest))))))
+          (check (compile! "walk.ss" #t "-S" "-Werror") => ""))))))
+
+(def budget-warning-test
+  (test-suite "compiler budgets"
+    (test-case "report each exhausted budget once and accept independent overrides"
+      (call-with-test-compiler "budgets"
+        (lambda (dir write-source! compile!)
+          (write-source! "budgets.ss"
+            '((export #t)
+              (def (read-at v i)
+                (and (vector? v) (fixnum? i) (<= 0 i) (< i (vector-length v)) (vector-ref v i)))
+              (def (take-line (xs : (List :string))) (values (car xs) (cdr xs)))
+              (def (visit-lines (xs : (List :string)) visit)
+                (let loop ((rest xs))
+                  (when (pair? rest)
+                    (let ((values line after) (take-line rest))
+                      (visit line)
+                      (loop after)))))))
+          (check (compile! "budgets.ss" #t "-S" "-Werror") => "")
+          (for-each
+           (lambda (name)
+             (let* ((flag (string-append "-" name "-budget"))
+                    (warning (string-append "[-W" name "]"))
+                    (output (compile! "budgets.ss" #t "-S" flag "1")))
+               (check (string-contains output warning) ? integer?)
+               (check (length (filter (cut string-contains <> warning) (string-split output #\newline))) => 1)
+               (check (compile! "budgets.ss" #t "-S" flag "1" "-Werror"
+                               (string-append "-Wno-" name)) => "")
+               (check (string-contains (compile! "budgets.ss" #f "-S" flag "1" "-Werror") warning) ? integer?)
+               (check (string-contains (compile! "budgets.ss" #f "-S" flag "0") "positive compiler budget") ? integer?)))
+           '("fixpoint" "inference")))))))
+
+(def procedure-specializer-test
+  (test-suite "procedure specializers"
+    (test-case "select separately compiled specializers by visible declaration and argument types"
+      (call-with-test-compiler "specializers"
+        (lambda (dir write-source! compile!)
+          (def (client! imports arg)
+            (write-source! "client.ss"
+              [(cons 'import imports) '(export f)
+               `(def (f (view : Counter) ,arg) (lookup view x))]))
+          (def (code (file "test/client~0.scm"))
+            (call-with-input-file (path-expand file dir)
+              (cut read-line <> #f)))
+          (write-source! "provider.ss"
+            '((export Bucket Counter lookup boxed-lookup fetch number-result)
+              (deftemplate {T} Bucket (struct () (value)))
+              (definstance Counter (Bucket :number))
+              (def {T} (fetch (b : (Bucket T))) => (:- T) b.value)
+              (defspecializer {T} (number-result (b : (Bucket T))) for: fetch => :number 1)
+              (def {T} (lookup (b : (Bucket T)) (x :^ (Box T))) => :number 0)
+              (defspecializer {T} (boxed-lookup (b : (Bucket T)) (x : (Box T)))
+                for: lookup => :number 0)))
+          (compile! "provider.ss" #t)
+          (write-source! "other.ss"
+            '((import :test/provider)
+              (export alternative)
+              (defspecializer {T} (alternative (b : (Bucket T)) (x : (Box T)))
+                for: lookup => :number 0)))
+          (compile! "other.ss" #t)
+          (client! '((rename-in :test/provider (boxed-lookup fast))) '(x : (Box :number)))
+          (compile! "client.ss" #t "-S")
+          (check (string-contains (code) "boxed-lookup") ? integer?)
+          (for-each (lambda (arg)
+                      (client! '(:test/provider) arg)
+                      (compile! "client.ss" #t "-S")
+                      (check (string-contains (code) "test/provider#__lookup") ? integer?))
+                    '(x (x : (Box :string))))
+          (client! '((only-in :test/provider Counter lookup)) '(x : (Box :number)))
+          (compile! "client.ss" #t "-S")
+          (check (string-contains (code) "test/provider#__lookup") ? integer?)
+          (write-source! "broad.ss"
+            '((module Entries
+                (import :test/provider)
+                (export broad-lookup)
+                (defspecializer {T U} (broad-lookup (b : (Bucket T)) (x : (Box U)))
+                  for: lookup => :number 0))
+              (import Entries)
+              (export broad-lookup)))
+          (compile! "broad.ss" #t)
+          ;; The shared parameter in boxed-lookup makes it more specific.
+          (client! '(:test/provider :test/broad) '(x : (Box :number)))
+          (check (compile! "client.ss" #t "-S" "-Werror") => "")
+          (check (string-contains (code) "boxed-lookup") ? integer?)
+          ;; The same domain matches both calls, but only one result is compatible.
+          (write-source! "results.ss"
+            '((import :test/provider)
+              (definstance Strings (Bucket :string))
+              (def (both (a : Counter) (b : Strings)) (values (fetch a) (fetch b)))))
+          (compile! "results.ss" #t "-S")
+          (let (body (code "test/results~0.scm"))
+            (check (string-contains body "number-result") ? integer?)
+            (check (string-contains body "test/provider#__fetch") ? integer?))
+          ;; One pass sees three different sets of markers for the same generic.
+          ;; Only phase one is ambiguous. In Inner, both input types are known
+          ;; but the narrower declaration applies to just one of the calls.
+          (write-source! "scopes.ss"
+            '((import (only-in :test/provider Counter lookup)
+                      (for-syntax :test/provider :test/other))
+              (def (outer (b : Counter) (x : (Box :number))) (lookup b x))
+              (begin-syntax
+                (def (phased (b : Counter) (x : (Box :number))) (lookup b x)))
+              (module Inner
+                (import (in: :test/broad Entries)
+                        (rename-in (only-in :test/provider boxed-lookup) (boxed-lookup fast)))
+                (def (both (b : Counter) (x : (Box :number)) (y : (Box :string)))
+                  (values (lookup b x) (lookup b y))))))
+          (check (string-contains (compile! "scopes.ss" #t "-S") "[-Wspecializer]") ? integer?)
+          (check (string-contains (code "test/scopes~0.scm") "test/provider#__lookup") ? integer?)
+          (let (inner (code "test/scopes~Inner~0.scm"))
+            (check (string-contains inner "boxed-lookup") ? integer?)
+            (check (string-contains inner "broad-lookup") ? integer?))
+          (client! '(:test/provider :test/other) '(x : (Box :number)))
+          (check (string-contains (compile! "client.ss" #t "-S") "[-Wspecializer]") ? integer?)
+          (check (string-contains (code) "test/provider#__lookup") ? integer?)
+          (check (string-contains (compile! "client.ss" #f "-S" "-Werror") "[-Wspecializer]") ? integer?)
+          (check (compile! "client.ss" #t "-S" "-Werror" "-Wno-specializer") => "")
+          (check (string-contains (compile! "client.ss" #f "-S" "-Wno-specializer" "-Wspecializer" "-Werror")
+                                  "[-Wspecializer]") ? integer?))))))
+
 (def gxc-test
   (test-suite "executable compilation"
     (when (file-exists? gerbil-path)
       (delete-file-or-directory gerbil-path #t))
     (create-directory* gerbil-path)
+
+    (test-case "link only the selected modules' libraries in archive search order"
+      (def (scm name)
+        (path-expand (string-append name ".scm") gerbil-path))
+      (def (metadata name flags)
+        (call-with-output-file (path-expand (string-append name ".ldd") gerbil-path)
+          (cut write flags <>)))
+      (let (defaults (gxc#module-link-options []))
+        (metadata "crypto" ["-L/lib1" "-lcrypto"])
+        (metadata "tls" ["-L/lib1" "-lssl" "-lcrypto"])
+        (metadata "storage" ["-lsqlite3"])
+        (check (gxc#module-link-options [(scm "crypto") (scm "tls") (scm "main")])
+               => ["-L/lib1" "-lssl" "-lcrypto" defaults ...])
+        (check (gxc#module-link-options [(scm "storage")]) => ["-lsqlite3" defaults ...])
+        (metadata "frameworks" ["-framework" "CoreFoundation" "-framework" "Security"])
+        (check (gxc#module-link-options [(scm "frameworks")])
+               => ["-framework" "CoreFoundation" "-framework" "Security" defaults ...])))
+
+    (test-case "optimization levels verify declarations before publishing an interface"
+      (let ((source (path-expand "level-probe.ss" gerbil-path))
+            (ssxi (path-expand "level-probe.ssxi" gerbil-path)))
+        (def (write-source! . forms)
+          (call-with-output-file source
+            (lambda (port)
+              (for-each (lambda (form) (write form port) (newline port)) forms))))
+        (def (compile-at flags)
+          (let* ((child (open-input-process
+                         [path: "gxc" arguments: ["-S" "-d" gerbil-path flags ... source]
+                          stderr-redirection: #t]))
+                 (diagnostic (read-line child #f)))
+            (values (process-status child) diagnostic)))
+        (write-source! 'package: '#f '(export f)
+                       '(def (f (x : :fixnum)) => :fixnum x))
+        (for-each
+          (lambda (flags)
+            (let-values (((status diagnostic) (compile-at flags)))
+              (check status => 0)
+              (check (file-exists? ssxi) => #t)
+              (delete-file ssxi)))
+          ;; Verification publishes a sidecar at both optimization levels.
+          [[] ["-O"] ["-O1"] ["-O1" "-O0"] ["-O0" "-O1"]])
+        (for-each
+          (lambda (flags)
+            (write-source! 'package: '#f '(export f)
+                           '(def (f (x : :fixnum)) => :fixnum "wrong"))
+            (let-values (((status diagnostic) (compile-at flags)))
+              (check status ? positive?)
+              (check (string-contains diagnostic "return type") ? true))
+            (write-source! 'package: '#f
+                           '(interface View (read) => :fixnum)
+                           '(defstruct Impl ())
+                           '(def (other (self : Impl)) => :string "wrong")
+                           '(defmethod {read Impl} other interface: View))
+            (let-values (((status diagnostic) (compile-at flags)))
+              (check status ? positive?)
+              (check (string-contains diagnostic "interface method declaration") ? true)))
+          [["-O0"] ["-O1"]])))
 
     (test-case "library module"
       (check (compile-module module-source-file) => 0))

@@ -14,62 +14,142 @@ namespace: gxc
                   (%#define-syntax with-context |gxc[:0:]#with-context|))
          (%#begin (%#define-runtime compile-e__0 gxc#compile-e__0)
                   (%#define-runtime compile-e__1 gxc#compile-e__1)
-                  (%#define-runtime compile-e gxc#compile-e))
+                  (%#define-runtime
+                   compile-e
+                   gxc#compile-e
+                   type:
+                   (%#ref gerbil/compiler/method~0~types#compile-e)))
          (%#define-runtime stx-car-e gxc#stx-car-e)
+         (%#define-syntax
+          defcompile-method-apply
+          |gxc[:0:]#defcompile-method-apply|)
          (%#define-syntax defcompile-method |gxc[:0:]#defcompile-method|)
          (%#define-runtime void-method gxc#void-method)
          (%#define-runtime false-method gxc#false-method)
          (%#define-runtime true-method gxc#true-method)
          (%#define-runtime identity-method gxc#identity-method)
          (%#define-runtime ::void-expression::t gxc#::void-expression::t)
-         (%#define-runtime ::void-expression? gxc#::void-expression?)
-         (%#define-runtime make-::void-expression gxc#make-::void-expression)
+         (%#define-runtime
+          ::void-expression?
+          gxc#::void-expression?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::void-expression?))
+         (%#define-runtime
+          make-::void-expression
+          gxc#make-::void-expression
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::void-expression)))
          (%#define-syntax ::void-expression |gxc[:0:]#::void-expression|)
          (%#define-runtime
           ::void-expression-bind-methods!
           gxc#::void-expression-bind-methods!)
          (%#define-runtime ::void-special-form::t gxc#::void-special-form::t)
-         (%#define-runtime ::void-special-form? gxc#::void-special-form?)
+         (%#define-runtime
+          ::void-special-form?
+          gxc#::void-special-form?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::void-special-form?))
          (%#define-runtime
           make-::void-special-form
-          gxc#make-::void-special-form)
+          gxc#make-::void-special-form
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::void-special-form)))
          (%#define-syntax ::void-special-form |gxc[:0:]#::void-special-form|)
          (%#define-runtime
           ::void-special-form-bind-methods!
           gxc#::void-special-form-bind-methods!)
          (%#define-runtime ::void::t gxc#::void::t)
-         (%#define-runtime ::void? gxc#::void?)
-         (%#define-runtime make-::void gxc#make-::void)
+         (%#define-runtime
+          ::void?
+          gxc#::void?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::void?))
+         (%#define-runtime
+          make-::void
+          gxc#make-::void
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::void)))
          (%#define-syntax ::void |gxc[:0:]#::void|)
          (%#define-runtime ::void-bind-methods! gxc#::void-bind-methods!)
+         (%#define-runtime ::walk-expression::t gxc#::walk-expression::t)
+         (%#define-runtime
+          ::walk-expression?
+          gxc#::walk-expression?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::walk-expression?))
+         (%#define-runtime
+          make-::walk-expression
+          gxc#make-::walk-expression
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::walk-expression)))
+         (%#define-syntax ::walk-expression |gxc[:0:]#::walk-expression|)
+         (%#define-runtime
+          ::walk-expression-bind-methods!
+          gxc#::walk-expression-bind-methods!)
          (%#define-runtime ::false-expression::t gxc#::false-expression::t)
-         (%#define-runtime ::false-expression? gxc#::false-expression?)
-         (%#define-runtime make-::false-expression gxc#make-::false-expression)
+         (%#define-runtime
+          ::false-expression?
+          gxc#::false-expression?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::false-expression?))
+         (%#define-runtime
+          make-::false-expression
+          gxc#make-::false-expression
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::false-expression)))
          (%#define-syntax ::false-expression |gxc[:0:]#::false-expression|)
          (%#define-runtime
           ::false-expression-bind-methods!
           gxc#::false-expression-bind-methods!)
          (%#define-runtime ::false-special-form::t gxc#::false-special-form::t)
-         (%#define-runtime ::false-special-form? gxc#::false-special-form?)
+         (%#define-runtime
+          ::false-special-form?
+          gxc#::false-special-form?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::false-special-form?))
          (%#define-runtime
           make-::false-special-form
-          gxc#make-::false-special-form)
+          gxc#make-::false-special-form
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::false-special-form)))
          (%#define-syntax ::false-special-form |gxc[:0:]#::false-special-form|)
          (%#define-runtime
           ::false-special-form-bind-methods!
           gxc#::false-special-form-bind-methods!)
          (%#define-runtime ::false::t gxc#::false::t)
-         (%#define-runtime ::false? gxc#::false?)
-         (%#define-runtime make-::false gxc#make-::false)
+         (%#define-runtime
+          ::false?
+          gxc#::false?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::false?))
+         (%#define-runtime
+          make-::false
+          gxc#make-::false
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::false)))
          (%#define-syntax ::false |gxc[:0:]#::false|)
          (%#define-runtime ::false-bind-methods! gxc#::false-bind-methods!)
          (%#define-runtime
           ::identity-expression::t
           gxc#::identity-expression::t)
-         (%#define-runtime ::identity-expression? gxc#::identity-expression?)
+         (%#define-runtime
+          ::identity-expression?
+          gxc#::identity-expression?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::identity-expression?))
          (%#define-runtime
           make-::identity-expression
-          gxc#make-::identity-expression)
+          gxc#make-::identity-expression
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::identity-expression)))
          (%#define-syntax
           ::identity-expression
           |gxc[:0:]#::identity-expression|)
@@ -81,10 +161,15 @@ namespace: gxc
           gxc#::identity-special-form::t)
          (%#define-runtime
           ::identity-special-form?
-          gxc#::identity-special-form?)
+          gxc#::identity-special-form?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::identity-special-form?))
          (%#define-runtime
           make-::identity-special-form
-          gxc#make-::identity-special-form)
+          gxc#make-::identity-special-form
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::identity-special-form)))
          (%#define-syntax
           ::identity-special-form
           |gxc[:0:]#::identity-special-form|)
@@ -92,21 +177,277 @@ namespace: gxc
           ::identity-special-form-bind-methods!
           gxc#::identity-special-form-bind-methods!)
          (%#define-runtime ::identity::t gxc#::identity::t)
-         (%#define-runtime ::identity? gxc#::identity?)
-         (%#define-runtime make-::identity gxc#make-::identity)
+         (%#define-runtime
+          ::identity?
+          gxc#::identity?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::identity?))
+         (%#define-runtime
+          make-::identity
+          gxc#make-::identity
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::identity)))
          (%#define-syntax ::identity |gxc[:0:]#::identity|)
          (%#define-runtime
           ::identity-bind-methods!
           gxc#::identity-bind-methods!)
          (%#define-runtime
+          ::module-proof-definitions::t
+          gxc#::module-proof-definitions::t)
+         (%#define-runtime
+          ::module-proof-definitions?
+          gxc#::module-proof-definitions?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::module-proof-definitions?))
+         (%#define-runtime
+          ::module-proof-definitions-visit
+          gxc#::module-proof-definitions-visit
+          type:
+          (%#ref gerbil/compiler/method~0~types#::module-proof-definitions-visit))
+         (%#define-runtime
+          ::module-proof-definitions-unchecked-visit-set!
+          gxc#::module-proof-definitions-unchecked-visit-set!
+          type:
+          (%#ref gerbil/compiler/method~0~types#::module-proof-definitions-unchecked-visit-set!))
+         (%#define-runtime
+          &::module-proof-definitions-visit
+          gxc#&::module-proof-definitions-visit
+          type:
+          (%#ref gerbil/compiler/method~0~types#&::module-proof-definitions-visit))
+         (%#define-runtime
+          &::module-proof-definitions-unchecked-visit-set!
+          gxc#&::module-proof-definitions-unchecked-visit-set!
+          type:
+          (%#ref gerbil/compiler/method~0~types#&::module-proof-definitions-unchecked-visit-set!))
+         (%#define-syntax
+          ::module-proof-definitions
+          |gxc[:0:]#::module-proof-definitions|)
+         (%#define-syntax
+          @make-::module-proof-definitions
+          |gxc[:0:]#@make-::module-proof-definitions|)
+         (%#begin (%#define-runtime
+                   __make-::module-proof-definitions__%
+                   gxc#__make-::module-proof-definitions__%)
+                  (%#define-runtime
+                   __make-::module-proof-definitions__@
+                   gxc#__make-::module-proof-definitions__@)
+                  (%#define-runtime
+                   __make-::module-proof-definitions
+                   gxc#__make-::module-proof-definitions
+                   checked-entry:
+                   (%#quote-syntax make-::module-proof-definitions)))
+         (%#begin (%#define-runtime
+                   make-::module-proof-definitions__%
+                   gxc#make-::module-proof-definitions__%)
+                  (%#define-runtime
+                   make-::module-proof-definitions__@
+                   gxc#make-::module-proof-definitions__@)
+                  (%#define-runtime
+                   make-::module-proof-definitions
+                   gxc#make-::module-proof-definitions
+                   type:
+                   (%#ref gerbil/compiler/method~0~types#make-::module-proof-definitions)
+                   macro:
+                   @make-::module-proof-definitions))
+         (%#define-syntax
+          @::module-proof-definitions-visit-set!
+          |gxc[:0:]#@::module-proof-definitions-visit-set!|)
+         (%#define-runtime
+          __::module-proof-definitions-visit-set!
+          gxc#__::module-proof-definitions-visit-set!)
+         (%#define-runtime
+          ::module-proof-definitions-visit-set!
+          gxc#::module-proof-definitions-visit-set!
+          type:
+          (%#ref gerbil/compiler/method~0~types#::module-proof-definitions-visit-set!)
+          macro:
+          @::module-proof-definitions-visit-set!)
+         (%#define-runtime
+          ::module-proof-definitions-bind-methods!
+          gxc#::module-proof-definitions-bind-methods!)
+         (%#define-syntax
+          @apply-module-proof-definitions
+          |gxc[:0:]#@apply-module-proof-definitions|)
+         (%#begin (%#define-runtime
+                   __apply-module-proof-definitions__%
+                   gxc#__apply-module-proof-definitions__%)
+                  (%#define-runtime
+                   __apply-module-proof-definitions__@
+                   gxc#__apply-module-proof-definitions__@)
+                  (%#define-runtime
+                   __apply-module-proof-definitions
+                   gxc#__apply-module-proof-definitions
+                   checked-entry:
+                   (%#quote-syntax apply-module-proof-definitions)))
+         (%#begin (%#define-runtime
+                   apply-module-proof-definitions__%
+                   gxc#apply-module-proof-definitions__%)
+                  (%#define-runtime
+                   apply-module-proof-definitions__@
+                   gxc#apply-module-proof-definitions__@)
+                  (%#define-runtime
+                   apply-module-proof-definitions
+                   gxc#apply-module-proof-definitions
+                   type:
+                   (%#ref gerbil/compiler/method~0~types#apply-module-proof-definitions)
+                   macro:
+                   @apply-module-proof-definitions))
+         (%#define-syntax
+          @visit-proof-define-values%
+          |gxc[:0:]#@visit-proof-define-values%|)
+         (%#define-runtime
+          __visit-proof-define-values%
+          gxc#__visit-proof-define-values%)
+         (%#define-runtime
+          visit-proof-define-values%
+          gxc#visit-proof-define-values%
+          type:
+          (%#ref gerbil/compiler/method~0~types#visit-proof-define-values%)
+          macro:
+          @visit-proof-define-values%)
+         (%#define-syntax @visit-proof-setq% |gxc[:0:]#@visit-proof-setq%|)
+         (%#define-runtime __visit-proof-setq% gxc#__visit-proof-setq%)
+         (%#define-runtime
+          visit-proof-setq%
+          gxc#visit-proof-setq%
+          type:
+          (%#ref gerbil/compiler/method~0~types#visit-proof-setq%)
+          macro:
+          @visit-proof-setq%)
+         (%#define-runtime visit-proof-bindings gxc#visit-proof-bindings)
+         (%#define-runtime
+          ::collect-proof-bindings::t
+          gxc#::collect-proof-bindings::t)
+         (%#define-runtime
+          ::collect-proof-bindings?
+          gxc#::collect-proof-bindings?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::collect-proof-bindings?))
+         (%#define-runtime
+          ::collect-proof-bindings-visit
+          gxc#::collect-proof-bindings-visit
+          type:
+          (%#ref gerbil/compiler/method~0~types#::collect-proof-bindings-visit))
+         (%#define-runtime
+          ::collect-proof-bindings-unchecked-visit-set!
+          gxc#::collect-proof-bindings-unchecked-visit-set!
+          type:
+          (%#ref gerbil/compiler/method~0~types#::collect-proof-bindings-unchecked-visit-set!))
+         (%#define-runtime
+          &::collect-proof-bindings-visit
+          gxc#&::collect-proof-bindings-visit
+          type:
+          (%#ref gerbil/compiler/method~0~types#&::collect-proof-bindings-visit))
+         (%#define-runtime
+          &::collect-proof-bindings-unchecked-visit-set!
+          gxc#&::collect-proof-bindings-unchecked-visit-set!
+          type:
+          (%#ref gerbil/compiler/method~0~types#&::collect-proof-bindings-unchecked-visit-set!))
+         (%#define-syntax
+          ::collect-proof-bindings
+          |gxc[:0:]#::collect-proof-bindings|)
+         (%#define-syntax
+          @make-::collect-proof-bindings
+          |gxc[:0:]#@make-::collect-proof-bindings|)
+         (%#begin (%#define-runtime
+                   __make-::collect-proof-bindings__%
+                   gxc#__make-::collect-proof-bindings__%)
+                  (%#define-runtime
+                   __make-::collect-proof-bindings__@
+                   gxc#__make-::collect-proof-bindings__@)
+                  (%#define-runtime
+                   __make-::collect-proof-bindings
+                   gxc#__make-::collect-proof-bindings
+                   checked-entry:
+                   (%#quote-syntax make-::collect-proof-bindings)))
+         (%#begin (%#define-runtime
+                   make-::collect-proof-bindings__%
+                   gxc#make-::collect-proof-bindings__%)
+                  (%#define-runtime
+                   make-::collect-proof-bindings__@
+                   gxc#make-::collect-proof-bindings__@)
+                  (%#define-runtime
+                   make-::collect-proof-bindings
+                   gxc#make-::collect-proof-bindings
+                   type:
+                   (%#ref gerbil/compiler/method~0~types#make-::collect-proof-bindings)
+                   macro:
+                   @make-::collect-proof-bindings))
+         (%#define-syntax
+          @::collect-proof-bindings-visit-set!
+          |gxc[:0:]#@::collect-proof-bindings-visit-set!|)
+         (%#define-runtime
+          __::collect-proof-bindings-visit-set!
+          gxc#__::collect-proof-bindings-visit-set!)
+         (%#define-runtime
+          ::collect-proof-bindings-visit-set!
+          gxc#::collect-proof-bindings-visit-set!
+          type:
+          (%#ref gerbil/compiler/method~0~types#::collect-proof-bindings-visit-set!)
+          macro:
+          @::collect-proof-bindings-visit-set!)
+         (%#define-runtime
+          ::collect-proof-bindings-bind-methods!
+          gxc#::collect-proof-bindings-bind-methods!)
+         (%#define-syntax
+          @apply-collect-proof-bindings
+          |gxc[:0:]#@apply-collect-proof-bindings|)
+         (%#begin (%#define-runtime
+                   __apply-collect-proof-bindings__%
+                   gxc#__apply-collect-proof-bindings__%)
+                  (%#define-runtime
+                   __apply-collect-proof-bindings__@
+                   gxc#__apply-collect-proof-bindings__@)
+                  (%#define-runtime
+                   __apply-collect-proof-bindings
+                   gxc#__apply-collect-proof-bindings
+                   checked-entry:
+                   (%#quote-syntax apply-collect-proof-bindings)))
+         (%#begin (%#define-runtime
+                   apply-collect-proof-bindings__%
+                   gxc#apply-collect-proof-bindings__%)
+                  (%#define-runtime
+                   apply-collect-proof-bindings__@
+                   gxc#apply-collect-proof-bindings__@)
+                  (%#define-runtime
+                   apply-collect-proof-bindings
+                   gxc#apply-collect-proof-bindings
+                   type:
+                   (%#ref gerbil/compiler/method~0~types#apply-collect-proof-bindings)
+                   macro:
+                   @apply-collect-proof-bindings))
+         (%#define-runtime
+          collect-proof-define-values%
+          gxc#collect-proof-define-values%)
+         (%#define-runtime collect-proof-setq% gxc#collect-proof-setq%)
+         (%#define-syntax
+          @collect-proof-let-values%
+          |gxc[:0:]#@collect-proof-let-values%|)
+         (%#define-runtime
+          __collect-proof-let-values%
+          gxc#__collect-proof-let-values%)
+         (%#define-runtime
+          collect-proof-let-values%
+          gxc#collect-proof-let-values%
+          type:
+          (%#ref gerbil/compiler/method~0~types#collect-proof-let-values%)
+          macro:
+          @collect-proof-let-values%)
+         (%#define-runtime
           ::basic-xform-expression::t
           gxc#::basic-xform-expression::t)
          (%#define-runtime
           ::basic-xform-expression?
-          gxc#::basic-xform-expression?)
+          gxc#::basic-xform-expression?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::basic-xform-expression?))
          (%#define-runtime
           make-::basic-xform-expression
-          gxc#make-::basic-xform-expression)
+          gxc#make-::basic-xform-expression
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::basic-xform-expression)))
          (%#define-syntax
           ::basic-xform-expression
           |gxc[:0:]#::basic-xform-expression|)
@@ -114,8 +455,17 @@ namespace: gxc
           ::basic-xform-expression-bind-methods!
           gxc#::basic-xform-expression-bind-methods!)
          (%#define-runtime ::basic-xform::t gxc#::basic-xform::t)
-         (%#define-runtime ::basic-xform? gxc#::basic-xform?)
-         (%#define-runtime make-::basic-xform gxc#make-::basic-xform)
+         (%#define-runtime
+          ::basic-xform?
+          gxc#::basic-xform?
+          type:
+          (%#ref gerbil/compiler/method~0~types#::basic-xform?))
+         (%#define-runtime
+          make-::basic-xform
+          gxc#make-::basic-xform
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::basic-xform)))
          (%#define-syntax ::basic-xform |gxc[:0:]#::basic-xform|)
          (%#define-runtime
           ::basic-xform-bind-methods!
@@ -145,10 +495,23 @@ namespace: gxc
          (%#define-runtime xform-begin-annotation% gxc#xform-begin-annotation%)
          (%#define-runtime xform-lambda% gxc#xform-lambda%)
          (%#define-runtime xform-case-lambda% gxc#xform-case-lambda%)
-         (%#define-runtime xform-let-values% gxc#xform-let-values%)
+         (%#begin (%#define-runtime
+                   xform-let-values%__%
+                   gxc#xform-let-values%__%)
+                  (%#begin (%#define-runtime
+                            xform-let-values%__0
+                            gxc#xform-let-values%__0)
+                           (%#define-runtime
+                            xform-let-values%
+                            gxc#xform-let-values%
+                            type:
+                            (%#ref gerbil/compiler/method~0~types#xform-let-values%))))
          (%#define-runtime xform-letrec-values% gxc#xform-letrec-values%)
          (%#define-runtime xform-let-locals gxc#xform-let-locals)
          (%#define-runtime xform-operands gxc#xform-operands)
          (%#define-runtime xform-call% gxc#xform-call%)
-         (%#define-runtime xform-setq% gxc#xform-setq%))
+         (%#define-runtime xform-setq% gxc#xform-setq%)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/method~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/compiler/method~0"))

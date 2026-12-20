@@ -1,0 +1,3 @@
+(gerbil-ssxi 1 gerbil/expander/common)
+(declare-type gx#__DEBUG-EXPANDER (@type (nullable fixnum::t)))
+(declare-type gx#__DEBUG-VERBOSE (@type (nullable fixnum::t)))

@@ -14,6 +14,8 @@
 (defclass B (x)
   transparent: #f)
 
+(definstance Counts (Table :string :fixnum))
+
 (interface C
   (foo!))
 

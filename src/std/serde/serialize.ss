@@ -23,38 +23,18 @@
       (ctx.written.set! obj id)
       (do-anchor obj id)))
 
-  (defrule (do-object! obj)
-    (cond
-     ((ctx.cycles.ref obj #f)
-      => (lambda (id)
-           (do-anchor! obj id)))
-     (else
-      (do-object obj))))
-
-  (def (do-scanned e)
-    (if ctx.compress?
-      (using ((e             :- :pair)
-              (id    (car e) :- :fixnum)
-              (count (cdr e) :- :fixnum))
-        (if (fx> count 1)
-          (do-anchor! obj id)
-          (do-object! obj)))
-      (using (id e :- :fixnum)
-        (do-object! obj))))
-
   (: (cond
       ((or (immediate? obj)
            (not ctx))
        (do-object obj))
       ((ctx.written.ref obj #f)
        => (cut do-reference <>))
-      ((ctx.scanned.ref obj #f)
-       => do-scanned)
       (else
-       (let (id (scan-object! obj ctx))
-         (if (fx< id 0)
-           (do-object obj)
-           (do-scanned (ctx.scanned.ref obj #f))))))
+       (unless (ctx.scanned.ref obj #f)
+         (scan-object! obj ctx))
+       (cond
+        ((ctx.anchors.ref obj #f) => (lambda (id) (do-anchor! obj id)))
+        (else (do-object obj)))))
      :fixnum))
 
 (defsyntax-case @serialize! ()
@@ -88,13 +68,13 @@
   (__object-write obj writer ctx))
 
 ;; standard classes
-(defwriter-ext (write-object-type writer (klass : class) (ctx : WriteContext))
+(defwriter-ext (write-object-type writer (klass : :class) (ctx : WriteContext))
   (if (ctx.allow-class? klass)
     (@serialize! writer klass ctx
       (ctx.methods.write-class writer klass ctx))
     (runtime-contract-violation! serialize (ctx.allow-class? klass) klass)))
 
-(defobject-writer class (write-class writer klass ctx)
+(defobject-writer :class (write-class writer klass ctx)
   (@serialize! writer klass ctx
     (do-write (wr 0)
       (ctx.methods.write-object-begin writer ctx)
@@ -127,7 +107,7 @@
 (defwriter-ext (write-slot writer (obj : :object) (slot : :symbol) (offset : :fixnum) (ctx : WriteContext))
   (writer.write-field slot (unchecked-field-ref obj offset) ctx))
 
-(defwriter-ext (write-object-slots writer obj (klass : class) (ctx : WriteContext))
+(defwriter-ext (write-object-slots writer obj (klass : :class) (ctx : WriteContext))
   (let (len (##structure-length obj))
     (if (fx> len 1)
       (if ctx.scan.all-slots?
@@ -156,7 +136,7 @@
               (else wr)))))
       0)))
 
-(defwriter-ext (write-object-raw writer obj (klass : class) (ctx : WriteContext))
+(defwriter-ext (write-object-raw writer obj (klass : :class) (ctx : WriteContext))
   (do-write (wr 0)
     (ctx.methods.write-object-begin writer ctx)
     (writer.write-object-type klass ctx)
@@ -183,7 +163,7 @@
 
 ;; hash tables are special cased to accomodate their central
 ;; semantics in most serialization protocols.
-(defobject-writer HashTable (write-hash-table writer ht ctx)
+(defobject-writer Table::template (write-hash-table writer ht ctx)
   (@serialize! writer ht ctx
     (ctx.methods.write-hash-table writer ht ctx)))
 
@@ -233,44 +213,32 @@
 (defsyntax-case do-serialize-list ()
   ((_ (writer ctx) body rest ...)
    (with-syntax ((do-serialize           (syntax-local-introduce 'do-serialize))
-                 (do-serialize-anchor    (syntax-local-introduce 'do-serialize-anchor))
                  (do-serialize-reference (syntax-local-introduce 'do-serialize-reference)))
      (with-identifiers ((ctx.methods.write-delimiter
 			 #'ctx #'ctx ".methods.write-delimiter")
 			(ctx.methods.write-pair-delimiter
 			 #'ctx #'ctx ".methods.write-pair-delimiter")
-			(ctx.methods.write-anchor-begin
-			 #'ctx #'ctx ".methods.write-anchor-begin")
-			(ctx.methods.write-anchor-end
-			 #'ctx #'ctx ".methods.write-anchor-end")
 			(ctx.methods.write-reference
 			 #'ctx #'ctx ".methods.write-reference")
                         (writer.serialize
 			 #'writer #'writer ".serialize"))
        #'(let ()
-           (def (do-serialize obj wr)
-             (do-write (wr wr)
+           ;; these return the number of bytes that they write
+           (def (do-serialize obj)
+             (do-write (wr 0)
                (ctx.methods.write-delimiter writer ctx)
                (writer.serialize obj ctx)
                wr))
 
-           (def (do-serialize-anchor obj id wr)
-             (do-write (wr wr)
-	       (ctx.methods.write-delimiter writer ctx)
-               (ctx.methods.write-anchor-begin writer id ctx)
-               (writer.serialize obj ctx)
-	       (ctx.methods.write-anchor-end writer ctx)
-               wr))
-
-           (def (do-serialize-reference id wr)
-             (do-write (wr wr)
+           (def (do-serialize-reference id)
+             (do-write (wr 0)
                (ctx.methods.write-delimiter writer ctx)
                (ctx.methods.write-reference writer id ctx)
                wr))
 
            body rest ...)))))
 
-(defobject-writer :list (write-list writer lst ctx)
+(defobject-writer (:pair :null) (write-list writer lst ctx)
   (do-serialize-list (writer ctx)
     (def (loop rest (wr :- :fixnum))
       => :fixnum
@@ -278,7 +246,7 @@
       (defrule (do-loop obj)
         (with ([hd . tl] obj)
           (do-write (wr wr)
-            (do-serialize hd wr)
+            (do-serialize hd)
             (loop tl wr))))
 
       (defrule (do-tail wr continue)
@@ -296,40 +264,41 @@
                        (do-loop obj))
                     (lambda (obj id) => :fixnum
                        (do-tail wr
-                         (do-serialize-anchor obj id wr)))
+                         (do-write (wr 0)
+                           (ctx.methods.write-delimiter writer ctx)
+                           (do-anchor obj id)
+                           wr)))
                     (lambda (id) => :fixnum
                        (do-tail wr
-                         (do-serialize-reference id wr)))))
+                         (do-serialize-reference id)))))
        ((null? rest)
         (do-write (wr wr)
 	  (ctx.methods.write-list-end writer ctx)
           wr))
        (else
         (do-tail wr
-          (do-serialize! rest ctx.scan
-                      (lambda (obj) => :fixnum
-                         (do-serialize obj wr))
-                      (lambda (obj id) => :fixnum
-                         (do-serialize-anchor obj id wr))
-                      (lambda (id) => :fixnum
-                         (do-serialize-reference id wr)))))))
+          (do-serialize rest)))))
+
+    ;; do-serialize! has already marked obj as written, so writer.serialize
+    ;; would only write a reference to it
+    (def (do-object obj)
+      => :fixnum
+      (do-write (wr 0)
+        (ctx.methods.write-list-begin writer ctx)
+        (writer.serialize (car obj) ctx)
+        (loop (cdr obj) 0)
+        wr))
+
+    (def (do-anchor obj id)
+      => :fixnum
+      (do-write (wr 0)
+        (ctx.methods.write-anchor-begin writer id ctx)
+        (do-object obj)
+        (ctx.methods.write-anchor-end writer ctx)
+        wr))
 
     (if (pair? lst)
-      (do-serialize! lst ctx.scan
-                  (lambda (obj) => :fixnum
-		     (do-write (wr 0)
-		       (ctx.methods.write-list-begin writer ctx)
-		       (writer.serialize (car obj) ctx)
-		       (loop (cdr obj) 0)
-		       wr))
-                  (lambda (obj id) => :fixnum
-		     (do-write (wr 0)
-		       (ctx.methods.write-anchor-begin writer id ctx)
-		       (ctx.methods.write-list-begin writer ctx)
-		       (writer.serialize (car obj) ctx)
-		       (loop (cdr obj) 0)
-		       (ctx.methods.write-anchor-end writer ctx)
-		       wr))
+      (do-serialize! lst ctx.scan do-object do-anchor
                   (lambda (id) => :fixnum
 		     (ctx.methods.write-reference writer id ctx)))
       (do-write (wr 0)
@@ -353,9 +322,9 @@
 		       #'ctx #'ctx ".methods.write-delimiter"))
      #'(do-write (wr 0)
          (ctx.methods.write-begin writer v ctx)
-         (let* ((len   (:- (v-length v) :fixnum))
+         (let* ((len   (v-length v) :- :fixnum)
                 (len-1 (fx- len 1)))
-           (let loop ((i 0 :- :fixnum) (wr wr :- :fixnum)) => :fixnum
+           (let loop ((i 0 :- :fixnum) (wr 0 :- :fixnum)) => :fixnum
                 (cond
                  ((fx< i len-1)
                   (do-write (wr wr)
@@ -363,8 +332,10 @@
                     (ctx.methods.write-delimiter writer ctx)
                     (loop (fx+ i 1) wr)))
                  ((fx< i len)
-		  (writer.serialize (v-ref v i) ctx))
-                 (else 0))))
+                  (do-write (wr wr)
+                    (writer.serialize (v-ref v i) ctx)
+                    wr))
+                 (else wr))))
 	 (ctx.methods.write-end writer ctx)
          wr))))
 
@@ -396,9 +367,9 @@
 		       #'ctx #'ctx ".methods.write-delimiter"))
      #'(do-write (wr 0)
          (ctx.methods.write-begin writer v ctx)
-         (let* ((len   (:- (v-length v) :fixnum))
+         (let* ((len   (v-length v) :- :fixnum)
                 (len-1 (fx- len 1)))
-           (let loop ((i 0 :- :fixnum) (wr wr :- :fixnum)) => :fixnum
+           (let loop ((i 0 :- :fixnum) (wr 0 :- :fixnum)) => :fixnum
                 (cond
                  ((fx< i len-1)
                   (do-write (wr wr)
@@ -406,8 +377,10 @@
                     (ctx.methods.write-delimiter writer ctx)
                     (loop (fx+ i 1) wr)))
                  ((fx< i len)
-		  (ctx.methods.write-method writer (v-ref v i) ctx))
-                 (else 0))))
+                  (do-write (wr wr)
+                    (ctx.methods.write-method writer (v-ref v i) ctx)
+                    wr))
+                 (else wr))))
 	 (ctx.methods.write-end writer ctx)
          wr))))
 

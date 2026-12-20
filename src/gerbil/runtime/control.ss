@@ -8,12 +8,12 @@ namespace: #f
 (import "gambit" "util" "table")
 (export #t)
 
-(def (make-promise (thunk : :procedure))
-  => :promise
-  (:- (##make-delay-promise thunk) :promise))
+(def {R} (make-promise (thunk : (Fn () R)))
+  => (:- (Promise R))
+  (##make-delay-promise thunk))
 
-(def (make-atomic-promise (thunk : :procedure))
-  => :promise
+(def {R} (make-atomic-promise (thunk : (Fn () R)))
+  => (:- (Promise R))
   (let ((mx (make-mutex 'promise))
         (inner (make-promise thunk)))
     (make-promise
@@ -28,16 +28,22 @@ namespace: #f
              (cut ##force-out-of-line inner)
              (cut mutex-unlock! mx)))))))
 
-(def* call-with-parameters
-  (((thunk : :procedure)) (thunk))
-  (((thunk : :procedure) param val)
+(def* {R} call-with-parameters
+  (((thunk : (Fn () R)))
+   => R
+   (thunk))
+  (((thunk : (Fn () R)) param val)
+   => (:- R)
    (##parameterize1 param val thunk))
-  (((thunk : :procedure) param val . rest)
+  (((thunk : (Fn () R)) param val . rest)
+   => R
    (call-with-parameters
     (cut apply call-with-parameters thunk rest)
     param val)))
 
-(def (with-unwind-protect (K : :procedure) (fini : :procedure))
+(def {R} (with-unwind-protect (K : (Fn () R))
+                              (fini : (Fn () :t)))
+  => R
   (let (once (vector 0))
     (dynamic-wind
         (lambda ()
@@ -50,9 +56,13 @@ namespace: #f
 ;; continuation escapes, only raised exceptions.
 ;; use with care, you must be certain that K does not escape.
 ;; Cleanup runs at most once; a cleanup exception supersedes a body exception.
-(def (with-unwind-protect! (K : :procedure) (fini : :procedure))
+(def {R} (with-unwind-protect! (K : (Fn () R))
+                               (fini : (Fn () :t)))
+  => (:- R)
   (let (unwinding #f)
     (let (E (current-exception-handler))
+      ;; The handler forwards to E. If E resumes the body, K still
+      ;; supplies the result of the protected extent.
       (with-exception-handler
        (lambda (e)
          ;; Forward under E as well, so its exceptions cannot reenter us.
@@ -71,9 +81,8 @@ namespace: #f
 
 ;; kwt: #f or a vector as a perfect hash-table for expected keywords
 (def (keyword-dispatch kwt K . all-args)
-  (when kwt
-    (unless (vector? kwt)
-      (error "keyword-dispatch: expected vector" kwt)))
+  (def table (or kwt '#())
+    : :vector)
   (unless (procedure? K)
     (error "keyword-dispatch: expected procedure" K))
   (let (keys (make-symbolic-table #f 0))
@@ -85,8 +94,10 @@ namespace: #f
            (match hd-rest
              ([val . rest]
               (when kwt
-                (let ((pos (##fxmodulo (##keyword-hash hd) (##vector-length kwt))))
-                  (unless (eq? hd (##vector-ref kwt pos))
+                (let (n (vector-length table))
+                  (unless (and (positive? n)
+                               (let (pos (modulo (keyword-hash hd) n))
+                                 (eq? hd (vector-ref table pos))))
                     (error "Unexpected keyword argument" K hd))))
               (unless (eq? (symbolic-table-ref keys hd absent-value)
                            absent-value)

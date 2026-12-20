@@ -4,11 +4,24 @@
 (import :std/test
         :std/error
         :std/iter
+        :std/misc/process
         ./wg)
 (export wg-test)
 
 (def wg-test
   (test-suite "test :std/sync/wg"
+    (test-case "gxi callers can submit unannotated closures"
+      (check (run-process
+              [(path-expand "~~bin/gxi") "-e" "(import :std/sync/wg)" "-e"
+               (object->string
+                '(let ((wg (make-wg 1)) (result '()))
+                   (def (submit group value)
+                     (wg-add! group (lambda () (set! result (cons value result)))))
+                   (submit wg 'worker)
+                   (wg-wait! wg)
+                   (submit #f 'inline)
+                   (write result)))])
+             => "(inline worker)"))
     (test-case "nil wg: add runs thunk directly, wait is no-op"
       (def ran #f)
       (wg-add! #f (lambda () (set! ran #t)))

@@ -62,7 +62,7 @@
     (raise-bad-argument smtp-check-line "SMTP command without CR or LF" text)))
 
 (def (send-command (self : session)
-                   (cmd :~ (lambda (x) (or (string? x) (u8vector? x)))))
+                   (cmd  : (U :string :u8vector)))
   => :void
   (let* ((bytes (if (string? cmd) (string->utf8 cmd) cmd))
          (len (u8vector-length bytes))
@@ -84,8 +84,9 @@
   interface: SMTP)
 
 ;; Read through the final status line, independently of TCP packet boundaries.
+;; Only validated substrings enter the fresh list.
 (def (session-read-lines (self : session))
-  => :list
+  => (:- (List :string))
   (let loop ((code #f) (lines []) (count 0))
     (when (fx>= count 1000)
       (raise-io-error session-read-lines "Too many SMTP reply lines"))
@@ -124,8 +125,10 @@
   (lambda (self) (session-read-all self))
   interface: SMTP)
 
-(def (smtp-expect (reply : :list) (code : :string))
-  => :list
+;; The status check returns the original, already checked reply.
+(def (smtp-expect (reply : (List :string))
+                  (code  : :string))
+  => (:- (List :string))
   (unless (and (pair? reply)
                (string-prefix? code (car reply)))
     (raise-io-error smtp-expect "Unexpected SMTP response" code reply))

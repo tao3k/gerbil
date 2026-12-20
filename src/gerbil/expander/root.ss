@@ -167,7 +167,7 @@ namespace: gx
 
 (defmethod {:init! root-context}
   (lambda (self (bind? #t))
-    (struct-instance-init! self 'root (make-hash-table-eq))
+    (struct-instance-init! self 'root (make-symbolic-table #f 0))
     (when bind?
       {bind-core-syntax-expanders! self}
       {bind-core-macro-expanders!  self}
@@ -176,7 +176,7 @@ namespace: gx
 (defmethod {:init! top-context}
   (lambda (self (super #f))
     (let (super (or super (core-context-root) (make-root-context)))
-      (struct-instance-init! self 'top (make-hash-table-eq)
+      (struct-instance-init! self 'top (make-symbolic-table #f 0)
                                     super #f #f))))
 
 (defmethod {bind-core-syntax-expanders! expander-context}

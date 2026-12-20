@@ -4,11 +4,12 @@
 (import :std/cache
         :std/error
         :std/iter
+        :std/sync/spinlock
         :std/test
         ./cache)
 (export cache-test)
 
-;; Leave unrelated global caches alone, including the BIO exponent cache.
+;; Flush only the buffer cache.
 (defrule (with-empty-buffer-cache body ...)
   (begin
     (CacheOps-flush! (make-CacheOps __buffer-cache))
@@ -17,7 +18,41 @@
       (CacheOps-flush! (make-CacheOps __buffer-cache)))))
 
 (def cache-test
-  (test-suite "BIO buffer cache"
+  (test-suite "BIO caches"
+    (test-case "cached powers and the wide-exponent fallback"
+      (check (expt-cache.get 0) => 1)
+      (check-eq? (expt-cache.get 64) (expt-cache.get 64))
+      (for (bits '(1 7 8 63 64 65 127 128))
+        (check (expt-cache.get bits) => (expt 2 bits)))
+      (check-exception (expt-cache.get -1) contract-violation-error?))
+
+    (test-case "cold 13-byte request stays in the 16-byte bucket on return"
+      ;; Flushing an ObjectCache leaves its bucket installed.
+      (using (cache __buffer-cache :- BufferCache)
+        (let (previous (do-with-spin-lock cache.lock
+                         (begin0 (vector-ref cache.caches 4)
+                           (vector-set! cache.caches 4 #f))))
+          (unwind-protect
+            (let (buf (buffer-cache.get 13))
+              (check (u8vector-length buf) => 16)
+              (check (vector-ref cache.caches 4) => #f)
+              (buffer-cache.put! buf)
+              (let (next (buffer-cache.get 13))
+                (check-eq? next buf)
+                (check (u8vector-length next) => 16)))
+            (do-with-spin-lock cache.lock
+              (vector-set! cache.caches 4 previous))))))
+
+    (test-case "ceiling capacity at the fixnum boundary"
+      (def (capacity size)
+        (__buffer-cache-allocation-size size (integer-length (fx- size 1))))
+      (let* ((limit (##greatest-fixnum))
+             (last-power (fxshift 1 (fx- (integer-length limit) 1))))
+        (check (capacity (fx- last-power 1)) => last-power)
+        (check (capacity last-power) => last-power)
+        (check (capacity (fx+ last-power 1)) => (fx+ last-power 1))
+        (check (capacity limit) => limit)))
+
     (test-case "13-byte return cannot satisfy a 16-byte request"
       (with-empty-buffer-cache
         (let (original (make-u8vector 13))

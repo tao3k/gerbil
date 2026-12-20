@@ -14,6 +14,19 @@
 
 (deftype @Listener Listener)
 
+(deftype @ListenerMonitor ListenerMonitor)
+
+(defclass Listener
+  ((owner   :  @ListenerMonitor)
+   (socket  :  ServerSocket)
+   (address :  Address)
+   (path    :? :string := #f)
+   (lock    :? Closer := #f)
+   (mutex   :  :mutex := (make-mutex 'network-listener))
+   (closed? :  :boolean := #f)
+   (worker  :? :thread := #f))
+  final: #t)
+
 ;; Internal owner boundary. accept! runs promptly without listener locks and
 ;; returns true only after taking ownership of the socket (including registering
 ;; pending work). False rejects at capacity/shutdown without starting a handshake.
@@ -24,17 +37,6 @@
   => :boolean
   (closed! (listener : @Listener))
   => :void)
-
-(defclass Listener
-  ((owner   :  ListenerMonitor)
-   (socket  :  ServerSocket)
-   (address :  Address)
-   (path    :? :string := #f)
-   (lock    :? Closer := #f)
-   (mutex   :  :mutex := (make-mutex 'network-listener))
-   (closed? :  :boolean := #f)
-   (worker  :? :thread := #f))
-  final: #t)
 
 ;; DNS, internet, and Unix addresses use the same resolver entry point. Capture
 ;; the actual bound address, including an ephemeral TCP port. The owner must track

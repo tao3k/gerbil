@@ -7,6 +7,8 @@
         :std/misc/ports
         ../interface
         ../util
+        ./types
+        (only-in ./cache buffer-cache.get buffer-cache.put!)
         ./port
         ./api)
 (export bio-input-test
@@ -48,6 +50,71 @@
           (check (BufferedReader-read-u8 brd) => (modulo i 256)))
         (check (BufferedReader-peek-u8 brd) ? eof-object?)
         (check (BufferedReader-read-u8 brd) ? eof-object?)))
+
+    (test-case "put-back grows a partially consumed buffer"
+      (let ((brd (open-buffered-reader #u8(10 20 30)))
+            (buf (make-u8vector 4)))
+        (check (BufferedReader-read-u8 brd) => 10)
+        (BufferedReader-put-back brd '(5 10))
+        (check (BufferedReader-read brd buf) => 4)
+        (check buf => #u8(5 10 20 30))
+        (check (BufferedReader-read-u8 brd) ? eof-object?)))
+
+    (test-case "put-back grows geometrically and keeps cache ownership"
+      (let* ((old (buffer-cache.get 4096))
+             (next (buffer-cache.get 8192))
+             (mem (make-memory-input-buffer old #f #t 0 4096))
+             (brd (BufferedReader mem))
+             (out (make-u8vector 4096)))
+        (u8vector-fill! old 0)
+        (buffer-cache.put! next)
+        (BufferedReader-put-back brd 1)
+        (check-eq? mem.buf next)
+        (check mem.cached? => #t)
+        (let (returned (buffer-cache.get 4096))
+          (check-eq? returned old)
+          (buffer-cache.put! returned))
+        (BufferedReader-put-back brd (make-list 4096 2))
+        (check (u8vector-length mem.buf) => 16384)
+        (check mem.rlo => 0)
+        (check mem.rhi => 8193)
+        (check (BufferedReader-read brd out) => 4096)
+        (check out => (make-u8vector 4096 2))
+        (check (BufferedReader-read-u8 brd) => 1)
+        (check (BufferedReader-read brd out) => 4096)
+        (check out => (make-u8vector 4096 0))
+        (let (last mem.buf)
+          (BufferedReader-close brd)
+          (let (returned (buffer-cache.get 16384))
+            (check-eq? returned last)
+            (buffer-cache.put! returned)))))
+
+    (test-case "put-back can grow an empty buffer by the full request"
+      (let (brd (open-buffered-reader #u8()))
+        (BufferedReader-put-back brd 5)
+        (BufferedReader-put-back brd (make-list 9000 1))
+        (check (BufferedReader-available brd) => 9001)
+        (BufferedReader-skip brd 9000)
+        (check (BufferedReader-read-u8 brd) => 5)
+        (check (BufferedReader-read-u8 brd) ? eof-object?)))
+
+    (test-case "put-back leaves room for a numeric read to refill"
+      (let* ((source (open-buffered-reader #u8(3 4)))
+             (brd (open-source-buffered-reader (Reader source) (make-u8vector 4) #f)))
+        (BufferedReader-put-back brd '(1 2))
+        (check (BufferedReader-read-u32 brd) => #x01020304)))
+
+    (test-case "a numeric read spans put-back bytes and a string port"
+      (let (brd (open-string-port-buffered-reader (open-input-string "abc") 4))
+        (BufferedReader-put-back brd '(1 2 3 4 5))
+        (check (BufferedReader-read-uint brd 8) => #x0102030405616263)))
+
+    (test-case "a rejected prefix keeps the unread bytes"
+      (let* ((mem (make-memory-input-buffer (u8vector 3 4 0 0) #f #f 0 2))
+             (brd (BufferedReader mem)))
+        (check-exception (BufferedReader-put-back brd '(1 256)) type-exception?)
+        (check (BufferedReader-available brd) => 2)
+        (check (BufferedReader-read-u16 brd) => #x0304)))
 
     (test-case "input skipping"
       (let* ((u8v (make-test-u8vector 1024))
@@ -130,6 +197,26 @@
         (check (BufferedReader-read-varuint brd) => 314159)
         (check (BufferedReader-read-varint brd) => 314159)
         (check (BufferedReader-read-varint brd) => -314159)))
+
+    (test-case "signed integers wider than eight bytes"
+      (for (width '(9 16))
+        (let* ((writer (open-buffered-writer #f))
+               (sign-bit (arithmetic-shift 1 (1- (* 8 width))))
+               (values [(- sign-bit) -1 0 (1- sign-bit)]))
+          (for (n values)
+            (check (BufferedWriter-write-sint writer n width) => width))
+          (let (reader (open-buffered-reader (get-memory-output-u8vector writer)))
+            (for (n values)
+              (check (BufferedReader-read-sint reader width) => n))))))
+
+    (test-case "invalid signed widths are rejected before IO"
+      (let ((reader (open-buffered-reader #u8(42)))
+            (writer (open-buffered-writer #f)))
+        (for (width [0 -1 (##greatest-fixnum)])
+          (check-exception (BufferedReader-read-sint reader width) contract-violation-error?)
+          (check-exception (BufferedWriter-write-sint writer 1 width) contract-violation-error?))
+        (check (BufferedReader-read-u8 reader) => 42)
+        (check (get-memory-output-u8vector writer) => #u8())))
 
     (test-case "char input"
       (let* ((input "the quick brown fox jumped over the lazy dog")

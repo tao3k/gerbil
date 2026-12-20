@@ -40,20 +40,16 @@
          `(module ,(stx-e #'name)
             (import :std/error
                     :std/iter
-                    :std/struct/queue
+                    (rename-in :std/struct/queue (queue-remove! original-queue-remove!))
                     :std/ensemble/network/wire
                     :std/ensemble/network/stream
                     (except-in :std/ensemble/network/connection
-                               connection-scheduler-reset! connection-control-cancel! connection-queue-remove)
-                    (rename-in (only-in :std/ensemble/network/connection connection-queue-remove)
-                               (connection-queue-remove original-queue-remove)))
+                               connection-scheduler-reset! connection-control-cancel!))
             (export connection-scheduler-reset!
                     current-remove-visit)
             (def current-remove-visit (make-parameter #f))
-            (def (connection-queue-remove (queue   : Queue)
-                                          (remove? : :procedure))
-              => Queue
-              (original-queue-remove queue
+            (def (queue-remove! queue remove?)
+              (original-queue-remove! queue
                 (lambda (item)
                   (let (visit (current-remove-visit)) (when visit (visit item)))
                   (remove? item))))
@@ -113,7 +109,7 @@
           (loop))))))
 
 (def (scheduler-test-registry (scheduler : ConnectionScheduler))
-  => :list
+  => List
   (map (lambda (entry) (cons (ConnectionStream-id entry) (ConnectionStream-io entry)))
        (queue->list (ConnectionScheduler-streams scheduler))))
 
@@ -190,7 +186,7 @@
                       (connection-control-cancel! work)
                       (check-exception (connection-control-fill! work []) Closed?)))
                   (iota 100))
-        (check (Queue-length (ConnectionScheduler-controls s)) => 0)
+        (check (queue-length (ConnectionScheduler-controls s)) => 0)
         (check-control-budget s 0 0)))
 
     (test-case "failed control removal preparation preserves FIFO and budget"
@@ -203,25 +199,23 @@
                (visited []))
           (connection-control-fill! first [])
           (connection-control-fill! last [1])
-          ;; Fail after copying first and excluding middle, at the same prepare/
-          ;; install boundary as cancellation. No mutation of queue internals.
           (check-eq?
            (with-catch identity
              (lambda ()
-               (ConnectionScheduler-controls-set! s
-                 (connection-queue-remove original
-                   (lambda (item)
-                     (set! visited (cons item visited))
-                     (when (eq? item last) (raise failure))
-                     (eq? item middle))))))
+               (queue-remove! original
+                 (lambda (item)
+                   (set! visited (cons item visited))
+                   (when (eq? item middle) (raise failure))
+                   (eq? item last)))))
            failure)
-          (check (reverse visited) => [first middle last])
+          (check (reverse visited) => [first middle])
           (check-eq? (ConnectionScheduler-controls s) original)
           (check (queue->list original) => [first middle last])
-          (check (Queue-length original) => 3)
+          (check (queue-length original) => 3)
           (check (map ConnectionWork-state [first middle last]) => '(ready reserved ready))
           (check-control-budget s 3 45)
           (connection-control-cancel! middle)
+          (check-eq? (ConnectionScheduler-controls s) original)
           (check (queue->list (ConnectionScheduler-controls s)) => [first last])
           (check-control-budget s 2 30)
           (check-eq? (connection-scheduler-next! s) first)
@@ -244,15 +238,14 @@
           (check-eq?
            (with-catch identity
              (lambda ()
-               (ConnectionScheduler-streams-set! s
-                 (connection-queue-remove original
-                   (lambda (entry)
-                      (when (= (ConnectionStream-id entry) 5) (raise failure))
-                      (= (ConnectionStream-id entry) 3))))))
+               (queue-remove! original
+                 (lambda (entry)
+                   (when (= (ConnectionStream-id entry) 3) (raise failure))
+                   (= (ConnectionStream-id entry) 5)))))
            failure)
           (check-eq? (ConnectionScheduler-streams s) original)
           (check (queue->list original) => entries)
-          (check (Queue-length original) => 3)
+          (check (queue-length original) => 3)
           ;; Assert before with-scheduler's independent fallback aborts can hide loss.
           (connection-scheduler-close! s)
           (for-each (lambda (io)
@@ -268,7 +261,9 @@
         (connection-scheduler-register! s 5 c)
         (check-exception (connection-scheduler-remove! s 3) IOError?)
         (for-each stream-io-abort! [a b c])
-        (connection-scheduler-remove! s 3)
+        (let (original (ConnectionScheduler-streams s))
+          (connection-scheduler-remove! s 3)
+          (check-eq? (ConnectionScheduler-streams s) original))
         (check (scheduler-test-registry s) => [(cons 1 a) (cons 5 c)])
         (connection-scheduler-remove! s 99)
         (check (scheduler-test-registry s) => [(cons 1 a) (cons 5 c)])
@@ -276,7 +271,7 @@
         (check (scheduler-test-registry s) => [(cons 5 c)])
         (connection-scheduler-remove! s 5)
         (connection-scheduler-remove! s 5)
-        (check (Queue-length (ConnectionScheduler-streams s)) => 0)
+        (check (queue-length (ConnectionScheduler-streams s)) => 0)
         (for-each (lambda (io) (check (stream-io-retirable? io) => #t)) [a b c])))
 
     (test-case "fixed control admission and payload limits"
@@ -573,7 +568,7 @@
                    (check (eq? next pending) => #f)
                    (check-eq? (connection-scheduler-credit! s 1) next)
                    (check-control-budget s 2 34)
-                   (check (Queue-length (ConnectionScheduler-controls s)) => 1)
+                   (check (queue-length (ConnectionScheduler-controls s)) => 1)
                    (check-eq? (ConnectionScheduler-in-flight s) pending)
                    (check (connection-scheduler-next! s) => #f)
                    (check (connection-control-reserve! s frame-fin 3 0 #f) => #f)
@@ -690,7 +685,7 @@
               (check-exception (connection-scheduler-remove! s 1) IOError?)
               (connection-work-release! credit))
             (connection-scheduler-remove! s 1)
-            (check (Queue-length (ConnectionScheduler-streams s)) => 0)))))
+            (check (queue-length (ConnectionScheduler-streams s)) => 0)))))
 
     (test-case "RESET cancels queued FIN and credits, deduplicates completion and suppresses peer echo"
       (for-each
@@ -763,19 +758,19 @@
                            (visited []))
                       (connection-control-fill! last [])
                       ;; The real reset aborts IO, then non-head credit cancellation
-                      ;; copies first, excludes credit, and fails before copying FIN.
+                      ;; visits first and fails while testing credit, before unlinking it.
                       (check-eq?
                        (parameterize ((fault#current-remove-visit
                                        (lambda (item)
                                          (set! visited (cons item visited))
-                                         (when (eq? item fin) (raise failure)))))
+                                         (when (eq? item credit) (raise failure)))))
                          (with-catch identity
                            (lambda () (fault#connection-scheduler-reset! s 1 reason-cancelled send?))))
                        failure)
-                      (check (reverse visited) => [first credit fin])
+                      (check (reverse visited) => [first credit])
                       (check-eq? (ConnectionScheduler-controls s) original)
                       (check (queue->list original) => [first credit fin last])
-                      (check (Queue-length original) => 4)
+                      (check (queue-length original) => 4)
                       (check (map ConnectionWork-state [first credit fin last]) => '(ready ready ready ready))
                       (check-control-budget s 4 56)
                       (check-eq? (ConnectionScheduler-streams s) registry)
@@ -794,7 +789,7 @@
                       ;; before either fixture's independent cleanup can hide a leak.
                       (connection-scheduler-close! s)
                       (check-control-budget s 0 0)
-                      (check (Queue-length (ConnectionScheduler-controls s)) => 0)
+                      (check (queue-length (ConnectionScheduler-controls s)) => 0)
                       (check (map ConnectionWork-state [first credit fin last]) => '(released released released released))
                       (for-each
                        (lambda (stream)
@@ -944,7 +939,7 @@
                  (check (ConnectionWork-bytes work) => #u8())
                  (check (ConnectionWork-stream work) => #f)
                  (check (ConnectionScheduler-in-flight s) => #f)
-                 (check (Queue-length (ConnectionScheduler-controls s)) => 0)
+                 (check (queue-length (ConnectionScheduler-controls s)) => 0)
                  (check-control-budget s 0 0)
                  (check (stream-io-retirable? io) => #t)
                  (connection-scheduler-remove! s 1))))))
@@ -1064,7 +1059,7 @@
                   (check (ConnectionWork-bytes work) => #u8())
                   (check (ConnectionWork-stream work) => #f)
                   (check (ConnectionScheduler-in-flight s) => #f)
-                  (check (Queue-length (ConnectionScheduler-controls s)) => 0)
+                  (check (queue-length (ConnectionScheduler-controls s)) => 0)
                   (check-control-budget s 0 0)
                   (check (stream-io-retirable? io) => #t)
                   (connection-scheduler-remove! s 1))))))

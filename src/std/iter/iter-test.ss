@@ -7,6 +7,8 @@
         :std/iter)
 (export iter-test)
 
+(definstance Flags (Table :symbolic :boolean))
+
 (def (my-generator n)
   (lambda (yield)
     (let lp ((k 0))
@@ -16,6 +18,23 @@
 
 (def iter-test
   (test-suite "test :std/iter"
+    (test-case "Table iterators on raw and GC-managed storage"
+      (def (collect it)
+        (for/collect (x it) x))
+      (for (h [(:> Flags (make-hash-table-symbolic))
+               (:> Flags (make-hash-table-eq))])
+        (hash-put! h 'gone #t)
+        (hash-put! h 'live #f)
+        (hash-remove! h 'gone)
+        (check (collect h) => '((live . #f)))
+        ;; Exercise the iterator constructors outside the single-clause for macros.
+        (check (collect (in-hash h)) => '((live . #f)))
+        (check (collect (in-hash-keys h)) => '(live))
+        (check (collect (in-hash-values h)) => '(#f))
+        (check (for/collect ((k (in-hash-keys h)) (v (in-hash-values h)))
+                 (cons k v))
+               => '((live . #f)))))
+
     (test-case "test imperative for"
       (def (test-for-1)
         (for (x '(1 2 3))
@@ -53,10 +72,10 @@
           (displayln x)))
       (check-output (test-for-7) "0\n1\n2\n")
 
-      (def (test-for-8-not-real)
-        (for (x (in-range (hash (a 1) (b 2) (c 3))))
+      (def (test-for-8-not-real end)
+        (for (x (in-range end))
           (displayln x)))
-      (check-exception (test-for-8-not-real) type-exception?))
+      (check-exception (test-for-8-not-real (hash (a 1))) type-exception?))
 
     (test-case "test folding macros"
       (def (test-for/collect-0)

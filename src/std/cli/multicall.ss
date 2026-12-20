@@ -15,12 +15,14 @@
   :std/string/misc)
 
 (def current-program (make-parameter [(car (command-line))]))
-(def entry-points (make-hash-table))
 
 (def (current-program-string (program (current-program)))
   (string-join (reverse (flatten program)) " "))
 
 (defstruct entry-point (name function help getopt) transparent: #t)
+(definstance EntryPoints (Table :symbol entry-point))
+
+(def entry-points (:> EntryPoints (make-hash-table-eq)))
 
 (def (entry-points-getopt-spec (h entry-points))
   (for/collect (([name . e] (hash->list/sort h as-string<?)))
@@ -33,7 +35,7 @@
                            id: (id #f) name: (name #f) help: (help #f)
                            getopt: (getopt #f))
   (let (name (make-symbol (or name (string-filter easy-shell-character? (as-string id)))))
-    (hash-put! entry-points name (make-entry-point name function help getopt))))
+    (entry-points.set! name (entry-point name function help getopt))))
 
 (defrule (define-entry-point (id . formals) (options ...) body ...)
   (begin (def (id . formals) body ...)
@@ -91,7 +93,7 @@
 ;; Call the entry point named by command (a string or symbol) with args,
 ;; pushing its name, as a string, on current-program; raise if there is none.
 (def (call-entry-point/internal command args)
-  (invoke-entry-point (or (hash-get entry-points (make-symbol command))
+  (invoke-entry-point (or (entry-points.ref (make-symbol command) #f)
                           (raise-unknown-command command)) args))
 
 (def (invoke-entry-point entry args)
@@ -109,7 +111,7 @@
     ([] (call-entry-point/internal multicall-default []))
     ([command . rest]
      (cond
-      ((hash-get entry-points (make-symbol command))
+      ((entry-points.ref (make-symbol command) #f)
        => (lambda (entry) (invoke-entry-point entry rest)))
       ((eq? multicall-default 'help)
        (fprintf (current-error-port) "%a: %s is not a recognized subcommand.\n"

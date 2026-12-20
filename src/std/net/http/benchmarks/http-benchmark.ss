@@ -124,7 +124,7 @@
     (let (result
           (let/cc return
             ;; Retain output and reap each owned process group before returning.
-            (def (run-vegeta! (arguments : :list)
+            (def (run-vegeta! (arguments : List)
                               (output    : :string)
                               (deadline  : :string))
               => :void

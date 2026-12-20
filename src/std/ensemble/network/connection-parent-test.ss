@@ -398,7 +398,7 @@
             (parent-test-wait! (ConnectionParent-worker p) mx)
             (check (ConnectionScheduler-control-frames (ConnectionParent-scheduler p)) => 0))
           (check (with-catch identity (cut thread-join!/error worker 2)) ? IOError?)
-          (check (Queue-length (ConnectionScheduler-streams (ConnectionParent-scheduler p))) => 3))
+          (check (queue-length (ConnectionScheduler-streams (ConnectionParent-scheduler p))) => 3))
         (let (reset (parent-test-next p))
           (check (ConnectionWork-type reset) => frame-reset)
           (check (ConnectionWork-id reset) => 1)
@@ -411,7 +411,7 @@
         (connection-parent-remove! p 3)
         (connection-parent-close! p)
         (connection-parent-remove! p 5)
-        (check (Queue-length (ConnectionScheduler-streams (ConnectionParent-scheduler p))) => 0)))
+        (check (queue-length (ConnectionScheduler-streams (ConnectionParent-scheduler p))) => 0)))
 
     (test-case "attachment publication excludes expiry service until the wake is installed"
       (with-parent (p (ConnectionLimits)) ((io (parent-test-io (+ (current-time-seconds) 1)))) start
@@ -421,7 +421,7 @@
           (with-stream-io-lock (StreamWake-mx wake)
             (set! worker (start (cut connection-parent-register! p 1 io)))
             (parent-test-wait! worker (StreamWake-mx wake))
-            (check (Queue-length (ConnectionScheduler-streams (ConnectionParent-scheduler p))) => 0)
+            (check (queue-length (ConnectionScheduler-streams (ConnectionParent-scheduler p))) => 0)
             (check (StreamIO-wake io) => #f)
             (thread-sleep! (seconds->time (StreamIO-expire io))))
           (check (thread-join!/error worker 2) => (void))

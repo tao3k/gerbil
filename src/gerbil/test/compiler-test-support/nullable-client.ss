@@ -13,5 +13,5 @@
   (check (rejected? (lambda () (indirect required-api (nullable-result #f)))) => #t)
   (check (nullable-identity #f) => #f)
   (check (guarded-api #f) => #f)
-  (check (guarded-api (make-APIValue)) => 42)
+  (check (guarded-api (NullableAPI (make-APIValue))) => 42)
   (check (guarded-api (nullable-result #t)) => 42))

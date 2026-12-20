@@ -64,6 +64,9 @@ namespace: gerbil/core/mop
                     !runtime-type-descriptor
                     gerbil/core/mop~MOP-2#!runtime-type-descriptor)
                    (%#define-runtime
+                    !runtime-type-identifier
+                    gerbil/core/mop~MOP-2#!runtime-type-identifier)
+                   (%#define-runtime
                     !runtime-type-id-set!
                     gerbil/core/mop~MOP-2#!runtime-type-id-set!)
                    (%#define-runtime
@@ -72,6 +75,9 @@ namespace: gerbil/core/mop
                    (%#define-runtime
                     !runtime-type-descriptor-set!
                     gerbil/core/mop~MOP-2#!runtime-type-descriptor-set!)
+                   (%#define-runtime
+                    !runtime-type-identifier-set!
+                    gerbil/core/mop~MOP-2#!runtime-type-identifier-set!)
                    (%#define-runtime
                     &!runtime-type-id
                     gerbil/core/mop~MOP-2#&!runtime-type-id)
@@ -82,6 +88,9 @@ namespace: gerbil/core/mop
                     &!runtime-type-descriptor
                     gerbil/core/mop~MOP-2#&!runtime-type-descriptor)
                    (%#define-runtime
+                    &!runtime-type-identifier
+                    gerbil/core/mop~MOP-2#&!runtime-type-identifier)
+                   (%#define-runtime
                     &!runtime-type-id-set!
                     gerbil/core/mop~MOP-2#&!runtime-type-id-set!)
                    (%#define-runtime
@@ -90,6 +99,9 @@ namespace: gerbil/core/mop
                    (%#define-runtime
                     &!runtime-type-descriptor-set!
                     gerbil/core/mop~MOP-2#&!runtime-type-descriptor-set!)
+                   (%#define-runtime
+                    &!runtime-type-identifier-set!
+                    gerbil/core/mop~MOP-2#&!runtime-type-identifier-set!)
                    (%#define-runtime
                     meta-object::t
                     gerbil/core/mop~MOP-2#meta-object::t)
@@ -396,9 +408,21 @@ namespace: gerbil/core/mop
                    (%#define-runtime
                     &!class-type-methods-set!
                     gerbil/core/mop~MOP-2#&!class-type-methods-set!)
-                   (%#define-runtime
-                    class-type-info::apply-macro-expander
-                    gerbil/core/mop~MOP-2#class-type-info::apply-macro-expander)
+                   (%#begin (%#define-runtime
+                             class-type-info::apply-macro-expander
+                             gerbil/core/mop~MOP-2#class-type-info::apply-macro-expander)
+                            (%#define-runtime
+                             class-type-info::apply-macro-expander::specialize
+                             gerbil/core/mop~MOP-2#class-type-info::apply-macro-expander::specialize))
+                   (%#begin (%#define-runtime
+                             declaration-type-value__%
+                             gerbil/core/mop~MOP-2#declaration-type-value__%)
+                            (%#begin (%#define-runtime
+                                      declaration-type-value__0
+                                      gerbil/core/mop~MOP-2#declaration-type-value__0)
+                                     (%#define-runtime
+                                      declaration-type-value
+                                      gerbil/core/mop~MOP-2#declaration-type-value)))
                    (%#begin (%#define-runtime
                              syntax-local-runtime-type-info?__%
                              gerbil/core/mop~MOP-2#syntax-local-runtime-type-info?__%)
@@ -499,9 +523,6 @@ namespace: gerbil/core/mop
                    (%#define-syntax
                     :class
                     |gerbil/core/mop~MOP-system-classes[:0:]#:class|)
-                   (%#define-syntax
-                    class
-                    |gerbil/core/mop~MOP-system-classes[:0:]#class|)
                    (%#define-syntax
                     :object
                     |gerbil/core/mop~MOP-system-classes[:0:]#:object|)
@@ -607,9 +628,6 @@ namespace: gerbil/core/mop
                    (%#define-syntax
                     :keyword
                     |gerbil/core/mop~MOP-system-classes[:0:]#:keyword|)
-                   (%#define-syntax
-                    :list
-                    |gerbil/core/mop~MOP-system-classes[:0:]#:list|)
                    (%#define-syntax
                     :pair
                     |gerbil/core/mop~MOP-system-classes[:0:]#:pair|)

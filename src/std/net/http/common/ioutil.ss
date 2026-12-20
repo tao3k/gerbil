@@ -78,7 +78,7 @@
 ;; Version support is decided by the server after syntactic validation.
 (def (read-request-line! (reader : BufferedReader)
                          (count  : :box))
-  => :values ; method target proto
+  => (Values :string :string :string)
   (let (line (read-line! reader count))
     (match (string-split line #\space)
       ([method target proto]
@@ -132,7 +132,7 @@
 
 (def (read-status-line! (reader : BufferedReader)
                         (count  : :box))
-  => :values
+  => (Values :number :string)
   (let* ((line   (read-line! reader count))
          (space1 (string-index line #\space))
          (space2 (and space1
@@ -159,9 +159,10 @@
     (unless (eq? next (@int #\newline))
       (raise-malformed-line-ending consume-line-feed! "expected LF after CR" next))))
 
-(def (read-line! (reader : BufferedReader) (count : :box))
+(def (read-line! (reader : BufferedReader)
+                 (count  : :box))
   => :string
-  (let loop ((chars [] :- :list))
+  (let loop ((chars [] :- (List :char)))
     => :string
     (let (next (reader.read-u8))
       (cond
@@ -180,10 +181,11 @@
         (loop (cons (integer->char next)
                     chars)))))))
 
-(def (read-headers! (reader : BufferedReader) (count : :box))
-  => :list
-  (let loop ((result [] :- :list))
-    => :list
+;; Only complete fields enter this fresh list. Reverse once to restore wire order.
+(def (read-headers! (reader : BufferedReader)
+                    (count  : :box))
+  => (:- (AList :string :string))
+  (let loop ((result [] :- (AList :string :string)))
     (let (next (read-header! reader count))
       (if next
         (loop (cons next result))
@@ -203,10 +205,9 @@
 ;; Only leading/trailing SP and HTAB are optional whitespace (RFC 9110 section 5.5).
 (def (read-header! (reader : BufferedReader)
                    (count  : :box))
-  => (Maybe :pair)
-  (let loop ((chars [] :- :list)
+  => (:- (Maybe (Pair :string :string)))
+  (let loop ((chars [] :- (List :char))
              (upcase? #t :- :boolean))
-    => (Maybe :pair)
     (let (next (reader.read-u8))
       (cond
        ((eof-object? next)
@@ -228,7 +229,8 @@
           (raise-malformed-header-name read-header! "empty header name")
           (let* ((key (list->string (reverse! chars)))
                  (val
-                  (let read-value ((chars [] :- :list) (content [] :- :list))
+                  (let read-value ((chars   [] :- (List :char))
+                                   (content [] :- (List :char)))
                     => :string
                     (let (next (reader.read-u8))
                       (cond
@@ -280,12 +282,11 @@
           (loop (cons char chars)
                 #f)))))))
 
-(def (write-headers! (writer : BufferedWriter) (headers : :list))
+(def (write-headers! (writer  : BufferedWriter)
+                     (headers : (AList :string :string)))
   => :void
   (for ([k . v] (in-list headers))
-    (write-header! writer
-                   (: k :string)
-                   (: v :string))))
+    (__write-header! writer k v)))
 
 (def (write-header! (writer : BufferedWriter)
                     (head   : :string)

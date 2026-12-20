@@ -33,8 +33,10 @@ namespace: #f
 (def (&raw-table-table tab)
   (##unchecked-structure-ref tab 1 __table::t 'raw-table-table))
 (def (&raw-table-count tab)
+  => (:- :fixnum)
   (##unchecked-structure-ref tab 2 __table::t 'raw-table-count))
 (def (&raw-table-free tab)
+  => (:- :fixnum)
   (##unchecked-structure-ref tab 3 __table::t 'raw-table-free))
 (def (&raw-table-hash tab)
   (##unchecked-structure-ref tab 4 __table::t 'raw-table-hash))
@@ -62,7 +64,7 @@ namespace: #f
 
 ;; generic raw tables
 (def (raw-table-size-hint->size size-hint)
-  (if (and (fixnum? size-hint) (fx> size-hint 0))
+  (if (and (fixnum? size-hint) (> size-hint 0))
     ;; make it a power of 2 so that quadratic probing produces
     ;; a full table probe; we multiply by 4 to avoid rehashing.
     (fx* (fxmax 2 (expt 2 (integer-length size-hint))) 4)
@@ -106,8 +108,8 @@ namespace: #f
     (raw-table-ref tab key default)))
 
 (def (raw-table-set! tab key value)
-  (when (fx< (&raw-table-free tab)
-             (fxquotient (vector-length (&raw-table-table tab)) 4))
+  (when (< (&raw-table-free tab)
+           (fxquotient (vector-length (&raw-table-table tab)) 4))
     (__raw-table-rehash! tab))
   (__raw-table-set! tab key value))
 
@@ -116,8 +118,8 @@ namespace: #f
     (raw-table-set! tab key value)))
 
 (def (raw-table-update! tab key update default)
-  (when (fx< (&raw-table-free tab)
-             (fxquotient (vector-length (&raw-table-table tab)) 4))
+  (when (< (&raw-table-free tab)
+           (fxquotient (vector-length (&raw-table-table tab)) 4))
     (__raw-table-rehash! tab))
   (__raw-table-update! tab key update default))
 
@@ -141,14 +143,14 @@ namespace: #f
 (def (raw-table-for-each tab proc)
   (let* ((table (&raw-table-table tab))
          (size  (vector-length table)))
-    (let loop ((i 0))
-      (when (fx< i size)
+    (let loop ((i 0 :- :fixnum))
+      (when (< i size)
         (let (key (vector-ref table i))
           (when (and (not (eq? key (macro-unused-obj)))
                      (not (eq? key (macro-deleted-obj))))
-            (let (value (vector-ref table (fx+ i 1)))
+            (let (value (vector-ref table (+ i 1)))
               (proc key value))))
-        (loop (fx+ i 2))))))
+        (loop (+ i 2))))))
 
 (def (raw-table-for-each/lock tab proc)
   (do-raw-table-lock tab
@@ -213,7 +215,7 @@ namespace: #f
   (let* ((old-table (&raw-table-table tab))
          (old-size (vector-length old-table))
          (new-size
-          (if (fx< (&raw-table-count tab) (fxquotient old-size 4))
+          (if (< (&raw-table-count tab) (fxquotient old-size 4))
             (vector-length old-table)
             (fx* 2 (vector-length old-table))))
          (new-table
@@ -221,20 +223,20 @@ namespace: #f
     (set! (&raw-table-table tab) new-table)
     (set! (&raw-table-count tab) 0)
     (set! (&raw-table-free tab) (fxquotient new-size 2))
-    (let lp ((i 0))
-      (when (fx< i old-size)
+    (let lp ((i 0 :- :fixnum))
+      (when (< i old-size)
         (let (key (vector-ref old-table i))
           (when (and (not (eq? key (macro-unused-obj)))
                      (not (eq? key (macro-deleted-obj))))
-            (let (value (vector-ref old-table (fx+ i 1)))
+            (let (value (vector-ref old-table (+ i 1)))
               (__raw-table-set! tab key value))))
-        (lp (fx+ i 2))))))
+        (lp (+ i 2))))))
 
 ;;; specialized tables
 (def (eq-hash obj)
   (let (t (##type obj))
     (cond
-     ((fx= (fxand t #b1) 0)
+     ((= (fxand t #b1) 0)
       ;; immediate
       (fxand
        (##type-cast obj (macro-type-fixnum))
@@ -332,8 +334,8 @@ namespace: #f
                              (lambda ()      ; ressurect
                                (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1))))))
            (def (set tab key value)
-             (when (fx< (&raw-table-free tab)
-                        (fxquotient (vector-length (&raw-table-table tab)) 4))
+             (when (< (&raw-table-free tab)
+                      (fxquotient (vector-length (&raw-table-table tab)) 4))
                (__raw-table-rehash! tab))
              (__set tab key value))
            (def (set/lock tab key value)
@@ -349,8 +351,8 @@ namespace: #f
                                 (lambda ()   ; ressurect
                                   (set! (&raw-table-count tab) (fx+ (&raw-table-count tab) 1))))))
            (def (update tab key update default)
-             (when (fx< (&raw-table-free tab)
-                        (fxquotient (vector-length (&raw-table-table tab)) 4))
+             (when (< (&raw-table-free tab)
+                      (fxquotient (vector-length (&raw-table-table tab)) 4))
                (__raw-table-rehash! tab))
              (__update tab key update default))
            (def (update/lock tab key update default)
@@ -385,6 +387,9 @@ namespace: #f
 ;;; table implementation; open addressing, quadratic probing
 (def unused-obj
   (values (macro-unused-obj)))
+
+(def deleted-obj
+  (values (macro-deleted-obj)))
 
 (defrules probe-step ()
   ((_ start i size)
@@ -446,20 +451,16 @@ namespace: #f
        (let (k (vector-ref table probe))
          (cond
           ((eq? k (macro-unused-obj))
-           (if deleted
-             (begin
-               (vector-set! table deleted key)
-               (vector-set! table (fx+ deleted 1) (update default))
-               (ressurected))
-             (begin
-               (vector-set! table probe key)
-               (vector-set! table (fx+ probe 1) (update default))
-               (inserted))))
+           (let ((value (update default)) (slot (or deleted probe)))
+             (vector-set! table slot key)
+             (vector-set! table (fx+ slot 1) value)
+             (if deleted (ressurected) (inserted))))
           ((eq? k (macro-deleted-obj))
            (loop (probe-step start i size) (fx+ i 1) (or deleted probe)))
           ((test key k)
-           (vector-set! table probe key)
-           (vector-set! table (fx+ probe 1) (update (vector-ref table (fx+ probe 1)))))
+           (let (value (update (vector-ref table (fx+ probe 1))))
+             (vector-set! table probe key)
+             (vector-set! table (fx+ probe 1) value)))
           (else
            (loop (probe-step start i size) (fx+ i 1) deleted))))))))
 
@@ -542,10 +543,10 @@ namespace: #f
 (def (__gc-table-e tab)
   (declare (not interrupts-enabled))
   (let (gcht (&gc-table-gcht tab))
-    (if (fx= 0
-             (fxand
-              (macro-gc-hash-table-flags gcht)
-              (macro-gc-hash-table-flag-need-rehash)))
+    (if (= 0
+           (fxand
+            (macro-gc-hash-table-flags gcht)
+            (macro-gc-hash-table-flag-need-rehash)))
       gcht
       (begin
         (__gc-table-rehash! tab)
@@ -636,8 +637,8 @@ namespace: #f
   (make-table
    size: (or size-hint 16)
    init: (macro-table-init tab)
-   weak-keys: (fx< 0 (fxand (macro-table-flags tab) (macro-gc-hash-table-flag-weak-keys)))
-   weak-values: (fx< 0 (fxand (macro-table-flags tab) (macro-gc-hash-table-flag-weak-vals)))
+   weak-keys: (< 0 (fxand (macro-table-flags tab) (macro-gc-hash-table-flag-weak-keys)))
+   weak-values: (< 0 (fxand (macro-table-flags tab) (macro-gc-hash-table-flag-weak-vals)))
    test: (macro-table-test tab)
    hash: (macro-table-hash tab)
    min-load: (##f64vector-ref loads 0)
@@ -697,7 +698,7 @@ namespace: #f
         (let (val (gc-table-ref __object-eq-hash obj #f))
           (if val
             val
-            (let (h (fxand __object-eq-hash  (macro-max-fixnum32)))
+            (let (h (fxand __object-eq-hash-next (macro-max-fixnum32)))
               (set! __object-eq-hash-next (or (##fx+? __object-eq-hash-next 1) 0))
               (gc-table-set! __object-eq-hash obj h)
               h)))))))

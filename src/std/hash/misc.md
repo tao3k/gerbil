@@ -4,6 +4,44 @@
 (import :std/hash/misc)
 ```
 
+These utilities accept any instance of `Table`. Filtering, restricting keys,
+and merging preserve the concrete type of the source or base table.
+Operations that change key or value types use a general `equal?` table for
+named inputs by default. For an ordinary `HashTable`, inversion and
+`hash-key-value-map` keep its comparison function.
+
+Supply a destination to choose the result type. The operation inserts into
+that table, checks its key and value contracts, and returns the same object.
+
+```scheme
+(definstance Counts (Table :string :fixnum))
+(definstance Names (Table :fixnum :string))
+(def counts (:> Counts (make-hash-table-string)))
+(hash-put! counts "one" 1)
+(def names (:> Names (make-hash-table)))
+(invert-hash counts to: names)
+(hash-ref names 1)  ;; => "one"
+```
+
+Iteration over a locked table holds its read lock. `hash-new` and `hash-copy`
+reuse that locker. With a nonrecursive lock, supply an independently locked
+destination to filters and other operations that write during traversal.
+If the traversal itself must access the same table, take an explicit
+snapshot with `hash->list` first.
+
+## hash=? and equal-hash?
+
+```scheme
+(hash=? a b) -> boolean
+(equal-hash? a b) -> boolean
+```
+
+`hash=?` compares tables of the same concrete class by their bindings.
+Different classes compare unequal immediately, even when both tables are
+empty or both declarations use the same key and value types. Nested tables
+follow the same rule. `equal-hash?` also accepts arbitrary inputs and returns
+`#f` if either argument is not a table.
+
 ## hash-ref/else
 ``` scheme
 (hash-ref/else table key fallback) -> value
@@ -70,7 +108,7 @@ Returns the inverse of the section of a *vector* in the given range from *start*
 a hash-table *hash* whose keys are extracted from values of those of *vector* by the function *key*
 (that defaults to *identity*, i.e. the value itself is the key),
 each mapped to one value that is an index that *vector* associates to the value.
-If the index is unique, it will be used; if it isn't, any single of those indexes may be used.
+If several indices produce the same key, the last index wins.
 
 If an existing hash-table is passed as a *to* argument, it will be used as hash-table populated
 with those inverse keys, instead of a new equal-hash-table.
@@ -112,16 +150,16 @@ if it is not present, it is ignored.
 
 ## hash-value-map
 ``` scheme
-(hash-value-map hash fun) -> hash-1
+(hash-value-map hash fun to: (to (hash))) -> to
 ```
-Return a new hash-table that has the same keys as the original *hash*,
-but whose values have been transformed by calling the function *fun*.
+For each binding in *hash*, store the original key and the result of applying
+*fun* to its value in *to*. The default destination is a fresh `equal?` table.
 
 ## hash-key-value-map
 ``` scheme
-(hash-key-value-map fun from (to (hash)) -> to
+(hash-key-value-map fun from (to (hash))) -> to
 ```
-Modifies the *to* hash-table (by default, a new `equal?` hash-table),
+Modifies the *to* hash-table
 by calling a function *fun* on each key value pair of hash-table *from*
 (passed as two arguments *key* and *value*), which must return either `#f` or a cons pair `(k1 . v1)`
 that will be added to the destination hash-table *to*.

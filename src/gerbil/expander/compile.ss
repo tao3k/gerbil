@@ -43,7 +43,13 @@ namespace: gx
      (cons '%#begin-foreign body))))
 
 (def (core-compile-top-begin-annotation% stx)
-  (core-syntax-case stx ()
+  (core-syntax-case stx (@fn-union-proof @quantified-cast)
+    ((_ (@quantified-cast _) expr)
+     (raise-syntax-error #f "This erased type requires compiler verification or an explicit :-"
+                         stx expr))
+    ((_ (@fn-union-proof _) expr)
+     (raise-syntax-error #f "Erased union member needs a statically verified procedure signature"
+                         stx expr))
     ((_ ann expr)
      (core-compile-top-syntax expr))))
 

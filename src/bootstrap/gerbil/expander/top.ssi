@@ -32,9 +32,31 @@ namespace: gx
          (%#define-runtime
           core-expand-bind-runtime-properties%
           gx#core-expand-bind-runtime-properties%)
+         (%#begin (%#define-runtime
+                   core-bind-head-properties!__%
+                   gx#core-bind-head-properties!__%)
+                  (%#begin (%#define-runtime
+                            core-bind-head-properties!__0
+                            gx#core-bind-head-properties!__0)
+                           (%#define-runtime
+                            core-bind-head-properties!
+                            gx#core-bind-head-properties!
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-bind-head-properties!))))
          (%#define-runtime
-          core-bind-runtime-properties!
-          gx#core-bind-runtime-properties!)
+          core-bind-pending-types!
+          gx#core-bind-pending-types!)
+         (%#begin (%#define-runtime
+                   core-bind-runtime-properties!__%
+                   gx#core-bind-runtime-properties!__%)
+                  (%#begin (%#define-runtime
+                            core-bind-runtime-properties!__0
+                            gx#core-bind-runtime-properties!__0)
+                           (%#define-runtime
+                            core-bind-runtime-properties!
+                            gx#core-bind-runtime-properties!
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-bind-runtime-properties!))))
          (%#define-runtime
           core-expand-define-syntax%
           gx#core-expand-define-syntax%)
@@ -49,7 +71,9 @@ namespace: gx
                             gx#core-expand-lambda%__0)
                            (%#define-runtime
                             core-expand-lambda%
-                            gx#core-expand-lambda%)))
+                            gx#core-expand-lambda%
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-expand-lambda%))))
          (%#define-runtime
           core-expand-case-lambda%
           gx#core-expand-case-lambda%)
@@ -62,7 +86,9 @@ namespace: gx
                             gx#core-expand-letrec-values%__0)
                            (%#define-runtime
                             core-expand-letrec-values%
-                            gx#core-expand-letrec-values%)))
+                            gx#core-expand-letrec-values%
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-expand-letrec-values%))))
          (%#define-runtime
           core-expand-letrec*-values%
           gx#core-expand-letrec*-values%)
@@ -94,7 +120,9 @@ namespace: gx
                             gx#core-expand-let-bind-syntax!__0)
                            (%#define-runtime
                             core-expand-let-bind-syntax!
-                            gx#core-expand-let-bind-syntax!)))
+                            gx#core-expand-let-bind-syntax!
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-expand-let-bind-syntax!))))
          (%#define-runtime core-expand-expression% gx#core-expand-expression%)
          (%#define-runtime core-expand-quote% gx#core-expand-quote%)
          (%#define-runtime
@@ -117,7 +145,9 @@ namespace: gx
                             gx#macro-expand-let-values__0)
                            (%#define-runtime
                             macro-expand-let-values
-                            gx#macro-expand-let-values)))
+                            gx#macro-expand-let-values
+                            type:
+                            (%#ref gerbil/expander/top~0~types#macro-expand-let-values))))
          (%#define-runtime
           macro-expand-letrec-values
           gx#macro-expand-letrec-values)
@@ -126,6 +156,9 @@ namespace: gx
           gx#macro-expand-letrec*-values)
          (%#define-runtime macro-expand-if gx#macro-expand-if)
          (%#define-runtime free-identifier=? gx#free-identifier=?)
+         (%#define-runtime
+          compile-resolved-identifier=?
+          gx#compile-resolved-identifier=?)
          (%#define-runtime bound-identifier=? gx#bound-identifier=?)
          (%#define-runtime underscore? gx#underscore?)
          (%#define-runtime ellipsis? gx#ellipsis?)
@@ -137,7 +170,9 @@ namespace: gx
                             gx#check-duplicate-identifiers__0)
                            (%#define-runtime
                             check-duplicate-identifiers
-                            gx#check-duplicate-identifiers)))
+                            gx#check-duplicate-identifiers
+                            type:
+                            (%#ref gerbil/expander/top~0~types#check-duplicate-identifiers))))
          (%#define-runtime core-bind-values? gx#core-bind-values?)
          (%#begin (%#define-runtime
                    core-bind-values!__%
@@ -153,7 +188,9 @@ namespace: gx
                             gx#core-bind-values!__2)
                            (%#define-runtime
                             core-bind-values!
-                            gx#core-bind-values!)))
+                            gx#core-bind-values!
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-bind-values!))))
          (%#define-runtime core-quote-bind-values gx#core-quote-bind-values)
          (%#define-runtime core-runtime-ref? gx#core-runtime-ref?)
          (%#define-runtime core-quote-runtime-ref gx#core-quote-runtime-ref)
@@ -171,7 +208,9 @@ namespace: gx
                             gx#core-bind-runtime!__2)
                            (%#define-runtime
                             core-bind-runtime!
-                            gx#core-bind-runtime!)))
+                            gx#core-bind-runtime!
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-bind-runtime!))))
          (%#begin (%#define-runtime
                    core-bind-runtime-reference!__%
                    gx#core-bind-runtime-reference!__%)
@@ -186,7 +225,9 @@ namespace: gx
                             gx#core-bind-runtime-reference!__2)
                            (%#define-runtime
                             core-bind-runtime-reference!
-                            gx#core-bind-runtime-reference!)))
+                            gx#core-bind-runtime-reference!
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-bind-runtime-reference!))))
          (%#begin (%#define-runtime
                    core-bind-extern!__%
                    gx#core-bind-extern!__%)
@@ -201,7 +242,9 @@ namespace: gx
                             gx#core-bind-extern!__2)
                            (%#define-runtime
                             core-bind-extern!
-                            gx#core-bind-extern!)))
+                            gx#core-bind-extern!
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-bind-extern!))))
          (%#begin (%#define-runtime
                    core-bind-syntax!__%
                    gx#core-bind-syntax!__%)
@@ -216,7 +259,9 @@ namespace: gx
                             gx#core-bind-syntax!__2)
                            (%#define-runtime
                             core-bind-syntax!
-                            gx#core-bind-syntax!)))
+                            gx#core-bind-syntax!
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-bind-syntax!))))
          (%#begin (%#define-runtime
                    core-bind-root-syntax!__%
                    gx#core-bind-root-syntax!__%)
@@ -225,7 +270,9 @@ namespace: gx
                             gx#core-bind-root-syntax!__0)
                            (%#define-runtime
                             core-bind-root-syntax!
-                            gx#core-bind-root-syntax!)))
+                            gx#core-bind-root-syntax!
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-bind-root-syntax!))))
          (%#begin (%#define-runtime core-bind-alias!__% gx#core-bind-alias!__%)
                   (%#begin (%#define-runtime
                             core-bind-alias!__0
@@ -238,7 +285,9 @@ namespace: gx
                             gx#core-bind-alias!__2)
                            (%#define-runtime
                             core-bind-alias!
-                            gx#core-bind-alias!)))
+                            gx#core-bind-alias!
+                            type:
+                            (%#ref gerbil/expander/top~0~types#core-bind-alias!))))
          (%#begin (%#define-runtime make-binding-id__% gx#make-binding-id__%)
                   (%#begin (%#define-runtime
                             make-binding-id__0
@@ -251,5 +300,10 @@ namespace: gx
                             gx#make-binding-id__2)
                            (%#define-runtime
                             make-binding-id
-                            gx#make-binding-id))))
+                            gx#make-binding-id
+                            type:
+                            (%#ref gerbil/expander/top~0~types#make-binding-id))))
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/expander/top~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/expander/top~0"))

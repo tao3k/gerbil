@@ -12,11 +12,8 @@
 ;; This function checks if the list is a proper association-list.
 ;; ie it has the form [[key1 . val1] [key2 . val2]]
 (def (alist? obj)
-  (match obj
-    ([] #t)
-    ([[key . val] . rest]
-     (alist? rest))
-    (else #f)))
+  => :boolean
+  (list-of? pair? obj))
 
 ;; This function transform a property list (k1 v1 k2 v2 ...) into
 ;; an association list ((k1 . v1) (k2 . v2) ...).

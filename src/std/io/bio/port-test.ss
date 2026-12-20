@@ -5,6 +5,7 @@
         :std/error
         :std/iter
         ../interface
+        (only-in ../util call-with-buffered-reader read-all-from-reader)
         ./api)
 (export binary-input-port-test
         binary-output-port-test)
@@ -17,6 +18,39 @@
 
 (def binary-input-port-test
   (test-suite "binary input port"
+    (test-case "character read-ahead on a byte port"
+      (let (port (open-input-u8vector [init: (string->utf8 "xλ😀") char-encoding: 'UTF-8]))
+        (check (read-char port) => #\x)
+        (check (peek-char port) => #\λ)
+        (call-with-buffered-reader port
+          (lambda (reader)
+            (check (BufferedReader-read-char-utf8 reader) => #\λ)))
+        ;; Detaching returns unread characters to the original port.
+        (check (read-char port) => #\😀)
+        (check (peek-char port) ? eof-object?)
+        (check (BufferedReader-read-u8 (open-buffered-reader port)) ? eof-object?)))
+
+    (test-case "reading a peeked character does not wait for the next one"
+      (let-values (((in out) (open-u8vector-pipe)))
+        (unwind-protect
+          (begin
+            (write-u8 65 out)
+            (force-output out)
+            (input-port-timeout-set! in 1 (lambda () (error "reader blocked")))
+            (check (peek-char in) => #\A)
+            (check (call-with-buffered-reader in BufferedReader-read-u8) => 65))
+          (close-port out)
+          (close-port in))))
+
+    (test-case "a peeked byte port uses its character encoding through EOF"
+      (let* ((bytes (make-u8vector 20000 #xe9))
+             (port (open-input-u8vector [init: bytes char-encoding: 'ISO-8859-1])))
+        (check (peek-char port) => #\é)
+        (check (call-with-buffered-reader port read-all-from-reader)
+               => (string->utf8 (make-string 20000 #\é)))
+        (check (call-with-buffered-reader (open-input-u8vector bytes) read-all-from-reader)
+               => bytes)))
+
     (test-case "u8vector input"
       (let* ((u8v (make-test-u8vector 1024))
              (brd (open-buffered-reader (open-input-u8vector u8v)))

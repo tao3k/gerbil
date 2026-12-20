@@ -36,7 +36,7 @@
   final: #t)
 
 (defstruct (TestResultErrors TestResult)
-  ((errors : :list))
+  ((errors : List))
   transparent: #t
   final: #t)
 
@@ -46,7 +46,7 @@
 (def (test-result-error ctx e) => TestResult
   (TestResultError ctx 'ERROR e))
 
-(def (test-result-errors ctx (errors : :list)) => TestResult
+(def (test-result-errors ctx (errors : List)) => TestResult
   (TestResultErrors ctx 'ERROR errors))
 
 (def (test-result-ok? (result : TestResult)) => :boolean
@@ -57,8 +57,8 @@
 
 (defstruct TestObject
   ((info     : :string)
-   (subtests : :list)
-   (results  : :list)
+   (subtests : List)
+   (results  : List)
    (init!    : :procedure)
    (finish!  : :procedure))
   transparent: #t)
@@ -87,7 +87,7 @@
   final: #t)
 
 (defmethod {:init! TestHarness}
-  (lambda (self (desc : :string) (config : TestConfig) (modules : :list))
+  (lambda (self (desc : :string) (config : TestConfig) (modules : List))
     (set! self.info     desc)
     (set! self.subtests modules)
     (set! self.results  [])
@@ -145,7 +145,7 @@
       (current-test-module)
       (current-test-harness))) ;; : x TestObject
 
-(def (test-summarize-results (ctx : :t) (results : :list)) => TestResult
+(def (test-summarize-results (ctx : :t) (results : List)) => TestResult
   (let (errors (filter test-result-error? results))
     (if (null? errors)
       (test-result-ok ctx)

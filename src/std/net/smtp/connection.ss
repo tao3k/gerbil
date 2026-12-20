@@ -14,7 +14,7 @@
 (export smtp-connect (struct-out smtp-connection))
 
 (defstruct (smtp-connection client-session)
-  ((ehlo : :list))
+  ((ehlo : (List :string)))
   final: #t)
 
 (defmethod {keywords smtp-connection}

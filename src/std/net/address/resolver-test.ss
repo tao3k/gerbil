@@ -42,5 +42,11 @@
          (let (error (with-catch values (lambda () (resolve->endpoint address))))
            (check error ? ContractViolation?)
            (check (ResolverError? error) => #f))))
-    (test-case "successful lookup remains an endpoint"
-      (check (resolve->endpoint (DNSAddress "localhost" 1)) ? InetAddress?))))
+    (test-case "fresh and cached lookups return endpoints from the same list"
+      (let* ((address (DNSAddress "localhost" 1))
+             (first (resolve->endpoint address))
+             (cached address.resolved))
+        (check first ? InetAddress?)
+        (check (memq first cached) ? pair?)
+        (check (memq (resolve->endpoint address) cached) ? pair?)
+        (check (eq? cached address.resolved) => #t)))))

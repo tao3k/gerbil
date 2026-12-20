@@ -1,168 +1,91 @@
-# Eval
+# Evaluating code at runtime
 
-## Overview
-
-The `eval` function in Gerbil Scheme is a powerful tool for dynamic code execution. However, its behavior and usage differ between runtime and compile-time, and it has some key differences compared to Gambit Scheme. This document outlines how to use `eval` effectively in various scenarios.
-
-## Runtime Behavior
-
-### Interactive Environment
-
-In the Gerbil interpreter (`gxi`), `eval` works similarly to other Scheme implementations:
+`eval` evaluates a form in the interaction environment. It can't see
+the lexical scope of its caller. Try this at the prompt.
 
 ```scheme
-> (def greeting "hello world")
-> (eval '(displayln greeting))
-hello world
+(def scale 2)
+(let (scale 10)
+  (eval '(* 3 scale)))               ; 6
 ```
 
-### Compiled Binaries
-
-When using `eval` in compiled binaries, additional steps are necessary.
-To demonstrate this let's slightly modify code from previous example, save it into the file:
-
-> `eval-example.ss`
+The symbol `scale` in the quoted form resolves to the top-level binding.
+The local binding would have been visible to an ordinary reference in
+the body of the `let`. To use it here, pass it as an argument.
 
 ```scheme
-(export main)
-(def greeting "hello world")
-(def (main . args)
-  (eval '(displayln greeting)))
+(let (scale 10)
+  ((eval '(lambda (n) (* 3 n))) scale))  ; 30
 ```
 
-Then compile into executable and run:
+This distinction is useful when embedding Gerbil in an application.
+Have the user supply a procedure and give it the application data as
+ordinary arguments. You can evaluate the code once and call the
+procedure many times.
 
-```console
-$ gxc -exe eval-example.ss
-...
-$ ./eval-example
-*** ERROR -- Unbound variable: greeting
---- continuation backtrace:
-[0] ##primordial-exception-handler-hook
-```
+## A compiled program with a user-supplied policy
 
-An error is reported because eval operates on top-level namespace while `greeting` is defined a module namespace which is added implicitly.
-
-This may be fixed by adding a namespace to `greeting`:
+Suppose a program reads a file containing a predicate that selects
+events. Save the predicate in `select.scm`.
 
 ```scheme
-(export main)
-(def greeting "hello world")
-(def (main . args)
-  (eval '(displayln eval-example#greeting))
+(lambda (event)
+  (eq? (car event) 'miss))
 ```
 
-```console
-$ gxc -exe eval-example.ss
-...
-$ ./eval-example
-hello world
-```
-
-Adding namespace to each symbol referenced under `eval` may be a bit tedious, there is a better way to do this with `(extern ...)` form.
-Eval expression may be modified to look like this:
-
-```scheme
-(begin
-  (extern namespace: eval-example
-    greeting)
-  (displayln greeting))
-```
-
-Using `extern` will make `eval-example#greeting` available as `greeting` at runtime. But there is one more thing to do before it will work without errors, because `extern` relies on `:gerbil/expander` which should be loaded. In interactive mode this happens implicitly, while inside compiled binaries expander need to be loaded manually. Here is the final version:
+Here is the whole program, `events.ss`.
 
 ```scheme
 (import :gerbil/expander)
 (export main)
-(def greeting "hello world")
-(def (main . args)
+
+(def (read-policy path)
+  (let (form (call-with-input-file path read))
+    (: (eval form) :procedure)))
+
+(def (main path)
   (gerbil-load-expander!)
-  (eval '(begin
-           (extern namespace: eval-example
-             greeting)
-           (displayln greeting))))
+  (let (accept? (read-policy path))
+    (for-each
+     (lambda (event)
+       (when (accept? event)
+         (displayln (cadr event))))
+     [['hit "/"] ['miss "/lost"] ['hit "/index"]])))
 ```
 
-Which works as expected:
-
-```console
-$ gxc -exe eval-example.ss
-...
-$ ./eval-example
-hello world
+```sh
+gxc -exe -o events events.ss
+./events select.scm
 ```
 
-## Use case: loading a configuration file at run-time.
+The program prints `/lost`. Change `'miss` to `'hit` in `select.scm`
+and run the same binary again. The policy now selects `/` and `/index`.
 
-Suppose you'd like to use scheme as the configuration language for your program. For the sake of simplicity, let's assume that the config file is `$HOME/.config/eval-test/config.scm`.
+The import links the expander into the program. `gerbil-load-expander!`
+initializes it so that `eval` can expand Gerbil forms. The interpreter
+already does this at startup. The cast checks that the result is a
+procedure. Its arity is checked when the program calls it.
 
-Let's create a project like this:
+The expander loads module interfaces at runtime, starting with
+`:gerbil/core`. If you deploy the executable away from its installation,
+include the matching libraries on its [load path](./env-vars.md#gerbil_loadpath).
+When testing an uninstalled build, run the program through the
+checkout's `./run.sh` as well as compiling it there.
 
-- guide
-  - gerbil.pkg
-  - build.ss
-  - eval
-    - main.ss
-    - lib.ss
+## Names and modules
 
-In `eval/main.ss`, there is a call to `(eval (include ...) ...)`.
-```scheme
-(import :gerbil/expander
-        ./lib)
+A definition in a compiled module has a module binding. Writing its
+unqualified name inside a quoted expression doesn't capture that binding.
+For example, `(eval '(read-policy "select.scm"))` doesn't refer to the
+private definition in `events.ss`.
 
-(export main)
+For a policy that needs a library, import the library into the
+interaction environment after loading the expander. For example,
+`(eval '(import :std/format))` makes `format` available to subsequent
+evaluations. For a policy that needs one of your private procedures,
+pass it as another argument. That keeps the interface independent of
+the module's compiled names.
 
-(def (main . args)
-  (gerbil-load-expander!)
-  (eval '(include "~/.config/eval-test/config.scm")))
-```
-
-If the configuration file only needs symbols from your main program, then you already know what to do. But if it also needs functions from a library use provide, then you'll need to find the correct namespace. Let's define the library, `eval/lib.ss`:
-
-```scheme
-(export #t)
-
-(def (greeting)
-  (displayln "Hello from module!"))
-```
-
-The exact namespace name can be determined in multiple ways, I'll show one.
-
-Inside `gerbil.pkg`, there is this:
-
-```scheme
-(package: guide)
-```
-
-This means that the root of the namespace is 'guide'. The library file was `eval/lib.ss`, so the namespace name is `guide/eval/lib`.
-
-This is `build.ss` so that you can replicate the project easier.
-
-```scheme
-#!/usr/bin/env gxi
-;;; -*- Gerbil -*-
-(import :std/build-script)
-
-(defbuild-script
-  '("eval/lib"
-    (exe: "eval/main" bin: "eval")))
-```
-
-The config file (`~/.config/eval-test/config.scm`) will look like this:
-
-```scheme
-(extern namespace: guide/eval/lib
-  greeting)
-
-(greeting)
-```
-
-## Tips and tricks
-
-Sometimes, you can use quasiquotation in eval to "smuggle" variables into the code, to avoid having to define externs:
-
-```scheme
-> (let ((a 1))
->   (eval `(+ ,a 2)))
-3
-```
+Only evaluate code you trust. A predicate read this way can perform I/O,
+load libraries and modify state with the privileges of the running program.
+If all you need is a list of event names, use `read` and validate the data.

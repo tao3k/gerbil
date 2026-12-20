@@ -56,6 +56,8 @@ procedure unites them.
 #+begin_src scheme
 > (path-extension->mime-type-name "foo.ss")
 "text/x-scheme.gerbil"
+> (path-extension->mime-type-name "README")
+#f
 > (path-extension->mime-type-name "around-the-world.mp3")
 "audio/mpeg"
 > (path-extension->mime-type-name "Urgent: Outlook mail!.msg")
@@ -78,7 +80,7 @@ procedure unites them.
 :END:
 
 #+begin_src scheme
-  (def mime-extensions (make-hash-table))
+  (def mime-extensions (:> MimeTable (make-hash-table-string)))
 #+end_src
 
 A map of extensions to =mime-type='s.
@@ -88,7 +90,7 @@ A map of extensions to =mime-type='s.
 :END:
 
 #+begin_src scheme
-  (def mime-types (make-hash-table))
+  (def mime-types (:> MimeTable (make-hash-table-string)))
 #+end_src
 
 A map of names to =mime-types=
@@ -123,7 +125,13 @@ Add a newly created =mime=type= to the =mime-types= and
 
 
 #+begin_src scheme
-  (defstruct mime-type (name extensions) transparent: #t constructor: :init!)
+  (defstruct mime-type
+    ((name       : :string)
+     (extensions : (List :string)))
+    transparent: #t
+    constructor: :init!)
+
+  (definstance MimeTable (Table :string mime-type))
 #+end_src
 
 ** =define-mime-types=

@@ -52,7 +52,7 @@
 ;;; ContractViolation before anything is read from source.
 (def (read-html-fragment (source                 :  :t)
                          context:    (context    :~ html-fragment-context? :- :t := "body")
-                         scripting?: (scripting? :  :boolean := #t)) => :list
+                         scripting?: (scripting? :  :boolean := #t)) => List
   (defvalues (ns local name attributes)
     (if (string? context)
       (begin

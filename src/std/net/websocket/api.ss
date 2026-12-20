@@ -56,7 +56,7 @@
                           (max-message-size : :fixnum))
   => Message
   (let lp ((frames []) (type #f) (count 0))
-    (using (msg (wsock.recv) :- Message)
+    (let (msg (wsock.recv))
       (when (and type (not (fx= type msg.type)))
         (raise-io-error websocket-recv "message type mismatch" type msg.type))
       (let* ((data (message-data msg))
@@ -68,5 +68,6 @@
             (lp (cons data frames) msg.type new-count))
           (message msg.type (combine-frame-data (cons data frames)) #f))))))
 
-(def (combine-frame-data (data : :list)) => :u8vector
+(def (combine-frame-data (data :- (List :u8vector)))
+  => :u8vector
   (u8vector-concatenate (reverse! data)))

@@ -74,7 +74,7 @@
     (set! self.ptr #f)))
 
 (def (sqlite-statement-bind! (self : sqlite-statement)
-                             (args : :list))
+                             (args : List))
   => :void
   (check! sqlite-statement-bind! self)
   (let (params (sqlite3_bind_parameter_count self.ptr))

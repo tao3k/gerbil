@@ -151,13 +151,13 @@
          (gxc (path-expand "~~bin/gxc"))
          (gxi (path-expand "~~bin/gxi"))
          (metadata (find (lambda (dir)
-                           (file-exists? (path-expand "std/text/markup/tal/runtime.ssxi.ss" dir)))
+                           (file-exists? (path-expand "std/text/markup/tal/runtime.ssxi" dir)))
                          (load-path))))
     (cond
      ((not (and (file-exists? gxc) (file-exists? gxi)))
       (string-append "no gxc and gxi in " (path-expand "~~bin")))
      ((not metadata)
-      "std/text/markup/tal/runtime.ssxi.ss (compiled TAL) is not on the load path")
+      "std/text/markup/tal/runtime.ssxi (compiled TAL) is not on the load path")
      (else
       (call-with-temporary-directory "tal-hygiene-"
         (lambda (dir)
@@ -687,14 +687,9 @@
       (check (template-error "<p tal:content=\"x\">a</p><b") => "<template>:1:25: unterminated markup at the end of the template")
       (check (template-error "<p tal:content=\"x>a</p>") => "<template>:1:1: unterminated markup at the end of the template")
       (check (template-error "<b repeat/i.number=1 tal:content=\"x\">x</b>") => #f)
-      ;; legacy bound i.repeat too; at top level it is an unbound global
-      (check (let (output (capture-tal
-                           (eval '(begin (import :std/text/markup/tal)
-                                         (define-TAL (tal-test-hidden)
-                                           "<b tal:repeat=\"(i '(1))\" tal:content=\"i.repeat\">x</b>")
-                                         tal-test-hidden))))
-               (string-prefix? "<b>ERROR: Unbound variable: i.repeat" output))
-             => #t))
+      ;; The repeat element has no implicit i.repeat binding.
+      (check (template-error "<b tal:repeat=\"(i '(1))\" tal:content=\"i.repeat\">x</b>")
+             => "Cannot resolve dotted access; check the slot name and receiver type"))
 
     (test-case "templates do not capture user names, nor user names TAL's (source)"
       (check (hygiene-results) => hygiene-expected))

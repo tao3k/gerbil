@@ -54,7 +54,7 @@
   ;;   before reserving work or changing policy, while validating both lifetimes.
   ;; Success requires completed on-open callbacks and local protocol completion.
   (connect! (peer           :  :string)
-            (addrs          :~ (list-of? Address?) :- :list)
+            (addrs          :  (List Address))
             (auth           :? Token := #f)
             ttl: (ttl       :~ (? (or not positive-integer?)) := #f)
             expire: (expire :~ (? (or not uint64?))           := #f)
@@ -69,17 +69,17 @@
   ;; current network peers
   ;; returns a list of peer host DIDs
   (peers)
-  => :list
+  => (List :string)
 
   ;; current network connections
   ;; returns a list of open connections
   (connections)
-  => :list
+  => (List @Connection)
 
   ;; current listening addresses
   ;; returns a list of addresses the network is listening to
   (listening)
-  => :list
+  => (List Address)
   )
 
 ;; Connection is the interface for a network connection.

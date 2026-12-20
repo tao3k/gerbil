@@ -3,30 +3,188 @@ package: gerbil/compiler
 namespace: gxc
 
 (%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-remove! 0 hash-remove!)
+           (0 hash-get 0 hash-get)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!)
+           (0 hash-ref 0 hash-ref))
           :gerbil/core/expander
           :gerbil/expander
+          (spec:
+           (:gerbil/runtime/loader)
+           (0 __scheme-source 0 __scheme-source))
+          (spec:
+           (:gerbil/compiler/inference)
+           (0 inference-add-rule! 0 inference-add-rule!))
           :gerbil/compiler/base
           :gerbil/compiler/method
           :gerbil/compiler/compile
           :gerbil/compiler/optimize-base
-          :gerbil/compiler/optimize-xform)
-         (%#export #t)
-         (%#define-runtime mutable-binding? gxc#mutable-binding?)
+          :gerbil/compiler/optimize-xform
+          :gerbil/compiler/optimize-flow
+          :gerbil/compiler/optimize-lift)
+         (%#export
+          #t
+          (spec: 0 mutable-binding? mutable-binding?)
+          (spec: 0 binding-unchecked-entry binding-unchecked-entry)
+          (import: :gerbil/compiler/optimize-lift))
+         (%#define-runtime ::type-iteration::t gxc#::type-iteration::t)
+         (%#define-runtime
+          ::type-iteration?
+          gxc#::type-iteration?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::type-iteration?))
+         (%#define-runtime
+          make-::type-iteration
+          gxc#make-::type-iteration
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::type-iteration)))
+         (%#define-runtime
+          ::type-iteration-changed?
+          gxc#::type-iteration-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::type-iteration-changed?))
+         (%#define-runtime
+          ::type-iteration-widen?
+          gxc#::type-iteration-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::type-iteration-widen?))
+         (%#define-runtime
+          ::type-iteration-changed?-set!
+          gxc#::type-iteration-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::type-iteration-changed?-set!))
+         (%#define-runtime
+          ::type-iteration-widen?-set!
+          gxc#::type-iteration-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::type-iteration-widen?-set!))
+         (%#define-runtime
+          &::type-iteration-changed?
+          gxc#&::type-iteration-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::type-iteration-changed?))
+         (%#define-runtime
+          &::type-iteration-widen?
+          gxc#&::type-iteration-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::type-iteration-widen?))
+         (%#define-runtime
+          &::type-iteration-changed?-set!
+          gxc#&::type-iteration-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::type-iteration-changed?-set!))
+         (%#define-runtime
+          &::type-iteration-widen?-set!
+          gxc#&::type-iteration-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::type-iteration-widen?-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/compiler/optimize-top~1")))
+                  (%#define-syntax
+                   ::type-iteration
+                   |gxc[:0:]#::type-iteration|))
+         (%#define-runtime
+          ::type-iteration-bind-methods!
+          gxc#::type-iteration-bind-methods!)
+         (%#define-syntax
+          @refine-binding-type!
+          |gxc[:0:]#@refine-binding-type!|)
+         (%#begin (%#define-runtime
+                   __refine-binding-type!__%
+                   gxc#__refine-binding-type!__%)
+                  (%#begin (%#define-runtime
+                            __refine-binding-type!__0
+                            gxc#__refine-binding-type!__0)
+                           (%#define-runtime
+                            __refine-binding-type!
+                            gxc#__refine-binding-type!)))
+         (%#begin (%#define-runtime
+                   refine-binding-type!__%
+                   gxc#refine-binding-type!__%)
+                  (%#begin (%#define-runtime
+                            refine-binding-type!__0
+                            gxc#refine-binding-type!__0)
+                           (%#define-runtime
+                            refine-binding-type!
+                            gxc#refine-binding-type!
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#refine-binding-type!)
+                            macro:
+                            @refine-binding-type!)))
+         (%#define-runtime widen-binding-type gxc#widen-binding-type)
+         (%#define-syntax
+          @collect-binding-type!
+          |gxc[:0:]#@collect-binding-type!|)
+         (%#define-runtime __collect-binding-type! gxc#__collect-binding-type!)
+         (%#define-runtime
+          collect-binding-type!
+          gxc#collect-binding-type!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#collect-binding-type!)
+          macro:
+          @collect-binding-type!)
          (%#define-runtime
           ::collect-top-level-type-info::t
           gxc#::collect-top-level-type-info::t)
          (%#define-runtime
           ::collect-top-level-type-info?
-          gxc#::collect-top-level-type-info?)
+          gxc#::collect-top-level-type-info?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-top-level-type-info?))
          (%#define-runtime
           make-::collect-top-level-type-info
-          gxc#make-::collect-top-level-type-info)
-         (%#begin (%#begin-syntax
-                   (%#call (%#ref load-module)
-                           (%#quote "gerbil/compiler/optimize-top~1")))
-                  (%#define-syntax
-                   ::collect-top-level-type-info
-                   |gxc[:0:]#::collect-top-level-type-info|))
+          gxc#make-::collect-top-level-type-info
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::collect-top-level-type-info)))
+         (%#define-runtime
+          ::collect-top-level-type-info-changed?
+          gxc#::collect-top-level-type-info-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-top-level-type-info-changed?))
+         (%#define-runtime
+          ::collect-top-level-type-info-widen?
+          gxc#::collect-top-level-type-info-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-top-level-type-info-widen?))
+         (%#define-runtime
+          ::collect-top-level-type-info-changed?-set!
+          gxc#::collect-top-level-type-info-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-top-level-type-info-changed?-set!))
+         (%#define-runtime
+          ::collect-top-level-type-info-widen?-set!
+          gxc#::collect-top-level-type-info-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-top-level-type-info-widen?-set!))
+         (%#define-runtime
+          &::collect-top-level-type-info-changed?
+          gxc#&::collect-top-level-type-info-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-top-level-type-info-changed?))
+         (%#define-runtime
+          &::collect-top-level-type-info-widen?
+          gxc#&::collect-top-level-type-info-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-top-level-type-info-widen?))
+         (%#define-runtime
+          &::collect-top-level-type-info-changed?-set!
+          gxc#&::collect-top-level-type-info-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-top-level-type-info-changed?-set!))
+         (%#define-runtime
+          &::collect-top-level-type-info-widen?-set!
+          gxc#&::collect-top-level-type-info-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-top-level-type-info-widen?-set!))
+         (%#define-syntax
+          ::collect-top-level-type-info
+          |gxc[:0:]#::collect-top-level-type-info|)
          (%#define-runtime
           ::collect-top-level-type-info-bind-methods!
           gxc#::collect-top-level-type-info-bind-methods!)
@@ -38,10 +196,15 @@ namespace: gxc
           gxc#::collect-top-level-declarations::t)
          (%#define-runtime
           ::collect-top-level-declarations?
-          gxc#::collect-top-level-declarations?)
+          gxc#::collect-top-level-declarations?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-top-level-declarations?))
          (%#define-runtime
           make-::collect-top-level-declarations
-          gxc#make-::collect-top-level-declarations)
+          gxc#make-::collect-top-level-declarations
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::collect-top-level-declarations)))
          (%#define-syntax
           ::collect-top-level-declarations
           |gxc[:0:]#::collect-top-level-declarations|)
@@ -56,10 +219,15 @@ namespace: gxc
           gxc#::basic-expression-top-level-type::t)
          (%#define-runtime
           ::basic-expression-top-level-type?
-          gxc#::basic-expression-top-level-type?)
+          gxc#::basic-expression-top-level-type?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::basic-expression-top-level-type?))
          (%#define-runtime
           make-::basic-expression-top-level-type
-          gxc#make-::basic-expression-top-level-type)
+          gxc#make-::basic-expression-top-level-type
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::basic-expression-top-level-type)))
          (%#define-syntax
           ::basic-expression-top-level-type
           |gxc[:0:]#::basic-expression-top-level-type|)
@@ -70,10 +238,57 @@ namespace: gxc
           apply-basic-expression-top-level-type
           gxc#apply-basic-expression-top-level-type)
          (%#define-runtime ::collect-type-info::t gxc#::collect-type-info::t)
-         (%#define-runtime ::collect-type-info? gxc#::collect-type-info?)
+         (%#define-runtime
+          ::collect-type-info?
+          gxc#::collect-type-info?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-type-info?))
          (%#define-runtime
           make-::collect-type-info
-          gxc#make-::collect-type-info)
+          gxc#make-::collect-type-info
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::collect-type-info)))
+         (%#define-runtime
+          ::collect-type-info-changed?
+          gxc#::collect-type-info-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-type-info-changed?))
+         (%#define-runtime
+          ::collect-type-info-widen?
+          gxc#::collect-type-info-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-type-info-widen?))
+         (%#define-runtime
+          ::collect-type-info-changed?-set!
+          gxc#::collect-type-info-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-type-info-changed?-set!))
+         (%#define-runtime
+          ::collect-type-info-widen?-set!
+          gxc#::collect-type-info-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-type-info-widen?-set!))
+         (%#define-runtime
+          &::collect-type-info-changed?
+          gxc#&::collect-type-info-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-type-info-changed?))
+         (%#define-runtime
+          &::collect-type-info-widen?
+          gxc#&::collect-type-info-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-type-info-widen?))
+         (%#define-runtime
+          &::collect-type-info-changed?-set!
+          gxc#&::collect-type-info-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-type-info-changed?-set!))
+         (%#define-runtime
+          &::collect-type-info-widen?-set!
+          gxc#&::collect-type-info-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-type-info-widen?-set!))
          (%#define-syntax ::collect-type-info |gxc[:0:]#::collect-type-info|)
          (%#define-runtime
           ::collect-type-info-bind-methods!
@@ -84,34 +299,218 @@ namespace: gxc
           gxc#::collect-mutable-type-info::t)
          (%#define-runtime
           ::collect-mutable-type-info?
-          gxc#::collect-mutable-type-info?)
+          gxc#::collect-mutable-type-info?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-mutable-type-info?))
          (%#define-runtime
           make-::collect-mutable-type-info
-          gxc#make-::collect-mutable-type-info)
+          gxc#make-::collect-mutable-type-info
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::collect-mutable-type-info)))
+         (%#define-runtime
+          ::collect-mutable-type-info-changed?
+          gxc#::collect-mutable-type-info-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-mutable-type-info-changed?))
+         (%#define-runtime
+          ::collect-mutable-type-info-widen?
+          gxc#::collect-mutable-type-info-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-mutable-type-info-widen?))
+         (%#define-runtime
+          ::collect-mutable-type-info-changed?-set!
+          gxc#::collect-mutable-type-info-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-mutable-type-info-changed?-set!))
+         (%#define-runtime
+          ::collect-mutable-type-info-widen?-set!
+          gxc#::collect-mutable-type-info-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::collect-mutable-type-info-widen?-set!))
+         (%#define-runtime
+          &::collect-mutable-type-info-changed?
+          gxc#&::collect-mutable-type-info-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-mutable-type-info-changed?))
+         (%#define-runtime
+          &::collect-mutable-type-info-widen?
+          gxc#&::collect-mutable-type-info-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-mutable-type-info-widen?))
+         (%#define-runtime
+          &::collect-mutable-type-info-changed?-set!
+          gxc#&::collect-mutable-type-info-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-mutable-type-info-changed?-set!))
+         (%#define-runtime
+          &::collect-mutable-type-info-widen?-set!
+          gxc#&::collect-mutable-type-info-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::collect-mutable-type-info-widen?-set!))
          (%#define-syntax
           ::collect-mutable-type-info
           |gxc[:0:]#::collect-mutable-type-info|)
          (%#define-runtime
           ::collect-mutable-type-info-bind-methods!
           gxc#::collect-mutable-type-info-bind-methods!)
-         (%#define-runtime
-          apply-collect-mutable-type-info
-          gxc#apply-collect-mutable-type-info)
          (%#define-runtime ::refine-type-info::t gxc#::refine-type-info::t)
-         (%#define-runtime ::refine-type-info? gxc#::refine-type-info?)
-         (%#define-runtime make-::refine-type-info gxc#make-::refine-type-info)
+         (%#define-runtime
+          ::refine-type-info?
+          gxc#::refine-type-info?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info?))
+         (%#define-runtime
+          ::refine-type-info-calls
+          gxc#::refine-type-info-calls
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info-calls))
+         (%#define-runtime
+          ::refine-type-info-writes
+          gxc#::refine-type-info-writes
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info-writes))
+         (%#define-runtime
+          ::refine-type-info-changed?
+          gxc#::refine-type-info-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info-changed?))
+         (%#define-runtime
+          ::refine-type-info-widen?
+          gxc#::refine-type-info-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info-widen?))
+         (%#define-runtime
+          ::refine-type-info-unchecked-calls-set!
+          gxc#::refine-type-info-unchecked-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info-unchecked-calls-set!))
+         (%#define-runtime
+          ::refine-type-info-unchecked-writes-set!
+          gxc#::refine-type-info-unchecked-writes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info-unchecked-writes-set!))
+         (%#define-runtime
+          ::refine-type-info-changed?-set!
+          gxc#::refine-type-info-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info-changed?-set!))
+         (%#define-runtime
+          ::refine-type-info-widen?-set!
+          gxc#::refine-type-info-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info-widen?-set!))
+         (%#define-runtime
+          &::refine-type-info-calls
+          gxc#&::refine-type-info-calls
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::refine-type-info-calls))
+         (%#define-runtime
+          &::refine-type-info-writes
+          gxc#&::refine-type-info-writes
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::refine-type-info-writes))
+         (%#define-runtime
+          &::refine-type-info-changed?
+          gxc#&::refine-type-info-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::refine-type-info-changed?))
+         (%#define-runtime
+          &::refine-type-info-widen?
+          gxc#&::refine-type-info-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::refine-type-info-widen?))
+         (%#define-runtime
+          &::refine-type-info-unchecked-calls-set!
+          gxc#&::refine-type-info-unchecked-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::refine-type-info-unchecked-calls-set!))
+         (%#define-runtime
+          &::refine-type-info-unchecked-writes-set!
+          gxc#&::refine-type-info-unchecked-writes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::refine-type-info-unchecked-writes-set!))
+         (%#define-runtime
+          &::refine-type-info-changed?-set!
+          gxc#&::refine-type-info-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::refine-type-info-changed?-set!))
+         (%#define-runtime
+          &::refine-type-info-widen?-set!
+          gxc#&::refine-type-info-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::refine-type-info-widen?-set!))
          (%#define-syntax ::refine-type-info |gxc[:0:]#::refine-type-info|)
+         (%#define-syntax
+          @make-::refine-type-info
+          |gxc[:0:]#@make-::refine-type-info|)
+         (%#begin (%#define-runtime
+                   __make-::refine-type-info__%
+                   gxc#__make-::refine-type-info__%)
+                  (%#define-runtime
+                   __make-::refine-type-info__@
+                   gxc#__make-::refine-type-info__@)
+                  (%#define-runtime
+                   __make-::refine-type-info
+                   gxc#__make-::refine-type-info
+                   checked-entry:
+                   (%#quote-syntax make-::refine-type-info)))
+         (%#begin (%#define-runtime
+                   make-::refine-type-info__%
+                   gxc#make-::refine-type-info__%)
+                  (%#define-runtime
+                   make-::refine-type-info__@
+                   gxc#make-::refine-type-info__@)
+                  (%#define-runtime
+                   make-::refine-type-info
+                   gxc#make-::refine-type-info
+                   type:
+                   (%#ref gerbil/compiler/optimize-top~0~types#make-::refine-type-info)
+                   macro:
+                   @make-::refine-type-info))
+         (%#define-syntax
+          @::refine-type-info-calls-set!
+          |gxc[:0:]#@::refine-type-info-calls-set!|)
+         (%#define-runtime
+          __::refine-type-info-calls-set!
+          gxc#__::refine-type-info-calls-set!)
+         (%#define-runtime
+          ::refine-type-info-calls-set!
+          gxc#::refine-type-info-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info-calls-set!)
+          macro:
+          @::refine-type-info-calls-set!)
+         (%#define-syntax
+          @::refine-type-info-writes-set!
+          |gxc[:0:]#@::refine-type-info-writes-set!|)
+         (%#define-runtime
+          __::refine-type-info-writes-set!
+          gxc#__::refine-type-info-writes-set!)
+         (%#define-runtime
+          ::refine-type-info-writes-set!
+          gxc#::refine-type-info-writes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::refine-type-info-writes-set!)
+          macro:
+          @::refine-type-info-writes-set!)
          (%#define-runtime
           ::refine-type-info-bind-methods!
           gxc#::refine-type-info-bind-methods!)
-         (%#define-runtime apply-refine-type-info gxc#apply-refine-type-info)
          (%#define-runtime
           ::raw-expression-type::t
           gxc#::raw-expression-type::t)
-         (%#define-runtime ::raw-expression-type? gxc#::raw-expression-type?)
+         (%#define-runtime
+          ::raw-expression-type?
+          gxc#::raw-expression-type?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::raw-expression-type?))
          (%#define-runtime
           make-::raw-expression-type
-          gxc#make-::raw-expression-type)
+          gxc#make-::raw-expression-type
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::raw-expression-type)))
          (%#define-syntax
           ::raw-expression-type
           |gxc[:0:]#::raw-expression-type|)
@@ -126,10 +525,15 @@ namespace: gxc
           gxc#::basic-expression-type::t)
          (%#define-runtime
           ::basic-expression-type?
-          gxc#::basic-expression-type?)
+          gxc#::basic-expression-type?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::basic-expression-type?))
          (%#define-runtime
           make-::basic-expression-type
-          gxc#make-::basic-expression-type)
+          gxc#make-::basic-expression-type
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::basic-expression-type)))
          (%#define-syntax
           ::basic-expression-type
           |gxc[:0:]#::basic-expression-type|)
@@ -139,39 +543,107 @@ namespace: gxc
          (%#define-runtime
           apply-basic-expression-type
           gxc#apply-basic-expression-type)
-         (%#define-runtime ::lift-top-lambdas::t gxc#::lift-top-lambdas::t)
-         (%#define-runtime ::lift-top-lambdas? gxc#::lift-top-lambdas?)
-         (%#define-runtime make-::lift-top-lambdas gxc#make-::lift-top-lambdas)
-         (%#define-syntax ::lift-top-lambdas |gxc[:0:]#::lift-top-lambdas|)
-         (%#define-runtime
-          ::lift-top-lambdas-bind-methods!
-          gxc#::lift-top-lambdas-bind-methods!)
-         (%#define-runtime apply-lift-top-lambdas gxc#apply-lift-top-lambdas)
          (%#define-runtime
           ::extract-lambda-signature::t
           gxc#::extract-lambda-signature::t)
          (%#define-runtime
           ::extract-lambda-signature?
-          gxc#::extract-lambda-signature?)
+          gxc#::extract-lambda-signature?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::extract-lambda-signature?))
          (%#define-runtime
           make-::extract-lambda-signature
-          gxc#make-::extract-lambda-signature)
+          gxc#make-::extract-lambda-signature
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::extract-lambda-signature)))
+         (%#define-runtime
+          ::extract-lambda-signature-formals
+          gxc#::extract-lambda-signature-formals
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::extract-lambda-signature-formals))
+         (%#define-runtime
+          ::extract-lambda-signature-formals-set!
+          gxc#::extract-lambda-signature-formals-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::extract-lambda-signature-formals-set!))
+         (%#define-runtime
+          &::extract-lambda-signature-formals
+          gxc#&::extract-lambda-signature-formals
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::extract-lambda-signature-formals))
+         (%#define-runtime
+          &::extract-lambda-signature-formals-set!
+          gxc#&::extract-lambda-signature-formals-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::extract-lambda-signature-formals-set!))
          (%#define-syntax
           ::extract-lambda-signature
           |gxc[:0:]#::extract-lambda-signature|)
          (%#define-runtime
           ::extract-lambda-signature-bind-methods!
           gxc#::extract-lambda-signature-bind-methods!)
+         (%#begin (%#define-runtime
+                   apply-extract-lambda-signature__%
+                   gxc#apply-extract-lambda-signature__%)
+                  (%#define-runtime
+                   apply-extract-lambda-signature__@
+                   gxc#apply-extract-lambda-signature__@)
+                  (%#define-runtime
+                   apply-extract-lambda-signature
+                   gxc#apply-extract-lambda-signature
+                   type:
+                   (%#ref gerbil/compiler/optimize-top~0~types#apply-extract-lambda-signature)))
+         (%#define-syntax
+          @binding-expression-type
+          |gxc[:0:]#@binding-expression-type|)
          (%#define-runtime
-          apply-extract-lambda-signature
-          gxc#apply-extract-lambda-signature)
+          __binding-expression-type
+          gxc#__binding-expression-type)
+         (%#define-runtime
+          binding-expression-type
+          gxc#binding-expression-type
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#binding-expression-type)
+          macro:
+          @binding-expression-type)
+         (%#define-runtime
+          mutable-binding-value-type
+          gxc#mutable-binding-value-type)
+         (%#define-runtime widen-recursive-result! gxc#widen-recursive-result!)
          (%#define-runtime
           collect-top-level-type-define-values%
           gxc#collect-top-level-type-define-values%)
          (%#define-runtime
+          procedure-specializer-rule
+          gxc#procedure-specializer-rule)
+         (%#define-runtime
           collect-top-level-decl-begin-annotation%
           gxc#collect-top-level-decl-begin-annotation%)
-         (%#define-runtime eval-in-ssxi-context gxc#eval-in-ssxi-context)
+         (%#define-syntax
+          @compile-inline-rule!
+          |gxc[:0:]#@compile-inline-rule!|)
+         (%#define-runtime __compile-inline-rule! gxc#__compile-inline-rule!)
+         (%#define-runtime
+          compile-inline-rule!
+          gxc#compile-inline-rule!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#compile-inline-rule!)
+          macro:
+          @compile-inline-rule!)
+         (%#define-syntax
+          @install-compiled-inline-rule!
+          |gxc[:0:]#@install-compiled-inline-rule!|)
+         (%#define-runtime
+          __install-compiled-inline-rule!
+          gxc#__install-compiled-inline-rule!)
+         (%#define-runtime
+          install-compiled-inline-rule!
+          gxc#install-compiled-inline-rule!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#install-compiled-inline-rule!)
+          macro:
+          @install-compiled-inline-rule!)
          (%#define-runtime
           collect-type-define-values%
           gxc#collect-type-define-values%)
@@ -185,6 +657,7 @@ namespace: gxc
          (%#define-runtime
           collect-type-lambda-formals-tail
           gxc#collect-type-lambda-formals-tail)
+         (%#define-runtime collect-local-binding! gxc#collect-local-binding!)
          (%#begin (%#define-runtime
                    collect-type-let-values%__%
                    gxc#collect-type-let-values%__%)
@@ -193,7 +666,21 @@ namespace: gxc
                             gxc#collect-type-let-values%__0)
                            (%#define-runtime
                             collect-type-let-values%
-                            gxc#collect-type-let-values%)))
+                            gxc#collect-type-let-values%
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#collect-type-let-values%))))
+         (%#define-syntax
+          @collect-type-letrec-values%
+          |gxc[:0:]#@collect-type-letrec-values%|)
+         (%#begin (%#define-runtime
+                   __collect-type-letrec-values%__%
+                   gxc#__collect-type-letrec-values%__%)
+                  (%#begin (%#define-runtime
+                            __collect-type-letrec-values%__0
+                            gxc#__collect-type-letrec-values%__0)
+                           (%#define-runtime
+                            __collect-type-letrec-values%
+                            gxc#__collect-type-letrec-values%)))
          (%#begin (%#define-runtime
                    collect-type-letrec-values%__%
                    gxc#collect-type-letrec-values%__%)
@@ -202,26 +689,394 @@ namespace: gxc
                             gxc#collect-type-letrec-values%__0)
                            (%#define-runtime
                             collect-type-letrec-values%
-                            gxc#collect-type-letrec-values%)))
+                            gxc#collect-type-letrec-values%
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#collect-type-letrec-values%)
+                            macro:
+                            @collect-type-letrec-values%)))
          (%#define-runtime
           collect-top-level-type-let-values%
           gxc#collect-top-level-type-let-values%)
          (%#define-runtime
           collect-top-level-type-letrec-values%
           gxc#collect-top-level-type-letrec-values%)
-         (%#define-runtime
-          collect-top-level-type-call%
-          gxc#collect-top-level-type-call%)
+         (%#define-runtime method-declaration gxc#method-declaration)
          (%#define-runtime collect-type-setq% gxc#collect-type-setq%)
+         (%#define-runtime
+          expression-normal-path
+          gxc#expression-normal-path
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#expression-normal-path))
+         (%#define-runtime
+          expression-normal-path/ir
+          gxc#expression-normal-path/ir
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#expression-normal-path/ir))
+         (%#define-syntax
+          @expression-flow-transfer
+          |gxc[:0:]#@expression-flow-transfer|)
+         (%#define-runtime
+          __expression-flow-transfer
+          gxc#__expression-flow-transfer)
+         (%#define-runtime
+          expression-flow-transfer
+          gxc#expression-flow-transfer
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#expression-flow-transfer)
+          macro:
+          @expression-flow-transfer)
+         (%#define-syntax
+          @expression-flow-split
+          |gxc[:0:]#@expression-flow-split|)
+         (%#define-runtime __expression-flow-split gxc#__expression-flow-split)
+         (%#define-runtime
+          expression-flow-split
+          gxc#expression-flow-split
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#expression-flow-split)
+          macro:
+          @expression-flow-split)
+         (%#define-runtime normal-path-join gxc#normal-path-join)
+         (%#define-runtime map-path-type-sequence gxc#map-path-type-sequence)
+         (%#define-runtime apply-path-type-begin% gxc#apply-path-type-begin%)
+         (%#define-runtime
+          basic-expression-type-begin%
+          gxc#basic-expression-type-begin%)
          (%#define-runtime apply-path-type-if% gxc#apply-path-type-if%)
+         (%#define-runtime
+          binding-implementation-type
+          gxc#binding-implementation-type)
+         (%#define-runtime
+          binding-result-predicate
+          gxc#binding-result-predicate)
+         (%#define-runtime fixed-predicate-name gxc#fixed-predicate-name)
+         (%#define-runtime predicate-result-domain gxc#predicate-result-domain)
+         (%#define-runtime split-union-paths gxc#split-union-paths)
+         (%#define-runtime predicate-paths gxc#predicate-paths)
+         (%#define-runtime assumed-predicate-path gxc#assumed-predicate-path)
+         (%#define-runtime
+          apply-path-type-annotation%
+          gxc#apply-path-type-annotation%)
          (%#define-runtime expression-path-types gxc#expression-path-types)
+         (%#define-runtime split-expression-paths gxc#split-expression-paths)
+         (%#begin (%#define-runtime
+                   apply-refine-type-info__%
+                   gxc#apply-refine-type-info__%)
+                  (%#begin (%#define-runtime
+                            apply-refine-type-info__0
+                            gxc#apply-refine-type-info__0)
+                           (%#define-runtime
+                            apply-refine-type-info__1
+                            gxc#apply-refine-type-info__1)
+                           (%#define-runtime
+                            apply-refine-type-info__2
+                            gxc#apply-refine-type-info__2)
+                           (%#define-runtime
+                            apply-refine-type-info
+                            gxc#apply-refine-type-info
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#apply-refine-type-info))))
+         (%#define-runtime refine-types! gxc#refine-types!)
+         (%#define-runtime refine-values-bindings! gxc#refine-values-bindings!)
          (%#define-runtime
           refine-type-define-values%
           gxc#refine-type-define-values%)
-         (%#define-runtime refine-type-let-values% gxc#refine-type-let-values%)
+         (%#define-runtime local-call::t gxc#local-call::t)
+         (%#define-runtime
+          local-call?
+          gxc#local-call?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#local-call?))
+         (%#define-runtime
+          make-local-call
+          gxc#make-local-call
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax local-call)))
+         (%#define-runtime
+          local-call-source
+          gxc#local-call-source
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#local-call-source))
+         (%#define-runtime
+          local-call-use
+          gxc#local-call-use
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#local-call-use))
+         (%#define-runtime
+          local-call-source-set!
+          gxc#local-call-source-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#local-call-source-set!))
+         (%#define-runtime
+          local-call-use-set!
+          gxc#local-call-use-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#local-call-use-set!))
+         (%#define-runtime
+          &local-call-source
+          gxc#&local-call-source
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&local-call-source))
+         (%#define-runtime
+          &local-call-use
+          gxc#&local-call-use
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&local-call-use))
+         (%#define-runtime
+          &local-call-source-set!
+          gxc#&local-call-source-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&local-call-source-set!))
+         (%#define-runtime
+          &local-call-use-set!
+          gxc#&local-call-use-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&local-call-use-set!))
+         (%#define-syntax local-call |gxc[:0:]#local-call|)
+         (%#define-syntax @argument-lambda |gxc[:0:]#@argument-lambda|)
+         (%#define-runtime __argument-lambda gxc#__argument-lambda)
+         (%#define-runtime
+          argument-lambda
+          gxc#argument-lambda
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#argument-lambda)
+          macro:
+          @argument-lambda)
+         (%#define-runtime
+          procedure-argument-domains
+          gxc#procedure-argument-domains)
+         (%#begin (%#define-runtime
+                   refine-local-arguments!__%
+                   gxc#refine-local-arguments!__%)
+                  (%#begin (%#define-runtime
+                            refine-local-arguments!__0
+                            gxc#refine-local-arguments!__0)
+                           (%#define-runtime
+                            refine-local-arguments!__1
+                            gxc#refine-local-arguments!__1)
+                           (%#define-runtime
+                            refine-local-arguments!
+                            gxc#refine-local-arguments!
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#refine-local-arguments!))))
+         (%#define-syntax @refine-type-call% |gxc[:0:]#@refine-type-call%|)
+         (%#define-runtime __refine-type-call% gxc#__refine-type-call%)
+         (%#define-runtime
+          refine-type-call%
+          gxc#refine-type-call%
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#refine-type-call%)
+          macro:
+          @refine-type-call%)
+         (%#define-syntax
+          @refine-local-procedure!
+          |gxc[:0:]#@refine-local-procedure!|)
+         (%#define-runtime
+          __refine-local-procedure!
+          gxc#__refine-local-procedure!)
+         (%#define-runtime
+          refine-local-procedure!
+          gxc#refine-local-procedure!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#refine-local-procedure!)
+          macro:
+          @refine-local-procedure!)
+         (%#define-syntax
+          @refine-type-let-values%
+          |gxc[:0:]#@refine-type-let-values%|)
+         (%#define-runtime
+          __refine-type-let-values%
+          gxc#__refine-type-let-values%)
+         (%#define-runtime
+          refine-type-let-values%
+          gxc#refine-type-let-values%
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#refine-type-let-values%)
+          macro:
+          @refine-type-let-values%)
          (%#define-runtime
           refine-type-letrec-values%
           gxc#refine-type-letrec-values%)
+         (%#define-runtime ::tail-result::t gxc#::tail-result::t)
+         (%#define-runtime
+          ::tail-result?
+          gxc#::tail-result?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::tail-result?))
+         (%#define-runtime
+          ::tail-result-targets
+          gxc#::tail-result-targets
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::tail-result-targets))
+         (%#define-runtime
+          ::tail-result-aliases
+          gxc#::tail-result-aliases
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::tail-result-aliases))
+         (%#define-runtime
+          ::tail-result-unchecked-targets-set!
+          gxc#::tail-result-unchecked-targets-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::tail-result-unchecked-targets-set!))
+         (%#define-runtime
+          ::tail-result-unchecked-aliases-set!
+          gxc#::tail-result-unchecked-aliases-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::tail-result-unchecked-aliases-set!))
+         (%#define-runtime
+          &::tail-result-targets
+          gxc#&::tail-result-targets
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::tail-result-targets))
+         (%#define-runtime
+          &::tail-result-aliases
+          gxc#&::tail-result-aliases
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::tail-result-aliases))
+         (%#define-runtime
+          &::tail-result-unchecked-targets-set!
+          gxc#&::tail-result-unchecked-targets-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::tail-result-unchecked-targets-set!))
+         (%#define-runtime
+          &::tail-result-unchecked-aliases-set!
+          gxc#&::tail-result-unchecked-aliases-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#&::tail-result-unchecked-aliases-set!))
+         (%#define-syntax ::tail-result |gxc[:0:]#::tail-result|)
+         (%#define-syntax @make-::tail-result |gxc[:0:]#@make-::tail-result|)
+         (%#begin (%#define-runtime
+                   __make-::tail-result__%
+                   gxc#__make-::tail-result__%)
+                  (%#define-runtime
+                   __make-::tail-result__@
+                   gxc#__make-::tail-result__@)
+                  (%#define-runtime
+                   __make-::tail-result
+                   gxc#__make-::tail-result
+                   checked-entry:
+                   (%#quote-syntax make-::tail-result)))
+         (%#begin (%#define-runtime
+                   make-::tail-result__%
+                   gxc#make-::tail-result__%)
+                  (%#define-runtime
+                   make-::tail-result__@
+                   gxc#make-::tail-result__@)
+                  (%#define-runtime
+                   make-::tail-result
+                   gxc#make-::tail-result
+                   type:
+                   (%#ref gerbil/compiler/optimize-top~0~types#make-::tail-result)
+                   macro:
+                   @make-::tail-result))
+         (%#define-syntax
+          @::tail-result-targets-set!
+          |gxc[:0:]#@::tail-result-targets-set!|)
+         (%#define-runtime
+          __::tail-result-targets-set!
+          gxc#__::tail-result-targets-set!)
+         (%#define-runtime
+          ::tail-result-targets-set!
+          gxc#::tail-result-targets-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::tail-result-targets-set!)
+          macro:
+          @::tail-result-targets-set!)
+         (%#define-syntax
+          @::tail-result-aliases-set!
+          |gxc[:0:]#@::tail-result-aliases-set!|)
+         (%#define-runtime
+          __::tail-result-aliases-set!
+          gxc#__::tail-result-aliases-set!)
+         (%#define-runtime
+          ::tail-result-aliases-set!
+          gxc#::tail-result-aliases-set!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::tail-result-aliases-set!)
+          macro:
+          @::tail-result-aliases-set!)
+         (%#define-runtime
+          ::tail-result-bind-methods!
+          gxc#::tail-result-bind-methods!)
+         (%#define-syntax
+          @refine-recursive-result!
+          |gxc[:0:]#@refine-recursive-result!|)
+         (%#define-runtime
+          __refine-recursive-result!
+          gxc#__refine-recursive-result!)
+         (%#define-runtime
+          refine-recursive-result!
+          gxc#refine-recursive-result!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#refine-recursive-result!)
+          macro:
+          @refine-recursive-result!)
+         (%#define-runtime ::tail-reference::t gxc#::tail-reference::t)
+         (%#define-runtime
+          ::tail-reference?
+          gxc#::tail-reference?
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#::tail-reference?))
+         (%#define-runtime
+          make-::tail-reference
+          gxc#make-::tail-reference
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::tail-reference)))
+         (%#define-syntax ::tail-reference |gxc[:0:]#::tail-reference|)
+         (%#define-runtime
+          ::tail-reference-bind-methods!
+          gxc#::tail-reference-bind-methods!)
+         (%#define-runtime apply-tail-reference gxc#apply-tail-reference)
+         (%#define-runtime tail-reference-ref% gxc#tail-reference-ref%)
+         (%#define-runtime tail-reference-if% gxc#tail-reference-if%)
+         (%#define-syntax @tail-binding-fact |gxc[:0:]#@tail-binding-fact|)
+         (%#define-runtime __tail-binding-fact gxc#__tail-binding-fact)
+         (%#define-runtime
+          tail-binding-fact
+          gxc#tail-binding-fact
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#tail-binding-fact)
+          macro:
+          @tail-binding-fact)
+         (%#define-syntax @bind-tail-results! |gxc[:0:]#@bind-tail-results!|)
+         (%#define-runtime __bind-tail-results! gxc#__bind-tail-results!)
+         (%#define-runtime
+          bind-tail-results!
+          gxc#bind-tail-results!
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#bind-tail-results!)
+          macro:
+          @bind-tail-results!)
+         (%#define-syntax @tail-result-ref% |gxc[:0:]#@tail-result-ref%|)
+         (%#define-runtime __tail-result-ref% gxc#__tail-result-ref%)
+         (%#define-runtime
+          tail-result-ref%
+          gxc#tail-result-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#tail-result-ref%)
+          macro:
+          @tail-result-ref%)
+         (%#define-syntax @tail-result-let% |gxc[:0:]#@tail-result-let%|)
+         (%#define-runtime __tail-result-let% gxc#__tail-result-let%)
+         (%#define-runtime
+          tail-result-let%
+          gxc#tail-result-let%
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#tail-result-let%)
+          macro:
+          @tail-result-let%)
+         (%#define-syntax @tail-result-call% |gxc[:0:]#@tail-result-call%|)
+         (%#define-runtime __tail-result-call% gxc#__tail-result-call%)
+         (%#define-runtime
+          tail-result-call%
+          gxc#tail-result-call%
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#tail-result-call%)
+          macro:
+          @tail-result-call%)
+         (%#define-runtime tail-result-if% gxc#tail-result-if%)
          (%#define-runtime refine-type-lambda% gxc#refine-type-lambda%)
          (%#define-runtime
           refine-type-case-lambda%
@@ -239,6 +1094,9 @@ namespace: gxc
           basic-expression-type-annotation-typedecl
           gxc#basic-expression-type-annotation-typedecl)
          (%#define-runtime
+          basic-expression-type-annotation-assert-fn
+          gxc#basic-expression-type-annotation-assert-fn)
+         (%#define-runtime
           basic-expression-type-annotation-mop.class
           gxc#basic-expression-type-annotation-mop.class)
          (%#define-runtime
@@ -250,6 +1108,9 @@ namespace: gxc
          (%#define-runtime
           basic-expression-type-annotation-mop.predicate
           gxc#basic-expression-type-annotation-mop.predicate)
+         (%#define-runtime
+          basic-expression-type-annotation-instance-predicate
+          gxc#basic-expression-type-annotation-instance-predicate)
          (%#define-runtime
           basic-expression-type-annotation-mop.accessor
           gxc#basic-expression-type-annotation-mop.accessor)
@@ -280,9 +1141,147 @@ namespace: gxc
          (%#define-syntax
           defbasic-expression-type-special
           |gxc[:0:]#defbasic-expression-type-special|)
+         (%#begin (%#define-runtime
+                   declared-call-result__%
+                   gxc#declared-call-result__%)
+                  (%#begin (%#define-runtime
+                            declared-call-result__0
+                            gxc#declared-call-result__0)
+                           (%#define-runtime
+                            declared-call-result
+                            gxc#declared-call-result
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#declared-call-result))))
+         (%#define-runtime binding-call-result gxc#binding-call-result)
+         (%#define-runtime product-declaration gxc#product-declaration)
+         (%#define-runtime structural-rule gxc#structural-rule)
+         (%#define-runtime join-element-types gxc#join-element-types)
+         (%#define-runtime structural-view gxc#structural-view)
+         (%#define-runtime nonempty-spine-type gxc#nonempty-spine-type)
+         (%#begin (%#define-runtime
+                   fresh-product-type__%
+                   gxc#fresh-product-type__%)
+                  (%#begin (%#define-runtime
+                            fresh-product-type__0
+                            gxc#fresh-product-type__0)
+                           (%#define-runtime
+                            fresh-product-type
+                            gxc#fresh-product-type
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#fresh-product-type))))
+         (%#define-runtime fresh-projection-type gxc#fresh-projection-type)
+         (%#define-runtime project-path gxc#project-path)
+         (%#begin (%#define-runtime
+                   structural-call-evidence__%
+                   gxc#structural-call-evidence__%)
+                  (%#begin (%#define-runtime
+                            structural-call-evidence__0
+                            gxc#structural-call-evidence__0)
+                           (%#define-runtime
+                            structural-call-evidence
+                            gxc#structural-call-evidence
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#structural-call-evidence))))
+         (%#define-runtime observer-result gxc#observer-result)
+         (%#define-runtime call-rule-operands gxc#call-rule-operands)
+         (%#define-runtime operand-element-type gxc#operand-element-type)
+         (%#define-runtime apply-call-rule gxc#apply-call-rule)
+         (%#begin (%#define-runtime
+                   structural-unchecked-entry__%
+                   gxc#structural-unchecked-entry__%)
+                  (%#begin (%#define-runtime
+                            structural-unchecked-entry__0
+                            gxc#structural-unchecked-entry__0)
+                           (%#define-runtime
+                            structural-unchecked-entry
+                            gxc#structural-unchecked-entry
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#structural-unchecked-entry))))
+         (%#begin (%#define-runtime
+                   apply-call-result-rule__%
+                   gxc#apply-call-result-rule__%)
+                  (%#begin (%#define-runtime
+                            apply-call-result-rule__0
+                            gxc#apply-call-result-rule__0)
+                           (%#define-runtime
+                            apply-call-result-rule
+                            gxc#apply-call-result-rule
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#apply-call-result-rule))))
+         (%#define-runtime procedure-operand-type gxc#procedure-operand-type)
+         (%#begin (%#define-runtime
+                   invocation-result-type__%
+                   gxc#invocation-result-type__%)
+                  (%#begin (%#define-runtime
+                            invocation-result-type__0
+                            gxc#invocation-result-type__0)
+                           (%#define-runtime
+                            invocation-result-type
+                            gxc#invocation-result-type
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#invocation-result-type))))
+         (%#begin (%#define-runtime
+                   element-result-type__%
+                   gxc#element-result-type__%)
+                  (%#begin (%#define-runtime
+                            element-result-type__0
+                            gxc#element-result-type__0)
+                           (%#define-runtime
+                            element-result-type
+                            gxc#element-result-type
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#element-result-type))))
+         (%#define-runtime declared-control-result gxc#declared-control-result)
          (%#define-runtime
           basic-expression-type-call%
           gxc#basic-expression-type-call%)
+         (%#define-runtime !kw-lambda-split-args gxc#!kw-lambda-split-args)
+         (%#define-runtime soft-type-term? gxc#soft-type-term?)
+         (%#define-runtime current-soft-inputs gxc#current-soft-inputs)
+         (%#define-runtime atomic-operand? gxc#atomic-operand?)
+         (%#define-runtime
+          structural-operand-stable?
+          gxc#structural-operand-stable?)
+         (%#define-runtime structural-type? gxc#structural-type?)
+         (%#define-runtime without-structure gxc#without-structure)
+         (%#define-runtime fresh-operand-type gxc#fresh-operand-type)
+         (%#begin (%#define-runtime
+                   soft-operand-type__%
+                   gxc#soft-operand-type__%)
+                  (%#begin (%#define-runtime
+                            soft-operand-type__0
+                            gxc#soft-operand-type__0)
+                           (%#define-runtime
+                            soft-operand-type__1
+                            gxc#soft-operand-type__1)
+                           (%#define-runtime
+                            soft-operand-type
+                            gxc#soft-operand-type
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#soft-operand-type))))
+         (%#define-syntax @soft-call-result |gxc[:0:]#@soft-call-result|)
+         (%#begin (%#define-runtime
+                   __soft-call-result__%
+                   gxc#__soft-call-result__%)
+                  (%#begin (%#define-runtime
+                            __soft-call-result__0
+                            gxc#__soft-call-result__0)
+                           (%#define-runtime
+                            __soft-call-result
+                            gxc#__soft-call-result)))
+         (%#begin (%#define-runtime
+                   soft-call-result__%
+                   gxc#soft-call-result__%)
+                  (%#begin (%#define-runtime
+                            soft-call-result__0
+                            gxc#soft-call-result__0)
+                           (%#define-runtime
+                            soft-call-result
+                            gxc#soft-call-result
+                            type:
+                            (%#ref gerbil/compiler/optimize-top~0~types#soft-call-result)
+                            macro:
+                            @soft-call-result)))
          (%#define-runtime !procedure::return-type gxc#!procedure::return-type)
          (%#define-runtime
           !procedure::apply-return-type
@@ -291,6 +1290,12 @@ namespace: gxc
          (%#define-runtime
           !lambda::apply-return-type
           gxc#!lambda::apply-return-type)
+         (%#define-runtime
+          current-primitive-result-refiner
+          gxc#current-primitive-result-refiner)
+         (%#define-runtime
+          !primitive-lambda::return-type
+          gxc#!primitive-lambda::return-type)
          (%#define-runtime
           !case-lambda::return-type
           gxc#!case-lambda::return-type)
@@ -306,56 +1311,54 @@ namespace: gxc
          (%#define-runtime
           !lambda-arity-match-apply?
           gxc#!lambda-arity-match-apply?)
+         (%#define-runtime interface-cast-target gxc#interface-cast-target)
          (%#define-runtime
           basic-expression-type-special-cast
           gxc#basic-expression-type-special-cast)
+         (%#define-runtime cast-to-target gxc#cast-to-target)
+         (%#define-runtime
+          basic-expression-type-special-cast-to
+          gxc#basic-expression-type-special-cast-to)
          (%#define-runtime
           basic-expression-type-special-apply
           gxc#basic-expression-type-special-apply)
+         (%#define-runtime spine-type? gxc#spine-type?)
+         (%#define-runtime for-each-values-input gxc#for-each-values-input)
+         (%#define-runtime
+          basic-expression-type-values
+          gxc#basic-expression-type-values)
+         (%#define-syntax
+          @primitive-projection-type
+          |gxc[:0:]#@primitive-projection-type|)
+         (%#define-runtime
+          __primitive-projection-type
+          gxc#__primitive-projection-type)
+         (%#define-runtime
+          primitive-projection-type
+          gxc#primitive-projection-type
+          type:
+          (%#ref gerbil/compiler/optimize-top~0~types#primitive-projection-type)
+          macro:
+          @primitive-projection-type)
          (%#define-runtime
           basic-expression-type-ref%
           gxc#basic-expression-type-ref%)
          (%#define-runtime
           basic-expression-type-if%
           gxc#basic-expression-type-if%)
+         (%#define-runtime expression-type-if gxc#expression-type-if)
          (%#define-runtime greatest-common-type gxc#greatest-common-type)
          (%#define-runtime
           basic-expression-type-quote%
           gxc#basic-expression-type-quote%)
-         (%#define-runtime dispatch-lambda-form? gxc#dispatch-lambda-form?)
-         (%#define-runtime
-          dispatch-lambda-form-delegate
-          gxc#dispatch-lambda-form-delegate)
-         (%#define-runtime lambda-form-arity gxc#lambda-form-arity)
          (%#define-runtime
           lambda-form-infer-signature
           gxc#lambda-form-infer-signature)
+         (%#define-runtime lambda-formal-types gxc#lambda-formal-types)
          (%#define-runtime
           extract-lambda-signature-begin-annotation%
           gxc#extract-lambda-signature-begin-annotation%)
-         (%#define-runtime lambda-expr? gxc#lambda-expr?)
-         (%#define-runtime case-lambda-expr? gxc#case-lambda-expr?)
-         (%#define-runtime opt-lambda-expr? gxc#opt-lambda-expr?)
-         (%#define-runtime kw-lambda-expr? gxc#kw-lambda-expr?)
-         (%#begin (%#define-runtime
-                   lift-case-lambda-clauses__%
-                   gxc#lift-case-lambda-clauses__%)
-                  (%#begin (%#define-runtime
-                            lift-case-lambda-clauses__0
-                            gxc#lift-case-lambda-clauses__0)
-                           (%#define-runtime
-                            lift-case-lambda-clauses
-                            gxc#lift-case-lambda-clauses)))
-         (%#define-runtime
-          lift-top-lambda-define-values%
-          gxc#lift-top-lambda-define-values%)
-         (%#define-runtime
-          lift-top-lambda-let-values%
-          gxc#lift-top-lambda-let-values%)
-         (%#define-runtime
-          lift-top-lambda-letrec-values%
-          gxc#lift-top-lambda-letrec-values%)
-         (%#define-runtime
-          lift-top-lambda-binding?
-          gxc#lift-top-lambda-binding?))
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-top~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-top~0"))

@@ -122,132 +122,74 @@
   ((_ input-buffer)
    (__bio-peek-u8 input-buffer __bio-input-buffer-fill!)))
 
-(def (bio-put-back (bio : basic-input-buffer) previous-input)
+(def (bio-put-back (bio            : basic-input-buffer)
+                   (previous-input : :t))
   => :void
   (__check-buffer-open! bio-put-back bio)
   (if (fixnum? previous-input)
     (__bio-put-back-one bio previous-input)
     (__bio-put-back-many bio previous-input)))
 
-(def (bio-put-back-one (bio : basic-input-buffer) (u8 : :fixnum))
-  (let ((rlo bio.rlo)
-        (rhi bio.rhi)
-        (buf bio.buf))
-    (cond
-     ((fx> rlo 0)
-      ;; enough space
-      (let (new-rlo (fx- rlo 1))
-        (u8vector-set! buf new-rlo u8)
-        (set! bio.rlo new-rlo)
-        (void)))
-     ;; rlo=0
-     ((fx> rhi 0)
-      ;; we need to move the buffer contents to the right
-      (let ((rhi+1 (fx+ rhi 1))
-            (buflen (u8vector-length buf)))
-        (if (fx> rhi+1 buflen)
-          ;; uh oh, we need to grow the buffer; do it by a page
-          (let (new-buf (make-u8vector (fx+ buflen 4096)))
-            (subu8vector-move! buf 0 rhi new-buf 1)
-            (u8vector-set! new-buf 0 u8)
-            (set! bio.buf new-buf)
-            (set! bio.rhi rhi+1)
-            (void))
-          (begin
-            (subu8vector-move! buf 0 rhi buf 1)
-            (u8vector-set! buf 0 u8)
-            (set! bio.rhi rhi+1)
-            (void)))))
-     (else
-      ;; empty buffer
-      (u8vector-set! buf 0 u8)
-      (set! bio.rlo 0)
-      (set! bio.rhi 1)
-      (void)))))
-
-(def (bio-put-back-many (bio : basic-input-buffer) (previous-input : :list))
+(def (bio-put-back-one (bio : basic-input-buffer)
+                       (u8  : :fixnum))
   => :void
-  (def (put-back! buf rlo previous-input)
-    (let loop ((rest previous-input) (i rlo))
+  (if (fx> bio.rlo 0)
+    (let (start (fx- bio.rlo 1))
+      (u8vector-set! bio.buf start u8)
+      (set! bio.rlo start)
+      (void))
+    (__bio-prepend! bio 1 (lambda (buf start) (u8vector-set! buf start u8)))))
+
+(def (bio-put-back-many (bio            : basic-input-buffer)
+                        (previous-input : List))
+  => :void
+  (def (write! buf start)
+    (let loop ((rest previous-input) (i start))
       (match rest
         ([u8 . rest]
          (u8vector-set! buf i u8)
          (loop rest (fx+ i 1)))
         (else (void)))))
+  (let (n (length previous-input))
+    (if (fx>= bio.rlo n)
+      (let (start (fx- bio.rlo n))
+        (write! bio.buf start)
+        (set! bio.rlo start)
+        (void))
+      (__bio-prepend! bio n write!))))
 
-  (let ((rlo bio.rlo)
-        (rhi bio.rhi)
-        (buf bio.buf)
-        (prevlen (length previous-input)))
-    (cond
-     ((fx>= rlo prevlen)
-      (let (new-rlo (fx- rlo prevlen))
-        (put-back! buf new-rlo previous-input)
-        (set! bio.rlo new-rlo)
-        (void)))
-     ((fx> rlo 0)
-      ;; we need to move the buffer contents to the right
-      (let* ((shift (fx- prevlen rlo))
-             (rhi+shift (fx+ rhi shift))
-             (buflen (u8vector-length buf)))
-        (if (fx> rhi+shift buflen)
-          ;; uh oh we need to grow the buffer; do it by a page
-          (let (new-buflen (fx+ buflen 4096))
-            (while (fx< new-buflen rhi+shift)
-              ;; ok not enough, add more pages (very unlikely, but still)
-              (set! new-buflen (fx+ new-buflen 4096)))
-            (let (new-buf (make-u8vector new-buflen))
-              (subu8vector-move! buf rlo rhi new-buf prevlen)
-              (put-back! new-buf 0 previous-input)
-              (set! bio.buf new-buf)
-              (set! bio.rhi rhi+shift)
-              (void)))
-          (begin
-            (subu8vector-move! buf rlo rhi buf prevlen)
-            (put-back! buf 0 previous-input)
-            (set! bio.rlo 0)
-            (set! bio.rhi rhi+shift)
-            (void)))))
-     ;; rlo=0
-     ((fx> rhi 0)
-      ;; we need to move the buffer contents to the right
-      (let ((rhi+shift (fx+ rhi prevlen))
-            (buflen (u8vector-length buf)))
-        (if (fx> rhi+shift buflen)
-          ;; uh oh we need to grow the buffer; do it by a page
-          (let (new-buflen (fx+ buflen 4096))
-            (while (fx< new-buflen rhi+shift)
-              ;; ok not enough, add more pages (very unlikely, but still)
-              (set! new-buflen (fx+ new-buflen 4096)))
-            (let (new-buf (make-u8vector new-buflen))
-              (subu8vector-move! buf 0 rhi new-buf prevlen)
-              (put-back! new-buf 0 previous-input)
-              (set! bio.buf new-buf)
-              (set! bio.rhi rhi+shift)
-              (void)))
-          (begin
-            (subu8vector-move! buf 0 rhi buf prevlen)
-            (put-back! buf 0 previous-input)
-            (set! bio.rhi rhi+shift)
-            (void)))))
-     ;; rlo=rhi=0
-     (else
-      (let (buflen (u8vector-length buf))
-        (if (fx> prevlen buflen)
-          ;; uh oh we need to grow the buffer; do it by a page
-          (let (new-buflen (fx+ buflen 4096))
-            (while (fx< new-buflen prevlen)
-              ;; ok not enough, add more pages (very unlikely, but still)
-              (set! new-buflen (fx+ new-buflen 4096)))
-            (let (new-buf (make-u8vector new-buflen))
-              (put-back! new-buf 0 previous-input)
-              (set! bio.buf new-buf)
-              (set! bio.rhi prevlen)
-              (void)))
-          (begin
-            (put-back! buf 0 previous-input)
-            (set! bio.rhi prevlen)
-            (void))))))))
+;; The prefix no longer fits before rlo. Shift unread bytes just far enough
+;; to put the prefix at zero and leave the remaining capacity for refills.
+(def (bio-prepend! (bio    : basic-input-buffer)
+                   (n      : :fixnum)
+                   (write! : :procedure))
+  => :void
+  (let* ((old bio.buf)
+         (capacity (u8vector-length old))
+         (unread (fx- bio.rhi bio.rlo))
+         (buf (if (fx<= n (fx- capacity unread))
+                old
+                ;; Keep the existing one-page increment for small buffers.
+                (let (size (max (+ n unread) (+ capacity 4096) (* 2 capacity)))
+                  (unless (fixnum? size)
+                    (raise-bad-argument bio-put-back "buffer size" size))
+                  (if bio.cached?
+                    (buffer-cache.get size)
+                    (make-u8vector size)))))
+         (end (fx+ n unread)))
+    (unless (fxzero? unread)
+      (subu8vector-move! old bio.rlo bio.rhi buf n)
+      ;; Keep the unread range valid even if write! rejects a byte.
+      (set! bio.rlo n)
+      (set! bio.rhi end))
+    (unless (eq? buf old)
+      (set! bio.buf buf)
+      (when bio.cached?
+        (buffer-cache.put! old)))
+    (write! buf 0)
+    (set! bio.rlo 0)
+    (set! bio.rhi end)
+    (void)))
 
 (defrules __bio-skip-input ()
   ((_ input-buffer count __read)

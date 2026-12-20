@@ -121,7 +121,7 @@
 
 ;;; A vector by atom, 0 .. known-atom-count, of the values of entries,
 ;;; (atom . value) pairs; absent for other atoms.
-(def (atom-vector (entries :- :list)
+(def (atom-vector (entries :- List)
                   (absent  :- :t := 0)) => :vector
   (let (table (make-vector (fx+ known-atom-count 1) absent))
     (for-each (lambda ((entry :- :pair)) (vector-set! table (car entry) (cdr entry))) entries)
@@ -142,7 +142,7 @@
            63)))
 
 ;;; A name table of entries, (atom . value) pairs, keyed by the atoms' names.
-(def (make-name-table (entries :- :list)) => :vector
+(def (make-name-table (entries :- List)) => :vector
   (let (table (make-vector 64 '()))
     (for-each (lambda ((entry :- :pair))
                 (let* ((name (vector-ref known-atom-names (car entry)))
@@ -405,7 +405,7 @@
 ;;; True when attrs, the attributes (XMLAttribute) of a font start tag,
 ;;; take it out of foreign content: one in no namespace is named as a
 ;;; font-breakout-attribute-atom?.
-(def (font-breakout-attributes? (attrs :- :list)) => :boolean
+(def (font-breakout-attributes? (attrs :- List)) => :boolean
   (let loop ((rest attrs))
     (and (pair? rest)
          (using (attr (##car rest) :- XMLAttribute)
@@ -546,7 +546,7 @@
      (else 0))))
 
 (definline (html-element-flags (atom :- :fixnum)) => :fixnum
-  (if (fx<= atom known-atom-count) (##vector-ref html-flags atom) 0))
+  (if (fx<= atom known-atom-count) (:- (##vector-ref html-flags atom) :fixnum) 0))
 
 ;;; Flags of an element of namespace ns whose start tag has folded name
 ;;; atom.
@@ -653,7 +653,7 @@
 ;;; start with text whose first character is LF or CR (read as LF), after
 ;;; any empty text nodes: the parser would drop that LF after the start tag
 ;;; unless another LF precedes it.
-(def (newline-first? (kids :- :list)) => :boolean
+(def (newline-first? (kids :- List)) => :boolean
   (let loop ((rest kids))
     (and (pair? rest)
          (let (node (##car rest))
@@ -790,50 +790,56 @@
 ;;; foreign names: the tree builder's case adjustments and namespaced
 ;;; attributes
 
+(definstance SVGTagTable (Table :string :string))
+(definstance AttributeNameTable (Table :string XMLName))
+
 ;;; SVG tag names whose case the tree builder adjusts, by folded name.
 (def svg-tag-names
-  (list->hash-table-string
-   (map (lambda (name) (cons (string-downcase name) name))
-        ["altGlyph" "altGlyphDef" "altGlyphItem" "animateColor" "animateMotion"
-         "animateTransform" "clipPath" "feBlend" "feColorMatrix" "feComponentTransfer"
-         "feComposite" "feConvolveMatrix" "feDiffuseLighting" "feDisplacementMap"
-         "feDistantLight" "feDropShadow" "feFlood" "feFuncA" "feFuncB" "feFuncG"
-         "feFuncR" "feGaussianBlur" "feImage" "feMerge" "feMergeNode" "feMorphology"
-         "feOffset" "fePointLight" "feSpecularLighting" "feSpotLight" "feTile"
-         "feTurbulence" "foreignObject" "glyphRef" "linearGradient" "radialGradient"
-         "textPath"])))
+  (:> SVGTagTable
+    (list->hash-table-string
+     (map (lambda (name) (cons (string-downcase name) name))
+          ["altGlyph" "altGlyphDef" "altGlyphItem" "animateColor" "animateMotion"
+           "animateTransform" "clipPath" "feBlend" "feColorMatrix" "feComponentTransfer"
+           "feComposite" "feConvolveMatrix" "feDiffuseLighting" "feDisplacementMap"
+           "feDistantLight" "feDropShadow" "feFlood" "feFuncA" "feFuncB" "feFuncG"
+           "feFuncR" "feGaussianBlur" "feImage" "feMerge" "feMergeNode" "feMorphology"
+           "feOffset" "fePointLight" "feSpecularLighting" "feSpotLight" "feTile"
+           "feTurbulence" "foreignObject" "glyphRef" "linearGradient" "radialGradient"
+           "textPath"]))))
 
 ;;; XMLName of the SVG attributes whose case is adjusted, by folded name.
 (def svg-attribute-names
-  (list->hash-table-string
-   (map (lambda (name) (cons (string-downcase name) (unchecked-node XMLName name "" "")))
-        ["attributeName" "attributeType" "baseFrequency" "baseProfile" "calcMode"
-         "clipPathUnits" "diffuseConstant" "edgeMode" "filterUnits" "glyphRef"
-         "gradientTransform" "gradientUnits" "kernelMatrix" "kernelUnitLength"
-         "keyPoints" "keySplines" "keyTimes" "lengthAdjust" "limitingConeAngle"
-         "markerHeight" "markerUnits" "markerWidth" "maskContentUnits" "maskUnits"
-         "numOctaves" "pathLength" "patternContentUnits" "patternTransform"
-         "patternUnits" "pointsAtX" "pointsAtY" "pointsAtZ" "preserveAlpha"
-         "preserveAspectRatio" "primitiveUnits" "refX" "refY" "repeatCount"
-         "repeatDur" "requiredExtensions" "requiredFeatures" "specularConstant"
-         "specularExponent" "spreadMethod" "startOffset" "stdDeviation"
-         "stitchTiles" "surfaceScale" "systemLanguage" "tableValues" "targetX"
-         "targetY" "textLength" "viewBox" "viewTarget" "xChannelSelector"
-         "yChannelSelector" "zoomAndPan"])))
+  (:> AttributeNameTable
+    (list->hash-table-string
+     (map (lambda (name) (cons (string-downcase name) (unchecked-node XMLName name "" "")))
+          ["attributeName" "attributeType" "baseFrequency" "baseProfile" "calcMode"
+           "clipPathUnits" "diffuseConstant" "edgeMode" "filterUnits" "glyphRef"
+           "gradientTransform" "gradientUnits" "kernelMatrix" "kernelUnitLength"
+           "keyPoints" "keySplines" "keyTimes" "lengthAdjust" "limitingConeAngle"
+           "markerHeight" "markerUnits" "markerWidth" "maskContentUnits" "maskUnits"
+           "numOctaves" "pathLength" "patternContentUnits" "patternTransform"
+           "patternUnits" "pointsAtX" "pointsAtY" "pointsAtZ" "preserveAlpha"
+           "preserveAspectRatio" "primitiveUnits" "refX" "refY" "repeatCount"
+           "repeatDur" "requiredExtensions" "requiredFeatures" "specularConstant"
+           "specularExponent" "spreadMethod" "startOffset" "stdDeviation"
+           "stitchTiles" "surfaceScale" "systemLanguage" "tableValues" "targetX"
+           "targetY" "textLength" "viewBox" "viewTarget" "xChannelSelector"
+           "yChannelSelector" "zoomAndPan"]))))
 
 (def mathml-definitionurl (unchecked-node XMLName "definitionURL" "" ""))
 
 ;;; XMLName of the namespaced attributes of foreign elements, by token name.
 (def foreign-attribute-names
-  (list->hash-table-string
-   (append
-    (map (lambda (local)
-           (cons (string-append "xlink:" local) (unchecked-node XMLName local xlink-namespace-uri "xlink")))
-         ["actuate" "arcrole" "href" "role" "show" "title" "type"])
-    [(cons "xml:lang" (unchecked-node XMLName "lang" xml-namespace-uri "xml"))
-     (cons "xml:space" (unchecked-node XMLName "space" xml-namespace-uri "xml"))
-     (cons "xmlns" (unchecked-node XMLName "xmlns" xmlns-namespace-uri ""))
-     (cons "xmlns:xlink" (unchecked-node XMLName "xlink" xmlns-namespace-uri "xmlns"))])))
+  (:> AttributeNameTable
+    (list->hash-table-string
+     (append
+      (map (lambda (local)
+             (cons (string-append "xlink:" local) (unchecked-node XMLName local xlink-namespace-uri "xlink")))
+           ["actuate" "arcrole" "href" "role" "show" "title" "type"])
+      [(cons "xml:lang" (unchecked-node XMLName "lang" xml-namespace-uri "xml"))
+       (cons "xml:space" (unchecked-node XMLName "space" xml-namespace-uri "xml"))
+       (cons "xmlns" (unchecked-node XMLName "xmlns" xmlns-namespace-uri ""))
+       (cons "xmlns:xlink" (unchecked-node XMLName "xlink" xmlns-namespace-uri "xmlns"))]))))
 
 ;;; The local name the tree builder gives an element of namespace ns whose
 ;;; start tag is named folded (ASCII lower case).

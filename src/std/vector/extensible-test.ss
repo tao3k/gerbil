@@ -2,7 +2,10 @@
 
 (import
   :std/test
+  (only-in :gerbil/runtime/error contract-violation-error?)
   ./extensible)
+
+(definstance IntVector (ExtensibleVectorOf :integer))
 
 (def extensible-test
   (test-suite "test suite for std/vector/extensible"
@@ -27,6 +30,40 @@
       (check (ExtensibleVector-fill-pointer-set! e 9) => 9)
       (check (ExtensibleVector->vector e) => #(a b c d x z z y z))
       (check (ExtensibleVector->list e) => '(a b c d x z z y z)))
+    (test-case "growth preserves the element contract and logical prefix"
+      (def storage (vector 1 2))
+      (def e (:> IntVector (vector->ExtensibleVector storage)))
+      (def plain (list->ExtensibleVector []))
+      (check (IntVector? e) => #t)
+      (set! (ExtensibleVector-ref e 1) 3)
+      (check storage => #(1 3))
+      (check (ExtensibleVector-push! e 4) => 2)
+      (check (ExtensibleVector-ref e 3) => 4)
+      (check (ExtensibleVector->list e) => [1 3 4])
+      (check (ExtensibleVector-fill-pointer-set! e 4) => 4)
+      (check (ExtensibleVector->vector e) => #(1 3 4 4))
+      (ExtensibleVector-extend! e 32 9)
+      (check (ExtensibleVector-ref e 31) => 9)
+      (check (ExtensibleVector-push! plain 'x) => 0)
+      (check (ExtensibleVector-ref plain 1) => #f))
+    (test-case "rejected storage, writes and extensions leave the vector intact"
+      (def e (:> IntVector (list->ExtensibleVector [1 2])))
+      (check-exception (:> IntVector (vector->ExtensibleVector #("bad"))) contract-violation-error?)
+      (check-exception (ExtensibleVector-ref e 2) contract-violation-error?)
+      (check-exception ((car [ExtensibleVector-set!]) e 1 'bad) contract-violation-error?)
+      (check-exception ((car [ExtensibleVector-push!]) e 'bad) contract-violation-error?)
+      (check-exception (ExtensibleVector-extend! e 8) contract-violation-error?)
+      (check-exception (ExtensibleVector-fill-pointer-set! e 4 'bad) contract-violation-error?)
+      (check (ExtensibleVector->list e) => [1 2])
+      (check-exception (ExtensibleVector-ref e 2) contract-violation-error?))
+    (test-case "a failed computation does not reserve a cache entry"
+      (def cache (:> IntVector (list->ExtensibleVector [1])))
+      (def f (memoize-recursive-sequence (lambda (_) 'bad) cache: cache))
+      (def g (memoize-recursive-sequence (lambda (n) (* n (g (1- n)))) cache: cache))
+      (check-exception (f 1) contract-violation-error?)
+      (check (ExtensibleVector-fill-pointer cache) => 1)
+      (check (g 4) => 24)
+      (check (ExtensibleVector->list cache) => [1 1 2 6 24]))
     (test-case "ExtensibleU8Vector"
       (def e (string->ExtensibleU8Vector "abcd"))
       (check (ExtensibleU8Vector? e) => #t)

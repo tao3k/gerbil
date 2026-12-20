@@ -503,7 +503,7 @@
                             (limits impl.parent.scheduler.limits)
                             (ack-bytes work.bytes))
                        (def (dispatch! (type   : :fixnum)
-                                       (fields : :list))
+                                       (fields : List))
                          => :void
                          (let* ((payload (encode-frame-payload type fields limits: limits))
                                 (header (FrameHeader type: type stream-id: scope.id

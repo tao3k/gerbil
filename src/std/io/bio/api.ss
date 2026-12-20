@@ -62,12 +62,12 @@
   (BufferedWriter
    (make-memory-output-buffer buffer #f cached? 0)))
 
-;; For textual ports, wraps lazily via string-port-input-buffer so that
-;; unread bytes can be restored to the port on detach.
-;; For binary ports, wraps directly via port-input-buffer (no intermediate buffer).
+;; Gambit disallows byte reads while decoded characters or a peeked EOF
+;; are pending. Keep reading such a port as text for the reader's lifetime
+;; so we don't mix a UTF-8 prefix with bytes in the port's original encoding.
 (def (open-input-port-buffered-reader (port : :port) (buffer-or-size default-buffer-size))
   => BufferedReader
-  (if (binary-port? port)
+  (if (and (binary-port? port) (zero? (input-port-characters-buffered port)))
     (BufferedReader (make-port-input-buffer port #f #f 0 0))
     (open-string-port-buffered-reader port buffer-or-size)))
 
@@ -81,8 +81,7 @@
     (open-string-port-buffered-writer port buffer-or-size)))
 
 ;; Wrap a textual port as a BufferedReader by lazily encoding chars to UTF-8.
-;; Unlike open-input-port-buffered-reader, the port is NOT consumed upfront;
-;; call string-port-input-buffer-detach! to restore unread bytes when done.
+;; Call string-port-input-buffer-detach! to restore unread characters when done.
 (def (open-string-port-buffered-reader (port : :port) (buffer-or-size default-buffer-size))
   => BufferedReader
   (let* ((buf     (get-u8vector-buffer buffer-or-size))

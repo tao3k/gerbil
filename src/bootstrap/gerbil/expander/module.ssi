@@ -7,207 +7,589 @@ namespace: gx
           :gerbil/expander/common
           :gerbil/expander/stx
           :gerbil/expander/core
-          :gerbil/expander/top)
+          :gerbil/expander/top
+          (spec:
+           (:gerbil/expander/index)
+           (0 current-local-index 0 current-local-index)
+           (0 make-local-index 0 make-local-index)
+           (0 context-table->list 0 context-table->list)))
          (%#define-runtime __module-registry gx#__module-registry)
          (%#define-runtime __module-pkg-cache gx#__module-pkg-cache)
          (%#define-runtime module-import::t gx#module-import::t)
-         (%#define-runtime module-import? gx#module-import?)
-         (%#define-runtime make-module-import gx#make-module-import)
-         (%#define-runtime module-import-source gx#module-import-source)
-         (%#define-runtime module-import-name gx#module-import-name)
-         (%#define-runtime module-import-phi gx#module-import-phi)
-         (%#define-runtime module-import-weak? gx#module-import-weak?)
+         (%#define-runtime
+          module-import?
+          gx#module-import?
+          type:
+          (%#ref gerbil/expander/module~0~types#module-import?))
+         (%#define-runtime
+          make-module-import
+          gx#make-module-import
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax module-import)))
+         (%#define-runtime
+          module-import-source
+          gx#module-import-source
+          type:
+          (%#ref gerbil/expander/module~0~types#module-import-source))
+         (%#define-runtime
+          module-import-name
+          gx#module-import-name
+          type:
+          (%#ref gerbil/expander/module~0~types#module-import-name))
+         (%#define-runtime
+          module-import-phi
+          gx#module-import-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#module-import-phi))
+         (%#define-runtime
+          module-import-weak?
+          gx#module-import-weak?
+          type:
+          (%#ref gerbil/expander/module~0~types#module-import-weak?))
          (%#define-runtime
           module-import-source-set!
-          gx#module-import-source-set!)
-         (%#define-runtime module-import-name-set! gx#module-import-name-set!)
-         (%#define-runtime module-import-phi-set! gx#module-import-phi-set!)
+          gx#module-import-source-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#module-import-source-set!))
+         (%#define-runtime
+          module-import-name-set!
+          gx#module-import-name-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#module-import-name-set!))
+         (%#define-runtime
+          module-import-phi-set!
+          gx#module-import-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#module-import-phi-set!))
          (%#define-runtime
           module-import-weak?-set!
-          gx#module-import-weak?-set!)
-         (%#define-runtime &module-import-source gx#&module-import-source)
-         (%#define-runtime &module-import-name gx#&module-import-name)
-         (%#define-runtime &module-import-phi gx#&module-import-phi)
-         (%#define-runtime &module-import-weak? gx#&module-import-weak?)
+          gx#module-import-weak?-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#module-import-weak?-set!))
+         (%#define-runtime
+          &module-import-source
+          gx#&module-import-source
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-import-source))
+         (%#define-runtime
+          &module-import-name
+          gx#&module-import-name
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-import-name))
+         (%#define-runtime
+          &module-import-phi
+          gx#&module-import-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-import-phi))
+         (%#define-runtime
+          &module-import-weak?
+          gx#&module-import-weak?
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-import-weak?))
          (%#define-runtime
           &module-import-source-set!
-          gx#&module-import-source-set!)
+          gx#&module-import-source-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-import-source-set!))
          (%#define-runtime
           &module-import-name-set!
-          gx#&module-import-name-set!)
-         (%#define-runtime &module-import-phi-set! gx#&module-import-phi-set!)
+          gx#&module-import-name-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-import-name-set!))
+         (%#define-runtime
+          &module-import-phi-set!
+          gx#&module-import-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-import-phi-set!))
          (%#define-runtime
           &module-import-weak?-set!
-          gx#&module-import-weak?-set!)
+          gx#&module-import-weak?-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-import-weak?-set!))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/expander/module~1")))
                   (%#define-syntax module-import |gx[:0:]#module-import|))
          (%#define-runtime module-export::t gx#module-export::t)
-         (%#define-runtime module-export? gx#module-export?)
-         (%#define-runtime make-module-export gx#make-module-export)
-         (%#define-runtime module-export-context gx#module-export-context)
-         (%#define-runtime module-export-key gx#module-export-key)
-         (%#define-runtime module-export-phi gx#module-export-phi)
-         (%#define-runtime module-export-name gx#module-export-name)
-         (%#define-runtime module-export-weak? gx#module-export-weak?)
+         (%#define-runtime
+          module-export?
+          gx#module-export?
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export?))
+         (%#define-runtime
+          make-module-export
+          gx#make-module-export
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax module-export)))
+         (%#define-runtime
+          module-export-context
+          gx#module-export-context
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export-context))
+         (%#define-runtime
+          module-export-key
+          gx#module-export-key
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export-key))
+         (%#define-runtime
+          module-export-phi
+          gx#module-export-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export-phi))
+         (%#define-runtime
+          module-export-name
+          gx#module-export-name
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export-name))
+         (%#define-runtime
+          module-export-weak?
+          gx#module-export-weak?
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export-weak?))
          (%#define-runtime
           module-export-context-set!
-          gx#module-export-context-set!)
-         (%#define-runtime module-export-key-set! gx#module-export-key-set!)
-         (%#define-runtime module-export-phi-set! gx#module-export-phi-set!)
-         (%#define-runtime module-export-name-set! gx#module-export-name-set!)
+          gx#module-export-context-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export-context-set!))
+         (%#define-runtime
+          module-export-key-set!
+          gx#module-export-key-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export-key-set!))
+         (%#define-runtime
+          module-export-phi-set!
+          gx#module-export-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export-phi-set!))
+         (%#define-runtime
+          module-export-name-set!
+          gx#module-export-name-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export-name-set!))
          (%#define-runtime
           module-export-weak?-set!
-          gx#module-export-weak?-set!)
-         (%#define-runtime &module-export-context gx#&module-export-context)
-         (%#define-runtime &module-export-key gx#&module-export-key)
-         (%#define-runtime &module-export-phi gx#&module-export-phi)
-         (%#define-runtime &module-export-name gx#&module-export-name)
-         (%#define-runtime &module-export-weak? gx#&module-export-weak?)
+          gx#module-export-weak?-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#module-export-weak?-set!))
+         (%#define-runtime
+          &module-export-context
+          gx#&module-export-context
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-export-context))
+         (%#define-runtime
+          &module-export-key
+          gx#&module-export-key
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-export-key))
+         (%#define-runtime
+          &module-export-phi
+          gx#&module-export-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-export-phi))
+         (%#define-runtime
+          &module-export-name
+          gx#&module-export-name
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-export-name))
+         (%#define-runtime
+          &module-export-weak?
+          gx#&module-export-weak?
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-export-weak?))
          (%#define-runtime
           &module-export-context-set!
-          gx#&module-export-context-set!)
-         (%#define-runtime &module-export-key-set! gx#&module-export-key-set!)
-         (%#define-runtime &module-export-phi-set! gx#&module-export-phi-set!)
+          gx#&module-export-context-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-export-context-set!))
+         (%#define-runtime
+          &module-export-key-set!
+          gx#&module-export-key-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-export-key-set!))
+         (%#define-runtime
+          &module-export-phi-set!
+          gx#&module-export-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-export-phi-set!))
          (%#define-runtime
           &module-export-name-set!
-          gx#&module-export-name-set!)
+          gx#&module-export-name-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-export-name-set!))
          (%#define-runtime
           &module-export-weak?-set!
-          gx#&module-export-weak?-set!)
+          gx#&module-export-weak?-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&module-export-weak?-set!))
          (%#define-syntax module-export |gx[:0:]#module-export|)
          (%#define-runtime import-set::t gx#import-set::t)
-         (%#define-runtime import-set? gx#import-set?)
-         (%#define-runtime make-import-set gx#make-import-set)
-         (%#define-runtime import-set-source gx#import-set-source)
-         (%#define-runtime import-set-phi gx#import-set-phi)
-         (%#define-runtime import-set-imports gx#import-set-imports)
-         (%#define-runtime import-set-source-set! gx#import-set-source-set!)
-         (%#define-runtime import-set-phi-set! gx#import-set-phi-set!)
-         (%#define-runtime import-set-imports-set! gx#import-set-imports-set!)
-         (%#define-runtime &import-set-source gx#&import-set-source)
-         (%#define-runtime &import-set-phi gx#&import-set-phi)
-         (%#define-runtime &import-set-imports gx#&import-set-imports)
-         (%#define-runtime &import-set-source-set! gx#&import-set-source-set!)
-         (%#define-runtime &import-set-phi-set! gx#&import-set-phi-set!)
+         (%#define-runtime
+          import-set?
+          gx#import-set?
+          type:
+          (%#ref gerbil/expander/module~0~types#import-set?))
+         (%#define-runtime
+          make-import-set
+          gx#make-import-set
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax import-set)))
+         (%#define-runtime
+          import-set-source
+          gx#import-set-source
+          type:
+          (%#ref gerbil/expander/module~0~types#import-set-source))
+         (%#define-runtime
+          import-set-phi
+          gx#import-set-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#import-set-phi))
+         (%#define-runtime
+          import-set-imports
+          gx#import-set-imports
+          type:
+          (%#ref gerbil/expander/module~0~types#import-set-imports))
+         (%#define-runtime
+          import-set-source-set!
+          gx#import-set-source-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#import-set-source-set!))
+         (%#define-runtime
+          import-set-phi-set!
+          gx#import-set-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#import-set-phi-set!))
+         (%#define-runtime
+          import-set-imports-set!
+          gx#import-set-imports-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#import-set-imports-set!))
+         (%#define-runtime
+          &import-set-source
+          gx#&import-set-source
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-set-source))
+         (%#define-runtime
+          &import-set-phi
+          gx#&import-set-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-set-phi))
+         (%#define-runtime
+          &import-set-imports
+          gx#&import-set-imports
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-set-imports))
+         (%#define-runtime
+          &import-set-source-set!
+          gx#&import-set-source-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-set-source-set!))
+         (%#define-runtime
+          &import-set-phi-set!
+          gx#&import-set-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-set-phi-set!))
          (%#define-runtime
           &import-set-imports-set!
-          gx#&import-set-imports-set!)
+          gx#&import-set-imports-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-set-imports-set!))
          (%#define-syntax import-set |gx[:0:]#import-set|)
          (%#define-runtime export-set::t gx#export-set::t)
-         (%#define-runtime export-set? gx#export-set?)
-         (%#define-runtime make-export-set gx#make-export-set)
-         (%#define-runtime export-set-source gx#export-set-source)
-         (%#define-runtime export-set-phi gx#export-set-phi)
-         (%#define-runtime export-set-exports gx#export-set-exports)
-         (%#define-runtime export-set-source-set! gx#export-set-source-set!)
-         (%#define-runtime export-set-phi-set! gx#export-set-phi-set!)
-         (%#define-runtime export-set-exports-set! gx#export-set-exports-set!)
-         (%#define-runtime &export-set-source gx#&export-set-source)
-         (%#define-runtime &export-set-phi gx#&export-set-phi)
-         (%#define-runtime &export-set-exports gx#&export-set-exports)
-         (%#define-runtime &export-set-source-set! gx#&export-set-source-set!)
-         (%#define-runtime &export-set-phi-set! gx#&export-set-phi-set!)
+         (%#define-runtime
+          export-set?
+          gx#export-set?
+          type:
+          (%#ref gerbil/expander/module~0~types#export-set?))
+         (%#define-runtime
+          make-export-set
+          gx#make-export-set
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax export-set)))
+         (%#define-runtime
+          export-set-source
+          gx#export-set-source
+          type:
+          (%#ref gerbil/expander/module~0~types#export-set-source))
+         (%#define-runtime
+          export-set-phi
+          gx#export-set-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#export-set-phi))
+         (%#define-runtime
+          export-set-exports
+          gx#export-set-exports
+          type:
+          (%#ref gerbil/expander/module~0~types#export-set-exports))
+         (%#define-runtime
+          export-set-source-set!
+          gx#export-set-source-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#export-set-source-set!))
+         (%#define-runtime
+          export-set-phi-set!
+          gx#export-set-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#export-set-phi-set!))
+         (%#define-runtime
+          export-set-exports-set!
+          gx#export-set-exports-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#export-set-exports-set!))
+         (%#define-runtime
+          &export-set-source
+          gx#&export-set-source
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-set-source))
+         (%#define-runtime
+          &export-set-phi
+          gx#&export-set-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-set-phi))
+         (%#define-runtime
+          &export-set-exports
+          gx#&export-set-exports
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-set-exports))
+         (%#define-runtime
+          &export-set-source-set!
+          gx#&export-set-source-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-set-source-set!))
+         (%#define-runtime
+          &export-set-phi-set!
+          gx#&export-set-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-set-phi-set!))
          (%#define-runtime
           &export-set-exports-set!
-          gx#&export-set-exports-set!)
+          gx#&export-set-exports-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-set-exports-set!))
          (%#define-syntax export-set |gx[:0:]#export-set|)
          (%#define-runtime import-expander::t gx#import-expander::t)
-         (%#define-runtime import-expander? gx#import-expander?)
-         (%#define-runtime make-import-expander gx#make-import-expander)
-         (%#define-runtime import-expander-context gx#import-expander-context)
-         (%#define-runtime import-expander-phi gx#import-expander-phi)
-         (%#define-runtime import-expander-e gx#import-expander-e)
+         (%#define-runtime
+          import-expander?
+          gx#import-expander?
+          type:
+          (%#ref gerbil/expander/module~0~types#import-expander?))
+         (%#define-runtime
+          make-import-expander
+          gx#make-import-expander
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax import-expander)))
+         (%#define-runtime
+          import-expander-e
+          gx#import-expander-e
+          type:
+          (%#ref gerbil/expander/module~0~types#import-expander-e))
+         (%#define-runtime
+          import-expander-context
+          gx#import-expander-context
+          type:
+          (%#ref gerbil/expander/module~0~types#import-expander-context))
+         (%#define-runtime
+          import-expander-phi
+          gx#import-expander-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#import-expander-phi))
+         (%#define-runtime
+          import-expander-e-set!
+          gx#import-expander-e-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#import-expander-e-set!))
          (%#define-runtime
           import-expander-context-set!
-          gx#import-expander-context-set!)
+          gx#import-expander-context-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#import-expander-context-set!))
          (%#define-runtime
           import-expander-phi-set!
-          gx#import-expander-phi-set!)
-         (%#define-runtime import-expander-e-set! gx#import-expander-e-set!)
+          gx#import-expander-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#import-expander-phi-set!))
+         (%#define-runtime
+          &import-expander-e
+          gx#&import-expander-e
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-expander-e))
          (%#define-runtime
           &import-expander-context
-          gx#&import-expander-context)
-         (%#define-runtime &import-expander-phi gx#&import-expander-phi)
-         (%#define-runtime &import-expander-e gx#&import-expander-e)
+          gx#&import-expander-context
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-expander-context))
+         (%#define-runtime
+          &import-expander-phi
+          gx#&import-expander-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-expander-phi))
+         (%#define-runtime
+          &import-expander-e-set!
+          gx#&import-expander-e-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-expander-e-set!))
          (%#define-runtime
           &import-expander-context-set!
-          gx#&import-expander-context-set!)
+          gx#&import-expander-context-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-expander-context-set!))
          (%#define-runtime
           &import-expander-phi-set!
-          gx#&import-expander-phi-set!)
-         (%#define-runtime &import-expander-e-set! gx#&import-expander-e-set!)
+          gx#&import-expander-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-expander-phi-set!))
          (%#define-syntax import-expander |gx[:0:]#import-expander|)
          (%#define-runtime export-expander::t gx#export-expander::t)
-         (%#define-runtime export-expander? gx#export-expander?)
-         (%#define-runtime make-export-expander gx#make-export-expander)
-         (%#define-runtime export-expander-context gx#export-expander-context)
-         (%#define-runtime export-expander-phi gx#export-expander-phi)
-         (%#define-runtime export-expander-e gx#export-expander-e)
+         (%#define-runtime
+          export-expander?
+          gx#export-expander?
+          type:
+          (%#ref gerbil/expander/module~0~types#export-expander?))
+         (%#define-runtime
+          make-export-expander
+          gx#make-export-expander
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax export-expander)))
+         (%#define-runtime
+          export-expander-e
+          gx#export-expander-e
+          type:
+          (%#ref gerbil/expander/module~0~types#export-expander-e))
+         (%#define-runtime
+          export-expander-context
+          gx#export-expander-context
+          type:
+          (%#ref gerbil/expander/module~0~types#export-expander-context))
+         (%#define-runtime
+          export-expander-phi
+          gx#export-expander-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#export-expander-phi))
+         (%#define-runtime
+          export-expander-e-set!
+          gx#export-expander-e-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#export-expander-e-set!))
          (%#define-runtime
           export-expander-context-set!
-          gx#export-expander-context-set!)
+          gx#export-expander-context-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#export-expander-context-set!))
          (%#define-runtime
           export-expander-phi-set!
-          gx#export-expander-phi-set!)
-         (%#define-runtime export-expander-e-set! gx#export-expander-e-set!)
+          gx#export-expander-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#export-expander-phi-set!))
+         (%#define-runtime
+          &export-expander-e
+          gx#&export-expander-e
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-expander-e))
          (%#define-runtime
           &export-expander-context
-          gx#&export-expander-context)
-         (%#define-runtime &export-expander-phi gx#&export-expander-phi)
-         (%#define-runtime &export-expander-e gx#&export-expander-e)
+          gx#&export-expander-context
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-expander-context))
+         (%#define-runtime
+          &export-expander-phi
+          gx#&export-expander-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-expander-phi))
+         (%#define-runtime
+          &export-expander-e-set!
+          gx#&export-expander-e-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-expander-e-set!))
          (%#define-runtime
           &export-expander-context-set!
-          gx#&export-expander-context-set!)
+          gx#&export-expander-context-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-expander-context-set!))
          (%#define-runtime
           &export-expander-phi-set!
-          gx#&export-expander-phi-set!)
-         (%#define-runtime &export-expander-e-set! gx#&export-expander-e-set!)
+          gx#&export-expander-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&export-expander-phi-set!))
          (%#define-syntax export-expander |gx[:0:]#export-expander|)
          (%#define-runtime
           import-export-expander::t
           gx#import-export-expander::t)
-         (%#define-runtime import-export-expander? gx#import-export-expander?)
+         (%#define-runtime
+          import-export-expander?
+          gx#import-export-expander?
+          type:
+          (%#ref gerbil/expander/module~0~types#import-export-expander?))
          (%#define-runtime
           make-import-export-expander
-          gx#make-import-export-expander)
-         (%#define-runtime
-          import-export-expander-context
-          gx#import-export-expander-context)
-         (%#define-runtime
-          import-export-expander-phi
-          gx#import-export-expander-phi)
+          gx#make-import-export-expander
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax import-export-expander)))
          (%#define-runtime
           import-export-expander-e
-          gx#import-export-expander-e)
+          gx#import-export-expander-e
+          type:
+          (%#ref gerbil/expander/module~0~types#import-export-expander-e))
          (%#define-runtime
-          import-export-expander-context-set!
-          gx#import-export-expander-context-set!)
+          import-export-expander-context
+          gx#import-export-expander-context
+          type:
+          (%#ref gerbil/expander/module~0~types#import-export-expander-context))
          (%#define-runtime
-          import-export-expander-phi-set!
-          gx#import-export-expander-phi-set!)
+          import-export-expander-phi
+          gx#import-export-expander-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#import-export-expander-phi))
          (%#define-runtime
           import-export-expander-e-set!
-          gx#import-export-expander-e-set!)
+          gx#import-export-expander-e-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#import-export-expander-e-set!))
          (%#define-runtime
-          &import-export-expander-context
-          gx#&import-export-expander-context)
+          import-export-expander-context-set!
+          gx#import-export-expander-context-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#import-export-expander-context-set!))
          (%#define-runtime
-          &import-export-expander-phi
-          gx#&import-export-expander-phi)
+          import-export-expander-phi-set!
+          gx#import-export-expander-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#import-export-expander-phi-set!))
          (%#define-runtime
           &import-export-expander-e
-          gx#&import-export-expander-e)
+          gx#&import-export-expander-e
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-export-expander-e))
          (%#define-runtime
-          &import-export-expander-context-set!
-          gx#&import-export-expander-context-set!)
+          &import-export-expander-context
+          gx#&import-export-expander-context
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-export-expander-context))
          (%#define-runtime
-          &import-export-expander-phi-set!
-          gx#&import-export-expander-phi-set!)
+          &import-export-expander-phi
+          gx#&import-export-expander-phi
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-export-expander-phi))
          (%#define-runtime
           &import-export-expander-e-set!
-          gx#&import-export-expander-e-set!)
+          gx#&import-export-expander-e-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-export-expander-e-set!))
+         (%#define-runtime
+          &import-export-expander-context-set!
+          gx#&import-export-expander-context-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-export-expander-context-set!))
+         (%#define-runtime
+          &import-export-expander-phi-set!
+          gx#&import-export-expander-phi-set!
+          type:
+          (%#ref gerbil/expander/module~0~types#&import-export-expander-phi-set!))
          (%#define-syntax
           import-export-expander
           |gx[:0:]#import-export-expander|)
@@ -259,7 +641,11 @@ namespace: gx
                            (%#define-runtime
                             import-module__1
                             gx#import-module__1)
-                           (%#define-runtime import-module gx#import-module)))
+                           (%#define-runtime
+                            import-module
+                            gx#import-module
+                            type:
+                            (%#ref gerbil/expander/module~0~types#import-module))))
          (%#define-runtime eval-module gx#eval-module)
          (%#define-runtime core-eval-module gx#core-eval-module)
          (%#begin (%#define-runtime
@@ -270,7 +656,9 @@ namespace: gx
                             gx#core-context-prelude__0)
                            (%#define-runtime
                             core-context-prelude
-                            gx#core-context-prelude)))
+                            gx#core-context-prelude
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-context-prelude))))
          (%#define-runtime
           core-module->prelude-context
           gx#core-module->prelude-context)
@@ -282,7 +670,10 @@ namespace: gx
                             gx#core-import-module__0)
                            (%#define-runtime
                             core-import-module
-                            gx#core-import-module)))
+                            gx#core-import-module
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-import-module))))
+         (%#define-runtime core-prelude-readtable gx#core-prelude-readtable)
          (%#define-runtime core-read-module gx#core-read-module)
          (%#define-runtime core-read-module/sexp gx#core-read-module/sexp)
          (%#define-runtime core-read-module/lang gx#core-read-module/lang)
@@ -301,7 +692,9 @@ namespace: gx
                             gx#core-resolve-module-path__0)
                            (%#define-runtime
                             core-resolve-module-path
-                            gx#core-resolve-module-path)))
+                            gx#core-resolve-module-path
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-resolve-module-path))))
          (%#define-runtime
           core-resolve-library-module-path
           gx#core-resolve-library-module-path)
@@ -319,7 +712,9 @@ namespace: gx
                             gx#core-library-package-plist__0)
                            (%#define-runtime
                             core-library-package-plist
-                            gx#core-library-package-plist)))
+                            gx#core-library-package-plist
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-library-package-plist))))
          (%#define-runtime
           core-library-module-path?
           gx#core-library-module-path?)
@@ -345,7 +740,9 @@ namespace: gx
                             gx#core-bind-import!__1)
                            (%#define-runtime
                             core-bind-import!
-                            gx#core-bind-import!)))
+                            gx#core-bind-import!
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-bind-import!))))
          (%#begin (%#define-runtime
                    core-bind-weak-import!__%
                    gx#core-bind-weak-import!__%)
@@ -354,7 +751,9 @@ namespace: gx
                             gx#core-bind-weak-import!__0)
                            (%#define-runtime
                             core-bind-weak-import!
-                            gx#core-bind-weak-import!)))
+                            gx#core-bind-weak-import!
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-bind-weak-import!))))
          (%#define-runtime
           core-resolve-module-export
           gx#core-resolve-module-export)
@@ -369,7 +768,9 @@ namespace: gx
                             gx#core-module-export->import__1)
                            (%#define-runtime
                             core-module-export->import
-                            gx#core-module-export->import)))
+                            gx#core-module-export->import
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-module-export->import))))
          (%#define-runtime core-expand-module% gx#core-expand-module%)
          (%#define-runtime
           core-expand-module-begin
@@ -386,7 +787,9 @@ namespace: gx
                             gx#core-expand-import%__0)
                            (%#define-runtime
                             core-expand-import%
-                            gx#core-expand-import%)))
+                            gx#core-expand-import%
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-expand-import%))))
          (%#define-runtime
           core-import-nested-module
           gx#core-import-nested-module)
@@ -401,7 +804,9 @@ namespace: gx
                             gx#core-expand-export%__0)
                            (%#define-runtime
                             core-expand-export%
-                            gx#core-expand-export%)))
+                            gx#core-expand-export%
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-expand-export%))))
          (%#define-runtime
           core-expand-export-source
           gx#core-expand-export-source)
@@ -420,5 +825,10 @@ namespace: gx
                             gx#core-bind-feature!__2)
                            (%#define-runtime
                             core-bind-feature!
-                            gx#core-bind-feature!))))
+                            gx#core-bind-feature!
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-bind-feature!))))
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/expander/module~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/expander/module~0"))

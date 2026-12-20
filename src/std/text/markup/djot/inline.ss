@@ -34,7 +34,7 @@
    (mate       : :fixnum)
    (middle     : :fixnum)
    (value      : :string)
-   (attributes : :list)))
+   (attributes : List)))
 
 (defstruct inline-opener
   ((index  : :fixnum)
@@ -74,7 +74,7 @@
                            '(#\newline #\return)))))))
 
 (def (new-inline-parser (input      : :string)
-                        (slices     : :list)
+                        (slices     : List)
                         (locations? : :boolean)) => inline-parser
   ;; Each physical slice is contiguous in the grammar string. Store its grammar
   ;; start once, not an offset and slice pointer for every character. A CRLF
@@ -83,7 +83,7 @@
   (let* ((final-end 0)
          (size (let count ((rest slices) (size 0 : :fixnum)) => :fixnum
                  (if (null? rest) size
-                     (let* ((s (:- (car rest) source-slice))
+                     (let* ((s (car rest) :- source-slice)
                             (last? (null? (cdr rest)))
                             (end (inline-slice-end input s last?)))
                        ;; Keep the final trim boundary for the fill pass.
@@ -98,7 +98,7 @@
       (if (null? rest)
         (make-inline-parser input text slice-starts sources (make-vector (min 32 (+ 1 (* 2 size))))
                             0 (make-vector inline-opener-slot-count []) #f locations?)
-        (let* ((s (:- (car rest) source-slice))
+        (let* ((s (car rest) :- source-slice)
                (last? (null? (cdr rest)))
                (end (if last? final-end (source-slice-end s)))
                (next (fx+ index (fx- end (source-slice-start s)))))
@@ -142,8 +142,8 @@
        (let* ((last (fx- end 1))
               (a (inline-slice-index parser start))
               (b (inline-slice-index parser last))
-              (sa (:- (vector-ref parser.slices a) source-slice))
-              (sb (:- (vector-ref parser.slices b) source-slice))
+              (sa (vector-ref parser.slices a) :- source-slice)
+              (sb (vector-ref parser.slices b) :- source-slice)
               (starts parser.slice-starts)
               (newline? (char=? (inline-char parser last) #\newline))
               (source-start
@@ -192,9 +192,9 @@
          (else (error "Invalid inline delimiter" c)))))
 
 (def (inline-openers (parser : inline-parser)
-                     (slot   : :fixnum)) => :list
+                     (slot   : :fixnum)) => List
   ;; Entries are only empty lists, consed openers, or tails of those lists.
-  (:- (vector-ref parser.openers slot) :list))
+  (:- (vector-ref parser.openers slot) List))
 
 (def (add-inline-opener! (parser : inline-parser)
                          (slot   : :fixnum)
@@ -211,12 +211,12 @@
   (let (stacks parser.openers)
     (let slots ((slot 0 : :fixnum)) => :void
       (when (fx< slot inline-opener-slot-count)
-        (let loop ((rest (:- (vector-ref stacks slot) :list))) => :void
+        (let loop ((rest (vector-ref stacks slot) :- List)) => :void
           (cond ((null? rest) (vector-set! stacks slot []))
                 ((>= (inline-opener-start (:- (car rest) inline-opener)) start)
                  (loop (cdr rest)))
                 (else
-                 (let (opener (:- (car rest) inline-opener))
+                 (let (opener (car rest) :- inline-opener)
                    (when (and (>= (inline-opener-middle opener) 0)
                               (>= (inline-token-start (inline-token-at parser (inline-opener-middle opener))) start))
                      (inline-opener-mode-set! opener 'plain)
@@ -300,9 +300,9 @@
           (if (ascii-space? c) (loop (+ p 1) (pair? characters) characters)
               (loop (+ p 1) #f (cons c (if space? (cons #\space characters) characters))))))))
 
-(def (inline-string-content (nodes : :list)) => :string
+(def (inline-string-content (nodes : List)) => :string
   (let (fragments [])
-    (def (visit (nodes : :list)) => :void
+    (def (visit (nodes : List)) => :void
       (for-each
         (lambda ((node : djot-node)) => :void
           (cond ((djot-footnote-reference? node)
@@ -407,7 +407,7 @@
                   (if (and (fx< next-slot (vector-length starts))
                            (fx>= p (:- (vector-ref starts next-slot) :fixnum)))
                     (scan p next-slot)
-                    (let* ((slice (:- (vector-ref parser.slices slot) source-slice))
+                    (let* ((slice (vector-ref parser.slices slot) :- source-slice)
                            (offset (if (char=? (inline-char parser p) #\newline) (source-slice-end slice)
                                        (fx+ (source-slice-start slice)
                                             (fx- p (:- (vector-ref starts slot) :fixnum))))))
@@ -608,7 +608,7 @@
 
 (def (inline-container (kind     : :symbol)
                        (source   :? djot-source-range)
-                       (children : :list)) => djot-container
+                       (children : List)) => djot-container
   (case kind
     ((emph) (make-djot-emph [] [] source children))
     ((strong) (make-djot-strong [] [] source children))
@@ -685,10 +685,10 @@
                                                ((en-dash) "--") (else "---")) kind)))))
 
 ;;; Attribute text targets only the last non-whitespace word, not the whole run.
-(def (attach-inline-attributes (nodes      : :list)
-                               (attributes : :list)) => :list
+(def (attach-inline-attributes (nodes      : List)
+                               (attributes : List)) => List
   (if (or (null? nodes) (null? attributes)) nodes
-      (let (node (:- (car nodes) djot-node))
+      (let (node (car nodes) :- djot-node)
         (cond
          ((djot-text? node)
           (using (node :- djot-text)
@@ -725,12 +725,12 @@
 (def (inline-nodes (parser : inline-parser)
                    (start  : :fixnum)
                    (end    : :fixnum)
-                   (depth  : :fixnum)) => :list
+                   (depth  : :fixnum)) => List
   (when (> depth 512)
     (raise/context (DjotResourceError "Djot nesting limit exceeded"
                                       irritants: [depth: depth limit: 512])
                    where: inline-nodes))
-  (let loop ((i start) (nodes [])) => :list
+  (let loop ((i start) (nodes [])) => List
     (if (= i end) (reverse nodes)
         (let* ((token (inline-token-at parser i))
                (kind (inline-token-kind token))
@@ -740,7 +740,7 @@
            ((or (eq? kind 'text) (eq? kind 'escaped-text))
             ;; The ignored backslash remains a boundary before an escaped token;
             ;; following contiguous text belongs to its attribute target.
-            (let text ((j (+ i 1)) (stop (inline-token-end token))) => :list
+            (let text ((j (+ i 1)) (stop (inline-token-end token))) => List
               (if (and (< j end) (eq? (inline-token-kind (inline-token-at parser j)) 'text)
                        (= stop (inline-token-start (inline-token-at parser j))))
                 (text (+ j 1) (inline-token-end (inline-token-at parser j)))
@@ -748,7 +748,7 @@
                                               (inline-text parser (inline-token-start token) stop))
                               nodes)))))
            ((eq? kind 'attributes)
-            (let groups ((j i) (attrs [])) => :list
+            (let groups ((j i) (attrs [])) => List
               (if (and (< j end) (eq? (inline-token-kind (inline-token-at parser j)) 'attributes))
                 (groups (+ j 1) (cons (inline-token-attributes (inline-token-at parser j)) attrs))
                 ;; Each token already contains unique, ordered attribute keys.
@@ -777,9 +777,9 @@
            (else (loop (+ i 1) (cons (inline-atom parser token) nodes))))))))
 
 (def (parse-inlines (input      : :string)
-                    (slices     : :list)
+                    (slices     : List)
                     (locations? : :boolean)
-                    literal-attributes-until: (literal-attributes-until : :fixnum := 0)) => :list
+                    literal-attributes-until: (literal-attributes-until : :fixnum := 0)) => List
   (let (parser (new-inline-parser input slices locations?))
     (scan-inline-tokens! parser literal-attributes-until)
     (when (and (> (inline-parser-count parser) 0)

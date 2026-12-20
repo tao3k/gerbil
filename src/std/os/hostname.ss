@@ -11,7 +11,7 @@
   => :string
   (if +hostname+
     (: +hostname+ :string)
-    (let (name (:- (gethostname) :string))
+    (let (name (gethostname) :- :string)
       (set! +hostname+ name)
       name)))
 

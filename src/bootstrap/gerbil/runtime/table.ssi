@@ -8,8 +8,16 @@ namespace: #f
          (%#define-runtime __table::t __table::t)
          (%#define-runtime raw-table? raw-table?)
          (%#define-runtime &raw-table-table &raw-table-table)
-         (%#define-runtime &raw-table-count &raw-table-count)
-         (%#define-runtime &raw-table-free &raw-table-free)
+         (%#define-runtime
+          &raw-table-count
+          &raw-table-count
+          type:
+          (%#ref gerbil/runtime/table~0~types#&raw-table-count))
+         (%#define-runtime
+          &raw-table-free
+          &raw-table-free
+          type:
+          (%#ref gerbil/runtime/table~0~types#&raw-table-free))
          (%#define-runtime &raw-table-hash &raw-table-hash)
          (%#define-runtime &raw-table-test &raw-table-test)
          (%#define-runtime &raw-table-seed &raw-table-seed)
@@ -30,7 +38,11 @@ namespace: #f
                            (%#define-runtime
                             make-raw-table__1
                             make-raw-table__1)
-                           (%#define-runtime make-raw-table make-raw-table)))
+                           (%#define-runtime
+                            make-raw-table
+                            make-raw-table
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-raw-table))))
          (%#begin (%#define-runtime
                    make-raw-table/lock__%
                    make-raw-table/lock__%)
@@ -39,7 +51,9 @@ namespace: #f
                             make-raw-table/lock__0)
                            (%#define-runtime
                             make-raw-table/lock
-                            make-raw-table/lock)))
+                            make-raw-table/lock
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-raw-table/lock))))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/runtime/table~1")))
@@ -62,7 +76,11 @@ namespace: #f
          (%#define-runtime raw-table-copy/lock raw-table-copy/lock)
          (%#begin (%#define-runtime raw-table-new__% raw-table-new__%)
                   (%#begin (%#define-runtime raw-table-new__0 raw-table-new__0)
-                           (%#define-runtime raw-table-new raw-table-new)))
+                           (%#define-runtime
+                            raw-table-new
+                            raw-table-new
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#raw-table-new))))
          (%#define-runtime raw-table-clear! raw-table-clear!)
          (%#define-runtime raw-table-clear!/lock raw-table-clear!/lock)
          (%#define-runtime __raw-table-set! __raw-table-set!)
@@ -80,7 +98,11 @@ namespace: #f
          (%#begin (%#define-runtime make-eq-table__% make-eq-table__%)
                   (%#begin (%#define-runtime make-eq-table__0 make-eq-table__0)
                            (%#define-runtime make-eq-table__1 make-eq-table__1)
-                           (%#define-runtime make-eq-table make-eq-table)))
+                           (%#define-runtime
+                            make-eq-table
+                            make-eq-table
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-eq-table))))
          (%#begin (%#define-runtime
                    make-eq-table/lock__%
                    make-eq-table/lock__%)
@@ -92,7 +114,9 @@ namespace: #f
                             make-eq-table/lock__1)
                            (%#define-runtime
                             make-eq-table/lock
-                            make-eq-table/lock)))
+                            make-eq-table/lock
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-eq-table/lock))))
          (%#define-runtime eq-table-ref eq-table-ref)
          (%#define-runtime eq-table-ref/lock eq-table-ref/lock)
          (%#define-runtime __eq-table-set! __eq-table-set!)
@@ -110,7 +134,11 @@ namespace: #f
                            (%#define-runtime
                             make-eqv-table__1
                             make-eqv-table__1)
-                           (%#define-runtime make-eqv-table make-eqv-table)))
+                           (%#define-runtime
+                            make-eqv-table
+                            make-eqv-table
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-eqv-table))))
          (%#begin (%#define-runtime
                    make-eqv-table/lock__%
                    make-eqv-table/lock__%)
@@ -122,7 +150,9 @@ namespace: #f
                             make-eqv-table/lock__1)
                            (%#define-runtime
                             make-eqv-table/lock
-                            make-eqv-table/lock)))
+                            make-eqv-table/lock
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-eqv-table/lock))))
          (%#define-runtime eqv-table-ref eqv-table-ref)
          (%#define-runtime eqv-table-ref/lock eqv-table-ref/lock)
          (%#define-runtime __eqv-table-set! __eqv-table-set!)
@@ -144,7 +174,9 @@ namespace: #f
                             make-symbolic-table__1)
                            (%#define-runtime
                             make-symbolic-table
-                            make-symbolic-table)))
+                            make-symbolic-table
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-symbolic-table))))
          (%#begin (%#define-runtime
                    make-symbolic-table/lock__%
                    make-symbolic-table/lock__%)
@@ -156,7 +188,9 @@ namespace: #f
                             make-symbolic-table/lock__1)
                            (%#define-runtime
                             make-symbolic-table/lock
-                            make-symbolic-table/lock)))
+                            make-symbolic-table/lock
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-symbolic-table/lock))))
          (%#define-runtime symbolic-table-ref symbolic-table-ref)
          (%#define-runtime symbolic-table-ref/lock symbolic-table-ref/lock)
          (%#define-runtime __symbolic-table-set! __symbolic-table-set!)
@@ -180,7 +214,9 @@ namespace: #f
                             make-string-table__1)
                            (%#define-runtime
                             make-string-table
-                            make-string-table)))
+                            make-string-table
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-string-table))))
          (%#begin (%#define-runtime
                    make-string-table/lock__%
                    make-string-table/lock__%)
@@ -192,7 +228,9 @@ namespace: #f
                             make-string-table/lock__1)
                            (%#define-runtime
                             make-string-table/lock
-                            make-string-table/lock)))
+                            make-string-table/lock
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-string-table/lock))))
          (%#define-runtime string-table-ref string-table-ref)
          (%#define-runtime string-table-ref/lock string-table-ref/lock)
          (%#define-runtime __string-table-set! __string-table-set!)
@@ -214,7 +252,9 @@ namespace: #f
                             make-immediate-table__1)
                            (%#define-runtime
                             make-immediate-table
-                            make-immediate-table)))
+                            make-immediate-table
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-immediate-table))))
          (%#begin (%#define-runtime
                    make-immediate-table/lock__%
                    make-immediate-table/lock__%)
@@ -226,7 +266,9 @@ namespace: #f
                             make-immediate-table/lock__1)
                            (%#define-runtime
                             make-immediate-table/lock
-                            make-immediate-table/lock)))
+                            make-immediate-table/lock
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-immediate-table/lock))))
          (%#define-runtime immediate-table-ref immediate-table-ref)
          (%#define-runtime immediate-table-ref/lock immediate-table-ref/lock)
          (%#define-runtime __immediate-table-set! __immediate-table-set!)
@@ -242,6 +284,7 @@ namespace: #f
           immediate-table-delete!/lock
           immediate-table-delete!/lock)
          (%#define-runtime unused-obj unused-obj)
+         (%#define-runtime deleted-obj deleted-obj)
          (%#define-syntax probe-step |[:0:]#probe-step|)
          (%#define-syntax __table-ref |[:0:]#__table-ref|)
          (%#define-syntax __table-set! |[:0:]#__table-set!|)
@@ -260,7 +303,11 @@ namespace: #f
                   (%#begin (%#define-runtime make-gc-table__0 make-gc-table__0)
                            (%#define-runtime make-gc-table__1 make-gc-table__1)
                            (%#define-runtime make-gc-table__2 make-gc-table__2)
-                           (%#define-runtime make-gc-table make-gc-table)))
+                           (%#define-runtime
+                            make-gc-table
+                            make-gc-table
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-gc-table))))
          (%#begin (%#define-runtime
                    make-gc-table/lock__%
                    make-gc-table/lock__%)
@@ -272,7 +319,9 @@ namespace: #f
                             make-gc-table/lock__1)
                            (%#define-runtime
                             make-gc-table/lock
-                            make-gc-table/lock)))
+                            make-gc-table/lock
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#make-gc-table/lock))))
          (%#define-syntax do-gc-table-lock |[:0:]#do-gc-table-lock|)
          (%#define-runtime __gc-table-immediate __gc-table-immediate)
          (%#define-runtime __gc-table-new __gc-table-new)
@@ -290,10 +339,18 @@ namespace: #f
          (%#define-runtime gc-table-for-each/lock gc-table-for-each/lock)
          (%#begin (%#define-runtime table-new__% table-new__%)
                   (%#begin (%#define-runtime table-new__0 table-new__0)
-                           (%#define-runtime table-new table-new)))
+                           (%#define-runtime
+                            table-new
+                            table-new
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#table-new))))
          (%#begin (%#define-runtime gc-table-new__% gc-table-new__%)
                   (%#begin (%#define-runtime gc-table-new__0 gc-table-new__0)
-                           (%#define-runtime gc-table-new gc-table-new)))
+                           (%#define-runtime
+                            gc-table-new
+                            gc-table-new
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#gc-table-new))))
          (%#define-runtime gc-table-copy gc-table-copy)
          (%#define-runtime gc-table-copy/lock gc-table-copy/lock)
          (%#define-runtime gc-table-clear! gc-table-clear!)
@@ -301,7 +358,14 @@ namespace: #f
          (%#define-runtime gc-table-length gc-table-length)
          (%#define-runtime gc-table-length/lock gc-table-length/lock)
          (%#define-runtime __object-eq-hash-lock __object-eq-hash-lock)
-         (%#define-runtime __object-eq-hash-next __object-eq-hash-next)
+         (%#define-runtime
+          __object-eq-hash-next
+          __object-eq-hash-next
+          mutable:
+          #t)
          (%#define-runtime __object-eq-hash __object-eq-hash)
-         (%#define-runtime __object->eq-hash __object->eq-hash))
+         (%#define-runtime __object->eq-hash __object->eq-hash)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/runtime/table~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/table~0"))

@@ -9,6 +9,7 @@
         :std/text/pregexp)
 (export aws4-canonical-query-string
         aws4-canonical-request
+        aws4-sign-request
         aws4-sign
         aws4-auth)
 
@@ -23,7 +24,8 @@
        (with-output-to-string [] (cut display value))))
     ""))
 
-(def (canonical-field<? a b)
+(def (canonical-field<? (a :- (Pair :string :string))
+                        (b :- (Pair :string :string)))
   => :boolean
   (let ((a-key (car a))
         (b-key (car b)))
@@ -32,7 +34,7 @@
              (string<? (cdr a) (cdr b))))))
 
 ;; Encode and sort a query exactly as it appears in the signed request target.
-(def (aws4-canonical-query-string (query : :list))
+(def (aws4-canonical-query-string (query : (AList :string :t)))
   => :string
   (let (fields
         (list-sort
@@ -47,15 +49,19 @@
           fields)
      "&")))
 
-(def (canonical-header<? a b)
+(def (canonical-header<? (a :- (Pair :string :string))
+                         (b :- (Pair :string :string)))
   => :boolean
   (string<? (car a) (car b)))
 
 (def header-whitespace (pregexp "[ \t\r\n]+"))
 
-(def (canonicalized-headers (headers : :list))
-  => :list
-  (let (values-by-name (make-hash-table))
+(definstance HeaderValues (Table :string (List :string)))
+
+(def (canonicalized-headers (headers :- (AList :string :string)))
+  => (:- (AList :string :string))
+  (let ((values-by-name (:> HeaderValues (make-hash-table-string)))
+        (fields []))
     (for-each
      (lambda (header)
        (let ((name (string-downcase (car header)))
@@ -63,44 +69,58 @@
                      (filter (lambda (word) (not (string-empty? word)))
                              (pregexp-split header-whitespace (cdr header)))
                      " ")))
-         (hash-put! values-by-name name
-                    (cons value (hash-ref values-by-name name [])))))
+         (values-by-name.set! name (cons value (values-by-name.ref name [])))))
      headers)
     ;; Merge case-insensitive duplicates in wire order, then sort field names.
-    (list-sort
-     canonical-header<?
-     (map (lambda (name)
-            (cons name (string-join (reverse (hash-ref values-by-name name)) ",")))
-          (hash-keys values-by-name)))))
+    (values-by-name.for-each
+     (lambda (name values)
+       (set! fields (cons (cons name (string-join (reverse values) ",")) fields))))
+    (list-sort canonical-header<? fields)))
 
-(def (canonical-headers (headers : :list))
+(def (canonical-headers (fields :- (AList :string :string)))
   => :string
-  (apply string-append
-         (map (lambda (header)
-                (string-append (car header) ":" (cdr header) "\n"))
-              (canonicalized-headers headers))))
+  (string-join
+   (map (lambda (header)
+          (string-append (car header) ":" (cdr header) "\n"))
+        fields)
+   ""))
 
-(def (signed-headers (headers : :list))
+(def (signed-headers (fields :- (AList :string :string)))
   => :string
-  (string-join (map car (canonicalized-headers headers)) ";"))
+  (string-join (map car fields) ";"))
 
-;; Create the canonical request string used by AWS Signature Version 4.
+;; Use the same encoded query in the request target and the same sorted
+;; header names in Authorization as in the canonical request.
+(def (canonical-request (verb    :- :symbol)
+                        (uri     :- :string)
+                        (query   :- (AList :string :t))
+                        (headers :- (AList :string :string))
+                        (hash    :- :u8vector))
+  => (Values :string :string :string)
+  (let* ((encoded (aws4-canonical-query-string query))
+         (fields (canonicalized-headers headers))
+         (names (signed-headers fields)))
+    (values
+     (string-append (symbol->string verb) "\n"
+                    uri "\n"
+                    encoded "\n"
+                    (canonical-headers fields) "\n"
+                    names "\n"
+                    (hex-encode hash))
+     encoded names)))
+
 (def (aws4-canonical-request
-      verb: (verb : :symbol)
-      uri: (uri : :string)
-      query: (query : :list)
-      headers: (headers : :list)
-      hash: (hash : :u8vector))
+      verb:    (verb    : :symbol)
+      uri:     (uri     : :string)
+      query:   (query   : (AList :string :t))
+      headers: (headers : (AList :string :string))
+      hash:    (hash    : :u8vector))
   => :string
-  (string-append
-   (symbol->string verb) "\n"
-   uri "\n"
-   (aws4-canonical-query-string query) "\n"
-   (canonical-headers headers) "\n"
-   (signed-headers headers) "\n"
-   (hex-encode hash)))
+  (let ((values request encoded names) (canonical-request verb uri query headers hash))
+    request))
 
-(def (signing-key (scope : :string) (secret-key : :string))
+(def (signing-key (scope      : :string)
+                  (secret-key : :string))
   => :u8vector
   (match (string-split scope #\/)
     ([date region service]
@@ -116,8 +136,8 @@
     (else
      (error "Bad request scope; expected date/region/service" scope))))
 
-(def (string-to-sign (scope : :string)
-                     (request : :string)
+(def (string-to-sign (scope     : :string)
+                     (request   : :string)
                      (timestamp : :string))
   => :string
   (string-append "AWS4-HMAC-SHA256\n"
@@ -126,25 +146,49 @@
                  (hex-encode (sha256 (string->utf8 request)))))
 
 ;; Calculate a signature for a canonical request.
-(def (aws4-sign (scope : :string)
-                (request : :string)
-                (timestamp : :string)
+(def (aws4-sign (scope      : :string)
+                (request    : :string)
+                (timestamp  : :string)
                 (secret-key : :string))
   => :u8vector
   (hmac-sha256 (signing-key scope secret-key)
                (string->utf8 (string-to-sign scope request timestamp))))
 
 ;; Build the Authorization header value for a canonical request.
-(def (aws4-auth (scope : :string)
-                (request : :string)
-                (timestamp : :string)
-                (headers : :list)
+(def (aws4-auth (scope      : :string)
+                (request    : :string)
+                (timestamp  : :string)
+                (headers    : (AList :string :string))
                 (secret-key : :string)
                 (access-key : :string))
+  => :string
+  (authorization scope request timestamp (signed-headers (canonicalized-headers headers))
+                 secret-key access-key))
+
+(def (authorization (scope      :- :string)
+                    (request    :- :string)
+                    (timestamp  :- :string)
+                    (names      :- :string)
+                    (secret-key :- :string)
+                    (access-key :- :string))
   => :string
   (string-append
    "AWS4-HMAC-SHA256 "
    "Credential=" access-key "/" scope "/aws4_request,"
-   "SignedHeaders=" (signed-headers headers) ","
+   "SignedHeaders=" names ","
    "Signature=" (hex-encode
                   (aws4-sign scope request timestamp secret-key))))
+
+;; Return the query string and Authorization value for the HTTP client.
+(def (aws4-sign-request (scope      : :string)
+                        (timestamp  : :string)
+                        (secret-key : :string)
+                        (access-key : :string)
+                        verb:    (verb    : :symbol)
+                        uri:     (uri     : :string)
+                        query:   (query   : (AList :string :t))
+                        headers: (headers : (AList :string :string))
+                        hash:    (hash    : :u8vector))
+  => (Values :string :string)
+  (let ((values request encoded names) (canonical-request verb uri query headers hash))
+    (values encoded (authorization scope request timestamp names secret-key access-key))))

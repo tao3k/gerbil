@@ -27,6 +27,7 @@ namespace: gx
 ;;   then syntax is residualized to core expanded form
 ;;   else syntax is evaled to quoted compile-time value
 (def (core-expand-begin-syntax% stx)
+  (def pending-types [])
   (def (expand-special hd K rest r)
     (let (K* (lambda (e) (K rest (cons e r))))
       (core-syntax-case hd (%#begin-syntax
@@ -56,12 +57,19 @@ namespace: gx
          (K* (core-expand-define-syntax% hd)))
         ((%#define-alias . _)
          (K* (core-expand-define-alias% hd)))
+        ((%#define-runtime id eid . props)
+         (and (identifier? id) (identifier? eid) (stx-list? props)
+              (not (stx-null? props)))
+         (let (head (core-expand-define-runtime% (core-cons '%#define-runtime [id eid])))
+           (set! pending-types
+             (core-bind-head-properties! (resolve-identifier id) props pending-types #t))
+           (K* head)))
         ((%#define-runtime . _)
          (K* (core-expand-define-runtime% hd)))
 	;; TODO generalize for multi-value properties
 	((%#bind-runtime-properties! (id) props)
 	 (let (bind (resolve-identifier id))
-	   (core-bind-runtime-properties! bind props)
+	   (set! pending-types (core-bind-head-properties! bind props pending-types))
 	   (K rest r))))))
 
   (def (eval-body rbody)
@@ -79,8 +87,12 @@ namespace: gx
               (lp rest (cons ehd body) (cons ehd ebody))))
            ((%#begin-syntax . _)
             (lp rest (cons hd body) ebody))
+           ((form . _)
+            (core-bound-identifier? form special-form-binding?)
+            (lp rest (cons hd body) (cons hd ebody)))
            (else
-            (lp rest (cons hd body) (cons hd ebody)))))
+            (let (expr (core-expand-expression hd))
+              (lp rest (cons expr body) (cons expr ebody))))))
         (else
          (values body
                  (eval-syntax*
@@ -89,7 +101,10 @@ namespace: gx
                    (stx-source stx))))))))
 
   (parameterize ((current-expander-phi (fx1+ (current-expander-phi))))
-    (let (rbody (core-expand-block stx expand-special #f))
+    (let (rbody (core-expand-block stx expand-special #f
+                   (lambda (expr)
+                     (if (null? pending-types) (core-expand-expression expr) expr))))
+      (core-bind-pending-types! pending-types)
       (let-values (((expanded-body value) (eval-body rbody)))
         (core-quote-syntax
          (if (module-context? (current-expander-context))
@@ -278,7 +293,7 @@ namespace: gx
           (stx-list? props))
      (let* ((eid (stx-e binding-id))
             (bind (core-bind-runtime-reference! id eid)))
-       (core-bind-runtime-properties! bind props)
+       (core-bind-runtime-properties! bind props #t)
        (core-quote-syntax
         [(core-quote-syntax '%#define-runtime)
          (core-quote-syntax id)
@@ -296,7 +311,38 @@ namespace: gx
        (core-bind-runtime-properties! bind props)
        (core-cons '%#begin [])))))
 
-(def (core-bind-runtime-properties! bind props)
+;; Keep macro and ordinary properties available during head expansion. Named
+;; types can refer forward within this block and resolve after its syntax heads.
+(def (core-bind-head-properties! bind props pending (interface? #f))
+  (let loop ((rest props) (other []) (pending pending))
+    (core-syntax-case rest ()
+      ((key expr . tail)
+       (memq (stx-e key) '(type: constructor-result: inferred-type:))
+       (loop tail other (cons (cons bind [key expr]) pending)))
+      ((key expr . tail)
+       (loop tail (cons* expr key other) pending))
+      (()
+       (begin
+         (unless (null? other)
+           (core-bind-runtime-properties! bind (reverse! other) interface?))
+         pending)))))
+
+(def (core-bind-pending-types! pending)
+  ;; Resolve declared procedure results before asking about initializers that
+  ;; call those procedures. Visit inferred initializers in definition order.
+  (let (entries (reverse! pending))
+    (for-each
+      (lambda (entry)
+        (when (not (stx-eq? (cadr entry) inferred-type:))
+          (core-bind-runtime-properties! (car entry) (cdr entry))))
+      entries)
+    (for-each
+      (lambda (entry)
+        (when (stx-eq? (cadr entry) inferred-type:)
+          (core-bind-runtime-properties! (car entry) (cdr entry))))
+      entries)))
+
+(def (core-bind-runtime-properties! bind props (interface? #f))
   (def (eval-prop prop)
     (eval-expression+1 prop))
 
@@ -306,12 +352,20 @@ namespace: gx
        (stx-keyword? key)
        (let (key (stx-e key))
          (case key
+           ((mutable:)
+            (unless (and interface? (module-binding? bind) (eq? (stx-e prop) #t))
+              (raise-syntax-error #f "Mutability is established by set! in the defining module" rest))
+            (&runtime-binding-mutable?-set! bind #t)
+            (loop rest props))
            ((macro:)
             (runtime-binding-macro-set! bind
                                         (if (identifier? prop)
                                           (core-quote-syntax prop)
                                           (eval-prop prop)))
             (loop rest props))
+           ((inferred-type:)
+            (let (type (eval-prop prop))
+              (loop rest (if type (cons* type key props) props))))
            ((type:)
             (runtime-binding-type-set! bind
                                        (eval-prop prop))
@@ -320,7 +374,7 @@ namespace: gx
             (loop rest (cons* (eval-prop prop) key props))))))
       (()
        (unless (null? props)
-         (binding-properties-set! bind (reverse! props)))))))
+         (binding-properties-set! bind (foldl cons (or (binding-properties bind) []) props)))))))
 
 
 ;; (%#define-syntax id expr)
@@ -416,20 +470,24 @@ namespace: gx
        (stx-andmap (lambda (bind)
                      (core-syntax-case bind ()
                        ((hd _) (core-bind-values? hd))
+                       (((id) _ . props) (and (identifier? id) (stx-plist? props)))
                        (else #f)))
                    stx)))
 
 (def (core-expand-let-bind-expression bind)
   (core-syntax-case bind ()
-    ((_ expr) (core-expand-expression expr))))
+    ((_ expr . _) (core-expand-expression expr))))
 
 (def (core-expand-let-bind-values! bind)
   (core-syntax-case bind ()
-    ((hd _) (core-bind-values! hd))))
+    ((hd _) (core-bind-values! hd))
+    (((id) _ . props)
+     (let (binding (core-bind-runtime! id))
+       (core-bind-runtime-properties! binding props)))))
 
 (def (core-expand-let-bind-quote bind expr)
   (core-syntax-case bind ()
-    ((hd _) [(core-quote-bind-values hd) expr])))
+    ((hd _ . _) [(core-quote-bind-values hd) expr])))
 
 (def (core-expand-let-syntax% stx)
   (core-syntax-case stx ()
@@ -544,11 +602,32 @@ namespace: gx
   (core-syntax-case stx ()
     ((_ id expr)
      (identifier? id)
-     (core-quote-syntax
-      [(core-quote-syntax '%#set!)
-       (core-quote-runtime-ref id stx)
-       (core-expand-expression expr)]
-      (stx-source stx)))))
+     (let* ((bind (resolve-identifier id))
+            (type (and (runtime-binding? bind) (&runtime-binding-type bind)))
+            (check (and type (method-ref type ':check-assignment)))
+            (module? (module-binding? bind))
+            (own? (and module? (eq? (&module-binding-context bind) (core-context-top)))))
+       (cond
+        ((or (extern-binding? bind)
+             (and (not bind) (core-extern-symbol? (stx-e id))))
+         (raise-syntax-error #f "Cannot assign an extern binding" stx id))
+        ((and module? (not own?) (not (&runtime-binding-mutable? bind)))
+         (raise-syntax-error #f "Cannot assign an imported binding without a set! in its defining module" stx id))
+        ((and module? (not own?) (not check))
+         (raise-syntax-error #f "Imported assignment requires a declared binding type; use a setter from the defining module" stx id)))
+       ;; The lexical checker returns the value after applying the predicate
+       ;; in its declaration scope. A declared type can then adapt that value.
+       (let* ((target (core-quote-runtime-ref id stx))
+              (guard (and (local-binding? bind)
+                          (&binding-properties bind)
+                          (pgetq check-assignment: (&binding-properties bind))))
+              (value (if guard (core-list '%#call guard expr) expr))
+              (rhs (core-expand-expression (if check (check type id value) value))))
+         (when (runtime-binding? bind)
+           (&runtime-binding-mutable?-set! bind #t))
+         (core-quote-syntax
+          [(core-quote-syntax '%#set!) target rhs]
+          (stx-source stx)))))))
 
 ;;; macros
 (def (macro-expand-extern stx)
@@ -616,6 +695,9 @@ namespace: gx
       ((ids expr)
        (stx-andmap identifier? ids)
        [(stx-map identity ids) expr])
+      (((id) expr . props)
+       (and (identifier? id) (stx-plist? props))
+       [[id] expr :: props])
       (else
        (raise-syntax-error #f "Bad syntax; malformed binding" stx bind))))
 
@@ -642,17 +724,16 @@ namespace: gx
 
 ;;; user identifiers
 (def (free-identifier=? xid yid)
-  (let ((xe (resolve-identifier xid))
-        (ye (resolve-identifier yid)))
-    (cond
-     ((and xe ye)                       ; both bound
-      (or (eq? xe ye)
-          (and (binding? xe)
-               (binding? ye)
-               (eq? (&binding-id xe) (&binding-id ye)))))
-     ((or xe ye) #f)                    ; one bound
-     (else                              ; none bound
-      (stx-eq? xid yid)))))
+  (compile-resolved-identifier=? xid yid (resolve-identifier xid) (resolve-identifier yid)))
+
+(def (compile-resolved-identifier=? xid yid xe ye)
+  (cond
+   ((and xe ye)
+    (or (eq? xe ye)
+        (and (binding? xe) (binding? ye)
+             (eq? (&binding-id xe) (&binding-id ye)))))
+   ((or xe ye) #f)
+   (else (stx-eq? xid yid))))
 
 (def (bound-identifier=? xid yid)
   (def (context e)
@@ -727,14 +808,24 @@ namespace: gx
              (runtime-binding? bind)))))
 
 (def (core-quote-runtime-ref id form)
-  (let (bind (resolve-identifier id))
+  (let* ((sealed (sealed-syntax-unwrap id))
+         ;; Give a macro's shared quote a separate terminal occurrence.
+         (ref (if sealed
+                (make-syntax-quote (&AST-e sealed) (&AST-source sealed)
+                                   (&syntax-quote-context sealed) (&syntax-quote-marks sealed) #f)
+                (core-quote-syntax id)))
+         ;; Preserve any binding the shared quote already carries at this phase.
+         ;; Only the returned occurrence gets pinned.
+         (phi (current-expander-phi))
+         (bind (resolve-identifier (or sealed ref) phi)))
     (cond
      ((runtime-binding? bind)
-      (core-quote-syntax id))
+      (&syntax-quote-binding-set! ref (if (fxzero? phi) bind (cons phi bind)))
+      ref)
      ((not bind)
       (if (or (core-context-rebind? (core-context-top))
               (core-extern-symbol? (stx-e id)))
-        (core-quote-syntax id)
+        ref
         (raise-syntax-error #f "Reference to unbound identifier" form id)))
      (else
       (raise-syntax-error #f "Bad syntax; not a runtime binding" form id)))))

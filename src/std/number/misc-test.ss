@@ -4,6 +4,7 @@
 ;;; :std/number/misc test
 
 (import :std/test
+        (only-in :std/error contract-violation-error?)
         (only-in :std/format printf)
         (only-in :std/list/list-builder with-list-builder)
         :std/number/misc)
@@ -280,6 +281,9 @@
           (begin (check (mult-expt-mod a x e n) => v)
                  (check (modulo (* a (expt x e)) n) => v)
                  (when (= a 1) (check (expt-mod x e n) => v))) ...))
+      (check (expt-mod 2 3 0) => 8)
+      (check (expt-mod -1 -3 0) => -1)
+      (check-exception (expt-mod 2 -1 0) contract-violation-error?)
       (checks (5548434740920451074 666 2 1000 (1- (expt 2 63))))
       (checks (36028797018963968 1 2 1000 (1- (expt 2 63))))
       (check (expt-mod 11954315054660605640 24 849105756568661461) => 645500962309081550)

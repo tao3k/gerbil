@@ -9,7 +9,13 @@ namespace: #f
           :gerbil/runtime/control)
          (%#define-runtime gerbil-version-string gerbil-version-string)
          (%#define-runtime gerbil-system-manifest gerbil-system-manifest)
-         (%#define-runtime __build-manifest __build-manifest)
+         (%#define-runtime
+          __build-manifest
+          __build-manifest
+          mutable:
+          #t
+          type:
+          (%#ref gerbil/runtime/system~0~types#__build-manifest))
          (%#define-runtime build-manifest build-manifest)
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
@@ -21,6 +27,8 @@ namespace: #f
          (%#define-runtime
           build-manifest-set!
           build-manifest-set!
+          type:
+          (%#ref gerbil/runtime/system~0~types#build-manifest-set!)
           macro:
           @build-manifest-set!)
          (%#define-syntax
@@ -50,10 +58,20 @@ namespace: #f
                            (%#define-runtime
                             display-build-manifest
                             display-build-manifest
+                            type:
+                            (%#ref gerbil/runtime/system~0~types#display-build-manifest)
                             macro:
                             @display-build-manifest)))
-         (%#define-runtime build-manifest/layer build-manifest/layer)
-         (%#define-runtime build-manifest/head build-manifest/head)
+         (%#define-runtime
+          build-manifest/layer
+          build-manifest/layer
+          type:
+          (%#ref gerbil/runtime/system~0~types#build-manifest/layer))
+         (%#define-runtime
+          build-manifest/head
+          build-manifest/head
+          type:
+          (%#ref gerbil/runtime/system~0~types#build-manifest/head))
          (%#define-syntax
           @build-manifest-string
           |[:0:]#@build-manifest-string|)
@@ -75,18 +93,42 @@ namespace: #f
                            (%#define-runtime
                             build-manifest-string
                             build-manifest-string
+                            type:
+                            (%#ref gerbil/runtime/system~0~types#build-manifest-string)
                             macro:
                             @build-manifest-string)))
          (%#define-runtime
           gerbil-system-version-string
-          gerbil-system-version-string)
-         (%#define-runtime __gerbil-greeting __gerbil-greeting)
+          gerbil-system-version-string
+          type:
+          (%#ref gerbil/runtime/system~0~types#gerbil-system-version-string))
+         (%#define-runtime
+          __gerbil-greeting
+          __gerbil-greeting
+          mutable:
+          #t
+          type:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#let-values
+                   (((_g187247_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote :string)
+                             (%#quote #f)
+                             (%#call (%#ref gx#import-module)
+                                     (%#quote (:gerbil/core/mop
+                                               MOP-system-classes)))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g187247_))))
          (%#define-runtime gerbil-greeting gerbil-greeting)
          (%#define-syntax @gerbil-greeting-set! |[:0:]#@gerbil-greeting-set!|)
          (%#define-runtime __gerbil-greeting-set! __gerbil-greeting-set!)
          (%#define-runtime
           gerbil-greeting-set!
           gerbil-greeting-set!
+          type:
+          (%#ref gerbil/runtime/system~0~types#gerbil-greeting-set!)
           macro:
           @gerbil-greeting-set!)
          (%#define-runtime gerbil-system gerbil-system)
@@ -94,5 +136,8 @@ namespace: #f
          (%#define-runtime gerbil-path gerbil-path)
          (%#define-runtime __smp? __smp?)
          (%#define-runtime gerbil-runtime-smp? gerbil-runtime-smp?)
-         (%#define-runtime __DEBUG __DEBUG))
+         (%#define-runtime __DEBUG __DEBUG)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/runtime/system~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/system~0"))

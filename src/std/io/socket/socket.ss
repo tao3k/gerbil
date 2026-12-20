@@ -44,7 +44,7 @@
                     (type     : :fixnum)
                     (proto    : :fixnum)
                     (backlog  : :fixnum)
-                    (sockopts : :list))
+                    (sockopts : (AList SockOpt :t)))
   => SocketDevice
   (let (domain
         (case addr.domain

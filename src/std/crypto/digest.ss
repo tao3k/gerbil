@@ -54,7 +54,7 @@
 (def (digest-copy (digest : Digest))
   => Digest
   (let* ((ctx (digest-context digest))
-         (copy (make-instance (object-class digest))))
+         (copy (make-instance (object-class digest)) :- Digest))
     (with-libcrypto-error digest-copy
       (EVP_MD_CTX_copy (Digest-ctx copy) ctx))
     copy))

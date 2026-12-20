@@ -163,7 +163,8 @@
 
 (implement KeystoreBackend persistent-keystore-impl
   (load-snapshot __persistent-keystore-load-snapshot)
-  (save-snapshot! __persistent-keystore-save-snapshot!)
+  (save-snapshot! (lambda (self snapshot)
+                    (__persistent-keystore-save-snapshot! self snapshot #f)))
   (lock! __persistent-keystore-lock!)
   (unlock! __persistent-keystore-unlock!)
   (close-storage! __persistent-keystore-close-storage!))

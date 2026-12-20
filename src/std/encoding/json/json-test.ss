@@ -324,7 +324,15 @@
       (check-exception (string->json "\"ok\" trailing") true))
 
     (test-case "duplicate keys rejected"
-      (check-exception (string->json "{\"a\":1,\"a\":2}") true))
+      (check-exception (string->json "{\"a\":1,\"a\":2}") true)
+      ;; A false value still counts as a previous occurrence of the key.
+      (for-each
+       (lambda (options)
+         (check-exception (read-json "{\"a\":false,\"a\":2}" options) io-error?))
+       [(JSONReadOptions)
+        (JSONReadOptions key-as-symbol: #t)
+        (JSONReadOptions object-as-hash: #t)
+        (JSONReadOptions object-as-hash: #t key-as-symbol: #t)]))
 
     (test-case "malformed JSON rejected"
       (check-exception (string->json "{")              true)

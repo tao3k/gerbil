@@ -33,7 +33,7 @@ rebootstrap:
 
 rebootstrap-from-scratch:
 	$(MAKE) boot-clean stage0
-	GERBIL_NOOPT=t $(MAKE) mostly-clean stage1
+	GERBIL_BUILD_NOOPT=t $(MAKE) mostly-clean stage1
 	$(MAKE) rebootstrap
 	$(MAKE) boot-clean stage0 stage1
 

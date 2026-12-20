@@ -124,7 +124,7 @@
                (message : :string)) => :void
   (error message offset))
 
-(def (compile-tal (text : :string)) => :list
+(def (compile-tal (text : :string)) => List
   (let (locate (tal-offset-locator text))
     (compile-tal-template (read-tal-template text tal-fail)
                           tal-fail

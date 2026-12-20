@@ -68,7 +68,7 @@
 (def (cipher-copy (cipher : Cipher))
   => Cipher
   (let* ((ctx (cipher-context cipher))
-         (copy (make-instance (object-class cipher))))
+         (copy (make-instance (object-class cipher)) :- Cipher))
     (with-libcrypto-error cipher-copy
       (EVP_CIPHER_CTX_copy (Cipher-ctx copy) ctx))
     copy))

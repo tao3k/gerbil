@@ -8,16 +8,28 @@ namespace: gxc
 (import "../core"
         "../core/expander"
         "../expander"
-        "base" "optimize-base")
+        "base" "optimize-base" "inference" (only-in "optimize-top" compile-inline-rule!))
 (export #t ast-rules ast-case
         syntax with-syntax with-syntax*
         (import: "../core" "../core/expander" "../expander" "optimize-base"))
 
+;; These declarations populate the optimizer tables while compiling builtin
+;; signatures. Generated .ssxi files carry reader data for the corresponding
+;; operations. Keep the tags here in sync with typedecl and read-ssxi! in
+;; optimize.ss.
+(defrules declare-inference-rules ()
+  ((_ (name head premise ...) ...)
+   (let (rules (optimizer-info-inference-rules (current-compile-optimizer-info)))
+     (inference-add-rule! rules 'name 'head '(premise ...)) ...)))
+
+;; Associate an ordinary binding ID with its optimizer type.
 (defrules declare-type ()
   ((_ symbol type-expr)
    (identifier? #'symbol)
    (optimizer-declare-type! 'symbol type-expr)))
 
+;; Register the class layout under its descriptor binding so instance types can
+;; refer to it by name.
 (defrules declare-class ()
   ((_ symbol type-expr)
    (identifier? #'symbol)
@@ -27,6 +39,8 @@ namespace: gxc
   ((_ (symbol type) ...)
    (begin (declare-type symbol type) ...)))
 
+;; Record a selector's implementation on its class. The optional flag controls
+;; replacement of an existing registration.
 (defrules declare-method ()
   ((_ type-t method symbol rebind?)
    (and (identifier? #'type-t)
@@ -58,6 +72,12 @@ namespace: gxc
   ((_ type-id)
    (make-!predicate 'type-id)))
 
+(defrule (@instance-predicate type-id)
+  (make-!instance-predicate 'type-id))
+
+(defrule (@interface-satisfiability-predicate type-id)
+  (make-!interface-satisfiability-predicate 'type-id))
+
 (defrules @constructor ()
   ((_ type-id)
    (make-!constructor 'type-id)))
@@ -80,6 +100,8 @@ namespace: gxc
    (make-!interface 'type-id 'methods)))
 
 ;; lambdas
+;; Reconstruct a positional procedure's dispatch information and optional
+;; contract from the declaration.
 (defrules @lambda ()
   ((_ arity dispatch)
    (make-!lambda 'arity 'dispatch))
@@ -110,7 +132,7 @@ namespace: gxc
   ((_ proc rules)
    (let (type (optimizer-lookup-type 'proc))
      (if (!lambda? type)
-       (set! (!lambda-inline type) rules)
+       (compile-inline-rule! type 'rules)
        (displayln "*** WARNING unknown procedure " 'proc "; ignoring inline rule")))))
 
 (defrules declare-primitive-predicates ()
@@ -125,6 +147,8 @@ namespace: gxc
    (begin (declare-primitive-procedure id sig ...)
           (declare-primitive-procedures . rest))))
 
+;; An explicit list of signatures describes an overloaded primitive. Otherwise
+;; the remaining fields describe one arm.
 (defrules declare-primitive-procedure (@list)
   ((_ id (@list sig ...))
    (declare-primitive-case-lambda id sig ...))
@@ -142,6 +166,26 @@ namespace: gxc
       (unless (class-type? klass)
         (raise-syntax-error #f "unknown class" ctx id))))
 
+  ;; Primitive signatures can name a prelude type or a raw class descriptor.
+  ;; Resolve type constructors here, while their hygienic bindings are available.
+  (def (primitive-type-term ctx spec)
+    (def (project type)
+      (match (call-method type ':type)
+        (['application name base . args]
+         (cons* 'application name (project base) (map project args)))
+        (['class _ descriptor . _]
+         (binding-id (resolve-identifier descriptor)))
+        ([(and tag (or 'nullable 'union 'values)) . args]
+         (cons tag (map project args)))
+        (else (raise-syntax-error #f "Unsupported primitive signature type" ctx spec))))
+    (syntax-case spec (:^)
+      ((:^ type) ['soft (primitive-type-term ctx #'type)])
+      (_ (if (or (stx-pair? spec) (type-identifier? spec))
+           (project (resolve-type ctx spec))
+           (begin
+             (verify-class! ctx spec)
+             (stx-e spec))))))
+
   (def (parse-signature ctx proc sig)
     (def (signature-arity args)
       (let loop ((rest args) (count 0))
@@ -152,17 +196,24 @@ namespace: gxc
           (_ [count]))))
 
     (def (make-signature args return effect unchecked)
-      (stx-for-each (cut verify-class! ctx <>) args)
-      (verify-class! ctx return)
+      (def (domain formals)
+        (cond
+         ((stx-pair? formals)
+          (cons (primitive-type-term ctx (stx-car formals)) (domain (stx-cdr formals))))
+         ((stx-null? formals) [])
+         (else (primitive-type-term ctx formals))))
       (when unchecked
         (verify-procedure! ctx unchecked))
-      (let (arity (signature-arity (stx-map stx-e args)))
+      (def soft-rest?
+        (syntax-case args (:^) ((:^ _) #t) (_ #f)))
+      (let (arity (if soft-rest? [0] (signature-arity (stx-map stx-e args))))
         (when effect
           (let (effect (syntax->datum effect))
             (unless (and (list? effect) (andmap symbol? effect))
               (raise-syntax-error #f "bad effect" ctx proc effect))))
         [arity
-         (with-syntax ((args args) (return return) (effect effect) (unchecked unchecked))
+         (with-syntax ((args (if soft-rest? (primitive-type-term ctx args) (domain args))) (return (primitive-type-term ctx return))
+                       (effect effect) (unchecked unchecked))
            #'(make-!signature arguments: 'args
                               return: 'return
                               effect: 'effect
@@ -178,7 +229,7 @@ namespace: gxc
       ((args return effect: effect unchecked:)
        (make-signature #'args #'return #'effect (make-symbol "##" (stx-e proc))))
       ((args return effect: effect unchecked: unchecked-proc)
-       (make-signature #'args #'return #f (stx-e #'unchecked-proc)))
+       (make-signature #'args #'return #'effect (stx-e #'unchecked-proc)))
       ((args return unchecked:)
        (make-signature #'args #'return #f (make-symbol "##" (stx-e proc))))
       ((args return unchecked: unchecked-proc)
@@ -192,8 +243,10 @@ namespace: gxc
           unchecked: (quote unchecked)
           origin: (quote origin))
        (and (stx-e #'unchecked)
-            #'(unchecked (make-!signature return: 'return origin: 'origin)))))))
+            #'(unchecked (make-!signature return: 'return effect: 'effect origin: 'origin)))))))
 
+;; Validate the builtin predicate and the class it establishes before admitting
+;; the declaration.
 (defsyntax (declare-primitive-predicate stx)
   (syntax-case stx ()
     ((_ proc klass)
@@ -203,24 +256,67 @@ namespace: gxc
        (verify-class! stx #'klass)
        #'(declare-type proc (make-!primitive-predicate 'klass))))))
 
-(defsyntax (declare-primitive-lambda stx)
-  (syntax-case stx ()
-    ((_ proc signature ...)
-     (identifier? #'proc)
-     (with-syntax* (((arity sig) (parse-signature stx #'proc #'(signature ...)))
-                    (decl
-                     #'(declare-type proc
-                         (make-!primitive-lambda 'arity #f signature: sig)))
-                    ((values unchecked)
-                     (signature->unchecked-signature #'sig))
-                    (decl-unchecked
-                     (if unchecked
-                       (with-syntax (((proc sig) unchecked))
-                         #'(declare-type proc
-                             (make-!primitive-lambda 'arity #f signature: sig)))
-                       '(begin))))
-       #'(begin decl decl-unchecked)))))
+;; Fall back to the universal domain when a predicate has no known nominal
+;; consequence. The predicate itself still carries the refinement.
+(def (builtin-predicate-type pred)
+  (cond ((unary-predicate-domain pred) => optimizer-lookup-class-name)
+        (else 't::t)))
 
+;; Translate one builtin arm into its callable signature and the additional
+;; predicate facts needed at a checked call.
+(defsyntax (declare-primitive-lambda stx)
+  ;; Named refinements contribute a proof obligation or a postcondition.
+  ;; A bare predicate projects its nominal domain when the declarations load.
+  (def (predicate spec)
+    (syntax-case spec (:~) ((:~ pred . _) #'pred) (_ #f)))
+  (def (nominal spec)
+    (syntax-case spec (:~ :)
+      ((:~ pred) #'t::t)
+      ((:~ pred : type) #'type)
+      (_ spec)))
+  (def (project spec)
+    (syntax-case spec (:~)
+      ((:~ pred) #'(builtin-predicate-type 'pred))
+      (_ ['quote (primitive-type-term stx (nominal spec))])))
+  (syntax-case stx ()
+    ((_ proc formals result option ...)
+     (let* ((fixed? (stx-list? #'formals))
+            (args (and fixed? (stx-map identity #'formals)))
+            (domains (if fixed? (map nominal args) #'formals))
+            (checks (if fixed?
+                      (filter-map (lambda (arg pos)
+                                    (alet (pred (predicate arg)) [pos pred]))
+                        args (iota (length args)))
+                      [])))
+       (with-syntax* (((arity sig) (parse-signature stx #'proc (cons* domains (nominal #'result) #'(option ...))))
+                      ((ctor arguments: a return: r effect: e unchecked: u origin: o) #'sig)
+                      (arguments (if (pair? checks) [#'list (map project args) ...] #'a))
+                      (return (project #'result))
+                      ;; A nominal argument check alone cannot certify a refined argument.
+                      (entry (if (pair? checks) #'(quote #f) #'u))
+                      ((values raw) (signature->unchecked-signature #'sig))
+                      (raw-decl (if raw
+                                  (with-syntax ((id (stx-car raw)))
+                                    #'(declare-type id
+                                        (make-!primitive-lambda 'arity #f signature:
+                                          (make-!signature return: return effect: e origin: o))))
+                                  #'(begin)))
+                      (((pos pred) ...) checks)
+                      (post (cond ((predicate #'result)
+                                   => (lambda (p)
+                                        (with-syntax ((p p))
+                                          #'(declare-inference-rules (proc (result-predicate proc arity p))))))
+                                  (else #'(begin)))))
+         #'(begin
+             (declare-type proc
+               (make-!primitive-lambda 'arity #f signature:
+                 (ctor arguments: arguments return: return effect: e unchecked: entry origin: o)))
+             raw-decl
+             (declare-inference-rules (proc (argument-predicate proc arity pos pred))) ...
+             post))))))
+
+;; Preserve arity order when building a primitive case-lambda. Collect the
+;; corresponding unchecked clauses separately for direct calls to that entry.
 (defsyntax (declare-primitive-case-lambda stx)
   (syntax-case stx ()
     ((_ proc case-signature ...)
@@ -245,7 +341,7 @@ namespace: gxc
                                          effect: (quote effect)
                                          unchecked: (quote unchecked)
                                          origin: (quote origin)))
-                                     (let ((clause #'(make-!primitive-lambda 'arity #f signature: (make-!signature return: 'return origin: 'origin)))
+                                     (let ((clause #'(make-!primitive-lambda 'arity #f signature: (make-!signature return: 'return effect: 'effect origin: 'origin)))
                                            (unchecked (stx-e #'unchecked)))
                                        (loop rest
                                              (or unchecked unchecked-proc)
@@ -263,9 +359,9 @@ namespace: gxc
 (defrules declare-builtin-class ()
   ((_ system: id super)
    (optimizer-declare-builtin-class! 'id (make-!class (class-type-id id) 'super [] #f #f #f #t #f)))
-  ((_ struct: id super slots)
-   (optimizer-declare-builtin-class! 'id (make-!class (class-type-id id) 'super 'slots #f #f #f #f #f)))
   ((_ class: id super slots)
+   (optimizer-declare-builtin-class! 'id (make-!class (class-type-id id) 'super 'slots #f #f #f #f #f)))
+  ((_ struct: id super slots)
    (optimizer-declare-builtin-class! 'id (make-!class (class-type-id id) 'super 'slots #f #t #f #f #f))))
 
 (defrules declare-builtin-classes ()

@@ -20,18 +20,21 @@ namespace: #f
 
 (def unbound-key-error? UnboundKeyError?)
 
-(deftype @HashTable HashTable)
+(deftemplate {K V} Table
+  (interface ()
+    (ref {D} (key : K) (default : D)) => (U V D)
+    (set! (key : K) (value : V)) => :void
+    (update! {D} (key : K) (proc : (Fn ((U V D)) V)) (default : D)) => :void
+    (delete! (key : K)) => :void
+    (for-each (proc : (Fn (K V) :t))) => :void
+    (copy) => :t
+    (new (size-hint :? :fixnum := #f)) => :t
+    (clear!) => :void
+    (length) => :fixnum))
 
-(interface HashTable
-  (ref key default) => :t
-  (set! key value) => :void
-  (update! key (proc : :procedure) default) => :void
-  (delete! key) => :void
-  (for-each (proc : :procedure)) => :void
-  (copy) => @HashTable
-  (new (size-hint :? :fixnum := #f)) => @HashTable
-  (clear!) => :void
-  (length) => :fixnum)
+(definstance HashTable (Table :t :t))
+(definstance StringTable (Table :string :t))
+(definstance SymbolicTable (Table :symbolic :t))
 
 (interface Locker
   (read-lock!) => :void
@@ -39,34 +42,26 @@ namespace: #f
   (write-lock!) => :void
   (write-unlock!) => :void)
 
-(def (wrap-hash (proc : :procedure))
-  (lambda (self)
-    (HashTable (proc self))))
-
-(def (wrap-hash-new (proc : :procedure))
-  (lambda (self (size-hint #f))
-    (HashTable (proc self size-hint))))
-
 ;; raw/builtin table methods
-(bind-method! __table::t 'HashTable::ref raw-table-ref)
-(bind-method! __table::t 'HashTable::set! raw-table-set!)
-(bind-method! __table::t 'HashTable::update! raw-table-update!)
-(bind-method! __table::t 'HashTable::delete! raw-table-delete!)
-(bind-method! __table::t 'HashTable::for-each raw-table-for-each)
-(bind-method! __table::t 'HashTable::length &raw-table-count)
-(bind-method! __table::t 'HashTable::copy (wrap-hash raw-table-copy))
-(bind-method! __table::t 'HashTable::new (wrap-hash-new raw-table-new))
-(bind-method! __table::t 'HashTable::clear! raw-table-clear!)
+(bind-method! __table::t 'Table::template::ref raw-table-ref)
+(bind-method! __table::t 'Table::template::set! raw-table-set!)
+(bind-method! __table::t 'Table::template::update! raw-table-update!)
+(bind-method! __table::t 'Table::template::delete! raw-table-delete!)
+(bind-method! __table::t 'Table::template::for-each raw-table-for-each)
+(bind-method! __table::t 'Table::template::length &raw-table-count)
+(bind-method! __table::t 'Table::template::copy raw-table-copy)
+(bind-method! __table::t 'Table::template::new raw-table-new)
+(bind-method! __table::t 'Table::template::clear! raw-table-clear!)
 
-(bind-method! __gc-table::t 'HashTable::ref gc-table-ref)
-(bind-method! __gc-table::t 'HashTable::set! gc-table-set!)
-(bind-method! __gc-table::t 'HashTable::update! gc-table-update!)
-(bind-method! __gc-table::t 'HashTable::delete! gc-table-delete!)
-(bind-method! __gc-table::t 'HashTable::for-each gc-table-for-each)
-(bind-method! __gc-table::t 'HashTable::length gc-table-length)
-(bind-method! __gc-table::t 'HashTable::copy (wrap-hash gc-table-copy))
-(bind-method! __gc-table::t 'HashTable::new (wrap-hash-new gc-table-new))
-(bind-method! __gc-table::t 'HashTable::clear! gc-table-clear!)
+(bind-method! __gc-table::t 'Table::template::ref gc-table-ref)
+(bind-method! __gc-table::t 'Table::template::set! gc-table-set!)
+(bind-method! __gc-table::t 'Table::template::update! gc-table-update!)
+(bind-method! __gc-table::t 'Table::template::delete! gc-table-delete!)
+(bind-method! __gc-table::t 'Table::template::for-each gc-table-for-each)
+(bind-method! __gc-table::t 'Table::template::length gc-table-length)
+(bind-method! __gc-table::t 'Table::template::copy gc-table-copy)
+(bind-method! __gc-table::t 'Table::template::new gc-table-new)
+(bind-method! __gc-table::t 'Table::template::clear! gc-table-clear!)
 
 (def (gambit-table-update! table key update default)
   (let (result (table-ref table key default))
@@ -78,15 +73,15 @@ namespace: #f
 (def (gambit-table-clear! table)
   (##unchecked-structure-set! table 0 5 #f #f))
 
-(bind-method! (macro-type-table) 'HashTable::ref table-ref)
-(bind-method! (macro-type-table) 'HashTable::set! table-set!)
-(bind-method! (macro-type-table) 'HashTable::update! gambit-table-update!)
-(bind-method! (macro-type-table) 'HashTable::delete! table-set!)
-(bind-method! (macro-type-table) 'HashTable::for-each gambit-table-for-each)
-(bind-method! (macro-type-table) 'HashTable::length table-length)
-(bind-method! (macro-type-table) 'HashTable::copy (wrap-hash table-copy))
-(bind-method! (macro-type-table) 'HashTable::new (wrap-hash-new table-new))
-(bind-method! (macro-type-table) 'HashTable::clear! gambit-table-clear!)
+(bind-method! (macro-type-table) 'Table::template::ref table-ref)
+(bind-method! (macro-type-table) 'Table::template::set! table-set!)
+(bind-method! (macro-type-table) 'Table::template::update! gambit-table-update!)
+(bind-method! (macro-type-table) 'Table::template::delete! table-set!)
+(bind-method! (macro-type-table) 'Table::template::for-each gambit-table-for-each)
+(bind-method! (macro-type-table) 'Table::template::length table-length)
+(bind-method! (macro-type-table) 'Table::template::copy table-copy)
+(bind-method! (macro-type-table) 'Table::template::new table-new)
+(bind-method! (macro-type-table) 'Table::template::clear! gambit-table-clear!)
 
 ;; immediate hash-table class; reifies the raw-table type
 (def hash-table::t
@@ -132,6 +127,7 @@ namespace: #f
        #f                            ; class-type-methods
        #f                            ; class-type-specializer
        #f                            ; class-type-interface
+       #f                            ; class-type-initializer
        ))))
 
 ;; immediate gc-hash-table class; reifies the gc-table type
@@ -178,261 +174,171 @@ namespace: #f
        #f                               ; class-type-methods
        #f                               ; class-type-specializer
        #f                               ; class-type-interface
+       #f                               ; class-type-initializer
        ))))
 
 ;; locked hash table; wraps a HashTable instance to lock on primitive operations
-(defstruct locked-hash-table (table lock)
-  final: #t)
-
-;; checked hash table; wraps a HashTable and performs safety checks
-(defstruct checked-hash-table (table key-check)
+(defstruct locked-hash-table
+  ((table :~ Table::instance?)
+   (lock  : Locker))
   final: #t)
 
 ;; specializer types
 (defstruct-type eq-hash-table::t (hash-table::t)
   make-eq-hash-table eq-hash-table?
+  id: eq-hash-table::t
   name: eq-hash-table)
 (defstruct-type eqv-hash-table::t (hash-table::t)
   make-eqv-hash-table eqv-hash-table?
+  id: eqv-hash-table::t
   name: eqv-hash-table)
 (defstruct-type symbol-hash-table::t (hash-table::t)
   make-symbol-hash-table symbol-hash-table?
+  id: symbol-hash-table::t
   name: symbol-hash-table)
 (defstruct-type string-hash-table::t (hash-table::t)
   make-string-hash-table string-hash-table?
+  id: string-hash-table::t
   name: string-hash-table)
 (defstruct-type immediate-hash-table::t (hash-table::t)
   make-immediate-hash-table immediate-hash-table?
+  id: immediate-hash-table::t
   name: immediate-hash-table)
 
-(bind-method! hash-table::t 'HashTable::ref raw-table-ref)
-(bind-method! hash-table::t 'HashTable::set! raw-table-set!)
-(bind-method! hash-table::t 'HashTable::update! raw-table-update!)
-(bind-method! hash-table::t 'HashTable::delete! raw-table-delete!)
-(bind-method! hash-table::t 'HashTable::for-each raw-table-for-each)
-(bind-method! hash-table::t 'HashTable::length &raw-table-count)
-(bind-method! hash-table::t 'HashTable::copy (wrap-hash raw-table-copy))
-(bind-method! hash-table::t 'HashTable::new (wrap-hash-new raw-table-new))
-(bind-method! hash-table::t 'HashTable::clear! raw-table-clear!)
+(bind-method! hash-table::t 'Table::template::ref raw-table-ref)
+(bind-method! hash-table::t 'Table::template::set! raw-table-set!)
+(bind-method! hash-table::t 'Table::template::update! raw-table-update!)
+(bind-method! hash-table::t 'Table::template::delete! raw-table-delete!)
+(bind-method! hash-table::t 'Table::template::for-each raw-table-for-each)
+(bind-method! hash-table::t 'Table::template::length &raw-table-count)
+(bind-method! hash-table::t 'Table::template::copy raw-table-copy)
+(bind-method! hash-table::t 'Table::template::new raw-table-new)
+(bind-method! hash-table::t 'Table::template::clear! raw-table-clear!)
 
-(bind-method! eq-hash-table::t 'HashTable::ref eq-table-ref)
-(bind-method! eq-hash-table::t 'HashTable::set! eq-table-set!)
-(bind-method! eq-hash-table::t 'HashTable::update! eq-table-update!)
-(bind-method! eq-hash-table::t 'HashTable::delete! eq-table-delete!)
+(bind-method! eq-hash-table::t 'Table::template::ref eq-table-ref)
+(bind-method! eq-hash-table::t 'Table::template::set! eq-table-set!)
+(bind-method! eq-hash-table::t 'Table::template::update! eq-table-update!)
+(bind-method! eq-hash-table::t 'Table::template::delete! eq-table-delete!)
 
-(bind-method! eqv-hash-table::t 'HashTable::ref eqv-table-ref)
-(bind-method! eqv-hash-table::t 'HashTable::set! eqv-table-set!)
-(bind-method! eqv-hash-table::t 'HashTable::update! eqv-table-update!)
-(bind-method! eqv-hash-table::t 'HashTable::delete! eqv-table-delete!)
+(bind-method! eqv-hash-table::t 'Table::template::ref eqv-table-ref)
+(bind-method! eqv-hash-table::t 'Table::template::set! eqv-table-set!)
+(bind-method! eqv-hash-table::t 'Table::template::update! eqv-table-update!)
+(bind-method! eqv-hash-table::t 'Table::template::delete! eqv-table-delete!)
 
-(bind-method! symbol-hash-table::t 'HashTable::ref symbolic-table-ref)
-(bind-method! symbol-hash-table::t 'HashTable::set! symbolic-table-set!)
-(bind-method! symbol-hash-table::t 'HashTable::update! symbolic-table-update!)
-(bind-method! symbol-hash-table::t 'HashTable::delete! symbolic-table-delete!)
+(bind-method! symbol-hash-table::t 'Table::template::ref symbolic-table-ref)
+(bind-method! symbol-hash-table::t 'Table::template::set! symbolic-table-set!)
+(bind-method! symbol-hash-table::t 'Table::template::update! symbolic-table-update!)
+(bind-method! symbol-hash-table::t 'Table::template::delete! symbolic-table-delete!)
 
-(bind-method! string-hash-table::t 'HashTable::ref string-table-ref)
-(bind-method! string-hash-table::t 'HashTable::set! string-table-set!)
-(bind-method! string-hash-table::t 'HashTable::update! string-table-update!)
-(bind-method! string-hash-table::t 'HashTable::delete! string-table-delete!)
+(bind-method! string-hash-table::t 'Table::template::ref string-table-ref)
+(bind-method! string-hash-table::t 'Table::template::set! string-table-set!)
+(bind-method! string-hash-table::t 'Table::template::update! string-table-update!)
+(bind-method! string-hash-table::t 'Table::template::delete! string-table-delete!)
 
-(bind-method! immediate-hash-table::t 'HashTable::ref immediate-table-ref)
-(bind-method! immediate-hash-table::t 'HashTable::set! immediate-table-set!)
-(bind-method! immediate-hash-table::t 'HashTable::update! immediate-table-update!)
-(bind-method! immediate-hash-table::t 'HashTable::delete! immediate-table-delete!)
+(bind-method! immediate-hash-table::t 'Table::template::ref immediate-table-ref)
+(bind-method! immediate-hash-table::t 'Table::template::set! immediate-table-set!)
+(bind-method! immediate-hash-table::t 'Table::template::update! immediate-table-update!)
+(bind-method! immediate-hash-table::t 'Table::template::delete! immediate-table-delete!)
 
-(bind-method! gc-hash-table::t 'HashTable::ref gc-table-ref)
-(bind-method! gc-hash-table::t 'HashTable::set! gc-table-set!)
-(bind-method! gc-hash-table::t 'HashTable::update! gc-table-update!)
-(bind-method! gc-hash-table::t 'HashTable::delete! gc-table-delete!)
-(bind-method! gc-hash-table::t 'HashTable::for-each gc-table-for-each)
-(bind-method! gc-hash-table::t 'HashTable::length gc-table-length)
-(bind-method! gc-hash-table::t 'HashTable::copy (wrap-hash gc-table-copy))
-(bind-method! gc-hash-table::t 'HashTable::new (wrap-hash-new gc-table-new))
-(bind-method! gc-hash-table::t 'HashTable::clear! gc-table-clear!)
+(bind-method! gc-hash-table::t 'Table::template::ref gc-table-ref)
+(bind-method! gc-hash-table::t 'Table::template::set! gc-table-set!)
+(bind-method! gc-hash-table::t 'Table::template::update! gc-table-update!)
+(bind-method! gc-hash-table::t 'Table::template::delete! gc-table-delete!)
+(bind-method! gc-hash-table::t 'Table::template::for-each gc-table-for-each)
+(bind-method! gc-hash-table::t 'Table::template::length gc-table-length)
+(bind-method! gc-hash-table::t 'Table::template::copy gc-table-copy)
+(bind-method! gc-hash-table::t 'Table::template::new gc-table-new)
+(bind-method! gc-hash-table::t 'Table::template::clear! gc-table-clear!)
 
 ;; HashTable interface methods
-(def hash-table?
-  HashTable?)
+(def hash-table? Table::instance?)
 
-(def is-hash-table?
-  is-HashTable?)
+(def (is-hash-table? obj)
+  (or (hash-table? obj) (is-Table::template? obj)))
 
 ;; locked hash table methods
 (defrules deflocked-hash-method ()
-  ((_ (method arg ...) begin-lock hash-method end-lock continue)
+  ((_ (method self arg ...) lock! unlock! body ...)
    (defmethod {method locked-hash-table}
      (lambda (self arg ...)
-       (let ((h (&locked-hash-table-table self))
-             (l (&locked-hash-table-lock self)))
-         (continue
-          (dynamic-wind
-              (cut begin-lock l)
-              (cut hash-method h arg ...)
-              (cut end-lock l)))))
-     interface: HashTable))
-  ((recur (method arg ...) begin-lock hash-method end-lock)
-   (recur (method arg ...) begin-lock hash-method end-lock identity)))
+       (let (lock (&locked-hash-table-lock self))
+         (dynamic-wind (cut lock! lock) (lambda () body ...) (cut unlock! lock))))
+     interface: Table)))
 
-(deflocked-hash-method (ref key default)
-  &Locker-read-lock!
-  &HashTable-ref
-  &Locker-read-unlock!)
+;; The explicit Table view supplies K and V for this erased delegate.
+(def {K V D} (locked-table-ref (self :- locked-hash-table) (key : K) (default : D))
+  => (:- (U V D))
+  (let (lock self.lock)
+    (dynamic-wind (cut &Locker-read-lock! lock)
+                  (cut &Table::template-ref self.table key default)
+                  (cut &Locker-read-unlock! lock))))
 
-(deflocked-hash-method (set! key value)
-  &Locker-write-lock!
-  &HashTable-set!
-  &Locker-write-unlock!
-  void)
+(defmethod {ref locked-hash-table} locked-table-ref interface: Table)
 
-(deflocked-hash-method (update! key update default)
-  &Locker-write-lock!
-  &HashTable-update!
-  &Locker-write-unlock!
-  void)
+(deflocked-hash-method (set! self key value) &Locker-write-lock! &Locker-write-unlock!
+  (&Table::template-set! self.table key value)
+  (void))
 
-(deflocked-hash-method (delete! key)
-  &Locker-write-lock!
-  &HashTable-delete!
-  &Locker-write-unlock!
-  void)
+(deflocked-hash-method (update! self key update default) &Locker-write-lock! &Locker-write-unlock!
+  (&Table::template-update! self.table key update default)
+  (void))
 
-(deflocked-hash-method (for-each proc)
-  &Locker-read-lock!
-  &HashTable-for-each
-  &Locker-read-unlock!
-  void)
+(deflocked-hash-method (delete! self key) &Locker-write-lock! &Locker-write-unlock!
+  (&Table::template-delete! self.table key)
+  (void))
 
-(deflocked-hash-method (length)
-  &Locker-read-lock!
-  &HashTable-length
-  &Locker-read-unlock!
-  (cut : <> :fixnum))
+(deflocked-hash-method (for-each self proc) &Locker-read-lock! &Locker-read-unlock!
+  (&Table::template-for-each self.table proc)
+  (void))
 
-(deflocked-hash-method (copy)
-  &Locker-read-lock!
-  &HashTable-copy
-  &Locker-read-unlock!
-  HashTable)
+(deflocked-hash-method (length self) &Locker-read-lock! &Locker-read-unlock!
+  (&Table::template-length self.table))
 
-(deflocked-hash-method (new size-hint) &Locker-read-lock! &HashTable-new &Locker-read-unlock! HashTable)
+(deflocked-hash-method (copy self) &Locker-read-lock! &Locker-read-unlock!
+  (make-locked-hash-table (__hash-copy self.table) self.lock))
 
-(deflocked-hash-method (clear!)
-  &Locker-write-lock!
-  &HashTable-clear!
-  &Locker-write-unlock!
-  void)
+(deflocked-hash-method (new self size-hint) &Locker-read-lock! &Locker-read-unlock!
+  (make-locked-hash-table (cast-to self.table (&Table::template-new self.table size-hint)) self.lock))
 
-;; checked hash table methods
+(deflocked-hash-method (clear! self) &Locker-write-lock! &Locker-write-unlock!
+  (&Table::template-clear! self.table)
+  (void))
+
 ;; make mutexes implement the hash table lock interface
 (bind-method! (macro-type-mutex) 'Locker::read-lock! mutex-lock!)
 (bind-method! (macro-type-mutex) 'Locker::read-unlock! mutex-unlock!)
 (bind-method! (macro-type-mutex) 'Locker::write-lock! mutex-lock!)
 (bind-method! (macro-type-mutex) 'Locker::write-unlock! mutex-unlock!)
 
-(defrules defchecked-hash-method ()
-  ((_ (method self arg ...) check hash-method)
-   (defmethod {method checked-hash-table}
-     (lambda (self arg ...)
-       (declare (not safe))
-       (let ((h (&checked-hash-table-table self))
-             (key? (&checked-hash-table-key-check self)))
-         (if (check key? arg ...)
-           (hash-method h arg ...)
-           (abort!
-            (raise-contract-violation-error
-             "invalid key"
-             context: 'hash-method
-             value: [arg ...])))))
-     interface: HashTable)))
-
-(defchecked-hash-method (ref self key default)
-  (lambda (key? key default) (key? key))
-  &HashTable-ref)
-
-(defchecked-hash-method (set! self key value)
-  (lambda (key? key value) (key? key))
-  &HashTable-set!)
-
-(defchecked-hash-method (update! self key update default)
-  (lambda (key? key update default) (key? key))
-  &HashTable-update!)
-
-(defchecked-hash-method (delete! self key)
-  (lambda (key? key) (key? key))
-  &HashTable-delete!)
-
-(defchecked-hash-method (for-each self proc)
-  (lambda (key? proc) #t)
-  &HashTable-for-each)
-
-(defchecked-hash-method (length self)
-  void
-  &HashTable-length)
-
-(defchecked-hash-method (copy self)
-  void
-  &HashTable-copy)
-
-(defchecked-hash-method (new self size-hint) void &HashTable-new)
-
-(defchecked-hash-method (clear! self)
-  void
-  &HashTable-clear!)
-
 (def (make-generic-hash-table table count free hash test seed (lock #f))
   (##structure hash-table::t table count free hash test seed (ensure-lock lock)))
 
-(def (make-hash-table size: (size-hint #f)
-                      seed: (seed #f)
-                      test: (test equal?)
-                      hash: (hash #f)
-                      lock: (lock #f)
-                      check: (check #f)
-                      ;; these two force gambit hash tables
-                      weak-keys: (weak-keys #f)
-                      weak-values: (weak-values #f))
-  => HashTable
+(def (make-hash-storage size: (size-hint #f)
+                        seed: (seed #f)
+                        test: (test equal?)
+                        hash: (hash #f)
+                        lock: (lock #f)
+                        ;; these two force gambit hash tables
+                        weak-keys: (weak-keys #f)
+                        weak-values: (weak-values #f))
 
   (def (table-seed)
     (if (fixnum? seed)
       seed
       (random-integer (macro-max-fixnum32))))
 
-  (def (wrap-lock (ht :- HashTable))
-    => HashTable
-    (if lock
-      (HashTable
-       (make-locked-hash-table ht (Locker lock)))
-      ht))
+  (def (finish raw)
+    (if lock (make-locked-hash-table (HashTable raw) lock) raw))
 
-  (def (wrap-checked (ht :- HashTable) implicit)
-    => HashTable
-    (if check
-      (HashTable
-       (make-checked-hash-table ht (if (procedure? check) check implicit)))
-      ht))
-
-  (def (make kons key? hash test)
-    => HashTable
+  (def (make kons hash test)
     (let* ((size (raw-table-size-hint->size size-hint))
-           (table (make-vector size (macro-unused-obj)))
-           (ht (HashTable
-                (kons table 0 (fxquotient size 2) hash test (table-seed) #f))))
-      (wrap-checked
-       (wrap-lock ht)
-       key?)))
+           (table (make-vector size (macro-unused-obj))))
+      (finish (kons table 0 (fxquotient size 2) hash test (table-seed) #f))))
 
   (def (make-gc-hash-table)
-    => HashTable
-    (let (ht
-          (HashTable
-           (make-gc-table size-hint gc-hash-table::t)))
-      (wrap-checked
-       (wrap-lock ht)
-       true)))
+    (finish (make-gc-table size-hint gc-hash-table::t)))
 
   (def (make-gambit-table)
-    => HashTable
     (let* ((size (or size-hint (macro-absent-obj)))
            (test (or test equal?))
            (hash (cond
@@ -443,17 +349,9 @@ namespace: #f
                    eqv?-hash)
                   (else
                    equal?-hash)))
-           (ht
-            (HashTable
-             (make-table
-              size: size
-              test: test
-              hash: hash
-              weak-keys: weak-keys
-              weak-values: weak-values))))
-      (wrap-checked
-       (wrap-lock ht)
-       true)))
+           (ht (make-table size: size test: test hash: hash
+                           weak-keys: weak-keys weak-values: weak-values)))
+      (finish ht)))
 
   (cond
    ((or weak-keys weak-values)
@@ -464,21 +362,21 @@ namespace: #f
     (make-gc-hash-table))
    ((and (or (eq? test eq?) (eq? test ##eq?))
          (or (not hash) (eq? hash eq?-hash) (eq? hash eq-hash)))
-    (make make-eq-hash-table true eq-hash eq?))
+    (make make-eq-hash-table eq-hash eq?))
    ((and (or (eq? test eqv?) (eq? test ##eqv?))
          (or (not hash) (eq? hash eqv?-hash) (eq? hash eqv-hash)))
-    (make make-eqv-hash-table true eqv-hash eqv?))
+    (make make-eqv-hash-table eqv-hash eqv?))
    ((and (or (eq? test eq?) (eq? test ##eq?))
          (or (eq? hash symbolic-hash) (eq? hash ##symbol-hash)))
-    (make make-symbol-hash-table symbolic? symbolic-hash eq?))
+    (make make-symbol-hash-table symbolic-hash eq?))
    ((and (or (eq? test eq?) (eq? test ##eq?))
          (eq? hash immediate-hash))
-    (make make-immediate-hash-table immediate? immediate-hash eq?))
+    (make make-immediate-hash-table immediate-hash eq?))
    ((and (or (eq? test equal?) (eq? test ##equal?) (eq? test string=?) (eq? test ##string=?))
          (or (eq? hash string-hash) (eq? hash ##string=?-hash)))
-    (make make-string-hash-table string? string-hash ##string=?))
+    (make make-string-hash-table string-hash ##string=?))
    ((and (eq? test equal?) (not hash))
-    (make make-generic-hash-table true equal?-hash equal?))
+    (make make-generic-hash-table equal?-hash equal?))
    ((not (procedure? test))
     (abort!
      (error "bad hash table test function; expected procedure" test)))
@@ -486,187 +384,221 @@ namespace: #f
     (abort!
      (error "bad hash table hash function; expected procedure" hash)))
    (else
-    (make make-generic-hash-table true hash test))))
+    (make make-generic-hash-table hash test))))
 
-(def (make-hash-table-eq . args)
-  (apply make-hash-table test: eq? args))
+(def {K V :> Result : (Table K V) := HashTable}
+  (make-hash-table size: (size #f) seed: (seed #f) test: (test equal?) hash: (hash #f)
+                   lock: (lock #f) weak-keys: (weak-keys #f) weak-values: (weak-values #f))
+  => Result
+  (Result (make-hash-storage size: size seed: seed test: test hash: hash lock: lock
+                             weak-keys: weak-keys weak-values: weak-values)))
 
-(def (make-hash-table-eqv . args)
-  (apply make-hash-table test: eqv? args))
+(defrules defhash-constructor ()
+  ((_ name (param ...) family default options ...)
+   (def {param ... :> Result : family := default} (name . args)
+     => Result
+     (Result (apply make-hash-storage options ... args)))))
 
-(def (make-hash-table-symbolic . args)
-  (apply make-hash-table test: eq? hash: symbolic-hash args))
+(defhash-constructor make-hash-table-eq (K V) (Table K V) HashTable test: eq?)
+(defhash-constructor make-hash-table-eqv (K V) (Table K V) HashTable test: eqv?)
+(defhash-constructor make-hash-table-immediate (K V) (Table K V) HashTable test: eq? hash: immediate-hash)
+(defhash-constructor make-hash-table-symbolic (V) (Table :symbolic V) SymbolicTable
+  test: eq? hash: symbolic-hash)
+(defhash-constructor make-hash-table-string (V) (Table :string V) StringTable test: string=? hash: string-hash)
 
-(def (make-hash-table-string . args)
-  (apply make-hash-table test: string=? hash: string-hash args))
+(defrule (fill-alist! lst h (key value) store)
+  (begin
+    (for-each (lambda (el) (with ([key . value] el) store)) lst)
+    h))
 
-(def (make-hash-table-immediate . args)
-  (apply make-hash-table test: eq? hash: immediate-hash args))
-
-(def (list->hash-table lst . args)
-  (list->hash-table! lst (apply make-hash-table size: (length lst) args)))
-
-(def (list->hash-table-eq lst . args)
-  (list->hash-table! lst (apply make-hash-table-eq size: (length lst) args)))
-
-(def (list->hash-table-eqv lst . args)
-  (list->hash-table! lst (apply make-hash-table-eqv size: (length lst) args)))
-
-(def (list->hash-table-symbolic lst . args)
-  (list->hash-table! lst (apply make-hash-table-symbolic size: (length lst) args)))
-
-(def (list->hash-table-string lst . args)
-  (list->hash-table! lst (apply make-hash-table-string size: (length lst) args)))
-
-(def (list->hash-table-immediate lst . args)
-  (list->hash-table! lst (apply make-hash-table-immediate size: (length lst) args)))
-
-(def (list->hash-table! lst h)
-  (for-each
-    (lambda (el)
-      (with ([k . v] el)
-        (&HashTable-set! h k v)))
-    lst)
-  h)
-
-(def (plist->hash-table lst . args)
-  (plist->hash-table! lst (apply make-hash-table size: (length lst) args)))
-
-(def (plist->hash-table-eq lst . args)
-  (plist->hash-table! lst (apply make-hash-table-eq size: (length lst) args)))
-
-(def (plist->hash-table-eqv lst . args)
-  (plist->hash-table! lst (apply make-hash-table-eqv size: (length lst) args)))
-
-(def (plist->hash-table-symbolic lst . args)
-  (plist->hash-table! lst (apply make-hash-table-symbolic size: (length lst) args)))
-
-(def (plist->hash-table-string lst . args)
-  (plist->hash-table! lst (apply make-hash-table-string size: (length lst) args)))
-
-(def (plist->hash-table-immediate lst . args)
-  (plist->hash-table! lst (apply make-hash-table-immediate size: (length lst) args)))
-
-(def (plist->hash-table! lst h)
+(defrule (fill-plist! lst h (key value) store)
   (let loop ((rest lst))
     (match rest
-      ([key val . rest]
-       (&HashTable-set! h key val)
-       (loop rest))
+      ([key value . rest] store (loop rest))
       ([] h)
-      (else
-       (error "bad property list -- uneven list" lst)))))
+      (else (error "bad property list -- uneven list" lst)))))
 
-;; common hash table api
-(defrule (defhash-method (proc h . rest) body ...)
-  (def (proc (h : HashTable) . rest) body ...))
+(def {K V} (list->hash-table! (lst :^ (AList K V)) (h : (Table K V)))
+  (fill-alist! lst h (k v) (h.set! k v)))
 
-(defhash-method (hash-length h)
+(defspecializer {K V} (fill-typed-alist! (lst : (AList K V)) (h : (Table K V)))
+  for: list->hash-table!
+  => (:- (Table K V))
+  (fill-alist! lst h (k v) (__Table::template-set! h k v)))
+
+(def {K V} (plist->hash-table! (lst :^ (PList K V)) (h : (Table K V)))
+  (fill-plist! lst h (k v) (h.set! k v)))
+
+(defspecializer {K V} (fill-typed-plist! (lst : (PList K V)) (h : (Table K V)))
+  for: plist->hash-table!
+  => (:- (Table K V))
+  (fill-plist! lst h (k v) (__Table::template-set! h k v)))
+
+(defrules defhash-list-constructor ()
+  ((_ name fill spine (param ...) key value default options ...)
+   (definline {param ... :> Result : (Table key value) := default} (name (lst :^ (spine key value)) . args)
+     => Result
+     (let (h (Result (apply make-hash-storage options ... args)))
+       (fill lst h)
+       h))))
+
+(defhash-list-constructor list->hash-table list->hash-table! AList
+  (K V) K V HashTable)
+(defhash-list-constructor list->hash-table-eq list->hash-table! AList
+  (K V) K V HashTable test: eq?)
+(defhash-list-constructor list->hash-table-eqv list->hash-table! AList
+  (K V) K V HashTable test: eqv?)
+(defhash-list-constructor list->hash-table-symbolic list->hash-table! AList
+  (V) :symbolic V SymbolicTable test: eq? hash: symbolic-hash)
+(defhash-list-constructor list->hash-table-string list->hash-table! AList
+  (V) :string V StringTable test: string=? hash: string-hash)
+(defhash-list-constructor list->hash-table-immediate list->hash-table! AList
+  (K V) K V HashTable test: eq? hash: immediate-hash)
+(defhash-list-constructor plist->hash-table plist->hash-table! PList
+  (K V) K V HashTable)
+(defhash-list-constructor plist->hash-table-eq plist->hash-table! PList
+  (K V) K V HashTable test: eq?)
+(defhash-list-constructor plist->hash-table-eqv plist->hash-table! PList
+  (K V) K V HashTable test: eqv?)
+(defhash-list-constructor plist->hash-table-symbolic plist->hash-table! PList
+  (V) :symbolic V SymbolicTable test: eq? hash: symbolic-hash)
+(defhash-list-constructor plist->hash-table-string plist->hash-table! PList
+  (V) :string V StringTable test: string=? hash: string-hash)
+(defhash-list-constructor plist->hash-table-immediate plist->hash-table! PList
+  (K V) K V HashTable test: eq? hash: immediate-hash)
+
+(def {K V} (hash-length (h : (Table K V)))
   => :fixnum
   (h.length))
 
-(defhash-method (hash-ref h key (default absent-obj))
-  (let (result (h.ref key default))
-    (if (eq? result (macro-absent-obj))
-      (raise-unbound-key-error 'hash-ref "unknown hash key" hash: h key: key)
-      result)))
+(def* {K V D} hash-ref
+  (((h : (Table K V)) (key : K))
+   => (:- V)
+   (let (result (h.ref key absent-obj))
+     (if (eq? result (macro-absent-obj))
+       (raise-unbound-key-error 'hash-ref "unknown hash key" hash: h key: key)
+       result)))
+  (((h : (Table K V)) (key : K) (default : D))
+   => (:- (U V D))
+   (let (value (h.ref key default))
+     (if (eq? value (macro-absent-obj))
+       (raise-unbound-key-error 'hash-ref "unknown hash key" hash: h key: key)
+       value))))
 
-(defhash-method (hash-get h key)
+(def {K V} (hash-get (h : (Table K V)) (key : K))
+  => (:- (Maybe V))
   (h.ref key #f))
 
-(defhash-method (hash-put! h key value)
+(def {K V} (hash-put! (h : (Table K V)) (key : K) (value : V))
+  => :void
   (h.set! key value))
 
-(defhash-method (hash-update! h key update (default #!void))
-  (h.update! key update default))
+(def* {K V D} hash-update!
+  (((h : (Table K V)) (key : K) (update : (Fn ((U V :void)) V)))
+   => :void
+   (h.update! key update #!void))
+  (((h : (Table K V)) (key : K) (update : (Fn ((U V D)) V)) (default : D))
+   => :void
+   (h.update! key update default)))
 
-(defhash-method (hash-remove! h key)
+(def {K V} (hash-remove! (h : (Table K V)) (key : K))
+  => :void
   (h.delete! key))
 
-(defhash-method (hash-key? h k)
+(def {K V} (hash-key? (h : (Table K V)) (key : K))
   => :boolean
-  (not (eq? (h.ref k absent-value) absent-value)))
+  (not (eq? (h.ref key absent-value) absent-value)))
 
-(defhash-method (hash->list h)
-  => :list
+(def {K V} (hash->list (h : (Table K V)))
+  => (:- (AList K V))
   (let (lst [])
     (h.for-each (lambda (k v) (set! lst (cons (cons k v) lst))))
     lst))
 
-(defhash-method (hash->plist h)
-  => :list
+(def {K V} (hash->plist (h : (Table K V)))
+  => (:- (PList K V))
   (let (lst [])
     (h.for-each (lambda (k v) (set! lst (cons* k v lst))))
     lst))
 
-(def (hash-for-each (proc : :procedure) (h : HashTable))
+(def {K V} (hash-for-each (proc : (Fn (K V) :t)) (h : (Table K V)))
+  => :void
   (h.for-each proc))
 
-(def (hash-map (proc : :procedure) (h : HashTable))
-  => :list
+(def {K V R} (hash-map (proc : (Fn (K V) R)) (h : (Table K V)))
+  => (:- (List R))
   (let (result [])
     (h.for-each (lambda (k v) (set! result (cons (proc k v) result))))
     result))
 
-(def (hash-fold (proc : :procedure) iv (h : HashTable))
+(def {K V I R} (hash-fold (proc : (Fn (K V (U I R)) R)) (iv : I) (h : (Table K V)))
+  => (:- (U I R))
   (let (result iv)
     (h.for-each (lambda (k v) (set! result (proc k v result))))
     result))
 
-(def (hash-find (proc : :procedure) (h : HashTable) (default-value #f))
-  (let/cc return
-    (h.for-each (lambda (k v) (cond ((proc k v) => return))))
-    default-value))
+(def* {K V R D} hash-find
+  (((proc : (Fn (K V) R)) (h : (Table K V)))
+   => (:- (Maybe R))
+   (hash-find proc h #f))
+  (((proc : (Fn (K V) R)) (h : (Table K V)) (default-value : D))
+   => (:- (U R D))
+   (let/cc return
+     (h.for-each (lambda (k v) (cond ((proc k v) => return))))
+     default-value)))
 
-(defhash-method (hash-keys h)
-  => :list
+(def {K V} (hash-keys (h : (Table K V)))
+  => (:- (List K))
   (let (result [])
     (h.for-each (lambda (k v) (set! result (cons k result))))
     result))
 
-(defhash-method (hash-values h)
-  => :list
+(def {K V} (hash-values (h : (Table K V)))
+  => (:- (List V))
   (let (result [])
     (h.for-each (lambda (k v) (set! result (cons v result))))
     result))
 
-(defhash-method (hash-copy h)
-  => HashTable
-  (h.copy))
+;; Preserve the concrete interface, even when two instances have the same K and V.
+(def {H} (hash-copy (h :~ Table::instance? :- H))
+  => (:- H)
+  (__cast-to h (&Table::template-copy h)))
 
-(defhash-method (hash-new h) => HashTable (h.new))
+(def {H} (hash-new (h :~ Table::instance? :- H))
+  => (:- H)
+  (__cast-to h (&Table::template-new h #f)))
 
-(defhash-method (hash-clear! h)
+(def {K V} (hash-clear! (h : (Table K V)))
+  => :void
   (h.clear!))
 
-(def (hash-merge (h : HashTable) . rest)
-  => HashTable
-  (let (copy (h.copy))
+(def {K V} (hash-merge (h : (Table K V)) . rest)
+  => (:- (Table K V))
+  (let (copy (__hash-copy h))
     (apply hash-merge! copy rest)
     copy))
 
-(def (hash-merge-right (h : HashTable) . rest)
-  => HashTable
-  (let (copy (h.copy))
+(def {K V} (hash-merge-right (h : (Table K V)) . rest)
+  => (:- (Table K V))
+  (let (copy (__hash-copy h))
     (apply hash-merge-right! copy rest)
     copy))
 
-(def (hash-merge! (h : HashTable) . rest)
-  => HashTable
+(def {K V} (hash-merge! (h : (Table K V)) . rest)
+  => (:- (Table K V))
   (for-each
-    (lambda ((hr : HashTable))
-      (hr.for-each
+    (lambda (source)
+      (hash-for-each
        (lambda (k v)
-         (unless (hash-key? h k)
-           (h.set! k v)))))
+         (unless (hash-key? h k) (h.set! k v)))
+       source))
     rest)
   h)
 
-(def (hash-merge-right! (h : HashTable) . rest)
-  => HashTable
+(def {K V} (hash-merge-right! (h : (Table K V)) . rest)
+  => (:- (Table K V))
   (for-each
-    (lambda ((hr : HashTable))
-      (hr.for-each
-       (lambda (k v) (h.set! k v))))
+    (lambda (source)
+      (hash-for-each (lambda (k v) (h.set! k v)) source))
     rest)
   h)

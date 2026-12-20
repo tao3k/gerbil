@@ -197,7 +197,7 @@
                  (raise-premature-end-of-input zlib-read)
                  count)))
             (else
-             (BUG "unexpected inflate result" result))))))
+             (BUG zlib-read "unexpected inflate result" result))))))
      :fixnum))
 
 (def (zlib-write (self  : zlib-writer)
@@ -236,7 +236,7 @@
               (else
                (fx+ count read))))
             (else
-             (BUG "unexpected deflate result" result))))))
+             (BUG zlib-write "unexpected deflate result" result))))))
      :fixnum))
 
 (def (zlib-write-finish (self : zlib-writer))

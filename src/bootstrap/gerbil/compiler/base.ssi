@@ -2,7 +2,23 @@ prelude: :gerbil/core
 package: gerbil/compiler
 namespace: gxc
 
-(%#begin (%#import :gerbil/core/expander :gerbil/expander)
+(%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-get 0 hash-get)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!))
+          :gerbil/core/expander
+          :gerbil/expander
+          (spec:
+           (:gerbil/runtime/table)
+           (0 make-raw-table 0 make-raw-table)
+           (0 raw-table-set! 0 raw-table-set!)
+           (0 raw-table-ref 0 raw-table-ref))
+          (spec:
+           (:gerbil/runtime/error)
+           (0 Error:::init! 0 Error:::init!)
+           (0 Error 0 Error)))
          (%#export #t)
          (%#define-runtime __DEBUG-COMPILE gxc#__DEBUG-COMPILE)
          (%#begin (%#begin-syntax
@@ -16,6 +32,9 @@ namespace: gxc
          (%#define-runtime
           current-compile-runtime-sections
           gxc#current-compile-runtime-sections)
+         (%#define-runtime
+          current-compile-keyword-entries
+          gxc#current-compile-keyword-entries)
          (%#define-runtime
           current-compile-runtime-names
           gxc#current-compile-runtime-names)
@@ -35,10 +54,13 @@ namespace: gxc
          (%#define-runtime
           current-compile-optimize
           gxc#current-compile-optimize)
-         (%#define-runtime current-compile-debug gxc#current-compile-debug)
+         (%#define-runtime native-fixnum-bounds gxc#native-fixnum-bounds)
+         (%#define-runtime portable-fixnum-bounds gxc#portable-fixnum-bounds)
          (%#define-runtime
-          current-compile-generate-ssxi
-          gxc#current-compile-generate-ssxi)
+          current-compile-fixnum-bounds
+          gxc#current-compile-fixnum-bounds)
+         (%#define-runtime compile-target-fixnum? gxc#compile-target-fixnum?)
+         (%#define-runtime current-compile-debug gxc#current-compile-debug)
          (%#define-runtime current-compile-static gxc#current-compile-static)
          (%#define-runtime
           current-compile-timestamp
@@ -63,37 +85,438 @@ namespace: gxc
           current-compile-local-env
           gxc#current-compile-local-env)
          (%#define-runtime symbol-table::t gxc#symbol-table::t)
-         (%#define-runtime symbol-table? gxc#symbol-table?)
-         (%#define-runtime make-symbol-table gxc#make-symbol-table)
-         (%#define-runtime symbol-table-gensyms gxc#symbol-table-gensyms)
-         (%#define-runtime symbol-table-bindings gxc#symbol-table-bindings)
+         (%#define-runtime
+          symbol-table?
+          gxc#symbol-table?
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table?))
+         (%#define-runtime
+          make-symbol-table
+          gxc#make-symbol-table
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax symbol-table)))
+         (%#define-runtime
+          symbol-table-gensyms
+          gxc#symbol-table-gensyms
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-gensyms))
+         (%#define-runtime
+          symbol-table-bindings
+          gxc#symbol-table-bindings
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-bindings))
+         (%#define-runtime
+          symbol-table-resolutions
+          gxc#symbol-table-resolutions
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-resolutions))
+         (%#define-runtime
+          symbol-table-phase-resolutions
+          gxc#symbol-table-phase-resolutions
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-phase-resolutions))
+         (%#define-runtime
+          symbol-table-unchecked-gensyms-set!
+          gxc#symbol-table-unchecked-gensyms-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-unchecked-gensyms-set!))
+         (%#define-runtime
+          symbol-table-unchecked-bindings-set!
+          gxc#symbol-table-unchecked-bindings-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-unchecked-bindings-set!))
+         (%#define-runtime
+          symbol-table-resolutions-set!
+          gxc#symbol-table-resolutions-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-resolutions-set!))
+         (%#define-runtime
+          symbol-table-unchecked-phase-resolutions-set!
+          gxc#symbol-table-unchecked-phase-resolutions-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-unchecked-phase-resolutions-set!))
+         (%#define-runtime
+          &symbol-table-gensyms
+          gxc#&symbol-table-gensyms
+          type:
+          (%#ref gerbil/compiler/base~0~types#&symbol-table-gensyms))
+         (%#define-runtime
+          &symbol-table-bindings
+          gxc#&symbol-table-bindings
+          type:
+          (%#ref gerbil/compiler/base~0~types#&symbol-table-bindings))
+         (%#define-runtime
+          &symbol-table-resolutions
+          gxc#&symbol-table-resolutions
+          type:
+          (%#ref gerbil/compiler/base~0~types#&symbol-table-resolutions))
+         (%#define-runtime
+          &symbol-table-phase-resolutions
+          gxc#&symbol-table-phase-resolutions
+          type:
+          (%#ref gerbil/compiler/base~0~types#&symbol-table-phase-resolutions))
+         (%#define-runtime
+          &symbol-table-unchecked-gensyms-set!
+          gxc#&symbol-table-unchecked-gensyms-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&symbol-table-unchecked-gensyms-set!))
+         (%#define-runtime
+          &symbol-table-unchecked-bindings-set!
+          gxc#&symbol-table-unchecked-bindings-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&symbol-table-unchecked-bindings-set!))
+         (%#define-runtime
+          &symbol-table-resolutions-set!
+          gxc#&symbol-table-resolutions-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&symbol-table-resolutions-set!))
+         (%#define-runtime
+          &symbol-table-unchecked-phase-resolutions-set!
+          gxc#&symbol-table-unchecked-phase-resolutions-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&symbol-table-unchecked-phase-resolutions-set!))
+         (%#define-syntax symbol-table |gxc[:0:]#symbol-table|)
+         (%#define-syntax
+          @symbol-table-gensyms-set!
+          |gxc[:0:]#@symbol-table-gensyms-set!|)
+         (%#define-runtime
+          __symbol-table-gensyms-set!
+          gxc#__symbol-table-gensyms-set!)
          (%#define-runtime
           symbol-table-gensyms-set!
-          gxc#symbol-table-gensyms-set!)
+          gxc#symbol-table-gensyms-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-gensyms-set!)
+          macro:
+          @symbol-table-gensyms-set!)
+         (%#define-syntax
+          @symbol-table-bindings-set!
+          |gxc[:0:]#@symbol-table-bindings-set!|)
+         (%#define-runtime
+          __symbol-table-bindings-set!
+          gxc#__symbol-table-bindings-set!)
          (%#define-runtime
           symbol-table-bindings-set!
-          gxc#symbol-table-bindings-set!)
-         (%#define-runtime &symbol-table-gensyms gxc#&symbol-table-gensyms)
-         (%#define-runtime &symbol-table-bindings gxc#&symbol-table-bindings)
+          gxc#symbol-table-bindings-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-bindings-set!)
+          macro:
+          @symbol-table-bindings-set!)
+         (%#define-syntax
+          @symbol-table-phase-resolutions-set!
+          |gxc[:0:]#@symbol-table-phase-resolutions-set!|)
          (%#define-runtime
-          &symbol-table-gensyms-set!
-          gxc#&symbol-table-gensyms-set!)
+          __symbol-table-phase-resolutions-set!
+          gxc#__symbol-table-phase-resolutions-set!)
          (%#define-runtime
-          &symbol-table-bindings-set!
-          gxc#&symbol-table-bindings-set!)
-         (%#define-syntax symbol-table |gxc[:0:]#symbol-table|)
+          symbol-table-phase-resolutions-set!
+          gxc#symbol-table-phase-resolutions-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#symbol-table-phase-resolutions-set!)
+          macro:
+          @symbol-table-phase-resolutions-set!)
          (%#define-runtime symbol-table:::init! gxc#symbol-table:::init!)
-         (%#define-runtime raise-compile-error gxc#raise-compile-error)
-         (%#define-runtime verbose gxc#verbose)
+         (%#define-runtime
+          raise-compile-error
+          gxc#raise-compile-error
+          type:
+          (%#ref gerbil/compiler/base~0~types#raise-compile-error))
+         (%#define-runtime
+          current-compile-warnings-as-errors
+          gxc#current-compile-warnings-as-errors)
+         (%#define-runtime compiler-warning-groups gxc#compiler-warning-groups)
+         (%#define-runtime
+          current-compile-warning-groups
+          gxc#current-compile-warning-groups)
+         (%#define-runtime compiler-warning-option gxc#compiler-warning-option)
+         (%#define-runtime
+          compile-warning
+          gxc#compile-warning
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-warning))
+         (%#define-runtime
+          report-compile-warning
+          gxc#report-compile-warning
+          type:
+          (%#ref gerbil/compiler/base~0~types#report-compile-warning))
+         (%#define-runtime compile-budgets::t gxc#compile-budgets::t)
+         (%#define-runtime
+          compile-budgets?
+          gxc#compile-budgets?
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-budgets?))
+         (%#define-runtime
+          compile-budgets-fixpoint
+          gxc#compile-budgets-fixpoint
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-budgets-fixpoint))
+         (%#define-runtime
+          compile-budgets-inference
+          gxc#compile-budgets-inference
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-budgets-inference))
+         (%#define-runtime
+          compile-budgets-reported
+          gxc#compile-budgets-reported
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-budgets-reported))
+         (%#define-runtime
+          compile-budgets-unchecked-fixpoint-set!
+          gxc#compile-budgets-unchecked-fixpoint-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-budgets-unchecked-fixpoint-set!))
+         (%#define-runtime
+          compile-budgets-unchecked-inference-set!
+          gxc#compile-budgets-unchecked-inference-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-budgets-unchecked-inference-set!))
+         (%#define-runtime
+          compile-budgets-reported-set!
+          gxc#compile-budgets-reported-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-budgets-reported-set!))
+         (%#define-runtime
+          &compile-budgets-fixpoint
+          gxc#&compile-budgets-fixpoint
+          type:
+          (%#ref gerbil/compiler/base~0~types#&compile-budgets-fixpoint))
+         (%#define-runtime
+          &compile-budgets-inference
+          gxc#&compile-budgets-inference
+          type:
+          (%#ref gerbil/compiler/base~0~types#&compile-budgets-inference))
+         (%#define-runtime
+          &compile-budgets-reported
+          gxc#&compile-budgets-reported
+          type:
+          (%#ref gerbil/compiler/base~0~types#&compile-budgets-reported))
+         (%#define-runtime
+          &compile-budgets-unchecked-fixpoint-set!
+          gxc#&compile-budgets-unchecked-fixpoint-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&compile-budgets-unchecked-fixpoint-set!))
+         (%#define-runtime
+          &compile-budgets-unchecked-inference-set!
+          gxc#&compile-budgets-unchecked-inference-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&compile-budgets-unchecked-inference-set!))
+         (%#define-runtime
+          &compile-budgets-reported-set!
+          gxc#&compile-budgets-reported-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&compile-budgets-reported-set!))
+         (%#define-syntax compile-budgets |gxc[:0:]#compile-budgets|)
+         (%#define-syntax
+          @make-compile-budgets
+          |gxc[:0:]#@make-compile-budgets|)
+         (%#begin (%#define-runtime
+                   __make-compile-budgets__%
+                   gxc#__make-compile-budgets__%)
+                  (%#define-runtime
+                   __make-compile-budgets__@
+                   gxc#__make-compile-budgets__@)
+                  (%#define-runtime
+                   __make-compile-budgets
+                   gxc#__make-compile-budgets
+                   checked-entry:
+                   (%#quote-syntax make-compile-budgets)))
+         (%#begin (%#define-runtime
+                   make-compile-budgets__%
+                   gxc#make-compile-budgets__%)
+                  (%#define-runtime
+                   make-compile-budgets__@
+                   gxc#make-compile-budgets__@)
+                  (%#define-runtime
+                   make-compile-budgets
+                   gxc#make-compile-budgets
+                   type:
+                   (%#ref gerbil/compiler/base~0~types#make-compile-budgets)
+                   macro:
+                   @make-compile-budgets))
+         (%#define-syntax
+          @compile-budgets-fixpoint-set!
+          |gxc[:0:]#@compile-budgets-fixpoint-set!|)
+         (%#define-runtime
+          __compile-budgets-fixpoint-set!
+          gxc#__compile-budgets-fixpoint-set!)
+         (%#define-runtime
+          compile-budgets-fixpoint-set!
+          gxc#compile-budgets-fixpoint-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-budgets-fixpoint-set!)
+          macro:
+          @compile-budgets-fixpoint-set!)
+         (%#define-syntax
+          @compile-budgets-inference-set!
+          |gxc[:0:]#@compile-budgets-inference-set!|)
+         (%#define-runtime
+          __compile-budgets-inference-set!
+          gxc#__compile-budgets-inference-set!)
+         (%#define-runtime
+          compile-budgets-inference-set!
+          gxc#compile-budgets-inference-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-budgets-inference-set!)
+          macro:
+          @compile-budgets-inference-set!)
+         (%#define-runtime compiler-budgets gxc#compiler-budgets)
+         (%#define-runtime current-compile-budgets gxc#current-compile-budgets)
+         (%#define-runtime
+          warn-budget-exhausted
+          gxc#warn-budget-exhausted
+          type:
+          (%#ref gerbil/compiler/base~0~types#warn-budget-exhausted))
+         (%#define-runtime CompilerBug::t gxc#CompilerBug::t)
+         (%#define-runtime
+          CompilerBug?
+          gxc#CompilerBug?
+          type:
+          (%#ref gerbil/compiler/base~0~types#CompilerBug?))
+         (%#define-runtime
+          make-CompilerBug
+          gxc#make-CompilerBug
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax CompilerBug)))
+         (%#define-runtime
+          CompilerBug-continuation
+          gxc#CompilerBug-continuation
+          type:
+          (%#ref gerbil/compiler/base~0~types#CompilerBug-continuation))
+         (%#define-runtime
+          CompilerBug-message
+          gxc#CompilerBug-message
+          type:
+          (%#ref gerbil/compiler/base~0~types#CompilerBug-message))
+         (%#define-runtime
+          CompilerBug-irritants
+          gxc#CompilerBug-irritants
+          type:
+          (%#ref gerbil/compiler/base~0~types#CompilerBug-irritants))
+         (%#define-runtime
+          CompilerBug-where
+          gxc#CompilerBug-where
+          type:
+          (%#ref gerbil/compiler/base~0~types#CompilerBug-where))
+         (%#define-runtime
+          CompilerBug-continuation-set!
+          gxc#CompilerBug-continuation-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#CompilerBug-continuation-set!))
+         (%#define-runtime
+          CompilerBug-message-set!
+          gxc#CompilerBug-message-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#CompilerBug-message-set!))
+         (%#define-runtime
+          CompilerBug-irritants-set!
+          gxc#CompilerBug-irritants-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#CompilerBug-irritants-set!))
+         (%#define-runtime
+          CompilerBug-where-set!
+          gxc#CompilerBug-where-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#CompilerBug-where-set!))
+         (%#define-runtime
+          &CompilerBug-continuation
+          gxc#&CompilerBug-continuation
+          type:
+          (%#ref gerbil/compiler/base~0~types#&CompilerBug-continuation))
+         (%#define-runtime
+          &CompilerBug-message
+          gxc#&CompilerBug-message
+          type:
+          (%#ref gerbil/compiler/base~0~types#&CompilerBug-message))
+         (%#define-runtime
+          &CompilerBug-irritants
+          gxc#&CompilerBug-irritants
+          type:
+          (%#ref gerbil/compiler/base~0~types#&CompilerBug-irritants))
+         (%#define-runtime
+          &CompilerBug-where
+          gxc#&CompilerBug-where
+          type:
+          (%#ref gerbil/compiler/base~0~types#&CompilerBug-where))
+         (%#define-runtime
+          &CompilerBug-continuation-set!
+          gxc#&CompilerBug-continuation-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&CompilerBug-continuation-set!))
+         (%#define-runtime
+          &CompilerBug-message-set!
+          gxc#&CompilerBug-message-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&CompilerBug-message-set!))
+         (%#define-runtime
+          &CompilerBug-irritants-set!
+          gxc#&CompilerBug-irritants-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&CompilerBug-irritants-set!))
+         (%#define-runtime
+          &CompilerBug-where-set!
+          gxc#&CompilerBug-where-set!
+          type:
+          (%#ref gerbil/compiler/base~0~types#&CompilerBug-where-set!))
+         (%#define-syntax CompilerBug |gxc[:0:]#CompilerBug|)
+         (%#define-runtime CompilerBug:::init! gxc#CompilerBug:::init!)
+         (%#define-syntax @raise-compiler-bug |gxc[:0:]#@raise-compiler-bug|)
+         (%#define-runtime __raise-compiler-bug gxc#__raise-compiler-bug)
+         (%#define-runtime
+          raise-compiler-bug
+          gxc#raise-compiler-bug
+          type:
+          (%#ref gerbil/compiler/base~0~types#raise-compiler-bug)
+          macro:
+          @raise-compiler-bug)
+         (%#define-syntax BUG |gxc[:0:]#BUG|)
+         (%#define-runtime
+          verbose
+          gxc#verbose
+          type:
+          (%#ref gerbil/compiler/base~0~types#verbose))
          (%#define-runtime __verbose-mutex gxc#__verbose-mutex)
          (%#define-syntax with-verbose-mutex |gxc[:0:]#with-verbose-mutex|)
          (%#define-runtime
           module-path-reserved-chars
           gxc#module-path-reserved-chars)
          (%#define-runtime module-id->path-string gxc#module-id->path-string)
+         (%#define-runtime
+          compile-module-output-base
+          gxc#compile-module-output-base)
          (%#define-runtime map* gxc#map*)
          (%#define-runtime symbol-in-local-scope? gxc#symbol-in-local-scope?)
          (%#define-runtime gensym-reference? gxc#gensym-reference?)
+         (%#define-runtime
+          compile-make-resolution-table
+          gxc#compile-make-resolution-table)
+         (%#define-runtime
+          compile-resolution-table
+          gxc#compile-resolution-table)
+         (%#define-runtime
+          compile-resolve-identifier
+          gxc#compile-resolve-identifier
+          type:
+          (%#ref gerbil/compiler/base~0~types#compile-resolve-identifier))
+         (%#define-runtime
+          compile-free-identifier=?
+          gxc#compile-free-identifier=?)
+         (%#begin (%#define-runtime
+                   compile-syntax-local-e__%
+                   gxc#compile-syntax-local-e__%)
+                  (%#begin (%#define-runtime
+                            compile-syntax-local-e__0
+                            gxc#compile-syntax-local-e__0)
+                           (%#define-runtime
+                            compile-syntax-local-e
+                            gxc#compile-syntax-local-e
+                            type:
+                            (%#ref gerbil/compiler/base~0~types#compile-syntax-local-e))))
+         (%#define-runtime
+          compile-syntax-local-value
+          gxc#compile-syntax-local-value)
+         (%#define-runtime compile-bind-runtime! gxc#compile-bind-runtime!)
          (%#define-runtime
           generate-runtime-binding-id
           gxc#generate-runtime-binding-id)
@@ -108,7 +531,9 @@ namespace: gxc
                             gxc#generate-runtime-temporary__0)
                            (%#define-runtime
                             generate-runtime-temporary
-                            gxc#generate-runtime-temporary)))
+                            gxc#generate-runtime-temporary
+                            type:
+                            (%#ref gerbil/compiler/base~0~types#generate-runtime-temporary))))
          (%#begin (%#define-runtime
                    generate-runtime-gensym-reference__%
                    gxc#generate-runtime-gensym-reference__%)
@@ -117,7 +542,9 @@ namespace: gxc
                             gxc#generate-runtime-gensym-reference__0)
                            (%#define-runtime
                             generate-runtime-gensym-reference
-                            gxc#generate-runtime-gensym-reference)))
+                            gxc#generate-runtime-gensym-reference
+                            type:
+                            (%#ref gerbil/compiler/base~0~types#generate-runtime-gensym-reference))))
          (%#define-runtime
           generate-runtime-identifier
           gxc#generate-runtime-identifier)
@@ -125,12 +552,24 @@ namespace: gxc
           generate-runtime-identifier-key
           gxc#generate-runtime-identifier-key)
          (%#define-runtime runtime-identifier=? gxc#runtime-identifier=?)
+         (%#define-runtime mutable-binding? gxc#mutable-binding?)
          (%#define-runtime identifier-symbol gxc#identifier-symbol)
-         (%#define-runtime
-          runtime-identifier-properties
-          gxc#runtime-identifier-properties)
-         (%#define-runtime __compile-jobs gxc#__compile-jobs)
-         (%#define-runtime __available-cores gxc#__available-cores)
+         (%#begin (%#define-runtime
+                   runtime-identifier-properties__%
+                   gxc#runtime-identifier-properties__%)
+                  (%#begin (%#define-runtime
+                            runtime-identifier-properties__0
+                            gxc#runtime-identifier-properties__0)
+                           (%#define-runtime
+                            runtime-identifier-properties__1
+                            gxc#runtime-identifier-properties__1)
+                           (%#define-runtime
+                            runtime-identifier-properties
+                            gxc#runtime-identifier-properties
+                            type:
+                            (%#ref gerbil/compiler/base~0~types#runtime-identifier-properties))))
+         (%#define-runtime __compile-jobs gxc#__compile-jobs mutable: #t)
+         (%#define-runtime __available-cores gxc#__available-cores mutable: #t)
          (%#define-runtime __jobs-mx gxc#__jobs-mx)
          (%#define-runtime __jobs-cv gxc#__jobs-cv)
          (%#begin (%#define-runtime
@@ -141,12 +580,26 @@ namespace: gxc
                             gxc#add-compile-job!__0)
                            (%#define-runtime
                             add-compile-job!
-                            gxc#add-compile-job!)))
+                            gxc#add-compile-job!
+                            type:
+                            (%#ref gerbil/compiler/base~0~types#add-compile-job!))))
+         (%#define-runtime queue-compile-job! gxc#queue-compile-job!)
          (%#define-runtime pending-compile-jobs gxc#pending-compile-jobs)
-         (%#define-runtime
-          execute-pending-compile-jobs!
-          gxc#execute-pending-compile-jobs!)
+         (%#begin (%#define-runtime
+                   execute-pending-compile-jobs!__%
+                   gxc#execute-pending-compile-jobs!__%)
+                  (%#begin (%#define-runtime
+                            execute-pending-compile-jobs!__0
+                            gxc#execute-pending-compile-jobs!__0)
+                           (%#define-runtime
+                            execute-pending-compile-jobs!
+                            gxc#execute-pending-compile-jobs!
+                            type:
+                            (%#ref gerbil/compiler/base~0~types#execute-pending-compile-jobs!))))
          (%#define-runtime make-compile-job gxc#make-compile-job)
          (%#define-syntax go! |gxc[:0:]#go!|)
-         (%#define-runtime join! gxc#join!))
+         (%#define-runtime join! gxc#join!)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/base~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/compiler/base~0"))

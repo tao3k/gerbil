@@ -6,7 +6,8 @@ package: gerbil/expander
 namespace: gx
 
 (export #t)
-(import "common" "stx" "core" "top")
+(import "common" "stx" "core" "top"
+        (only-in "index" current-local-index make-local-index context-table->list))
 (declare (not safe))
 
 (def __module-registry (make-hash-table))
@@ -45,8 +46,8 @@ namespace: gx
 
 (defmethod {:init! module-context}
   (lambda (self id super ns path)
-    (struct-instance-init! self id (make-hash-table-eq) super #f #f
-                           ns path [] [] #f #f)))
+    (struct-instance-init! self id (make-symbolic-table #f 0) super #f #f
+                           ns path [] [] #f #f [])))
 
 (defmethod {:init! prelude-context}
   (lambda (self ctx (root #f))
@@ -57,11 +58,11 @@ namespace: gx
               (in   (map core-module-export->import
                          (module-context-export ctx)))
               (e    (delay-atomic (eval-module ctx))))
-          (struct-instance-init! self id (make-hash-table-eq size: (length in))
+          (struct-instance-init! self id (make-symbolic-table (length in) 0)
                                  super #f #f
                                  path in e)
           (for-each (cut core-bind-weak-import! <> self) in))
-        (struct-instance-init! self #f (make-hash-table-eq)
+        (struct-instance-init! self #f (make-symbolic-table #f 0)
                                super #f #f
                                #f [] #f)))))
 
@@ -162,6 +163,19 @@ namespace: gx
                       (make-prelude-context #f)))
                  (else
                   (error "cannot import module; unknown prelude" rpath pre))))
+               ;; A file or package prelude is known only after reading the
+               ;; directives. Re-read only for a language that supplies a
+               ;; different reader. #lang has already read its own body.
+               (body
+                (if (and (string? pre) (not (equal? (path-extension path) ".ssi")))
+                  (cond
+                   ((core-prelude-readtable prelude)
+                    => (lambda (rt)
+                         (parameterize ((current-readtable rt))
+                           (let-values (((pre id ns forms) (core-read-module/sexp path)))
+                             forms))))
+                   (else body))
+                  body))
                (ctx
                 (make-module-context id prelude ns path))
                (body
@@ -207,6 +221,14 @@ namespace: gx
       (cond
        ((and (not reload?) (hash-get __module-registry npath)))
        (else (import-source npath)))))))
+
+;; Language hooks live at phase one. Resolve through the prelude so
+;; renamed and re-exported reader bindings work the same way as macros.
+(def (core-prelude-readtable prelude)
+  (alet (binding (resolve-identifier 'lang-readtable 1 prelude))
+    (let (make-rt (eval-syntax (binding-id binding)))
+      (check-procedure make-rt)
+      (make-rt))))
 
 (def (core-read-module path)
   (with-catch
@@ -410,7 +432,7 @@ namespace: gx
     (core-resolve-path path (or (stx-source stx-path) rel))))
 
 ;; for each path in load-path look for subpath with .ssi
-;; (compiled module interface) or .ss (source)
+;; (compiled module interface), then .ss, .sld or .scm source.
 (def (core-resolve-library-module-path libpath)
   (let* ((spath (symbol->string (stx-e libpath)))
          (spath (substring spath 1 (string-length spath)))
@@ -622,6 +644,10 @@ namespace: gx
          (set! (&module-context-code ctx)
            body)
          (core-bind-syntax! id ctx)
+         (let (super (&phi-context-super ctx))
+           (when (module-context? super)
+             (set! (&module-context-submodules super)
+               (cons ctx (&module-context-submodules super)))))
          (core-quote-syntax
           (core-list '%#module
                      (core-quote-syntax id)
@@ -631,7 +657,8 @@ namespace: gx
                            stx #'id)))))
 
 (def (core-expand-module-begin body ctx)
-  (parameterize ((current-expander-context ctx)
+  (parameterize ((current-local-index (make-local-index))
+                 (current-expander-context ctx)
                  (current-expander-phi 0))
     (core-bind-feature! 'gerbil-module #t)
     (let (stx (core-expand-head (cons '%%begin-module body)))
@@ -644,8 +671,12 @@ namespace: gx
          (raise-syntax-error #f "Illegal module body expansion" stx))))))
 
 (def (core-expand-module-body body)
+  ;; A declaration can name a type defined later in this module. Install
+  ;; macro properties during the head scan; resolve types before expanding RHSs.
+  (def pending-types [])
   (def (expand-special hd K rest r)
     (core-syntax-case hd (%#define-values
+                          %#define-runtime
 			  %#bind-runtime-properties!
 			  %#export)
       ((%#define-values hd-bind expr . props)
@@ -668,8 +699,15 @@ namespace: gx
       ;; TODO generalize for multi-value properties
       ((%#bind-runtime-properties! (id) props)
        (let (bind (resolve-identifier id))
-	 (core-bind-runtime-properties! bind props)
+	 (set! pending-types (core-bind-head-properties! bind props pending-types))
 	 (K rest r)))
+      ((%#define-runtime id eid . props)
+       (and (identifier? id) (identifier? eid) (stx-list? props)
+            (not (stx-null? props)))
+       (let (head (core-expand-top (core-cons '%#define-runtime [id eid])))
+         (set! pending-types
+           (core-bind-head-properties! (resolve-identifier id) props pending-types #t))
+         (K rest (cons head r))))
       ((%#export . _)
        (K rest (cons hd r)))
       (else
@@ -699,10 +737,10 @@ namespace: gx
             (lp rest (cons (core-expand-expression hd) body)))))
         (else body))))
 
-  (expand-body
-   (core-expand-block
-    (cons '%#begin-module body)
-    expand-special #f values)))
+  (let (heads (core-expand-block (cons '%#begin-module body)
+                                 expand-special #f values))
+    (core-bind-pending-types! pending-types)
+    (expand-body heads)))
 
 (def (core-expand-import/export stx expanded? method current-phi expand1)
   (def (K rest r)
@@ -924,7 +962,7 @@ namespace: gx
        (let* ((current-ctx (current-expander-context))
               (current-phi (current-export-expander-phi))
               (phi-ctx     (core-context-shift current-ctx current-phi))
-              (phi-bind    (hash->list (&expander-context-table phi-ctx))))
+              (phi-bind    (context-table->list (&expander-context-table phi-ctx))))
          (let lp ((bind-rest phi-bind) (set []))
            (match bind-rest
              ([[key . bind] . bind-rest]

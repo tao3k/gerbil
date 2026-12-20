@@ -6,7 +6,7 @@ package: gerbil/expander
 namespace: gx
 
 (export #t)
-(import "common" "stx")
+(import "common" "stx" "index")
 (declare (not safe))
 
 ;;; expander environment
@@ -49,19 +49,23 @@ namespace: gx
 (defstruct (phi-context  expander-context) (super up down)
   print: ())
 (defstruct (top-context phi-context) ())
-(defstruct (module-context top-context) (ns path import export e code)
+(defstruct (module-context top-context) (ns path import export e code submodules)
   print: ())
 (defstruct (prelude-context top-context) (path import e)
   print: ())
 (defstruct (local-context phi-context) ())
 
 (defmethod {:init! phi-context}
-  (lambda (self id (super (current-expander-context)))
-    (struct-instance-init! self id (make-hash-table-eq) super)))
+  (lambda (self id (super (current-expander-context)) (view #f))
+    (struct-instance-init! self id (or view (make-symbolic-table #f 0)) super)))
 
 (defmethod {:init! local-context}
   (lambda (self (super (current-expander-context)))
-    (struct-instance-init! self (gensym 'L) (make-hash-table-eq) super)))
+    (let* ((id (gensym 'L))
+           (table (if super
+                    (make-local-view id (&expander-context-table super) super)
+                    (make-symbolic-table #f 0))))
+      (struct-instance-init! self id table super))))
 
 ;; bindings
 (defstruct binding (id key phi properties)
@@ -75,7 +79,7 @@ namespace: gx
     (set! self.phi phi)))
 
 ;; runtime bindings
-(defstruct (runtime-binding binding) (type macro)
+(defstruct (runtime-binding binding) (type macro mutable?)
   print: ())
 (defstruct (local-binding runtime-binding) ())
 (defstruct (top-binding runtime-binding) ())
@@ -151,7 +155,6 @@ namespace: gx
   print: ())
 
 ;; syntax errors
-(extern namespace: #f make-syntax-error)
 (def (raise-syntax-error ctx message stx . details)
   (let (ctx (cond
              (ctx)
@@ -181,9 +184,14 @@ namespace: gx
    ((current-expander-compile) stx)))
 
 (def (core-expand stx (expression? #f))
-  (if expression?
-    (core-expand-expression stx)
-    (core-expand-top stx)))
+  (def (expand)
+    (if expression?
+      (core-expand-expression stx)
+      (core-expand-top stx)))
+  (if (current-local-index)
+    (expand)
+    (parameterize ((current-local-index (make-local-index)))
+      (expand))))
 
 (def (core-expand-top stx)
   (let (stx (core-expand* stx))
@@ -492,17 +500,35 @@ namespace: gx
 (defmethod {apply-macro-expander user-expander}
   core-apply-user-expander)
 
+(defmethod {apply-type-expander user-expander}
+  (lambda (self stx)
+    ;; Raw procedure transformers implement expression expansion. Passing
+    ;; one to core-apply-expander would invoke it for any method selector.
+    (when (procedure? (&expander-e self))
+      (raise-syntax-error #f "Expected a type macro in type position" stx))
+    (core-apply-user-expander self stx 'apply-type-expander)))
+
 ;;; identifier bindings
+;; A terminal reference stores its binding directly at phase zero and as
+;; (phi . binding) at other phases. Ordinary syntax quotes have an empty slot.
+(def (core-terminal-binding qid phi)
+  (let (slot (&syntax-quote-binding qid))
+    (if (pair? slot)
+      (and (fx= phi (car slot)) (cdr slot))
+      (and (fxzero? phi) slot))))
+
 (def (resolve-identifier stx
                          (phi (current-expander-phi))
                          (ctx (current-expander-context)))
-  (let lp ((bind (core-resolve-identifier stx phi ctx)))
-    (cond
-     ((import-binding? bind)
-      (lp (&import-binding-e bind)))
-     ((alias-binding? bind)
-      (lp (core-resolve-identifier (&alias-binding-e bind) phi ctx)))
-     (else bind))))
+  (or (alet (qid (sealed-syntax-unwrap stx))
+        (core-terminal-binding qid phi))
+      (let lp ((bind (core-resolve-identifier stx phi ctx)))
+        (cond
+         ((import-binding? bind)
+          (lp (&import-binding-e bind)))
+         ((alias-binding? bind)
+          (lp (core-resolve-identifier (&alias-binding-e bind) phi ctx)))
+         (else bind)))))
 
 (def (bind-identifier! stx val
                        (rebind? #f)
@@ -650,17 +676,21 @@ namespace: gx
    (def &phi-context? phi-context?)))
 
 (def (core-context-shift ctx phi)
-  (def (make-phi super)
-    (make-phi-context (gensym 'phi) super))
+  (def (make-phi ctx super)
+    (let ((id (gensym 'phi))
+          (table (&expander-context-table ctx)))
+      (make-phi-context id super
+                        (and (local-table-view? table)
+                             (make-local-view id (&expander-context-table super) super table)))))
 
   (def (make-phi/up ctx super)
-    (let (ctx+1 (make-phi super))
+    (let (ctx+1 (make-phi ctx super))
       (set! (&phi-context-up ctx) ctx+1)
       (set! (&phi-context-down ctx+1) ctx)
       ctx+1))
 
   (def (make-phi/down ctx super)
-    (let (ctx-1 (make-phi super))
+    (let (ctx-1 (make-phi ctx super))
       (set! (&phi-context-up ctx-1) ctx)
       (set! (&phi-context-down ctx) ctx-1)
       ctx-1))
@@ -691,19 +721,34 @@ namespace: gx
      (else ctx))))
 
 (def (core-context-get ctx key)
-  (hash-get (&expander-context-table ctx) key))
+  (let (table (&expander-context-table ctx))
+    (if (local-table-view? table)
+      (local-table-ref table key #f)
+      (symbolic-table-ref table key #f))))
 
 (def (core-context-put! ctx key val)
-  ;;(displayln `(core-context-put! ,(expander-context-id ctx) ,key ,val))
-  (hash-put! (&expander-context-table ctx) key val)
+  (let (table (&expander-context-table ctx))
+    (if (local-table-view? table)
+      (local-table-set! table key val)
+      (symbolic-table-set! table key val)))
   val)
 
 (def (core-context-resolve ctx key)
-  (let lp ((ctx ctx))
-    (cond
-     ((core-context-get ctx key))
-     ((and (&phi-context? ctx) (&phi-context-super ctx)) => lp)
-     (else #f))))
+  (let walk ((ctx ctx))
+    (let (table (&expander-context-table ctx))
+      (if (local-table-view? table)
+        (let ((index (&local-table-view-index table))
+              (boundary (&local-table-view-boundary table)))
+          (or (and (local-name-present? index key)
+                   (let local ((ctx ctx))
+                     (or (probe-local-binding index (&expander-context-id ctx) key #f)
+                         (let (parent (&phi-context-super ctx))
+                           (and (not (eq? parent boundary)) (local parent))))))
+              (walk boundary)))
+        (or (symbolic-table-ref table key #f)
+            (and (&phi-context? ctx)
+                 (&phi-context-super ctx)
+                 (walk (&phi-context-super ctx))))))))
 
 (def (core-context-bind! ctx key val rebind)
   (cond
@@ -795,11 +840,11 @@ namespace: gx
      ((identifier? stx)
       (let (id (stx-unwrap stx marks))
         (make-syntax-quote (&AST-e id) (or (&AST-source id) src)
-                           ctx (&identifier-wrap-marks id))))
+                           ctx (&identifier-wrap-marks id) #f)))
      (else
       (make-syntax-quote (stx-e stx) (or (stx-source stx) src)
-                         ctx (reverse marks))))
-    (make-syntax-quote stx src ctx (reverse marks))))
+                         ctx (reverse marks) #f)))
+    (make-syntax-quote stx src ctx (reverse marks) #f)))
 
 (def (core-cons hd tl)
   (cons (core-quote-syntax hd) tl))
@@ -849,16 +894,18 @@ namespace: gx
     (gensym sym))))
 
 (def (syntax-local-e stx (E raise-syntax-ref-error))
-  (let (bind (resolve-identifier stx))
-    (if (syntax-binding? bind)
-      (&syntax-binding-e bind)
-      (E stx))))
+  (compile-resolved-syntax-e stx E (resolve-identifier stx)))
+
+(def (compile-resolved-syntax-e stx E bind)
+  (if (syntax-binding? bind)
+    (&syntax-binding-e bind)
+    (E stx)))
 
 (def (syntax-local-value stx (E raise-syntax-ref-error))
-  (let (e (syntax-local-e stx E))
-    (if (expander? e)
-      (expander-e e)
-      e)))
+  (compile-unwrap-expander-value (syntax-local-e stx E)))
+
+(def (compile-unwrap-expander-value e)
+  (if (expander? e) (expander-e e) e))
 
 (def (raise-syntax-ref-error stx)
   (raise-syntax-error #f "Bad syntax; not a syntax binding" stx))

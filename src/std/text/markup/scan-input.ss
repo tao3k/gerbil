@@ -140,13 +140,13 @@
 ;;; only after the previous one proved to be plain, so never past a sentinel
 ;;; whose class is not plain.
 (defrule (skip-plain buf table j)
-  (let skip ((k j))
+  (let skip ((k j :- :fixnum))
     (if (and (fx= (##u8vector-ref table (##u8vector-ref buf k)) 0)
              (fx= (##u8vector-ref table (##u8vector-ref buf (fx+ k 1))) 0)
              (fx= (##u8vector-ref table (##u8vector-ref buf (fx+ k 2))) 0)
              (fx= (##u8vector-ref table (##u8vector-ref buf (fx+ k 3))) 0))
       (skip (fx+ k 4))
-      (let one ((k k))
+      (let one ((k k :- :fixnum))
         (if (fx= (##u8vector-ref table (##u8vector-ref buf k)) 0)
           (one (fx+ k 1))
           k)))))

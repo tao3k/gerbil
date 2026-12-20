@@ -25,4 +25,4 @@
 
   ;; Return the canonical DIDs in sorted order from the authenticated current
   ;; snapshot; an empty store returns an empty list.
-  (list-keys) => :list)
+  (list-keys) => (List :string))

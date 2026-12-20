@@ -30,7 +30,8 @@ namespace: #f
 ;; 10  class-type-constructor      : Maybe Symbol
 ;; 11  class-type-methods          : Maybe (Table Symbol => procedure)
 ;; 12  class-type-specializer      ; Maybe (Table Symbol -> procedure) specialized class procedure
-;; 13  class-type-interface        ; Maybe PrototypeTable interface prototoypes
+;; 13  class-type-interface        ; Maybe PrototypeTable interface prototypes
+;; 14  class-type-initializer      : Maybe Procedure ; cached constructor implementation
 
 ;; The ##type-fields contains 3 entries by Gambit structure field, field name, flags and default value
 ;;
@@ -48,7 +49,7 @@ namespace: #f
 (def type-flag-opaque 1) ;; if opaque, instances are only equal? if eq?
 (def type-flag-extensible 2) ;; if 0, no type extension by Gambit
 (def type-flag-macros 4) ;; if 1, Gambit generates macros for accessors -- irrelevant for Gerbil
-(def type-flag-concrete 8) ;; aka constructor -- has direct instances -- always set for Gerbil
+(def type-flag-concrete 8) ;; aka constructor -- permits direct instances
 (def type-flag-id 16) ;; if set we can compare by ##type-id and not just by eq? -- always set for Gerbl
 ;; These class type flags are Gerbil extensions
 (def class-type-flag-struct 1024) ;; precedence-list always tail of subclass's precedence-list
@@ -78,6 +79,7 @@ namespace: #f
        #f                               ; class-type-methods
        #f                               ; class-type-specializer
        #f                               ; class-type-interface
+       #f                               ; class-type-initializer
        ))))
 
 ;; the class metaclass
@@ -88,7 +90,7 @@ namespace: #f
                     (id name flags super fields
                         precedence-list slot-vector slot-table
                         properties constructor methods
-                        specializer interface) ; slots
+                        specializer interface initializer) ; slots
                     #f                  ; constructor method
                     #t                  ; struct?
                     #f                  ; final?
@@ -96,7 +98,7 @@ namespace: #f
       (let* ((slots
               '(id name flags super fields
                    precedence-list slot-vector slot-table properties constructor methods
-                   specializer interface))
+                   specializer interface initializer))
              (slot-vector
               (list->vector (cons #f slots)))
              (slot-table
@@ -133,6 +135,7 @@ namespace: #f
                  #f                  ; class-type-methods
                  #f                  ; class-type-specializer
                  #f                  ; class-type-interface
+                 #f                  ; class-type-initializer
                  )))
         (##structure-type-set! t t)  ; self reference
         t)))
@@ -161,11 +164,12 @@ namespace: #f
        #f                               ; class-type-methods
        #f                               ; class-type-specializer
        #f                               ; class-type-interface
+       #f                               ; class-type-initializer
        ))))
 
-(def (class-type (klass : :class)) => :class
-  (:- (##structure-type klass)
-      :class))
+(def (class-type (klass : :class))
+  => (:- :class)
+  (##structure-type klass))
 
 (def class-type?
   (begin-annotation (@mop.predicate class::t)
@@ -194,6 +198,8 @@ namespace: #f
   (fxflag-set? (##type-flags type) type-flag-extensible))
 (def (class-type-final? (type : :class)) => :boolean
   (fxflag-unset? (##type-flags type) type-flag-extensible))
+(definline (class-type-abstract? (klass : :class)) => :boolean
+  (fxflag-unset? (##type-flags klass) type-flag-concrete))
 (def (class-type-struct? (klass : :class)) => :boolean
   (fxflag-set? (##type-flags klass) class-type-flag-struct))
 (def (class-type-sealed? (klass : :class)) => :boolean
@@ -222,10 +228,10 @@ namespace: #f
       (let (first (if (class-type? type-super)
                     (##vector-length (class-type-slot-vector type-super))
                     1))
-        (let lp ((i first))
-          (when (##fx< i (##vector-length slot-vector))
+        (let lp ((i first :- :fixnum))
+          (when (< i (##vector-length slot-vector))
             (symbolic-table-set! ht (##vector-ref slot-vector i) #t)
-            (lp (##fx+ i 1))))))
+            (lp (+ i 1))))))
     (def (put-alist! ht key alist)
       (cond ((agetq key alist transparent?) =>
              (lambda (v)
@@ -265,16 +271,16 @@ namespace: #f
          (field-info-length (##fx* 3 (##fx- (##vector-length slot-vector) first-new-field)))
          (field-info (make-vector field-info-length #f))
          (_
-          (let loop ((i first-new-field)
-                     (j 0))
-            (when (##fx< j field-info-length)
+          (let loop ((i first-new-field :- :fixnum)
+                     (j 0 :- :fixnum))
+            (when (< j field-info-length)
               (let* ((slot (##vector-ref slot-vector i))
                      (flags
-                      (##fxior (if (or all-slots-printable? (symbolic-table-ref printable slot #f)) 0 1)
-                               (if (or all-slots-equalable? (symbolic-table-ref equalable slot #f)) 0 4))))
+                      (fxior (if (or all-slots-printable? (symbolic-table-ref printable slot #f)) 0 1)
+                             (if (or all-slots-equalable? (symbolic-table-ref equalable slot #f)) 0 4))))
                 (vector-set! field-info j slot)
-                (vector-set! field-info (##fx+ j 1) flags)
-                (loop (##fx+ i 1) (##fx+ j 3))))))
+                (vector-set! field-info (+ j 1) flags)
+                (loop (+ i 1) (+ j 3))))))
          (struct? (agetq struct: properties))
          (final? (agetq final: properties))
          (metaclass
@@ -305,7 +311,7 @@ namespace: #f
               (ormap type-opaque? (agetq direct-supers: properties []))))
          (acyclic? (agetq acyclic: properties))
          (type-flags
-          (##fxior type-flag-id type-flag-concrete
+          (##fxior type-flag-id (if (or system? (agetq abstract: properties)) 0 type-flag-concrete)
                    (if final? 0 type-flag-extensible)
                    (if opaque? type-flag-opaque 0)
                    (if struct? class-type-flag-struct 0)
@@ -326,7 +332,7 @@ namespace: #f
             (: (make-instance metaclass
                               type-id type-name type-flags type-super field-info
                               precedence-list slot-vector slot-table properties constructor methods
-                              #f #f)
+                              #f #f #f)
 	       runtime: :class)
             ;; this we know is a class
 	    (:- (##structure class::t
@@ -334,25 +340,21 @@ namespace: #f
 			     type-id type-name type-flags type-super field-info
 			     ;; gerbil class fields
 			     precedence-list slot-vector slot-table properties constructor methods
-			     ;; specializer/interface tables
-			     #f #f)
+			     ;; specializer, interface and initializer
+			     #f #f #f)
 	        :class))))
-    ;; track the subclass in super properties
-    (for-each
-      (lambda (super)
-        (__do-inline-lock! __class-type-properties-lock
-			   (let (props (&class-type-properties super))
-			     (cond
-			      ((assq subclasses: props)
-			       => (lambda (subclasses)
-				    (set-cdr! subclasses
-					      (cons klass (cdr subclasses)))))
-			      (else
-			       (set! (&class-type-properties super)
-			         (cons [subclasses: klass] props)))))))
-      (agetq direct-supers: properties []))
+    (for-each (lambda (super) (__register-subclass! super klass))
+              (agetq direct-supers: properties []))
     klass))
 
+(def (__register-subclass! parent klass)
+  (__do-inline-lock! __class-type-properties-lock
+    (let (props (&class-type-properties parent))
+      (cond
+       ((assq subclasses: props)
+        => (lambda (entry) (set-cdr! entry (cons klass (cdr entry)))))
+       (else
+        (set! (&class-type-properties parent) (cons [subclasses: klass] props)))))))
 
 ;;; class type utilities
 (defsyntax (defrefset stx)
@@ -398,19 +400,20 @@ namespace: #f
   (constructor    10)
   (methods        11)
   (specializer    12)
-  (interface      13))
+  (interface      13)
+  (initializer    14))
 
-(def (type-field-list type) => :list
-  (def (fields->list (fields :- :vector)) => :list
+(def (type-field-list type)
+  => (:- (List :symbol))
+  ;; Each Gambit field triple starts with its symbolic name.
+  (def (fields->list (fields :- :vector))
     (let (fields-len (vector-length fields))
-      (let loop ((i 0 :- :fixnum) (r [] :- :list))
-        => :list
-        (if (fx< i fields-len)
-          (loop (fx+ i 3)
+      (let loop ((i 0 :- :fixnum) (r []))
+        (if (< i fields-len)
+          (loop (+ i 3)
                 (cons (vector-ref fields i) r))
           (reverse! r)))))
   (let loop ((type type))
-    => :list
     (cond
      ((##type? type)
       (cond
@@ -418,13 +421,13 @@ namespace: #f
         [])
        ((##type-super type)
         => (lambda (super)
-             => :list
              (append (loop super) (fields->list (##type-fields type)))))
        (else
         (fields->list (##type-fields type)))))
      (else []))))
 
-(def (class-type-field-list (klass : :class)) => :list
+(def (class-type-field-list (klass : :class))
+  => (:- (List :symbol))
   (def (get-fields! klass type)
     (let (fields (type-field-list type))
       (set! (class-type-properties klass)
@@ -432,22 +435,25 @@ namespace: #f
               (class-type-properties klass)))
       fields))
   (let (props (class-type-properties klass))
-    (:- (cond
-         ((agetq fields: props))
-         ((agetq system-type: props)
-          => (cut get-fields! klass <>))
-         (else
-          (get-fields! klass klass)))
-        :list)))
+    (cond
+     ((agetq fields: props))
+     ((agetq system-type: props)
+      => (cut get-fields! klass <>))
+     (else
+      (get-fields! klass klass)))))
 
-(def (class-type-slot-list (klass : :class)) => :list
+(def (class-type-slot-list (klass : :class))
+  => (:- (List :symbol))
   (vector->list (class-type-slot-vector klass) 1))
-(def (class-type-field-count (klass : :class)) => :fixnum
-  (:- (##fx- (##vector-length (class-type-slot-vector klass)) 1)
-      :fixnum))
+(def (class-type-field-count (klass : :class))
+  (##fx- (##vector-length (class-type-slot-vector klass)) 1))
 (def (class-type-seal! (klass : :class)) => :void
-  (##unchecked-structure-set! klass (##fxior class-type-flag-sealed (##type-flags klass))
-                              3 class::t class-type-seal!)
+  (__do-inline-lock! __class-type-properties-lock
+    (begin
+      (##unchecked-structure-set! klass (##fxior class-type-flag-sealed (##type-flags klass))
+                                  3 class::t class-type-seal!)
+      ;; Sealed dispatch may select a specialized implementation.
+      (&class-type-initializer-set! klass #f)))
   (void))
 
 ;; TODO this should be per class lock; ok for now, but not SMP scalable
@@ -462,7 +468,8 @@ namespace: #f
 
 ;; extract an alist of (symbol . index) for the printable slots of a class descriptor,
 ;; sorted by increasing index.
-(def (class-type-printable-slots (klass : :class)) => :list
+(def (class-type-printable-slots (klass : :class))
+  => (:- (AList :symbol :fixnum))
   (def (get-field-vector type)
     (let loop ((type type))
       (let (fields (##type-fields type))
@@ -476,17 +483,19 @@ namespace: #f
   (def (get-printable-slot-alist type)
     (let* ((fields (get-field-vector type))
            (count  (vector-length fields)))
-      (let loop ((i 0) (offset 1) (r []))
-        (if (fx< i count)
+      (let loop ((i 0 :- :fixnum)
+                 (offset 1 :- :fixnum)
+                 (r []))
+        (if (< i count)
           (let ((slot-name  (vector-ref fields i))
-                (slot-flags (vector-ref fields (fx+ i 1)))
-                (next-i      (fx+ i 3)))
-            (if (fx= (fxand slot-flags 1) 0) ;; printable flag
+                (slot-flags (vector-ref fields (+ i 1)))
+                (next-i     (+ i 3) :- :fixnum))
+            (if (= (fxand slot-flags 1) 0) ;; printable flag
               (loop next-i
-                    (fx+ offset 1)
+                    (+ offset 1)
                     (cons (cons slot-name offset) r))
               (loop next-i
-                    (fx+ offset 1)
+                    (+ offset 1)
                     r)))
           (reverse! r)))))
 
@@ -496,13 +505,12 @@ namespace: #f
       printable))
 
   (let (props (class-type-properties klass))
-    (:- (cond
-         ((agetq printable-slots: props))
-         ((agetq system-type: props)
-          => (cut get-printable-slots! klass <>))
-         (else
-          (get-printable-slots! klass klass)))
-        :list)))
+    (cond
+     ((agetq printable-slots: props))
+     ((agetq system-type: props)
+      => (cut get-printable-slots! klass <>))
+     (else
+      (get-printable-slots! klass klass)))))
 
 ;; Is maybe-sub-struct a subclass of maybe-super-struct?
 ; : (OrFalse TypeDescriptor) (OrFalse TypeDescriptor) -> Bool
@@ -584,9 +592,9 @@ namespace: #f
 ;; : Symbol Symbol (List TypeDescriptor) (List Symbol) Alist Constructor -> ClassTypeDescriptor
 (def (make-class-type (id            : :symbol)
                       (name          : :symbol)
-                      (direct-supers : :list)
-                      (direct-slots  : :list)
-                      (properties    : :list)
+                      (direct-supers : (List :class))
+                      (direct-slots  : (List :symbol))
+                      (properties    : (AList :t :t))
                       (constructor   :~ (? (or not symbol?)) :- :symbol))
   => :class
   (cond
@@ -620,12 +628,13 @@ namespace: #f
                                 precedence-list slot-vector properties
                                 constructor* slot-table #f)))
 
-(def (class-precedence-list (klass : :class)) => :list
+(def (class-precedence-list (klass : :class))
+  => (:- (List :class))
   (cons klass (&class-type-precedence-list klass)))
 
 ;; class precedence list, excluding current class; super struct if any
 ;; (List TypeDescriptor) -> (List TypeDescriptor) (OrFalse TypeDescriptor)
-(def (compute-precedence-list direct-supers) => :values
+(def (compute-precedence-list direct-supers)
   (c4-linearize [] direct-supers
                 get-precedence-list: class-precedence-list
                 struct: class-type-struct?
@@ -716,7 +725,7 @@ namespace: #f
 
 (def ((make-struct-subclass-slot-accessor klass slot field) obj)
   (if (class-instance? klass obj)
-    (unchecked-slot-ref obj field)
+    (unchecked-field-ref obj field)
     (not-an-instance obj klass slot)))
 (def ((make-struct-subclass-slot-mutator klass slot field) obj val)
   (if (class-instance? klass obj)
@@ -752,17 +761,19 @@ namespace: #f
 (def (class-slot-offset (klass : :class) (slot : :symbolic))
   (symbolic-table-ref (&class-type-slot-table klass) slot #f))
 
+(defrule (__checked-class-slot-offset klass obj slot)
+  (let (actual (and (##structure? obj) (##structure-type obj)))
+    (if (and (class-type? actual) (subclass? actual klass))
+      (or (class-slot-offset actual slot) (__slot-error obj slot))
+      (not-an-instance obj klass))))
+
 (def (class-slot-ref (klass : :class) obj (slot : :symbolic))
-  (if (class-instance? klass obj)
-    (let (off (class-slot-offset (##structure-type obj) slot))
-      (##unchecked-structure-ref obj off klass slot))
-    (not-an-instance obj klass)))
+  (let (off (__checked-class-slot-offset klass obj slot))
+    (##unchecked-structure-ref obj off klass slot)))
 
 (def (class-slot-set! (klass : :class) obj (slot : :symbolic) val)
-  (if (class-instance? klass obj)
-    (let (off (class-slot-offset (##structure-type obj) slot))
-      (##unchecked-structure-set! obj val off klass slot))
-    (not-an-instance obj klass)))
+  (let (off (__checked-class-slot-offset klass obj slot))
+    (##unchecked-structure-set! obj val off klass slot)))
 
 (def (unchecked-field-ref obj off)
   (##unchecked-structure-ref obj off #f #f))
@@ -793,12 +804,10 @@ namespace: #f
 ;; Is maybe-sub-class a subclass of maybe-super-class?
 ; : TypeDescriptor TypeDescriptor -> Bool
 (def (subclass? (maybe-sub-class : :class) (maybe-super-class : :class))
-  => :boolean
   (let (maybe-super-class-id (##type-id maybe-super-class))
     (or (eq? maybe-super-class-id (##type-id maybe-sub-class))
-        (:- (ormap (lambda (super-class) (eq? (##type-id super-class) maybe-super-class-id))
-                   (&class-type-precedence-list maybe-sub-class))
-            :boolean))))
+        (ormap (lambda (super-class) (eq? (##type-id super-class) maybe-super-class-id))
+               (&class-type-precedence-list maybe-sub-class)))))
 
 ;;; generic object utilities
 (def (object? o)
@@ -807,9 +816,8 @@ namespace: #f
        (class-type? (##structure-type o))))
 
 (def (direct-instance? (klass : :class) obj)
-  => :boolean
-  (:- (##structure-direct-instance-of? obj (##type-id klass))
-      :boolean))
+  => (:- :boolean)
+  (##structure-direct-instance-of? obj (##type-id klass)))
 
 (declare-inline direct-instance?
   (ast-rules (%#call)
@@ -819,9 +827,8 @@ namespace: #f
              (%#call (%#ref ##type-id) klass)))))
 
 (def (struct-instance? (klass : :class) obj)
-  => :boolean
-  (:- (##structure-instance-of? obj (##type-id klass))
-      :boolean))
+  => (:- :boolean)
+  (##structure-instance-of? obj (##type-id klass)))
 
 (declare-inline struct-instance?
   (ast-rules (%#call)
@@ -835,46 +842,53 @@ namespace: #f
   (let (type (class-of obj))
     (subclass? type klass)))
 
-(def (make-object (klass : :class) (k : :fixnum))
+;; klass is instantiable; k is the fixnum layout size including the class word.
+(def (__make-object klass k)
   => :object
-  (if (class-type-system? klass)
-    (abort! (error "cannot instantiate system class" class: klass))
-    (let (obj (##make-structure klass k))
-      (__object-fill! obj #f))))
+  (__object-fill! (##make-structure klass k) #f))
 
-(declare-inline make-object
+(declare-inline __make-object
   (lambda (ast)
     (ast-case ast (%#call %#quote)
-      ((%#call make-object klass (%#quote len))
+      ((%#call __make-object klass (%#quote len))
        (with-syntax (((init ...) (make-list (fx1- (stx-e #'len)) '(%#quote #f))))
          #'(%#call (%#ref ##structure) klass init ...)))
-      ((%#call make-object klass len)
+      ((%#call __make-object klass len)
        (with-syntax (($obj (make-symbol (gensym '__obj))))
          #'(%#let-values ((($obj) (%#call (%#ref ##make-structure) klass len)))
                          (%#begin
-                          (%#call (%#ref object-fill!) (%#ref $obj) (%#quote #f))
+                          (%#call (%#ref __object-fill!) (%#ref $obj) (%#quote #f))
                           (%#ref $obj))))))))
 
 (def (object-class (obj : :object))
-  => :class
-  (:- (##structure-type obj)
-      :class))
+  => (:- :class)
+  (##structure-type obj))
 
 (def (object-fill! (obj : :object) fill)
   => :object
   ;; courtesy of marc feeley
-  (let loop ((i (##fx- (##structure-length obj) 1)))
+  (let loop ((i (##fx- (##structure-length obj) 1) :- :fixnum))
     => :object
-    (if (##fx> i 0)
+    (if (> i 0)
       (begin
         (##unchecked-structure-set! obj fill i #f #f)
-        (loop (##fx- i 1)))
+        (loop (- i 1)))
       obj)))
 
-(def (new-instance (klass : :class)) => :object
-  (make-object klass (##vector-length (&class-type-slot-vector klass))))
+(defrule (check-concrete-class! klass)
+  (let (type klass)
+    (when (class-type-abstract? type)
+      (error "cannot instantiate abstract class" class: type))))
 
-(def (make-instance (klass : :class) . args) => :object
+;; Leave allocation calls visible to the compiler with their original descriptor.
+;; The checked entry handles descriptors supplied dynamically.
+(def (new-instance (klass : :class)) => :object
+  macro: #f
+  (check-concrete-class! klass)
+  (__make-object klass (##vector-length (&class-type-slot-vector klass))))
+
+(def (make-instance (klass : :class) . args)
+  macro: #f
   (cond
    ((&class-type-constructor klass)
     => (lambda (kons-id)
@@ -889,7 +903,8 @@ namespace: #f
     (let (obj (new-instance klass))
       (___class-instance-init! klass obj args)
       obj))
-   ((##fx= (class-type-field-count klass) (length args))
+   ((= (class-type-field-count klass) (length args))
+    (check-concrete-class! klass)
     (:- (apply ##structure klass args) :object))
    (else
     (abort!
@@ -932,11 +947,11 @@ namespace: #f
                          (%#call recur (%#ref $self) arg ...)))))))
 
 (def (___struct-instance-init! obj args)
-  (let lp ((k 1) (rest args))
+  (let lp ((k 1 :- :fixnum) (rest args))
     (match rest
       ([hd . rest]
        (unchecked-field-set! obj k hd)
-       (lp (##fx+ k 1) rest))
+       (lp (+ k 1) rest))
       (else obj))))
 
 (def (class-instance-init! (obj : :object) . args) => :void
@@ -970,34 +985,38 @@ namespace: #f
 
 (def (___constructor-init! klass kons-id obj args)
   (cond
-   ((__find-method klass obj kons-id)
+   ((if (eq? kons-id (&class-type-constructor klass))
+      (__class-initializer klass obj)
+      (__find-method klass obj kons-id))
     => (lambda (kons)
          (apply kons obj args)
          obj))
    (else
     (error "missing constructor" class: klass method: kons-id))))
 
-(def (struct-copy (struct : :object)) => :object
-  (:- (##structure-copy struct) :object))
+(def (struct-copy (struct : :object))
+  => (:- :object)
+  (##structure-copy struct))
 
-(def (struct->list (obj : :object)) => :list
-  (let (len (##structure-length obj))
-    (let recur ((i 0)) => :list
-      (if (##fx< i len)
+(def (struct->list (obj : :object))
+  => (:- List)
+  (let (len (##structure-length obj) :- :fixnum)
+    (let recur ((i 0))
+      (if (< i len)
         (cons (##unchecked-structure-ref obj i #f #f)
-              (recur (##fx+ i 1)))
+              (recur (+ i 1)))
         []))))
 
-(def (class->list (obj : :object)) => :list
+(def (class->list (obj : :object))
+  => (:- (Pair :class (PList :keyword :t)))
   (let (klass (##structure-type obj))
     (let (slot-vector (&class-type-slot-vector klass))
-      (let loop ((index (##fx- (##vector-length slot-vector) 1))
+      (let loop ((index (- (##vector-length slot-vector) 1) :- :fixnum)
                  (plist []))
-        => :list
-        (if (##fx< index 1)
+        (if (< index 1)
           (cons klass plist)
           (let ((slot (##vector-ref slot-vector index)))
-            (loop (##fx- index 1)
+            (loop (- index 1)
                   (cons* (symbol->keyword slot)
                          (unchecked-field-ref obj index)
                          plist))))))))
@@ -1007,8 +1026,7 @@ namespace: #f
   (cond
    ((method-ref obj id)
     => (lambda (method)
-         (using (method :- :procedure)
-           (apply method obj args))))
+         (apply method obj args)))
    (else
     (error "cannot find method" object: obj method: id))))
 
@@ -1033,38 +1051,57 @@ namespace: #f
 (def (method-ref obj (id : :symbol))
   (find-method (class-of obj) obj id))
 
-(def (checked-method-ref obj id) => :procedure
-  (:- (or (method-ref obj id)
-          (abort! (error "missing method" object: obj method: id)))
-      :procedure))
+(def (checked-method-ref obj id)
+  (or (method-ref obj id)
+      (abort! (error "missing method" object: obj method: id))))
 
 (def (bound-method-ref obj (id : :symbol))
   (cond
    ((method-ref obj id)
     => (lambda (method)
-         (using (method :- :procedure)
-           (lambda args
-             (apply method obj args)))))
+         (lambda args
+           (apply method obj args))))
    (else #f)))
 
-(def (checked-bound-method-ref obj (id : :symbol)) => :procedure
+(def (checked-bound-method-ref obj (id : :symbol))
   (let (method (checked-method-ref obj id))
     (lambda args
       (apply method obj args))))
 
-(def (find-method (klass : :class) obj (id : :symbol))
+(def (find-method (klass : :class)
+                  obj
+                  (id : :symbol))
   (cond
    ((class-type-sealed? klass)
     (let (tab (specialize-class klass))
-      (symbolic-table-ref tab id #f)))
+      (:- (symbolic-table-ref tab id #f) (Maybe :procedure))))
    ((direct-method-ref klass obj id))
    (else
     (mixin-method-ref klass obj id))))
+
+(definline (__class-initializer klass obj) => (:- (Maybe :procedure))
+  (or (&class-type-initializer klass)
+      (__resolve-class-initializer klass obj)))
+
+(def (__resolve-class-initializer klass obj)
+  (let (id (&class-type-constructor klass))
+    ;; A metaclass may resolve the method differently for each receiver.
+    (if (or (class-type-sealed? klass)
+            (class-type-metaclass? klass)
+            (ormap class-type-metaclass? (&class-type-precedence-list klass)))
+      (__find-method klass obj id)
+      (__do-inline-lock! __class-type-properties-lock
+        (let (method (or (direct-method-ref klass obj id)
+                         (mixin-method-ref klass obj id)))
+          (unless (class-type-sealed? klass)
+            (&class-type-initializer-set! klass method))
+          method)))))
 
 (def (mixin-find-method mixins obj (id : :symbol))
   (ormap (cut direct-method-ref <> obj id) mixins))
 
 (def (direct-method-ref (klass : :class) obj (id : :symbol))
+  => (:- (Maybe :procedure))
   (def (metaclass-resolve-method)
     (call-method klass 'direct-method-ref obj id))
 
@@ -1095,38 +1132,33 @@ namespace: #f
    (else #f)))
 
 (def (mixin-method-ref (klass : :class) obj (id : :symbol))
-  (mixin-find-method (class-type-precedence-list klass) obj id))
+  (mixin-find-method (&class-type-precedence-list klass) obj id))
 
 (def (bind-method! klass (id : :symbol) (proc : :procedure) (rebind? #f))
-  (def (flush-caches! klass)
-    (when (&class-type-specializer klass)
-      (set! (&class-type-specializer klass) #f)
-      (when (class-type-sealed? klass)
-	(##unchecked-structure-set! klass (##fxand (##fxnot class-type-flag-sealed) (##type-flags klass))
-				    3 class::t bind-method!)))
-    ;; NOTE: we don't drop interface tables to avoid clobbering
-    ;;       existing implements declarations, except when
-    ;;       rebinding (to support repl development)
-    (when (and rebind? (&class-type-interface klass))
-      (set! (&class-type-interface klass) #f))
+  => :void
+  (def (flush-caches! type)
+    (when (&class-type-specializer type)
+      (set! (&class-type-specializer type) #f)
+      (when (class-type-sealed? type)
+        (##unchecked-structure-set! type (##fxand (##fxnot class-type-flag-sealed) (##type-flags type))
+                                   3 class::t bind-method!)))
+    (when (eq? id (&class-type-constructor type))
+      (__do-inline-lock! __class-type-properties-lock
+        (&class-type-initializer-set! type (and (eq? type klass) proc))))
+    ;; Preserve installed interface prototypes across ordinary method definitions.
+    (when (and rebind? (&class-type-interface type))
+      (set! (&class-type-interface type) #f))
 
-    ;; subclasses also need to be flushed
-    (cond
-     ((&class-type-properties klass)
-      => (lambda (props)
-	   (cond
-	    ((agetq subclasses: props)
-	     =>
-	     (lambda (subclasses)
-	       (for-each flush-caches! subclasses))))))))
+    (alet (props (&class-type-properties type))
+      (for-each flush-caches!
+                (agetq subclasses: props []))))
 
   (def (bind! ht)
     (if (and (not rebind?) (symbolic-table-ref ht id #f))
       (error "method already bound" class: klass method: id)
       (begin
         (symbolic-table-set! ht id proc)
-	;; drop specializers tables and unseal
-	(flush-caches! klass)
+        (flush-caches! klass)
         (void))))
 
   (cond
@@ -1218,6 +1250,7 @@ namespace: #f
 
 ;;; class sealing
 (def (seal-class! (klass : :class))
+  => :void
   (unless (class-type-sealed? klass)
     (cond
      ((class-type-metaclass? klass)
@@ -1245,7 +1278,7 @@ namespace: #f
         (match rest
           ([klass . rest]
            (if (eq? (##type-id subklass) (##type-id klass))
-             (mixin-find-method rest obj id)
+             (ormap (cut direct-method-ref <> obj id) rest)
              (lp rest)))
           (else #f))))
   (find-next-method (class-of obj)))
@@ -1323,7 +1356,7 @@ namespace: #f
 ;; support for the type-of/class-of operators
 (cond-expand
   (,(compilation-target? C)
-   ;; we crate the type mapping vector at runtime so that we are configuration independent
+   ;; Derive the primary tags from the Gambit header used for this module.
    (def __type
      (let (tb (##c-code "___RESULT = ___FIX(___TB);"))
        (case tb
@@ -1342,14 +1375,13 @@ ___RESULT = ___FIX(3) ;
 END-C
 )))
             (case flonum-self-tagging-tags
-              ((0)
-               (if (##fx= fixnum-tag-bits 2)
-                 '#(fixnum subtyped special vector fixnum pair undefined haflonum)
-                 '#(fixnum subtyped undefined vector special pair undefined haflonum)))
-              ((1)
-               (if (##fx= fixnum-tag-bits 2)
-                 '#(fixnum subtyped special vector fixnum pair stflonum haflonum)
-                 '#(fixnum subtyped undefined vector special pair stflonum haflonum)))
+              ((0 1)
+               (let ((aggregate (if (##c-code "___RESULT = ___BOOLEAN(___tSTRUCTURE != ___tSUBTYPED);")
+                                  'structure 'vector))
+                     (immediate (if (##fx= flonum-self-tagging-tags 1) 'stflonum 'undefined)))
+                 (if (##fx= fixnum-tag-bits 2)
+                   (vector 'fixnum 'subtyped 'special aggregate 'fixnum 'pair immediate 'haflonum)
+                   (vector 'fixnum 'subtyped 'undefined aggregate 'special 'pair immediate 'haflonum))))
               ((2)
                '#(fixnum subtyped stflonum haflonum special pair stflonum undefined))
               ((3)
@@ -1428,8 +1460,14 @@ END-C
    (def __class-of
      (let* ((len (vector-length __type))
             (cv  (make-vector len #f)))
+       (def (structure-class obj)
+         (declare (not interrupts-enabled) (not safe))
+         (let (klass (##structure-type obj))
+           (if (class-type? klass)
+             klass
+             (__shadow-class klass))))
        (let loop ((i 0))
-         (if (##fx< i len)
+         (if (< i len)
            (let* ((t (##vector-ref __type i))
                   (f
                    (cond
@@ -1439,16 +1477,14 @@ END-C
                      (lambda (obj)
                        (declare (not interrupts-enabled) (not safe))
                        (@primclass i (__system-class t))))
+                    ((eq? t 'structure) structure-class)
                     ((eq? t 'subtyped)
                      (lambda (obj)
                        (declare (not interrupts-enabled) (not safe))
                        (let (st (##subtype obj))
                          (cond
-                          ((##fx= st (macro-subtype-structure)) ; object
-                           (let (klass (##structure-type obj))
-                             (if (class-type? klass)
-                               klass
-                               (__shadow-class klass))))
+                          ((##fx= st (macro-subtype-structure))
+                           (structure-class obj))
                           ((##fx= st (macro-subtype-boxvalues)) ; box or values?
                            (@boxvalues
                             obj
@@ -1492,25 +1528,26 @@ END-C
                     (else
                      (error "unexpected object type" t)))))
              (##vector-set! cv i f)
-             (loop (##fx+ i 1)))
+             (loop (+ i 1)))
            cv))))
 
    ;; the type-of operator
-   (def (type-of obj) => :symbol
+   (def (type-of obj)
+     => (:- :symbol)
      (declare
        (not safe)
        (not interrupts-enabled))
-     (:- (##vector-ref __type (##type obj)) :symbol))
+     (##vector-ref __type (##type obj)))
 
    ;; the class-of operator
-   (def (class-of obj) => :class
+   (def (class-of obj)
+     => (:- :class)
      (declare
        (not safe)
        (not interrupts-enabled))
-     (:- (let* ((t (##type obj))
-                (f (##vector-ref __class-of t)))
-           (f obj))
-         :class))
+     (let* ((t (##type obj))
+            (f (##vector-ref __class-of t)))
+       (f obj)))
 
    (def __subtype-id (make-vector 32 #f))
 

@@ -91,6 +91,10 @@
                              => result)
                       (check (string-substitute-char-if "banana" #\o pred)
                              => result)) ...))
+      (check (string-substitute-char "aba" #\x #\a
+               key: char->integer
+               test: (lambda (ch code) (= (char->integer ch) code)))
+             => "xbx")
       (checks2 ((#\c test: char>?) (cut char>? #\c <>) "oonono")
                ((#\a test-not: equal?) (lambda (x) (not (equal? x #\a))) "oaoaoa")
                ((#\A key: char-upcase) (lambda (x) (equal? (char-upcase x) #\A)) "bonono")))
@@ -281,6 +285,7 @@
         char-alphabetic? "a1bc" 1 2  => #f))
 
     (test-case "string-any"
+      (check (string-any (lambda (c) (and (char-numeric? c) 'found)) "abc4") => 'found)
       (check-function string-any
         char-alphabetic? ""          => #f  ; vacuously false on empty range
         char-alphabetic? "abc"       => #t
@@ -302,6 +307,17 @@
         '("hello" " " "world")     => "hello world"
         '("foo" "\n" "bar" "\n")   => "foo\nbar\n"))
 
+    (test-case "concatenation requires a finite list of strings"
+      (let (cycle (list "a"))
+        (set-cdr! cycle cycle)
+        (for-each
+         (lambda (cat)
+           (check-exception (cat '("a" 1)) contract-violation-error?)
+           (check-exception (cat '("a" . "b")) contract-violation-error?)
+           (check-exception (cat cycle) contract-violation-error?))
+         [string-concatenate string-concatenate/shared
+          string-concatenate-reverse string-concatenate-reverse/shared])))
+
     (test-case "string-concatenate/shared"
       ;; Same content as string-concatenate
       (check-function string-concatenate/shared
@@ -322,6 +338,15 @@
       (let (r (string-concatenate/shared '("foo" "bar")))
         (check r => "foobar")))
 
+    (test-case "reverse concatenation"
+      (for-each
+       (lambda (cat)
+         (check (cat '("c" "" "ab") "def" 2) => "abcde")
+         (check (cat '() "def" 1) => "d"))
+       [string-concatenate-reverse string-concatenate-reverse/shared])
+      (let (s "abc")
+        (check (eq? (string-concatenate-reverse/shared ["" s ""]) s) => #t)))
+
     (test-case "string-append/shared"
       ;; Same content as string-append
       (check (string-append/shared) => "")
@@ -341,6 +366,8 @@
         (check r => "foobar")))
 
     (test-case "string-fold"
+      (check (string-fold (lambda (c acc) c) 'empty "") => 'empty)
+      (check (string-fold (lambda (c acc) c) 'empty "ab") => #\b)
       (check-function string-fold
         cons '() ""    => '()
         cons '() "abc" => '(#\c #\b #\a)    ; left-fold builds reversed list
@@ -348,16 +375,18 @@
       (check (string-fold (lambda (c acc) (+ acc 1)) 0 "hello")     => 5)
       (check (string-fold (lambda (c acc) (+ acc 1)) 0 "hello" 1 3) => 2))
 
-    ;; Note: string-filter and string-delete compute pred via char-predicate but
-    ;; then use criterion directly in the inner lambda — char criteria don't work.
     (test-case "string-filter"
       (check-function string-filter
+        #\a "banana" => "aaa"
+        #\a "banana" 2 5 => "a"
         char-alphabetic? "a1b2c3" => "abc"
         char-alphabetic? ""       => "")
       (check (string-filter char-alphabetic? "1ab2" 1 3) => "ab"))
 
     (test-case "string-delete"
       (check-function string-delete
+        #\a "banana" => "bnn"
+        #\a "banana" 2 5 => "nn"
         char-alphabetic? "a1b2c3" => "123"
         char-alphabetic? ""       => "")
       (check (string-delete char-alphabetic? "a1b2" 0 3) => "1"))))

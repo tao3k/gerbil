@@ -10,88 +10,256 @@ namespace: #f
           :gerbil/runtime/error)
          (%#export #t)
          (%#define-runtime CastError::t CastError::t)
-         (%#define-runtime CastError? CastError?)
-         (%#define-runtime make-CastError make-CastError)
-         (%#define-runtime CastError-message CastError-message)
-         (%#define-runtime CastError-irritants CastError-irritants)
-         (%#define-runtime CastError-where CastError-where)
-         (%#define-runtime CastError-continuation CastError-continuation)
-         (%#define-runtime CastError-message-set! CastError-message-set!)
-         (%#define-runtime CastError-irritants-set! CastError-irritants-set!)
-         (%#define-runtime CastError-where-set! CastError-where-set!)
+         (%#define-runtime
+          CastError?
+          CastError?
+          type:
+          (%#ref gerbil/runtime/interface~0~types#CastError?))
+         (%#define-runtime
+          make-CastError
+          make-CastError
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax CastError)))
+         (%#define-runtime
+          CastError-continuation
+          CastError-continuation
+          type:
+          (%#ref gerbil/runtime/interface~0~types#CastError-continuation))
+         (%#define-runtime
+          CastError-message
+          CastError-message
+          type:
+          (%#ref gerbil/runtime/interface~0~types#CastError-message))
+         (%#define-runtime
+          CastError-irritants
+          CastError-irritants
+          type:
+          (%#ref gerbil/runtime/interface~0~types#CastError-irritants))
+         (%#define-runtime
+          CastError-where
+          CastError-where
+          type:
+          (%#ref gerbil/runtime/interface~0~types#CastError-where))
          (%#define-runtime
           CastError-continuation-set!
-          CastError-continuation-set!)
-         (%#define-runtime &CastError-message &CastError-message)
-         (%#define-runtime &CastError-irritants &CastError-irritants)
-         (%#define-runtime &CastError-where &CastError-where)
-         (%#define-runtime &CastError-continuation &CastError-continuation)
-         (%#define-runtime &CastError-message-set! &CastError-message-set!)
-         (%#define-runtime &CastError-irritants-set! &CastError-irritants-set!)
-         (%#define-runtime &CastError-where-set! &CastError-where-set!)
+          CastError-continuation-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#CastError-continuation-set!))
+         (%#define-runtime
+          CastError-message-set!
+          CastError-message-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#CastError-message-set!))
+         (%#define-runtime
+          CastError-irritants-set!
+          CastError-irritants-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#CastError-irritants-set!))
+         (%#define-runtime
+          CastError-where-set!
+          CastError-where-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#CastError-where-set!))
+         (%#define-runtime
+          &CastError-continuation
+          &CastError-continuation
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&CastError-continuation))
+         (%#define-runtime
+          &CastError-message
+          &CastError-message
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&CastError-message))
+         (%#define-runtime
+          &CastError-irritants
+          &CastError-irritants
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&CastError-irritants))
+         (%#define-runtime
+          &CastError-where
+          &CastError-where
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&CastError-where))
          (%#define-runtime
           &CastError-continuation-set!
-          &CastError-continuation-set!)
+          &CastError-continuation-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&CastError-continuation-set!))
+         (%#define-runtime
+          &CastError-message-set!
+          &CastError-message-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&CastError-message-set!))
+         (%#define-runtime
+          &CastError-irritants-set!
+          &CastError-irritants-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&CastError-irritants-set!))
+         (%#define-runtime
+          &CastError-where-set!
+          &CastError-where-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&CastError-where-set!))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/runtime/interface~1")))
                   (%#define-syntax CastError |[:0:]#CastError|))
          (%#define-runtime CastError:::init! CastError:::init!)
-         (%#define-runtime raise-cast-error raise-cast-error)
-         (%#define-runtime interface-cast-error? interface-cast-error?)
+         (%#define-runtime
+          raise-cast-error
+          raise-cast-error
+          type:
+          (%#ref gerbil/runtime/interface~0~types#raise-cast-error))
+         (%#define-runtime
+          interface-cast-error?
+          interface-cast-error?
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#make-slot-operation)
+                  (%#quote predicate)
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax CastError))
+                  (%#quote #f)
+                  (%#quote #f)
+                  (%#quote #f)))
          (%#define-runtime interface-instance::t interface-instance::t)
-         (%#define-runtime interface-instance? interface-instance?)
-         (%#define-runtime make-interface-instance make-interface-instance)
-         (%#define-runtime interface-instance-object interface-instance-object)
+         (%#define-runtime
+          interface-instance?
+          interface-instance?
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-instance?))
+         (%#define-runtime
+          make-interface-instance
+          make-interface-instance
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax interface-instance)))
+         (%#define-runtime
+          interface-instance-object
+          interface-instance-object
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-instance-object))
          (%#define-runtime
           interface-instance-object-set!
-          interface-instance-object-set!)
+          interface-instance-object-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-instance-object-set!))
          (%#define-runtime
           &interface-instance-object
-          &interface-instance-object)
+          &interface-instance-object
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&interface-instance-object))
          (%#define-runtime
           &interface-instance-object-set!
-          &interface-instance-object-set!)
+          &interface-instance-object-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&interface-instance-object-set!))
          (%#define-syntax interface-instance |[:0:]#interface-instance|)
          (%#define-runtime interface-descriptor::t interface-descriptor::t)
-         (%#define-runtime interface-descriptor? interface-descriptor?)
-         (%#define-runtime make-interface-descriptor make-interface-descriptor)
-         (%#define-runtime interface-descriptor-type interface-descriptor-type)
+         (%#define-runtime
+          interface-descriptor?
+          interface-descriptor?
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-descriptor?))
+         (%#define-runtime
+          make-interface-descriptor
+          make-interface-descriptor
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax interface-descriptor)))
+         (%#define-runtime
+          interface-descriptor-type
+          interface-descriptor-type
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-descriptor-type))
          (%#define-runtime
           interface-descriptor-methods
-          interface-descriptor-methods)
+          interface-descriptor-methods
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-descriptor-methods))
          (%#define-runtime
           interface-descriptor-index
-          interface-descriptor-index)
+          interface-descriptor-index
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-descriptor-index))
          (%#define-runtime
           interface-descriptor-type-set!
-          interface-descriptor-type-set!)
+          interface-descriptor-type-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-descriptor-type-set!))
          (%#define-runtime
           interface-descriptor-methods-set!
-          interface-descriptor-methods-set!)
+          interface-descriptor-methods-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-descriptor-methods-set!))
          (%#define-runtime
-          interface-descriptor-index-set!
-          interface-descriptor-index-set!)
+          interface-descriptor-unchecked-index-set!
+          interface-descriptor-unchecked-index-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-descriptor-unchecked-index-set!))
          (%#define-runtime
           &interface-descriptor-type
-          &interface-descriptor-type)
+          &interface-descriptor-type
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&interface-descriptor-type))
          (%#define-runtime
           &interface-descriptor-methods
-          &interface-descriptor-methods)
+          &interface-descriptor-methods
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&interface-descriptor-methods))
          (%#define-runtime
           &interface-descriptor-index
-          &interface-descriptor-index)
+          &interface-descriptor-index
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&interface-descriptor-index))
          (%#define-runtime
           &interface-descriptor-type-set!
-          &interface-descriptor-type-set!)
+          &interface-descriptor-type-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&interface-descriptor-type-set!))
          (%#define-runtime
           &interface-descriptor-methods-set!
-          &interface-descriptor-methods-set!)
+          &interface-descriptor-methods-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&interface-descriptor-methods-set!))
          (%#define-runtime
-          &interface-descriptor-index-set!
-          &interface-descriptor-index-set!)
+          &interface-descriptor-unchecked-index-set!
+          &interface-descriptor-unchecked-index-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&interface-descriptor-unchecked-index-set!))
          (%#define-syntax interface-descriptor |[:0:]#interface-descriptor|)
-         (%#define-runtime __next-interface-index __next-interface-index)
+         (%#define-syntax
+          @interface-descriptor-index-set!
+          |[:0:]#@interface-descriptor-index-set!|)
+         (%#define-runtime
+          __interface-descriptor-index-set!
+          __interface-descriptor-index-set!)
+         (%#define-runtime
+          interface-descriptor-index-set!
+          interface-descriptor-index-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#interface-descriptor-index-set!)
+          macro:
+          @interface-descriptor-index-set!)
+         (%#define-runtime
+          __next-interface-index
+          __next-interface-index
+          mutable:
+          #t
+          type:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#let-values
+                   (((_g205470_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote :fixnum)
+                             (%#quote #f)
+                             (%#call (%#ref gx#import-module)
+                                     (%#quote (:gerbil/core/mop
+                                               MOP-system-classes)))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g205470_))))
          (%#define-runtime
           __next-interface-index-lock
           __next-interface-index-lock)
@@ -102,22 +270,57 @@ namespace: #f
           interface-descriptor:::init!
           interface-descriptor:::init!)
          (%#define-runtime prototype-table::t prototype-table::t)
-         (%#define-runtime prototype-table? prototype-table?)
-         (%#define-runtime make-prototype-table make-prototype-table)
-         (%#define-runtime prototype-table-lock prototype-table-lock)
-         (%#define-runtime prototype-table-table prototype-table-table)
-         (%#define-runtime prototype-table-lock-set! prototype-table-lock-set!)
+         (%#define-runtime
+          prototype-table?
+          prototype-table?
+          type:
+          (%#ref gerbil/runtime/interface~0~types#prototype-table?))
+         (%#define-runtime
+          make-prototype-table
+          make-prototype-table
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax prototype-table)))
+         (%#define-runtime
+          prototype-table-lock
+          prototype-table-lock
+          type:
+          (%#ref gerbil/runtime/interface~0~types#prototype-table-lock))
+         (%#define-runtime
+          prototype-table-table
+          prototype-table-table
+          type:
+          (%#ref gerbil/runtime/interface~0~types#prototype-table-table))
+         (%#define-runtime
+          prototype-table-lock-set!
+          prototype-table-lock-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#prototype-table-lock-set!))
          (%#define-runtime
           prototype-table-table-set!
-          prototype-table-table-set!)
-         (%#define-runtime &prototype-table-lock &prototype-table-lock)
-         (%#define-runtime &prototype-table-table &prototype-table-table)
+          prototype-table-table-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#prototype-table-table-set!))
+         (%#define-runtime
+          &prototype-table-lock
+          &prototype-table-lock
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&prototype-table-lock))
+         (%#define-runtime
+          &prototype-table-table
+          &prototype-table-table
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&prototype-table-table))
          (%#define-runtime
           &prototype-table-lock-set!
-          &prototype-table-lock-set!)
+          &prototype-table-lock-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&prototype-table-lock-set!))
          (%#define-runtime
           &prototype-table-table-set!
-          &prototype-table-table-set!)
+          &prototype-table-table-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#&prototype-table-table-set!))
          (%#define-syntax prototype-table |[:0:]#prototype-table|)
          (%#define-runtime prototype-table:::init! prototype-table:::init!)
          (%#define-syntax
@@ -127,6 +330,8 @@ namespace: #f
          (%#define-runtime
           __prototype-table-get
           __prototype-table-get
+          type:
+          (%#ref gerbil/runtime/interface~0~types#__prototype-table-get)
           macro:
           @__prototype-table-get)
          (%#define-syntax
@@ -136,6 +341,8 @@ namespace: #f
          (%#define-runtime
           __prototype-table-set!
           __prototype-table-set!
+          type:
+          (%#ref gerbil/runtime/interface~0~types#__prototype-table-set!)
           macro:
           @__prototype-table-set!)
          (%#define-runtime interface-subclass? interface-subclass?)
@@ -145,9 +352,22 @@ namespace: #f
          (%#define-syntax do-create-prototype |[:0:]#do-create-prototype|)
          (%#define-runtime create-prototype create-prototype)
          (%#define-runtime try-create-prototype try-create-prototype)
+         (%#define-syntax @require-prototype |[:0:]#@require-prototype|)
+         (%#define-syntax @cast-adapt |[:0:]#@cast-adapt|)
          (%#define-syntax @cast |[:0:]#@cast|)
          (%#define-syntax defcast |[:0:]#defcast|)
+         (%#define-syntax @cast-or-adapt |[:0:]#@cast-or-adapt|)
          (%#define-runtime cast cast)
+         (%#define-syntax @cast-to |[:0:]#@cast-to|)
+         (%#define-runtime __cast-to __cast-to)
+         (%#define-runtime
+          cast-to
+          cast-to
+          type:
+          (%#ref gerbil/runtime/interface~0~types#cast-to)
+          macro:
+          @cast-to)
+         (%#define-runtime cast-adapt cast-adapt)
          (%#define-runtime try-cast try-cast)
          (%#define-runtime satisfies? satisfies?)
          (%#define-syntax @with-prototype |[:0:]#@with-prototype|)
@@ -155,6 +375,14 @@ namespace: #f
          (%#define-runtime
           with-prototype
           with-prototype
+          type:
+          (%#ref gerbil/runtime/interface~0~types#with-prototype)
           macro:
-          @with-prototype))
+          @with-prototype)
+         (%#define-runtime
+          resolve-interface-prototype
+          resolve-interface-prototype)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/runtime/interface~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/interface~0"))

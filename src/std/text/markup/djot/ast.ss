@@ -77,20 +77,20 @@
   final: #t)
 
 (defstruct djot-node
-  ((attributes      : :list)
-   (auto-attributes : :list)
+  ((attributes      : List)
+   (auto-attributes : List)
    (source          :? djot-source-range)))
 
 (defstruct (djot-container djot-node)
-  ((children : :list)))
+  ((children : List)))
 
 (defstruct (djot-textual djot-node)
   ((text : :string)))
 
 (defstruct (djot-document djot-container)
-  ((references      : :list)
-   (auto-references : :list)
-   (footnotes       : :list))
+  ((references      : List)
+   (auto-references : List)
+   (footnotes       : List))
   final: #t)
 
 (defstruct (djot-paragraph djot-container)

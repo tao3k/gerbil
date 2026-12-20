@@ -1,279 +1,332 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
-  (define gerbil/runtime/system::timestamp 1789839222)
-  (begin
-    (define gerbil-version-string (lambda () '"v0.19-dev-178-gdf2c5ee8"))
-    (define gerbil-system-manifest
-      (cons (cons '"Gerbil" (gerbil-version-string))
-            (cons (cons '"Gambit" (system-version-string)) '())))
-    (define __build-manifest gerbil-system-manifest)
-    (define build-manifest (lambda () __build-manifest))
-    (define __build-manifest-set!
-      (lambda (_%new-value129134%_)
-        (let ((_%new-value129137%_ _%new-value129134%_))
-          (set! __build-manifest _%new-value129137%_))))
-    (define build-manifest-set!
-      (lambda (_%new-value129119%_)
-        (if (list? _%new-value129119%_)
-            (let ((_%new-value129124%_ _%new-value129119%_))
-              (__build-manifest-set! _%new-value129124%_))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               'gerbil/runtime/system
-               'contract:
-               'list?
-               'value:
-               _%new-value129119%_)
-              '#!void))))
-    (define __display-build-manifest__%
-      (lambda (_%manifest129042%_ _%port129043%_)
-        (let* ((_%manifest129046%_ _%manifest129042%_)
-               (_%port129054%_ _%port129043%_))
-          (let ((_%p129067%_
-                 (lambda (_%$%g129062129064%_)
-                   (display _%$%g129062129064%_ _%port129054%_)))
-                (_%l129068%_
-                 (let () (declare (not safe)) (##length _%manifest129046%_)))
-                (_%i129069%_ '0))
-            (let ((__tmp129251
-                   (lambda (_%layer129071%_)
-                     (if (zero? _%i129069%_)
-                         '#!void
-                         (if (= _%i129069%_ '1)
-                             (_%p129067%_ '" on ")
-                             (_%p129067%_ '", ")))
-                     (let* ((_%$%layer129075129082%_ _%layer129071%_)
-                            (_%$%E129077129086%_
-                             (lambda ()
-                               (error '"No clause matching"
-                                      _%$%layer129075129082%_
-                                      '([name . version]))
-                               '#!void))
-                            (_%$%K129078129092%_
-                             (lambda (_%version129089%_ _%name129090%_)
-                               (_%p129067%_ _%name129090%_)
-                               (_%p129067%_ '" ")
-                               (_%p129067%_ _%version129089%_))))
-                       (if (pair? _%$%layer129075129082%_)
-                           (let ((_%$%hd129079129095%_
-                                  (let ()
-                                    (declare (not safe))
-                                    (##car _%$%layer129075129082%_)))
-                                 (_%$%tl129080129097%_
-                                  (let ()
-                                    (declare (not safe))
-                                    (##cdr _%$%layer129075129082%_))))
-                             (let* ((_%name129100%_ _%$%hd129079129095%_)
-                                    (_%version129102%_ _%$%tl129080129097%_))
-                               (_%$%K129078129092%_
-                                _%version129102%_
-                                _%name129100%_)))
-                           (_%$%E129077129086%_)))
-                     (set! _%i129069%_ (+ _%i129069%_ '1)))))
+  (define gerbil-version-string (lambda () '"v0.19-dev-545-gf6408e615"))
+  (define gerbil-system-manifest
+    (cons (cons '"Gerbil" (gerbil-version-string))
+          (cons (cons '"Mighty Gerbils Gambit" (system-version-string)) '())))
+  (define __build-manifest
+    (let ((_%val187229%_ gerbil-system-manifest))
+      (if (let ((__tmp187236
+                 (lambda (_%val187234%_)
+                   (and (pair? _%val187234%_)
+                        (string? (##car _%val187234%_))
+                        (string? (##cdr _%val187234%_))))))
+            (##fast-call list-of?__1 __tmp187236 _%val187229%_))
+          _%val187229%_
+          (begin
+            (let ()
               (declare (not safe))
-              (##for-each __tmp129251 _%manifest129046%_))))))
-    (define __display-build-manifest__0
-      (lambda ()
-        (let* ((_%manifest129108%_ __build-manifest)
-               (_%port129110%_ (current-output-port)))
-          (__display-build-manifest__% _%manifest129108%_ _%port129110%_))))
-    (define __display-build-manifest__1
-      (lambda (_%manifest129112%_)
-        (let ((_%port129114%_ (current-output-port)))
-          (__display-build-manifest__% _%manifest129112%_ _%port129114%_))))
-    (define __display-build-manifest
-      (lambda _g129252_
-        (let ((_g129253_ (let () (declare (not safe)) (##length _g129252_))))
-          (cond ((let () (declare (not safe)) (##fx= _g129253_ 0))
-                 (apply __display-build-manifest__0 _g129252_))
-                ((let () (declare (not safe)) (##fx= _g129253_ 1))
-                 (apply __display-build-manifest__1 _g129252_))
-                ((let () (declare (not safe)) (##fx= _g129253_ 2))
-                 (apply __display-build-manifest__% _g129252_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  __display-build-manifest
-                  _g129252_))))))
-    (define display-build-manifest__%
-      (lambda (_%manifest129001%_ _%port129002%_)
-        (if (list? _%manifest129001%_)
-            (let ((_%manifest129006%_ _%manifest129001%_))
-              (if (port? _%port129002%_)
-                  (let ((_%port129016%_ _%port129002%_))
-                    (__display-build-manifest__%
-                     _%manifest129006%_
-                     _%port129016%_))
-                  (begin
-                    (raise-contract-violation-error
-                     '"contract violation"
-                     'context:
-                     '"\"gerbil/runtime/system.ss\"@19.31-19.35"
-                     'contract:
-                     'port?
-                     'value:
-                     _%port129002%_)
-                    '#!void)))
-            (begin
               (raise-contract-violation-error
                '"contract violation"
                'context:
-               '"\"gerbil/runtime/system.ss\"@18.31-18.39"
+               '"\"gerbil/runtime/system.ss\"@16.29-16.51"
                'contract:
-               'list?
+               '((lambda (val)
+                   (and (true val)
+                        (list-of?
+                         (lambda (val)
+                           (and (pair? val)
+                                (pair-fields? string? string? val)))
+                         val)))
+                 val)
                'value:
-               _%manifest129001%_)
-              '#!void))))
-    (define display-build-manifest__0
-      (lambda ()
-        (let* ((_%manifest129030%_ __build-manifest)
-               (_%port129032%_ (current-output-port)))
-          (__display-build-manifest__% _%manifest129030%_ _%port129032%_))))
-    (define display-build-manifest__1
-      (lambda (_%manifest129034%_)
-        (let ((_%port129036%_ (current-output-port)))
-          (display-build-manifest__% _%manifest129034%_ _%port129036%_))))
-    (define display-build-manifest
-      (lambda _g129254_
-        (let ((_g129255_ (let () (declare (not safe)) (##length _g129254_))))
-          (cond ((let () (declare (not safe)) (##fx= _g129255_ 0))
-                 (apply display-build-manifest__0 _g129254_))
-                ((let () (declare (not safe)) (##fx= _g129255_ 1))
-                 (apply display-build-manifest__1 _g129254_))
-                ((let () (declare (not safe)) (##fx= _g129255_ 2))
-                 (apply display-build-manifest__% _g129254_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  display-build-manifest
-                  _g129254_))))))
-    (define build-manifest/layer
-      (lambda (_%layer128996%_)
-        (let ((_%l128998%_ (assoc _%layer128996%_ __build-manifest)))
-          (if _%l128998%_ (cons _%l128998%_ '()) '()))))
-    (define build-manifest/head (lambda () (cons (car __build-manifest) '())))
-    (define __build-manifest-string__%
-      (lambda (_%manifest128940%_)
-        (let ((_%manifest128943%_ _%manifest128940%_))
-          (call-with-output-string
-           '()
-           (lambda (_%p128952%_)
-             (let* ((_%manifest128954%_ _%manifest128943%_)
-                    (_%port128957%_ _%p128952%_)
-                    (_%manifest128962%_ _%manifest128954%_))
-               (if (port? _%port128957%_)
-                   (let ((_%port128977%_ _%port128957%_))
-                     (__display-build-manifest__%
-                      _%manifest128962%_
-                      _%port128977%_))
+               _%val187229%_))
+            '#!void))))
+  (define build-manifest (lambda () __build-manifest))
+  (define __build-manifest-set!
+    (lambda (_%new-value187200%_)
+      (let ((_%new-value187209%_ _%new-value187200%_))
+        (set! __build-manifest _%new-value187209%_))))
+  (define build-manifest-set!
+    (lambda (_%new-value187171%_)
+      (let ((_%new-value187188%_
+             (let ((_%val187181%_ _%new-value187171%_))
+               (if (let ((__tmp187237
+                          (lambda (_%val187186%_)
+                            (and (pair? _%val187186%_)
+                                 (string? (##car _%val187186%_))
+                                 (string? (##cdr _%val187186%_))))))
+                     (##fast-call list-of?__1 __tmp187237 _%val187181%_))
+                   _%val187181%_
                    (begin
-                     (raise-contract-violation-error
-                      '"contract violation"
-                      'context:
-                      'gerbil/runtime/system
-                      'contract:
-                      'port?
-                      'value:
-                      _%port128957%_)
-                     '#!void))))))))
-    (define __build-manifest-string__0
-      (lambda ()
-        (let ((_%manifest128991%_ __build-manifest))
-          (__build-manifest-string__% _%manifest128991%_))))
-    (define __build-manifest-string
-      (lambda _g129256_
-        (let ((_g129257_ (let () (declare (not safe)) (##length _g129256_))))
-          (cond ((let () (declare (not safe)) (##fx= _g129257_ 0))
-                 (apply __build-manifest-string__0 _g129256_))
-                ((let () (declare (not safe)) (##fx= _g129257_ 1))
-                 (apply __build-manifest-string__% _g129256_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  __build-manifest-string
-                  _g129256_))))))
-    (define build-manifest-string__%
-      (lambda (_%manifest128917%_)
-        (if (list? _%manifest128917%_)
-            (let ((_%manifest128921%_ _%manifest128917%_))
-              (__build-manifest-string__% _%manifest128921%_))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               '"\"gerbil/runtime/system.ss\"@40.30-40.38"
-               'contract:
-               'list?
-               'value:
-               _%manifest128917%_)
-              '#!void))))
-    (define build-manifest-string__0
-      (lambda ()
-        (let ((_%manifest128935%_ __build-manifest))
-          (__build-manifest-string__% _%manifest128935%_))))
-    (define build-manifest-string
-      (lambda _g129258_
-        (let ((_g129259_ (let () (declare (not safe)) (##length _g129258_))))
-          (cond ((let () (declare (not safe)) (##fx= _g129259_ 0))
-                 (apply build-manifest-string__0 _g129258_))
-                ((let () (declare (not safe)) (##fx= _g129259_ 1))
-                 (apply build-manifest-string__% _g129258_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  build-manifest-string
-                  _g129258_))))))
-    (define gerbil-system-version-string
-      (lambda ()
-        (let* ((_%manifest128899%_ gerbil-system-manifest)
-               (_%manifest128904%_ _%manifest128899%_))
-          (__build-manifest-string__% _%manifest128904%_))))
-    (define __gerbil-greeting (gerbil-system-version-string))
-    (define gerbil-greeting (lambda () __gerbil-greeting))
-    (define __gerbil-greeting-set!
-      (lambda (_%new-value128884%_)
-        (let ((_%new-value128887%_ _%new-value128884%_))
-          (set! __gerbil-greeting _%new-value128887%_))))
-    (define gerbil-greeting-set!
-      (lambda (_%new-value128869%_)
-        (if (string? _%new-value128869%_)
-            (let ((_%new-value128874%_ _%new-value128869%_))
-              (__gerbil-greeting-set! _%new-value128874%_))
-            (begin
-              (raise-contract-violation-error
-               '"contract violation"
-               'context:
-               'gerbil/runtime/system
-               'contract:
-               'string?
-               'value:
-               _%new-value128869%_)
-              '#!void))))
-    (define gerbil-system (lambda () 'gerbil-gambit))
-    (define gerbil-home
-      (lambda ()
-        (let ((_%$e128865%_
-               (let () (declare (not safe)) (##getenv '"GERBIL_HOME" '#f))))
-          (if _%$e128865%_ _%$e128865%_ (path-expand '"~~")))))
-    (define gerbil-path
-      (lambda ()
-        (let ((_%$e128861%_
-               (let () (declare (not safe)) (##getenv '"GERBIL_PATH" '#f))))
-          (if _%$e128861%_ _%$e128861%_ (path-expand '"~/.gerbil")))))
-    (define __smp?
-      (let ((__tmp129260
-             (lambda ()
-               (if (let ((__tmp129261
-                          (let* ((_%str128830%_ (configure-command-string))
-                                 (_%char128833%_ '#\')
-                                 (_%str128838%_ _%str128830%_)
-                                 (_%char128850%_ _%char128833%_))
-                            (declare (not safe))
-                            (__string-split _%str128838%_ _%char128850%_))))
-                     (declare (not safe))
-                     (##member '"--enable-smp" __tmp129261))
-                   '#t
-                   '#f))))
-        (declare (not safe))
-        (__make-atomic-promise __tmp129260)))
-    (define gerbil-runtime-smp? (lambda () (force __smp?)))
-    (define __DEBUG
-      (let () (declare (not safe)) (##getenv '"GERBIL_DEBUG" '#f)))))
+                     (let ()
+                       (declare (not safe))
+                       (raise-contract-violation-error
+                        '"contract violation"
+                        'context:
+                        'gerbil/runtime/system
+                        'contract:
+                        '((lambda (val)
+                            (and (true val)
+                                 (list-of?
+                                  (lambda (val)
+                                    (and (pair? val)
+                                         (pair-fields? string? string? val)))
+                                  val)))
+                          val)
+                        'value:
+                        _%val187181%_))
+                     '#!void)))))
+        (__build-manifest-set! _%new-value187188%_))))
+  (define __display-build-manifest__%
+    (lambda (_%manifest187086%_ _%port187087%_)
+      (let* ((_%manifest187096%_ _%manifest187086%_)
+             (_%port187101%_ _%port187087%_))
+        (let ((_%p187115%_
+               (lambda (_%$%g187110187112%_)
+                 (display _%$%g187110187112%_ _%port187101%_)))
+              (_%i187116%_ '0))
+          (for-each
+           (lambda (_%layer187118%_)
+             (if (zero? _%i187116%_)
+                 '#!void
+                 (if (= _%i187116%_ '1)
+                     (let () (declare (not safe)) (_%p187115%_ '" on "))
+                     (let () (declare (not safe)) (_%p187115%_ '", "))))
+             (let* ((_%$%layer187127187134%_ _%layer187118%_)
+                    (_%$%E187129187138%_
+                     (lambda ()
+                       (error '"No clause matching"
+                              _%$%layer187127187134%_
+                              '([name . version]))
+                       '#!void))
+                    (_%$%K187130187144%_
+                     (lambda (_%version187141%_ _%name187142%_)
+                       (let ()
+                         (declare (not safe))
+                         (_%p187115%_ _%name187142%_))
+                       (let () (declare (not safe)) (_%p187115%_ '" "))
+                       (let ()
+                         (declare (not safe))
+                         (_%p187115%_ _%version187141%_)))))
+               (let ((_%$%hd187131187147%_ (##car _%$%layer187127187134%_))
+                     (_%$%tl187132187149%_ (##cdr _%$%layer187127187134%_)))
+                 (let* ((_%name187152%_ _%$%hd187131187147%_)
+                        (_%version187154%_ _%$%tl187132187149%_))
+                   (declare (not safe))
+                   (_%$%K187130187144%_ _%version187154%_ _%name187152%_))))
+             (set! _%i187116%_ (+ _%i187116%_ '1)))
+           _%manifest187096%_)))))
+  (define __display-build-manifest__0
+    (lambda ()
+      (let* ((_%manifest187160%_ __build-manifest)
+             (_%port187162%_ (current-output-port)))
+        (__display-build-manifest__% _%manifest187160%_ _%port187162%_))))
+  (define __display-build-manifest__1
+    (lambda (_%manifest187164%_)
+      (let ((_%port187166%_ (current-output-port)))
+        (__display-build-manifest__% _%manifest187164%_ _%port187166%_))))
+  (define __display-build-manifest
+    (lambda (#!optional
+             (_g187238_ '#!missing-argument)
+             (_g187239_ '#!missing-argument))
+      (cond ((##eq? _g187238_ '#!missing-argument)
+             (__display-build-manifest__0))
+            ((##eq? _g187239_ '#!missing-argument)
+             (__display-build-manifest__1 _g187238_))
+            (else (__display-build-manifest__% _g187238_ _g187239_)))))
+  (define display-build-manifest__%
+    (lambda (_%manifest187035%_ _%port187036%_)
+      (let* ((_%manifest187052%_
+              (let ((_%val187045%_ _%manifest187035%_))
+                (if (let ((__tmp187240
+                           (lambda (_%val187050%_)
+                             (and (pair? _%val187050%_)
+                                  (string? (##car _%val187050%_))
+                                  (string? (##cdr _%val187050%_))))))
+                      (##fast-call list-of?__1 __tmp187240 _%val187045%_))
+                    _%val187045%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/system.ss\"@19.31-19.39"
+                         'contract:
+                         '((lambda (val)
+                             (and (true val)
+                                  (list-of?
+                                   (lambda (val)
+                                     (and (pair? val)
+                                          (pair-fields? string? string? val)))
+                                   val)))
+                           val)
+                         'value:
+                         _%val187045%_))
+                      '#!void))))
+             (_%port187060%_
+              (let ((_%val187057%_ _%port187036%_))
+                (if (port? _%val187057%_)
+                    _%val187057%_
+                    (begin
+                      (let ()
+                        (declare (not safe))
+                        (raise-contract-violation-error
+                         '"contract violation"
+                         'context:
+                         '"\"gerbil/runtime/system.ss\"@20.31-20.35"
+                         'contract:
+                         '(port? val)
+                         'value:
+                         _%val187057%_))
+                      '#!void)))))
+        (__display-build-manifest__% _%manifest187052%_ _%port187060%_))))
+  (define display-build-manifest__0
+    (lambda ()
+      (let* ((_%manifest187074%_ __build-manifest)
+             (_%port187076%_ (current-output-port)))
+        (display-build-manifest__% _%manifest187074%_ _%port187076%_))))
+  (define display-build-manifest__1
+    (lambda (_%manifest187078%_)
+      (let ((_%port187080%_ (current-output-port)))
+        (display-build-manifest__% _%manifest187078%_ _%port187080%_))))
+  (define display-build-manifest
+    (lambda (#!optional
+             (_g187241_ '#!missing-argument)
+             (_g187242_ '#!missing-argument))
+      (cond ((##eq? _g187241_ '#!missing-argument) (display-build-manifest__0))
+            ((##eq? _g187242_ '#!missing-argument)
+             (display-build-manifest__1 _g187241_))
+            (else (display-build-manifest__% _g187241_ _g187242_)))))
+  (define build-manifest/layer
+    (lambda (_%layer187029%_)
+      (let ((_%l187032%_ (assoc _%layer187029%_ __build-manifest)))
+        (if _%l187032%_ (cons _%l187032%_ '()) '()))))
+  (define build-manifest/head (lambda () (cons (car __build-manifest) '())))
+  (define __build-manifest-string__%
+    (lambda (_%manifest186970%_)
+      (call-with-output-string
+       '()
+       (lambda (_%p186988%_)
+         (let* ((_%manifest186990%_ _%manifest186970%_)
+                (_%port186993%_ _%p186988%_)
+                (_%manifest187004%_
+                 (let ((_%val186997%_ _%manifest186990%_))
+                   (if (let ((__tmp187243
+                              (lambda (_%val187002%_)
+                                (and (pair? _%val187002%_)
+                                     (string? (##car _%val187002%_))
+                                     (string? (##cdr _%val187002%_))))))
+                         (##fast-call list-of?__1 __tmp187243 _%val186997%_))
+                       _%val186997%_
+                       (begin
+                         (let ()
+                           (declare (not safe))
+                           (raise-contract-violation-error
+                            '"contract violation"
+                            'context:
+                            'gerbil/runtime/system
+                            'contract:
+                            '((lambda (val)
+                                (and (true val)
+                                     (list-of?
+                                      (lambda (val)
+                                        (and (pair? val)
+                                             (pair-fields?
+                                              string?
+                                              string?
+                                              val)))
+                                      val)))
+                              val)
+                            'value:
+                            _%val186997%_))
+                         '#!void))))
+                (_%port187015%_
+                 (let ((_%val187012%_ _%port186993%_))
+                   (if (port? _%val187012%_)
+                       _%val187012%_
+                       (begin
+                         (let ()
+                           (declare (not safe))
+                           (raise-contract-violation-error
+                            '"contract violation"
+                            'context:
+                            'gerbil/runtime/system
+                            'contract:
+                            '(port? val)
+                            'value:
+                            _%val187012%_))
+                         '#!void)))))
+           (__display-build-manifest__% _%manifest187004%_ _%port187015%_))))))
+  (define __build-manifest-string__0
+    (lambda ()
+      (let ((_%manifest187023%_ __build-manifest))
+        (__build-manifest-string__% _%manifest187023%_))))
+  (define __build-manifest-string
+    (lambda (#!optional (_g187244_ '#!missing-argument))
+      (cond ((##eq? _g187244_ '#!missing-argument)
+             (__build-manifest-string__0))
+            (else (__build-manifest-string__% _g187244_)))))
+  (define build-manifest-string__%
+    (lambda (_%manifest186943%_)
+      (__build-manifest-string__% _%manifest186943%_)))
+  (define build-manifest-string__0
+    (lambda ()
+      (let ((_%manifest186965%_ __build-manifest))
+        (__build-manifest-string__% _%manifest186965%_))))
+  (define build-manifest-string
+    (lambda (#!optional (_g187245_ '#!missing-argument))
+      (cond ((##eq? _g187245_ '#!missing-argument) (build-manifest-string__0))
+            (else (__build-manifest-string__% _g187245_)))))
+  (define gerbil-system-version-string
+    (lambda ()
+      (let ((_%manifest186937%_ gerbil-system-manifest))
+        (__build-manifest-string__% _%manifest186937%_))))
+  (define __gerbil-greeting
+    (let ((_%val186932%_ (gerbil-system-version-string))) _%val186932%_))
+  (define gerbil-greeting (lambda () __gerbil-greeting))
+  (define __gerbil-greeting-set!
+    (lambda (_%new-value186907%_)
+      (let ((_%new-value186916%_ _%new-value186907%_))
+        (set! __gerbil-greeting
+              (let ((_%val186928%_ _%new-value186916%_)) _%val186928%_)))))
+  (define gerbil-greeting-set!
+    (lambda (_%new-value186882%_)
+      (let ((_%new-value186895%_
+             (let ((_%val186892%_ _%new-value186882%_))
+               (if (string? _%val186892%_)
+                   _%val186892%_
+                   (begin
+                     (let ()
+                       (declare (not safe))
+                       (raise-contract-violation-error
+                        '"contract violation"
+                        'context:
+                        'gerbil/runtime/system
+                        'contract:
+                        '(string? val)
+                        'value:
+                        _%val186892%_))
+                     '#!void)))))
+        (__gerbil-greeting-set! _%new-value186895%_))))
+  (define gerbil-system (lambda () 'gerbil-gambit))
+  (define gerbil-home
+    (lambda ()
+      (let ((_%$e186878%_ (##getenv '"GERBIL_HOME" '#f)))
+        (if _%$e186878%_ _%$e186878%_ (path-expand '"~~")))))
+  (define gerbil-path
+    (lambda ()
+      (let ((_%$e186874%_ (##getenv '"GERBIL_PATH" '#f)))
+        (if _%$e186874%_ _%$e186874%_ (path-expand '"~/.gerbil")))))
+  (define __smp?
+    (let ((__tmp187246
+           (lambda ()
+             (if (member '"--enable-smp"
+                         (let* ((_%str186849%_ (configure-command-string))
+                                (_%char186852%_ '#\')
+                                (_%str186859%_
+                                 (let ((_%val186856%_ _%str186849%_))
+                                   _%val186856%_))
+                                (_%char186869%_
+                                 (let ((_%val186866%_ _%char186852%_))
+                                   _%val186866%_)))
+                           (##fast-call
+                            __string-split
+                            _%str186859%_
+                            _%char186869%_)))
+                 '#t
+                 '#f))))
+      (##fast-call make-atomic-promise __tmp187246)))
+  (define gerbil-runtime-smp? (lambda () (force __smp?)))
+  (define __DEBUG (##getenv '"GERBIL_DEBUG" '#f)))

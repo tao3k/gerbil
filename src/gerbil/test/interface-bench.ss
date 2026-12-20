@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; simple benchmark for evaluating cast and satisfies? performance
-(import :gerbil/gambit
+(import :gerbil/runtime/gambit
         :std/iter
         :std/interface)
 (export main)
@@ -13,10 +13,10 @@
   (d))
 
 (defstruct A-impl ())
-(defmethod {a A-impl} void)
-(defmethod {b A-impl} void)
-(defmethod {c A-impl} void)
-(defmethod {d A-impl} void)
+(defmethod {a A-impl} (lambda (self) (void)) interface: A)
+(defmethod {b A-impl} (lambda (self) (void)) interface: A)
+(defmethod {c A-impl} (lambda (self) (void)) interface: A)
+(defmethod {d A-impl} (lambda (self) (void)) interface: A)
 
 (def (do-cast obj niters)
   (for (i (in-range niters))

@@ -5,7 +5,8 @@ prelude: :gerbil/core
 package: gerbil
 (import :gerbil/runtime
         :gerbil/expander
-        :gerbil/compiler)
+        :gerbil/compiler
+        :gerbil/interpreter)
 (include "gxi-main.ss")
 (include "gxc-main.ss")
 
@@ -22,37 +23,50 @@ package: gerbil
     "gerbil/runtime/error"
     "gerbil/runtime/interface"
     "gerbil/runtime/hash"
-    "gerbil/runtime/syntax"
-    "gerbil/runtime/eval"
+    "gerbil/runtime/thread"
+    "gerbil/runtime/readtable"
     "gerbil/runtime/repl"
     "gerbil/runtime/loader"
     "gerbil/runtime/init"
     "gerbil/runtime"
     ;; :gerbil/expander
+    "gerbil/expander/ast"
     "gerbil/expander/common"
     "gerbil/expander/stx"
+    "gerbil/expander/index"
     "gerbil/expander/core"
     "gerbil/expander/top"
     "gerbil/expander/module"
     "gerbil/expander/compile"
     "gerbil/expander/root"
     "gerbil/expander/stxcase"
+    "gerbil/expander/bootstrap"
     "gerbil/expander/init"
     "gerbil/expander"
     ;; :gerbil/compiler
     "gerbil/compiler/base"
     "gerbil/compiler/method"
+    "gerbil/compiler/contract"
     "gerbil/compiler/compile"
+    "gerbil/compiler/inference"
     "gerbil/compiler/optimize-base"
     "gerbil/compiler/optimize-xform"
+    "gerbil/compiler/optimize-flow"
+    "gerbil/compiler/optimize-lift"
     "gerbil/compiler/optimize-top"
     "gerbil/compiler/optimize-spec"
     "gerbil/compiler/optimize-ann"
+    "gerbil/compiler/optimize-loop"
+    "gerbil/compiler/optimize-predicates"
+    "gerbil/compiler/optimize-proof"
+    "gerbil/compiler/optimize-inference"
+    "gerbil/compiler/optimize-arithmetic"
     "gerbil/compiler/optimize-call"
     "gerbil/compiler/optimize"
     "gerbil/compiler/driver"
     "gerbil/compiler/ssxi"
-    "gerbil/compiler"))
+    "gerbil/compiler"
+    "gerbil/interpreter"))
 
 (def builtin-tool-commands
   '(("new"         "gxpkg" "new")
@@ -120,6 +134,7 @@ package: gerbil
 (def (init!)
   (gerbil-runtime-init! builtin-modules)
   (gerbil-load-expander!)
+  (current-expander-compile interpreter-compile)
   ;; hook ##begin -- gambit wraps it around scripts
   (eval '(define-alias ##begin begin)))
 
@@ -152,7 +167,12 @@ package: gerbil
              (set! lang-readtable readtable)))))
       (current-expander-context top)
       (current-expander-module-prelude (make-prelude-context lang-prelude))
+      ;; The script wrapper alias installed by init! belongs to the old top.
+      (eval '(define-alias ##begin begin))
       (set! +current-lang+ lang)
+      ;; Gambit's script reader and Gerbil's source reader consult different
+      ;; settings. Keep both in step, including ports opened by -e.
+      (current-readtable lang-readtable)
       (##main-readtable-set! lang-readtable)
       (for-each
         (lambda (port)

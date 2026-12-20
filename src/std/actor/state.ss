@@ -7,7 +7,7 @@
 (export #t)
 
 (defstruct ActorState
-  ((host  :- ActorHost)
+  ((host  :- (Maybe ActorHost))
    (peer  :- LocalActor)
    (seqno :- :integer))
   final: #t
@@ -40,31 +40,32 @@
 
 (def (actor-local-host)
   => ActorHost
-  (using (state (actor-local-state) : ActorState)
+  (let (state (actor-local-state))
     (cond
      (state.host)
      ((current-actor-host)
       => (lambda (host)
-           (set! state.host (: host ActorHost))
-           state.host))
+           (let (host (ActorHost host))
+             (set! state.host host)
+             host)))
      (else
       (raise-contract-violation actor-local-host "actor host not set")))))
 
 (def (actor-local-host?)
   => (Maybe ActorHost)
-  (using (state (actor-local-state) : ActorState)
+  (let (state (actor-local-state))
     (or state.host
-        (current-actor-host)
-        #f)))
+        (alet (host (current-actor-host))
+          (ActorHost host)))))
 
 (def (actor-local-peer)
   => LocalActor
-  (using (state (actor-local-state) : ActorState)
+  (let (state (actor-local-state))
     state.peer))
 
 (def (actor-next-seqno!)
   => :integer
-  (using (state (actor-local-state) : ActorState)
+  (let (state (actor-local-state))
     (let (seqno state.seqno)
       (set! state.seqno (1+ seqno))
       seqno)))

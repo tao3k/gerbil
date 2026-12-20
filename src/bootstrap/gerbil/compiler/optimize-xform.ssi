@@ -3,6 +3,11 @@ package: gerbil/compiler
 namespace: gxc
 
 (%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-update! 0 hash-update!)
+           (0 hash-get 0 hash-get)
+           (0 hash-put! 0 hash-put!))
           :gerbil/core/expander
           :gerbil/expander
           :gerbil/compiler/base
@@ -10,43 +15,64 @@ namespace: gxc
           :gerbil/compiler/compile
           :gerbil/compiler/optimize-base)
          (%#export #t)
-         (%#define-runtime ::collect-mutators::t gxc#::collect-mutators::t)
-         (%#define-runtime ::collect-mutators? gxc#::collect-mutators?)
-         (%#define-runtime make-::collect-mutators gxc#make-::collect-mutators)
+         (%#define-runtime ::expression-subst::t gxc#::expression-subst::t)
+         (%#define-runtime
+          ::expression-subst?
+          gxc#::expression-subst?
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::expression-subst?))
+         (%#define-runtime
+          make-::expression-subst
+          gxc#make-::expression-subst
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::expression-subst)))
+         (%#define-runtime
+          ::expression-subst-id
+          gxc#::expression-subst-id
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::expression-subst-id))
+         (%#define-runtime
+          ::expression-subst-new-id
+          gxc#::expression-subst-new-id
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::expression-subst-new-id))
+         (%#define-runtime
+          ::expression-subst-id-set!
+          gxc#::expression-subst-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::expression-subst-id-set!))
+         (%#define-runtime
+          ::expression-subst-new-id-set!
+          gxc#::expression-subst-new-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::expression-subst-new-id-set!))
+         (%#define-runtime
+          &::expression-subst-id
+          gxc#&::expression-subst-id
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::expression-subst-id))
+         (%#define-runtime
+          &::expression-subst-new-id
+          gxc#&::expression-subst-new-id
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::expression-subst-new-id))
+         (%#define-runtime
+          &::expression-subst-id-set!
+          gxc#&::expression-subst-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::expression-subst-id-set!))
+         (%#define-runtime
+          &::expression-subst-new-id-set!
+          gxc#&::expression-subst-new-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::expression-subst-new-id-set!))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/compiler/optimize-xform~1")))
                   (%#define-syntax
-                   ::collect-mutators
-                   |gxc[:0:]#::collect-mutators|))
-         (%#define-runtime
-          ::collect-mutators-bind-methods!
-          gxc#::collect-mutators-bind-methods!)
-         (%#define-runtime apply-collect-mutators gxc#apply-collect-mutators)
-         (%#define-runtime ::expression-subst::t gxc#::expression-subst::t)
-         (%#define-runtime ::expression-subst? gxc#::expression-subst?)
-         (%#define-runtime make-::expression-subst gxc#make-::expression-subst)
-         (%#define-runtime ::expression-subst-id gxc#::expression-subst-id)
-         (%#define-runtime
-          ::expression-subst-new-id
-          gxc#::expression-subst-new-id)
-         (%#define-runtime
-          ::expression-subst-id-set!
-          gxc#::expression-subst-id-set!)
-         (%#define-runtime
-          ::expression-subst-new-id-set!
-          gxc#::expression-subst-new-id-set!)
-         (%#define-runtime &::expression-subst-id gxc#&::expression-subst-id)
-         (%#define-runtime
-          &::expression-subst-new-id
-          gxc#&::expression-subst-new-id)
-         (%#define-runtime
-          &::expression-subst-id-set!
-          gxc#&::expression-subst-id-set!)
-         (%#define-runtime
-          &::expression-subst-new-id-set!
-          gxc#&::expression-subst-new-id-set!)
-         (%#define-syntax ::expression-subst |gxc[:0:]#::expression-subst|)
+                   ::expression-subst
+                   |gxc[:0:]#::expression-subst|))
          (%#define-runtime
           ::expression-subst-bind-methods!
           gxc#::expression-subst-bind-methods!)
@@ -58,24 +84,41 @@ namespace: gxc
                    gxc#apply-expression-subst__@)
                   (%#define-runtime
                    apply-expression-subst
-                   gxc#apply-expression-subst))
+                   gxc#apply-expression-subst
+                   type:
+                   (%#ref gerbil/compiler/optimize-xform~0~types#apply-expression-subst)))
          (%#define-runtime ::expression-subst*::t gxc#::expression-subst*::t)
-         (%#define-runtime ::expression-subst*? gxc#::expression-subst*?)
+         (%#define-runtime
+          ::expression-subst*?
+          gxc#::expression-subst*?
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::expression-subst*?))
          (%#define-runtime
           make-::expression-subst*
-          gxc#make-::expression-subst*)
+          gxc#make-::expression-subst*
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::expression-subst*)))
          (%#define-runtime
           ::expression-subst*-subst
-          gxc#::expression-subst*-subst)
+          gxc#::expression-subst*-subst
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::expression-subst*-subst))
          (%#define-runtime
           ::expression-subst*-subst-set!
-          gxc#::expression-subst*-subst-set!)
+          gxc#::expression-subst*-subst-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::expression-subst*-subst-set!))
          (%#define-runtime
           &::expression-subst*-subst
-          gxc#&::expression-subst*-subst)
+          gxc#&::expression-subst*-subst
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::expression-subst*-subst))
          (%#define-runtime
           &::expression-subst*-subst-set!
-          gxc#&::expression-subst*-subst-set!)
+          gxc#&::expression-subst*-subst-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::expression-subst*-subst-set!))
          (%#define-syntax ::expression-subst* |gxc[:0:]#::expression-subst*|)
          (%#define-runtime
           ::expression-subst*-bind-methods!
@@ -88,18 +131,41 @@ namespace: gxc
                    gxc#apply-expression-subst*__@)
                   (%#define-runtime
                    apply-expression-subst*
-                   gxc#apply-expression-subst*))
+                   gxc#apply-expression-subst*
+                   type:
+                   (%#ref gerbil/compiler/optimize-xform~0~types#apply-expression-subst*)))
          (%#define-runtime ::inline-subst::t gxc#::inline-subst::t)
-         (%#define-runtime ::inline-subst? gxc#::inline-subst?)
-         (%#define-runtime make-::inline-subst gxc#make-::inline-subst)
-         (%#define-runtime ::inline-subst-subst gxc#::inline-subst-subst)
+         (%#define-runtime
+          ::inline-subst?
+          gxc#::inline-subst?
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::inline-subst?))
+         (%#define-runtime
+          make-::inline-subst
+          gxc#make-::inline-subst
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::inline-subst)))
+         (%#define-runtime
+          ::inline-subst-subst
+          gxc#::inline-subst-subst
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::inline-subst-subst))
          (%#define-runtime
           ::inline-subst-subst-set!
-          gxc#::inline-subst-subst-set!)
-         (%#define-runtime &::inline-subst-subst gxc#&::inline-subst-subst)
+          gxc#::inline-subst-subst-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::inline-subst-subst-set!))
+         (%#define-runtime
+          &::inline-subst-subst
+          gxc#&::inline-subst-subst
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::inline-subst-subst))
          (%#define-runtime
           &::inline-subst-subst-set!
-          gxc#&::inline-subst-subst-set!)
+          gxc#&::inline-subst-subst-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::inline-subst-subst-set!))
          (%#define-syntax ::inline-subst |gxc[:0:]#::inline-subst|)
          (%#define-runtime
           ::inline-subst-bind-methods!
@@ -110,25 +176,75 @@ namespace: gxc
                   (%#define-runtime
                    apply-inline-subst__@
                    gxc#apply-inline-subst__@)
-                  (%#define-runtime apply-inline-subst gxc#apply-inline-subst))
+                  (%#define-runtime
+                   apply-inline-subst
+                   gxc#apply-inline-subst
+                   type:
+                   (%#ref gerbil/compiler/optimize-xform~0~types#apply-inline-subst)))
          (%#define-runtime ::find-expression::t gxc#::find-expression::t)
-         (%#define-runtime ::find-expression? gxc#::find-expression?)
-         (%#define-runtime make-::find-expression gxc#make-::find-expression)
+         (%#define-runtime
+          ::find-expression?
+          gxc#::find-expression?
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::find-expression?))
+         (%#define-runtime
+          make-::find-expression
+          gxc#make-::find-expression
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::find-expression)))
          (%#define-syntax ::find-expression |gxc[:0:]#::find-expression|)
          (%#define-runtime
           ::find-expression-bind-methods!
           gxc#::find-expression-bind-methods!)
+         (%#define-runtime ::find-code::t gxc#::find-code::t)
+         (%#define-runtime
+          ::find-code?
+          gxc#::find-code?
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::find-code?))
+         (%#define-runtime
+          make-::find-code
+          gxc#make-::find-code
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::find-code)))
+         (%#define-syntax ::find-code |gxc[:0:]#::find-code|)
+         (%#define-runtime
+          ::find-code-bind-methods!
+          gxc#::find-code-bind-methods!)
          (%#define-runtime ::find-var-refs::t gxc#::find-var-refs::t)
-         (%#define-runtime ::find-var-refs? gxc#::find-var-refs?)
-         (%#define-runtime make-::find-var-refs gxc#make-::find-var-refs)
-         (%#define-runtime ::find-var-refs-ids gxc#::find-var-refs-ids)
+         (%#define-runtime
+          ::find-var-refs?
+          gxc#::find-var-refs?
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::find-var-refs?))
+         (%#define-runtime
+          make-::find-var-refs
+          gxc#make-::find-var-refs
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::find-var-refs)))
+         (%#define-runtime
+          ::find-var-refs-ids
+          gxc#::find-var-refs-ids
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::find-var-refs-ids))
          (%#define-runtime
           ::find-var-refs-ids-set!
-          gxc#::find-var-refs-ids-set!)
-         (%#define-runtime &::find-var-refs-ids gxc#&::find-var-refs-ids)
+          gxc#::find-var-refs-ids-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::find-var-refs-ids-set!))
+         (%#define-runtime
+          &::find-var-refs-ids
+          gxc#&::find-var-refs-ids
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::find-var-refs-ids))
          (%#define-runtime
           &::find-var-refs-ids-set!
-          gxc#&::find-var-refs-ids-set!)
+          gxc#&::find-var-refs-ids-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::find-var-refs-ids-set!))
          (%#define-syntax ::find-var-refs |gxc[:0:]#::find-var-refs|)
          (%#define-runtime
           ::find-var-refs-bind-methods!
@@ -141,32 +257,97 @@ namespace: gxc
                    gxc#apply-find-var-refs__@)
                   (%#define-runtime
                    apply-find-var-refs
-                   gxc#apply-find-var-refs))
+                   gxc#apply-find-var-refs
+                   type:
+                   (%#ref gerbil/compiler/optimize-xform~0~types#apply-find-var-refs)))
          (%#define-runtime
           ::collect-runtime-refs::t
           gxc#::collect-runtime-refs::t)
-         (%#define-runtime ::collect-runtime-refs? gxc#::collect-runtime-refs?)
          (%#define-runtime
-          make-::collect-runtime-refs
-          gxc#make-::collect-runtime-refs)
+          ::collect-runtime-refs?
+          gxc#::collect-runtime-refs?
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::collect-runtime-refs?))
          (%#define-runtime
           ::collect-runtime-refs-table
-          gxc#::collect-runtime-refs-table)
+          gxc#::collect-runtime-refs-table
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::collect-runtime-refs-table))
          (%#define-runtime
-          ::collect-runtime-refs-table-set!
-          gxc#::collect-runtime-refs-table-set!)
+          ::collect-runtime-refs-unchecked-table-set!
+          gxc#::collect-runtime-refs-unchecked-table-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::collect-runtime-refs-unchecked-table-set!))
          (%#define-runtime
           &::collect-runtime-refs-table
-          gxc#&::collect-runtime-refs-table)
+          gxc#&::collect-runtime-refs-table
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::collect-runtime-refs-table))
          (%#define-runtime
-          &::collect-runtime-refs-table-set!
-          gxc#&::collect-runtime-refs-table-set!)
+          &::collect-runtime-refs-unchecked-table-set!
+          gxc#&::collect-runtime-refs-unchecked-table-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#&::collect-runtime-refs-unchecked-table-set!))
          (%#define-syntax
           ::collect-runtime-refs
           |gxc[:0:]#::collect-runtime-refs|)
+         (%#define-syntax
+          @make-::collect-runtime-refs
+          |gxc[:0:]#@make-::collect-runtime-refs|)
+         (%#begin (%#define-runtime
+                   __make-::collect-runtime-refs__%
+                   gxc#__make-::collect-runtime-refs__%)
+                  (%#define-runtime
+                   __make-::collect-runtime-refs__@
+                   gxc#__make-::collect-runtime-refs__@)
+                  (%#define-runtime
+                   __make-::collect-runtime-refs
+                   gxc#__make-::collect-runtime-refs
+                   checked-entry:
+                   (%#quote-syntax make-::collect-runtime-refs)))
+         (%#begin (%#define-runtime
+                   make-::collect-runtime-refs__%
+                   gxc#make-::collect-runtime-refs__%)
+                  (%#define-runtime
+                   make-::collect-runtime-refs__@
+                   gxc#make-::collect-runtime-refs__@)
+                  (%#define-runtime
+                   make-::collect-runtime-refs
+                   gxc#make-::collect-runtime-refs
+                   type:
+                   (%#ref gerbil/compiler/optimize-xform~0~types#make-::collect-runtime-refs)
+                   macro:
+                   @make-::collect-runtime-refs))
+         (%#define-syntax
+          @::collect-runtime-refs-table-set!
+          |gxc[:0:]#@::collect-runtime-refs-table-set!|)
+         (%#define-runtime
+          __::collect-runtime-refs-table-set!
+          gxc#__::collect-runtime-refs-table-set!)
+         (%#define-runtime
+          ::collect-runtime-refs-table-set!
+          gxc#::collect-runtime-refs-table-set!
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#::collect-runtime-refs-table-set!)
+          macro:
+          @::collect-runtime-refs-table-set!)
          (%#define-runtime
           ::collect-runtime-refs-bind-methods!
           gxc#::collect-runtime-refs-bind-methods!)
+         (%#define-syntax
+          @apply-collect-runtime-refs
+          |gxc[:0:]#@apply-collect-runtime-refs|)
+         (%#begin (%#define-runtime
+                   __apply-collect-runtime-refs__%
+                   gxc#__apply-collect-runtime-refs__%)
+                  (%#define-runtime
+                   __apply-collect-runtime-refs__@
+                   gxc#__apply-collect-runtime-refs__@)
+                  (%#define-runtime
+                   __apply-collect-runtime-refs
+                   gxc#__apply-collect-runtime-refs
+                   checked-entry:
+                   (%#quote-syntax apply-collect-runtime-refs)))
          (%#begin (%#define-runtime
                    apply-collect-runtime-refs__%
                    gxc#apply-collect-runtime-refs__%)
@@ -175,22 +356,132 @@ namespace: gxc
                    gxc#apply-collect-runtime-refs__@)
                   (%#define-runtime
                    apply-collect-runtime-refs
-                   gxc#apply-collect-runtime-refs))
-         (%#define-runtime collect-mutators-setq% gxc#collect-mutators-setq%)
-         (%#define-runtime expression-subst-ref% gxc#expression-subst-ref%)
-         (%#define-runtime expression-subst*-ref% gxc#expression-subst*-ref%)
-         (%#define-runtime expression-subst-setq% gxc#expression-subst-setq%)
-         (%#define-runtime expression-subst*-setq% gxc#expression-subst*-setq%)
-         (%#define-runtime inline-subst-ref% gxc#inline-subst-ref%)
-         (%#define-runtime inline-subst-setq% gxc#inline-subst-setq%)
+                   gxc#apply-collect-runtime-refs
+                   type:
+                   (%#ref gerbil/compiler/optimize-xform~0~types#apply-collect-runtime-refs)
+                   macro:
+                   @apply-collect-runtime-refs))
+         (%#define-runtime collect-declared-type! gxc#collect-declared-type!)
+         (%#define-runtime
+          collect-declared-reference%
+          gxc#collect-declared-reference%)
+         (%#define-syntax
+          @expression-subst-ref%
+          |gxc[:0:]#@expression-subst-ref%|)
+         (%#define-runtime __expression-subst-ref% gxc#__expression-subst-ref%)
+         (%#define-runtime
+          expression-subst-ref%
+          gxc#expression-subst-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#expression-subst-ref%)
+          macro:
+          @expression-subst-ref%)
+         (%#define-syntax
+          @expression-subst*-ref%
+          |gxc[:0:]#@expression-subst*-ref%|)
+         (%#define-runtime
+          __expression-subst*-ref%
+          gxc#__expression-subst*-ref%)
+         (%#define-runtime
+          expression-subst*-ref%
+          gxc#expression-subst*-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#expression-subst*-ref%)
+          macro:
+          @expression-subst*-ref%)
+         (%#define-syntax
+          @expression-subst-setq%
+          |gxc[:0:]#@expression-subst-setq%|)
+         (%#define-runtime
+          __expression-subst-setq%
+          gxc#__expression-subst-setq%)
+         (%#define-runtime
+          expression-subst-setq%
+          gxc#expression-subst-setq%
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#expression-subst-setq%)
+          macro:
+          @expression-subst-setq%)
+         (%#define-syntax
+          @expression-subst*-setq%
+          |gxc[:0:]#@expression-subst*-setq%|)
+         (%#define-runtime
+          __expression-subst*-setq%
+          gxc#__expression-subst*-setq%)
+         (%#define-runtime
+          expression-subst*-setq%
+          gxc#expression-subst*-setq%
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#expression-subst*-setq%)
+          macro:
+          @expression-subst*-setq%)
+         (%#define-syntax @inline-subst-ref% |gxc[:0:]#@inline-subst-ref%|)
+         (%#define-runtime __inline-subst-ref% gxc#__inline-subst-ref%)
+         (%#define-runtime
+          inline-subst-ref%
+          gxc#inline-subst-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#inline-subst-ref%)
+          macro:
+          @inline-subst-ref%)
+         (%#define-syntax @inline-subst-setq% |gxc[:0:]#@inline-subst-setq%|)
+         (%#define-runtime __inline-subst-setq% gxc#__inline-subst-setq%)
+         (%#define-runtime
+          inline-subst-setq%
+          gxc#inline-subst-setq%
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#inline-subst-setq%)
+          macro:
+          @inline-subst-setq%)
+         (%#define-syntax
+          @collect-runtime-refs-ref%
+          |gxc[:0:]#@collect-runtime-refs-ref%|)
+         (%#define-runtime
+          __collect-runtime-refs-ref%
+          gxc#__collect-runtime-refs-ref%)
          (%#define-runtime
           collect-runtime-refs-ref%
-          gxc#collect-runtime-refs-ref%)
+          gxc#collect-runtime-refs-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#collect-runtime-refs-ref%)
+          macro:
+          @collect-runtime-refs-ref%)
+         (%#define-syntax
+          @collect-runtime-refs-setq%
+          |gxc[:0:]#@collect-runtime-refs-setq%|)
+         (%#define-runtime
+          __collect-runtime-refs-setq%
+          gxc#__collect-runtime-refs-setq%)
          (%#define-runtime
           collect-runtime-refs-setq%
-          gxc#collect-runtime-refs-setq%)
+          gxc#collect-runtime-refs-setq%
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#collect-runtime-refs-setq%)
+          macro:
+          @collect-runtime-refs-setq%)
          (%#define-runtime find-body% gxc#find-body%)
+         (%#define-runtime find-begin-syntax% gxc#find-begin-syntax%)
+         (%#define-runtime find-case-lambda% gxc#find-case-lambda%)
          (%#define-runtime find-let-values% gxc#find-let-values%)
-         (%#define-runtime find-var-refs-ref% gxc#find-var-refs-ref%)
-         (%#define-runtime find-var-refs-setq% gxc#find-var-refs-setq%))
+         (%#define-syntax @find-var-refs-ref% |gxc[:0:]#@find-var-refs-ref%|)
+         (%#define-runtime __find-var-refs-ref% gxc#__find-var-refs-ref%)
+         (%#define-runtime
+          find-var-refs-ref%
+          gxc#find-var-refs-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#find-var-refs-ref%)
+          macro:
+          @find-var-refs-ref%)
+         (%#define-syntax @find-var-refs-setq% |gxc[:0:]#@find-var-refs-setq%|)
+         (%#define-runtime __find-var-refs-setq% gxc#__find-var-refs-setq%)
+         (%#define-runtime
+          find-var-refs-setq%
+          gxc#find-var-refs-setq%
+          type:
+          (%#ref gerbil/compiler/optimize-xform~0~types#find-var-refs-setq%)
+          macro:
+          @find-var-refs-setq%)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-xform~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-xform~0"))

@@ -5,6 +5,8 @@
   :std/test
   ./vector)
 
+(defstruct Item ((value : :fixnum)))
+
 (def vector-test
   (test-suite "test suite for std/vector/vector"
     (test-case "vector"
@@ -44,6 +46,17 @@
       (check (cons->vector '(a . b)) => #(a b))
       (check (vector-filter odd? #(1 2 3 4 5 6 7 8 9) start: 1 end: 7)
              => #(3 5 7)))
+    (test-case "indexed operations infer the element type of each vector"
+      (def xs (vector (Item 2) (Item 4))
+        : (Vector Item))
+      (def ys (vector (Item 3))
+        : (Vector Item))
+      (check (vector-map/index (lambda (i x n y) (+ i x.value n y.value)) xs #(5 6) ys)
+             => #(10))
+      (check (vector-fold/index (lambda (i acc x y) (+ acc x.value y.value)) 1 xs ys)
+             => 6)
+      (check (vector-fold-right/index (lambda (i acc x) (cons x.value acc)) [] xs)
+             => [2 4]))
     (test-case "vector-fold/index"
       ;; kons is (lambda (index acc elt) ...), iterates left to right.
       ;; (+ (* 10 acc) x) encodes digits: left-to-right gives 123 for #(1 2 3).

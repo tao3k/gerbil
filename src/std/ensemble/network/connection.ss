@@ -34,7 +34,6 @@
         connection-scheduler-fin!
         connection-scheduler-reset!
         connection-scheduler-remove!
-        connection-queue-remove
         connection-scheduler-next!
         connection-work-release!
         connection-scheduler-close!
@@ -66,34 +65,12 @@
 (deftype @NetworkConnection NetworkConnection)
 (deftype @ConnectionOpening ConnectionOpening)
 (deftype @ConnectionParent ConnectionParent)
-
-;; These records are private implementation contracts, not a Connection facade.
-;; One caller serializes ALL transitions, including fill, close and release.
-;; error defaults to raw closed state; parent-owned fatal paths replace it before
-;; publishing closed?. Raw API closed checks keep their contextual Closed errors.
-(defclass ConnectionScheduler
-  ((limits         :  ConnectionLimits)
-   (quantum        :  :fixnum)
-   (control-limit  :  :integer)
-   (controls       :  Queue := (make-Queue))
-   (streams        :  Queue := (make-Queue))
-   (control-frames :  :fixnum := 0)
-   (control-bytes  :  :fixnum := 0)
-   (control-run    :  :fixnum := 0)
-   (protected?     :  :boolean := #f)
-   (renewal-frames :  :fixnum := 0)
-   (renewal-bytes  :  :fixnum := 0)
-   (in-flight      :  :t := #f)
-   (closed?        :  :boolean := #f)
-   (error          :  :t := (Closed "Scheduler closed" where: 'connection-scheduler-close!))
-   (parent-owned?  :  :boolean := #f)
-   (parent         :? @ConnectionParent := #f))
-  final: #t)
+(deftype @ConnectionScheduler ConnectionScheduler)
 
 ;; Reserved controls and unselected managed FIN/credit have no serialized storage.
 ;; DATA borrows a ring slice; callers must not retain any buffers after release.
 (defclass ConnectionWork
-  ((owner      :  ConnectionScheduler)
+  ((owner      :  @ConnectionScheduler)
    (type       :  :fixnum)
    (id         :  :integer)
    (size       :  :fixnum)
@@ -119,6 +96,32 @@
    (fin    :? ConnectionWork := #f)
    (reset  :? ConnectionWork := #f)
    (reset? :  :boolean := #f))
+  final: #t)
+
+(definstance ControlQueue (QueueOf ConnectionWork))
+(definstance StreamQueue (QueueOf ConnectionStream))
+
+;; These records are private implementation contracts, not a Connection facade.
+;; One caller serializes ALL transitions, including fill, close and release.
+;; error defaults to raw closed state; parent-owned fatal paths replace it before
+;; publishing closed?. Raw API closed checks keep their contextual Closed errors.
+(defclass ConnectionScheduler
+  ((limits         :  ConnectionLimits)
+   (quantum        :  :fixnum)
+   (control-limit  :  :integer)
+   (controls       :  ControlQueue := (ControlQueue))
+   (streams        :  StreamQueue := (StreamQueue))
+   (control-frames :  :fixnum := 0)
+   (control-bytes  :  :fixnum := 0)
+   (control-run    :  :fixnum := 0)
+   (protected?     :  :boolean := #f)
+   (renewal-frames :  :fixnum := 0)
+   (renewal-bytes  :  :fixnum := 0)
+   (in-flight      :  :t := #f)
+   (closed?        :  :boolean := #f)
+   (error          :  :t := (Closed "Scheduler closed" where: 'connection-scheduler-close!))
+   (parent-owned?  :  :boolean := #f)
+   (parent         :? @ConnectionParent := #f))
   final: #t)
 
 ;; Retain immutable local limits; peer advertisements never raise local ceilings.
@@ -208,7 +211,7 @@
 ;; Fill exactly once after admission. Codec errors cancel the reservation before
 ;; propagating. A pending head blocks later controls, but never independent DATA.
 (def (connection-control-fill! (work   : ConnectionWork)
-                               (fields : :list))
+                               (fields : List))
   => :void
   (unless (and (memq work.state '(reserved staging)) (not work.stream))
     (raise-io-closed connection-control-fill! "Control reservation is not pending"))
@@ -235,8 +238,7 @@
       (unless (eq? work.state 'staging)
         (if (eq? (queue-peek self.controls #f) work)
           (dequeue! self.controls)
-          (set! self.controls
-            (connection-queue-remove self.controls (lambda ((item :- ConnectionWork)) (eq? item work))))))
+          (queue-remove! self.controls (cut eq? <> work))))
       (set! self.control-frames (fx1- self.control-frames))
       (set! self.control-bytes (fx- self.control-bytes (fx+ frame-header-size work.size)))
       (when work.protected?
@@ -261,7 +263,7 @@
     (raise-io-closed connection-scheduler-register! "Scheduler closed"))
   (unless (<= 1 id #xffffffffffffffff)
     (raise-io-error connection-scheduler-register! "Invalid stream ID" id))
-  (when (fx>= (Queue-length self.streams) self.limits.total-streams)
+  (when (fx>= self.streams.length self.limits.total-streams)
     (raise-io-error connection-scheduler-register! "Stream registry full"))
   (for (entry (in-queue self.streams))
        (using (entry :- ConnectionStream)
@@ -379,35 +381,20 @@
          [entry.credit entry.fin entry.reset])
         (unless (stream-io-retirable? entry.io)
           (raise-io-error connection-scheduler-remove! "Stream not retired" id)))
-      (set! self.streams
-            (connection-queue-remove self.streams
-                                     (lambda ((entry :- ConnectionStream)) (= entry.id id)))))))
-
-;; Prepare a bounded FIFO replacement without touching the owning queue. Install
-;; only after success; allocation/predicate failure leaves every entry reachable.
-;; Internal export permits failure-boundary tests without production injection slots.
-(def (connection-queue-remove (queue   : Queue)
-                              (remove? : :procedure))
-  => Queue
-  (let (replacement (make-Queue))
-    (for (item (in-queue queue))
-         (unless (remove? item)
-           (enqueue! replacement item)))
-    replacement))
+      (queue-remove! self.streams (cut eq? <> entry)))))
 
 ;; At most one bounded traversal per turn. Rotation before commit preserves progress
 ;; if a stream throws; errors propagate for parent cleanup, never blanket-suppressed.
 (def (connection-scheduler-data! (self : ConnectionScheduler))
   => (Maybe ConnectionWork)
-  (let loop ((remaining (Queue-length self.streams)))
+  (let loop ((remaining self.streams.length))
     (if (fxzero? remaining)
       #f
       (let (entry (queue-peek self.streams))
         ;; Allocate the new node before removing the old ownership reference.
         (enqueue! self.streams entry)
         (dequeue! self.streams)
-        (using ((entry :- ConnectionStream)
-                (stream entry.io :- StreamIO))
+        (let (stream entry.io)
           ;; Publish the parent's provisional owner BEFORE commitment or encoding.
           ;; Its stream reference suffices even if commit raises before returning
           ;; the slice. Raw schedulers retain their immediate error cleanup below.
@@ -530,7 +517,7 @@
       (or (and data-turn? (connection-scheduler-data! self))
           (let loop ()
             (let (control (queue-peek self.controls #f))
-              (if (and control (eq? (ConnectionWork-state control) 'ready))
+              (if (and control (eq? control.state 'ready))
                 (or (connection-control-select! control) (loop))
                 (and (not data-turn?) (connection-scheduler-data! self)))))))))
 
@@ -636,8 +623,7 @@
                              (peer-data    : :integer)
                              (peer-control : :integer))
   => ConnectionParent
-  (using (self (ConnectionParent scheduler: (make-connection-scheduler limits peer-data peer-control))
-               :- ConnectionParent)
+  (let (self (ConnectionParent scheduler: (make-connection-scheduler limits peer-data peer-control)))
     ;; Set the private cleanup owner before the service can reserve any control.
     (set! self.scheduler.parent-owned? #t)
     (set! self.scheduler.parent self)
@@ -775,9 +761,10 @@
 ;; service cannot consume this bit, nor can output consume the timer's bit.
 (def (connection-parent-next! (self : ConnectionParent))
   => ConnectionWork
-  (let (work #f)
+  (let (work #f :? ConnectionWork)
     (try
       (let loop ((wait? #f))
+        => ConnectionWork
         (stream-wake-take! self.wake #f #f wait?)
         (with-stream-io-lock self.mx
           (connection-parent-check-live! self)
@@ -791,7 +778,8 @@
           ;; Selection can wait for stream locks. Do not hand newly selected work
           ;; to the consumer if the lease expired during that wait.
           (connection-parent-check-live! self))
-        (or work (loop #t)))
+        (let (selected work)
+          (or selected (loop #t))))
       (catch (failure)
         (try
           (connection-parent-close! self failure)
@@ -899,7 +887,7 @@
                 (connection-scheduler-close! self.scheduler)
                 (when self.connection
                   (for-each
-                    (lambda ((opening :- ConnectionOpening))
+                    (lambda (opening)
                       (connection-opening-cancel! opening self.error reason-closed #f))
                     self.connection.openings)
                   (connection-renewal-close! self.connection self.error))))))))))
@@ -1029,17 +1017,17 @@
     (using (socket (with-stream-io-lock self.mx
                      (connection-parent-check-live! self)
                      self.socket) :- StreamSocket)
-      (using (reader (socket.reader) :- Reader)
+      (let (reader (socket.reader))
         (let ((bytes (make-u8vector frame-header-size)) (limits self.scheduler.limits))
           (let loop ()
             (reader.read bytes 0 frame-header-size frame-header-size)
-            (using (header (decode-frame-header bytes limits: limits) :- FrameHeader)
+            (let (header (decode-frame-header bytes limits: limits))
               (unless (or (fx<= (if self.connection frame-open frame-open-accept) header.type frame-reset)
                           (and self.connection (renewal-frame? header.type)))
                 (raise-io-error connection-parent-reader-thread "Unexpected established frame type" header.type))
               (unless (fixnum? header.payload-length)
                 (raise-io-error connection-parent-reader-thread "Frame exceeds native buffer capacity" header.payload-length))
-              (let* ((size (:- header.payload-length :fixnum)) (payload (make-u8vector size)))
+              (let* ((size header.payload-length :- :fixnum) (payload (make-u8vector size)))
                 (when (fx> size 0) (reader.read payload 0 size size))
                 (connection-parent-dispatch! self header payload)))
             (loop)))))
@@ -1140,7 +1128,7 @@
             (connection-parent-close! self failure)
             (raise self.error))))
     (let loop ()
-      (using (work (connection-parent-next! self) :- ConnectionWork)
+      (let (work (connection-parent-next! self))
         (let (failed? #f)
           ;; Keep dynamic ordering through close's inner finalizers: work release
           ;; must not run while native close/stream abort is still unwinding.
@@ -1174,7 +1162,7 @@
    (address        : Address)
    (peer-address   : Address)
    (ready?         : :boolean)
-   (openings       : :list)
+   (openings       : (List @ConnectionOpening))
    (renewal        : RenewalScope)
    (renewal-cv     : :condvar)
    (timeout-mx     : :mutex)
@@ -1221,7 +1209,7 @@
    (auth          :? Token := #f)
    (linked?       :  :boolean := #f)
    (renewal       :? RenewalScope := #f)
-   (blobs         :  :list := [])
+   (blobs         :  (List :u8vector) := [])
    (tokens        :  :vector := #())
    (phase         :  :symbol := 'preparing)
    (pending?      :  :boolean := #t)
@@ -1336,25 +1324,12 @@
       (connection-parent-close! self.parent failure)
       (raise failure))))
 
-(implement Connection NetworkConnection
-  (network __network-connection-network)
-  (address __network-connection-address)
-  (peer-address __network-connection-peer-address)
-  (peer __network-connection-peer)
-  (direction __network-connection-direction)
-  (expire __network-connection-expire)
-  (close __network-connection-close)
-  (set-input-timeout! __network-connection-set-input-timeout!)
-  (set-output-timeout! __network-connection-set-output-timeout!)
-  (open-stream! __connection-open-stream!))
-
 ;; Admission calls hold parent mx. Slots count preparation and notification work,
 ;; not just accepted IO. Reaping is done outside locks before reserving locally.
 (def (connection-opening-capacity? (self : NetworkConnection))
   => :boolean
   (and (fx< (length self.openings) self.parent.scheduler.limits.total-streams)
-       (fx< (foldl (lambda ((entry :- ConnectionOpening)
-                            (n     :- :fixnum))
+       (fx< (foldl (lambda (entry n)
                      (if entry.pending? (fx1+ n) n)) 0 self.openings)
             self.parent.scheduler.limits.pending-streams)))
 
@@ -1372,8 +1347,8 @@
          (required (if lease (connection-expiration self)
                        (resolve-auth-expiration now self.config.stream-ttl ttl: ttl expire: expire)))
          (deadline (operation-deadline now self.config.stream-open-timeout)))
-    (using (entry (ConnectionOpening owner: self direction: DIRECTION-OUT deadline: deadline
-                                     protocol: protocol required: required auth: auth) :- ConnectionOpening)
+    (let (entry (ConnectionOpening owner: self direction: DIRECTION-OUT deadline: deadline
+                                   protocol: protocol required: required auth: auth))
       (set! entry.linked? (not (not lease)))
       (try
         (connection-reap-openings! self)
@@ -1411,6 +1386,18 @@
                 (raise cleanup))))
           (raise failure))))))
 
+(implement Connection NetworkConnection
+  (network __network-connection-network)
+  (address __network-connection-address)
+  (peer-address __network-connection-peer-address)
+  (peer __network-connection-peer)
+  (direction __network-connection-direction)
+  (expire __network-connection-expire)
+  (close __network-connection-close)
+  (set-input-timeout! __network-connection-set-input-timeout!)
+  (set-output-timeout! __network-connection-set-output-timeout!)
+  (open-stream! __connection-open-stream!))
+
 ;; Caller holds parent mx. Before credential selection a linked OPEN's captured
 ;; target is only a coverage requirement, not the renewed parent's liveness bound.
 (def (connection-opening-expiration (entry : ConnectionOpening))
@@ -1438,7 +1425,7 @@
 ;; ID in actual writer order. All other controls already have a wire-observed ID.
 (def (connection-opening-control! (entry      : ConnectionOpening)
                                   (type       : :fixnum)
-                                  (fields     : :list)
+                                  (fields     : List)
                                   (mandatory? : :boolean))
   => ConnectionWork
   (using (p entry.owner.parent :- ConnectionParent)
@@ -1607,7 +1594,7 @@
                   (connection-control-fill! work [reason-limit])))))
           (stream-wake-signal! p.wake)
           #t)
-        (let (entry (find (lambda ((entry :- ConnectionOpening)) (= entry.id id)) self.openings))
+        (let (entry (find (lambda (entry) (= entry.id id)) self.openings))
           (and entry
                (using (entry :- ConnectionOpening)
                  ;; Expired pending work is non-live before interpreting an ACK.
@@ -1771,9 +1758,9 @@
             (raise-io-closed connection-opening-thread "Outgoing stream admission refused"))
           (connection-prepare-open! entry)
           (connection-opening-await! entry #f))
-        (using (selection (select-auth-candidate self.candidate.context (decode-auth-bundle entry.blobs)
-                                                 self.candidate.peer self.candidate.host entry.protocol
-                                                 entry.required 0 (current-time-seconds)) :- AuthSelection)
+        (let (selection (select-auth-candidate self.candidate.context (decode-auth-bundle entry.blobs)
+                                               self.candidate.peer self.candidate.host entry.protocol
+                                               entry.required 0 (current-time-seconds)))
           (unless selection.candidate
             (with-stream-io-lock p.mx
               (connection-opening-cancel! entry
@@ -1853,7 +1840,7 @@
                                 (joined? : :boolean := #f))
   => :void
   (let (done (with-stream-io-lock self.parent.mx
-               (filter (lambda ((entry :- ConnectionOpening)) entry.done?) self.openings)))
+               (filter (lambda (entry) entry.done?) self.openings)))
     (for-each
       (lambda ((entry :- ConnectionOpening))
         (when (and (not joined?) entry.worker (not (eq? entry.worker (current-thread))))
@@ -1881,7 +1868,7 @@
   => (Maybe :time)
   (let (next deadline)
     (for-each
-      (lambda ((entry :- ConnectionOpening))
+      (lambda (entry)
         (unless entry.cancelled?
           (when (and entry.pending? (>= (current-time-seconds) entry.deadline))
             (connection-opening-cancel! entry (Timeout "Stream opening timed out" where: 'connection-service-openings!)
@@ -1917,7 +1904,7 @@
     (try (connection-parent-close! self.parent) (catch (e) (record e)))
     (let (workers (with-stream-io-lock self.parent.mx
                     (append [self.parent.worker self.parent.reader-worker self.parent.writer-worker]
-                            (map (lambda ((entry :- ConnectionOpening)) entry.worker) self.openings)
+                            (map (lambda (entry) entry.worker) self.openings)
                             (connection-renewal-workers self))))
       (for-each
         (lambda (worker)
@@ -1997,8 +1984,7 @@
                                   (deadline :  :integer)
                                   (auth     :? Token := #f))
   => :void
-  (using (request (RenewalRequest target: required deadline: deadline auth: auth scope: self.renewal)
-                  :- RenewalRequest)
+  (let (request (RenewalRequest target: required deadline: deadline auth: auth scope: self.renewal))
     (try
       (with-stream-io-lock self.parent.mx
         (connection-parent-check-live! self.parent)
@@ -2041,7 +2027,7 @@
                                (scope : RenewalScope))
   => (Maybe ConnectionOpening)
   (and (> scope.id 0)
-       (find (lambda ((entry :- ConnectionOpening)) (= entry.id scope.id)) self.openings)))
+       (find (lambda (entry) (= entry.id scope.id)) self.openings)))
 
 ;; Parent lease is checked separately. No class predicate can establish liveness
 ;; of a nullable IO: branch on the actual live entry before accessing it. Graceful
@@ -2062,22 +2048,20 @@
         0))))
 
 (def (connection-renewal-scopes (self : NetworkConnection))
-  => :list
+  => (List RenewalScope)
   (cons self.renewal
         (map cdr
              (list-sort (lambda (a
                                  b)
                           (< (car a) (car b)))
-                        (filter-map (lambda ((entry :- ConnectionOpening))
+                        (filter-map (lambda (entry)
                                       (and entry.renewal
                                            (cons (if entry.io entry.io.expire 0) entry.renewal))) self.openings)))))
 
 (def (connection-renewal-workers (self : NetworkConnection))
-  => :list
-  (foldl (lambda ((scope :- RenewalScope)
-                  result)
-           (foldl (lambda ((round :- RenewalRound)
-                           result)
+  => (List :thread)
+  (foldl (lambda (scope result)
+           (foldl (lambda (round result)
                     (if round.worker (cons round.worker result) result)) result scope.owned))
          [] (connection-renewal-scopes self)))
 
@@ -2096,7 +2080,7 @@
                                (request    :? RenewalRequest)
                                (type       :  :fixnum)
                                (id         :  :integer)
-                               (fields     :  :list)
+                               (fields     :  List)
                                (mandatory? :  :boolean := #t))
   => ConnectionWork
   (using (scheduler self.parent.scheduler :- ConnectionScheduler)
@@ -2230,7 +2214,7 @@
              (set! self.parent.expire round.expire)
              (set! round.installed? #t)
              (for-each
-               (lambda ((entry :- ConnectionOpening))
+               (lambda (entry)
                  (when entry.renewal (set! entry.renewal.desired round.expire))
                  (condition-variable-broadcast! entry.cv))
                self.openings)
@@ -2290,11 +2274,11 @@
                                    (adaptive? :  :boolean)
                                    (request   :? RenewalRequest := #f))
   => RenewalOperation
-  (using (operation (RenewalOperation target: target deadline: deadline adaptive?: adaptive? request: request
-                                      provide?: (or adaptive? (not (and request request.auth)))) :- RenewalOperation)
+  (let (operation (RenewalOperation target: target deadline: deadline adaptive?: adaptive? request: request
+                                    provide?: (or adaptive? (not (and request request.auth)))))
     (when request (renewal-add-parent! operation request.auth))
     (renewal-add-parent! operation scope.seed)
-    (for-each (lambda ((q :- RenewalRequest)) (renewal-add-parent! operation q.auth)) scope.requests)
+    (for-each (lambda (q) (renewal-add-parent! operation q.auth)) scope.requests)
     operation))
 
 (def (connection-renewal-slot? (self  : NetworkConnection)
@@ -2314,8 +2298,7 @@
                 (>= (connection-control-available scheduler protected?) (+ frame-header-size allowance)))))
        (or (zero? scope.id)
            (< (foldl
-                (lambda ((entry :- ConnectionOpening)
-                         n)
+                (lambda (entry n)
                   (if (and entry.renewal (eq? entry.renewal.coordinator? scope.coordinator?))
                     (+ n (length entry.renewal.owned)) n)) 0 self.openings)
               self.parent.scheduler.limits.renewing-streams))))
@@ -2363,10 +2346,10 @@
          (old (connection-renewal-expire self scope)))
     (unless (> target 0)
       (raise-io-error connection-renewal-new-offer! "Zero renewal target"))
-    (using (round (RenewalRound scope: scope id: id target: target deadline: deadline
-                                headroom: (auth-headroom now self.config.renewal-timeout)
-                                old-expire: old adaptive?: adaptive? coordinator?: #f
-                                visible?: #t peer-fields: fields) :- RenewalRound)
+    (let (round (RenewalRound scope: scope id: id target: target deadline: deadline
+                              headroom: (auth-headroom now self.config.renewal-timeout)
+                              old-expire: old adaptive?: adaptive? coordinator?: #f
+                              visible?: #t peer-fields: fields))
       (cond
        (scope.deferred
         (raise-io-error connection-renewal-new-offer! "Overlapping deferred renewal offers"))
@@ -2400,7 +2383,7 @@
     (let* ((type header.type) (stream-id header.stream-id)
            (id (&u8vector-uint-ref/be payload 0 8))
            (entry (and (> stream-id 0)
-                       (find (lambda ((entry :- ConnectionOpening)) (= entry.id stream-id)) self.openings))))
+                       (find (lambda (entry) (= entry.id stream-id)) self.openings))))
       (unless (> id 0)
         (raise-io-error connection-renewal-dispatch! "Zero renewal correlation ID"))
       (cond
@@ -2557,8 +2540,8 @@
 (def (connection-renewal-encode! (self   : NetworkConnection)
                                  (round  : RenewalRound)
                                  (type   : :fixnum)
-                                 (prefix : :list)
-                                 (suffix : :list))
+                                 (prefix : List)
+                                 (suffix : List))
   => :void
   (using (p self.parent :- ConnectionParent)
     (let (tokens
@@ -2794,7 +2777,7 @@
       (when (and operation operation.finished?)
         (when scope.coordinator?
           (for-each
-            (lambda ((request :- RenewalRequest))
+            (lambda (request)
               (when (pending? request)
                 (cond
                  ((<= request.target expire) (set! request.state 'succeeded))
@@ -2816,7 +2799,7 @@
           (when wire.control (connection-control-cancel! wire.control)))
         (when (memq wire.state '(succeeded failed))
           (for-each
-            (lambda ((request :- RenewalRequest))
+            (lambda (request)
               (when (and (pending? request)
                          (or (<= request.target wire.target)
                              (and (eq? wire.state 'succeeded) (<= request.target expire))))
@@ -2842,7 +2825,7 @@
         (let (exhausted? (and scope.exhausted? (not scope.active) (not scope.deferred)
                               (not scope.operation) (not wire-pending?)))
           (for-each
-            (lambda ((request :- RenewalRequest))
+            (lambda (request)
               (when (pending? request)
                 (cond
                  ((and (<= request.target expire) (or scope.coordinator? (not wire-pending?)))
@@ -2866,8 +2849,7 @@
                                   (expire : :integer))
   => :integer
   (let* ((timeout self.config.renewal-timeout)
-         (linked (foldl (lambda ((entry :- ConnectionOpening)
-                                 n)
+         (linked (foldl (lambda (entry n)
                           (if (and entry.linked? (not entry.done?) (not entry.cancelled?)) (fx1+ n) n)) 0 self.openings))
          (limit self.parent.scheduler.limits.renewing-streams)
          (waves (quotient (+ linked limit -1) limit))
@@ -2888,8 +2870,8 @@
       (set! request.error (Closed "Renewal request IDs exhausted" where: 'connection-renewal-request-wire!)))
     (let (id (+ scope.request-id 1))
       (set! scope.request-id id)
-      (using (wire (RenewalRequest target: request.target deadline: request.deadline
-                                   adaptive?: request.adaptive? auth: request.auth scope: scope id: id) :- RenewalRequest)
+      (let (wire (RenewalRequest target: request.target deadline: request.deadline
+                                 adaptive?: request.adaptive? auth: request.auth scope: scope id: id))
         (set! scope.wire-request wire)
         (connection-renewal-send! self #f wire frame-renew-request 0
                                   [id wire.target wire.deadline
@@ -2905,7 +2887,7 @@
       (when (and (> seconds now) (or (not next) (< seconds (time->seconds next))))
         (set! next (seconds->time seconds))))
     (for-each
-      (lambda ((scope :- RenewalScope))
+      (lambda (scope)
         (let (expire (connection-renewal-expire self scope))
           (when scope.active
             (connection-renewal-live? self scope.active)
@@ -2935,7 +2917,7 @@
                                             (Closed "Deferred renewal lacks capacity" where: 'connection-renewal-service!) reason-limit))))
              (else (wake-at scope.deferred.deadline))))
           (connection-renewal-settle! self scope)
-          (for-each (lambda ((request :- RenewalRequest))
+          (for-each (lambda (request)
                       (when (eq? request.state 'pending) (wake-at request.deadline))) scope.requests)
           (when (and scope.remote-request (eq? scope.remote-request.state 'pending))
             (wake-at scope.remote-request.deadline))
@@ -2947,7 +2929,7 @@
               (when scope.coordinator? (connection-renewal-launch! self scope scope.operation)))
              (else
               (using (request
-                      (let ((local (find (lambda ((q :- RenewalRequest)) (eq? q.state 'pending)) (reverse scope.requests)))
+                      (let ((local (find (lambda (q) (eq? q.state 'pending)) (reverse scope.requests)))
                             (remote (and scope.remote-request (eq? scope.remote-request.state 'pending) scope.remote-request)))
                         (cond ((not local) remote) ((not remote) local)
                               ((< (RenewalRequest-order local) (RenewalRequest-order remote)) local)
@@ -2981,9 +2963,9 @@
                         (set! scope.attempted expire)
                         (set! scope.attempted-target scope.desired)
                         (set! scope.last-auto-start now)
-                        (using (request (RenewalRequest target: (if (zero? scope.id) (+ expire 1) scope.desired)
-                                                        deadline: (operation-deadline now self.config.renewal-timeout)
-                                                        adaptive?: #t auth: scope.seed scope: scope) :- RenewalRequest)
+                        (let (request (RenewalRequest target: (if (zero? scope.id) (+ expire 1) scope.desired)
+                                                      deadline: (operation-deadline now self.config.renewal-timeout)
+                                                      adaptive?: #t auth: scope.seed scope: scope))
                           (if scope.coordinator?
                             (begin
                               (set! scope.operation (connection-renewal-operation self scope request.target request.deadline #t request))
@@ -3006,10 +2988,8 @@
                                (joined? : :boolean := #f))
   => :void
   (let (done (with-stream-io-lock self.parent.mx
-               (foldl (lambda ((scope :- RenewalScope)
-                               result)
-                        (foldl (lambda ((round :- RenewalRound)
-                                        result)
+               (foldl (lambda (scope result)
+                        (foldl (lambda (round result)
                                  (if round.worker-done? (cons round result) result)) result scope.owned))
                       [] (connection-renewal-scopes self))))
     (for-each
@@ -3031,8 +3011,8 @@
                                 (failure : :t))
   => :void
   (for-each
-    (lambda ((scope :- RenewalScope))
-      (for-each (lambda ((request :- RenewalRequest))
+    (lambda (scope)
+      (for-each (lambda (request)
                   (when (eq? request.state 'pending)
                     (set! request.state 'failed)
                     (set! request.error failure))) scope.requests)
@@ -3043,7 +3023,7 @@
         (set! scope.deferred.retired? #t)
         (set! scope.deferred #f))
       (for-each
-        (lambda ((round :- RenewalRound))
+        (lambda (round)
           (unless round.retired?
             (set! round.retired? #t)
             (set! round.failed? #t)

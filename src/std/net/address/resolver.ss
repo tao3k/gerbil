@@ -36,24 +36,21 @@
   (DNSAddress
    (resolve
     (lambda (self)
-      (if (pair? self.resolved)
-        (:- (list-random-ref self.resolved) EndpointAddress)
+      (when (null? self.resolved)
         (let* ((info
                 (try
                   (host-info self.host)
                   (catch (os-exception? e)
                     (raise-resolver-error DNSAddress::resolve "Host lookup failed"
                       (os-exception-arguments e) host: self.host))))
-               (ips
-                (map u8vector->ip-address
-                     (host-info-addresses info)))
                (resolved
-                (map (cut InetAddress <> self.port)
-                     ips)))
+                (map (lambda (ip)
+                       (InetAddress (u8vector->ip-address ip) self.port))
+                     (host-info-addresses info))))
           (when (null? resolved)
             (raise-resolver-error DNSAddress::resolve "no inet addresses" host: self.host))
-          (set! self.resolved resolved)
-          (:- (list-random-ref resolved) EndpointAddress)))))))
+          (set! self.resolved resolved)))
+      (list-random-ref self.resolved)))))
 
 (implement HostAddressResolver
   (InetAddress

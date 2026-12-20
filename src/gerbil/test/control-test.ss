@@ -7,6 +7,18 @@
 
 (def control-test
   (test-suite "test gerbil/runtime/control"
+    (test-case "keyword dispatch distinguishes unrestricted and empty tables"
+      (def (lookup keys) (symbolic-table-ref keys 'accepted: #f))
+      (check (keyword-dispatch #f lookup accepted: 42) => 42)
+      (check (keyword-dispatch '#(accepted:) lookup accepted: 42) => 42)
+      (check (keyword-dispatch '#() lookup) => #f)
+      (for-each
+       (lambda (table)
+         (check (with-catch error-message
+                  (lambda () (keyword-dispatch table lookup unexpected: 42)))
+                => "Unexpected keyword argument"))
+       ['#() '#(accepted:)]))
+
     (test-case "normal return and value counts"
       (def count 0)
       (check (with-unwind-protect!
@@ -39,10 +51,39 @@
                 'resumed)
               (lambda ()
                 (with-unwind-protect!
-                 (lambda () (raise 'body))
+                 (lambda () (raise-continuable 'body))
                  (lambda () (set! events (cons 'cleanup events))))))
              => 'resumed)
       (check events => '(body cleanup)))
+
+    (test-case "returning handler terminates an abortive raiser's thread"
+      (def calls 0)
+      (def resumed? #f)
+      (def signal (cons 'signal []))
+      (def worker
+        (thread-start!
+         (make-thread
+          (lambda ()
+            (with-exception-handler
+             (lambda (e)
+               (set! calls (+ calls 1))
+               'resumed)
+             (lambda ()
+               (raise signal)
+               (set! resumed? #t)))))))
+      ;; Keep the raw Gambit join exception rather than the runtime wrapper.
+      (def result
+        (##with-exception-catcher
+         (lambda (e) e)
+         (lambda () (thread-join! worker 2 'timeout))))
+      (when (eq? result 'timeout)
+        (thread-terminate! worker))
+      (check (uncaught-exception? result) => #t)
+      (check (and (uncaught-exception? result)
+                  (eq? (uncaught-exception-reason result) signal))
+             => #t)
+      (check calls => 1)
+      (check resumed? => #f))
 
     (test-case "body exception identity"
       (def signal (cons 'signal []))

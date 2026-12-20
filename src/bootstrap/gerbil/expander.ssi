@@ -21,4 +21,5 @@ namespace: gerbil/expander
           (import: :gerbil/expander/module)
           (import: :gerbil/expander/compile)
           (import: :gerbil/expander/root)
-          (import: :gerbil/expander/stxcase)))
+          (import: :gerbil/expander/stxcase)
+          (import: :gerbil/expander/init)))

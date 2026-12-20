@@ -24,7 +24,9 @@
 ;; key[0:32], HMAC with key[32:64]. Plaintext: count:u32 | seed:32 ...
 ;; Inputs are borrowed and must not be mutated concurrently with an operation.
 ;; Cleansing is best effort: moving GC, swap and crash dumps can retain copies.
-(def keystore-max-file-size (fx+ 94 (fx* 4096 32)))
+;; A four-byte count followed by at most 4096 32-byte seeds.
+(def keystore-max-ciphertext-size (fx+ 4 (fx* 4096 32)))
+(def keystore-max-file-size (fx+ 90 keystore-max-ciphertext-size))
 (def keystore-format-prefix '#u8(71 75 83 49 1 1))
 
 ;; Preserve the call-site context and diagnostics without retaining secret buffers.
@@ -70,19 +72,20 @@
 ;; returning the ciphertext length. This does not authenticate the snapshot.
 ;; Check bounds before any allocation based on an untrusted header field.
 (def (keystore-snapshot-length (snapshot : :u8vector)) => :fixnum
-  (unless (fx<= 94 (u8vector-length snapshot) keystore-max-file-size)
+  (unless (<= 94 (u8vector-length snapshot) keystore-max-file-size)
     (raise-keystore-crypto-error keystore-snapshot-length "invalid keystore snapshot size"
       length: (u8vector-length snapshot) minimum: 94 maximum: keystore-max-file-size))
   (let loop ((i 0))
-    (when (fx< i 6)
-      (unless (fx= (u8vector-ref snapshot i) (u8vector-ref keystore-format-prefix i))
+    (when (< i 6)
+      (unless (= (u8vector-ref snapshot i) (u8vector-ref keystore-format-prefix i))
         (raise-keystore-crypto-error keystore-snapshot-length "unsupported keystore header"
           offset: i byte: (u8vector-ref snapshot i) expected: (u8vector-ref keystore-format-prefix i)))
-      (loop (fx1+ i))))
+      (loop (+ i 1))))
   ;; A decoded uint32 can be a bignum until its range has been validated.
   (let (n (&u8vector-uint-ref/be snapshot 54 4))
-    (unless (and (<= 4 n (fx+ 4 (fx* 4096 32)))
-                 (fxzero? (fxmodulo (fx- n 4) 32))
+    (unless (and (fixnum? n)
+                 (<= 4 n keystore-max-ciphertext-size)
+                 (= (modulo n 32) 4)
                  (fx= (u8vector-length snapshot) (fx+ n 90)))
       (raise-keystore-crypto-error keystore-snapshot-length "invalid ciphertext length or snapshot framing"
         ciphertext-length: n snapshot-length: (u8vector-length snapshot) seed-size: 32))
@@ -132,9 +135,9 @@
 ;; Use separate halves of the 64-byte derived key for CTR and HMAC, and a fresh
 ;; random IV. Authenticate the header as well as ciphertext. Temporary plaintext
 ;; and split keys are cleansed; caller-owned key, salt, and seeds are unchanged.
-(def (encrypt-keystore (key : :u8vector)
-                       (salt : :u8vector)
-                       (seeds : :list))
+(def (encrypt-keystore (key   : :u8vector)
+                       (salt  : :u8vector)
+                       (seeds : (List :u8vector)))
   => :u8vector
   (unless (fx= (u8vector-length key) 64)
     (raise-keystore-crypto-error encrypt-keystore "invalid derived key length"
@@ -142,14 +145,14 @@
   (unless (fx= (u8vector-length salt) 32)
     (raise-keystore-crypto-error encrypt-keystore "invalid store salt length"
       length: (u8vector-length salt) expected: 32))
-  ;; The :list contract rejects improper and cyclic lists.
+  ;; The List contract rejects improper and cyclic lists.
   (let (count (length seeds))
     (when (fx> count 4096)
       (raise-keystore-crypto-error encrypt-keystore "seed list exceeds keystore capacity"
         count: count limit: 4096))
     (let (index 0)
       (for-each
-       (lambda ((seed : :u8vector))
+       (lambda (seed)
          (unless (fx= (u8vector-length seed) 32)
            (raise-keystore-crypto-error encrypt-keystore "invalid Ed25519 seed length"
              index: index length: (u8vector-length seed) expected: 32))
@@ -187,10 +190,10 @@
 ;; decrypting plaintext. Validate the encrypted count and return fresh seed
 ;; buffers owned by the caller. On failure, cleanse any partially decoded seeds;
 ;; all other plaintext and split-key buffers are cleansed on every exit path.
-(def (decrypt-keystore (key : :u8vector)
-                       (salt : :u8vector)
+(def (decrypt-keystore (key      : :u8vector)
+                       (salt     : :u8vector)
                        (snapshot : :u8vector))
-  => :list
+  => (List :u8vector)
   (unless (fx= (u8vector-length key) 64)
     (raise-keystore-crypto-error decrypt-keystore "invalid derived key length"
       length: (u8vector-length key) expected: 64))

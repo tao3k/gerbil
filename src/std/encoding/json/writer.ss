@@ -33,7 +33,7 @@
    ((keyword? key) (keyword->string key))
    (else (raise-bad-argument json-key-string "string, symbol, or keyword" key))))
 
-(def (json-sort-alist (lst : :list))
+(def (json-sort-alist (lst : List))
   (list-sort (lambda (a b) (string<? (json-key-string (car a)) (json-key-string (car b)))) lst))
 
 ;;;
@@ -213,7 +213,7 @@
       (if (and ctx.opt.pretty (not (null? lst)))
         (write-json-alist/pretty writer lst ctx)
         (write-json-alist writer lst ctx))))
-   ((AList? obj)
+   ((WrappedAList? obj)
     (let (lst (walist->list obj))
       (if (and ctx.opt.pretty (not (null? lst)))
         (write-json-alist/pretty writer lst ctx)
@@ -225,7 +225,7 @@
    ((void? obj)
     (writer.write-string-utf8 "null"))
    ((method-ref obj ':write-json)
-    => (cut <> obj writer ctx))
+    => (lambda (write-json) (: (write-json obj writer ctx) :fixnum)))
    ((method-ref obj ':json)
     => (lambda (m) (write-json-object writer (m obj) ctx)))
    (else
@@ -247,7 +247,7 @@
   (not (or (pair? obj)
            (and (vector? obj) (fx> (vector-length obj) 0))
            (and (hash-table? obj) (not (zero? (hash-length obj))))
-           (and (AList? obj) (not (null? (walist->list obj)))))))
+           (and (WrappedAList? obj) (not (null? (walist->list obj)))))))
 
 ;;;
 ;;; Pretty-print container writers

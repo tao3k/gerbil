@@ -153,6 +153,15 @@
       (let (obj (read-object-from-string "#{std/serde/serde-test-support#C::t object: #{std/serde/serde-test-support#A::t b: 1}}" (reader-environment)))
 	(check obj ? C?)
 	(check (C-foo! obj) => 1)))
+    (test-case "named tables"
+      (let (ht (:> Counts (make-hash-table-string)))
+        (hash-put! ht "x" 42)
+        (let (copy (read-object-from-string (format "%s" ht) (reader-environment)))
+          (check copy ? Counts?)
+          (check (hash-ref copy "x") => 42)))
+      (check-exception
+       (read-object-from-string "#:{string-hash-table::t ((1 . 2))}" (reader-environment))
+       ContractViolation?))
     (test-case "read hashes"
       (let (obj (read-object-from-string "#{HashTable::t object: #:{hash-table::t ((b . 2) (a . 1))}}" (reader-environment)))
 	(check obj ? HashTable?)

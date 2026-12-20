@@ -1,0 +1,1283 @@
+prelude: :gerbil/core
+package: gerbil/compiler
+namespace: gxc
+
+(%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-get 0 hash-get)
+           (0 hash-length 0 hash-length)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!))
+          :gerbil/core/expander
+          :gerbil/expander
+          :gerbil/compiler/base
+          :gerbil/compiler/method)
+         (%#export #t)
+         (%#define-runtime flow-graph::t gxc#flow-graph::t)
+         (%#define-runtime
+          flow-graph?
+          gxc#flow-graph?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-graph?))
+         (%#define-runtime
+          flow-graph-entry
+          gxc#flow-graph-entry
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-graph-entry))
+         (%#define-runtime
+          flow-graph-blocks
+          gxc#flow-graph-blocks
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-graph-blocks))
+         (%#define-runtime
+          flow-graph-unchecked-entry-set!
+          gxc#flow-graph-unchecked-entry-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-graph-unchecked-entry-set!))
+         (%#define-runtime
+          flow-graph-unchecked-blocks-set!
+          gxc#flow-graph-unchecked-blocks-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-graph-unchecked-blocks-set!))
+         (%#define-runtime
+          &flow-graph-entry
+          gxc#&flow-graph-entry
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-graph-entry))
+         (%#define-runtime
+          &flow-graph-blocks
+          gxc#&flow-graph-blocks
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-graph-blocks))
+         (%#define-runtime
+          &flow-graph-unchecked-entry-set!
+          gxc#&flow-graph-unchecked-entry-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-graph-unchecked-entry-set!))
+         (%#define-runtime
+          &flow-graph-unchecked-blocks-set!
+          gxc#&flow-graph-unchecked-blocks-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-graph-unchecked-blocks-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/compiler/optimize-flow~1")))
+                  (%#define-syntax flow-graph |gxc[:0:]#flow-graph|))
+         (%#define-syntax @make-flow-graph |gxc[:0:]#@make-flow-graph|)
+         (%#define-runtime __make-flow-graph gxc#__make-flow-graph)
+         (%#define-runtime
+          make-flow-graph
+          gxc#make-flow-graph
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-graph)
+          macro:
+          @make-flow-graph)
+         (%#define-syntax
+          @flow-graph-entry-set!
+          |gxc[:0:]#@flow-graph-entry-set!|)
+         (%#define-runtime __flow-graph-entry-set! gxc#__flow-graph-entry-set!)
+         (%#define-runtime
+          flow-graph-entry-set!
+          gxc#flow-graph-entry-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-graph-entry-set!)
+          macro:
+          @flow-graph-entry-set!)
+         (%#define-syntax
+          @flow-graph-blocks-set!
+          |gxc[:0:]#@flow-graph-blocks-set!|)
+         (%#define-runtime
+          __flow-graph-blocks-set!
+          gxc#__flow-graph-blocks-set!)
+         (%#define-runtime
+          flow-graph-blocks-set!
+          gxc#flow-graph-blocks-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-graph-blocks-set!)
+          macro:
+          @flow-graph-blocks-set!)
+         (%#define-runtime flow-block::t gxc#flow-block::t)
+         (%#define-runtime
+          flow-block?
+          gxc#flow-block?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block?))
+         (%#define-runtime
+          flow-block-id
+          gxc#flow-block-id
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block-id))
+         (%#define-runtime
+          flow-block-expression
+          gxc#flow-block-expression
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block-expression))
+         (%#define-runtime
+          flow-block-exit
+          gxc#flow-block-exit
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block-exit))
+         (%#define-runtime
+          flow-block-source
+          gxc#flow-block-source
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block-source))
+         (%#define-runtime
+          flow-block-unchecked-id-set!
+          gxc#flow-block-unchecked-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block-unchecked-id-set!))
+         (%#define-runtime
+          flow-block-expression-set!
+          gxc#flow-block-expression-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block-expression-set!))
+         (%#define-runtime
+          flow-block-exit-set!
+          gxc#flow-block-exit-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block-exit-set!))
+         (%#define-runtime
+          flow-block-source-set!
+          gxc#flow-block-source-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block-source-set!))
+         (%#define-runtime
+          &flow-block-id
+          gxc#&flow-block-id
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-block-id))
+         (%#define-runtime
+          &flow-block-expression
+          gxc#&flow-block-expression
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-block-expression))
+         (%#define-runtime
+          &flow-block-exit
+          gxc#&flow-block-exit
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-block-exit))
+         (%#define-runtime
+          &flow-block-source
+          gxc#&flow-block-source
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-block-source))
+         (%#define-runtime
+          &flow-block-unchecked-id-set!
+          gxc#&flow-block-unchecked-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-block-unchecked-id-set!))
+         (%#define-runtime
+          &flow-block-expression-set!
+          gxc#&flow-block-expression-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-block-expression-set!))
+         (%#define-runtime
+          &flow-block-exit-set!
+          gxc#&flow-block-exit-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-block-exit-set!))
+         (%#define-runtime
+          &flow-block-source-set!
+          gxc#&flow-block-source-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-block-source-set!))
+         (%#define-syntax flow-block |gxc[:0:]#flow-block|)
+         (%#define-syntax @make-flow-block |gxc[:0:]#@make-flow-block|)
+         (%#define-runtime __make-flow-block gxc#__make-flow-block)
+         (%#define-runtime
+          make-flow-block
+          gxc#make-flow-block
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-block)
+          macro:
+          @make-flow-block)
+         (%#define-syntax @flow-block-id-set! |gxc[:0:]#@flow-block-id-set!|)
+         (%#define-runtime __flow-block-id-set! gxc#__flow-block-id-set!)
+         (%#define-runtime
+          flow-block-id-set!
+          gxc#flow-block-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block-id-set!)
+          macro:
+          @flow-block-id-set!)
+         (%#define-runtime flow-return::t gxc#flow-return::t)
+         (%#define-runtime
+          flow-return?
+          gxc#flow-return?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-return?))
+         (%#define-runtime
+          make-flow-return
+          gxc#make-flow-return
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax flow-return)))
+         (%#define-syntax flow-return |gxc[:0:]#flow-return|)
+         (%#define-runtime flow-next::t gxc#flow-next::t)
+         (%#define-runtime
+          flow-next?
+          gxc#flow-next?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-next?))
+         (%#define-runtime
+          flow-next-target
+          gxc#flow-next-target
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-next-target))
+         (%#define-runtime
+          flow-next-unchecked-target-set!
+          gxc#flow-next-unchecked-target-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-next-unchecked-target-set!))
+         (%#define-runtime
+          &flow-next-target
+          gxc#&flow-next-target
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-next-target))
+         (%#define-runtime
+          &flow-next-unchecked-target-set!
+          gxc#&flow-next-unchecked-target-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-next-unchecked-target-set!))
+         (%#define-syntax flow-next |gxc[:0:]#flow-next|)
+         (%#define-syntax @make-flow-next |gxc[:0:]#@make-flow-next|)
+         (%#define-runtime __make-flow-next gxc#__make-flow-next)
+         (%#define-runtime
+          make-flow-next
+          gxc#make-flow-next
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-next)
+          macro:
+          @make-flow-next)
+         (%#define-syntax
+          @flow-next-target-set!
+          |gxc[:0:]#@flow-next-target-set!|)
+         (%#define-runtime __flow-next-target-set! gxc#__flow-next-target-set!)
+         (%#define-runtime
+          flow-next-target-set!
+          gxc#flow-next-target-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-next-target-set!)
+          macro:
+          @flow-next-target-set!)
+         (%#define-runtime flow-branch::t gxc#flow-branch::t)
+         (%#define-runtime
+          flow-branch?
+          gxc#flow-branch?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch?))
+         (%#define-runtime
+          flow-branch-test
+          gxc#flow-branch-test
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-test))
+         (%#define-runtime
+          flow-branch-consequent
+          gxc#flow-branch-consequent
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-consequent))
+         (%#define-runtime
+          flow-branch-alternate
+          gxc#flow-branch-alternate
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-alternate))
+         (%#define-runtime
+          flow-branch-join
+          gxc#flow-branch-join
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-join))
+         (%#define-runtime
+          flow-branch-test-set!
+          gxc#flow-branch-test-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-test-set!))
+         (%#define-runtime
+          flow-branch-unchecked-consequent-set!
+          gxc#flow-branch-unchecked-consequent-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-unchecked-consequent-set!))
+         (%#define-runtime
+          flow-branch-unchecked-alternate-set!
+          gxc#flow-branch-unchecked-alternate-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-unchecked-alternate-set!))
+         (%#define-runtime
+          flow-branch-unchecked-join-set!
+          gxc#flow-branch-unchecked-join-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-unchecked-join-set!))
+         (%#define-runtime
+          &flow-branch-test
+          gxc#&flow-branch-test
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-branch-test))
+         (%#define-runtime
+          &flow-branch-consequent
+          gxc#&flow-branch-consequent
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-branch-consequent))
+         (%#define-runtime
+          &flow-branch-alternate
+          gxc#&flow-branch-alternate
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-branch-alternate))
+         (%#define-runtime
+          &flow-branch-join
+          gxc#&flow-branch-join
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-branch-join))
+         (%#define-runtime
+          &flow-branch-test-set!
+          gxc#&flow-branch-test-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-branch-test-set!))
+         (%#define-runtime
+          &flow-branch-unchecked-consequent-set!
+          gxc#&flow-branch-unchecked-consequent-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-branch-unchecked-consequent-set!))
+         (%#define-runtime
+          &flow-branch-unchecked-alternate-set!
+          gxc#&flow-branch-unchecked-alternate-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-branch-unchecked-alternate-set!))
+         (%#define-runtime
+          &flow-branch-unchecked-join-set!
+          gxc#&flow-branch-unchecked-join-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-branch-unchecked-join-set!))
+         (%#define-syntax flow-branch |gxc[:0:]#flow-branch|)
+         (%#define-syntax @make-flow-branch |gxc[:0:]#@make-flow-branch|)
+         (%#define-runtime __make-flow-branch gxc#__make-flow-branch)
+         (%#define-runtime
+          make-flow-branch
+          gxc#make-flow-branch
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-branch)
+          macro:
+          @make-flow-branch)
+         (%#define-syntax
+          @flow-branch-consequent-set!
+          |gxc[:0:]#@flow-branch-consequent-set!|)
+         (%#define-runtime
+          __flow-branch-consequent-set!
+          gxc#__flow-branch-consequent-set!)
+         (%#define-runtime
+          flow-branch-consequent-set!
+          gxc#flow-branch-consequent-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-consequent-set!)
+          macro:
+          @flow-branch-consequent-set!)
+         (%#define-syntax
+          @flow-branch-alternate-set!
+          |gxc[:0:]#@flow-branch-alternate-set!|)
+         (%#define-runtime
+          __flow-branch-alternate-set!
+          gxc#__flow-branch-alternate-set!)
+         (%#define-runtime
+          flow-branch-alternate-set!
+          gxc#flow-branch-alternate-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-alternate-set!)
+          macro:
+          @flow-branch-alternate-set!)
+         (%#define-syntax
+          @flow-branch-join-set!
+          |gxc[:0:]#@flow-branch-join-set!|)
+         (%#define-runtime __flow-branch-join-set! gxc#__flow-branch-join-set!)
+         (%#define-runtime
+          flow-branch-join-set!
+          gxc#flow-branch-join-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-branch-join-set!)
+          macro:
+          @flow-branch-join-set!)
+         (%#define-runtime flow-abort::t gxc#flow-abort::t)
+         (%#define-runtime
+          flow-abort?
+          gxc#flow-abort?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-abort?))
+         (%#define-runtime
+          flow-abort-resume
+          gxc#flow-abort-resume
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-abort-resume))
+         (%#define-runtime
+          flow-abort-unchecked-resume-set!
+          gxc#flow-abort-unchecked-resume-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-abort-unchecked-resume-set!))
+         (%#define-runtime
+          &flow-abort-resume
+          gxc#&flow-abort-resume
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-abort-resume))
+         (%#define-runtime
+          &flow-abort-unchecked-resume-set!
+          gxc#&flow-abort-unchecked-resume-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-abort-unchecked-resume-set!))
+         (%#define-syntax flow-abort |gxc[:0:]#flow-abort|)
+         (%#define-syntax @make-flow-abort |gxc[:0:]#@make-flow-abort|)
+         (%#define-runtime __make-flow-abort gxc#__make-flow-abort)
+         (%#define-runtime
+          make-flow-abort
+          gxc#make-flow-abort
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-abort)
+          macro:
+          @make-flow-abort)
+         (%#define-syntax
+          @flow-abort-resume-set!
+          |gxc[:0:]#@flow-abort-resume-set!|)
+         (%#define-runtime
+          __flow-abort-resume-set!
+          gxc#__flow-abort-resume-set!)
+         (%#define-runtime
+          flow-abort-resume-set!
+          gxc#flow-abort-resume-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-abort-resume-set!)
+          macro:
+          @flow-abort-resume-set!)
+         (%#define-runtime
+          lower-flow-graph
+          gxc#lower-flow-graph
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#lower-flow-graph))
+         (%#define-syntax
+          @flow-block-normal-successors
+          |gxc[:0:]#@flow-block-normal-successors|)
+         (%#define-runtime
+          __flow-block-normal-successors
+          gxc#__flow-block-normal-successors)
+         (%#define-runtime
+          flow-block-normal-successors
+          gxc#flow-block-normal-successors
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-block-normal-successors)
+          macro:
+          @flow-block-normal-successors)
+         (%#define-syntax @flow-graph->syntax |gxc[:0:]#@flow-graph->syntax|)
+         (%#define-runtime __flow-graph->syntax gxc#__flow-graph->syntax)
+         (%#define-runtime
+          flow-graph->syntax
+          gxc#flow-graph->syntax
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-graph->syntax)
+          macro:
+          @flow-graph->syntax)
+         (%#define-syntax @verify-flow-graph |gxc[:0:]#@verify-flow-graph|)
+         (%#define-runtime __verify-flow-graph gxc#__verify-flow-graph)
+         (%#define-runtime
+          verify-flow-graph
+          gxc#verify-flow-graph
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#verify-flow-graph)
+          macro:
+          @verify-flow-graph)
+         (%#define-runtime flow-value::t gxc#flow-value::t)
+         (%#define-runtime
+          flow-value?
+          gxc#flow-value?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value?))
+         (%#define-runtime
+          flow-value-id
+          gxc#flow-value-id
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-id))
+         (%#define-runtime
+          flow-value-unchecked-id-set!
+          gxc#flow-value-unchecked-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-unchecked-id-set!))
+         (%#define-runtime
+          &flow-value-id
+          gxc#&flow-value-id
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-id))
+         (%#define-runtime
+          &flow-value-unchecked-id-set!
+          gxc#&flow-value-unchecked-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-unchecked-id-set!))
+         (%#define-syntax flow-value |gxc[:0:]#flow-value|)
+         (%#define-syntax @make-flow-value |gxc[:0:]#@make-flow-value|)
+         (%#define-runtime __make-flow-value gxc#__make-flow-value)
+         (%#define-runtime
+          make-flow-value
+          gxc#make-flow-value
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-value)
+          macro:
+          @make-flow-value)
+         (%#define-syntax @flow-value-id-set! |gxc[:0:]#@flow-value-id-set!|)
+         (%#define-runtime __flow-value-id-set! gxc#__flow-value-id-set!)
+         (%#define-runtime
+          flow-value-id-set!
+          gxc#flow-value-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-id-set!)
+          macro:
+          @flow-value-id-set!)
+         (%#define-runtime flow-bundle::t gxc#flow-bundle::t)
+         (%#define-runtime
+          flow-bundle?
+          gxc#flow-bundle?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-bundle?))
+         (%#define-runtime
+          flow-bundle-block
+          gxc#flow-bundle-block
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-bundle-block))
+         (%#define-runtime
+          flow-bundle-id
+          gxc#flow-bundle-id
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-bundle-id))
+         (%#define-runtime
+          flow-bundle-unchecked-block-set!
+          gxc#flow-bundle-unchecked-block-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-bundle-unchecked-block-set!))
+         (%#define-runtime
+          flow-bundle-unchecked-id-set!
+          gxc#flow-bundle-unchecked-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-bundle-unchecked-id-set!))
+         (%#define-runtime
+          &flow-bundle-block
+          gxc#&flow-bundle-block
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-bundle-block))
+         (%#define-runtime
+          &flow-bundle-id
+          gxc#&flow-bundle-id
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-bundle-id))
+         (%#define-runtime
+          &flow-bundle-unchecked-block-set!
+          gxc#&flow-bundle-unchecked-block-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-bundle-unchecked-block-set!))
+         (%#define-runtime
+          &flow-bundle-unchecked-id-set!
+          gxc#&flow-bundle-unchecked-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-bundle-unchecked-id-set!))
+         (%#define-syntax flow-bundle |gxc[:0:]#flow-bundle|)
+         (%#define-syntax @make-flow-bundle |gxc[:0:]#@make-flow-bundle|)
+         (%#define-runtime __make-flow-bundle gxc#__make-flow-bundle)
+         (%#define-runtime
+          make-flow-bundle
+          gxc#make-flow-bundle
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-bundle)
+          macro:
+          @make-flow-bundle)
+         (%#define-syntax
+          @flow-bundle-block-set!
+          |gxc[:0:]#@flow-bundle-block-set!|)
+         (%#define-runtime
+          __flow-bundle-block-set!
+          gxc#__flow-bundle-block-set!)
+         (%#define-runtime
+          flow-bundle-block-set!
+          gxc#flow-bundle-block-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-bundle-block-set!)
+          macro:
+          @flow-bundle-block-set!)
+         (%#define-syntax @flow-bundle-id-set! |gxc[:0:]#@flow-bundle-id-set!|)
+         (%#define-runtime __flow-bundle-id-set! gxc#__flow-bundle-id-set!)
+         (%#define-runtime
+          flow-bundle-id-set!
+          gxc#flow-bundle-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-bundle-id-set!)
+          macro:
+          @flow-bundle-id-set!)
+         (%#define-runtime flow-value-join::t gxc#flow-value-join::t)
+         (%#define-runtime
+          flow-value-join?
+          gxc#flow-value-join?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-join?))
+         (%#define-runtime
+          flow-value-join-branch
+          gxc#flow-value-join-branch
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-join-branch))
+         (%#define-runtime
+          flow-value-join-inputs
+          gxc#flow-value-join-inputs
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-join-inputs))
+         (%#define-runtime
+          flow-value-join-id
+          gxc#flow-value-join-id
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-join-id))
+         (%#define-runtime
+          flow-value-join-unchecked-branch-set!
+          gxc#flow-value-join-unchecked-branch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-join-unchecked-branch-set!))
+         (%#define-runtime
+          flow-value-join-unchecked-inputs-set!
+          gxc#flow-value-join-unchecked-inputs-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-join-unchecked-inputs-set!))
+         (%#define-runtime
+          flow-value-join-unchecked-id-set!
+          gxc#flow-value-join-unchecked-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-join-unchecked-id-set!))
+         (%#define-runtime
+          &flow-value-join-branch
+          gxc#&flow-value-join-branch
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-join-branch))
+         (%#define-runtime
+          &flow-value-join-inputs
+          gxc#&flow-value-join-inputs
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-join-inputs))
+         (%#define-runtime
+          &flow-value-join-id
+          gxc#&flow-value-join-id
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-join-id))
+         (%#define-runtime
+          &flow-value-join-unchecked-branch-set!
+          gxc#&flow-value-join-unchecked-branch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-join-unchecked-branch-set!))
+         (%#define-runtime
+          &flow-value-join-unchecked-inputs-set!
+          gxc#&flow-value-join-unchecked-inputs-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-join-unchecked-inputs-set!))
+         (%#define-runtime
+          &flow-value-join-unchecked-id-set!
+          gxc#&flow-value-join-unchecked-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-join-unchecked-id-set!))
+         (%#define-syntax flow-value-join |gxc[:0:]#flow-value-join|)
+         (%#define-syntax
+          @make-flow-value-join
+          |gxc[:0:]#@make-flow-value-join|)
+         (%#define-runtime __make-flow-value-join gxc#__make-flow-value-join)
+         (%#define-runtime
+          make-flow-value-join
+          gxc#make-flow-value-join
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-value-join)
+          macro:
+          @make-flow-value-join)
+         (%#define-syntax
+          @flow-value-join-branch-set!
+          |gxc[:0:]#@flow-value-join-branch-set!|)
+         (%#define-runtime
+          __flow-value-join-branch-set!
+          gxc#__flow-value-join-branch-set!)
+         (%#define-runtime
+          flow-value-join-branch-set!
+          gxc#flow-value-join-branch-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-join-branch-set!)
+          macro:
+          @flow-value-join-branch-set!)
+         (%#define-syntax
+          @flow-value-join-inputs-set!
+          |gxc[:0:]#@flow-value-join-inputs-set!|)
+         (%#define-runtime
+          __flow-value-join-inputs-set!
+          gxc#__flow-value-join-inputs-set!)
+         (%#define-runtime
+          flow-value-join-inputs-set!
+          gxc#flow-value-join-inputs-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-join-inputs-set!)
+          macro:
+          @flow-value-join-inputs-set!)
+         (%#define-syntax
+          @flow-value-join-id-set!
+          |gxc[:0:]#@flow-value-join-id-set!|)
+         (%#define-runtime
+          __flow-value-join-id-set!
+          gxc#__flow-value-join-id-set!)
+         (%#define-runtime
+          flow-value-join-id-set!
+          gxc#flow-value-join-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-join-id-set!)
+          macro:
+          @flow-value-join-id-set!)
+         (%#define-runtime flow-value-input::t gxc#flow-value-input::t)
+         (%#define-runtime
+          flow-value-input?
+          gxc#flow-value-input?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-input?))
+         (%#define-runtime
+          flow-value-input-arm
+          gxc#flow-value-input-arm
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-input-arm))
+         (%#define-runtime
+          flow-value-input-value
+          gxc#flow-value-input-value
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-input-value))
+         (%#define-runtime
+          flow-value-input-unchecked-arm-set!
+          gxc#flow-value-input-unchecked-arm-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-input-unchecked-arm-set!))
+         (%#define-runtime
+          flow-value-input-unchecked-value-set!
+          gxc#flow-value-input-unchecked-value-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-input-unchecked-value-set!))
+         (%#define-runtime
+          &flow-value-input-arm
+          gxc#&flow-value-input-arm
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-input-arm))
+         (%#define-runtime
+          &flow-value-input-value
+          gxc#&flow-value-input-value
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-input-value))
+         (%#define-runtime
+          &flow-value-input-unchecked-arm-set!
+          gxc#&flow-value-input-unchecked-arm-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-input-unchecked-arm-set!))
+         (%#define-runtime
+          &flow-value-input-unchecked-value-set!
+          gxc#&flow-value-input-unchecked-value-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-value-input-unchecked-value-set!))
+         (%#define-syntax flow-value-input |gxc[:0:]#flow-value-input|)
+         (%#define-syntax
+          @make-flow-value-input
+          |gxc[:0:]#@make-flow-value-input|)
+         (%#define-runtime __make-flow-value-input gxc#__make-flow-value-input)
+         (%#define-runtime
+          make-flow-value-input
+          gxc#make-flow-value-input
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-value-input)
+          macro:
+          @make-flow-value-input)
+         (%#define-syntax
+          @flow-value-input-arm-set!
+          |gxc[:0:]#@flow-value-input-arm-set!|)
+         (%#define-runtime
+          __flow-value-input-arm-set!
+          gxc#__flow-value-input-arm-set!)
+         (%#define-runtime
+          flow-value-input-arm-set!
+          gxc#flow-value-input-arm-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-input-arm-set!)
+          macro:
+          @flow-value-input-arm-set!)
+         (%#define-syntax
+          @flow-value-input-value-set!
+          |gxc[:0:]#@flow-value-input-value-set!|)
+         (%#define-runtime
+          __flow-value-input-value-set!
+          gxc#__flow-value-input-value-set!)
+         (%#define-runtime
+          flow-value-input-value-set!
+          gxc#flow-value-input-value-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-input-value-set!)
+          macro:
+          @flow-value-input-value-set!)
+         (%#define-runtime flow-discard::t gxc#flow-discard::t)
+         (%#define-runtime
+          flow-discard?
+          gxc#flow-discard?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-discard?))
+         (%#define-runtime
+          flow-discard-value
+          gxc#flow-discard-value
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-discard-value))
+         (%#define-runtime
+          flow-discard-target
+          gxc#flow-discard-target
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-discard-target))
+         (%#define-runtime
+          flow-discard-unchecked-value-set!
+          gxc#flow-discard-unchecked-value-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-discard-unchecked-value-set!))
+         (%#define-runtime
+          flow-discard-unchecked-target-set!
+          gxc#flow-discard-unchecked-target-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-discard-unchecked-target-set!))
+         (%#define-runtime
+          &flow-discard-value
+          gxc#&flow-discard-value
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-discard-value))
+         (%#define-runtime
+          &flow-discard-target
+          gxc#&flow-discard-target
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-discard-target))
+         (%#define-runtime
+          &flow-discard-unchecked-value-set!
+          gxc#&flow-discard-unchecked-value-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-discard-unchecked-value-set!))
+         (%#define-runtime
+          &flow-discard-unchecked-target-set!
+          gxc#&flow-discard-unchecked-target-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-discard-unchecked-target-set!))
+         (%#define-syntax flow-discard |gxc[:0:]#flow-discard|)
+         (%#define-syntax @make-flow-discard |gxc[:0:]#@make-flow-discard|)
+         (%#define-runtime __make-flow-discard gxc#__make-flow-discard)
+         (%#define-runtime
+          make-flow-discard
+          gxc#make-flow-discard
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-discard)
+          macro:
+          @make-flow-discard)
+         (%#define-syntax
+          @flow-discard-value-set!
+          |gxc[:0:]#@flow-discard-value-set!|)
+         (%#define-runtime
+          __flow-discard-value-set!
+          gxc#__flow-discard-value-set!)
+         (%#define-runtime
+          flow-discard-value-set!
+          gxc#flow-discard-value-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-discard-value-set!)
+          macro:
+          @flow-discard-value-set!)
+         (%#define-syntax
+          @flow-discard-target-set!
+          |gxc[:0:]#@flow-discard-target-set!|)
+         (%#define-runtime
+          __flow-discard-target-set!
+          gxc#__flow-discard-target-set!)
+         (%#define-runtime
+          flow-discard-target-set!
+          gxc#flow-discard-target-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-discard-target-set!)
+          macro:
+          @flow-discard-target-set!)
+         (%#define-runtime flow-values::t gxc#flow-values::t)
+         (%#define-runtime
+          flow-values?
+          gxc#flow-values?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values?))
+         (%#define-runtime
+          flow-values-graph
+          gxc#flow-values-graph
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-graph))
+         (%#define-runtime
+          flow-values-definitions
+          gxc#flow-values-definitions
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-definitions))
+         (%#define-runtime
+          flow-values-discards
+          gxc#flow-values-discards
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-discards))
+         (%#define-runtime
+          flow-values-result
+          gxc#flow-values-result
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-result))
+         (%#define-runtime
+          flow-values-unchecked-graph-set!
+          gxc#flow-values-unchecked-graph-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-unchecked-graph-set!))
+         (%#define-runtime
+          flow-values-unchecked-definitions-set!
+          gxc#flow-values-unchecked-definitions-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-unchecked-definitions-set!))
+         (%#define-runtime
+          flow-values-unchecked-discards-set!
+          gxc#flow-values-unchecked-discards-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-unchecked-discards-set!))
+         (%#define-runtime
+          flow-values-unchecked-result-set!
+          gxc#flow-values-unchecked-result-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-unchecked-result-set!))
+         (%#define-runtime
+          &flow-values-graph
+          gxc#&flow-values-graph
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-values-graph))
+         (%#define-runtime
+          &flow-values-definitions
+          gxc#&flow-values-definitions
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-values-definitions))
+         (%#define-runtime
+          &flow-values-discards
+          gxc#&flow-values-discards
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-values-discards))
+         (%#define-runtime
+          &flow-values-result
+          gxc#&flow-values-result
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-values-result))
+         (%#define-runtime
+          &flow-values-unchecked-graph-set!
+          gxc#&flow-values-unchecked-graph-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-values-unchecked-graph-set!))
+         (%#define-runtime
+          &flow-values-unchecked-definitions-set!
+          gxc#&flow-values-unchecked-definitions-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-values-unchecked-definitions-set!))
+         (%#define-runtime
+          &flow-values-unchecked-discards-set!
+          gxc#&flow-values-unchecked-discards-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-values-unchecked-discards-set!))
+         (%#define-runtime
+          &flow-values-unchecked-result-set!
+          gxc#&flow-values-unchecked-result-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-values-unchecked-result-set!))
+         (%#define-syntax flow-values |gxc[:0:]#flow-values|)
+         (%#define-syntax @make-flow-values |gxc[:0:]#@make-flow-values|)
+         (%#define-runtime __make-flow-values gxc#__make-flow-values)
+         (%#define-runtime
+          make-flow-values
+          gxc#make-flow-values
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-values)
+          macro:
+          @make-flow-values)
+         (%#define-syntax
+          @flow-values-graph-set!
+          |gxc[:0:]#@flow-values-graph-set!|)
+         (%#define-runtime
+          __flow-values-graph-set!
+          gxc#__flow-values-graph-set!)
+         (%#define-runtime
+          flow-values-graph-set!
+          gxc#flow-values-graph-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-graph-set!)
+          macro:
+          @flow-values-graph-set!)
+         (%#define-syntax
+          @flow-values-definitions-set!
+          |gxc[:0:]#@flow-values-definitions-set!|)
+         (%#define-runtime
+          __flow-values-definitions-set!
+          gxc#__flow-values-definitions-set!)
+         (%#define-runtime
+          flow-values-definitions-set!
+          gxc#flow-values-definitions-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-definitions-set!)
+          macro:
+          @flow-values-definitions-set!)
+         (%#define-syntax
+          @flow-values-discards-set!
+          |gxc[:0:]#@flow-values-discards-set!|)
+         (%#define-runtime
+          __flow-values-discards-set!
+          gxc#__flow-values-discards-set!)
+         (%#define-runtime
+          flow-values-discards-set!
+          gxc#flow-values-discards-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-discards-set!)
+          macro:
+          @flow-values-discards-set!)
+         (%#define-syntax
+          @flow-values-result-set!
+          |gxc[:0:]#@flow-values-result-set!|)
+         (%#define-runtime
+          __flow-values-result-set!
+          gxc#__flow-values-result-set!)
+         (%#define-runtime
+          flow-values-result-set!
+          gxc#flow-values-result-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values-result-set!)
+          macro:
+          @flow-values-result-set!)
+         (%#define-syntax @fold-flow-values |gxc[:0:]#@fold-flow-values|)
+         (%#define-runtime __fold-flow-values gxc#__fold-flow-values)
+         (%#define-runtime
+          fold-flow-values
+          gxc#fold-flow-values
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#fold-flow-values)
+          macro:
+          @fold-flow-values)
+         (%#define-syntax @flow-value-inputs |gxc[:0:]#@flow-value-inputs|)
+         (%#define-runtime __flow-value-inputs gxc#__flow-value-inputs)
+         (%#define-runtime
+          flow-value-inputs
+          gxc#flow-value-inputs
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-inputs)
+          macro:
+          @flow-value-inputs)
+         (%#define-syntax
+          @flow-value-input-pairs
+          |gxc[:0:]#@flow-value-input-pairs|)
+         (%#define-runtime
+          __flow-value-input-pairs
+          gxc#__flow-value-input-pairs)
+         (%#define-runtime
+          flow-value-input-pairs
+          gxc#flow-value-input-pairs
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-value-input-pairs)
+          macro:
+          @flow-value-input-pairs)
+         (%#define-syntax @flow-graph-values |gxc[:0:]#@flow-graph-values|)
+         (%#define-runtime __flow-graph-values gxc#__flow-graph-values)
+         (%#define-runtime
+          flow-graph-values
+          gxc#flow-graph-values
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-graph-values)
+          macro:
+          @flow-graph-values)
+         (%#define-runtime
+          lower-flow-values
+          gxc#lower-flow-values
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#lower-flow-values))
+         (%#define-syntax @verify-flow-values |gxc[:0:]#@verify-flow-values|)
+         (%#define-runtime __verify-flow-values gxc#__verify-flow-values)
+         (%#define-runtime
+          verify-flow-values
+          gxc#verify-flow-values
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#verify-flow-values)
+          macro:
+          @verify-flow-values)
+         (%#define-syntax @flow-values->syntax |gxc[:0:]#@flow-values->syntax|)
+         (%#define-runtime __flow-values->syntax gxc#__flow-values->syntax)
+         (%#define-runtime
+          flow-values->syntax
+          gxc#flow-values->syntax
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-values->syntax)
+          macro:
+          @flow-values->syntax)
+         (%#define-runtime flow-analysis::t gxc#flow-analysis::t)
+         (%#define-runtime
+          flow-analysis?
+          gxc#flow-analysis?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-analysis?))
+         (%#define-runtime
+          flow-analysis-entries
+          gxc#flow-analysis-entries
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-analysis-entries))
+         (%#define-runtime
+          flow-analysis-exits
+          gxc#flow-analysis-exits
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-analysis-exits))
+         (%#define-runtime
+          flow-analysis-normal
+          gxc#flow-analysis-normal
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-analysis-normal))
+         (%#define-runtime
+          flow-analysis-unchecked-entries-set!
+          gxc#flow-analysis-unchecked-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-analysis-unchecked-entries-set!))
+         (%#define-runtime
+          flow-analysis-unchecked-exits-set!
+          gxc#flow-analysis-unchecked-exits-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-analysis-unchecked-exits-set!))
+         (%#define-runtime
+          flow-analysis-unchecked-normal-set!
+          gxc#flow-analysis-unchecked-normal-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-analysis-unchecked-normal-set!))
+         (%#define-runtime
+          &flow-analysis-entries
+          gxc#&flow-analysis-entries
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-analysis-entries))
+         (%#define-runtime
+          &flow-analysis-exits
+          gxc#&flow-analysis-exits
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-analysis-exits))
+         (%#define-runtime
+          &flow-analysis-normal
+          gxc#&flow-analysis-normal
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-analysis-normal))
+         (%#define-runtime
+          &flow-analysis-unchecked-entries-set!
+          gxc#&flow-analysis-unchecked-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-analysis-unchecked-entries-set!))
+         (%#define-runtime
+          &flow-analysis-unchecked-exits-set!
+          gxc#&flow-analysis-unchecked-exits-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-analysis-unchecked-exits-set!))
+         (%#define-runtime
+          &flow-analysis-unchecked-normal-set!
+          gxc#&flow-analysis-unchecked-normal-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#&flow-analysis-unchecked-normal-set!))
+         (%#define-syntax flow-analysis |gxc[:0:]#flow-analysis|)
+         (%#define-syntax @make-flow-analysis |gxc[:0:]#@make-flow-analysis|)
+         (%#define-runtime __make-flow-analysis gxc#__make-flow-analysis)
+         (%#define-runtime
+          make-flow-analysis
+          gxc#make-flow-analysis
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#make-flow-analysis)
+          macro:
+          @make-flow-analysis)
+         (%#define-syntax
+          @flow-analysis-entries-set!
+          |gxc[:0:]#@flow-analysis-entries-set!|)
+         (%#define-runtime
+          __flow-analysis-entries-set!
+          gxc#__flow-analysis-entries-set!)
+         (%#define-runtime
+          flow-analysis-entries-set!
+          gxc#flow-analysis-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-analysis-entries-set!)
+          macro:
+          @flow-analysis-entries-set!)
+         (%#define-syntax
+          @flow-analysis-exits-set!
+          |gxc[:0:]#@flow-analysis-exits-set!|)
+         (%#define-runtime
+          __flow-analysis-exits-set!
+          gxc#__flow-analysis-exits-set!)
+         (%#define-runtime
+          flow-analysis-exits-set!
+          gxc#flow-analysis-exits-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-analysis-exits-set!)
+          macro:
+          @flow-analysis-exits-set!)
+         (%#define-syntax
+          @flow-analysis-normal-set!
+          |gxc[:0:]#@flow-analysis-normal-set!|)
+         (%#define-runtime
+          __flow-analysis-normal-set!
+          gxc#__flow-analysis-normal-set!)
+         (%#define-runtime
+          flow-analysis-normal-set!
+          gxc#flow-analysis-normal-set!
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#flow-analysis-normal-set!)
+          macro:
+          @flow-analysis-normal-set!)
+         (%#define-syntax @analyze-flow-graph |gxc[:0:]#@analyze-flow-graph|)
+         (%#begin (%#define-runtime
+                   __analyze-flow-graph__%
+                   gxc#__analyze-flow-graph__%)
+                  (%#begin (%#define-runtime
+                            __analyze-flow-graph__0
+                            gxc#__analyze-flow-graph__0)
+                           (%#define-runtime
+                            __analyze-flow-graph
+                            gxc#__analyze-flow-graph)))
+         (%#begin (%#define-runtime
+                   analyze-flow-graph__%
+                   gxc#analyze-flow-graph__%)
+                  (%#begin (%#define-runtime
+                            analyze-flow-graph__0
+                            gxc#analyze-flow-graph__0)
+                           (%#define-runtime
+                            analyze-flow-graph
+                            gxc#analyze-flow-graph
+                            type:
+                            (%#ref gerbil/compiler/optimize-flow~0~types#analyze-flow-graph)
+                            macro:
+                            @analyze-flow-graph)))
+         (%#define-runtime ::flow-roundtrip::t gxc#::flow-roundtrip::t)
+         (%#define-runtime
+          ::flow-roundtrip?
+          gxc#::flow-roundtrip?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#::flow-roundtrip?))
+         (%#define-runtime
+          make-::flow-roundtrip
+          gxc#make-::flow-roundtrip
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::flow-roundtrip)))
+         (%#define-syntax ::flow-roundtrip |gxc[:0:]#::flow-roundtrip|)
+         (%#define-runtime
+          ::flow-roundtrip-bind-methods!
+          gxc#::flow-roundtrip-bind-methods!)
+         (%#define-runtime apply-flow-roundtrip gxc#apply-flow-roundtrip)
+         (%#define-runtime flow-roundtrip% gxc#flow-roundtrip%)
+         (%#define-runtime
+          ::flow-values-roundtrip::t
+          gxc#::flow-values-roundtrip::t)
+         (%#define-runtime
+          ::flow-values-roundtrip?
+          gxc#::flow-values-roundtrip?
+          type:
+          (%#ref gerbil/compiler/optimize-flow~0~types#::flow-values-roundtrip?))
+         (%#define-runtime
+          make-::flow-values-roundtrip
+          gxc#make-::flow-values-roundtrip
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::flow-values-roundtrip)))
+         (%#define-syntax
+          ::flow-values-roundtrip
+          |gxc[:0:]#::flow-values-roundtrip|)
+         (%#define-runtime
+          ::flow-values-roundtrip-bind-methods!
+          gxc#::flow-values-roundtrip-bind-methods!)
+         (%#define-runtime
+          apply-flow-values-roundtrip
+          gxc#apply-flow-values-roundtrip)
+         (%#define-runtime flow-values-roundtrip% gxc#flow-values-roundtrip%)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-flow~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-flow~0"))

@@ -1,0 +1,33 @@
+prelude: :gerbil/core
+package: gerbil/runtime
+namespace: #f
+
+(%#begin (%#export
+          (spec: 0 __*readtable* __*readtable*)
+          (spec: 0 make-scheme-readtable make-scheme-readtable))
+         (%#import :gerbil/runtime/gambit)
+         (%#begin (%#define-runtime
+                   make-scheme-readtable__%
+                   make-scheme-readtable__%)
+                  (%#begin (%#define-runtime
+                            make-scheme-readtable__0
+                            make-scheme-readtable__0)
+                           (%#define-runtime
+                            make-scheme-readtable__1
+                            make-scheme-readtable__1)
+                           (%#define-runtime
+                            make-scheme-readtable
+                            make-scheme-readtable
+                            type:
+                            (%#ref gerbil/runtime/readtable~0~types#make-scheme-readtable))))
+         (%#define-runtime __make-readtable __make-readtable)
+         (%#define-runtime
+          __readtable-bracket-keyword-set!
+          __readtable-bracket-keyword-set!)
+         (%#define-runtime __read-sharp-bang __read-sharp-bang)
+         (%#define-runtime __read-sharp-template __read-sharp-template)
+         (%#define-runtime __*readtable* __*readtable*)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/runtime/readtable~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/runtime/readtable~0"))

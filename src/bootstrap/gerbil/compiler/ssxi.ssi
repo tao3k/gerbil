@@ -7,7 +7,11 @@ namespace: gxc
           :gerbil/core/expander
           :gerbil/expander
           :gerbil/compiler/base
-          :gerbil/compiler/optimize-base)
+          :gerbil/compiler/optimize-base
+          :gerbil/compiler/inference
+          (spec:
+           (:gerbil/compiler/optimize-top)
+           (0 compile-inline-rule! 0 compile-inline-rule!)))
          (%#export
           #t
           (spec: 0 ast-rules ast-rules)
@@ -22,7 +26,10 @@ namespace: gxc
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/compiler/ssxi~1")))
-                  (%#define-syntax declare-type |gxc[:0:]#declare-type|))
+                  (%#define-syntax
+                   declare-inference-rules
+                   |gxc[:0:]#declare-inference-rules|))
+         (%#define-syntax declare-type |gxc[:0:]#declare-type|)
          (%#define-syntax declare-class |gxc[:0:]#declare-class|)
          (%#define-syntax declare-type* |gxc[:0:]#declare-type*|)
          (%#define-syntax declare-method |gxc[:0:]#declare-method|)
@@ -31,6 +38,10 @@ namespace: gxc
          (%#define-syntax @alias |gxc[:0:]#@alias|)
          (%#define-syntax @class |gxc[:0:]#@class|)
          (%#define-syntax @predicate |gxc[:0:]#@predicate|)
+         (%#define-syntax @instance-predicate |gxc[:0:]#@instance-predicate|)
+         (%#define-syntax
+          @interface-satisfiability-predicate
+          |gxc[:0:]#@interface-satisfiability-predicate|)
          (%#define-syntax @constructor |gxc[:0:]#@constructor|)
          (%#define-syntax @accessor |gxc[:0:]#@accessor|)
          (%#define-syntax @mutator |gxc[:0:]#@mutator|)
@@ -56,6 +67,7 @@ namespace: gxc
          (%#begin-syntax
           (%#define-runtime verify-procedure! |gxc[1]#verify-procedure!|)
           (%#define-runtime verify-class! |gxc[1]#verify-class!|)
+          (%#define-runtime primitive-type-term |gxc[1]#primitive-type-term|)
           (%#define-runtime parse-signature |gxc[1]#parse-signature|)
           (%#define-runtime
            signature->unchecked-signature
@@ -63,6 +75,7 @@ namespace: gxc
          (%#define-syntax
           declare-primitive-predicate
           |gxc[:0:]#declare-primitive-predicate|)
+         (%#define-runtime builtin-predicate-type gxc#builtin-predicate-type)
          (%#define-syntax
           declare-primitive-lambda
           |gxc[:0:]#declare-primitive-lambda|)
@@ -75,3 +88,4 @@ namespace: gxc
          (%#define-syntax
           declare-builtin-classes
           |gxc[:0:]#declare-builtin-classes|))
+(%#call (%#ref load-module) (%#quote "gerbil/compiler/ssxi~0"))

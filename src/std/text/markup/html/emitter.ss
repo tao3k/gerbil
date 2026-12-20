@@ -69,7 +69,7 @@
 ;;; all three: the parser drops it or reads it as U+FFFD. Verbatim data (raw
 ;;; markup, processing instruction data, which keeps NUL) has no invalid
 ;;; character.
-(def (make-html-escape-table (escapes :- :list)
+(def (make-html-escape-table (escapes :- List)
                              (nul     :- :fixnum)) => :u8vector
   (let (table (make-u8vector 128 escape-none))
     (u8vector-set! table 0 nul)
@@ -200,8 +200,9 @@
 ;;; two names are the same and returns the attribute count.
 (def (collect-attributes! (h     :- HTMLEmitter)
                           (uri   :- :string)
-                          (attrs :- :list)) => :fixnum
-  (let loop ((rest attrs) (k 0))
+                          (attrs :- List)) => :fixnum
+  (let loop ((rest attrs) (k 0 :- :fixnum))
+    => :fixnum
     (if (pair? rest)
       (using (attr (##car rest) :- XMLAttribute)
         (let* ((written (checked-written-name uri attr.name))
@@ -307,7 +308,7 @@
                         node))))
 
 ;;; The text of the children kids of a raw text or plaintext element, joined.
-(def (literal-text (kids :- :list)) => :string
+(def (literal-text (kids :- List)) => :string
   (cond
    ((null? kids) "")
    ((null? (##cdr kids)) (text-node-data (##car kids)))
@@ -323,7 +324,7 @@
 (def (emit-raw-text! (h      :- HTMLEmitter)
                      (local  :- :string)
                      (class  :- :fixnum)
-                     (kids   :- :list)) => :void
+                     (kids   :- List)) => :void
   (let (data (literal-text kids))
     (unless (raw-text-ends? local (class-has? class class-script) data)
       (raise-bad-argument write-html "raw text that does not end its element" local data))
@@ -332,7 +333,7 @@
 
 ;;; Writes the children of a title or textarea element: text only.
 (def (emit-rcdata! (h    :- HTMLEmitter)
-                   (kids :- :list)) => :void
+                   (kids :- List)) => :void
   (let loop ((rest kids))
     (when (pair? rest)
       (let (node (##car rest))
@@ -439,7 +440,7 @@
                              (name            :- XMLName)
                              (local           :- :string)
                              (ns              :- :fixnum)
-                             (kids            :- :list)
+                             (kids            :- List)
                              (class           :- :fixnum)
                              (context         :- :fixnum)
                              (inner           :- :fixnum)
@@ -499,7 +500,7 @@
     (emit-element-end-tag! h out local ns class)))
 
 (def (emit-children! (h       :- HTMLEmitter)
-                     (kids    :- :list)
+                     (kids    :- List)
                      (context :- :fixnum)) => :void
   (let loop ((rest kids))
     (when (pair? rest)
@@ -513,7 +514,7 @@
 ;;; element must hold nothing that would end it early there.
 (def (emit-foreign-children! (h     :- HTMLEmitter)
                              (local :- :string)
-                             (kids  :- :list)
+                             (kids  :- List)
                              (inner :- :fixnum)) => :void
   (let ((outer h.html-read?)
         (class (element-class-of-name local)))
@@ -546,7 +547,7 @@
 ;;; head elements before it keep the template mode). A template start tag is
 ;;; ignored in frameset modes, which then continue.
 (def (emit-template-children! (h       :- HTMLEmitter)
-                              (kids    :- :list)
+                              (kids    :- List)
                               (context :- :fixnum)) => :void
   (let (outer h.ignored)
     (unless (fx= outer ignored-frameset)

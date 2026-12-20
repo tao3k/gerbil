@@ -38,9 +38,6 @@
 #|
 TODO:
 
-  * Allow static-include: and gsc: without a ssi:, just a gxc:
-    and don't nest, just add a dependency.
-
   * Allow for extra-dependency: to a list of other targets (as identified by spec-file ?)
     in the plist of gxc:, etc.
 
@@ -189,27 +186,25 @@ TODO:
      (source-path modf ".ss" config))
     ([gsc: modf . opts]
      (source-path modf ".scm" config))
-    ([ssi: modf . deps]
-     (source-path modf ".ssi" config))
     ([(or exe: static-exe: optimized-exe: optimized-static-exe:)  modf . opts]
      (source-path modf ".ss" config))
     ([static-include: file]
      (static-file-path file config))
     ([copy: file]
-     file)
+     (: file :string))
     (else
      (error "Bad buildspec" spec))))
 
 (def (spec-inputs spec
                   (config : settings))
-  => :list
+  => List
   [(spec-file spec config)
    (spec-extra-inputs spec config) ...
    (append-map (cut spec-inputs <> config) (spec-submodules spec)) ...])
 
 (def (spec-extra-inputs spec
                         (config : settings))
-  => :list
+  => List
   (match spec
     ([gxc: . _] (pgetq extra-inputs: (spec-plist spec) []))
     ([gsc: . _] (pgetq extra-inputs: (spec-plist spec) []))
@@ -219,7 +214,7 @@ TODO:
 ;; Keep the observed inputs only as long as that expansion remains reachable.
 (def discovery-extra-inputs (make-hash-table-eq weak-keys: #t))
 
-(def (check-discovery-inputs! ctx (file : :string) (inputs : :list))
+(def (check-discovery-inputs! ctx (file : :string) (inputs : List))
   (for (input inputs)
     (let* ((path (path-expand input))
            (type (and (file-exists? path) (file-type path)))
@@ -236,7 +231,6 @@ TODO:
 (def (spec-submodules spec)
   (match spec
     ([gxc: . _] (pgetq submodules: (spec-plist spec) []))
-    ([ssi: _ . submodules] submodules)
     (_ [])))
 
 (def (spec-plist spec)
@@ -246,13 +240,11 @@ TODO:
 
 (def (spec-outputs spec
                    (config : settings))
-  => :list
+  => List
   (match spec
     ((? string? modf) (gxc-outputs modf #f config))
     ([gxc: modf . opts] (gxc-outputs modf opts config))
     ([gsc: modf . opts] [(gsc-c-path modf config)])
-    ([ssi: modf . submodules] [(library-path modf ".ssi" config)
-                               (append-map (cut spec-outputs <> config) submodules) ...])
     ([(or exe: static-exe: optimized-exe: optimized-static-exe:) modf . opts]
      [(binary-path modf opts config)
       (static-path modf config)])
@@ -264,7 +256,7 @@ TODO:
 ;; parent retains only dependency names and scheduling state.
 (defstruct ProcessBuild
   ((directory :- :string) (mx :- :mutex) (active :- HashTable)
-   (jobs :- :list) (pending :- :list) (failed? :- :boolean))
+   (jobs :- List) (pending :- List) (failed? :- :boolean))
   final: #t)
 
 (def current-process-build (make-parameter #f))
@@ -272,7 +264,7 @@ TODO:
 (def current-build-provider? (make-parameter #f))
 
 (defstruct DependencyJob
-  ((index : :fixnum) (paths : :list))
+  ((index : :fixnum) (paths : List))
   final: #t)
 
 (def (build-marker (id : :symbol)
@@ -292,7 +284,7 @@ TODO:
           (create-directory* directory)
           (ProcessBuild directory (make-mutex 'make-processes) (make-hash-table-eq) [] [] #f))))))
 
-(def (signal-build-processes (processes : :list)
+(def (signal-build-processes (processes : List)
                              (signal : :string))
   => :void
   (let (pids (filter-map
@@ -344,9 +336,9 @@ TODO:
                         (loop))))))))
           (force-output output))))))
 
-(def (compiler-process-command (paths : :list)
-                               (arguments : :list))
-  => :list
+(def (compiler-process-command (paths : List)
+                               (arguments : List))
+  => List
   ["env" (string-append "GERBIL_LOADPATH=" (string-join paths ":"))
    (gerbil-gxc) arguments ...])
 
@@ -354,7 +346,7 @@ TODO:
 ;; Commands are argv lists, never interpolated shell programs.
 (def (run-worker-process (srcpath : :string)
                          (stem : :string)
-                         (command : :list)
+                         (command : List)
                          (state : ProcessBuild)
                          (native? #f))
   (def log (string-append stem ".log"))
@@ -385,7 +377,7 @@ TODO:
       (close-port process)))))
 
 (def (compile-in-process (srcpath : :string)
-                         (opts : :list)
+                         (opts : List)
                          (config : settings)
                          (state : ProcessBuild))
   (def id (current-build-module-id))
@@ -399,7 +391,7 @@ TODO:
   (def arguments
     ["-compile-source" "-o" (string-append stem ".result")
      "-d" libdir "-target" (symbol->string (settings-target config))
-     (if (pgetq optimize: opts) ["-O"] []) ...
+     (if (pgetq optimize: opts #t) "-O1" "-O0")
      (if (pgetq debug: opts) ["-g"] []) ...
      (if (pgetq verbose: opts) ["-V"] []) ...
      (foldr (lambda (option rest) ["-gsc-flag" option rest ...])
@@ -426,11 +418,11 @@ TODO:
       (lambda () (set! state.jobs (append jobs state.jobs))))))
 
 ;; Each batch uses one compiler process; only the graph packet returns.
-(def (discover-graph-in-process (paths : :list)
+(def (discover-graph-in-process (paths : List)
                                 (index : :fixnum)
                                 (config : settings)
                                 (state : ProcessBuild))
-  => :list
+  => List
   (def stem (path-expand (string-append "dependency-" (number->string index)) state.directory))
   (def packet
     (run-worker-process (car paths) stem
@@ -446,9 +438,9 @@ TODO:
 ;; Source directories are the package batching boundary. This requires no
 ;; expansion in the coordinator; explicit package/namespace names do not affect
 ;; dependency correctness. Preserve specification order within and across batches.
-(def (dependency-batches (paths : :list)
+(def (dependency-batches (paths : List)
                          policy)
-  => :list
+  => List
   (cond
    ((null? paths) [])
    ((eq? policy 'module) (map list paths))
@@ -501,7 +493,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     (call-with-build-lock (settings-libdir settings)
       (lambda () (make/locked buildspec settings)))))
 
-(def (make/locked (buildspec : :list) (config : settings))
+(def (make/locked (buildspec : List) (config : settings))
   (parameterize ((current-expander-module-prelude
                   (make-prelude-context (import-module ':gerbil/base)))
                  (current-expander-compiling? #t))
@@ -529,7 +521,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
              (displayln "Build diagnostics retained in " state.directory))
            (raise e)))))))
 
-(def (make-build (buildspec-in : :list)
+(def (make-build (buildspec-in : List)
                  (config : settings))
   => :void
   (parameterize ((current-compilation-target (settings-target config)))
@@ -596,7 +588,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
         (with-list-builder (collect!)
           (for (spec buildspec)
             (let* ((file (spec-file spec config))
-                   (source? (member (path-extension file) '(".ss" ".ssi"))))
+                   (source? (module-source-file? file)))
               (if (and source? policy)
                 (collect! file)
                 (begin
@@ -763,7 +755,11 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
 
 (def (library-timestamp (id : :symbol))
   => :flonum
-  (file-timestamp (core-resolve-library-module-path (library-symbol id))))
+  (let (path (core-resolve-library-module-path (library-symbol id)))
+    (if (equal? (path-extension path) ".ssi")
+      (max (file-timestamp path)
+           (file-timestamp (string-append (path-strip-extension path) ".ssxi")))
+      (file-timestamp path))))
 
 (def (library-symbol (id : :symbol))
   => :symbol
@@ -784,9 +780,9 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
 
 
 ;; Normalize-buildspec : buildspec -> buildspec
-;; Groups the gsc: and static-include: and copy: specs inside the immediately following ssi:
-(def (normalize-buildspec (buildspec : :list))
-  => :list
+;; Attach gsc:, static-include: and copy: inputs to the following Gerbil module.
+(def (normalize-buildspec (buildspec : List))
+  => List
   (def submodules '())
   (def (get-submodules)
     (begin0 (reverse submodules) (set! submodules '())))
@@ -811,7 +807,6 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                            [gxc: spec [submodules: s]]))))))
          ((exe: static-exe: optimized-exe: optimized-static-exe:) (no-submodules spec) (c spec))
          ((gsc: static-include: copy:) (push-submodule spec))
-         ((ssi:) (c (append spec (get-submodules))))
          (else (error "Unrecognized spec type" spec)))))
     (no-submodules #!eof)))
 
@@ -845,7 +840,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     identity)))
 
 (def (include-gambit-sharp)
-  => :list
+  => List
   (let* ((gambit-sharp
           (path-expand "lib/_gambit#.scm"
                        (getenv "GERBIL_BUILD_PREFIX" (gerbil-home))))
@@ -868,9 +863,6 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
      (gxc-compile modf opts config #t))
     ([gsc: modf . opts]
      (gsc-compile modf opts config))
-    ([ssi: modf . submodules]
-     (for-each (cut build <> config) submodules)
-     (compile-ssi modf '() config))
     ([exe:  modf . opts]
      (compile-exe/context modf opts config))
     ([static-exe:  modf . opts]
@@ -888,21 +880,22 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
      (error "Bad buildspec" spec))))
 
 (def (gxc-outputs (mod : :string)
-                  (opts :? :list)
+                  (opts :? List)
                   (config : settings))
-  => :list
+  => List
   [(library-path mod ".ssi" config)
+   (library-path mod ".ssxi" config)
    (static-path mod config)])
 
-(def (gsc-compile-opts (opts :? :list))
-  => :list
+(def (gsc-compile-opts (opts :? List))
+  => List
   (match opts
     ([[plist ...] . rest] (listify rest))
     (_ (listify opts))))
 
 ;; TODO: split that (and more?) into many action. See :gerbil/compiler/driver
 (def (gxc-compile (mod : :string)
-                  (opts :? :list)
+                  (opts :? List)
                   (config : settings)
                   (invoke-gsc? : :boolean := #t))
   (message "... compile " mod)
@@ -914,7 +907,6 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
          target: (settings-target config)
          keep-scm: (not invoke-gsc?)
          output-dir: (settings-libdir config)
-         generate-ssxi: #t
          optimize: (settings-optimize config)
          debug: (settings-debug config)
          verbose: (settings-verbose>=? config 9)
@@ -971,7 +963,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
         cpath))))
 
 (def (gsc-compile (mod : :string)
-                  (opts : :list)
+                  (opts : List)
                   (config : settings))
   (def gsc-opts (gsc-compile-opts opts))
   (def srcpath (source-path mod ".scm" config))
@@ -996,26 +988,15 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
 (def (gerbil-gxc)
   (getenv "GERBIL_GXC" default-gerbil-gxc))
 
-(def (compile-ssi (mod : :string)
-                  (deps : :list)
-                  (config : settings))
-  (def srcpath (source-path mod ".ssi" config))
-  (def libpath (library-path mod ".ssi" config))
-  (message "... copy ssi " mod)
-  (create-directory* (path-directory libpath))
-  (when (file-exists? libpath)
-    (delete-file libpath))
-  (copy-file srcpath libpath))
-
-(def (compile-exe-gsc-opts (opts : :list))
-  => :list
+(def (compile-exe-gsc-opts (opts : List))
+  => List
   (match opts
     ([(? keyword?) opt . rest]
      (compile-exe-gsc-opts rest))
     (else opts)))
 
 (def (compile-exe/context (mod : :string)
-                          (opts : :list)
+                          (opts : List)
                           (config : settings))
   (cond
    ((or (settings-build-release config)
@@ -1033,7 +1014,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     (compile-exe mod opts config))))
 
 (def (compile-exe (mod : :string)
-                  (opts : :list)
+                  (opts : List)
                   (config : settings))
   (def srcpath (source-path mod ".ss" config))
   (def binpath (binary-path mod opts config))
@@ -1051,7 +1032,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
   (gxc#compile-exe srcpath gxc-opts))
 
 (def (compile/static-linkage (mod : :string)
-                             (opts : :list)
+                             (opts : List)
                              (config : settings)
                              (compile-e : :procedure))
   (when (member "--enable-shared" (string-split (configure-command-string) #\'))
@@ -1060,7 +1041,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     (compile-e mod static-opts config)))
 
 (def (compile-exe/static-linkage (mod : :string)
-                                 (opts : :list)
+                                 (opts : List)
                                  (config : settings))
   (compile/static-linkage mod opts config compile-exe))
 
@@ -1071,12 +1052,12 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
   s)
 
 (def (compile-optimized-exe (mod : :string)
-                            (opts : :list)
+                            (opts : List)
                             (config : settings))
   (compile-exe mod opts (make-settings-optimized config)))
 
 (def (compile-optimized-exe/static-linkage (mod : :string)
-                                           (opts : :list)
+                                           (opts : List)
                                            (config : settings))
   (compile/static-linkage mod opts config compile-optimized-exe))
 
@@ -1123,7 +1104,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
   (path-expand (path-force-extension mod ext) (settings-libdir-prefix config)))
 
 (def (binary-path (mod : :string)
-                  (opts : :list)
+                  (opts : List)
                   (config : settings))
   => :string
   (let* ((bindir (settings-bindir config))
@@ -1187,7 +1168,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
   (try
    (pkg-config-libs lib)
    (catch (e)
-     ((env-ldflags) flags))))
+     (: ((env-ldflags) flags) :string))))
 
 ;; tries pkg-confg-cflags with fallback to env-cppflags
 (def (cppflags (lib : :string)
@@ -1196,7 +1177,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
   (try
    (pkg-config-cflags lib)
    (catch (e)
-     ((env-cppflags) flags))))
+     (: ((env-cppflags) flags) :string))))
 
 ;; appends flags together; useful for -cc-options and -ld-options
 (def (append-options . opts)

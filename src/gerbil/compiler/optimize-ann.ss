@@ -5,7 +5,8 @@ prelude: "../core"
 package: gerbil/compiler
 namespace: gxc
 
-(import "../core/expander"
+(import (only-in "../runtime/hash" hash-get hash-put! hash-ref)
+        "../core/expander"
         "../expander"
         "base"
         "method"
@@ -15,19 +16,22 @@ namespace: gxc
 (export #t)
 (declare (inlining-limit 200))
 
-;; method to optimize with context annotations
+;; Use the expander's annotations to identify match and syntax-case expansions
+;; before interpreting their internal control flow.
 (defcompile-method (apply-optimize-annotated) (::optimize-annotated ::basic-xform)
   ()
   final:
   (%#begin-annotation optimize-annotation%))
 
-;; method to generate the runtime representation of an AST
+;; Produce Scheme for comparing expansions, keeping quoted syntax opaque so this
+;; query does not generate lifts.
 (defcompile-method (apply-generate-runtime-repr) (::generate-runtime-repr ::generate-runtime)
   ()
   final:
   (%#quote-syntax identity-method))
 
-;; method to process variable refs in match/syntax-case conte4xt
+;; Delay aliases for pattern variables until the success continuation K needs
+;; them. A failed match can often skip the bindings altogether.
 (defcompile-method (apply-push-match-vars vars: vars K: K) ::push-match-vars
   (vars K)
   final:
@@ -43,6 +47,8 @@ namespace: gxc
   (make-parameter []))
 
 ;;; apply-optimize-annotated
+;; Keep a stack of enclosing directives so an outer opt-out also applies to
+;; nested patterns. Preserve structured annotations for later passes.
 (def (optimize-annotation% self stx)
   (ast-case stx ()
     ((_ ann expr)
@@ -164,7 +170,7 @@ namespace: gxc
   (def (create-block body let-bind bind assert)
     (let* ((id (make-symbol (gensym '__match)))
            (id (core-quote-syntax id))
-           (_ (core-bind-runtime! id))
+           (_ (compile-bind-runtime! id))
            (block [id body bind assert])
            (continue
             ['%#call ['%#ref id] (bind->args bind) ...])
@@ -271,7 +277,22 @@ namespace: gxc
   (def env-assert [])
   (def env-type [])
   (def env-bind [])
-  (def in-splice? #f)
+  ;; When matching syntax, share the next clause at its first undecided test.
+  ;; Several failures can reach the same remaining pattern.
+  (def prefix-only?
+    (let (context (current-annotation-optimizer))
+      (and (pair? context)
+           (or (eq? (car context) '@syntax-case)
+               (memq '@match:prefix context)))))
+  ;; The candidate blocks are fixed for this invocation. Normalize their runtime
+  ;; names once, rather than resolving both identifiers at every comparison.
+  ;; Keep list order so aliases/duplicates retain first-match semantics.
+  (def block-index
+    (map (lambda (block) (cons (identifier-symbol (car block)) block)) blocks))
+  ;; Retain only the last raw substitution for each fixed candidate block.
+  ;; Exact argument identity preserves hygiene/source metadata. Never cache the
+  ;; subsequent optimize-e/optimize-f result: it depends on branch-local facts.
+  (def inline-cache (make-hash-table-eq))
 
   (def (do-assert assert K)
     (if (pair? assert)
@@ -411,10 +432,10 @@ namespace: gxc
         val)))
 
   (def (do-splice! K)
-    (let (unwind in-splice?)
-      (set! in-splice? #t)
+    (let (unwind prefix-only?)
+      (set! prefix-only? #t)
       (let (val (K))
-        (set! in-splice? unwind)
+        (set! prefix-only? unwind)
         val)))
 
   (def (optimize-e expr)
@@ -477,7 +498,7 @@ namespace: gxc
                        ;; only inline conditionals if we can fuse the match tree
                        (case (assert-e #'test)
                          ((#t)
-                          (if in-splice?
+                          (if prefix-only?
                             (optimize-f #'K)
                             (optimize-e #'K)))
                          ((#f)
@@ -490,7 +511,7 @@ namespace: gxc
         ((%#if test K E)
          (case (assert-e #'test)
            ((#t)
-            (if in-splice?
+            (if prefix-only?
               (optimize-f #'K)
               (optimize-e #'K)))
            ((#f)
@@ -579,7 +600,7 @@ namespace: gxc
         ([type-info . rest]
          (match type-info
            ([xid xt val]
-            (if (free-identifier=? id xid)
+            (if (compile-free-identifier=? id xid)
               (cond
                ((eq? t xt) val)
                (val
@@ -614,7 +635,7 @@ namespace: gxc
         ([type-info . rest]
          (match type-info
            ([xid xsym xcount val]
-            (if (and (eq? sym xsym) (free-identifier=? id xid))
+            (if (and (eq? sym xsym) (compile-free-identifier=? id xid))
               (cond
                (val (fx= count xcount))
                ((fx= count xcount) #f)
@@ -630,7 +651,7 @@ namespace: gxc
         ((eq?) eq?)
         ((eqv?) eqv?)
         ((equal?) equal?)
-        ((free-identifier=?) free-identifier=?)
+        ((free-identifier=?) compile-free-identifier=?)
         ((stx-eq?) stx-eq?)
         (else
          (raise-compile-error "Unexpected eqf symbol" body sym))))
@@ -640,7 +661,7 @@ namespace: gxc
         ([type-info . rest]
          (match type-info
            ([xid xsym xdatum val]
-            (if (and (eq? sym xsym) (free-identifier=? id xid))
+            (if (and (eq? sym xsym) (compile-free-identifier=? id xid))
               (let (=? (eqf sym))
                 (cond
                  (val (=? datum xdatum))
@@ -671,7 +692,8 @@ namespace: gxc
              ['%#let-values locals body]))))))
 
   (def (lookup-block id)
-    (find (lambda (block) (free-identifier=? (car block) id)) blocks))
+    (and (pair? block-index)
+         (agetq (identifier-symbol id) block-index)))
 
   (def (inline-block block args)
     (let (kont (caddr block))
@@ -679,8 +701,13 @@ namespace: gxc
         ((%#lambda (id ...) body)
          (if (null? #'(id ...))
            #'body
-           (let (subst (map cons #'(id ...) args))
-             (apply-expression-subst* #'body subst: subst)))))))
+           (let (cached (hash-get inline-cache block))
+             (if (and cached (andmap eq? (car cached) args))
+               (cdr cached)
+               (let* ((subst (map cons #'(id ...) args))
+                      (body (apply-expression-subst* #'body subst: subst)))
+                 (hash-put! inline-cache block (cons args body))
+                 body))))))))
 
   (def (nonlinear-block? block)
     (def (nonlinear-expr? expr)
@@ -704,10 +731,7 @@ namespace: gxc
 
   (with-assert assert
     (with-bind bind
-      (if (memq '@match:prefix (current-annotation-optimizer))
-        (with-splice
-         (optimize-e body))
-        (optimize-e body)))))
+      (optimize-e body))))
 
 (def (optimize-match-prune-blocks blocks konts)
   (def rtab (make-hash-table-eq))
@@ -759,7 +783,7 @@ namespace: gxc
            (assert-restart #'E (cons (cons #'test #f) assert))))
 
       ((%#call (%#ref rator) . _)
-       (and (free-identifier=? #'rator name)
+       (and (compile-free-identifier=? #'rator name)
             assert))
 
       ((%#let-values _ body)
@@ -809,7 +833,7 @@ namespace: gxc
   (parameterize ((current-expander-context (make-local-context)))
     (let* ((id (make-symbol (gensym '__stx)))
            (id (core-quote-syntax id))
-           (_ (core-bind-runtime! id))
+           (_ (compile-bind-runtime! id))
            ((values clauses konts)
             (optimize-syntax-case-clauses clauses (car negation)))
            (clauses (map (cut optimize-syntax-case-closure <> <> id)
@@ -836,7 +860,7 @@ namespace: gxc
        (runtime-identifier=? #'split-splice 'gx#syntax-split-splice)
        (let* ((id (make-symbol (gensym '__splice)))
               (id (core-quote-syntax id))
-              (_ (core-bind-runtime! id))
+              (_ (compile-bind-runtime! id))
               (body (xform-e #'body kont-id kont-box negation-id)))
          ['%#let-values [[[id] #'(%#call (%#ref gx#syntax-split-splice->vector) . args)]]
            ['%#let-values [[[#'tgt] ['%#call '(%#ref ##vector-ref) ['%#ref id] '(%#quote 0)]]
@@ -854,7 +878,7 @@ namespace: gxc
       ((%#call (%#lambda (id ...) body) arg ...)
        (ast-case #'body (%#if %#call %#ref)
          ((%#if fender K (%#call (%#ref E) (%#ref xarg)))
-          (free-identifier=? #'E negation-id)
+          (compile-free-identifier=? #'E negation-id)
           (let (kont #'(%#lambda (id ...) K))
             (set! (box kont-box) kont)
             (let* ((kont-args
@@ -897,7 +921,7 @@ namespace: gxc
        (with ([clause-id . clause-lambda] clause)
          (let* ((id (make-symbol (gensym '__kont)))
                 (id (core-quote-syntax id))
-                (_ (core-bind-runtime! id))
+                (_ (compile-bind-runtime! id))
                 ((values clause-lambda kont)
                  (clause-e clause-lambda id rest)))
            (lp rest
@@ -918,7 +942,7 @@ namespace: gxc
       ((%#lambda (id ...) body)
        ['%#lambda #'(id ...) (closure-e #'body)])
       ((%#call (%#ref rator) _)
-       (free-identifier=? #'rator negation)
+       (compile-free-identifier=? #'rator negation)
        ['%#call #'(%#ref rator)])
       ((%#call (%#ref rator) arg ...)
        expr)))
@@ -933,10 +957,12 @@ namespace: gxc
          (cons id ['%#lambda [] body]))))))
 
 ;;; apply-push-match-vars
-(def (push-match-vars-let-values% self stx)
+;; Accumulate simple aliases in a child visitor. Initializers that do work stay
+;; in place and the pending aliases belong only to this body.
+(def (push-match-vars-let-values% (self :- ::push-match-vars) stx)
   (ast-case stx ()
     ((_ bind body)
-     (let lp ((rest #'bind) (rebind []) (vars (@ self vars)))
+     (let lp ((rest #'bind) (rebind []) (vars self.vars))
        (match rest
          ([bind . rest]
           (ast-case bind (%#ref)
@@ -944,8 +970,8 @@ namespace: gxc
              (lp rest rebind (cons bind vars)))
             (_ (lp rest (cons bind rebind) vars))))
          (else
-          (let (sibling (struct-copy self))
-            (set! (@ sibling vars) vars)
+          (let (sibling (struct-copy self) :- ::push-match-vars)
+            (set! sibling.vars vars)
             (parameterize ((current-compile-method sibling))
               (if (null? rebind)
                 (compile-e sibling #'body)
@@ -953,10 +979,12 @@ namespace: gxc
                  ['%#let-values (reverse rebind) (compile-e sibling #'body)]
                  stx))))))))))
 
-(def (push-match-vars-if% self stx)
+;; A test that reads an alias needs its binding now. Otherwise the branches can
+;; each delay binding until their own point of use.
+(def (push-match-vars-if% (self :- ::push-match-vars) stx)
   (ast-case stx ()
     ((_ test k e)
-     (if (apply-find-var-refs #'test ids: (map caar (@ self vars)))
+     (if (apply-find-var-refs #'test ids: (map caar self.vars))
        (push-match-vars-stop self stx)
        (xform-wrap-source
         ['%#if #'test
@@ -964,17 +992,20 @@ namespace: gxc
                (compile-e self #'e)]
         stx)))))
 
-(def (push-match-vars-call% self stx)
+;; Restore the pending bindings around the success call. A call to a failure
+;; continuation has no use for this clause's pattern variables.
+(def (push-match-vars-call% (self :- ::push-match-vars) stx)
   (ast-case stx (%#ref)
     ((_ (%#ref rator) . _)
-     (if (and (free-identifier=? #'rator (@ self K)) (pair? (@ self vars)))
+     (if (and (compile-free-identifier=? #'rator self.K) (pair? self.vars))
        (xform-wrap-source
-        ['%#let-values (reverse (@ self vars)) stx]
+        ['%#let-values (reverse self.vars) stx]
         stx)
        stx))))
 
-(def (push-match-vars-stop self stx)
-  (if (null? (@ self vars)) stx
+;; At a boundary we cannot move through, put back the original binding order.
+(def (push-match-vars-stop (self :- ::push-match-vars) stx)
+  (if (null? self.vars) stx
       (xform-wrap-source
-       ['%#let-values (reverse (@ self vars)) stx]
+       ['%#let-values (reverse self.vars) stx]
        stx)))

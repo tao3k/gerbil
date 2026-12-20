@@ -5,13 +5,14 @@
 (import :std/io/tempfile
         :std/test
         (only-in :std/error Error-message Error-irritants)
-        (only-in :gerbil/runtime/syntax syntax-error?)
+        (only-in :gerbil/expander/ast syntax-error?)
         (only-in :gerbil/compiler/base
           add-compile-job! execute-pending-compile-jobs!)
         (only-in :gerbil/compiler/driver
           ModuleDependencies-id ModuleDependencies-imports
           module-build-dependencies module-dependencies->datum datum->module-dependencies
           dependency-graph-modules)
+        ./build-script
         ./make)
 (export make-test)
 
@@ -61,6 +62,13 @@
         `((package: ,(make-symbol prefix) prelude: :gerbil/base)))
       (write-source "left.ss" '((export value) (def value 1)))
       (write-source "right.ss" '((export value) (def value 2)))
+      ;; A library manifest has the same module identity and dependency
+      ;; edges as an ordinary source module, without the .sld suffix.
+      (write-source "manifest.sld" `((import ,(path-expand "left.ss" directory))))
+      (let (info (module-build-dependencies (path-expand "manifest.sld" directory)))
+        (check (ModuleDependencies-id info) => (make-symbol prefix "/manifest"))
+        (check (and (memq (make-symbol prefix "/left") (ModuleDependencies-imports info)) #t)
+               => #t))
       (write-source "owner.ss"
         `((export hidden)
           (module hidden
@@ -276,6 +284,7 @@
                      (time->seconds
                       (file-info-last-modification-time (file-info path))))
                    (list (path-expand (string-append prefix "/" name ".ssi") libdir)
+                         (path-expand (string-append prefix "/" name ".ssxi") libdir)
                          (path-expand (string-append "static/" prefix "__" name ".scm")
                                       libdir))))
             modules))
@@ -324,16 +333,28 @@
           (check (list-ref after 3) => (list-ref before 3))
           (check (build) => "")
           (check (timestamps) => after)))
-      (let (before (timestamps))
+      ;; A new compiler summary alone invalidates users of a nested module.
+      (let (path (path-expand (string-append prefix "/middle.ssxi") libdir))
         (thread-sleep! 1.1)
-        (delete-file (path-expand (string-append prefix "/leaf.ssi") libdir))
+        (write-file-string path (read-file-string path))
         (check (filter (cut string-prefix? "... compile " <>)
                        (string-split (build) #\newline))
                => '("... compile leaf"))
-        (let (after (timestamps))
-          (for-each (lambda (a b) (check (> b a) => #t)) (car before) (car after))
-          (check (cdr after) => (cdr before))
-          (check (build) => "")))
+        (check (build) => ""))
+      ;; Each half of a compiled interface is an independent build output.
+      (for-each
+       (lambda (ext)
+         (let (before (timestamps))
+           (thread-sleep! 1.1)
+           (delete-file (path-expand (string-append prefix "/leaf" ext) libdir))
+           (check (filter (cut string-prefix? "... compile " <>)
+                          (string-split (build) #\newline))
+                  => '("... compile leaf"))
+           (let (after (timestamps))
+             (for-each (lambda (a b) (check (> b a) => #t)) (car before) (car after))
+             (check (cdr after) => (cdr before))
+             (check (build) => ""))))
+       '(".ssi" ".ssxi"))
       (finally
        (set-load-path! saved-load-path)))
      directory))
@@ -623,6 +644,9 @@
 
 (def make-test
   (test-suite "test :std/make"
+    (test-case "defbuild-script needs no source import from its caller"
+      (defbuild-script '("tally"))
+      (check (with-output-to-string (cut main "spec")) => "(\"tally\")\n"))
     (test-case "native compilation honors an explicit concurrency limit"
       (def (peak-jobs cores)
         (let ((active 0) (peak 0))

@@ -50,18 +50,27 @@
    ucan-db-kind-input-anchor
    ucan-db-kind-output-anchor])
 
+(definstance RootTable (Table :string :boolean))
+(definstance TokenTable (Table :u8vector Token))
+
 ;; All connection/statement access and cache access is mutex-protected.
 ;; Each token cache maps serialized bytes to a privately owned decoded Token.
 ;; Listings collect cached token references before releasing the lock to call user predicates.
 (defstruct ucan-db
-  ((connection :- DB)
-   (statements :- StatementCache)
-   (root-cache :- HashTable)
-   (token-caches :- :vector)
-   (mutex :- :mutex)
-   (closed? :- :boolean)
-   (cleanup :- :thread))
+  ((connection   :- DB)
+   (statements   :- StatementCache)
+   (root-cache   :- RootTable)
+   (token-caches :- (Vector TokenTable))
+   (mutex        :- :mutex)
+   (closed?      :- :boolean)
+   (cleanup      :- :thread))
   final: #t transparent: #f)
+
+;; Callers use a known category or validate it when loading a persisted row.
+(definline (ucan-db-token-cache (self :- ucan-db)
+                                (kind :- :fixnum))
+  => (:- TokenTable)
+  (##vector-ref self.token-caches kind))
 
 ;; Serialize a database operation, rejecting use after close. User predicates
 ;; run outside this region so they may safely call back into the database module.
@@ -75,10 +84,10 @@
 ;; Execute one prepared statement under the mutex and always return it to the
 ;; cache, whose put operation resets execution and clears the bound parameters.
 (def (ucan-db-exec! (self : ucan-db)
-                    (sql : :string)
-                    (args : :list))
+                    (sql  : :string)
+                    (args : List))
   => :void
-  (using (stmt (statement-cache-get self.statements sql) :- Statement)
+  (let (stmt (statement-cache-get self.statements sql))
     (unwind-protect
       (begin
         (stmt.bind! args)
@@ -87,10 +96,10 @@
 
 ;; Materialize a query under the mutex; no live SQLite query escapes the call.
 (def (ucan-db-query (self : ucan-db)
-                    (sql : :string)
-                    (args : :list))
-  => :list
-  (using (stmt (statement-cache-get self.statements sql) :- Statement)
+                    (sql  : :string)
+                    (args : List))
+  => List
+  (let (stmt (statement-cache-get self.statements sql))
     (unwind-protect
       (begin
         (stmt.bind! args)
@@ -109,7 +118,7 @@
     (raise-contract-violation open-ucan-db "cleanup interval must be positive"
       cleanup-interval: cleanup-interval))
   (let (exists? (and (not (string=? path ":memory:")) (file-exists? path)))
-    (using (db (new-db (sqlite-open path)) :- DB)
+    (let (db (new-db (sqlite-open path)))
       (try
        (if exists?
          (let (version (car (db.query ucan-db-sql-version [])))
@@ -127,20 +136,22 @@
               (raise e)))))
        (let (statements (StatementCache db))
          (try
-           (using (self (ucan-db db statements (make-hash-table)
-                                 (list->vector (map (lambda (_) (make-hash-table)) ucan-db-kinds))
-                                 (make-mutex 'ucan-db) #f #f)
-                        :- ucan-db)
+           (let (self (ucan-db db statements (:> RootTable (make-hash-table-string))
+                               (list->vector
+                                (map (lambda (_) (:> TokenTable (make-hash-table))) ucan-db-kinds))
+                               (make-mutex 'ucan-db) #f #f))
             (ucan-db-clear-expired! self)
             (for-each
-             (lambda ((did :- :string)) (hash-put! self.root-cache did #t))
+             (lambda ((did : :string)) (self.root-cache.set! did #t))
              (ucan-db-query self ucan-db-sql-load-roots []))
             (for-each
              (lambda ((row :- :vector))
-               (let ((kind (vector-ref row 0)) (bytes (vector-ref row 1)))
+               (let ((kind (vector-ref row 0))
+                     (bytes (vector-ref row 1) : :u8vector))
                  (unless (memv kind ucan-db-kinds)
                    (raise-contract-violation open-ucan-db "invalid token category" kind))
-                 (hash-put! (##vector-ref self.token-caches kind) bytes (unmarshal-token bytes))))
+                 (let (cache (ucan-db-token-cache self kind))
+                   (cache.set! bytes (unmarshal-token bytes)))))
              (ucan-db-query self ucan-db-sql-load-tokens []))
             (set! self.cleanup
               (spawn/name 'ucan-db-cleanup
@@ -178,11 +189,11 @@
   (let (now (current-time-seconds))
     (ucan-db-exec! self ucan-db-sql-clear-expired [now])
     (for (kind ucan-db-kinds)
-      (using (cache (##vector-ref self.token-caches kind) :- HashTable)
+      (let (cache (ucan-db-token-cache self kind))
         (cache.for-each
-         (lambda (bytes token)
-           (using (token :- Token)
-             (when (<= token.expire now) (cache.delete! bytes)))))))))
+         (lambda ((bytes :- :u8vector)
+                  (token :- Token))
+           (when (<= token.expire now) (cache.delete! bytes))))))))
 
 ;; Wait for either the next cleanup interval or an explicit close notification.
 ;; Report transient cleanup failures and retry next interval rather than losing
@@ -208,10 +219,10 @@
   => :void
   (let* ((bytes (marshal-token token)) (copy (unmarshal-token bytes)))
     (with-ucan-db ucan-db-put-token! self
-      (using (cache (##vector-ref self.token-caches kind) :- HashTable)
-        (unless (hash-key? cache bytes)
+      (let (cache (ucan-db-token-cache self kind))
+        (unless (cache.ref bytes #f)
           (ucan-db-exec! self ucan-db-sql-add-token [kind bytes (Token-expire copy)])
-          (hash-put! cache bytes copy))))))
+          (cache.set! bytes copy))))))
 
 ;; Remove one exact token snapshot. A missing record is an idempotent no-op.
 (def (ucan-db-remove-token! (self : ucan-db)
@@ -220,27 +231,26 @@
   => :void
   (let (bytes (marshal-token token))
     (with-ucan-db ucan-db-remove-token! self
-      (using (cache (##vector-ref self.token-caches kind) :- HashTable)
-        (when (hash-key? cache bytes)
+      (let (cache (ucan-db-token-cache self kind))
+        (when (cache.ref bytes #f)
           (ucan-db-exec! self ucan-db-sql-remove-token [kind bytes])
-          (hash-remove! cache bytes))))))
+          (cache.delete! bytes))))))
 
 ;; List unexpired records from the cache, without SQL or deserialization.
 ;; Tokens are shared with the caller and predicate and must not be mutated.
 ;; Expiration is evaluated per call, so expired tokens are hidden even before the
 ;; background worker removes their rows and cache entries.
-(def (ucan-db-filter-tokens (self : ucan-db)
-                            (kind : :fixnum)
-                            (filter : :procedure))
-  => :list
+(def (ucan-db-filter-tokens (self   : ucan-db)
+                            (kind   : :fixnum)
+                            (filter : (Fn (Token) :t)))
+  => (List Token)
   (let ((now (current-time-seconds)) (result []))
     (with-ucan-db ucan-db-filter-tokens self
-      (using (cache (##vector-ref self.token-caches kind) :- HashTable)
+      (let (cache (ucan-db-token-cache self kind))
         (cache.for-each
-         (lambda (_ token)
-           (using (token :- Token)
-             (when (> token.expire now)
-               (set! result (cons token result))))))))
+         (lambda (_ (token :- Token))
+           (when (> token.expire now)
+             (set! result (cons token result)))))))
     (filter! filter result)))
 
 ;; Persist a token for later revocation; signing and verification belong to the context.
@@ -250,9 +260,9 @@
   (ucan-db-put-token! self ucan-db-kind-saved-token token))
 
 ;; Return unexpired saved tokens satisfying filter, in unspecified order.
-(def (ucan-db-list-tokens (self : ucan-db)
-                          (filter : :procedure))
-  => :list
+(def (ucan-db-list-tokens (self   : ucan-db)
+                          (filter : (Fn (Token) :t)))
+  => (List Token)
   (ucan-db-filter-tokens self ucan-db-kind-saved-token filter))
 
 ;; Validate and canonicalize at the shared persistence boundary.
@@ -262,9 +272,9 @@
   => :void
   (with-ucan-db ucan-db-add-root! self
     (set! did (normalize-did did))
-    (unless (hash-key? self.root-cache did)
+    (unless (self.root-cache.ref did #f)
       (ucan-db-exec! self ucan-db-sql-add-root [did])
-      (hash-put! self.root-cache did #t))))
+      (self.root-cache.set! did #t))))
 
 ;; Remove a root after a successful SQLite delete; absence is an idempotent no-op.
 (def (ucan-db-remove-root! (self : ucan-db)
@@ -272,13 +282,13 @@
   => :void
   (with-ucan-db ucan-db-remove-root! self
     (set! did (normalize-did did))
-    (when (hash-key? self.root-cache did)
+    (when (self.root-cache.ref did #f)
       (ucan-db-exec! self ucan-db-sql-remove-root [did])
-      (hash-remove! self.root-cache did))))
+      (self.root-cache.delete! did))))
 
 ;; Return a sorted list of root strings without reading SQLite. Strings are borrowed.
 (def (ucan-db-roots (self : ucan-db))
-  => :list
+  => (List :string)
   (let (roots (with-ucan-db ucan-db-roots self (hash-keys self.root-cache)))
     (list-sort string<? roots)))
 
@@ -293,9 +303,9 @@
   => :void
   (ucan-db-remove-token! self ucan-db-kind-input-anchor token))
 
-(def (ucan-db-input-anchors (self : ucan-db)
-                            (filter : :procedure))
-  => :list
+(def (ucan-db-input-anchors (self   : ucan-db)
+                            (filter : (Fn (Token) :t)))
+  => (List Token)
   (ucan-db-filter-tokens self ucan-db-kind-input-anchor filter))
 
 ;; Add, remove, and list output delegation anchors independently of input anchors.
@@ -309,7 +319,7 @@
   => :void
   (ucan-db-remove-token! self ucan-db-kind-output-anchor token))
 
-(def (ucan-db-output-anchors (self : ucan-db)
-                             (filter : :procedure))
-  => :list
+(def (ucan-db-output-anchors (self   : ucan-db)
+                             (filter : (Fn (Token) :t)))
+  => (List Token)
   (ucan-db-filter-tokens self ucan-db-kind-output-anchor filter))

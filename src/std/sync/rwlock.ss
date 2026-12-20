@@ -120,10 +120,14 @@
    (~ (do-with-rwlock rw expr rwlock-write-lock! rwlock-write-unlock!)
       type)))
 
-(def (with-read-lock (rw : RWLock) (proc : :procedure))
+(def {R} (with-read-lock (rw   : RWLock)
+                         (proc : (Fn () R)))
+  => R
   (do-with-read-lock rw (proc)))
 
-(def (with-write-lock (rw : RWLock) (proc : :procedure))
+(def {R} (with-write-lock (rw   : RWLock)
+                          (proc : (Fn () R)))
+  => R
   (do-with-write-lock rw (proc)))
 
 ;; methods for the Locker interface

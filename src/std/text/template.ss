@@ -6,16 +6,20 @@
         :std/io
         (only-in :std/string/misc reverse!))
 
+(definstance TemplateVariables (Table :string :string))
+
 ;; NB: order of first two argument swapped since v0.18.
 ;; v0.18 (apply-template template args ...) is now just (write-template #t template args ...)
-(def (write-template writer template . args)
+(def (write-template writer
+                     (template : :string) . args)
+  => :t
   (with-buffered-writer writer
-    (def vars (make-hash-table))
+    (def vars (:> TemplateVariables (make-hash-table-string)))
 
     (let lp ((rest args))
       (match rest
         ([(? keyword? key) val . rest]
-         (hash-put! vars (keyword->string key) val)
+         (vars.set! (keyword->string key) val)
          (lp rest))
         ([] (void))))
 
@@ -48,7 +52,7 @@
                       ((eqv? char #\})
                        (let (var (list->string (reverse! var)))
                          (cond
-                          ((hash-get vars var)
+                          ((vars.ref var #f)
                            => (lambda (val)
                                 (writer.write-string-utf8 val)))
                           (else

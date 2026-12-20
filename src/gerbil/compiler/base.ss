@@ -5,8 +5,11 @@ prelude: "../core"
 package: gerbil/compiler
 namespace: gxc
 
-(import "../core/expander"
-        "../expander")
+(import (only-in "../runtime/hash" HashTable hash-get hash-put!)
+        "../core/expander"
+        "../expander"
+        (only-in "../runtime/table" make-raw-table raw-table-ref raw-table-set!)
+        (only-in "../runtime/error" Error Error:::init!))
 (export #t)
 
 (def __DEBUG-COMPILE
@@ -35,6 +38,10 @@ namespace: gxc
   (make-parameter #f))
 (def current-compile-runtime-sections
   (make-parameter #f))
+;; The names of the procedures that take the arguments of a call with keywords, see
+;; generate-runtime-keyword-entry in compile.ss
+(def current-compile-keyword-entries
+  (make-parameter #f))
 (def current-compile-runtime-names
   (make-parameter #f))
 (def current-compile-output-dir
@@ -52,9 +59,18 @@ namespace: gxc
          verbosity))))
 (def current-compile-optimize
   (make-parameter #f))
+
+;; The generated bootstrap is distributed as Scheme for both 32- and 64-bit
+;; Gambit. A future cross target can supply its bounds at the same boundary.
+(def native-fixnum-bounds (cons (##least-fixnum) (##greatest-fixnum)))
+(def portable-fixnum-bounds '(-536870912 . 536870911))
+(def current-compile-fixnum-bounds (make-parameter native-fixnum-bounds))
+
+(def (compile-target-fixnum? n)
+  (let (bounds (current-compile-fixnum-bounds))
+    (and (exact-integer? n) (<= (car bounds) n (cdr bounds)))))
+
 (def current-compile-debug
-  (make-parameter #f))
-(def current-compile-generate-ssxi
   (make-parameter #f))
 (def current-compile-static
   (make-parameter #f))
@@ -86,17 +102,121 @@ namespace: gxc
 (def current-compile-local-env
   (make-parameter []))
 
-(defstruct symbol-table (gensyms bindings)
-  id: gxc#symbol-table::t
+(defstruct symbol-table
+  ((gensyms : HashTable)
+   (bindings : HashTable)
+   resolutions
+   (phase-resolutions : HashTable))
   constructor: :init!)
 
+;; Keep generated names and runtime bindings stable across passes over the same
+;; module. Phase zero has its own resolution table. Higher phases allocate
+;; theirs on demand.
 (defmethod {:init! symbol-table}
   (lambda (self)
-    (struct-instance-init! self (make-hash-table-eq) (make-hash-table-eq))))
+    (struct-instance-init! self
+      (make-hash-table-eq) (make-hash-table-eq)
+      (compile-make-resolution-table) (make-hash-table-eq))))
 
 (def (raise-compile-error message stx . details)
   (let (ctx (or (current-compile-context) '(compile)))
     (apply raise-syntax-error ctx message stx details)))
+
+;; Warnings are enabled independently of optimizer verbosity.
+(def current-compile-warnings-as-errors (make-parameter #f))
+
+;; Most compilations use the defaults. The driver installs overrides once, with
+;; the last explicit selection for a group first in the alist.
+(def compiler-warning-groups
+  '((specializer . #t) (traversal . #t) (fixpoint . #t) (inference . #t)))
+(def current-compile-warning-groups (make-parameter compiler-warning-groups))
+
+(def (compiler-warning-option flag)
+  (let* ((disable? (string-prefix? "-Wno-" flag))
+         (start (if disable? 5 2))
+         (group (string->symbol (substring flag start (string-length flag)))))
+    (unless (assq group compiler-warning-groups)
+      (error "Unknown compiler warning group" flag))
+    (cons group (not disable?))))
+
+(def (compile-warning group message stx . details)
+  (when (agetq group (current-compile-warning-groups))
+    (apply report-compile-warning group message stx details)))
+
+(def (report-compile-warning group message stx . details)
+  (if (current-compile-warnings-as-errors)
+    (apply raise-compile-error (string-append message " [-W" (symbol->string group) "]") stx details)
+    (let (line (call-with-output-string ""
+                 (lambda (out)
+                   (cond
+                    ((AST-locat stx) => (lambda (loc) (##display-locat loc #t out)))
+                    (else (display (or (current-compile-context) 'gxc) out)))
+                   (display " warning: " out)
+                   (display message out)
+                   (for-each (lambda (detail) (display " " out) (write detail out)) details)
+                   (display " [-W" out)
+                   (display group out)
+                   (display "]" out)
+                   (newline out))))
+      (display line (current-error-port)))))
+
+;; One set of limits per driver invocation. Search budgets reset on each
+;; query, but a large module should only report the first cutoff of each kind.
+(defstruct compile-budgets ((fixpoint : :fixnum) (inference : :fixnum) (reported []))
+  final: #t)
+
+(def (compiler-budgets opts)
+  (def (limit key default)
+    (let (n (pgetq key opts default))
+      (unless (and (fixnum? n) (positive? n))
+        (error "Expected a positive compiler budget" key n))
+      n))
+  (compile-budgets fixpoint: (limit fixpoint-budget: 32)
+                   inference: (limit inference-budget: 4096)))
+
+(def current-compile-budgets (make-parameter (compiler-budgets [])))
+
+(def (warn-budget-exhausted group limit stx message . details)
+  (let (budgets (current-compile-budgets) :- compile-budgets)
+    (when (and (current-compile-context)
+               (agetq group (current-compile-warning-groups))
+               (not (memq group budgets.reported)))
+      (set! budgets.reported (cons group budgets.reported))
+      (let (site (or stx (match (current-compile-context)
+                          ([['@ source] . _] (stx-wrap-source group source))
+                          (else #f))))
+        (apply report-compile-warning group
+          (string-append "-" (symbol->string group) "-budget " (number->string limit)
+                         " exhausted, " message)
+          site details)))))
+
+;; Compiler invariant failures are not errors in the program being compiled.
+;; Keep this facility below std/error so bootstrap compilers can use it too.
+(defclass (CompilerBug Error) () transparent: #t)
+
+;; Reuse the standard error initializer so the compiler can attach its own error
+;; class without changing the exception payload.
+(defmethod {:init! CompilerBug} Error:::init!)
+
+(def (raise-compiler-bug where origin (message : :string) (irritants : List))
+  (raise
+   (CompilerBug (string-append "BUG: " message)
+     where: where
+     irritants: [origin compilation-context: (current-compile-context) irritants ...])))
+
+;; Same calling convention as std/error's BUG. Capture the expansion call site,
+;; but evaluate the message and each irritant exactly once at runtime.
+(defsyntax (BUG stx)
+  (syntax-case stx ()
+    ((_ where message irritants ...)
+     (with-syntax ((location
+                    (cond
+                     ((or (AST-locat #'where)
+                          (AST-locat stx))
+                      => (lambda (locat)
+                           (call-with-output-string "" (cut ##display-locat locat #t <>))))
+                     (else (expander-context-id (core-context-top))))))
+       #'(raise-compiler-bug 'location 'where message [irritants ...])))))
 
 (def (verbose . args)
   (when (current-compile-verbose)
@@ -124,6 +244,15 @@ namespace: gxc
           (lp (fx1+ i)))
         res))))
 
+(def (compile-module-output-base ctx)
+  (let (name (module-id->path-string (expander-context-id ctx)))
+    (cond
+     ((current-compile-output-dir) => (cut path-expand name <>))
+     (else
+      (let (source (module-context-path ctx))
+        (path-expand (path-strip-directory name)
+          (path-directory (if (string? source) source (last source)))))))))
+
 (def (map* proc maybe-improper-list)
   (let recur ((rest maybe-improper-list))
     (match rest
@@ -144,9 +273,68 @@ namespace: gxc
     (and (string-prefix? "_%" str)
          (string-suffix? "%_" str))))
 
+(def (compile-make-resolution-table)
+  (def (hash-id id)
+    (fxxor (symbol-hash (&AST-e id))
+           (eq?-hash (&expander-context-id (&syntax-quote-context id)))))
+  (def (same-marks? x y)
+    (or (eq? x y)
+        (and (pair? x) (pair? y)
+             (eq? (car x) (car y))
+             (same-marks? (cdr x) (cdr y)))))
+  (def (same-id? x y)
+    (or (eq? x y)
+        (and (eq? (&AST-e x) (&AST-e y))
+             (eq? (&syntax-quote-context x) (&syntax-quote-context y))
+             (same-marks? (&syntax-quote-marks x) (&syntax-quote-marks y)))))
+  (make-raw-table #f hash-id same-id?))
+
+;; A sealed identifier carries its lexical context and marks. Its target still
+;; depends on the phase. Keep the binding itself so property changes stay visible.
+(def (compile-resolution-table symbols phi)
+  (if (fxzero? phi)
+    (&symbol-table-resolutions symbols)
+    (let (phases (&symbol-table-phase-resolutions symbols))
+      (or (hash-get phases phi)
+          (let (bindings (compile-make-resolution-table))
+            (hash-put! phases phi bindings)
+            bindings)))))
+
+;; In compiler input, identifier resolution yields an expander binding or #f.
+(def (compile-resolve-identifier id)
+  => (:- (Maybe binding))
+  (cond
+   ((and (syntax-quote? id) (current-compile-symbol-table))
+    => (lambda (symbols)
+         (let (phi (current-expander-phi))
+           (or (core-terminal-binding id phi)
+               (let (table (compile-resolution-table symbols phi))
+                 (or (raw-table-ref table id #f)
+                     (alet (binding (resolve-identifier id phi))
+                       (raw-table-set! table id binding)
+                       binding)))))))
+   (else (resolve-identifier id))))
+
+(def (compile-free-identifier=? x y)
+  (compile-resolved-identifier=? x y (compile-resolve-identifier x) (compile-resolve-identifier y)))
+
+(def (compile-syntax-local-e stx (E raise-syntax-ref-error))
+  (compile-resolved-syntax-e stx E (compile-resolve-identifier stx)))
+
+(def (compile-syntax-local-value stx E)
+  (compile-unwrap-expander-value (compile-syntax-local-e stx E)))
+
+;; Lifting introduces a fresh binding. A collision would change the meaning
+;; of already-expanded references independently of the resolution cache.
+(def (compile-bind-runtime! id)
+  (alet (prior (compile-resolve-identifier id))
+    (raise-compiler-bug 'compile-bind-runtime! id
+      "Generated identifier already has a binding" [(stx-e id) (binding-id prior)]))
+  (core-bind-runtime! id))
+
 (def (generate-runtime-binding-id id)
   (cond
-   ((and (syntax-quote? id) (resolve-identifier id))
+   ((and (syntax-quote? id) (compile-resolve-identifier id))
     => (lambda (bind)
          (let ((eid (binding-id bind))
                (ht (symbol-table-bindings (current-compile-symbol-table))))
@@ -200,11 +388,19 @@ namespace: gxc
     (cond
      ((hash-get ht sym))
      (else
-      (let (g (if quote?
-                (make-symbol "__" sym "__" (current-compile-timestamp))
-                (make-symbol "_%" sym "%_")))
-        (hash-put! ht sym g)
-        g)))))
+      ;; Distinct gensyms can print alike (b1 + 5562 and b + 15562).
+      ;; Input keys are uninterned, so reserve the interned output names
+      ;; in the same table before using them as compiler binding ids.
+      (let loop ((name sym))
+        (let (g (if quote?
+                  (make-symbol "__" name "__" (current-compile-timestamp))
+                  (make-symbol "_%" name "%_")))
+          (if (hash-get ht g)
+            (loop (make-symbol name "_"))
+            (begin
+              (hash-put! ht g sym)
+              (hash-put! ht sym g)
+              g))))))))
 
 (def (generate-runtime-identifier id)
   (generate-runtime-identifier-key (core-identifier-key id)))
@@ -236,13 +432,20 @@ namespace: gxc
         (generate-runtime-binding-id id)))
   (eq? (symbol-e id1) (symbol-e id2)))
 
+(def (mutable-binding? id)
+  (let (bind (compile-resolve-identifier id))
+    (if (runtime-binding? bind)
+      (&runtime-binding-mutable? bind)
+      ;; An implicit extern or a late-bound REPL name has no binding to mark.
+      (and (not bind) (syntax-quote? id)))))
+
 (def (identifier-symbol stx)
   (if (syntax-quote? stx)
     (generate-runtime-binding-id stx)
     (stx-e stx)))
 
-(def (runtime-identifier-properties id)
-  (let* ((bind (resolve-identifier id))
+(def (runtime-identifier-properties id (encode-type identity) (lift-type #f))
+  (let* ((bind (compile-resolve-identifier id))
          (runtime-props
           (cond
            ((runtime-binding? bind)
@@ -258,29 +461,38 @@ namespace: gxc
                      ((runtime-binding-type bind)
                       => (lambda (type)
                            (cond
+                            ((and lift-type (method-ref type ':type-initializer))
+                             => (lambda (initializer)
+                                  [type: (lift-type id (initializer type)) :: props]))
                             ((method-ref type ':repr)
                              => (lambda (method)
                                   (let (repr (method type))
-                                    [type: repr :: props])))
+                                    [type: (encode-type repr) :: props])))
                             (else
                              (raise-compile-error "unrepresentable type" id type)))))
                      (else props))))
-              props))
+              (if (and (module-binding? bind) (&runtime-binding-mutable? bind))
+                [mutable: #t :: props]
+                props)))
            (else []))))
          (cond
           ((binding-properties bind)
            => (lambda (props)
-                (foldl (lambda (prop props)
-                         (with ([key . value] prop)
-                           (cond
-                            ((method-ref value ':repr)
-                             => (lambda (method)
-                                  (let (repr (method value))
-                                    [key repr :: props])))
-                            (else
-                             [key ['quote value] :: props]))))
-                       runtime-props
-                       props)))
+                ;; Binding properties are a plist. The optimizer publishes the
+                ;; physical entry in SSXI after lifting the implementation.
+                (let loop ((tail props) (result runtime-props))
+                  (match tail
+                    ([key value . rest]
+                     (cond
+                      ((eq? key unchecked-entry:) (loop rest result))
+                      ;; Both entries are defined in this SSI at the same phase.
+                      ((memq key '(checked-entry: instance-selector:))
+                       (let (id (generate-runtime-identifier-key (binding-key (compile-resolve-identifier value))))
+                         (loop rest [key ['%#quote-syntax id] :: result])))
+                      ((method-ref value ':repr)
+                       => (lambda (repr) (loop rest [key (encode-type (repr value)) :: result])))
+                      (else (loop rest [key ['quote value] :: result]))))
+                    ([] result)))))
           (else runtime-props))))
 
 ;; parallel build support
@@ -292,17 +504,23 @@ namespace: gxc
 (def __jobs-cv (make-condition-variable))
 
 (def (add-compile-job! thunk (name (current-compile-context)))
-  (mutex-lock! __jobs-mx)
-  (let (job (make-compile-job thunk name))
-    (set! __compile-jobs (cons job __compile-jobs)))
-  (mutex-unlock! __jobs-mx))
+  (queue-compile-job! thunk name 0))
+
+(def (queue-compile-job! thunk name input-size)
+  (let (job (cons input-size (make-compile-job thunk name)))
+    (mutex-lock! __jobs-mx)
+    (set! __compile-jobs (cons job __compile-jobs))
+    (mutex-unlock! __jobs-mx)))
 
 (def (pending-compile-jobs)
   (mutex-lock! __jobs-mx)
   (let (result (reverse! __compile-jobs))
     (set! __compile-jobs [])
     (mutex-unlock! __jobs-mx)
-    result))
+    ;; Start large translation units early. Stable sorting preserves submission
+    ;; order for equal sizes, including ordinary jobs without a file input.
+    (map cdr (list-sort! (lambda (a b) (> (car a) (car b)))
+                         result))))
 
 (def (execute-pending-compile-jobs! (cores #f))
   (when (and cores (not (and (fixnum? cores) (> cores 0))))

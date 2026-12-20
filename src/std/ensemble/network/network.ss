@@ -73,12 +73,14 @@
    (commit-cutoff :? :integer := #f))
   final: #t)
 
+(definstance PeerTable (Table :string NetworkPeer))
+
 ;; This is not Network: no application callbacks, Connections, or worker joins.
 (defclass NetworkOwner
   ((host       : :string)
    (limits     : NetworkLimits)
-   (peers      : HashTable := (make-hash-table))
-   (pending    : :list := [])
+   (peers      : PeerTable := (:> PeerTable (make-hash-table-string)))
+   (pending    : (List NetworkReservation) := [])
    (generation : :integer := 0)
    (commits    : :fixnum := 0)
    (closed?    : :boolean := #f)
@@ -109,14 +111,14 @@
      (lambda ((peer :- :string) (entry :- NetworkPeer))
        (when (and entry.commit-cutoff
                   (not entry.work)
-                  (not (ormap (lambda ((candidate :- NetworkReservation))
+                  (not (ormap (lambda (candidate)
                                 (and (<= candidate.generation entry.commit-cutoff)
                                      (or (not candidate.peer) (equal? candidate.peer peer))))
                               self.pending)))
          (set! entry.commit-cutoff #f)
          (set! self.commits (fx- self.commits 1)))
        (unless (or entry.work entry.commit-cutoff
-                   (ormap (lambda ((candidate :- NetworkReservation))
+                   (ormap (lambda (candidate)
                             (equal? candidate.peer peer)) self.pending))
          (set! empty (cons peer empty)))))
     (for-each (lambda ((peer :- :string)) (self.peers.delete! peer)) empty)))
@@ -145,7 +147,7 @@
     (do-with-lock self.mutex
       (when self.closed?
         (raise-io-closed network-outgoing! "Owner closed"))
-      (using (entry (network-peer self peer) :- NetworkPeer)
+      (let (entry (network-peer self peer))
         (or entry.work
             (and (not entry.opening) (not entry.commit-cutoff)
                  (let (work (NetworkOutgoing peer: peer deadline: deadline
@@ -160,7 +162,7 @@
   (do-with-lock self.mutex
     (unless work.finished?
       (set! work.finished? #t)
-      (using (entry (self.peers.ref work.peer #f) :- NetworkPeer)
+      (let (entry (self.peers.ref work.peer #f) :- NetworkPeer)
         (set! entry.work #f))
       (network-prune! self))))
 
@@ -248,13 +250,15 @@
       (raise-context-error network-claim-opening! "Candidate not ready"))
     (when (>= now candidate.expire)
       (raise-io-closed network-claim-opening! "Candidate authorization expired"))
-    (using (entry (self.peers.ref candidate.peer #f) :- NetworkPeer)
+    ;; Readiness implies that network-identify! registered the peer.
+    (let* ((peer candidate.peer :- :string)
+           (entry (self.peers.ref peer #f) :- NetworkPeer))
       (cond
        ((eq? entry.opening candidate) 'opening)
        (entry.commit-cutoff
         (if (<= candidate.generation entry.commit-cutoff) 'duplicate 'wait))
        (entry.opening 'wait)
-       ((and (string<? self.host candidate.peer)
+       ((and (string<? self.host peer)
              entry.work entry.work.started? (not entry.work.finished?)
              (< now entry.work.deadline)
              (or (zero? entry.work.min-auth-expire) (< now entry.work.min-auth-expire))
@@ -262,7 +266,7 @@
         'wait)
        (else
         ;; The larger endpoint has already observed the remote commit.
-        (unless (string<? self.host candidate.peer)
+        (unless (string<? self.host peer)
           (network-record-commit! self entry))
         (set! entry.opening candidate)
         'opening)))))
@@ -280,8 +284,8 @@
       (raise-timeout network-commit! "Establishment deadline expired"))
     (when (>= now candidate.expire)
       (raise-io-closed network-commit! "Candidate authorization expired"))
-    (using (entry (self.peers.ref candidate.peer #f) :- NetworkPeer)
-      (unless (eq? entry.opening candidate)
+    (let (entry (alet (peer candidate.peer) (self.peers.ref peer #f)) :? NetworkPeer)
+      (unless (and entry (eq? entry.opening candidate))
         (raise-context-error network-commit! "Candidate does not own opening"))
       (network-record-commit! self entry))))
 
@@ -301,8 +305,8 @@
     (set! candidate.retired? #t)
     (set! candidate.socket #f)
     (set! self.pending (remq1 candidate self.pending))
-    (when candidate.peer
-      (using (entry (self.peers.ref candidate.peer #f) :- NetworkPeer)
+    (alet (peer candidate.peer)
+      (let (entry (self.peers.ref peer #f) :- NetworkPeer)
         (when (eq? entry.opening candidate) (set! entry.opening #f))))
     (network-prune! self)))
 
@@ -316,7 +320,7 @@
            (if self.closed? []
                (begin
                  (set! self.closed? #t)
-                 (filter-map (lambda ((candidate :- NetworkReservation)) candidate.socket)
+                 (filter-map (lambda (candidate) candidate.socket)
                              self.pending)))))
         (errors []))
     (for-each
@@ -357,6 +361,8 @@
    (error      : :t := #f))
   final: #t)
 
+(definstance SessionTable (Table :string NetworkSession))
+
 (defclass EnsembleNetwork
   ((this      : Network)
    (acceptor  : ListenerMonitor)
@@ -367,8 +373,8 @@
    (tls       : :foreign)
    (mutex     : :mutex)
    (cv        : :condvar)
-   (sessions  : HashTable)
-   (jobs      : :list)
+   (sessions  : SessionTable)
+   (jobs      : (List NetworkJob))
    (closed?   : :boolean)
    (worker    :? :thread))
   final: #t
@@ -388,7 +394,7 @@
     (set! self.tls tls)
     (set! self.mutex (make-mutex 'network))
     (set! self.cv (make-condition-variable 'network))
-    (set! self.sessions (make-hash-table))
+    (set! self.sessions (:> SessionTable (make-hash-table-string)))
     (set! self.jobs [])
     (set! self.this (Network self))
     (set! self.acceptor (ListenerMonitor self))))
@@ -430,10 +436,10 @@
                   limits: (limits : NetworkLimits := (NetworkLimits))
                   config: (config : NetworkConfig := (NetworkConfig)))
   => Network
-  (using (owner (make-network-owner host limits) :- NetworkOwner)
+  (let (owner (make-network-owner host limits))
     (let (tls (make-tls-context (context.get-principal owner.host)))
       (try
-        (using (self (EnsembleNetwork context monitor owner config tls) :- EnsembleNetwork)
+        (let (self (EnsembleNetwork context monitor owner config tls))
           (do-with-lock self.mutex
             (set! self.worker (spawn-network-thread 'network (lambda () (network-thread self)))))
           self.this)
@@ -445,7 +451,7 @@
 ;; handle and ownership are published. A failed spawn leaves no retained job.
 (def (network-start-job! (self : EnsembleNetwork)
                          (job  : NetworkJob)
-                         (proc : :procedure))
+                         (proc : (Fn () :t)))
   => :void
   (set! job.worker
     (spawn-network-thread 'network-job
@@ -476,7 +482,7 @@
          (> conn.parent.expire (current-time-seconds)))))
 
 (def (network-connections (self : EnsembleNetwork))
-  => :list
+  => (List Connection)
   (do-with-lock self.mutex
     (network-check-open! self)
     (let (result [])
@@ -489,15 +495,15 @@
       result)))
 
 (def (network-peers (self : EnsembleNetwork))
-  => :list
-  (map (lambda ((conn :- Connection)) (conn.peer)) (network-connections self)))
+  => (List :string)
+  (map (lambda (conn) (conn.peer)) (network-connections self)))
 
 (def (network-listening (self : EnsembleNetwork))
-  => :list
+  => (List Address)
   (do-with-lock self.mutex
     (network-check-open! self)
     (filter-map
-     (lambda ((job :- NetworkJob))
+     (lambda (job)
        (and job.listener (not job.done?) (not (listener-closed? job.listener))
             job.listener.address))
      self.jobs)))
@@ -507,7 +513,7 @@
 ;; Uncovered finite requirements wait on the parent only after releasing our lock.
 (def (network-connect! (self           :  EnsembleNetwork)
                        (peer           :  :string)
-                       (addrs          :~ (list-of? Address?) :- :list)
+                       (addrs          :  (List Address))
                        (auth           :? Token := #f)
                        ttl: (ttl       :~ (? (or not positive-integer?)) := #f)
                        expire: (expire :~ (? (or not uint64?))           := #f)
@@ -532,7 +538,7 @@
                               (network-check-open! self)
                               (when (equal? peer self.owner.host)
                                 (raise-io-error network-connect! "Self connection" peer))
-                              (using (old (self.sessions.ref peer #f) :? NetworkSession)
+                              (let (old (self.sessions.ref peer #f))
                                 (cond
                                  ((and old (not (and (eq? old.state 'ready)
                                                      (not (network-connection-live? old.connection)))))
@@ -554,10 +560,9 @@
                                         ;; A committed cohort is not an address retry.
                                         (network-wait! self (seconds->time deadline))
                                         (select))
-                                      (using (session (NetworkSession peer: peer deadline: deadline work: work
-                                                                      credentials: (make-connector-credentials auth)
-                                                                      active: 1)
-                                                      :- NetworkSession)
+                                      (let (session (NetworkSession peer: peer deadline: deadline work: work
+                                                                    credentials: (make-connector-credentials auth)
+                                                                    active: 1))
                                         (try
                                           (let* ((job (NetworkJob))
                                                  (setup (NetworkSetup network: self job: job session: session)))
@@ -619,7 +624,7 @@
 (def (network-listen! (self : EnsembleNetwork)
                       (addr : Address))
   => Address
-  (using (job (NetworkJob) :- NetworkJob)
+  (let (job (NetworkJob))
     (do-with-lock self.mutex
       (network-check-open! self)
       (network-start-job! self job (lambda () (network-listener-thread self job addr))))
@@ -636,7 +641,7 @@
                               (addr : Address))
   => :void
   (try
-    (using (listener (make-listener self.acceptor addr) :- Listener)
+    (let (listener (make-listener self.acceptor addr))
       (unwind-protect
         (begin
           (do-with-lock self.mutex
@@ -720,25 +725,26 @@
   (using (self setup.network :- EnsembleNetwork)
     (do-with-lock self.mutex
       (network-check-open! self)
-      (network-identify! self.owner setup.reservation candidate.peer)
-      ;; Resolving this identity can release another peer's committed history.
-      ;; Wake that peer before any later credential work or callback can stall.
-      (condition-variable-broadcast! self.cv)
-      (unless setup.session
-        (using (old (self.sessions.ref candidate.peer #f) :? NetworkSession)
-          (when (and old
-                     (or (memq old.state '(aborting failed))
-                         (and (eq? old.state 'ready)
-                              (not (network-connection-live? old.connection))
-                              (or (not old.work) old.work.finished?))))
-            (set! old #f))
-          (let (session
-                (or old
-                    (let (session (NetworkSession peer: candidate.peer deadline: candidate.deadline))
-                      (self.sessions.set! candidate.peer session)
-                      session)))
-            (set! setup.session session)
-            (set! setup.session.active (fx+ setup.session.active 1))))))))
+      (let (peer candidate.peer : :string)
+        (network-identify! self.owner setup.reservation peer)
+        ;; Resolving this identity can release another peer's committed history.
+        ;; Wake that peer before any later credential work or callback can stall.
+        (condition-variable-broadcast! self.cv)
+        (unless setup.session
+          (let (old (self.sessions.ref peer #f))
+            (when (and old
+                       (or (memq old.state '(aborting failed))
+                           (and (eq? old.state 'ready)
+                                (not (network-connection-live? old.connection))
+                                (or (not old.work) old.work.finished?))))
+              (set! old #f))
+            (let (session
+                  (or old
+                      (let (session (NetworkSession peer: peer deadline: candidate.deadline))
+                        (self.sessions.set! peer session)
+                        session)))
+              (set! setup.session session)
+              (set! setup.session.active (fx+ setup.session.active 1)))))))))
 
 (def (network-setup-admit! (setup     : NetworkSetup)
                            (candidate : Handshake))
@@ -785,9 +791,8 @@
         (handshake-reject! candidate reason-duplicate)
         (raise-io-closed network-connect! "Duplicate connection" candidate.peer)))
     (try
-      (using (conn (make-network-connection self.this self.monitor candidate self.config
-                                            self.owner.limits.connection-limits)
-                   :- NetworkConnection)
+      (let (conn (make-network-connection self.this self.monitor candidate self.config
+                                          self.owner.limits.connection-limits))
         ;; Construction already owns a parent worker. Until the job accepts it,
         ;; a cancelled lock acquisition must close/join that unregistered parent.
         (unwind-protect
@@ -829,10 +834,11 @@
                                (candidate : NetworkReservation))
   => :integer
   (do-with-lock self.mutex
-    (using (entry (self.peers.ref candidate.peer #f) :- NetworkPeer)
+    (let* ((peer candidate.peer :- :string)
+           (entry (self.peers.ref peer #f) :- NetworkPeer))
       (let (deadline (min candidate.deadline candidate.expire))
         (if (and (not entry.opening) (not entry.commit-cutoff)
-                 (string<? self.host candidate.peer)
+                 (string<? self.host peer)
                  entry.work entry.work.started? (not entry.work.finished?)
                  (not (eq? candidate.work entry.work)))
           ;; Even if expiry passed while acquiring this lock, wake immediately
@@ -957,7 +963,7 @@
                  (or candidate.committed?
                      (and setup.reservation
                           (do-with-lock self.owner.mutex
-                            (using (entry (self.owner.peers.ref candidate.peer #f) :? NetworkPeer)
+                            (let (entry (self.owner.peers.ref setup.session.peer #f))
                               (and entry entry.commit-cutoff
                                    (eq? entry.opening setup.reservation)))))))
         (network-seal-session! setup)
@@ -1005,10 +1011,10 @@
             (self.sessions.delete! session.peer))))
       (condition-variable-broadcast! self.cv))))
 
-(def (network-outgoing-thread (setup  : NetworkSetup)
-                              (addrs  : :list)
-                              (start  : :integer)
-                              (target : :integer))
+(def (network-outgoing-thread (setup  :  NetworkSetup)
+                              (addrs  :^ (List Address))
+                              (start  :  :integer)
+                              (target :  :integer))
   => :void
   (using (self setup.network :- EnsembleNetwork)
     (let ((failed? #f) (failure #f))
@@ -1050,10 +1056,9 @@
         (unless (fx= (socket.domain) AF_UNIX)
           (set! socket (ssl-server-upgrade socket self.tls timeout: (IOTimeout (seconds->time deadline))))
           (network-setup-attach! setup socket))
-        (using (candidate (make-handshake socket self.context self.owner.host #f DIRECTION-IN
-                                          start deadline 0 config: self.config
-                                          limits: self.owner.limits.connection-limits)
-                          :- Handshake)
+        (let (candidate (make-handshake socket self.context self.owner.host #f DIRECTION-IN
+                                        start deadline 0 config: self.config
+                                        limits: self.owner.limits.connection-limits))
           (unless (run-handshake! candidate (HandshakeMonitor setup))
             (raise-io-error network "Incoming handshake rejected" candidate.reason))
           (set! handed? #t))
@@ -1077,7 +1082,7 @@
 (def (network-thread (self : EnsembleNetwork))
   => :void
   (let ((closing? #f) (failed? #f) (failure #f))
-    (def (attempt (proc : :procedure))
+    (def (attempt (proc : (Fn () :t)))
       => :void
       (try (proc)
            (catch (e)
@@ -1088,7 +1093,7 @@
         (let-values (((shutdown? jobs)
                       (with-network-wait-lock self
                         (let wait ()
-                          (let (done (filter (lambda ((job :- NetworkJob)) job.done?) self.jobs))
+                          (let (done (filter (lambda (job) job.done?) self.jobs))
                             (cond
                              ((and self.closed? (not closing?)) (values #t self.jobs))
                              ((or (pair? done) (and closing? (null? self.jobs))) (values #f done))

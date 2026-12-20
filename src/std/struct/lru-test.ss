@@ -3,12 +3,34 @@
 ;;; :std/misc/lru test
 
 (import :std/struct/lru
+        (only-in :std/error contract-violation-error?)
         :std/iter
         :std/test)
 (export lru-test)
 
+(definstance Counters (LRUCacheOf :symbol :fixnum))
+
+(def (counter (c : Counters))
+  => :fixnum
+  (lru-cache-ref c 'a))
+
 (def lru-test
   (test-suite "test :std/struct/lru"
+    (test-case "typed cache checks writes and retains recency ordering"
+      (def c (make-Counters 2))
+      (def put! (car [lru-cache-put!]))
+      (lru-cache-put! c 'a 1)
+      (lru-cache-put! c 'b 2)
+      (check (counter c) => 1)
+      (check (put! c 'a #f) =>! contract-violation-error?)
+      (check (put! c 42 3) =>! contract-violation-error?)
+      (lru-cache-put! c 'c 3)
+      (check (eq? (lru-cache-ref c 'b absent-value) absent-value) => #t)
+      (check (for/collect (kv c) kv) => '((c . 3) (a . 1)))
+      (lru-cache-flush! c)
+      (lru-cache-put! c 'a 4)
+      (check (counter c) => 4))
+
     (test-case "test LRU cache ops"
       (def c (make-LRUCache 3))
 

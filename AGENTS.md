@@ -9,70 +9,25 @@ When working with the Gerbil source tree follow these behavioral instructions:
 
 ### Gerbil MCP
 
-The MCP tool for gerbil is here: https://git.cons.io/ober/gerbil-mcp
-You are _strongly_ encouraged to use it; in fact the editing protocol below requires it.
+The [Gerbil MCP](https://git.cons.io/ober/gerbil-mcp) is available for source
+navigation and interactive development.
 
 ## Gerbil editing protocol
 
-When modifying Gerbil source code:
+Use `./check-syntax.sh FILE` from the checkout root. It reads and expands
+the source with the checkout's stage1 build, the C target, and the module's
+own prelude and macros. For an included file, pass its enclosing module.
+You can pass several module paths.
 
-Before the first edit to each file, run the gerbil-mcp balance check on the
-unedited file to establish a passing baseline. If it fails, STOP before editing
-and report the failure; do not repair inherited code as part of an unrelated task.
+1. Check the existing module before the first edit to establish a baseline.
+2. Make the smallest edit that accomplishes the change. Immediately rerun
+   the checker before making another edit, compiling, or running tests.
+3. If a reader or expansion error appears after the edit, stop and inspect
+   the changed region. Correct the edit and rerun the checker. If concurrent
+   changes prevent attributing the failure, report the discrepancy.
 
-1. Make the smallest edit that accomplishes the requested change.
-
-2. IMMEDIATELY after every edit to a Gerbil source file, run the
-   gerbil-mcp balance check on the modified file/range.
-
-3. If the balance check fails:
-   - STOP.
-   - Do not compile.
-   - Do not make unrelated edits.
-   - Do not attempt to repair surrounding code.
-   - Re-read the exact region you just modified.
-   - Fix ONLY the edit that introduced the imbalance.
-   - Run balance check again.
-   - Repeat until balanced.
-
-4. Once balance check passes, run the gerbil-mcp syntax check.
-
-   Distinguish a source syntax error from a tool/environment failure. If MCP
-   cannot check the source because its runtime is incompatible with this
-   checkout, report the blocker and use checkout-local syntax expansion through
-   `./run.sh gxi` instead. The fallback must check the modified forms in their
-   module/macro context; merely reading them or checking an unrelated snippet
-   is not sufficient. If neither checker can run, STOP and report the blocker.
-
-5. If syntax check fails:
-   - treat the most recent edit as the likely cause;
-   - inspect the smallest relevant region;
-   - make the smallest possible correction;
-   - run balance check again;
-   - then run syntax check again.
-
-6. Only after BOTH balance check and syntax check (MCP or the checkout-local
-   fallback above) pass may you:
-   - continue to another edit;
-   - compile the code;
-   - run tests;
-   - consider the task complete.
-
-NEVER continue working from structurally unbalanced Gerbil source.
-NEVER try to fix a balance error by guessing at parentheses elsewhere
-in the file.
-
-### Critical invariant
-
-Before the first edit, a passing balance check establishes the baseline. Each
-subsequent edit starts from the previous edit's passing balance and syntax checks.
-
-Therefore, treat a balance-check failure immediately after your edit as caused
-by YOUR EDIT. If concurrent changes or a scanner limitation prevent attributing
-the failure, STOP and report the discrepancy rather than guessing at repairs.
-
-Do not search the rest of the file for an existing problem.
-Undo or repair only the change you just made.
+If a check fails because the build or an import is missing, resolve the
+dependency and rerun. Report an inherited source error separately.
 
 ## Build Instructions
 ### How to do a full build

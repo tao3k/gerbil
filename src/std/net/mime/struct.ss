@@ -4,7 +4,9 @@
 
 ;;* Mime Types
 
-(defstruct mime-type (name extensions)
+(defstruct mime-type
+  ((name       : :string)
+   (extensions : (List :string)))
   transparent: #t
   constructor: :init!)
 
@@ -13,16 +15,17 @@
     (set! self.name name)
     (set! self.extensions exts)))
 
-(def mime-types (make-hash-table))
-(def mime-extensions (make-hash-table))
+(definstance MimeTable (Table :string mime-type))
+
+(def mime-types (:> MimeTable (make-hash-table-string)))
+(def mime-extensions (:> MimeTable (make-hash-table-string)))
 
 (def (add-mime-type name . exts)
-  (def mt (apply make-mime-type name exts))
-  (hash-put! mime-types name mt)
-  (for-each (cut hash-put! mime-extensions <> mt) exts)
-  ;; (displayln "Added " mt)
-  mt)
-
+  => mime-type
+  (let (mt (apply make-mime-type name exts) : mime-type)
+    (mime-types.set! mt.name mt)
+    (for-each (lambda (ext) (mime-extensions.set! ext mt)) exts)
+    mt))
 
 (defsyntax (define-mime-types stx)
   (def (read-mime.types (path "/etc/mime.types") (make list))
@@ -41,11 +44,9 @@
     ((macro filename rest ...)
      (stx-string? #'filename)
      (let* ((file (stx-e #'filename))
-  	    (locat (stx-source stx))
-            (con (##locat-container locat))
-  	    (path (##container->path con))
-  	    (dir (if path (path-directory path) (current-directory)))
-  	    (lst (read-mime.types (path-expand file dir))))
+            (path (source-location-path (AST-locat stx)))
+            (dir (if path (path-directory path) (current-directory)))
+            (lst (read-mime.types (path-expand file dir))))
        (with-syntax ((mts lst))
 	 #'(begin (for-each (cut apply add-mime-type <>)
 			    'mts)

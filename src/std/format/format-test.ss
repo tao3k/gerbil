@@ -216,7 +216,8 @@
 	(set-cdr! x x)
 	(set-cdr! y y)
 	(set-car! y x)
-	(check-format "%a" y => "#0=(#1=(1 . #1#) . #0#)")))
+	(check-format "%a" y => "#0=(#1=(1 . #1#) . #0#)")
+	(check-format "%a" (cons 2 x) => "(2 . #1=(1 . #1#))")))
     (test-case "format strings"
       (check-format
         "%a" "the quick brown fox"       => "the quick brown fox"

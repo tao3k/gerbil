@@ -51,13 +51,21 @@ This script configures the Gerbil and integrated Gambit build.
 
 Usage: $0 [option] ... [var=value]...
 
-Options controlling integrated Gambit configuration:
+Gambit options and standalone defaults (Gerbil overrides follow):
 ${gambit_config_help}
 
 Options understood and processed by Gerbil:
   --prefix=PREFIX       where to install Gerbil; default prefix is /opt/gerbil
   --with-gambit=TAG     integrated gambit git tag to check out for the build;
                         defaults to ${default_gambit_tag}
+  By default Gerbil uses multiple C host functions, grouping small modules
+  with at most one exported entry and no method registrations into one host.
+  --disable-structure-tag
+                        keep the vector tag on targets where Gerbil defaults
+                        to a dedicated structure tag
+  --enable-single-host  use Gambit's single-host policy for all modules
+  --enable-multiple-hosts
+                        compile each procedure as a separate C host function
   --enable-march=ARCH   specify the machine architecture; it can be empty.
                         defaults to native
   --enable-shared[=no]  do (not) use shared libraries for libgerbil and libgambit
@@ -94,10 +102,11 @@ package_out_of_tree() {
 }
 
 readonly gerbil_targets=""
-readonly default_gambit_tag=a7a9034cf0ad5e672058719ae551d8d893d26288
-readonly default_gambit_config="--enable-targets=${gerbil_targets} --enable-single-host --enable-dynamic-clib --enable-default-runtime-options=tE8,f8,-8 --enable-trust-c-tco"
+readonly default_gambit_tag=e566b3d70b55d391903c7dee92f483ae11c7d961
+readonly default_gambit_config="--enable-targets=${gerbil_targets} --enable-dynamic-clib --enable-default-runtime-options=tE8,f8,-8 --enable-trust-c-tco --enable-inline-jumps --enable-structure-tag"
 prefix="/opt/gerbil"
-readonly cflags_opt="-foptimize-sibling-calls"
+# Keep the host calling convention consistent in Gambit and generated C.
+readonly cflags_opt="-foptimize-sibling-calls -D___PASS_HOT_PS_IN_HOST_PROC_PARAMS"
 readonly ldflags_rpath="-Wl,-rpath"
 
 if [ $(uname) = "Darwin" ];
@@ -140,6 +149,11 @@ while [ $# -gt 0 ]; do
 
         --with-gambit=*)
             gambit_tag=$(echo "$1" | cut -d = -f 2-)
+            shift
+            ;;
+
+        --enable-multiple-hosts)
+            gambit_config="${gambit_config} --disable-single-host"
             shift
             ;;
 

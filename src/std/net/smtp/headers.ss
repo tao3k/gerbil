@@ -6,8 +6,8 @@
 
 ;; Accept alist entries, alternating property names and values, or a mixture.
 ;; Preserve names, values and ordering; send-headers validates the fields.
-(def (headers->alist (headers : :list))
-  => :list
+(def (headers->alist (headers : List))
+  => (:- (AList :t :t))
   (let loop ((rest headers) (result []))
     (cond
      ((null? rest) (reverse result))
@@ -20,7 +20,8 @@
 
 ;; send-one receives "Name: value" without CRLF and supplies the line ending.
 ;; Prepare every line before sending any, including validation of late fields.
-(def (send-headers (headers : :list) (send-one : :procedure))
+(def (send-headers (headers  : List)
+                   (send-one : (Fn (:string) :t)))
   => :void
   (def (header->string entry)
     (let* ((key (car entry))
@@ -49,6 +50,6 @@
               (raise-bad-argument send-headers "header value without CR or LF" key value)))
           (loop (fx+ i 1))))
       (string-append name ": " value)))
-  (let (lines (map header->string (headers->alist headers)))
+  (let (lines (map header->string (__headers->alist headers)))
     (for-each send-one lines))
   (void))

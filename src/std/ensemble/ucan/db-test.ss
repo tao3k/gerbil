@@ -30,12 +30,12 @@
     (Token type: DELEGATE issuer: "issuer" audience: "audience"
            protocol: protocol expire: expire))
 
-  (def (test-db-protocols (tokens : :list)) => :list
+  (def (test-db-protocols (tokens : List)) => List
     (list-sort string<? (map (lambda ((token : Token)) token.protocol) tokens)))
 
   ;; Observe both disk and cache cleanup under the database mutex, with a bounded
   ;; wait so the periodic-worker test does not depend on an exact scheduling instant.
-  (def (test-await-db-cleanup (db : ucan-db) (counts : :list)) => :void
+  (def (test-await-db-cleanup (db : ucan-db) (counts : List)) => :void
     (let (deadline (+ (current-time-seconds) 5))
       (let loop ()
         (unless (do-with-lock db.mutex

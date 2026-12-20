@@ -1,0 +1,1590 @@
+prelude: :gerbil/core
+package: gerbil/compiler
+namespace: gxc
+
+(%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-update! 0 hash-update!)
+           (0 hash-get 0 hash-get)
+           (0 hash-values 0 hash-values)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!)
+           (0 hash-ref 0 hash-ref))
+          :gerbil/expander
+          :gerbil/compiler/base
+          :gerbil/compiler/method
+          :gerbil/compiler/inference
+          :gerbil/compiler/optimize-base
+          :gerbil/compiler/optimize-flow
+          :gerbil/compiler/optimize-loop
+          :gerbil/compiler/optimize-top
+          :gerbil/compiler/optimize-xform
+          :gerbil/compiler/optimize-predicates)
+         (%#export #t)
+         (%#define-runtime indexed-literal-folders gxc#indexed-literal-folders)
+         (%#define-runtime indexed-family::t gxc#indexed-family::t)
+         (%#define-runtime
+          indexed-family?
+          gxc#indexed-family?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family?))
+         (%#define-runtime
+          indexed-family-length
+          gxc#indexed-family-length
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-length))
+         (%#define-runtime
+          indexed-family-kind
+          gxc#indexed-family-kind
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-kind))
+         (%#define-runtime
+          indexed-family-predicate
+          gxc#indexed-family-predicate
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-predicate))
+         (%#define-runtime
+          indexed-family-element
+          gxc#indexed-family-element
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-element))
+         (%#define-runtime
+          indexed-family-literal-folder
+          gxc#indexed-family-literal-folder
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-literal-folder))
+         (%#define-runtime
+          indexed-family-unchecked-length-set!
+          gxc#indexed-family-unchecked-length-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-unchecked-length-set!))
+         (%#define-runtime
+          indexed-family-unchecked-kind-set!
+          gxc#indexed-family-unchecked-kind-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-unchecked-kind-set!))
+         (%#define-runtime
+          indexed-family-unchecked-predicate-set!
+          gxc#indexed-family-unchecked-predicate-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-unchecked-predicate-set!))
+         (%#define-runtime
+          indexed-family-unchecked-element-set!
+          gxc#indexed-family-unchecked-element-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-unchecked-element-set!))
+         (%#define-runtime
+          indexed-family-literal-folder-set!
+          gxc#indexed-family-literal-folder-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-literal-folder-set!))
+         (%#define-runtime
+          &indexed-family-length
+          gxc#&indexed-family-length
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-family-length))
+         (%#define-runtime
+          &indexed-family-kind
+          gxc#&indexed-family-kind
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-family-kind))
+         (%#define-runtime
+          &indexed-family-predicate
+          gxc#&indexed-family-predicate
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-family-predicate))
+         (%#define-runtime
+          &indexed-family-element
+          gxc#&indexed-family-element
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-family-element))
+         (%#define-runtime
+          &indexed-family-literal-folder
+          gxc#&indexed-family-literal-folder
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-family-literal-folder))
+         (%#define-runtime
+          &indexed-family-unchecked-length-set!
+          gxc#&indexed-family-unchecked-length-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-family-unchecked-length-set!))
+         (%#define-runtime
+          &indexed-family-unchecked-kind-set!
+          gxc#&indexed-family-unchecked-kind-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-family-unchecked-kind-set!))
+         (%#define-runtime
+          &indexed-family-unchecked-predicate-set!
+          gxc#&indexed-family-unchecked-predicate-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-family-unchecked-predicate-set!))
+         (%#define-runtime
+          &indexed-family-unchecked-element-set!
+          gxc#&indexed-family-unchecked-element-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-family-unchecked-element-set!))
+         (%#define-runtime
+          &indexed-family-literal-folder-set!
+          gxc#&indexed-family-literal-folder-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-family-literal-folder-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/compiler/optimize-proof~1")))
+                  (%#define-syntax indexed-family |gxc[:0:]#indexed-family|))
+         (%#define-syntax @make-indexed-family |gxc[:0:]#@make-indexed-family|)
+         (%#define-runtime __make-indexed-family gxc#__make-indexed-family)
+         (%#define-runtime
+          make-indexed-family
+          gxc#make-indexed-family
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#make-indexed-family)
+          macro:
+          @make-indexed-family)
+         (%#define-syntax
+          @indexed-family-length-set!
+          |gxc[:0:]#@indexed-family-length-set!|)
+         (%#define-runtime
+          __indexed-family-length-set!
+          gxc#__indexed-family-length-set!)
+         (%#define-runtime
+          indexed-family-length-set!
+          gxc#indexed-family-length-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-length-set!)
+          macro:
+          @indexed-family-length-set!)
+         (%#define-syntax
+          @indexed-family-kind-set!
+          |gxc[:0:]#@indexed-family-kind-set!|)
+         (%#define-runtime
+          __indexed-family-kind-set!
+          gxc#__indexed-family-kind-set!)
+         (%#define-runtime
+          indexed-family-kind-set!
+          gxc#indexed-family-kind-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-kind-set!)
+          macro:
+          @indexed-family-kind-set!)
+         (%#define-syntax
+          @indexed-family-predicate-set!
+          |gxc[:0:]#@indexed-family-predicate-set!|)
+         (%#define-runtime
+          __indexed-family-predicate-set!
+          gxc#__indexed-family-predicate-set!)
+         (%#define-runtime
+          indexed-family-predicate-set!
+          gxc#indexed-family-predicate-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-predicate-set!)
+          macro:
+          @indexed-family-predicate-set!)
+         (%#define-syntax
+          @indexed-family-element-set!
+          |gxc[:0:]#@indexed-family-element-set!|)
+         (%#define-runtime
+          __indexed-family-element-set!
+          gxc#__indexed-family-element-set!)
+         (%#define-runtime
+          indexed-family-element-set!
+          gxc#indexed-family-element-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-family-element-set!)
+          macro:
+          @indexed-family-element-set!)
+         (%#define-runtime indexed-operation::t gxc#indexed-operation::t)
+         (%#define-runtime
+          indexed-operation?
+          gxc#indexed-operation?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operation?))
+         (%#define-runtime
+          indexed-operation-unchecked
+          gxc#indexed-operation-unchecked
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operation-unchecked))
+         (%#define-runtime
+          indexed-operation-family
+          gxc#indexed-operation-family
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operation-family))
+         (%#define-runtime
+          indexed-operation-setter?
+          gxc#indexed-operation-setter?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operation-setter?))
+         (%#define-runtime
+          indexed-operation-unchecked-unchecked-set!
+          gxc#indexed-operation-unchecked-unchecked-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operation-unchecked-unchecked-set!))
+         (%#define-runtime
+          indexed-operation-unchecked-family-set!
+          gxc#indexed-operation-unchecked-family-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operation-unchecked-family-set!))
+         (%#define-runtime
+          indexed-operation-unchecked-setter?-set!
+          gxc#indexed-operation-unchecked-setter?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operation-unchecked-setter?-set!))
+         (%#define-runtime
+          &indexed-operation-unchecked
+          gxc#&indexed-operation-unchecked
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operation-unchecked))
+         (%#define-runtime
+          &indexed-operation-family
+          gxc#&indexed-operation-family
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operation-family))
+         (%#define-runtime
+          &indexed-operation-setter?
+          gxc#&indexed-operation-setter?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operation-setter?))
+         (%#define-runtime
+          &indexed-operation-unchecked-unchecked-set!
+          gxc#&indexed-operation-unchecked-unchecked-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operation-unchecked-unchecked-set!))
+         (%#define-runtime
+          &indexed-operation-unchecked-family-set!
+          gxc#&indexed-operation-unchecked-family-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operation-unchecked-family-set!))
+         (%#define-runtime
+          &indexed-operation-unchecked-setter?-set!
+          gxc#&indexed-operation-unchecked-setter?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operation-unchecked-setter?-set!))
+         (%#define-syntax indexed-operation |gxc[:0:]#indexed-operation|)
+         (%#define-syntax
+          @make-indexed-operation
+          |gxc[:0:]#@make-indexed-operation|)
+         (%#define-runtime
+          __make-indexed-operation
+          gxc#__make-indexed-operation)
+         (%#define-runtime
+          make-indexed-operation
+          gxc#make-indexed-operation
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#make-indexed-operation)
+          macro:
+          @make-indexed-operation)
+         (%#define-syntax
+          @indexed-operation-unchecked-set!
+          |gxc[:0:]#@indexed-operation-unchecked-set!|)
+         (%#define-runtime
+          __indexed-operation-unchecked-set!
+          gxc#__indexed-operation-unchecked-set!)
+         (%#define-runtime
+          indexed-operation-unchecked-set!
+          gxc#indexed-operation-unchecked-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operation-unchecked-set!)
+          macro:
+          @indexed-operation-unchecked-set!)
+         (%#define-syntax
+          @indexed-operation-family-set!
+          |gxc[:0:]#@indexed-operation-family-set!|)
+         (%#define-runtime
+          __indexed-operation-family-set!
+          gxc#__indexed-operation-family-set!)
+         (%#define-runtime
+          indexed-operation-family-set!
+          gxc#indexed-operation-family-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operation-family-set!)
+          macro:
+          @indexed-operation-family-set!)
+         (%#define-syntax
+          @indexed-operation-setter?-set!
+          |gxc[:0:]#@indexed-operation-setter?-set!|)
+         (%#define-runtime
+          __indexed-operation-setter?-set!
+          gxc#__indexed-operation-setter?-set!)
+         (%#define-runtime
+          indexed-operation-setter?-set!
+          gxc#indexed-operation-setter?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operation-setter?-set!)
+          macro:
+          @indexed-operation-setter?-set!)
+         (%#define-runtime indexed-operations::t gxc#indexed-operations::t)
+         (%#define-runtime
+          indexed-operations?
+          gxc#indexed-operations?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations?))
+         (%#define-runtime
+          indexed-operations-calls
+          gxc#indexed-operations-calls
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-calls))
+         (%#define-runtime
+          indexed-operations-lengths
+          gxc#indexed-operations-lengths
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-lengths))
+         (%#define-runtime
+          indexed-operations-constructors
+          gxc#indexed-operations-constructors
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-constructors))
+         (%#define-runtime
+          indexed-operations-results
+          gxc#indexed-operations-results
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-results))
+         (%#define-runtime
+          indexed-operations-arguments
+          gxc#indexed-operations-arguments
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-arguments))
+         (%#define-runtime
+          indexed-operations-stores
+          gxc#indexed-operations-stores
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-stores))
+         (%#define-runtime
+          indexed-operations-store-relations
+          gxc#indexed-operations-store-relations
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-store-relations))
+         (%#define-runtime
+          indexed-operations-queries
+          gxc#indexed-operations-queries
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-queries))
+         (%#define-runtime
+          indexed-operations-result-operations
+          gxc#indexed-operations-result-operations
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-result-operations))
+         (%#define-runtime
+          indexed-operations-unchecked-calls-set!
+          gxc#indexed-operations-unchecked-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-unchecked-calls-set!))
+         (%#define-runtime
+          indexed-operations-unchecked-lengths-set!
+          gxc#indexed-operations-unchecked-lengths-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-unchecked-lengths-set!))
+         (%#define-runtime
+          indexed-operations-unchecked-constructors-set!
+          gxc#indexed-operations-unchecked-constructors-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-unchecked-constructors-set!))
+         (%#define-runtime
+          indexed-operations-unchecked-results-set!
+          gxc#indexed-operations-unchecked-results-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-unchecked-results-set!))
+         (%#define-runtime
+          indexed-operations-unchecked-arguments-set!
+          gxc#indexed-operations-unchecked-arguments-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-unchecked-arguments-set!))
+         (%#define-runtime
+          indexed-operations-unchecked-stores-set!
+          gxc#indexed-operations-unchecked-stores-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-unchecked-stores-set!))
+         (%#define-runtime
+          indexed-operations-store-relations-set!
+          gxc#indexed-operations-store-relations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-store-relations-set!))
+         (%#define-runtime
+          indexed-operations-unchecked-queries-set!
+          gxc#indexed-operations-unchecked-queries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-unchecked-queries-set!))
+         (%#define-runtime
+          indexed-operations-unchecked-result-operations-set!
+          gxc#indexed-operations-unchecked-result-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-unchecked-result-operations-set!))
+         (%#define-runtime
+          &indexed-operations-calls
+          gxc#&indexed-operations-calls
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-calls))
+         (%#define-runtime
+          &indexed-operations-lengths
+          gxc#&indexed-operations-lengths
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-lengths))
+         (%#define-runtime
+          &indexed-operations-constructors
+          gxc#&indexed-operations-constructors
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-constructors))
+         (%#define-runtime
+          &indexed-operations-results
+          gxc#&indexed-operations-results
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-results))
+         (%#define-runtime
+          &indexed-operations-arguments
+          gxc#&indexed-operations-arguments
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-arguments))
+         (%#define-runtime
+          &indexed-operations-stores
+          gxc#&indexed-operations-stores
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-stores))
+         (%#define-runtime
+          &indexed-operations-store-relations
+          gxc#&indexed-operations-store-relations
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-store-relations))
+         (%#define-runtime
+          &indexed-operations-queries
+          gxc#&indexed-operations-queries
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-queries))
+         (%#define-runtime
+          &indexed-operations-result-operations
+          gxc#&indexed-operations-result-operations
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-result-operations))
+         (%#define-runtime
+          &indexed-operations-unchecked-calls-set!
+          gxc#&indexed-operations-unchecked-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-unchecked-calls-set!))
+         (%#define-runtime
+          &indexed-operations-unchecked-lengths-set!
+          gxc#&indexed-operations-unchecked-lengths-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-unchecked-lengths-set!))
+         (%#define-runtime
+          &indexed-operations-unchecked-constructors-set!
+          gxc#&indexed-operations-unchecked-constructors-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-unchecked-constructors-set!))
+         (%#define-runtime
+          &indexed-operations-unchecked-results-set!
+          gxc#&indexed-operations-unchecked-results-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-unchecked-results-set!))
+         (%#define-runtime
+          &indexed-operations-unchecked-arguments-set!
+          gxc#&indexed-operations-unchecked-arguments-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-unchecked-arguments-set!))
+         (%#define-runtime
+          &indexed-operations-unchecked-stores-set!
+          gxc#&indexed-operations-unchecked-stores-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-unchecked-stores-set!))
+         (%#define-runtime
+          &indexed-operations-store-relations-set!
+          gxc#&indexed-operations-store-relations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-store-relations-set!))
+         (%#define-runtime
+          &indexed-operations-unchecked-queries-set!
+          gxc#&indexed-operations-unchecked-queries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-unchecked-queries-set!))
+         (%#define-runtime
+          &indexed-operations-unchecked-result-operations-set!
+          gxc#&indexed-operations-unchecked-result-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&indexed-operations-unchecked-result-operations-set!))
+         (%#define-syntax indexed-operations |gxc[:0:]#indexed-operations|)
+         (%#define-syntax
+          @make-indexed-operations
+          |gxc[:0:]#@make-indexed-operations|)
+         (%#define-runtime
+          __make-indexed-operations
+          gxc#__make-indexed-operations)
+         (%#define-runtime
+          make-indexed-operations
+          gxc#make-indexed-operations
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#make-indexed-operations)
+          macro:
+          @make-indexed-operations)
+         (%#define-syntax
+          @indexed-operations-calls-set!
+          |gxc[:0:]#@indexed-operations-calls-set!|)
+         (%#define-runtime
+          __indexed-operations-calls-set!
+          gxc#__indexed-operations-calls-set!)
+         (%#define-runtime
+          indexed-operations-calls-set!
+          gxc#indexed-operations-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-calls-set!)
+          macro:
+          @indexed-operations-calls-set!)
+         (%#define-syntax
+          @indexed-operations-lengths-set!
+          |gxc[:0:]#@indexed-operations-lengths-set!|)
+         (%#define-runtime
+          __indexed-operations-lengths-set!
+          gxc#__indexed-operations-lengths-set!)
+         (%#define-runtime
+          indexed-operations-lengths-set!
+          gxc#indexed-operations-lengths-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-lengths-set!)
+          macro:
+          @indexed-operations-lengths-set!)
+         (%#define-syntax
+          @indexed-operations-constructors-set!
+          |gxc[:0:]#@indexed-operations-constructors-set!|)
+         (%#define-runtime
+          __indexed-operations-constructors-set!
+          gxc#__indexed-operations-constructors-set!)
+         (%#define-runtime
+          indexed-operations-constructors-set!
+          gxc#indexed-operations-constructors-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-constructors-set!)
+          macro:
+          @indexed-operations-constructors-set!)
+         (%#define-syntax
+          @indexed-operations-results-set!
+          |gxc[:0:]#@indexed-operations-results-set!|)
+         (%#define-runtime
+          __indexed-operations-results-set!
+          gxc#__indexed-operations-results-set!)
+         (%#define-runtime
+          indexed-operations-results-set!
+          gxc#indexed-operations-results-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-results-set!)
+          macro:
+          @indexed-operations-results-set!)
+         (%#define-syntax
+          @indexed-operations-arguments-set!
+          |gxc[:0:]#@indexed-operations-arguments-set!|)
+         (%#define-runtime
+          __indexed-operations-arguments-set!
+          gxc#__indexed-operations-arguments-set!)
+         (%#define-runtime
+          indexed-operations-arguments-set!
+          gxc#indexed-operations-arguments-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-arguments-set!)
+          macro:
+          @indexed-operations-arguments-set!)
+         (%#define-syntax
+          @indexed-operations-stores-set!
+          |gxc[:0:]#@indexed-operations-stores-set!|)
+         (%#define-runtime
+          __indexed-operations-stores-set!
+          gxc#__indexed-operations-stores-set!)
+         (%#define-runtime
+          indexed-operations-stores-set!
+          gxc#indexed-operations-stores-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-stores-set!)
+          macro:
+          @indexed-operations-stores-set!)
+         (%#define-syntax
+          @indexed-operations-queries-set!
+          |gxc[:0:]#@indexed-operations-queries-set!|)
+         (%#define-runtime
+          __indexed-operations-queries-set!
+          gxc#__indexed-operations-queries-set!)
+         (%#define-runtime
+          indexed-operations-queries-set!
+          gxc#indexed-operations-queries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-queries-set!)
+          macro:
+          @indexed-operations-queries-set!)
+         (%#define-syntax
+          @indexed-operations-result-operations-set!
+          |gxc[:0:]#@indexed-operations-result-operations-set!|)
+         (%#define-runtime
+          __indexed-operations-result-operations-set!
+          gxc#__indexed-operations-result-operations-set!)
+         (%#define-runtime
+          indexed-operations-result-operations-set!
+          gxc#indexed-operations-result-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#indexed-operations-result-operations-set!)
+          macro:
+          @indexed-operations-result-operations-set!)
+         (%#define-syntax
+          @collect-indexed-operations
+          |gxc[:0:]#@collect-indexed-operations|)
+         (%#define-runtime
+          __collect-indexed-operations
+          gxc#__collect-indexed-operations)
+         (%#define-runtime
+          collect-indexed-operations
+          gxc#collect-indexed-operations
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#collect-indexed-operations)
+          macro:
+          @collect-indexed-operations)
+         (%#define-runtime ::find-proof-site::t gxc#::find-proof-site::t)
+         (%#define-runtime
+          ::find-proof-site?
+          gxc#::find-proof-site?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::find-proof-site?))
+         (%#define-runtime
+          ::find-proof-site-indexed
+          gxc#::find-proof-site-indexed
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::find-proof-site-indexed))
+         (%#define-runtime
+          ::find-proof-site-unchecked-indexed-set!
+          gxc#::find-proof-site-unchecked-indexed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::find-proof-site-unchecked-indexed-set!))
+         (%#define-runtime
+          &::find-proof-site-indexed
+          gxc#&::find-proof-site-indexed
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::find-proof-site-indexed))
+         (%#define-runtime
+          &::find-proof-site-unchecked-indexed-set!
+          gxc#&::find-proof-site-unchecked-indexed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::find-proof-site-unchecked-indexed-set!))
+         (%#define-syntax ::find-proof-site |gxc[:0:]#::find-proof-site|)
+         (%#define-syntax
+          @make-::find-proof-site
+          |gxc[:0:]#@make-::find-proof-site|)
+         (%#begin (%#define-runtime
+                   __make-::find-proof-site__%
+                   gxc#__make-::find-proof-site__%)
+                  (%#define-runtime
+                   __make-::find-proof-site__@
+                   gxc#__make-::find-proof-site__@)
+                  (%#define-runtime
+                   __make-::find-proof-site
+                   gxc#__make-::find-proof-site
+                   checked-entry:
+                   (%#quote-syntax make-::find-proof-site)))
+         (%#begin (%#define-runtime
+                   make-::find-proof-site__%
+                   gxc#make-::find-proof-site__%)
+                  (%#define-runtime
+                   make-::find-proof-site__@
+                   gxc#make-::find-proof-site__@)
+                  (%#define-runtime
+                   make-::find-proof-site
+                   gxc#make-::find-proof-site
+                   type:
+                   (%#ref gerbil/compiler/optimize-proof~0~types#make-::find-proof-site)
+                   macro:
+                   @make-::find-proof-site))
+         (%#define-syntax
+          @::find-proof-site-indexed-set!
+          |gxc[:0:]#@::find-proof-site-indexed-set!|)
+         (%#define-runtime
+          __::find-proof-site-indexed-set!
+          gxc#__::find-proof-site-indexed-set!)
+         (%#define-runtime
+          ::find-proof-site-indexed-set!
+          gxc#::find-proof-site-indexed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::find-proof-site-indexed-set!)
+          macro:
+          @::find-proof-site-indexed-set!)
+         (%#define-runtime
+          ::find-proof-site-bind-methods!
+          gxc#::find-proof-site-bind-methods!)
+         (%#define-syntax
+          @apply-find-proof-site
+          |gxc[:0:]#@apply-find-proof-site|)
+         (%#begin (%#define-runtime
+                   __apply-find-proof-site__%
+                   gxc#__apply-find-proof-site__%)
+                  (%#define-runtime
+                   __apply-find-proof-site__@
+                   gxc#__apply-find-proof-site__@)
+                  (%#define-runtime
+                   __apply-find-proof-site
+                   gxc#__apply-find-proof-site
+                   checked-entry:
+                   (%#quote-syntax apply-find-proof-site)))
+         (%#begin (%#define-runtime
+                   apply-find-proof-site__%
+                   gxc#apply-find-proof-site__%)
+                  (%#define-runtime
+                   apply-find-proof-site__@
+                   gxc#apply-find-proof-site__@)
+                  (%#define-runtime
+                   apply-find-proof-site
+                   gxc#apply-find-proof-site
+                   type:
+                   (%#ref gerbil/compiler/optimize-proof~0~types#apply-find-proof-site)
+                   macro:
+                   @apply-find-proof-site))
+         (%#define-runtime
+          element-union-operation?
+          gxc#element-union-operation?)
+         (%#define-syntax
+          @find-indexed-operation-ref%
+          |gxc[:0:]#@find-indexed-operation-ref%|)
+         (%#define-runtime
+          __find-indexed-operation-ref%
+          gxc#__find-indexed-operation-ref%)
+         (%#define-runtime
+          find-indexed-operation-ref%
+          gxc#find-indexed-operation-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#find-indexed-operation-ref%)
+          macro:
+          @find-indexed-operation-ref%)
+         (%#define-runtime find-proof-annotation% gxc#find-proof-annotation%)
+         (%#define-syntax ProofPath |gxc[:0:]#ProofPath|)
+         (%#define-runtime ::proof-context::t gxc#::proof-context::t)
+         (%#define-runtime
+          ::proof-context?
+          gxc#::proof-context?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context?))
+         (%#define-runtime
+          ::proof-context-facts
+          gxc#::proof-context-facts
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-facts))
+         (%#define-runtime
+          ::proof-context-refinement
+          gxc#::proof-context-refinement
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-refinement))
+         (%#define-runtime
+          ::proof-context-projections
+          gxc#::proof-context-projections
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-projections))
+         (%#define-runtime
+          ::proof-context-rules
+          gxc#::proof-context-rules
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-rules))
+         (%#define-runtime
+          ::proof-context-rewrite?
+          gxc#::proof-context-rewrite?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-rewrite?))
+         (%#define-runtime
+          ::proof-context-effects
+          gxc#::proof-context-effects
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-effects))
+         (%#define-runtime
+          ::proof-context-split
+          gxc#::proof-context-split
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-split))
+         (%#define-runtime
+          ::proof-context-indexed
+          gxc#::proof-context-indexed
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-indexed))
+         (%#define-runtime
+          ::proof-context-predicates
+          gxc#::proof-context-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-predicates))
+         (%#define-runtime
+          ::proof-context-operations
+          gxc#::proof-context-operations
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-operations))
+         (%#define-runtime
+          ::proof-context-nominal-predicates
+          gxc#::proof-context-nominal-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-nominal-predicates))
+         (%#define-runtime
+          ::proof-context-facts-set!
+          gxc#::proof-context-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-facts-set!))
+         (%#define-runtime
+          ::proof-context-unchecked-refinement-set!
+          gxc#::proof-context-unchecked-refinement-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-unchecked-refinement-set!))
+         (%#define-runtime
+          ::proof-context-unchecked-projections-set!
+          gxc#::proof-context-unchecked-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-unchecked-projections-set!))
+         (%#define-runtime
+          ::proof-context-unchecked-rules-set!
+          gxc#::proof-context-unchecked-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-unchecked-rules-set!))
+         (%#define-runtime
+          ::proof-context-unchecked-rewrite?-set!
+          gxc#::proof-context-unchecked-rewrite?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-unchecked-rewrite?-set!))
+         (%#define-runtime
+          ::proof-context-effects-set!
+          gxc#::proof-context-effects-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-effects-set!))
+         (%#define-runtime
+          ::proof-context-unchecked-split-set!
+          gxc#::proof-context-unchecked-split-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-unchecked-split-set!))
+         (%#define-runtime
+          ::proof-context-unchecked-indexed-set!
+          gxc#::proof-context-unchecked-indexed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-unchecked-indexed-set!))
+         (%#define-runtime
+          ::proof-context-unchecked-predicates-set!
+          gxc#::proof-context-unchecked-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-unchecked-predicates-set!))
+         (%#define-runtime
+          ::proof-context-unchecked-operations-set!
+          gxc#::proof-context-unchecked-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-unchecked-operations-set!))
+         (%#define-runtime
+          ::proof-context-unchecked-nominal-predicates-set!
+          gxc#::proof-context-unchecked-nominal-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-unchecked-nominal-predicates-set!))
+         (%#define-runtime
+          &::proof-context-facts
+          gxc#&::proof-context-facts
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-facts))
+         (%#define-runtime
+          &::proof-context-refinement
+          gxc#&::proof-context-refinement
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-refinement))
+         (%#define-runtime
+          &::proof-context-projections
+          gxc#&::proof-context-projections
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-projections))
+         (%#define-runtime
+          &::proof-context-rules
+          gxc#&::proof-context-rules
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-rules))
+         (%#define-runtime
+          &::proof-context-rewrite?
+          gxc#&::proof-context-rewrite?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-rewrite?))
+         (%#define-runtime
+          &::proof-context-effects
+          gxc#&::proof-context-effects
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-effects))
+         (%#define-runtime
+          &::proof-context-split
+          gxc#&::proof-context-split
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-split))
+         (%#define-runtime
+          &::proof-context-indexed
+          gxc#&::proof-context-indexed
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-indexed))
+         (%#define-runtime
+          &::proof-context-predicates
+          gxc#&::proof-context-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-predicates))
+         (%#define-runtime
+          &::proof-context-operations
+          gxc#&::proof-context-operations
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-operations))
+         (%#define-runtime
+          &::proof-context-nominal-predicates
+          gxc#&::proof-context-nominal-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-nominal-predicates))
+         (%#define-runtime
+          &::proof-context-facts-set!
+          gxc#&::proof-context-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-facts-set!))
+         (%#define-runtime
+          &::proof-context-unchecked-refinement-set!
+          gxc#&::proof-context-unchecked-refinement-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-unchecked-refinement-set!))
+         (%#define-runtime
+          &::proof-context-unchecked-projections-set!
+          gxc#&::proof-context-unchecked-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-unchecked-projections-set!))
+         (%#define-runtime
+          &::proof-context-unchecked-rules-set!
+          gxc#&::proof-context-unchecked-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-unchecked-rules-set!))
+         (%#define-runtime
+          &::proof-context-unchecked-rewrite?-set!
+          gxc#&::proof-context-unchecked-rewrite?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-unchecked-rewrite?-set!))
+         (%#define-runtime
+          &::proof-context-effects-set!
+          gxc#&::proof-context-effects-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-effects-set!))
+         (%#define-runtime
+          &::proof-context-unchecked-split-set!
+          gxc#&::proof-context-unchecked-split-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-unchecked-split-set!))
+         (%#define-runtime
+          &::proof-context-unchecked-indexed-set!
+          gxc#&::proof-context-unchecked-indexed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-unchecked-indexed-set!))
+         (%#define-runtime
+          &::proof-context-unchecked-predicates-set!
+          gxc#&::proof-context-unchecked-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-unchecked-predicates-set!))
+         (%#define-runtime
+          &::proof-context-unchecked-operations-set!
+          gxc#&::proof-context-unchecked-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-unchecked-operations-set!))
+         (%#define-runtime
+          &::proof-context-unchecked-nominal-predicates-set!
+          gxc#&::proof-context-unchecked-nominal-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-context-unchecked-nominal-predicates-set!))
+         (%#define-syntax ::proof-context |gxc[:0:]#::proof-context|)
+         (%#define-syntax
+          @make-::proof-context
+          |gxc[:0:]#@make-::proof-context|)
+         (%#begin (%#define-runtime
+                   __make-::proof-context__%
+                   gxc#__make-::proof-context__%)
+                  (%#define-runtime
+                   __make-::proof-context__@
+                   gxc#__make-::proof-context__@)
+                  (%#define-runtime
+                   __make-::proof-context
+                   gxc#__make-::proof-context
+                   checked-entry:
+                   (%#quote-syntax make-::proof-context)))
+         (%#begin (%#define-runtime
+                   make-::proof-context__%
+                   gxc#make-::proof-context__%)
+                  (%#define-runtime
+                   make-::proof-context__@
+                   gxc#make-::proof-context__@)
+                  (%#define-runtime
+                   make-::proof-context
+                   gxc#make-::proof-context
+                   type:
+                   (%#ref gerbil/compiler/optimize-proof~0~types#make-::proof-context)
+                   macro:
+                   @make-::proof-context))
+         (%#define-syntax
+          @::proof-context-refinement-set!
+          |gxc[:0:]#@::proof-context-refinement-set!|)
+         (%#define-runtime
+          __::proof-context-refinement-set!
+          gxc#__::proof-context-refinement-set!)
+         (%#define-runtime
+          ::proof-context-refinement-set!
+          gxc#::proof-context-refinement-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-refinement-set!)
+          macro:
+          @::proof-context-refinement-set!)
+         (%#define-syntax
+          @::proof-context-projections-set!
+          |gxc[:0:]#@::proof-context-projections-set!|)
+         (%#define-runtime
+          __::proof-context-projections-set!
+          gxc#__::proof-context-projections-set!)
+         (%#define-runtime
+          ::proof-context-projections-set!
+          gxc#::proof-context-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-projections-set!)
+          macro:
+          @::proof-context-projections-set!)
+         (%#define-syntax
+          @::proof-context-rules-set!
+          |gxc[:0:]#@::proof-context-rules-set!|)
+         (%#define-runtime
+          __::proof-context-rules-set!
+          gxc#__::proof-context-rules-set!)
+         (%#define-runtime
+          ::proof-context-rules-set!
+          gxc#::proof-context-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-rules-set!)
+          macro:
+          @::proof-context-rules-set!)
+         (%#define-syntax
+          @::proof-context-rewrite?-set!
+          |gxc[:0:]#@::proof-context-rewrite?-set!|)
+         (%#define-runtime
+          __::proof-context-rewrite?-set!
+          gxc#__::proof-context-rewrite?-set!)
+         (%#define-runtime
+          ::proof-context-rewrite?-set!
+          gxc#::proof-context-rewrite?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-rewrite?-set!)
+          macro:
+          @::proof-context-rewrite?-set!)
+         (%#define-syntax
+          @::proof-context-split-set!
+          |gxc[:0:]#@::proof-context-split-set!|)
+         (%#define-runtime
+          __::proof-context-split-set!
+          gxc#__::proof-context-split-set!)
+         (%#define-runtime
+          ::proof-context-split-set!
+          gxc#::proof-context-split-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-split-set!)
+          macro:
+          @::proof-context-split-set!)
+         (%#define-syntax
+          @::proof-context-indexed-set!
+          |gxc[:0:]#@::proof-context-indexed-set!|)
+         (%#define-runtime
+          __::proof-context-indexed-set!
+          gxc#__::proof-context-indexed-set!)
+         (%#define-runtime
+          ::proof-context-indexed-set!
+          gxc#::proof-context-indexed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-indexed-set!)
+          macro:
+          @::proof-context-indexed-set!)
+         (%#define-syntax
+          @::proof-context-predicates-set!
+          |gxc[:0:]#@::proof-context-predicates-set!|)
+         (%#define-runtime
+          __::proof-context-predicates-set!
+          gxc#__::proof-context-predicates-set!)
+         (%#define-runtime
+          ::proof-context-predicates-set!
+          gxc#::proof-context-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-predicates-set!)
+          macro:
+          @::proof-context-predicates-set!)
+         (%#define-syntax
+          @::proof-context-operations-set!
+          |gxc[:0:]#@::proof-context-operations-set!|)
+         (%#define-runtime
+          __::proof-context-operations-set!
+          gxc#__::proof-context-operations-set!)
+         (%#define-runtime
+          ::proof-context-operations-set!
+          gxc#::proof-context-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-operations-set!)
+          macro:
+          @::proof-context-operations-set!)
+         (%#define-syntax
+          @::proof-context-nominal-predicates-set!
+          |gxc[:0:]#@::proof-context-nominal-predicates-set!|)
+         (%#define-runtime
+          __::proof-context-nominal-predicates-set!
+          gxc#__::proof-context-nominal-predicates-set!)
+         (%#define-runtime
+          ::proof-context-nominal-predicates-set!
+          gxc#::proof-context-nominal-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-context-nominal-predicates-set!)
+          macro:
+          @::proof-context-nominal-predicates-set!)
+         (%#define-runtime
+          ::proof-context-bind-methods!
+          gxc#::proof-context-bind-methods!)
+         (%#define-runtime ::proof-transfer::t gxc#::proof-transfer::t)
+         (%#define-runtime
+          ::proof-transfer?
+          gxc#::proof-transfer?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-transfer?))
+         (%#define-runtime
+          make-::proof-transfer
+          gxc#make-::proof-transfer
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::proof-transfer)))
+         (%#define-runtime
+          ::proof-transfer-facts
+          gxc#::proof-transfer-facts
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-transfer-facts))
+         (%#define-runtime
+          ::proof-transfer-context
+          gxc#::proof-transfer-context
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-transfer-context))
+         (%#define-runtime
+          ::proof-transfer-facts-set!
+          gxc#::proof-transfer-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-transfer-facts-set!))
+         (%#define-runtime
+          ::proof-transfer-context-set!
+          gxc#::proof-transfer-context-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::proof-transfer-context-set!))
+         (%#define-runtime
+          &::proof-transfer-facts
+          gxc#&::proof-transfer-facts
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-transfer-facts))
+         (%#define-runtime
+          &::proof-transfer-context
+          gxc#&::proof-transfer-context
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-transfer-context))
+         (%#define-runtime
+          &::proof-transfer-facts-set!
+          gxc#&::proof-transfer-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-transfer-facts-set!))
+         (%#define-runtime
+          &::proof-transfer-context-set!
+          gxc#&::proof-transfer-context-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::proof-transfer-context-set!))
+         (%#define-syntax ::proof-transfer |gxc[:0:]#::proof-transfer|)
+         (%#define-runtime
+          ::proof-transfer-bind-methods!
+          gxc#::proof-transfer-bind-methods!)
+         (%#begin (%#define-runtime
+                   apply-proof-transfer__%
+                   gxc#apply-proof-transfer__%)
+                  (%#define-runtime
+                   apply-proof-transfer__@
+                   gxc#apply-proof-transfer__@)
+                  (%#define-runtime
+                   apply-proof-transfer
+                   gxc#apply-proof-transfer
+                   type:
+                   (%#ref gerbil/compiler/optimize-proof~0~types#apply-proof-transfer)))
+         (%#define-syntax
+          @preserve-proof-facts%
+          |gxc[:0:]#@preserve-proof-facts%|)
+         (%#define-runtime __preserve-proof-facts% gxc#__preserve-proof-facts%)
+         (%#define-runtime
+          preserve-proof-facts%
+          gxc#preserve-proof-facts%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#preserve-proof-facts%)
+          macro:
+          @preserve-proof-facts%)
+         (%#define-runtime forget-store-facts gxc#forget-store-facts)
+         (%#define-syntax
+          @before-opaque-operation
+          |gxc[:0:]#@before-opaque-operation|)
+         (%#define-runtime
+          __before-opaque-operation
+          gxc#__before-opaque-operation)
+         (%#define-runtime
+          before-opaque-operation
+          gxc#before-opaque-operation
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#before-opaque-operation)
+          macro:
+          @before-opaque-operation)
+         (%#define-syntax
+          @transfer-proof-branch%
+          |gxc[:0:]#@transfer-proof-branch%|)
+         (%#define-runtime
+          __transfer-proof-branch%
+          gxc#__transfer-proof-branch%)
+         (%#define-runtime
+          transfer-proof-branch%
+          gxc#transfer-proof-branch%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#transfer-proof-branch%)
+          macro:
+          @transfer-proof-branch%)
+         (%#define-syntax @transfer-proof-let% |gxc[:0:]#@transfer-proof-let%|)
+         (%#define-runtime __transfer-proof-let% gxc#__transfer-proof-let%)
+         (%#define-runtime
+          transfer-proof-let%
+          gxc#transfer-proof-let%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#transfer-proof-let%)
+          macro:
+          @transfer-proof-let%)
+         (%#define-syntax
+          @transfer-component-write
+          |gxc[:0:]#@transfer-component-write|)
+         (%#define-runtime
+          __transfer-component-write
+          gxc#__transfer-component-write)
+         (%#define-runtime
+          transfer-component-write
+          gxc#transfer-component-write
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#transfer-component-write)
+          macro:
+          @transfer-component-write)
+         (%#define-syntax
+          @transfer-proof-annotation%
+          |gxc[:0:]#@transfer-proof-annotation%|)
+         (%#define-runtime
+          __transfer-proof-annotation%
+          gxc#__transfer-proof-annotation%)
+         (%#define-runtime
+          transfer-proof-annotation%
+          gxc#transfer-proof-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#transfer-proof-annotation%)
+          macro:
+          @transfer-proof-annotation%)
+         (%#define-syntax
+          @opaque-expression-facts
+          |gxc[:0:]#@opaque-expression-facts|)
+         (%#define-runtime
+          __opaque-expression-facts
+          gxc#__opaque-expression-facts)
+         (%#define-runtime
+          opaque-expression-facts
+          gxc#opaque-expression-facts
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#opaque-expression-facts)
+          macro:
+          @opaque-expression-facts)
+         (%#define-syntax
+          @transfer-field-store
+          |gxc[:0:]#@transfer-field-store|)
+         (%#define-runtime __transfer-field-store gxc#__transfer-field-store)
+         (%#define-runtime
+          transfer-field-store
+          gxc#transfer-field-store
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#transfer-field-store)
+          macro:
+          @transfer-field-store)
+         (%#define-syntax
+          @transfer-proof-call%
+          |gxc[:0:]#@transfer-proof-call%|)
+         (%#define-runtime __transfer-proof-call% gxc#__transfer-proof-call%)
+         (%#define-runtime
+          transfer-proof-call%
+          gxc#transfer-proof-call%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#transfer-proof-call%)
+          macro:
+          @transfer-proof-call%)
+         (%#define-syntax @transfer-proofs |gxc[:0:]#@transfer-proofs|)
+         (%#define-runtime __transfer-proofs gxc#__transfer-proofs)
+         (%#define-runtime
+          transfer-proofs
+          gxc#transfer-proofs
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#transfer-proofs)
+          macro:
+          @transfer-proofs)
+         (%#define-syntax @observe-predicate |gxc[:0:]#@observe-predicate|)
+         (%#define-runtime __observe-predicate gxc#__observe-predicate)
+         (%#define-runtime
+          observe-predicate
+          gxc#observe-predicate
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#observe-predicate)
+          macro:
+          @observe-predicate)
+         (%#define-syntax @observe-call-result |gxc[:0:]#@observe-call-result|)
+         (%#define-runtime __observe-call-result gxc#__observe-call-result)
+         (%#define-runtime
+          observe-call-result
+          gxc#observe-call-result
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#observe-call-result)
+          macro:
+          @observe-call-result)
+         (%#define-runtime ::template-shape::t gxc#::template-shape::t)
+         (%#define-runtime
+          ::template-shape?
+          gxc#::template-shape?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::template-shape?))
+         (%#define-runtime
+          make-::template-shape
+          gxc#make-::template-shape
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::template-shape)))
+         (%#define-runtime
+          ::template-shape-facts
+          gxc#::template-shape-facts
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::template-shape-facts))
+         (%#define-runtime
+          ::template-shape-facts-set!
+          gxc#::template-shape-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::template-shape-facts-set!))
+         (%#define-runtime
+          &::template-shape-facts
+          gxc#&::template-shape-facts
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::template-shape-facts))
+         (%#define-runtime
+          &::template-shape-facts-set!
+          gxc#&::template-shape-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::template-shape-facts-set!))
+         (%#define-syntax ::template-shape |gxc[:0:]#::template-shape|)
+         (%#define-runtime
+          ::template-shape-bind-methods!
+          gxc#::template-shape-bind-methods!)
+         (%#begin (%#define-runtime
+                   apply-template-shape__%
+                   gxc#apply-template-shape__%)
+                  (%#define-runtime
+                   apply-template-shape__@
+                   gxc#apply-template-shape__@)
+                  (%#define-runtime
+                   apply-template-shape
+                   gxc#apply-template-shape
+                   type:
+                   (%#ref gerbil/compiler/optimize-proof~0~types#apply-template-shape)))
+         (%#define-syntax @template-shape-ref% |gxc[:0:]#@template-shape-ref%|)
+         (%#define-runtime __template-shape-ref% gxc#__template-shape-ref%)
+         (%#define-runtime
+          template-shape-ref%
+          gxc#template-shape-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#template-shape-ref%)
+          macro:
+          @template-shape-ref%)
+         (%#define-syntax
+          @template-shape-annotation%
+          |gxc[:0:]#@template-shape-annotation%|)
+         (%#define-runtime
+          __template-shape-annotation%
+          gxc#__template-shape-annotation%)
+         (%#define-runtime
+          template-shape-annotation%
+          gxc#template-shape-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#template-shape-annotation%)
+          macro:
+          @template-shape-annotation%)
+         (%#define-runtime template-shape-call% gxc#template-shape-call%)
+         (%#define-runtime
+          structural-value-matches?
+          gxc#structural-value-matches?)
+         (%#define-syntax @bind-rhs |gxc[:0:]#@bind-rhs|)
+         (%#define-runtime __bind-rhs gxc#__bind-rhs)
+         (%#define-runtime
+          bind-rhs
+          gxc#bind-rhs
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#bind-rhs)
+          macro:
+          @bind-rhs)
+         (%#define-syntax
+          @residual-indexed-call
+          |gxc[:0:]#@residual-indexed-call|)
+         (%#define-runtime __residual-indexed-call gxc#__residual-indexed-call)
+         (%#define-runtime
+          residual-indexed-call
+          gxc#residual-indexed-call
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#residual-indexed-call)
+          macro:
+          @residual-indexed-call)
+         (%#define-syntax @lower-indexed-call |gxc[:0:]#@lower-indexed-call|)
+         (%#define-runtime __lower-indexed-call gxc#__lower-indexed-call)
+         (%#define-runtime
+          lower-indexed-call
+          gxc#lower-indexed-call
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#lower-indexed-call)
+          macro:
+          @lower-indexed-call)
+         (%#define-syntax @with-proof-facts |gxc[:0:]#@with-proof-facts|)
+         (%#define-runtime __with-proof-facts gxc#__with-proof-facts)
+         (%#define-runtime
+          with-proof-facts
+          gxc#with-proof-facts
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#with-proof-facts)
+          macro:
+          @with-proof-facts)
+         (%#define-syntax
+          @loop-preserves-shape?
+          |gxc[:0:]#@loop-preserves-shape?|)
+         (%#define-runtime __loop-preserves-shape? gxc#__loop-preserves-shape?)
+         (%#define-runtime
+          loop-preserves-shape?
+          gxc#loop-preserves-shape?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#loop-preserves-shape?)
+          macro:
+          @loop-preserves-shape?)
+         (%#begin (%#define-runtime
+                   loop-construction-type__%
+                   gxc#loop-construction-type__%)
+                  (%#begin (%#define-runtime
+                            loop-construction-type__0
+                            gxc#loop-construction-type__0)
+                           (%#define-runtime
+                            loop-construction-type
+                            gxc#loop-construction-type
+                            type:
+                            (%#ref gerbil/compiler/optimize-proof~0~types#loop-construction-type))))
+         (%#define-runtime result-expression gxc#result-expression)
+         (%#define-runtime ::result-ascription::t gxc#::result-ascription::t)
+         (%#define-runtime
+          ::result-ascription?
+          gxc#::result-ascription?
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::result-ascription?))
+         (%#define-runtime
+          make-::result-ascription
+          gxc#make-::result-ascription
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::result-ascription)))
+         (%#define-runtime
+          ::result-ascription-context
+          gxc#::result-ascription-context
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::result-ascription-context))
+         (%#define-runtime
+          ::result-ascription-context-set!
+          gxc#::result-ascription-context-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#::result-ascription-context-set!))
+         (%#define-runtime
+          &::result-ascription-context
+          gxc#&::result-ascription-context
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::result-ascription-context))
+         (%#define-runtime
+          &::result-ascription-context-set!
+          gxc#&::result-ascription-context-set!
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#&::result-ascription-context-set!))
+         (%#define-syntax ::result-ascription |gxc[:0:]#::result-ascription|)
+         (%#define-runtime
+          ::result-ascription-bind-methods!
+          gxc#::result-ascription-bind-methods!)
+         (%#begin (%#define-runtime
+                   apply-result-ascription__%
+                   gxc#apply-result-ascription__%)
+                  (%#define-runtime
+                   apply-result-ascription__@
+                   gxc#apply-result-ascription__@)
+                  (%#define-runtime
+                   apply-result-ascription
+                   gxc#apply-result-ascription
+                   type:
+                   (%#ref gerbil/compiler/optimize-proof~0~types#apply-result-ascription)))
+         (%#define-runtime result-lambda-type gxc#result-lambda-type)
+         (%#define-syntax
+          @result-ascription-let%
+          |gxc[:0:]#@result-ascription-let%|)
+         (%#define-runtime
+          __result-ascription-let%
+          gxc#__result-ascription-let%)
+         (%#define-runtime
+          result-ascription-let%
+          gxc#result-ascription-let%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#result-ascription-let%)
+          macro:
+          @result-ascription-let%)
+         (%#define-syntax
+          @result-ascription-if%
+          |gxc[:0:]#@result-ascription-if%|)
+         (%#define-runtime __result-ascription-if% gxc#__result-ascription-if%)
+         (%#define-runtime
+          result-ascription-if%
+          gxc#result-ascription-if%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#result-ascription-if%)
+          macro:
+          @result-ascription-if%)
+         (%#define-runtime optional-spine gxc#optional-spine)
+         (%#define-syntax
+          @conditional-operand-type
+          |gxc[:0:]#@conditional-operand-type|)
+         (%#define-runtime
+          __conditional-operand-type
+          gxc#__conditional-operand-type)
+         (%#define-runtime
+          conditional-operand-type
+          gxc#conditional-operand-type
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#conditional-operand-type)
+          macro:
+          @conditional-operand-type)
+         (%#define-runtime result-operand-type gxc#result-operand-type)
+         (%#define-syntax
+          @result-ascription-call%
+          |gxc[:0:]#@result-ascription-call%|)
+         (%#define-runtime
+          __result-ascription-call%
+          gxc#__result-ascription-call%)
+         (%#define-runtime
+          result-ascription-call%
+          gxc#result-ascription-call%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#result-ascription-call%)
+          macro:
+          @result-ascription-call%)
+         (%#define-syntax
+          @result-ascription-annotation%
+          |gxc[:0:]#@result-ascription-annotation%|)
+         (%#define-runtime
+          __result-ascription-annotation%
+          gxc#__result-ascription-annotation%)
+         (%#define-runtime
+          result-ascription-annotation%
+          gxc#result-ascription-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#result-ascription-annotation%)
+          macro:
+          @result-ascription-annotation%)
+         (%#define-syntax
+          @proof-operand-context
+          |gxc[:0:]#@proof-operand-context|)
+         (%#define-runtime __proof-operand-context gxc#__proof-operand-context)
+         (%#define-runtime
+          proof-operand-context
+          gxc#proof-operand-context
+          type:
+          (%#ref gerbil/compiler/optimize-proof~0~types#proof-operand-context)
+          macro:
+          @proof-operand-context)
+         (%#define-runtime path-reference-type gxc#path-reference-type)
+         (%#define-runtime projected-shape gxc#projected-shape)
+         (%#define-runtime bind-projection gxc#bind-projection)
+         (%#define-runtime projection-operand-type gxc#projection-operand-type)
+         (%#define-runtime path-operand-type gxc#path-operand-type)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-proof~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-proof~0"))

@@ -22,7 +22,7 @@
                            width:       (width       :? :fixnum := #f)
                            align:       (align       : :symbol  := 'right))
   => :fixnum
-  (let* ((digits  (integer-digit-count (abs n) base))
+  (let* ((digits  (integer-digit-count (abs n) base) : :fixnum)
          (digits  (if min-digits (fxmax digits min-digits) digits))
          (content (if (or sign? (negative? n)) (fx+ digits 1) digits)))
     (if width (fxmax content width) content)))

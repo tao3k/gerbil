@@ -8,28 +8,31 @@ namespace: #f
 (export #t)
 (import "gambit" "util" "hash" "thread")
 
-;; Installed by runtime/init; bypass the Gerbil expander for generated Scheme.
-(extern load-scheme)
+;; The source hook in expander/init passes generated Scheme through while loading.
+(def __scheme-source
+  (make-parameter #f))
+
+(def (load-scheme path)
+  (parameterize ((__scheme-source path))
+    (load path)))
 
 (def __modules (make-hash-table))
 (def __load-mx (make-mutex 'loader))
 (def __load-cv (make-condition-variable 'loader))
-(def __load-path [])
+(def __load-path []
+  : (List :string))
 (def __load-order (make-hash-table))
-(def __load-order-next 1)
+(def __load-order-next 1
+  : :integer)
 
-(def (load-path) => :list
+(def (load-path)
+  => (List :string)
   __load-path)
 
 (def (add-load-path! . paths)
-  (unless (andmap string? paths)
-    (error "bad load path; expected list of paths" paths))
-  (for-each (lambda (p) (set! __load-path (cons p __load-path)))
-            (reverse! paths)))
+  (set! __load-path (append paths __load-path)))
 
-(def (set-load-path! (paths : :list))
-  (unless (andmap string? paths)
-    (error "bad load path; expected list of paths" paths))
+(def (set-load-path! (paths : (List :string)))
   (set! __load-path paths))
 
 (def (load-module (modpath : :string))
@@ -110,10 +113,10 @@ namespace: #f
 (def (__find-library-module modpath)
   (def (find-compiled-file npath)
     (let (basepath (##string-append npath ".o"))
-      (let lp ((current #f) (n 1))
-        (let (next (##string-append basepath (number->string n)))
-          (if (##file-exists? next)
-            (lp next (##fx+ n 1))
+      (let lp ((n 1 :- :fixnum) (current #f))
+        (let (next (string-append basepath (number->string n)))
+          (if (file-exists? next)
+            (lp (+ n 1) next)
             current)))))
 
   (def (find-source-file npath)
@@ -134,11 +137,11 @@ namespace: #f
       (else #f))))
 
 (def (list-modules)
-  => :list
+  => (:- (AList :string :t))
   (mutex-lock! __load-mx)
   (let (result (hash->list __modules))
     (mutex-unlock! __load-mx)
-    (:- result :list)))
+    result))
 
 (def (module-load-order (modpath : :string))
   => :integer

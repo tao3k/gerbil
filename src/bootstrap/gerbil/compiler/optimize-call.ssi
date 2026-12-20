@@ -3,38 +3,751 @@ package: gerbil/compiler
 namespace: gxc
 
 (%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-get 0 hash-get)
+           (0 hash-length 0 hash-length)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!)
+           (0 hash-ref 0 hash-ref))
           :gerbil/core/expander
           :gerbil/expander
           :gerbil/compiler/base
           :gerbil/compiler/method
+          :gerbil/compiler/contract
           :gerbil/compiler/compile
           :gerbil/compiler/optimize-base
           :gerbil/compiler/optimize-xform
+          :gerbil/compiler/optimize-inference
           :gerbil/compiler/optimize-top)
          (%#export #t)
+         (%#begin (%#define-runtime
+                   apply-optimize-call__%
+                   gxc#apply-optimize-call__%)
+                  (%#begin (%#define-runtime
+                            apply-optimize-call__0
+                            gxc#apply-optimize-call__0)
+                           (%#define-runtime
+                            apply-optimize-call
+                            gxc#apply-optimize-call
+                            type:
+                            (%#ref gerbil/compiler/optimize-call~0~types#apply-optimize-call))))
          (%#define-runtime ::optimize-call::t gxc#::optimize-call::t)
-         (%#define-runtime ::optimize-call? gxc#::optimize-call?)
-         (%#define-runtime make-::optimize-call gxc#make-::optimize-call)
+         (%#define-runtime
+          ::optimize-call?
+          gxc#::optimize-call?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::optimize-call?))
+         (%#define-runtime
+          ::optimize-call-sources
+          gxc#::optimize-call-sources
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::optimize-call-sources))
+         (%#define-runtime
+          ::optimize-call-declarations
+          gxc#::optimize-call-declarations
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::optimize-call-declarations))
+         (%#define-runtime
+          ::optimize-call-specializers
+          gxc#::optimize-call-specializers
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::optimize-call-specializers))
+         (%#define-runtime
+          ::optimize-call-sources-set!
+          gxc#::optimize-call-sources-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::optimize-call-sources-set!))
+         (%#define-runtime
+          ::optimize-call-declarations-set!
+          gxc#::optimize-call-declarations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::optimize-call-declarations-set!))
+         (%#define-runtime
+          ::optimize-call-unchecked-specializers-set!
+          gxc#::optimize-call-unchecked-specializers-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::optimize-call-unchecked-specializers-set!))
+         (%#define-runtime
+          &::optimize-call-sources
+          gxc#&::optimize-call-sources
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::optimize-call-sources))
+         (%#define-runtime
+          &::optimize-call-declarations
+          gxc#&::optimize-call-declarations
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::optimize-call-declarations))
+         (%#define-runtime
+          &::optimize-call-specializers
+          gxc#&::optimize-call-specializers
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::optimize-call-specializers))
+         (%#define-runtime
+          &::optimize-call-sources-set!
+          gxc#&::optimize-call-sources-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::optimize-call-sources-set!))
+         (%#define-runtime
+          &::optimize-call-declarations-set!
+          gxc#&::optimize-call-declarations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::optimize-call-declarations-set!))
+         (%#define-runtime
+          &::optimize-call-unchecked-specializers-set!
+          gxc#&::optimize-call-unchecked-specializers-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::optimize-call-unchecked-specializers-set!))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/compiler/optimize-call~1")))
                   (%#define-syntax ::optimize-call |gxc[:0:]#::optimize-call|))
+         (%#define-syntax
+          @make-::optimize-call
+          |gxc[:0:]#@make-::optimize-call|)
+         (%#begin (%#define-runtime
+                   __make-::optimize-call__%
+                   gxc#__make-::optimize-call__%)
+                  (%#define-runtime
+                   __make-::optimize-call__@
+                   gxc#__make-::optimize-call__@)
+                  (%#define-runtime
+                   __make-::optimize-call
+                   gxc#__make-::optimize-call
+                   checked-entry:
+                   (%#quote-syntax make-::optimize-call)))
+         (%#begin (%#define-runtime
+                   make-::optimize-call__%
+                   gxc#make-::optimize-call__%)
+                  (%#define-runtime
+                   make-::optimize-call__@
+                   gxc#make-::optimize-call__@)
+                  (%#define-runtime
+                   make-::optimize-call
+                   gxc#make-::optimize-call
+                   type:
+                   (%#ref gerbil/compiler/optimize-call~0~types#make-::optimize-call)
+                   macro:
+                   @make-::optimize-call))
+         (%#define-syntax
+          @::optimize-call-specializers-set!
+          |gxc[:0:]#@::optimize-call-specializers-set!|)
+         (%#define-runtime
+          __::optimize-call-specializers-set!
+          gxc#__::optimize-call-specializers-set!)
+         (%#define-runtime
+          ::optimize-call-specializers-set!
+          gxc#::optimize-call-specializers-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::optimize-call-specializers-set!)
+          macro:
+          @::optimize-call-specializers-set!)
          (%#define-runtime
           ::optimize-call-bind-methods!
           gxc#::optimize-call-bind-methods!)
-         (%#define-runtime apply-optimize-call gxc#apply-optimize-call)
+         (%#define-syntax
+          @apply-optimize-call/method
+          |gxc[:0:]#@apply-optimize-call/method|)
+         (%#begin (%#define-runtime
+                   __apply-optimize-call/method__%
+                   gxc#__apply-optimize-call/method__%)
+                  (%#define-runtime
+                   __apply-optimize-call/method__@
+                   gxc#__apply-optimize-call/method__@)
+                  (%#define-runtime
+                   __apply-optimize-call/method
+                   gxc#__apply-optimize-call/method
+                   checked-entry:
+                   (%#quote-syntax apply-optimize-call/method)))
+         (%#begin (%#define-runtime
+                   apply-optimize-call/method__%
+                   gxc#apply-optimize-call/method__%)
+                  (%#define-runtime
+                   apply-optimize-call/method__@
+                   gxc#apply-optimize-call/method__@)
+                  (%#define-runtime
+                   apply-optimize-call/method
+                   gxc#apply-optimize-call/method
+                   type:
+                   (%#ref gerbil/compiler/optimize-call~0~types#apply-optimize-call/method)
+                   macro:
+                   @apply-optimize-call/method))
+         (%#begin (%#define-runtime
+                   apply-check-return-type__%
+                   gxc#apply-check-return-type__%)
+                  (%#begin (%#define-runtime
+                            apply-check-return-type__0
+                            gxc#apply-check-return-type__0)
+                           (%#define-runtime
+                            apply-check-return-type
+                            gxc#apply-check-return-type
+                            type:
+                            (%#ref gerbil/compiler/optimize-call~0~types#apply-check-return-type))))
          (%#define-runtime ::check-return-type::t gxc#::check-return-type::t)
-         (%#define-runtime ::check-return-type? gxc#::check-return-type?)
          (%#define-runtime
-          make-::check-return-type
-          gxc#make-::check-return-type)
+          ::check-return-type?
+          gxc#::check-return-type?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::check-return-type?))
+         (%#define-runtime
+          ::check-return-type-projections
+          gxc#::check-return-type-projections
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::check-return-type-projections))
+         (%#define-runtime
+          ::check-return-type-unchecked-projections-set!
+          gxc#::check-return-type-unchecked-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::check-return-type-unchecked-projections-set!))
+         (%#define-runtime
+          &::check-return-type-projections
+          gxc#&::check-return-type-projections
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::check-return-type-projections))
+         (%#define-runtime
+          &::check-return-type-unchecked-projections-set!
+          gxc#&::check-return-type-unchecked-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::check-return-type-unchecked-projections-set!))
          (%#define-syntax ::check-return-type |gxc[:0:]#::check-return-type|)
+         (%#define-syntax
+          @make-::check-return-type
+          |gxc[:0:]#@make-::check-return-type|)
+         (%#begin (%#define-runtime
+                   __make-::check-return-type__%
+                   gxc#__make-::check-return-type__%)
+                  (%#define-runtime
+                   __make-::check-return-type__@
+                   gxc#__make-::check-return-type__@)
+                  (%#define-runtime
+                   __make-::check-return-type
+                   gxc#__make-::check-return-type
+                   checked-entry:
+                   (%#quote-syntax make-::check-return-type)))
+         (%#begin (%#define-runtime
+                   make-::check-return-type__%
+                   gxc#make-::check-return-type__%)
+                  (%#define-runtime
+                   make-::check-return-type__@
+                   gxc#make-::check-return-type__@)
+                  (%#define-runtime
+                   make-::check-return-type
+                   gxc#make-::check-return-type
+                   type:
+                   (%#ref gerbil/compiler/optimize-call~0~types#make-::check-return-type)
+                   macro:
+                   @make-::check-return-type))
+         (%#define-syntax
+          @::check-return-type-projections-set!
+          |gxc[:0:]#@::check-return-type-projections-set!|)
+         (%#define-runtime
+          __::check-return-type-projections-set!
+          gxc#__::check-return-type-projections-set!)
+         (%#define-runtime
+          ::check-return-type-projections-set!
+          gxc#::check-return-type-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::check-return-type-projections-set!)
+          macro:
+          @::check-return-type-projections-set!)
          (%#define-runtime
           ::check-return-type-bind-methods!
           gxc#::check-return-type-bind-methods!)
-         (%#define-runtime apply-check-return-type gxc#apply-check-return-type)
+         (%#define-syntax @verify-return-types |gxc[:0:]#@verify-return-types|)
+         (%#begin (%#define-runtime
+                   __verify-return-types__%
+                   gxc#__verify-return-types__%)
+                  (%#define-runtime
+                   __verify-return-types__@
+                   gxc#__verify-return-types__@)
+                  (%#define-runtime
+                   __verify-return-types
+                   gxc#__verify-return-types
+                   checked-entry:
+                   (%#quote-syntax verify-return-types)))
+         (%#begin (%#define-runtime
+                   verify-return-types__%
+                   gxc#verify-return-types__%)
+                  (%#define-runtime
+                   verify-return-types__@
+                   gxc#verify-return-types__@)
+                  (%#define-runtime
+                   verify-return-types
+                   gxc#verify-return-types
+                   type:
+                   (%#ref gerbil/compiler/optimize-call~0~types#verify-return-types)
+                   macro:
+                   @verify-return-types))
+         (%#define-runtime receiver-count gxc#receiver-count)
+         (%#define-runtime verify-define-values% gxc#verify-define-values%)
+         (%#define-runtime verify-let-values% gxc#verify-let-values%)
+         (%#define-runtime counted-binding-rhs gxc#counted-binding-rhs)
+         (%#define-runtime optimize-define-values% gxc#optimize-define-values%)
+         (%#define-runtime fixed-unchecked-entry gxc#fixed-unchecked-entry)
+         (%#define-syntax
+          @procedure-argument-source
+          |gxc[:0:]#@procedure-argument-source|)
+         (%#define-runtime
+          __procedure-argument-source
+          gxc#__procedure-argument-source)
+         (%#define-runtime
+          procedure-argument-source
+          gxc#procedure-argument-source
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#procedure-argument-source)
+          macro:
+          @procedure-argument-source)
+         (%#define-syntax
+          @optimize-parallel-let%
+          |gxc[:0:]#@optimize-parallel-let%|)
+         (%#define-runtime
+          __optimize-parallel-let%
+          gxc#__optimize-parallel-let%)
+         (%#define-runtime
+          optimize-parallel-let%
+          gxc#optimize-parallel-let%
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#optimize-parallel-let%)
+          macro:
+          @optimize-parallel-let%)
+         (%#define-runtime optimize-let-values% gxc#optimize-let-values%)
+         (%#begin (%#define-runtime
+                   declared-value-type__%
+                   gxc#declared-value-type__%)
+                  (%#define-runtime
+                   declared-value-type__@
+                   gxc#declared-value-type__@)
+                  (%#define-runtime
+                   declared-value-type
+                   gxc#declared-value-type
+                   type:
+                   (%#ref gerbil/compiler/optimize-call~0~types#declared-value-type)))
+         (%#define-runtime component-contract gxc#component-contract)
+         (%#define-runtime
+          ::collect-mutations-and-guards::t
+          gxc#::collect-mutations-and-guards::t)
+         (%#define-runtime
+          ::collect-mutations-and-guards?
+          gxc#::collect-mutations-and-guards?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards?))
+         (%#define-runtime
+          ::collect-mutations-and-guards-sources
+          gxc#::collect-mutations-and-guards-sources
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards-sources))
+         (%#define-runtime
+          ::collect-mutations-and-guards-guards
+          gxc#::collect-mutations-and-guards-guards
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards-guards))
+         (%#define-runtime
+          ::collect-mutations-and-guards-changed?
+          gxc#::collect-mutations-and-guards-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards-changed?))
+         (%#define-runtime
+          ::collect-mutations-and-guards-widen?
+          gxc#::collect-mutations-and-guards-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards-widen?))
+         (%#define-runtime
+          ::collect-mutations-and-guards-unchecked-sources-set!
+          gxc#::collect-mutations-and-guards-unchecked-sources-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards-unchecked-sources-set!))
+         (%#define-runtime
+          ::collect-mutations-and-guards-unchecked-guards-set!
+          gxc#::collect-mutations-and-guards-unchecked-guards-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards-unchecked-guards-set!))
+         (%#define-runtime
+          ::collect-mutations-and-guards-changed?-set!
+          gxc#::collect-mutations-and-guards-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards-changed?-set!))
+         (%#define-runtime
+          ::collect-mutations-and-guards-widen?-set!
+          gxc#::collect-mutations-and-guards-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards-widen?-set!))
+         (%#define-runtime
+          &::collect-mutations-and-guards-sources
+          gxc#&::collect-mutations-and-guards-sources
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::collect-mutations-and-guards-sources))
+         (%#define-runtime
+          &::collect-mutations-and-guards-guards
+          gxc#&::collect-mutations-and-guards-guards
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::collect-mutations-and-guards-guards))
+         (%#define-runtime
+          &::collect-mutations-and-guards-changed?
+          gxc#&::collect-mutations-and-guards-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::collect-mutations-and-guards-changed?))
+         (%#define-runtime
+          &::collect-mutations-and-guards-widen?
+          gxc#&::collect-mutations-and-guards-widen?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::collect-mutations-and-guards-widen?))
+         (%#define-runtime
+          &::collect-mutations-and-guards-unchecked-sources-set!
+          gxc#&::collect-mutations-and-guards-unchecked-sources-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::collect-mutations-and-guards-unchecked-sources-set!))
+         (%#define-runtime
+          &::collect-mutations-and-guards-unchecked-guards-set!
+          gxc#&::collect-mutations-and-guards-unchecked-guards-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::collect-mutations-and-guards-unchecked-guards-set!))
+         (%#define-runtime
+          &::collect-mutations-and-guards-changed?-set!
+          gxc#&::collect-mutations-and-guards-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::collect-mutations-and-guards-changed?-set!))
+         (%#define-runtime
+          &::collect-mutations-and-guards-widen?-set!
+          gxc#&::collect-mutations-and-guards-widen?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::collect-mutations-and-guards-widen?-set!))
+         (%#define-syntax
+          ::collect-mutations-and-guards
+          |gxc[:0:]#::collect-mutations-and-guards|)
+         (%#define-syntax
+          @make-::collect-mutations-and-guards
+          |gxc[:0:]#@make-::collect-mutations-and-guards|)
+         (%#begin (%#define-runtime
+                   __make-::collect-mutations-and-guards__%
+                   gxc#__make-::collect-mutations-and-guards__%)
+                  (%#define-runtime
+                   __make-::collect-mutations-and-guards__@
+                   gxc#__make-::collect-mutations-and-guards__@)
+                  (%#define-runtime
+                   __make-::collect-mutations-and-guards
+                   gxc#__make-::collect-mutations-and-guards
+                   checked-entry:
+                   (%#quote-syntax make-::collect-mutations-and-guards)))
+         (%#begin (%#define-runtime
+                   make-::collect-mutations-and-guards__%
+                   gxc#make-::collect-mutations-and-guards__%)
+                  (%#define-runtime
+                   make-::collect-mutations-and-guards__@
+                   gxc#make-::collect-mutations-and-guards__@)
+                  (%#define-runtime
+                   make-::collect-mutations-and-guards
+                   gxc#make-::collect-mutations-and-guards
+                   type:
+                   (%#ref gerbil/compiler/optimize-call~0~types#make-::collect-mutations-and-guards)
+                   macro:
+                   @make-::collect-mutations-and-guards))
+         (%#define-syntax
+          @::collect-mutations-and-guards-sources-set!
+          |gxc[:0:]#@::collect-mutations-and-guards-sources-set!|)
+         (%#define-runtime
+          __::collect-mutations-and-guards-sources-set!
+          gxc#__::collect-mutations-and-guards-sources-set!)
+         (%#define-runtime
+          ::collect-mutations-and-guards-sources-set!
+          gxc#::collect-mutations-and-guards-sources-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards-sources-set!)
+          macro:
+          @::collect-mutations-and-guards-sources-set!)
+         (%#define-syntax
+          @::collect-mutations-and-guards-guards-set!
+          |gxc[:0:]#@::collect-mutations-and-guards-guards-set!|)
+         (%#define-runtime
+          __::collect-mutations-and-guards-guards-set!
+          gxc#__::collect-mutations-and-guards-guards-set!)
+         (%#define-runtime
+          ::collect-mutations-and-guards-guards-set!
+          gxc#::collect-mutations-and-guards-guards-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::collect-mutations-and-guards-guards-set!)
+          macro:
+          @::collect-mutations-and-guards-guards-set!)
+         (%#define-runtime
+          ::collect-mutations-and-guards-bind-methods!
+          gxc#::collect-mutations-and-guards-bind-methods!)
+         (%#define-syntax
+          @collect-mutations-and-guards
+          |gxc[:0:]#@collect-mutations-and-guards|)
+         (%#begin (%#define-runtime
+                   __collect-mutations-and-guards__%
+                   gxc#__collect-mutations-and-guards__%)
+                  (%#define-runtime
+                   __collect-mutations-and-guards__@
+                   gxc#__collect-mutations-and-guards__@)
+                  (%#define-runtime
+                   __collect-mutations-and-guards
+                   gxc#__collect-mutations-and-guards
+                   checked-entry:
+                   (%#quote-syntax collect-mutations-and-guards)))
+         (%#begin (%#define-runtime
+                   collect-mutations-and-guards__%
+                   gxc#collect-mutations-and-guards__%)
+                  (%#define-runtime
+                   collect-mutations-and-guards__@
+                   gxc#collect-mutations-and-guards__@)
+                  (%#define-runtime
+                   collect-mutations-and-guards
+                   gxc#collect-mutations-and-guards
+                   type:
+                   (%#ref gerbil/compiler/optimize-call~0~types#collect-mutations-and-guards)
+                   macro:
+                   @collect-mutations-and-guards))
+         (%#define-runtime check-splice! gxc#check-splice!)
+         (%#define-syntax
+          @collect-component-guard%
+          |gxc[:0:]#@collect-component-guard%|)
+         (%#define-runtime
+          __collect-component-guard%
+          gxc#__collect-component-guard%)
+         (%#define-runtime
+          collect-component-guard%
+          gxc#collect-component-guard%
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#collect-component-guard%)
+          macro:
+          @collect-component-guard%)
+         (%#define-runtime
+          check-component-operations
+          gxc#check-component-operations)
+         (%#define-runtime check-constructor-call! gxc#check-constructor-call!)
+         (%#define-runtime verify-call% gxc#verify-call%)
+         (%#define-runtime optimize-begin% gxc#optimize-begin%)
+         (%#define-runtime
+          specialize-procedure-argument
+          gxc#specialize-procedure-argument)
+         (%#define-runtime
+          specialize-procedure-arguments
+          gxc#specialize-procedure-arguments)
+         (%#define-runtime
+          specializer-domain-matches?
+          gxc#specializer-domain-matches?)
+         (%#define-runtime specializer-visible? gxc#specializer-visible?)
+         (%#define-runtime call-specializer::t gxc#call-specializer::t)
+         (%#define-runtime
+          call-specializer?
+          gxc#call-specializer?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer?))
+         (%#define-runtime
+          call-specializer-name
+          gxc#call-specializer-name
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-name))
+         (%#define-runtime
+          call-specializer-raw
+          gxc#call-specializer-raw
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-raw))
+         (%#define-runtime
+          call-specializer-arm
+          gxc#call-specializer-arm
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-arm))
+         (%#define-runtime
+          call-specializer-domain
+          gxc#call-specializer-domain
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-domain))
+         (%#define-runtime
+          call-specializer-bit
+          gxc#call-specializer-bit
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-bit))
+         (%#define-runtime
+          call-specializer-stricter
+          gxc#call-specializer-stricter
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-stricter))
+         (%#define-runtime
+          call-specializer-name-set!
+          gxc#call-specializer-name-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-name-set!))
+         (%#define-runtime
+          call-specializer-raw-set!
+          gxc#call-specializer-raw-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-raw-set!))
+         (%#define-runtime
+          call-specializer-unchecked-arm-set!
+          gxc#call-specializer-unchecked-arm-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-unchecked-arm-set!))
+         (%#define-runtime
+          call-specializer-unchecked-domain-set!
+          gxc#call-specializer-unchecked-domain-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-unchecked-domain-set!))
+         (%#define-runtime
+          call-specializer-bit-set!
+          gxc#call-specializer-bit-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-bit-set!))
+         (%#define-runtime
+          call-specializer-stricter-set!
+          gxc#call-specializer-stricter-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-stricter-set!))
+         (%#define-runtime
+          &call-specializer-name
+          gxc#&call-specializer-name
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-name))
+         (%#define-runtime
+          &call-specializer-raw
+          gxc#&call-specializer-raw
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-raw))
+         (%#define-runtime
+          &call-specializer-arm
+          gxc#&call-specializer-arm
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-arm))
+         (%#define-runtime
+          &call-specializer-domain
+          gxc#&call-specializer-domain
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-domain))
+         (%#define-runtime
+          &call-specializer-bit
+          gxc#&call-specializer-bit
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-bit))
+         (%#define-runtime
+          &call-specializer-stricter
+          gxc#&call-specializer-stricter
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-stricter))
+         (%#define-runtime
+          &call-specializer-name-set!
+          gxc#&call-specializer-name-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-name-set!))
+         (%#define-runtime
+          &call-specializer-raw-set!
+          gxc#&call-specializer-raw-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-raw-set!))
+         (%#define-runtime
+          &call-specializer-unchecked-arm-set!
+          gxc#&call-specializer-unchecked-arm-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-unchecked-arm-set!))
+         (%#define-runtime
+          &call-specializer-unchecked-domain-set!
+          gxc#&call-specializer-unchecked-domain-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-unchecked-domain-set!))
+         (%#define-runtime
+          &call-specializer-bit-set!
+          gxc#&call-specializer-bit-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-bit-set!))
+         (%#define-runtime
+          &call-specializer-stricter-set!
+          gxc#&call-specializer-stricter-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&call-specializer-stricter-set!))
+         (%#define-syntax call-specializer |gxc[:0:]#call-specializer|)
+         (%#define-syntax
+          @make-call-specializer
+          |gxc[:0:]#@make-call-specializer|)
+         (%#define-runtime __make-call-specializer gxc#__make-call-specializer)
+         (%#define-runtime
+          make-call-specializer
+          gxc#make-call-specializer
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#make-call-specializer)
+          macro:
+          @make-call-specializer)
+         (%#define-syntax
+          @call-specializer-arm-set!
+          |gxc[:0:]#@call-specializer-arm-set!|)
+         (%#define-runtime
+          __call-specializer-arm-set!
+          gxc#__call-specializer-arm-set!)
+         (%#define-runtime
+          call-specializer-arm-set!
+          gxc#call-specializer-arm-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-arm-set!)
+          macro:
+          @call-specializer-arm-set!)
+         (%#define-syntax
+          @call-specializer-domain-set!
+          |gxc[:0:]#@call-specializer-domain-set!|)
+         (%#define-runtime
+          __call-specializer-domain-set!
+          gxc#__call-specializer-domain-set!)
+         (%#define-runtime
+          call-specializer-domain-set!
+          gxc#call-specializer-domain-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#call-specializer-domain-set!)
+          macro:
+          @call-specializer-domain-set!)
+         (%#define-runtime
+          prepare-call-specializers
+          gxc#prepare-call-specializers)
+         (%#define-syntax
+          @visible-call-specializers
+          |gxc[:0:]#@visible-call-specializers|)
+         (%#define-runtime
+          __visible-call-specializers
+          gxc#__visible-call-specializers)
+         (%#define-runtime
+          visible-call-specializers
+          gxc#visible-call-specializers
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#visible-call-specializers)
+          macro:
+          @visible-call-specializers)
+         (%#define-runtime
+          specializer-operand-type
+          gxc#specializer-operand-type)
+         (%#define-syntax
+          @select-procedure-specializer
+          |gxc[:0:]#@select-procedure-specializer|)
+         (%#define-runtime
+          __select-procedure-specializer
+          gxc#__select-procedure-specializer)
+         (%#define-runtime
+          select-procedure-specializer
+          gxc#select-procedure-specializer
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#select-procedure-specializer)
+          macro:
+          @select-procedure-specializer)
          (%#define-runtime optimize-call% gxc#optimize-call%)
+         (%#define-runtime
+          unchecked-procedure-call
+          gxc#unchecked-procedure-call)
+         (%#define-runtime current-forwarded-rest gxc#current-forwarded-rest)
+         (%#define-runtime clause-forwarded-rest gxc#clause-forwarded-rest)
+         (%#define-runtime optimize-lambda-calls% gxc#optimize-lambda-calls%)
+         (%#define-runtime
+          optimize-case-lambda-calls%
+          gxc#optimize-case-lambda-calls%)
+         (%#define-runtime sole-rest-reference? gxc#sole-rest-reference?)
+         (%#define-runtime call-operand-type gxc#call-operand-type)
+         (%#define-runtime proper-apply-tail? gxc#proper-apply-tail?)
+         (%#define-runtime optimize-special-apply gxc#optimize-special-apply)
          (%#define-runtime optimize-special-cast gxc#optimize-special-cast)
+         (%#define-runtime
+          optimize-special-cast-to
+          gxc#optimize-special-cast-to)
+         (%#define-runtime
+          optimize-special-new-instance
+          gxc#optimize-special-new-instance)
+         (%#define-runtime optimize-interface-cast gxc#optimize-interface-cast)
+         (%#define-runtime
+          optimize-special-interface-prototype
+          gxc#optimize-special-interface-prototype)
          (%#define-runtime
           special-procedure-optimizers
           gxc#special-procedure-optimizers)
@@ -47,18 +760,35 @@ namespace: gxc
          (%#define-runtime
           !procedure::check-arguments
           gxc#!procedure::check-arguments)
+         (%#define-syntax
+          @primitive-initializer?
+          |gxc[:0:]#@primitive-initializer?|)
+         (%#define-runtime
+          __primitive-initializer?
+          gxc#__primitive-initializer?)
+         (%#define-runtime
+          primitive-initializer?
+          gxc#primitive-initializer?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#primitive-initializer?)
+          macro:
+          @primitive-initializer?)
+         (%#define-runtime fold-predicate gxc#fold-predicate)
          (%#define-runtime
           !primitive-predicate::optimize-call
           gxc#!primitive-predicate::optimize-call)
          (%#define-runtime
           !predicate::optimize-call
           gxc#!predicate::optimize-call)
-         (%#define-runtime
-          expression-no-side-effects?
-          gxc#expression-no-side-effects?)
          (%#define-runtime expression-type? gxc#expression-type?)
+         (%#define-runtime
+          nominal-argument-contract?
+          gxc#nominal-argument-contract?)
          (%#define-runtime incompatible-type? gxc#incompatible-type?)
          (%#define-runtime check-expression-type! gxc#check-expression-type!)
+         (%#define-runtime
+          lookup-constructor-method
+          gxc#lookup-constructor-method)
          (%#define-runtime
           !constructor::optimize-call
           gxc#!constructor::optimize-call)
@@ -82,18 +812,388 @@ namespace: gxc
           !case-lambda::optimize-call
           gxc#!case-lambda::optimize-call)
          (%#define-runtime
+          closed-keyword-arguments
+          gxc#closed-keyword-arguments)
+         (%#define-runtime
           !kw-lambda::optimize-call
           gxc#!kw-lambda::optimize-call)
-         (%#define-runtime !kw-lambda-split-args gxc#!kw-lambda-split-args)
          (%#define-runtime
           !kw-lambda-primary::optimize-call
           gxc#!kw-lambda-primary::optimize-call)
+         (%#define-syntax @lambda-cast-arm |gxc[:0:]#@lambda-cast-arm|)
+         (%#define-runtime __lambda-cast-arm gxc#__lambda-cast-arm)
+         (%#define-runtime
+          lambda-cast-arm
+          gxc#lambda-cast-arm
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#lambda-cast-arm)
+          macro:
+          @lambda-cast-arm)
+         (%#define-runtime
+          declared-implementation-arms
+          gxc#declared-implementation-arms)
+         (%#define-syntax @cast-source-arms |gxc[:0:]#@cast-source-arms|)
+         (%#define-runtime __cast-source-arms gxc#__cast-source-arms)
+         (%#define-runtime
+          cast-source-arms
+          gxc#cast-source-arms
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#cast-source-arms)
+          macro:
+          @cast-source-arms)
+         (%#define-syntax @callable-cast-arms |gxc[:0:]#@callable-cast-arms|)
+         (%#define-runtime __callable-cast-arms gxc#__callable-cast-arms)
+         (%#define-runtime
+          callable-cast-arms
+          gxc#callable-cast-arms
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#callable-cast-arms)
+          macro:
+          @callable-cast-arms)
+         (%#define-syntax
+          @accepts-positional-arity?
+          |gxc[:0:]#@accepts-positional-arity?|)
+         (%#define-runtime
+          __accepts-positional-arity?
+          gxc#__accepts-positional-arity?)
+         (%#define-runtime
+          accepts-positional-arity?
+          gxc#accepts-positional-arity?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#accepts-positional-arity?)
+          macro:
+          @accepts-positional-arity?)
+         (%#define-syntax
+          @callable-cast-mismatch
+          |gxc[:0:]#@callable-cast-mismatch|)
+         (%#define-runtime
+          __callable-cast-mismatch
+          gxc#__callable-cast-mismatch)
+         (%#define-runtime
+          callable-cast-mismatch
+          gxc#callable-cast-mismatch
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#callable-cast-mismatch)
+          macro:
+          @callable-cast-mismatch)
+         (%#define-syntax
+          @quantified-cast-mismatch
+          |gxc[:0:]#@quantified-cast-mismatch|)
+         (%#define-runtime
+          __quantified-cast-mismatch
+          gxc#__quantified-cast-mismatch)
+         (%#define-runtime
+          quantified-cast-mismatch
+          gxc#quantified-cast-mismatch
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#quantified-cast-mismatch)
+          macro:
+          @quantified-cast-mismatch)
+         (%#define-runtime check-erased-callable! gxc#check-erased-callable!)
+         (%#define-runtime quantified-input? gxc#quantified-input?)
+         (%#define-runtime operand-type-term gxc#operand-type-term)
+         (%#define-runtime fn-call-arm gxc#fn-call-arm)
+         (%#define-runtime !fn::return-type gxc#!fn::return-type)
+         (%#define-runtime result-context-bindings gxc#result-context-bindings)
+         (%#define-syntax
+          @quantified-call-result
+          |gxc[:0:]#@quantified-call-result|)
+         (%#begin (%#define-runtime
+                   __quantified-call-result__%
+                   gxc#__quantified-call-result__%)
+                  (%#begin (%#define-runtime
+                            __quantified-call-result__0
+                            gxc#__quantified-call-result__0)
+                           (%#define-runtime
+                            __quantified-call-result
+                            gxc#__quantified-call-result)))
+         (%#begin (%#define-runtime
+                   quantified-call-result__%
+                   gxc#quantified-call-result__%)
+                  (%#begin (%#define-runtime
+                            quantified-call-result__0
+                            gxc#quantified-call-result__0)
+                           (%#define-runtime
+                            quantified-call-result
+                            gxc#quantified-call-result
+                            type:
+                            (%#ref gerbil/compiler/optimize-call~0~types#quantified-call-result)
+                            macro:
+                            @quantified-call-result)))
+         (%#define-syntax
+          @quantified-application-type
+          |gxc[:0:]#@quantified-application-type|)
+         (%#begin (%#define-runtime
+                   __quantified-application-type__%
+                   gxc#__quantified-application-type__%)
+                  (%#begin (%#define-runtime
+                            __quantified-application-type__0
+                            gxc#__quantified-application-type__0)
+                           (%#define-runtime
+                            __quantified-application-type__1
+                            gxc#__quantified-application-type__1)
+                           (%#define-runtime
+                            __quantified-application-type
+                            gxc#__quantified-application-type)))
+         (%#begin (%#define-runtime
+                   quantified-application-type__%
+                   gxc#quantified-application-type__%)
+                  (%#begin (%#define-runtime
+                            quantified-application-type__0
+                            gxc#quantified-application-type__0)
+                           (%#define-runtime
+                            quantified-application-type__1
+                            gxc#quantified-application-type__1)
+                           (%#define-runtime
+                            quantified-application-type
+                            gxc#quantified-application-type
+                            type:
+                            (%#ref gerbil/compiler/optimize-call~0~types#quantified-application-type)
+                            macro:
+                            @quantified-application-type)))
+         (%#begin (%#define-runtime
+                   !forall::return-type__%
+                   gxc#!forall::return-type__%)
+                  (%#begin (%#define-runtime
+                            !forall::return-type__0
+                            gxc#!forall::return-type__0)
+                           (%#define-runtime
+                            !forall::return-type
+                            gxc#!forall::return-type)))
+         (%#define-runtime
+          !forall::apply-return-type
+          gxc#!forall::apply-return-type)
+         (%#define-runtime !forall::optimize-call gxc#!forall::optimize-call)
+         (%#define-syntax
+          @instantiate-method-implementation
+          |gxc[:0:]#@instantiate-method-implementation|)
+         (%#define-runtime
+          __instantiate-method-implementation
+          gxc#__instantiate-method-implementation)
+         (%#define-runtime
+          instantiate-method-implementation
+          gxc#instantiate-method-implementation
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#instantiate-method-implementation)
+          macro:
+          @instantiate-method-implementation)
+         (%#define-runtime
+          check-interface-implementation!
+          gxc#check-interface-implementation!)
+         (%#define-syntax
+          @check-callable-cast!
+          |gxc[:0:]#@check-callable-cast!|)
+         (%#begin (%#define-runtime
+                   __check-callable-cast!__%
+                   gxc#__check-callable-cast!__%)
+                  (%#begin (%#define-runtime
+                            __check-callable-cast!__0
+                            gxc#__check-callable-cast!__0)
+                           (%#define-runtime
+                            __check-callable-cast!
+                            gxc#__check-callable-cast!)))
+         (%#begin (%#define-runtime
+                   check-callable-cast!__%
+                   gxc#check-callable-cast!__%)
+                  (%#begin (%#define-runtime
+                            check-callable-cast!__0
+                            gxc#check-callable-cast!__0)
+                           (%#define-runtime
+                            check-callable-cast!
+                            gxc#check-callable-cast!
+                            type:
+                            (%#ref gerbil/compiler/optimize-call~0~types#check-callable-cast!)
+                            macro:
+                            @check-callable-cast!)))
+         (%#define-syntax @fn-union? |gxc[:0:]#@fn-union?|)
+         (%#define-runtime __fn-union? gxc#__fn-union?)
+         (%#define-runtime
+          fn-union?
+          gxc#fn-union?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#fn-union?)
+          macro:
+          @fn-union?)
+         (%#define-runtime single-fn-member gxc#single-fn-member)
+         (%#define-syntax
+          @check-fn-union-call!
+          |gxc[:0:]#@check-fn-union-call!|)
+         (%#define-runtime __check-fn-union-call! gxc#__check-fn-union-call!)
+         (%#define-runtime
+          check-fn-union-call!
+          gxc#check-fn-union-call!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#check-fn-union-call!)
+          macro:
+          @check-fn-union-call!)
+         (%#define-runtime check-fn-union-proof! gxc#check-fn-union-proof!)
+         (%#define-runtime
+          optimize-call-annotation%
+          gxc#optimize-call-annotation%)
+         (%#define-runtime verify-soft-return! gxc#verify-soft-return!)
+         (%#define-syntax
+          @apply-check-return-type-begin-annotation%
+          |gxc[:0:]#@apply-check-return-type-begin-annotation%|)
+         (%#define-runtime
+          __apply-check-return-type-begin-annotation%
+          gxc#__apply-check-return-type-begin-annotation%)
          (%#define-runtime
           apply-check-return-type-begin-annotation%
-          gxc#apply-check-return-type-begin-annotation%)
-         (%#define-runtime check-return-type! gxc#check-return-type!)
+          gxc#apply-check-return-type-begin-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#apply-check-return-type-begin-annotation%)
+          macro:
+          @apply-check-return-type-begin-annotation%)
+         (%#define-runtime ::contextual-result::t gxc#::contextual-result::t)
+         (%#define-runtime
+          ::contextual-result?
+          gxc#::contextual-result?
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::contextual-result?))
+         (%#define-runtime
+          ::contextual-result-expected
+          gxc#::contextual-result-expected
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::contextual-result-expected))
+         (%#define-runtime
+          ::contextual-result-projections
+          gxc#::contextual-result-projections
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::contextual-result-projections))
+         (%#define-runtime
+          ::contextual-result-expected-set!
+          gxc#::contextual-result-expected-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::contextual-result-expected-set!))
+         (%#define-runtime
+          ::contextual-result-unchecked-projections-set!
+          gxc#::contextual-result-unchecked-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::contextual-result-unchecked-projections-set!))
+         (%#define-runtime
+          &::contextual-result-expected
+          gxc#&::contextual-result-expected
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::contextual-result-expected))
+         (%#define-runtime
+          &::contextual-result-projections
+          gxc#&::contextual-result-projections
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::contextual-result-projections))
+         (%#define-runtime
+          &::contextual-result-expected-set!
+          gxc#&::contextual-result-expected-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::contextual-result-expected-set!))
+         (%#define-runtime
+          &::contextual-result-unchecked-projections-set!
+          gxc#&::contextual-result-unchecked-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#&::contextual-result-unchecked-projections-set!))
+         (%#define-syntax ::contextual-result |gxc[:0:]#::contextual-result|)
+         (%#define-syntax
+          @make-::contextual-result
+          |gxc[:0:]#@make-::contextual-result|)
+         (%#begin (%#define-runtime
+                   __make-::contextual-result__%
+                   gxc#__make-::contextual-result__%)
+                  (%#define-runtime
+                   __make-::contextual-result__@
+                   gxc#__make-::contextual-result__@)
+                  (%#define-runtime
+                   __make-::contextual-result
+                   gxc#__make-::contextual-result
+                   checked-entry:
+                   (%#quote-syntax make-::contextual-result)))
+         (%#begin (%#define-runtime
+                   make-::contextual-result__%
+                   gxc#make-::contextual-result__%)
+                  (%#define-runtime
+                   make-::contextual-result__@
+                   gxc#make-::contextual-result__@)
+                  (%#define-runtime
+                   make-::contextual-result
+                   gxc#make-::contextual-result
+                   type:
+                   (%#ref gerbil/compiler/optimize-call~0~types#make-::contextual-result)
+                   macro:
+                   @make-::contextual-result))
+         (%#define-syntax
+          @::contextual-result-projections-set!
+          |gxc[:0:]#@::contextual-result-projections-set!|)
+         (%#define-runtime
+          __::contextual-result-projections-set!
+          gxc#__::contextual-result-projections-set!)
+         (%#define-runtime
+          ::contextual-result-projections-set!
+          gxc#::contextual-result-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#::contextual-result-projections-set!)
+          macro:
+          @::contextual-result-projections-set!)
+         (%#define-runtime
+          ::contextual-result-bind-methods!
+          gxc#::contextual-result-bind-methods!)
+         (%#define-syntax
+          @apply-contextual-result
+          |gxc[:0:]#@apply-contextual-result|)
+         (%#begin (%#define-runtime
+                   __apply-contextual-result__%
+                   gxc#__apply-contextual-result__%)
+                  (%#define-runtime
+                   __apply-contextual-result__@
+                   gxc#__apply-contextual-result__@)
+                  (%#define-runtime
+                   __apply-contextual-result
+                   gxc#__apply-contextual-result
+                   checked-entry:
+                   (%#quote-syntax apply-contextual-result)))
+         (%#begin (%#define-runtime
+                   apply-contextual-result__%
+                   gxc#apply-contextual-result__%)
+                  (%#define-runtime
+                   apply-contextual-result__@
+                   gxc#apply-contextual-result__@)
+                  (%#define-runtime
+                   apply-contextual-result
+                   gxc#apply-contextual-result
+                   type:
+                   (%#ref gerbil/compiler/optimize-call~0~types#apply-contextual-result)
+                   macro:
+                   @apply-contextual-result))
+         (%#define-runtime
+          contextual-result-annotation%
+          gxc#contextual-result-annotation%)
+         (%#define-syntax
+          @contextual-result-call%
+          |gxc[:0:]#@contextual-result-call%|)
+         (%#define-runtime
+          __contextual-result-call%
+          gxc#__contextual-result-call%)
+         (%#define-runtime
+          contextual-result-call%
+          gxc#contextual-result-call%
+          type:
+          (%#ref gerbil/compiler/optimize-call~0~types#contextual-result-call%)
+          macro:
+          @contextual-result-call%)
+         (%#begin (%#define-runtime
+                   check-return-type!__%
+                   gxc#check-return-type!__%)
+                  (%#begin (%#define-runtime
+                            check-return-type!__0
+                            gxc#check-return-type!__0)
+                           (%#define-runtime
+                            check-return-type!
+                            gxc#check-return-type!
+                            type:
+                            (%#ref gerbil/compiler/optimize-call~0~types#check-return-type!))))
+         (%#define-runtime guarded-value gxc#guarded-value)
          (%#define-runtime optimize-if% gxc#optimize-if%)
          (%#define-runtime
           check-contract-violation!
-          gxc#check-contract-violation!))
+          gxc#check-contract-violation!)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-call~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-call~0"))

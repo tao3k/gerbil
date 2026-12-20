@@ -83,6 +83,13 @@
 
 (def stream-socket-test
   (test-suite "stream sockets"
+    (test-case "stream listeners reject malformed socket options"
+      (let (addr (InetAddress localhost4 0))
+        (for-each
+          (lambda (options)
+            (check-exception (Socket-close (stream-listen addr sockopts: options))
+                             contract-violation-error?))
+          [[SOL_SOCKET.SO_REUSEADDR] [[#f . 1]]])))
     (test-case "tcp echo"
       (let* ((input "the quick brown fox jumped over the fence")
              (srv (tcp-listen echo-server-address))

@@ -5,9 +5,9 @@
         :std/interface
         :std/iter/interface
         :std/iter/iterators)
-(export Deque Deque?
+(export DequeOf Deque Deque?
         make-Deque
-        Deque-length
+        deque-length
         deque-empty?
         push-front! pop-front! peek-front
         push-back! pop-back! peek-back
@@ -21,126 +21,139 @@
   (not safe))
 
 (deftype @Node Node)
-(defstruct Node (e (prev :- @Node) (next :- @Node))
-  constructor: :init!
+(defstruct Node
+  (e
+   (prev :- (Maybe @Node))
+   (next :- (Maybe @Node)))
   final: #t)
 
-(defmethod {:init! Node}
-  (lambda (self e)
-    (struct-instance-init! self e)))
+(deftemplate {T} DequeOf
+  (struct ()
+    ((front  :- (Maybe Node))
+     (back   :- (Maybe Node))
+     (length : :fixnum))
+    constructor: :init!
+    final: #t))
 
-(def (make-Node/prev e (prev :- Node))
-  (let (new (make-Node e))
-    (using (new :- Node)
-      (set! new.prev prev)
-      (set! prev.next new)
-      new)))
+(definstance Deque (DequeOf :t))
 
-(def (make-Node/next e (next :- Node))
-  (let (new (make-Node e))
-    (using (new :- Node)
-      (set! new.next next)
-      (set! next.prev new)
-      new)))
-
-(defstruct Deque ((front :- Node)
-                  (back  :- Node)
-                  (length :- :fixnum))
-  constructor: :init!
-  final: #t)
-
-(defmethod {:init! Deque}
+(defmethod {:init! DequeOf::template}
   (lambda (self)
-    (struct-instance-init! self #f #f 0)))
+    (set! self.length 0)))
 
-(def (deque-empty? (dq : Deque))
+(def {T} (deque-length (dq : (DequeOf T)))
+  => :fixnum
+  dq.length)
+
+(def {T} (deque-empty? (dq : (DequeOf T)))
   => :boolean
   (zero? dq.length))
 
-(def (push-front! (dq : Deque) v)
-  (let (new (if dq.front
-              (make-Node/next v dq.front)
-              (make-Node v)))
-    (set! dq.front new)
-    (unless dq.back
+(def {T} (push-front! (dq : (DequeOf T))
+                      (v  : T))
+  => :void
+  (let* ((end dq.front) (new (Node v #f end)))
+    (if end
+      (set! end.prev new)
       (set! dq.back new))
+    (set! dq.front new)
     (set! dq.length (fx1+ dq.length))))
 
-(def (push-back! (dq : Deque) v)
-  (let (new (if dq.back
-              (make-Node/prev v dq.back)
-              (make-Node v)))
-    (set! dq.back new)
-    (unless dq.front
+(def {T} (push-back! (dq : (DequeOf T))
+                     (v  : T))
+  => :void
+  (let* ((end dq.back) (new (Node v end #f)))
+    (if end
+      (set! end.next new)
       (set! dq.front new))
+    (set! dq.back new)
     (set! dq.length (fx1+ dq.length))))
 
-(def (pop-front! (dq : Deque) (default absent-obj))
-  (cond
-   (dq.front
-    => (lambda (front)
-         (let (next (&Node-next front))
-           (set! dq.front next)
-           (if next
-             (set! (&Node-prev next) #f)
-             (set! dq.back #f))
-           (set! dq.length (fx1- dq.length))
-           (&Node-e front))))
-   ((eq? default absent-obj)
-    (raise-context-error pop-front! "Cannot pop; empty deque" dq))
-   (else default)))
+(def (unlink-front! (dq  :- DequeOf::template)
+                     (end :- Node))
+  (let (adjacent end.next)
+    (set! dq.front adjacent)
+    (if adjacent
+      (set! adjacent.prev #f)
+      (set! dq.back #f))
+    (set! dq.length (fx1- dq.length))
+    end.e))
 
-(def (pop-back! (dq : Deque) (default absent-obj))
-  (cond
-   (dq.back
-    => (lambda ((back :- Node))
-         (using (prev back.prev :- Node)
-           (set! dq.back prev)
-           (if prev
-             (set! prev.next #f)
-             (set! dq.front #f))
-           (set! dq.length (fx1- dq.length))
-           back.e)))
-   ((eq? default absent-obj)
-    (raise-context-error pop-back! "Cannot pop; empty deque" dq))
-   (else default)))
+(def (unlink-back! (dq  :- DequeOf::template)
+                     (end :- Node))
+  (let (adjacent end.prev)
+    (set! dq.back adjacent)
+    (if adjacent
+      (set! adjacent.next #f)
+      (set! dq.front #f))
+    (set! dq.length (fx1- dq.length))
+    end.e))
 
-(def (peek-front (dq : Deque) (default absent-obj))
-  (cond
-   (dq.front => &Node-e)
-   ((eq? default absent-obj)
-    (raise-context-error peek-front "Cannot peek; empty deque" dq))
-   (else default)))
+(def* {T D} pop-front!
+  (((dq : (DequeOf T)))
+   => (:- T)
+   (let (end dq.front)
+     (if end (unlink-front! dq end)
+       (raise-context-error pop-front! "Cannot pop; empty deque" dq))))
+  (((dq : (DequeOf T)) (default : D))
+   => (:- (U T D))
+   (let (end dq.front)
+     (if end (unlink-front! dq end) default))))
 
-(def (peek-back (dq : Deque) (default absent-obj))
-  (cond
-   (dq.back => &Node-e)
-   ((eq? default absent-obj)
-    (raise-context-error peek-back "Cannot peek; empty deque" dq))
-   (else default)))
+(def* {T D} pop-back!
+  (((dq : (DequeOf T)))
+   => (:- T)
+   (let (end dq.back)
+     (if end (unlink-back! dq end)
+       (raise-context-error pop-back! "Cannot pop; empty deque" dq))))
+  (((dq : (DequeOf T)) (default : D))
+   => (:- (U T D))
+   (let (end dq.back)
+     (if end (unlink-back! dq end) default))))
 
-(def (deque->list (dq : Deque))
-  => :list
-  (let lp ((n dq.back :- Node) (r [] :- :list))
-    => :list
+(def* {T D} peek-front
+  (((dq : (DequeOf T)))
+   => (:- T)
+   (let (end dq.front)
+     (if end end.e
+       (raise-context-error peek-front "Cannot peek; empty deque" dq))))
+  (((dq : (DequeOf T)) (default : D))
+   => (:- (U T D))
+   (let (end dq.front)
+     (if end end.e default))))
+
+(def* {T D} peek-back
+  (((dq : (DequeOf T)))
+   => (:- T)
+   (let (end dq.back)
+     (if end end.e
+       (raise-context-error peek-back "Cannot peek; empty deque" dq))))
+  (((dq : (DequeOf T)) (default : D))
+   => (:- (U T D))
+   (let (end dq.back)
+     (if end end.e default))))
+
+(def {T} (deque->list (dq : (DequeOf T)))
+  => (:- (List T))
+  (let lp ((n dq.back :- (Maybe Node)) (r []))
     (if n
       (lp n.prev (cons n.e r))
       r)))
 
-(def (deque-copy (dq : Deque))
+;; Only the snapshot iterators consume this private copy.
+(def {T} (deque-copy (dq : (DequeOf T)))
   => Deque
   (let (new (make-Deque))
-    (let lp ((n dq.front :- Node))
+    (let lp ((n dq.front :- (Maybe Node)))
       (when n
-        (using (n :- Node)
-          (push-back! new n.e)
-          (lp n.next))))
+        (push-back! new n.e)
+        (lp n.next)))
     new))
 
-(defstruct DequeFrontIterator ((dq :- Deque))
+(defstruct DequeFrontIterator ((dq :- DequeOf::template))
   final: #t)
 
-(defstruct DequeBackIterator ((dq :- Deque))
+(defstruct DequeBackIterator ((dq :- DequeOf::template))
   final: #t)
 
 (implement Iterator DequeFrontIterator
@@ -157,23 +170,23 @@
        #!eof
        (pop-back! self.dq)))))
 
-(def (in-deque-front (dq : Deque))
+(def {T} (in-deque-front (dq : (DequeOf T)))
   => Iterator
   (Iterator (make-DequeFrontIterator (deque-copy dq))))
 
-(def (in-deque-back (dq : Deque))
+(def {T} (in-deque-back (dq : (DequeOf T)))
   => Iterator
   (Iterator (make-DequeBackIterator (deque-copy dq))))
 
-(def (in-deque-front! (dq : Deque))
+(def {T} (in-deque-front! (dq : (DequeOf T)))
   => Iterator
   (Iterator (make-DequeFrontIterator dq)))
 
-(def (in-deque-back! (dq : Deque))
+(def {T} (in-deque-back! (dq : (DequeOf T)))
   => Iterator
   (Iterator (make-DequeBackIterator dq)))
 
-(implement Iterable Deque
+(implement Iterable DequeOf::template
   (iter
    (lambda (self)
      (in-deque-front! self))))

@@ -236,27 +236,29 @@
 
 ;; canonical address format:
 ;; domain:<address-string>
+(definstance AddressParsers (Table :string (Fn (:string) Address)))
+
 (def domain-table
-  (hash
-   ("ip4"   __string->ip4-address)
-   ("ip6"   __string->ip6-address)
-   ("inet4" __string->inet4-address)
-   ("inet6" __string->inet6-address)
-   ("dns"   __string->dns-address)
-   ("unix"  make-UnixAddress)))
+  (:> AddressParsers
+      (plist->hash-table-string
+       ["ip4"   __string->ip4-address
+        "ip6"   __string->ip6-address
+        "inet4" __string->inet4-address
+        "inet6" __string->inet6-address
+        "dns"   __string->dns-address
+        "unix"  make-UnixAddress])))
 
 (def (string->address (addr : :string))
   => Address
-  (: (cond
-      ((string-index addr #\:)
-       => (lambda (x)
-            (let* ((domain (substring addr 0 x))
-                   (body (substring addr (fx1+ x) (string-length addr))))
-              (cond
-               ((hash-get domain-table domain)
-                => (cut <> body))
-               (else
-                (raise-bad-argument string->address "unknown domain" addr))))))
-      (else
-       (raise-bad-argument string->address "not a canonical address" addr)))
-     Address))
+  (cond
+   ((string-index addr #\:)
+    => (lambda (x)
+         (let (domain (substring addr 0 x))
+           (cond
+            ((domain-table.ref domain #f)
+             => (lambda (parse)
+                  (parse (substring addr (fx1+ x) (string-length addr)))))
+            (else
+             (raise-bad-argument string->address "unknown domain" addr))))))
+   (else
+    (raise-bad-argument string->address "not a canonical address" addr))))

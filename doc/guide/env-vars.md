@@ -1,76 +1,88 @@
-# Environment Variables
-
-Gerbil uses a few environment variables, which affect the behaviour of the runtime
-and toolchain.
+# Environment variables
 
 ## GERBIL_PATH
 
-This is the root of your Gerbil workspace, which is the read-write
-component of the system. If it's not set, then it defaults to `~/.gerbil`.
+The workspace holds libraries, executables, and package sources. Its
+default is `~/.gerbil`. From a directory containing `gerbil.pkg`, project
+commands such as `gerbil build` use `.gerbil` under that directory unless
+you set `GERBIL_PATH` explicitly.
 
-The runtime adds `$GERBIL_PATH/lib` as the second component of the
-runtime load path.
+To run another command in the project environment, use `gerbil env`.
+For instance, `gerbil env gxi` picks up the libraries you just built.
+The following expressions are useful when diagnosing a mismatched
+installation or a stale import.
 
-The toolchain uses `$GERBIL_PATH` as default artifact output directory:
-- `gxc` outputs compiled modules to `$GERBIL_PATH/lib`, unless otherwise
-  instructed.
-- `:std/make` outputs compiled modules to `$GERBIL_PATH/lib` and binaries
-  to `$GERBIL_PATH/bin`, unless otherwise instructed.
+```scheme
+(gerbil-home)                         ; installation
+(gerbil-path)                         ; workspace
+(load-path)                           ; module search order
+```
+
+By default `gxc` writes compiled libraries to `$GERBIL_PATH/lib`.
+`:std/make` also places executables in `$GERBIL_PATH/bin`.
 
 ## GERBIL_LOADPATH
 
-This is a colon separated list of directories to be appended to the
-runtime load path.  You can use this for loading site specific
-libraries. By default it's unset, which is equivalent to an empty
-value.
+At startup an installed runtime searches the following directories
+in order.
 
-## GERBIL_GXC
+1. Entries in `GERBIL_LOADPATH`, from left to right, separated by colons.
+   Empty entries are ignored.
+2. The workspace's `lib` directory.
+3. The installation's `lib` directory.
 
-This is the program name or path to the `gxc` compiler executable;
-defaults to `gxc` (or to full path to `gxc`, on a Nix build).
-Currently it is only used by `std/make` and `std/build-script`,
-and only when building software in parallel (which is now the default,
-but can be disabled with the `GERBIL_BUILD_CORES` variable below).
+For example, to try a library from a second checkout ahead of the
+installed version, run
 
-## GERBIL_GCC
+```sh
+GERBIL_LOADPATH="$PWD/.gerbil/lib${GERBIL_LOADPATH:+:$GERBIL_LOADPATH}" gxi
+```
 
-This is the program name or path to `gcc`; defaults to `gcc` resolving from your `$PATH`..
+In a running session, `add-load-path!` prepends directories.
+Changing the path doesn't replace modules already loaded into the process.
+See [Reload](./shell.md#reload).
 
-::: tip Note
-If you have configured Gerbil with `--enable-c++`, you should set `GERBIL_GCC=g++`.
-:::
-
-## GERBIL_AR
-
-This is the program name or path to the `ar` executable; defaults to
-`ar` resolving from your `$PATH`.
+The Gerbil source tree's `./run.sh` sets up a separate build environment.
+It points `GERBIL_LOADPATH` at the build library and omits the user
+workspace from the default search path.
 
 ## GERBIL_BUILD_CORES
 
-This is the number of cores that `std/make` and `std/build-script` will use
-when building Gerbil programs, by spawning accordingly many compiler processes in parallel,
-(mostly instances of `gxc`, `gsc` and `gcc`).
-If a `parallel:` argument is provided to `make` or `defbuild-script`,
-it will take precedence over this variable.
-If no such argument is provided and the variable is undefined or invalid,
-the number of cores present is auto-detected from the Operating System and used.
+For a project built with `:std/make` set the job count in the environment.
 
-You can wholly disable parallelism by exporting `GERBIL_BUILD_CORES=0`,
-at which point the Gerbil part of compilation will be done in the current process.
-By contrast, `GERBIL_BUILD_CORES=1` enforces use of subprocesses for Gerbil compilation,
-even though only one process will be run at once.
+```sh
+GERBIL_BUILD_CORES=6 gerbil build
+```
+
+With the default settings, an unset variable or zero runs Gerbil
+compilation in the builder. A positive count lets it run compiler
+processes, even if the limit is one. A build script can specify its
+own count with `parallelize:`.
+
+For the Gerbil distribution itself, `make -j6` passes the job count to
+the build. An explicit setting such as `GERBIL_BUILD_CORES=6 make stdlib`
+also works.
+
+## Compiler tools
+
+| Variable | Purpose |
+| --- | --- |
+| `GERBIL_GXC` | Gerbil compiler invoked by the build system |
+| `GERBIL_GSC` | Gambit compiler used to generate native code |
+| `GERBIL_GCC` | C compiler driver |
+| `GERBIL_AR` | Archiver for static libraries |
+
+If you override a compiler, keep the generated code, headers and runtime
+libraries compatible. In particular, use the Gambit compiler that was
+built with your Gerbil installation.
 
 ## GERBIL_PKG_GIT_USER
 
-If this variable is set, `gxpkg` will clone packages using `git` over
-ssh instead of https.
-
-Set this if you want to access private repose.
+When this variable is set the [package manager](./package-manager.md)
+clones repositories over SSH as `git@host`. Otherwise it uses HTTPS.
 
 ## GERBIL_TAGS_FORMAT
 
-This variable is consulted by the `gxtags` tool when generating TAGS.
-It can have the value `emacs` for emacs TAGS or `vim` for vi/vim/neovim TAGS.
-
-If unset, the default format is `emacs`, so you should set this if you
-are a vim user.
+`gerbil tags` uses `emacs` by default. Set `GERBIL_TAGS_FORMAT=vim`
+for vi-style tags or choose the format for one invocation with
+`gerbil tags -t vim -o tags`.

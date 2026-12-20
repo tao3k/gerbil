@@ -63,9 +63,9 @@
    (parent           :? Token := #f)
    (local-hello      :  :u8vector := #u8())
    (peer-hello       :  :u8vector := #u8())
-   (local-bundle     :  :list := [])
+   (local-bundle     :  (List :u8vector) := [])
    (local-tokens     :  :vector := #())
-   (peer-bundle      :  :list := [])
+   (peer-bundle      :  (List :u8vector) := [])
    (selection        :? AuthCandidate := #f)
    (local-selection  :? Token := #f)
    (expire           :  :integer := 0)
@@ -162,13 +162,12 @@
         (raise-bad-argument make-handshake "Invalid initiator peer or required expiration"))
       (socket.set-input-timeout! timeo)
       (socket.set-output-timeout! timeo)
-      (using (self (Handshake socket: socket reader: (socket.reader) writer: (socket.writer)
-                              context: context host: host expected-peer: peer
-                              initiator?: initiator? unix?: unix? deadline: deadline
-                              adaptive?: (and initiator? adaptive?) auth-window: config.connection-ttl
-                              headroom: (auth-headroom start config.handshake-timeout)
-                              min-auth-expire: min-auth-expire limits: limits output-limits: limits parent: auth)
-                   :- Handshake)
+      (let (self (Handshake socket: socket reader: (socket.reader) writer: (socket.writer)
+                            context: context host: host expected-peer: peer
+                            initiator?: initiator? unix?: unix? deadline: deadline
+                            adaptive?: (and initiator? adaptive?) auth-window: config.connection-ttl
+                            headroom: (auth-headroom start config.handshake-timeout)
+                            min-auth-expire: min-auth-expire limits: limits output-limits: limits parent: auth))
         (unless unix?
           (unless (is-TLS? socket)
             (raise-bad-argument make-handshake "TCP requires TLS"))
@@ -247,7 +246,7 @@
   (handshake-check-live! self)
   (let (bytes (make-u8vector frame-header-size))
     (self.reader.read bytes 0 frame-header-size frame-header-size)
-    (using (header (decode-frame-header bytes limits: self.limits) :- FrameHeader)
+    (let (header (decode-frame-header bytes limits: self.limits))
       (unless (or (fx= header.type expected) (fx= header.type frame-reject))
         (raise-io-error handshake-read! "Unexpected handshake frame" header.type expected))
       (let* ((size header.payload-length)
@@ -385,11 +384,10 @@
 (def (handshake-authenticate! (self : Handshake))
   => :boolean
   (with-handshake-step self 'identified 'authenticated
-    (using (selection
-            (select-auth-candidate self.context (decode-auth-bundle self.peer-bundle)
-                                   self.peer self.host proto:/network/connect self.min-auth-expire self.headroom
-                                   (current-time-seconds))
-            :- AuthSelection)
+    (let (selection
+          (select-auth-candidate self.context (decode-auth-bundle self.peer-bundle)
+                                 self.peer self.host proto:/network/connect self.min-auth-expire self.headroom
+                                 (current-time-seconds)))
       (if selection.candidate
         (begin (set! self.selection selection.candidate) #t)
         (handshake-reject! self selection.reason)))))

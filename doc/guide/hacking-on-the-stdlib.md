@@ -1,33 +1,61 @@
-# Hacking on the Standard Library
+# Working on the standard library
 
-Gerbil is a growing project and your contributions are welcome!
+Use the compiler, libraries and test runner from the same checkout.
+An installed `gxi` will quite happily load yesterday's version of the
+module you just edited.
 
-When working on modifications to the standard library, it's common to encounter errors
-such as:
+## Start from a built tree
 
-```
-*** ERROR IN gx#core-expand-import%__% -- 
-*** ERROR IN "file.ss"@1.9
---- Syntax Error: Cannot find library module
-... form:   :std/my/module
-```
-This typically because the `gxi` or `gxc` being used is looking at the installed
-standard library which will not contain your changes. To address this, run your
-environment with the `build.sh` script after building.
+Follow [Build from source](./README.md#build_from_source) through
+`make`. You can leave your system installation alone. From the root
+of the checkout, try
 
-Example build:
-
-```shell
-./build.sh
+```sh
+./run.sh gxi -e '(displayln (gerbil-version-string)) (displayln (load-path))'
+./run.sh
 ```
 
-To test your local changes rebuild the stdlib and then use the locally built `gxi` with
-the following commands:
+`./run.sh` sets up the build's runtime, compiler and load path. It
+preserves the working directory. With no arguments it starts `gxi`.
+The interactive shell still reads your personal initialization file.
 
-```shell
-./build.sh stdlib
-./build.sh env gxi ../your-test-file.ss
+## Change a module
+
+Suppose you're working on `:std/struct/queue`. Its implementation is
+`src/std/struct/queue.ss`. Check that the source reads and expands,
+then rebuild the library and run the test module.
+
+```sh
+export GERBIL_BUILD_CORES=6
+./check-syntax.sh src/std/struct/queue.ss
+make stdlib
+./build.sh test std/struct/queue-test.ss
 ```
-**NOTE:** the execution environment when using `./build.sh env` is in the `src/` folder
-in the root of the Gerbil repo. Absolute paths work as normal, but relative paths must
-be adjusted for `PWD` change.
+
+The syntax check runs the checkout's expander, so it needs a working
+build of the imports. For an included file, check its enclosing module.
+Add new library modules to `src/std/build-spec.ss` so that a clean
+build will find them too.
+
+## Test a change
+
+Test paths are relative to `src/`. A trailing `/...` descends into
+subdirectories.
+
+```sh
+./build.sh test --parallel 6 std/struct/...
+./build.sh test std/...
+```
+
+The runner loads test sources directly. Editing only a test doesn't
+require a rebuild. If you changed the compiler or the prelude, rebuild
+the dependent stages in order.
+
+```sh
+make stage1
+make stdlib
+make tools
+```
+
+Each stage can use multiple cores. Let one stage finish before starting
+the next in the same build directory.

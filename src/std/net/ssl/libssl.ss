@@ -443,7 +443,9 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
 {
  int r;
  X509 *x509 = NULL;
- X509_NAME * name;
+ X509_NAME *name;
+ GENERAL_NAMES *names = NULL;
+ GENERAL_NAME *dns = NULL;
 
  SSL_CTX *ctx = SSL_CTX_new(TLS_method());
  if (!ctx) {
@@ -465,7 +467,16 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
   goto error;
  }
 
- if (X509_set_pubkey(x509, pkey) != 1 ||
+ /* Publish the DID-derived DNS name for TLS hostname verification. */
+ names = sk_GENERAL_NAME_new_null();
+ dns = a2i_GENERAL_NAME(NULL, NULL, NULL, GEN_DNS, hostname, 0);
+ if (!names || !dns || !sk_GENERAL_NAME_push(names, dns)) {
+  goto error;
+ }
+ dns = NULL; /* names owns the entry */
+ if (X509_set_version(x509, 2) != 1 ||
+     X509_add1_ext_i2d(x509, NID_subject_alt_name, names, 0, 0) != 1 ||
+     X509_set_pubkey(x509, pkey) != 1 ||
      !X509_gmtime_adj(X509_get_notBefore(x509), 0) ||
      !X509_time_adj_ex(X509_get_notAfter(x509), 36500, 0, NULL)) {
   goto error;
@@ -493,10 +504,13 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
 
  SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT|0, ffi_ssl_verify_self_signed);
 
+ GENERAL_NAMES_free(names);
  X509_free(x509);
  return ctx;
 
 error:
+ GENERAL_NAME_free(dns);
+ GENERAL_NAMES_free(names);
  ERR_print_errors_fp(stderr);
  SSL_CTX_free(ctx);
  if (x509) {

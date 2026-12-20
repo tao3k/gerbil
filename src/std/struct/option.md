@@ -4,10 +4,16 @@
 (import :std/struct/option)
 ```
 
-An option is either `#f` (absent) or `(Some value)` (present). The
-payload can itself be `#f`. In a procedure declaration, write
-`(opt :? Some)` for a nullable argument and `=> (Maybe Some)` for a
-nullable result. In the signatures below, `:t` allows any Scheme value.
+An option is either `#f` (absent) or a member of `SomeOf` (present).
+The usual constructor, `Some`, accepts any payload, including `#f`.
+Declare a concrete instance to give the payload a type.
+
+```scheme
+(definstance Count (SomeOf :fixnum))
+(def n (Count 4))
+(Count? (option-map 1+ n))  ;; => #t
+(option-ref n)              ;; => 4
+```
 
 ## Some and make-Some
 
@@ -66,11 +72,20 @@ Recognizes both forms of an option.
 
 ```scheme
 (value->option value (absent #f)) => (Maybe Some)
+(:> Count (value->option value absent)) => (Maybe Count)
 ```
 
-Returns `#f` when `value` and `absent` are `eqv?`. Otherwise returns
-`(Some value)`. Use Gerbil’s `absent-value` sentinel when omission and explicit
-`#f` have different meanings.
+Returns `#f` when `value` and `absent` are `eqv?`. A present value is
+wrapped in `Some` by default. Use `:>` to select a concrete `SomeOf` instance.
+Only present values must satisfy its payload contract.
+
+```scheme
+(:> Count (value->option 42))                ;; => (Count 42)
+(:> Count (value->option 'missing 'missing)) ;; => #f
+```
+
+Use Gerbil’s `absent-value` sentinel when omission and explicit `#f` have
+different meanings.
 
 ```scheme
 (def (setting (value absent-value)) (value->option value absent-value))
@@ -94,12 +109,13 @@ Returns the payload of `opt`.
 ## option-ref
 
 ```scheme
-(option-ref (opt :? Some) [default]) => :t
+(option-ref (opt :? (SomeOf T))) => T
+(option-ref (opt :? (SomeOf T)) (default : D)) => (U T D)
 ```
 
 Returns the payload of a present option, including a false payload.
-For an absent option, returns the supplied default. Omitting the default
-or supplying `absent-value` raises a `ContextError` from `option-ref`.
+For an absent option, returns the supplied default, including `absent-value`.
+Calling `option-ref` with an absent option and no default raises a `ContextError`.
 
 ```scheme
 (option-ref (Some #f) 'missing) ;; => #f
@@ -109,7 +125,7 @@ or supplying `absent-value` raises a `ContextError` from `option-ref`.
 ## option-get
 
 ```scheme
-(option-get (opt :? Some)) => :t
+(option-get (opt :? (SomeOf T))) => (Maybe T)
 ```
 
 Equivalent to `(option-ref opt #f)`.
@@ -117,7 +133,7 @@ Equivalent to `(option-ref opt #f)`.
 ## option-ref/else
 
 ```scheme
-(option-ref/else (opt :? Some) (fallback : :procedure)) => :t
+(option-ref/else (opt :? (SomeOf T)) (fallback : (Fn () D))) => (U T D)
 ```
 
 Returns the payload of a present option, including `#f`. For an absent
@@ -137,7 +153,7 @@ without querying the database.
 ## option->list
 
 ```scheme
-(option->list (opt :? Some)) => :list
+(option->list (opt :? (SomeOf T))) => (List T)
 ```
 
 Returns a singleton list containing the payload of a `Some`, or the
@@ -151,34 +167,38 @@ empty list for `#f`.
 ## option-map
 
 ```scheme
-(option-map (f : :procedure) (opt :? Some)) => (Maybe Some)
+(option-map f opt)
 ```
 
-For `(Some x)`, calls `f` on `x` and wraps the result in `Some`.
+For a present option, calls `f` on the payload and constructs a fresh
+instance of the same concrete class. Its slot contract checks the result.
 For `#f`, returns `#f` without calling `f`.
 
 ```scheme
-(option-map not (Some #t)) ;; => (Some #f)
+(option-map not (Some #t))            ;; => (Some #f)
+(option-map 1+ (Count 4))             ;; => (Count 5)
+(option-map number->string (Count 4)) ;; raises a contract violation
 ```
 
 ## option-bind
 
 ```scheme
-(option-bind (opt :? Some) (f : :procedure)) => (Maybe Some)
+(option-bind (opt :? (SomeOf T)) (f : (Fn (T) S))) => (Maybe S)
 ```
 
 For `(Some x)`, calls `f` on `x` and returns its option directly. The
-callback must return a `Some` or `#f`. Any other result raises a contract
+procedure must return a member of `SomeOf` or `#f`. Any other result raises a contract
 violation. For an absent input, returns `#f` without calling `f`.
 
 ```scheme
 (option-bind (Some #t) not) ;; => #f
+(option-bind (Some "four") (lambda (s) (Count (string-length s)))) ;; => (Count 4)
 ```
 
 ## option-for-each
 
 ```scheme
-(option-for-each (f : :procedure) (opt :? Some)) => :void
+(option-for-each (f : (Fn (T) :t)) (opt :? (SomeOf T))) => :void
 ```
 
 For `(Some x)`, calls `f` once on `x` for effect and discards its result.
@@ -192,13 +212,13 @@ For `#f`, skips the call. Both cases return `(void)`.
 ## option-map/list
 
 ```scheme
-(option-map/list (f : :procedure) (items : :list)) => (Maybe Some)
+(option-map/list (f : (Fn (T) (Maybe (SomeOf R)))) (items : (List T))) => (Maybe Some)
 ```
 
-Applies `f` from left to right. If every call returns a `Some`, returns
-a `Some` containing the list of payloads in input order. Empty input
+Applies `f` from left to right. If every call returns a present option, returns
+an ordinary `Some` containing the list of payloads in input order. Empty input
 yields `(Some [])`. A callback result of `#f` stops traversal and returns `#f`.
-Any other result outside `Some` raises a contract violation.
+Any other result raises a contract violation.
 
 ```scheme
 (option-map/list make-Some [1 #f])              ;; => (Some (1 #f))

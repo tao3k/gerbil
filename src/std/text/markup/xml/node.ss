@@ -182,46 +182,6 @@
     (set! self.name name)
     (set! self.value value)))
 
-;;; attributes: list of XMLAttribute in document order, including namespace
-;;; declarations (named in xmlns-namespace-uri, as in the DOM).
-;;; children: list of XMLElement, XMLText, XMLCData, XMLComment, XMLPI.
-(defstruct (XMLElement XML)
-  ((name       :- XMLName)
-   (attributes :- :list)
-   (children   :- :list))
-  constructor: :init!
-  final: #t)
-
-;;; attributes: list of XMLAttribute with distinct names; declarations among
-;;; them must agree with the element's own name.
-;;; children: list of xml-node? values.
-(defmethod {:init! XMLElement}
-  (lambda (self
-           (name       : XMLName)
-           (attributes :~ (list-of? XMLAttribute?) :- :list)
-           (children   :~ (list-of? xml-node?)     :- :list))
-    (let ((uri name.uri)
-          (prefix name.prefix))
-      (when (string=? uri xmlns-namespace-uri)
-        (raise-bad-argument XMLElement "element name outside xmlns-namespace-uri" name))
-      (for-each
-       (lambda ((attr :- XMLAttribute))
-         (when (and (string=? attr.name.uri xmlns-namespace-uri)
-                    (if (string-empty? prefix)
-                      (string-empty? attr.name.prefix)
-                      (and (string=? attr.name.prefix "xmlns") (string=? attr.name.local prefix)))
-                    (not (string=? attr.value uri)))
-           (raise-bad-argument XMLElement "declarations agreeing with the element name" name)))
-       attributes)
-      (let (duplicate (find-duplicate (map (lambda ((attr :- XMLAttribute)) attr.name) attributes)
-                                      xml-name<?
-                                      xml-name=?))
-        (when duplicate
-          (raise-bad-argument XMLElement "distinct attribute names" duplicate))))
-    (set! self.name name)
-    (set! self.attributes attributes)
-    (set! self.children children)))
-
 (defstruct (XMLText XML)
   ((data :- :string))
   constructor: :init!
@@ -276,6 +236,48 @@
     (set! self.target target)
     (set! self.data data)))
 
+;;; attributes: list of XMLAttribute in document order, including namespace
+;;; declarations (named in xmlns-namespace-uri, as in the DOM).
+;;; HTML elements share this representation and admit different child nodes.
+(defstruct (XMLElement XML)
+  ((name       :- XMLName)
+   (attributes :- (List XMLAttribute))
+   (children   :- (List XML)))
+  constructor: :init!
+  final: #t)
+
+(deftype XMLNode (U XMLElement XMLText XMLPI XMLComment XMLCData))
+
+;;; attributes: list of XMLAttribute with distinct names; declarations among
+;;; them must agree with the element's own name.
+;;; children: list of xml-node? values.
+(defmethod {:init! XMLElement}
+  (lambda (self
+           (name       : XMLName)
+           (attributes : (List XMLAttribute))
+           (children   : (List XMLNode)))
+    (let ((uri name.uri)
+          (prefix name.prefix))
+      (when (string=? uri xmlns-namespace-uri)
+        (raise-bad-argument XMLElement "element name outside xmlns-namespace-uri" name))
+      (for-each
+       (lambda ((attr :- XMLAttribute))
+         (when (and (string=? attr.name.uri xmlns-namespace-uri)
+                    (if (string-empty? prefix)
+                      (string-empty? attr.name.prefix)
+                      (and (string=? attr.name.prefix "xmlns") (string=? attr.name.local prefix)))
+                    (not (string=? attr.value uri)))
+           (raise-bad-argument XMLElement "declarations agreeing with the element name" name)))
+       attributes)
+      (let (duplicate (find-duplicate (map (lambda ((attr :- XMLAttribute)) attr.name) attributes)
+                                      xml-name<?
+                                      xml-name=?))
+        (when duplicate
+          (raise-bad-argument XMLElement "distinct attribute names" duplicate))))
+    (set! self.name name)
+    (set! self.attributes attributes)
+    (set! self.children children)))
+
 ;;; A document type declaration without its internal subset. public-id
 ;;; requires system-id, as in an ExternalID.
 (defstruct (XMLDoctype XML)
@@ -308,12 +310,14 @@
     (set! self.public-id public-id)
     (set! self.system-id system-id)))
 
+(deftype XMLMisc (U XMLComment XMLPI))
+
 ;;; prolog and epilog: lists of XMLComment and XMLPI around the root element.
 ;;; doctype: the document type declaration, or #f.
 (defstruct (XMLDocument XML)
-  ((prolog  :- :list)
+  ((prolog  :- (List XMLMisc))
    (root    :- XMLElement)
-   (epilog  :- :list)
+   (epilog  :- (List XMLMisc))
    (doctype :? XMLDoctype))
   constructor: :init!
   final: #t)
@@ -321,9 +325,9 @@
 ;;; The writer puts the document type declaration after the prolog.
 (defmethod {:init! XMLDocument}
   (lambda (self
-           (prolog  :~ (list-of? xml-misc?) :- :list)
+           (prolog  :  (List XMLMisc))
            (root    :  XMLElement)
-           (epilog  :~ (list-of? xml-misc?) :- :list)
+           (epilog  :  (List XMLMisc))
            (doctype :? XMLDoctype := #f))
     (set! self.prolog prolog)
     (set! self.root root)
@@ -334,11 +338,6 @@
 ;;; instruction.
 (def (xml-node? (x : :t)) => :boolean
   (or (XMLElement? x) (XMLText? x) (XMLPI? x) (XMLComment? x) (XMLCData? x)))
-
-;;; Node of a document's prolog or epilog: comment or processing
-;;; instruction (the Misc of the XML grammar, without whitespace).
-(def (xml-misc? (x : :t)) => :boolean
-  (or (XMLComment? x) (XMLPI? x)))
 
 (def xml-namespace-uri "http://www.w3.org/XML/1998/namespace")
 (def xmlns-namespace-uri "http://www.w3.org/2000/xmlns/")
@@ -448,7 +447,7 @@
 ;;; compared with their neighbours, so n items cost O(n log n) whatever they
 ;;; are: a hash table keyed by strings an attacker chooses can be flooded
 ;;; with colliding keys.
-(def (find-duplicate (items :- :list)
+(def (find-duplicate (items :- List)
                      (less? :- :procedure)
                      (same? :- :procedure)) => :t
   (if (fx<= (length items) pairwise-attribute-limit)

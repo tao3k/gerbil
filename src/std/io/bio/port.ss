@@ -141,6 +141,7 @@
     (__port-read-raw pio output start end need)))
 
 (def (port-read-u8 (pio : port-input-buffer))
+  => (U :fixnum :eof)
   (__check-port-open! read-u8 pio)
   (if pio.putback
     (let* ((u8    (u8vector-ref pio.putback pio.rlo))
@@ -152,6 +153,7 @@
     (read-u8 pio.port)))
 
 (def (port-peek-u8 (pio : port-input-buffer))
+  => (U :fixnum :eof)
   (__check-port-open! read-u8 pio)
   (if pio.putback
     (u8vector-ref pio.putback pio.rlo)
@@ -176,7 +178,8 @@
           (read-subu8vector buf 0 remaining pio.port)
           (buffer-cache.put! buf))))))
 
-(def (port-put-back (pio : port-input-buffer) (previous-input :~ (previous-input? fixnum?)))
+(def (port-put-back (pio : port-input-buffer)
+                    (previous-input : (U :fixnum (List :fixnum))))
   => :void
   (if (fixnum? previous-input)
     (__port-put-back-one pio previous-input)
@@ -211,7 +214,7 @@
       (set! pio.rhi 1)
       (set! pio.putback buf))))
 
-(def (port-put-back-many (pio : port-input-buffer) (previous-input : :list))
+(def (port-put-back-many (pio : port-input-buffer) (previous-input : List))
   => :void
   (let (min-size (length previous-input))
     (for (u8 (in-list previous-input) : :fixnum)
@@ -279,8 +282,10 @@
   (let* ((buflen    (u8vector-length buf))
          (cbuf      spib.cbuf)
          (chars-max (fxmin (string-length cbuf) (fxquotient (fx- buflen rhi) 4)))
+         ;; A live port may have just one character ready. The byte reader
+         ;; retries if the caller needs more than that character supplies.
          (n         (if (fx> chars-max 0)
-                      (read-substring cbuf 0 chars-max spib.port)
+                      (read-substring cbuf 0 chars-max spib.port 1)
                       0)))
     (if (fx= n 0)
       0
@@ -362,10 +367,12 @@
   (__string-port-read-bytes spib output start end need))
 
 (def (string-port-read-u8 (spib : string-port-input-buffer))
+  => (U :fixnum :eof)
   (__check-buffer-open! string-port-read-u8 spib)
   (__bio-read-u8 spib string-port-fill!))
 
 (def (string-port-peek-u8 (spib : string-port-input-buffer))
+  => (U :fixnum :eof)
   (__check-buffer-open! string-port-peek-u8 spib)
   (__bio-peek-u8 spib string-port-fill!))
 
@@ -466,7 +473,7 @@
   => :fixnum
   (if (fx= whi 0)
     0
-    (let search ((i (fx- whi 1)) (cont 0))
+    (let search ((i (fx- whi 1) :- :fixnum) (cont 0))
       (let (b (u8vector-ref buf i))
         (cond
          ((fx< b #x80)
@@ -517,7 +524,7 @@
 
 (def (string-port-write (spob  : string-port-output-buffer)
                         (input : :u8vector)
-                        (start :~ (in-range? 0 (u8vector-length input))
+                        (start :~ (in-range-inclusive? 0 (u8vector-length input))
                                :- :fixnum)
                         (end   :~ (in-range-inclusive? start (u8vector-length input))
                                :- :fixnum))

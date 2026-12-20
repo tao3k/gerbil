@@ -12,6 +12,9 @@
 (def (gerbil-gsc)
   (getenv "GERBIL_GSC" default-gerbil-gsc))
 
+(def (queue-gsc! path options)
+  (queue-native-compile-job! ['gsc 1 path (current-directory) (gerbil-gsc) options]))
+
 (def (gerbil-gcc)
   (getenv "GERBIL_GCC"
     (cond-expand
@@ -79,37 +82,49 @@
     "gerbil/runtime/interface"
     "gerbil/runtime/hash"
     "gerbil/runtime/thread"
-    "gerbil/runtime/syntax"
-    "gerbil/runtime/eval"
+    "gerbil/runtime/readtable"
     "gerbil/runtime/repl"
     "gerbil/runtime/loader"
     "gerbil/runtime/init"
     "gerbil/runtime"
     ;; :gerbil/expander
+    "gerbil/expander/ast"
     "gerbil/expander/common"
     "gerbil/expander/stx"
+    "gerbil/expander/index"
     "gerbil/expander/core"
     "gerbil/expander/top"
     "gerbil/expander/module"
     "gerbil/expander/compile"
     "gerbil/expander/root"
     "gerbil/expander/stxcase"
+    "gerbil/expander/bootstrap"
     "gerbil/expander/init"
     "gerbil/expander"
     ;; :gerbil/compiler
     "gerbil/compiler/base"
     "gerbil/compiler/method"
+    "gerbil/compiler/contract"
     "gerbil/compiler/compile"
+    "gerbil/compiler/inference"
     "gerbil/compiler/optimize-base"
     "gerbil/compiler/optimize-xform"
+    "gerbil/compiler/optimize-flow"
+    "gerbil/compiler/optimize-lift"
     "gerbil/compiler/optimize-top"
     "gerbil/compiler/optimize-spec"
     "gerbil/compiler/optimize-ann"
+    "gerbil/compiler/optimize-loop"
+    "gerbil/compiler/optimize-predicates"
+    "gerbil/compiler/optimize-proof"
+    "gerbil/compiler/optimize-inference"
+    "gerbil/compiler/optimize-arithmetic"
     "gerbil/compiler/optimize-call"
     "gerbil/compiler/optimize"
     "gerbil/compiler/driver"
     "gerbil/compiler/ssxi"
-    "gerbil/compiler"))
+    "gerbil/compiler"
+    "gerbil/interpreter"))
 
 (def bach-main
   "gerbil/main")
@@ -141,7 +156,6 @@
 (compile-module (string-append bach-main ".ss")
                 [output-dir: gerbil-libdir
                  optimize: (not (getenv "GERBIL_BUILD_NOOPT" #f))
-                 generate-ssxi: #f
                  invoke-gsc: #f static: #t])
 
 ;; and then compile the binary
@@ -169,18 +183,19 @@
           [(string-append (cond-expand (darwin "-Wl,-rpath,") (else "-Wl,-rpath="))
 		                  gambit-libdir)]
           [])))
+  ;; Translate modules independently, then link in initialization order.
+  (for-each
+    (lambda (path-scm)
+      (queue-gsc! path-scm ["-c" "-track-scheme" gsc-gx-macros ...]))
+    [builtin-modules-scm ... bach-main-scm])
+  (execute-pending-compile-jobs!)
   (displayln "... link " output-bin)
   (invoke (gerbil-gsc)
-          ["-link" "-o" bach-link-c
-           "-track-scheme"
-           gsc-gx-macros ...
-           builtin-modules-scm ...
-           bach-main-scm])
-  (for-each (lambda (path-c)
-              (add-compile-job!
-               (lambda () (invoke (gerbil-gsc) ["-obj" "-cc-options" compiler-debug-option path-c]))
-               `(compile ,path-c)))
-            [builtin-modules-c ... bach-main-c bach-link-c])
+          ["-link" "-o" bach-link-c builtin-modules-c ... bach-main-c])
+  (for-each
+    (lambda (path-c)
+      (queue-gsc! path-c ["-obj" "-cc-options" compiler-debug-option]))
+    [builtin-modules-c ... bach-main-c bach-link-c])
   (execute-pending-compile-jobs!)
   (displayln "... build " output-bin)
   (invoke (gerbil-gcc)

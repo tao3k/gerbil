@@ -135,10 +135,10 @@
       (check (s3-bucket-names (root-of list-buckets-doc-namespace)) => ["alpha" "βeta"])
       (check (s3-bucket-names
               (root-of (string-append "<ListAllMyBucketsResult xmlns=\"" s3-uri "\">"
-                                      "<Buckets><Bucket><Name>one</Name></Bucket><Bucket/>"
+                                      "<Buckets><Bucket><Name>one</Name></Bucket>"
                                       "<Other><Bucket><Name>nested</Name></Bucket></Other>"
                                       "</Buckets></ListAllMyBucketsResult>")))
-             => ["one" #f])
+             => ["one"])
       (check (s3-bucket-names (root-of "<ListAllMyBucketsResult><Buckets/></ListAllMyBucketsResult>"))
              => [])
       (check (s3-bucket-names (root-of list-one)) => []))
@@ -162,6 +162,17 @@
     (test-case "malformed responses raise"
       (check-exception (root-of "<broken>") xml-parse-error?)
       (check-exception (root-of "") xml-parse-error?)
+      (check-exception
+       (s3-bucket-names
+        (root-of (string-append "<Buckets xmlns=\"" s3-uri "\">"
+                                "<Bucket><Name>one</Name></Bucket><Bucket/>"
+                                "</Buckets>")))
+       io-error?)
+      (check-exception
+       (s3-bucket-names
+        (root-of (string-append "<Buckets xmlns=\"" s3-uri "\">"
+                                "<Bucket><Name/></Bucket></Buckets>")))
+       io-error?)
       (check-exception (keys-of (string-append "<ListBucketResult xmlns=\"" s3-uri "\">"
                                                "<Contents><Key></Key></Contents></ListBucketResult>"))
                        io-error?)

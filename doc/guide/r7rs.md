@@ -2,20 +2,69 @@
 sidebarDepth: 1
 ---
 
-# R7RS support in Gerbil
+# R7RS compatibility
 
-Gerbil supports R7RS as a custom language with the `:scheme/r7rs` prelude.
-As such you can write and import modules written in R7RS Scheme and mix them
-freely with other Gerbil modules. Gerbil also supports all the libraries from
-R7RS-large, Red and Tangerine editions.
+The [gerbil-r7rs package](https://git.cons.io/mighty-gerbils/gerbil-r7rs)
+provides the R7RS-small library syntax and libraries on top of Gerbil's
+normal prelude. Gerbil forms remain available. Install it in your project
+and start a REPL with
 
-## R7RS in the REPL
+```sh
+gerbil pkg install git.cons.io/mighty-gerbils/gerbil-r7rs
+gerbil env gxi --lang :scheme/r7rs
+```
 
-In pure Gerbil, you can also evaluate R7RS expression by using the
-`eval` procedure provided by `:scheme/eval`.
+Try importing a [SRFI](./srfi.md) alongside the Scheme libraries.
 
-You can also start the Gerbil interpreter in an r7rs repl, by passing
-the option `--lang r7rs`.
+```scheme
+(import (scheme base) (scheme write) (only (srfi 1) iota fold))
+(display [fold + 0 (iota 7)])
+(newline)
+```
+
+This prints `21`. In the Scheme reader, square brackets group like
+parentheses. In ordinary Gerbil they construct lists. To run the same
+example from a file, use `gerbil env gxi --lang :scheme/r7rs sum.scm`.
+
+For a library, start the module with `#lang :scheme/r7rs` to select
+both the reader and the prelude. The library name follows the module path.
+For example, in a packageless project put this in `example/math.ss`.
+
+```scheme
+#lang :scheme/r7rs
+(define-library (example math)
+  (export sum-to)
+  (import (scheme base) (only (srfi 1) iota fold))
+  (begin
+    (define (sum-to n) (fold + 0 (iota n)))))
+```
+
+Compile the module with `gerbil env gxc example/math.ss`. Scheme clients
+can then use `(import (example math))` and Gerbil clients can use
+`(import :example/math)`.
+
+For a tree of Scheme libraries, put `(prelude: :scheme/r7rs)` in
+`gerbil.pkg`. You can then omit the language line and keep the usual
+`.sld` filenames. For example, compile `example/math.sld` with
+`gerbil env gxc example/math.sld`. The library and its clients use the
+same module names as above.
+
+See the [package README](https://git.cons.io/mighty-gerbils/gerbil-r7rs)
+for import sets, exception handling and the scope of compatibility.
+
+## Working with earlier releases
+
+Earlier releases shipped R7RS as a language prelude. You could import
+R7RS libraries into Gerbil modules and use the Red and Tangerine editions
+of R7RS-large. The examples below describe that implementation. For new
+Gerbil modules see [An Introduction to Gerbil](./intro.md).
+
+### R7RS in the REPL
+
+The `:scheme/eval` module provided an `eval` procedure for R7RS
+expressions. To start a session in the R7RS language directly, use
+`--lang r7rs`.
+
 ```bash
 $ gxi --lang r7rs
 R7RS Scheme in Gerbil 0.17.0-202-g6a00c01c on Gambit v4.9.5
@@ -24,7 +73,7 @@ R7RS Scheme in Gerbil 0.17.0-202-g6a00c01c on Gambit v4.9.5
 
 The top context uses R7RS scheme syntax and includes bindings from `(scheme base)`.
 
-## R7RS Modules
+### R7RS modules
 
 Writing (or porting) an R7RS module is simple: you just specify
 `:scheme/r7rs` as the prelude. The prelude exports only the
@@ -154,7 +203,7 @@ $ gxi
 ...
 ```
 
-## Evaluating R7RS Expressions
+### Evaluating R7RS expressions
 
 This is just a matter of using the r7rs language prelude in `gxi`:
 ```
@@ -174,7 +223,7 @@ $ gxi --lang r7rs
 ...
 ```
 
-## Implementation Notes
+### Implementation notes
 
 - The `define-library` form can appear at most once per library module and
   the library id must match the id of the enclosing module.

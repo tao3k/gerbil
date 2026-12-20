@@ -1,0 +1,337 @@
+prelude: :gerbil/core
+package: gerbil/compiler
+namespace: gxc
+
+(%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-key? 0 hash-key?)
+           (0 hash-get 0 hash-get)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!))
+          :gerbil/expander
+          :gerbil/compiler/base
+          :gerbil/compiler/method)
+         (%#export
+          (spec: 0 query-declared-type query-declared-type)
+          (spec: 0 component-guard component-guard)
+          (spec: 0 apply-component-guards apply-component-guards)
+          (spec: 0 apply-value-check apply-value-check)
+          (spec: 0 ::component-guards ::component-guards)
+          (spec:
+           0
+           ::component-guards-bind-methods!
+           ::component-guards-bind-methods!))
+         (%#define-runtime
+          ::declared-value-type::t
+          gxc#::declared-value-type::t)
+         (%#define-runtime
+          ::declared-value-type?
+          gxc#::declared-value-type?
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::declared-value-type?))
+         (%#define-runtime
+          ::declared-value-type-sources
+          gxc#::declared-value-type-sources
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::declared-value-type-sources))
+         (%#define-runtime
+          ::declared-value-type-seen
+          gxc#::declared-value-type-seen
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::declared-value-type-seen))
+         (%#define-runtime
+          ::declared-value-type-lookup
+          gxc#::declared-value-type-lookup
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::declared-value-type-lookup))
+         (%#define-runtime
+          ::declared-value-type-results
+          gxc#::declared-value-type-results
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::declared-value-type-results))
+         (%#define-runtime
+          ::declared-value-type-unchecked-sources-set!
+          gxc#::declared-value-type-unchecked-sources-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::declared-value-type-unchecked-sources-set!))
+         (%#define-runtime
+          ::declared-value-type-seen-set!
+          gxc#::declared-value-type-seen-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::declared-value-type-seen-set!))
+         (%#define-runtime
+          ::declared-value-type-lookup-set!
+          gxc#::declared-value-type-lookup-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::declared-value-type-lookup-set!))
+         (%#define-runtime
+          ::declared-value-type-results-set!
+          gxc#::declared-value-type-results-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::declared-value-type-results-set!))
+         (%#define-runtime
+          &::declared-value-type-sources
+          gxc#&::declared-value-type-sources
+          type:
+          (%#ref gerbil/compiler/contract~0~types#&::declared-value-type-sources))
+         (%#define-runtime
+          &::declared-value-type-seen
+          gxc#&::declared-value-type-seen
+          type:
+          (%#ref gerbil/compiler/contract~0~types#&::declared-value-type-seen))
+         (%#define-runtime
+          &::declared-value-type-lookup
+          gxc#&::declared-value-type-lookup
+          type:
+          (%#ref gerbil/compiler/contract~0~types#&::declared-value-type-lookup))
+         (%#define-runtime
+          &::declared-value-type-results
+          gxc#&::declared-value-type-results
+          type:
+          (%#ref gerbil/compiler/contract~0~types#&::declared-value-type-results))
+         (%#define-runtime
+          &::declared-value-type-unchecked-sources-set!
+          gxc#&::declared-value-type-unchecked-sources-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#&::declared-value-type-unchecked-sources-set!))
+         (%#define-runtime
+          &::declared-value-type-seen-set!
+          gxc#&::declared-value-type-seen-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#&::declared-value-type-seen-set!))
+         (%#define-runtime
+          &::declared-value-type-lookup-set!
+          gxc#&::declared-value-type-lookup-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#&::declared-value-type-lookup-set!))
+         (%#define-runtime
+          &::declared-value-type-results-set!
+          gxc#&::declared-value-type-results-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#&::declared-value-type-results-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/compiler/contract~1")))
+                  (%#define-syntax
+                   ::declared-value-type
+                   |gxc[:0:]#::declared-value-type|))
+         (%#define-syntax
+          @make-::declared-value-type
+          |gxc[:0:]#@make-::declared-value-type|)
+         (%#begin (%#define-runtime
+                   __make-::declared-value-type__%
+                   gxc#__make-::declared-value-type__%)
+                  (%#define-runtime
+                   __make-::declared-value-type__@
+                   gxc#__make-::declared-value-type__@)
+                  (%#define-runtime
+                   __make-::declared-value-type
+                   gxc#__make-::declared-value-type
+                   checked-entry:
+                   (%#quote-syntax make-::declared-value-type)))
+         (%#begin (%#define-runtime
+                   make-::declared-value-type__%
+                   gxc#make-::declared-value-type__%)
+                  (%#define-runtime
+                   make-::declared-value-type__@
+                   gxc#make-::declared-value-type__@)
+                  (%#define-runtime
+                   make-::declared-value-type
+                   gxc#make-::declared-value-type
+                   type:
+                   (%#ref gerbil/compiler/contract~0~types#make-::declared-value-type)
+                   macro:
+                   @make-::declared-value-type))
+         (%#define-syntax
+          @::declared-value-type-sources-set!
+          |gxc[:0:]#@::declared-value-type-sources-set!|)
+         (%#define-runtime
+          __::declared-value-type-sources-set!
+          gxc#__::declared-value-type-sources-set!)
+         (%#define-runtime
+          ::declared-value-type-sources-set!
+          gxc#::declared-value-type-sources-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::declared-value-type-sources-set!)
+          macro:
+          @::declared-value-type-sources-set!)
+         (%#define-runtime
+          ::declared-value-type-bind-methods!
+          gxc#::declared-value-type-bind-methods!)
+         (%#define-syntax @query-declared-type |gxc[:0:]#@query-declared-type|)
+         (%#begin (%#define-runtime
+                   __query-declared-type__%
+                   gxc#__query-declared-type__%)
+                  (%#define-runtime
+                   __query-declared-type__@
+                   gxc#__query-declared-type__@)
+                  (%#define-runtime
+                   __query-declared-type
+                   gxc#__query-declared-type
+                   checked-entry:
+                   (%#quote-syntax query-declared-type)))
+         (%#begin (%#define-runtime
+                   query-declared-type__%
+                   gxc#query-declared-type__%)
+                  (%#define-runtime
+                   query-declared-type__@
+                   gxc#query-declared-type__@)
+                  (%#define-runtime
+                   query-declared-type
+                   gxc#query-declared-type
+                   type:
+                   (%#ref gerbil/compiler/contract~0~types#query-declared-type)
+                   macro:
+                   @query-declared-type))
+         (%#define-runtime declared-value-if% gxc#declared-value-if%)
+         (%#define-syntax @declared-value-ref% |gxc[:0:]#@declared-value-ref%|)
+         (%#define-runtime __declared-value-ref% gxc#__declared-value-ref%)
+         (%#define-runtime
+          declared-value-ref%
+          gxc#declared-value-ref%
+          type:
+          (%#ref gerbil/compiler/contract~0~types#declared-value-ref%)
+          macro:
+          @declared-value-ref%)
+         (%#define-syntax
+          @declared-value-call%
+          |gxc[:0:]#@declared-value-call%|)
+         (%#define-runtime __declared-value-call% gxc#__declared-value-call%)
+         (%#define-runtime
+          declared-value-call%
+          gxc#declared-value-call%
+          type:
+          (%#ref gerbil/compiler/contract~0~types#declared-value-call%)
+          macro:
+          @declared-value-call%)
+         (%#define-syntax
+          @query-declared-call-result
+          |gxc[:0:]#@query-declared-call-result|)
+         (%#define-runtime
+          __query-declared-call-result
+          gxc#__query-declared-call-result)
+         (%#define-runtime
+          query-declared-call-result
+          gxc#query-declared-call-result
+          type:
+          (%#ref gerbil/compiler/contract~0~types#query-declared-call-result)
+          macro:
+          @query-declared-call-result)
+         (%#define-runtime
+          declared-value-annotation%
+          gxc#declared-value-annotation%)
+         (%#define-runtime component-guard gxc#component-guard)
+         (%#define-runtime ::component-guards::t gxc#::component-guards::t)
+         (%#define-runtime
+          ::component-guards?
+          gxc#::component-guards?
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::component-guards?))
+         (%#define-runtime
+          ::component-guards-guards
+          gxc#::component-guards-guards
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::component-guards-guards))
+         (%#define-runtime
+          ::component-guards-unchecked-guards-set!
+          gxc#::component-guards-unchecked-guards-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::component-guards-unchecked-guards-set!))
+         (%#define-runtime
+          &::component-guards-guards
+          gxc#&::component-guards-guards
+          type:
+          (%#ref gerbil/compiler/contract~0~types#&::component-guards-guards))
+         (%#define-runtime
+          &::component-guards-unchecked-guards-set!
+          gxc#&::component-guards-unchecked-guards-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#&::component-guards-unchecked-guards-set!))
+         (%#define-syntax ::component-guards |gxc[:0:]#::component-guards|)
+         (%#define-syntax
+          @make-::component-guards
+          |gxc[:0:]#@make-::component-guards|)
+         (%#begin (%#define-runtime
+                   __make-::component-guards__%
+                   gxc#__make-::component-guards__%)
+                  (%#define-runtime
+                   __make-::component-guards__@
+                   gxc#__make-::component-guards__@)
+                  (%#define-runtime
+                   __make-::component-guards
+                   gxc#__make-::component-guards
+                   checked-entry:
+                   (%#quote-syntax make-::component-guards)))
+         (%#begin (%#define-runtime
+                   make-::component-guards__%
+                   gxc#make-::component-guards__%)
+                  (%#define-runtime
+                   make-::component-guards__@
+                   gxc#make-::component-guards__@)
+                  (%#define-runtime
+                   make-::component-guards
+                   gxc#make-::component-guards
+                   type:
+                   (%#ref gerbil/compiler/contract~0~types#make-::component-guards)
+                   macro:
+                   @make-::component-guards))
+         (%#define-syntax
+          @::component-guards-guards-set!
+          |gxc[:0:]#@::component-guards-guards-set!|)
+         (%#define-runtime
+          __::component-guards-guards-set!
+          gxc#__::component-guards-guards-set!)
+         (%#define-runtime
+          ::component-guards-guards-set!
+          gxc#::component-guards-guards-set!
+          type:
+          (%#ref gerbil/compiler/contract~0~types#::component-guards-guards-set!)
+          macro:
+          @::component-guards-guards-set!)
+         (%#define-runtime
+          ::component-guards-bind-methods!
+          gxc#::component-guards-bind-methods!)
+         (%#define-syntax
+          @apply-component-guards
+          |gxc[:0:]#@apply-component-guards|)
+         (%#begin (%#define-runtime
+                   __apply-component-guards__%
+                   gxc#__apply-component-guards__%)
+                  (%#define-runtime
+                   __apply-component-guards__@
+                   gxc#__apply-component-guards__@)
+                  (%#define-runtime
+                   __apply-component-guards
+                   gxc#__apply-component-guards
+                   checked-entry:
+                   (%#quote-syntax apply-component-guards)))
+         (%#begin (%#define-runtime
+                   apply-component-guards__%
+                   gxc#apply-component-guards__%)
+                  (%#define-runtime
+                   apply-component-guards__@
+                   gxc#apply-component-guards__@)
+                  (%#define-runtime
+                   apply-component-guards
+                   gxc#apply-component-guards
+                   type:
+                   (%#ref gerbil/compiler/contract~0~types#apply-component-guards)
+                   macro:
+                   @apply-component-guards))
+         (%#define-runtime apply-value-check gxc#apply-value-check)
+         (%#define-syntax
+          @guard-component-call%
+          |gxc[:0:]#@guard-component-call%|)
+         (%#define-runtime __guard-component-call% gxc#__guard-component-call%)
+         (%#define-runtime
+          guard-component-call%
+          gxc#guard-component-call%
+          type:
+          (%#ref gerbil/compiler/contract~0~types#guard-component-call%)
+          macro:
+          @guard-component-call%)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/contract~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/compiler/contract~0"))

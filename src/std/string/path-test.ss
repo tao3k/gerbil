@@ -5,7 +5,7 @@
   :std/test)
 
 (def path-test
-  (test-suite "test :std/misc/path"
+  (test-suite "test :std/string/path"
     (test-case "path-default-extension"
       (check-function path-default-extension
         "foo.ss" ".o" => "foo.ss"
@@ -17,7 +17,7 @@
         "foo" ".o" => "foo.o"
         "foo.ss" #f => "foo.ss"
         "foo.ss" "" => "foo"))
-    (test-case "path-force-extension"
+    (test-case "path-extension-is?"
       (check-function path-extension-is?
         "foo.ss" ".ss" => #t
         "foo" "" => #t
@@ -31,6 +31,8 @@
         "/home/user" ".gerbil" "lib" "static" => "/home/user/.gerbil/lib/static"))
     (test-case "subpath?"
       (check-function subpath?
+       #f "/foo" => #f
+       "/foo" #f => #f
        "/foo" "/bar" => #f
        "/home/user/.gerbil/lib" "/home/user" => ".gerbil/lib"
        "foo/bar/baz/quux" "foo/bar" => "baz/quux"

@@ -3,6 +3,13 @@ package: gerbil/compiler
 namespace: gxc
 
 (%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-length 0 hash-length)
+           (0 hash-keys 0 hash-keys)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!)
+           (0 hash-ref 0 hash-ref))
           :gerbil/core/expander
           :gerbil/expander
           :gerbil/compiler/base
@@ -17,10 +24,15 @@ namespace: gxc
           gxc#::generate-method-specializers::t)
          (%#define-runtime
           ::generate-method-specializers?
-          gxc#::generate-method-specializers?)
+          gxc#::generate-method-specializers?
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::generate-method-specializers?))
          (%#define-runtime
           make-::generate-method-specializers
-          gxc#make-::generate-method-specializers)
+          gxc#make-::generate-method-specializers
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::generate-method-specializers)))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/compiler/optimize-spec~1")))
@@ -34,8 +46,17 @@ namespace: gxc
           apply-generate-method-specializers
           gxc#apply-generate-method-specializers)
          (%#define-runtime ::extract-receiver::t gxc#::extract-receiver::t)
-         (%#define-runtime ::extract-receiver? gxc#::extract-receiver?)
-         (%#define-runtime make-::extract-receiver gxc#make-::extract-receiver)
+         (%#define-runtime
+          ::extract-receiver?
+          gxc#::extract-receiver?
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::extract-receiver?))
+         (%#define-runtime
+          make-::extract-receiver
+          gxc#make-::extract-receiver
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::extract-receiver)))
          (%#define-syntax ::extract-receiver |gxc[:0:]#::extract-receiver|)
          (%#define-runtime
           ::extract-receiver-bind-methods!
@@ -44,52 +65,144 @@ namespace: gxc
          (%#define-runtime
           ::collect-object-refs::t
           gxc#::collect-object-refs::t)
-         (%#define-runtime ::collect-object-refs? gxc#::collect-object-refs?)
          (%#define-runtime
-          make-::collect-object-refs
-          gxc#make-::collect-object-refs)
+          ::collect-object-refs?
+          gxc#::collect-object-refs?
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::collect-object-refs?))
          (%#define-runtime
           ::collect-object-refs-receiver
-          gxc#::collect-object-refs-receiver)
+          gxc#::collect-object-refs-receiver
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::collect-object-refs-receiver))
          (%#define-runtime
           ::collect-object-refs-methods
-          gxc#::collect-object-refs-methods)
+          gxc#::collect-object-refs-methods
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::collect-object-refs-methods))
          (%#define-runtime
           ::collect-object-refs-slots
-          gxc#::collect-object-refs-slots)
+          gxc#::collect-object-refs-slots
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::collect-object-refs-slots))
          (%#define-runtime
           ::collect-object-refs-receiver-set!
-          gxc#::collect-object-refs-receiver-set!)
+          gxc#::collect-object-refs-receiver-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::collect-object-refs-receiver-set!))
          (%#define-runtime
-          ::collect-object-refs-methods-set!
-          gxc#::collect-object-refs-methods-set!)
+          ::collect-object-refs-unchecked-methods-set!
+          gxc#::collect-object-refs-unchecked-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::collect-object-refs-unchecked-methods-set!))
          (%#define-runtime
-          ::collect-object-refs-slots-set!
-          gxc#::collect-object-refs-slots-set!)
+          ::collect-object-refs-unchecked-slots-set!
+          gxc#::collect-object-refs-unchecked-slots-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::collect-object-refs-unchecked-slots-set!))
          (%#define-runtime
           &::collect-object-refs-receiver
-          gxc#&::collect-object-refs-receiver)
+          gxc#&::collect-object-refs-receiver
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-receiver))
          (%#define-runtime
           &::collect-object-refs-methods
-          gxc#&::collect-object-refs-methods)
+          gxc#&::collect-object-refs-methods
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-methods))
          (%#define-runtime
           &::collect-object-refs-slots
-          gxc#&::collect-object-refs-slots)
+          gxc#&::collect-object-refs-slots
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-slots))
          (%#define-runtime
           &::collect-object-refs-receiver-set!
-          gxc#&::collect-object-refs-receiver-set!)
+          gxc#&::collect-object-refs-receiver-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-receiver-set!))
          (%#define-runtime
-          &::collect-object-refs-methods-set!
-          gxc#&::collect-object-refs-methods-set!)
+          &::collect-object-refs-unchecked-methods-set!
+          gxc#&::collect-object-refs-unchecked-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-unchecked-methods-set!))
          (%#define-runtime
-          &::collect-object-refs-slots-set!
-          gxc#&::collect-object-refs-slots-set!)
+          &::collect-object-refs-unchecked-slots-set!
+          gxc#&::collect-object-refs-unchecked-slots-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-unchecked-slots-set!))
          (%#define-syntax
           ::collect-object-refs
           |gxc[:0:]#::collect-object-refs|)
+         (%#define-syntax
+          @make-::collect-object-refs
+          |gxc[:0:]#@make-::collect-object-refs|)
+         (%#begin (%#define-runtime
+                   __make-::collect-object-refs__%
+                   gxc#__make-::collect-object-refs__%)
+                  (%#define-runtime
+                   __make-::collect-object-refs__@
+                   gxc#__make-::collect-object-refs__@)
+                  (%#define-runtime
+                   __make-::collect-object-refs
+                   gxc#__make-::collect-object-refs
+                   checked-entry:
+                   (%#quote-syntax make-::collect-object-refs)))
+         (%#begin (%#define-runtime
+                   make-::collect-object-refs__%
+                   gxc#make-::collect-object-refs__%)
+                  (%#define-runtime
+                   make-::collect-object-refs__@
+                   gxc#make-::collect-object-refs__@)
+                  (%#define-runtime
+                   make-::collect-object-refs
+                   gxc#make-::collect-object-refs
+                   type:
+                   (%#ref gerbil/compiler/optimize-spec~0~types#make-::collect-object-refs)
+                   macro:
+                   @make-::collect-object-refs))
+         (%#define-syntax
+          @::collect-object-refs-methods-set!
+          |gxc[:0:]#@::collect-object-refs-methods-set!|)
+         (%#define-runtime
+          __::collect-object-refs-methods-set!
+          gxc#__::collect-object-refs-methods-set!)
+         (%#define-runtime
+          ::collect-object-refs-methods-set!
+          gxc#::collect-object-refs-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::collect-object-refs-methods-set!)
+          macro:
+          @::collect-object-refs-methods-set!)
+         (%#define-syntax
+          @::collect-object-refs-slots-set!
+          |gxc[:0:]#@::collect-object-refs-slots-set!|)
+         (%#define-runtime
+          __::collect-object-refs-slots-set!
+          gxc#__::collect-object-refs-slots-set!)
+         (%#define-runtime
+          ::collect-object-refs-slots-set!
+          gxc#::collect-object-refs-slots-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::collect-object-refs-slots-set!)
+          macro:
+          @::collect-object-refs-slots-set!)
          (%#define-runtime
           ::collect-object-refs-bind-methods!
           gxc#::collect-object-refs-bind-methods!)
+         (%#define-syntax
+          @apply-collect-object-refs
+          |gxc[:0:]#@apply-collect-object-refs|)
+         (%#begin (%#define-runtime
+                   __apply-collect-object-refs__%
+                   gxc#__apply-collect-object-refs__%)
+                  (%#define-runtime
+                   __apply-collect-object-refs__@
+                   gxc#__apply-collect-object-refs__@)
+                  (%#define-runtime
+                   __apply-collect-object-refs
+                   gxc#__apply-collect-object-refs
+                   checked-entry:
+                   (%#quote-syntax apply-collect-object-refs)))
          (%#begin (%#define-runtime
                    apply-collect-object-refs__%
                    gxc#apply-collect-object-refs__%)
@@ -98,64 +211,201 @@ namespace: gxc
                    gxc#apply-collect-object-refs__@)
                   (%#define-runtime
                    apply-collect-object-refs
-                   gxc#apply-collect-object-refs))
+                   gxc#apply-collect-object-refs
+                   type:
+                   (%#ref gerbil/compiler/optimize-spec~0~types#apply-collect-object-refs)
+                   macro:
+                   @apply-collect-object-refs))
          (%#define-runtime ::subst-object-refs::t gxc#::subst-object-refs::t)
-         (%#define-runtime ::subst-object-refs? gxc#::subst-object-refs?)
          (%#define-runtime
-          make-::subst-object-refs
-          gxc#make-::subst-object-refs)
+          ::subst-object-refs?
+          gxc#::subst-object-refs?
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs?))
          (%#define-runtime
           ::subst-object-refs-receiver
-          gxc#::subst-object-refs-receiver)
+          gxc#::subst-object-refs-receiver
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-receiver))
          (%#define-runtime
           ::subst-object-refs-klass
-          gxc#::subst-object-refs-klass)
+          gxc#::subst-object-refs-klass
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-klass))
          (%#define-runtime
           ::subst-object-refs-methods
-          gxc#::subst-object-refs-methods)
+          gxc#::subst-object-refs-methods
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-methods))
          (%#define-runtime
           ::subst-object-refs-slots
-          gxc#::subst-object-refs-slots)
+          gxc#::subst-object-refs-slots
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-slots))
+         (%#define-runtime
+          ::subst-object-refs-classes
+          gxc#::subst-object-refs-classes
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-classes))
          (%#define-runtime
           ::subst-object-refs-receiver-set!
-          gxc#::subst-object-refs-receiver-set!)
+          gxc#::subst-object-refs-receiver-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-receiver-set!))
          (%#define-runtime
           ::subst-object-refs-klass-set!
-          gxc#::subst-object-refs-klass-set!)
+          gxc#::subst-object-refs-klass-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-klass-set!))
          (%#define-runtime
-          ::subst-object-refs-methods-set!
-          gxc#::subst-object-refs-methods-set!)
+          ::subst-object-refs-unchecked-methods-set!
+          gxc#::subst-object-refs-unchecked-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-unchecked-methods-set!))
          (%#define-runtime
-          ::subst-object-refs-slots-set!
-          gxc#::subst-object-refs-slots-set!)
+          ::subst-object-refs-unchecked-slots-set!
+          gxc#::subst-object-refs-unchecked-slots-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-unchecked-slots-set!))
+         (%#define-runtime
+          ::subst-object-refs-unchecked-classes-set!
+          gxc#::subst-object-refs-unchecked-classes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-unchecked-classes-set!))
          (%#define-runtime
           &::subst-object-refs-receiver
-          gxc#&::subst-object-refs-receiver)
+          gxc#&::subst-object-refs-receiver
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-receiver))
          (%#define-runtime
           &::subst-object-refs-klass
-          gxc#&::subst-object-refs-klass)
+          gxc#&::subst-object-refs-klass
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-klass))
          (%#define-runtime
           &::subst-object-refs-methods
-          gxc#&::subst-object-refs-methods)
+          gxc#&::subst-object-refs-methods
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-methods))
          (%#define-runtime
           &::subst-object-refs-slots
-          gxc#&::subst-object-refs-slots)
+          gxc#&::subst-object-refs-slots
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-slots))
+         (%#define-runtime
+          &::subst-object-refs-classes
+          gxc#&::subst-object-refs-classes
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-classes))
          (%#define-runtime
           &::subst-object-refs-receiver-set!
-          gxc#&::subst-object-refs-receiver-set!)
+          gxc#&::subst-object-refs-receiver-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-receiver-set!))
          (%#define-runtime
           &::subst-object-refs-klass-set!
-          gxc#&::subst-object-refs-klass-set!)
+          gxc#&::subst-object-refs-klass-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-klass-set!))
          (%#define-runtime
-          &::subst-object-refs-methods-set!
-          gxc#&::subst-object-refs-methods-set!)
+          &::subst-object-refs-unchecked-methods-set!
+          gxc#&::subst-object-refs-unchecked-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-unchecked-methods-set!))
          (%#define-runtime
-          &::subst-object-refs-slots-set!
-          gxc#&::subst-object-refs-slots-set!)
+          &::subst-object-refs-unchecked-slots-set!
+          gxc#&::subst-object-refs-unchecked-slots-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-unchecked-slots-set!))
+         (%#define-runtime
+          &::subst-object-refs-unchecked-classes-set!
+          gxc#&::subst-object-refs-unchecked-classes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-unchecked-classes-set!))
          (%#define-syntax ::subst-object-refs |gxc[:0:]#::subst-object-refs|)
+         (%#define-syntax
+          @make-::subst-object-refs
+          |gxc[:0:]#@make-::subst-object-refs|)
+         (%#begin (%#define-runtime
+                   __make-::subst-object-refs__%
+                   gxc#__make-::subst-object-refs__%)
+                  (%#define-runtime
+                   __make-::subst-object-refs__@
+                   gxc#__make-::subst-object-refs__@)
+                  (%#define-runtime
+                   __make-::subst-object-refs
+                   gxc#__make-::subst-object-refs
+                   checked-entry:
+                   (%#quote-syntax make-::subst-object-refs)))
+         (%#begin (%#define-runtime
+                   make-::subst-object-refs__%
+                   gxc#make-::subst-object-refs__%)
+                  (%#define-runtime
+                   make-::subst-object-refs__@
+                   gxc#make-::subst-object-refs__@)
+                  (%#define-runtime
+                   make-::subst-object-refs
+                   gxc#make-::subst-object-refs
+                   type:
+                   (%#ref gerbil/compiler/optimize-spec~0~types#make-::subst-object-refs)
+                   macro:
+                   @make-::subst-object-refs))
+         (%#define-syntax
+          @::subst-object-refs-methods-set!
+          |gxc[:0:]#@::subst-object-refs-methods-set!|)
+         (%#define-runtime
+          __::subst-object-refs-methods-set!
+          gxc#__::subst-object-refs-methods-set!)
+         (%#define-runtime
+          ::subst-object-refs-methods-set!
+          gxc#::subst-object-refs-methods-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-methods-set!)
+          macro:
+          @::subst-object-refs-methods-set!)
+         (%#define-syntax
+          @::subst-object-refs-slots-set!
+          |gxc[:0:]#@::subst-object-refs-slots-set!|)
+         (%#define-runtime
+          __::subst-object-refs-slots-set!
+          gxc#__::subst-object-refs-slots-set!)
+         (%#define-runtime
+          ::subst-object-refs-slots-set!
+          gxc#::subst-object-refs-slots-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-slots-set!)
+          macro:
+          @::subst-object-refs-slots-set!)
+         (%#define-syntax
+          @::subst-object-refs-classes-set!
+          |gxc[:0:]#@::subst-object-refs-classes-set!|)
+         (%#define-runtime
+          __::subst-object-refs-classes-set!
+          gxc#__::subst-object-refs-classes-set!)
+         (%#define-runtime
+          ::subst-object-refs-classes-set!
+          gxc#::subst-object-refs-classes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#::subst-object-refs-classes-set!)
+          macro:
+          @::subst-object-refs-classes-set!)
          (%#define-runtime
           ::subst-object-refs-bind-methods!
           gxc#::subst-object-refs-bind-methods!)
+         (%#define-syntax
+          @apply-subst-object-refs
+          |gxc[:0:]#@apply-subst-object-refs|)
+         (%#begin (%#define-runtime
+                   __apply-subst-object-refs__%
+                   gxc#__apply-subst-object-refs__%)
+                  (%#define-runtime
+                   __apply-subst-object-refs__@
+                   gxc#__apply-subst-object-refs__@)
+                  (%#define-runtime
+                   __apply-subst-object-refs
+                   gxc#__apply-subst-object-refs
+                   checked-entry:
+                   (%#quote-syntax apply-subst-object-refs)))
          (%#begin (%#define-runtime
                    apply-subst-object-refs__%
                    gxc#apply-subst-object-refs__%)
@@ -164,7 +414,11 @@ namespace: gxc
                    gxc#apply-subst-object-refs__@)
                   (%#define-runtime
                    apply-subst-object-refs
-                   gxc#apply-subst-object-refs))
+                   gxc#apply-subst-object-refs
+                   type:
+                   (%#ref gerbil/compiler/optimize-spec~0~types#apply-subst-object-refs)
+                   macro:
+                   @apply-subst-object-refs))
          (%#define-runtime
           generate-method-specializers-define-values%
           gxc#generate-method-specializers-define-values%)
@@ -172,10 +426,33 @@ namespace: gxc
           extract-receiver-begin-annotation%
           gxc#extract-receiver-begin-annotation%)
          (%#define-runtime extract-receiver-if% gxc#extract-receiver-if%)
+         (%#define-syntax
+          @collect-object-refs-call%
+          |gxc[:0:]#@collect-object-refs-call%|)
+         (%#define-runtime
+          __collect-object-refs-call%
+          gxc#__collect-object-refs-call%)
          (%#define-runtime
           collect-object-refs-call%
-          gxc#collect-object-refs-call%)
+          gxc#collect-object-refs-call%
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#collect-object-refs-call%)
+          macro:
+          @collect-object-refs-call%)
+         (%#define-syntax
+          @subst-object-refs-call%
+          |gxc[:0:]#@subst-object-refs-call%|)
+         (%#define-runtime
+          __subst-object-refs-call%
+          gxc#__subst-object-refs-call%)
          (%#define-runtime
           subst-object-refs-call%
-          gxc#subst-object-refs-call%))
+          gxc#subst-object-refs-call%
+          type:
+          (%#ref gerbil/compiler/optimize-spec~0~types#subst-object-refs-call%)
+          macro:
+          @subst-object-refs-call%)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-spec~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-spec~0"))

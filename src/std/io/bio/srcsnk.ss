@@ -67,10 +67,12 @@
                     __source-read-bytes))
 
 (def (source-read-u8 (src : source-input-buffer))
+  => (U :fixnum :eof)
   (__check-buffer-open! source-read-u8 src)
   (__bio-read-u8 src __source-fill!))
 
 (def (source-peek-u8 (src : source-input-buffer))
+  => (U :fixnum :eof)
   (__check-buffer-open! source-peek-u8 src)
   (__bio-peek-u8 src __source-fill!))
 

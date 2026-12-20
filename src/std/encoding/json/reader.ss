@@ -67,20 +67,21 @@
       (read-json-hash/string reader opt)
       (read-json-walist/string reader opt))))
 
+(definstance StringKeys (Table :string :boolean))
+(definstance SymbolKeys (Table :symbol :boolean))
+
 ;; string keys, walist result
 (def (read-json-walist/string (reader : BufferedReader) (opt : JSONReadOptions))
-  (let* ((seen (make-hash-table))
-         (key? (lambda (k) (hash-key? seen k)))
-         (put! (lambda (k v) (hash-put! seen k v)))
-         (lst []))
+  (let ((seen (:> StringKeys (make-hash-table-string)))
+        (lst []))
     (let lp ()
       (let (key (read-json-hash-key/string reader))
         (when key
           ;; If you see a duplicate key, it's as likely an attack as a bug. #LangSec
-          (if (key? key)
+          (if (seen.ref key #f)
             (raise-io-error read-json-walist/string "Duplicate hash key in JSON input" key)
             (let (val (parse-json reader opt))
-              (put! key val)
+              (seen.set! key #t)
               (set! lst (cons (cons key val) lst))
               (skip-whitespace reader)
               (let (char (reader.read-char-utf8))
@@ -89,22 +90,20 @@
                   ((#\}) (void))
                   (else
                    (raise-invalid-json-token read-json-walist/string reader char)))))))))
-    (walist (reverse! lst))))
+    (__walist (reverse! lst))))
 
 ;; symbol keys, walist result
 (def (read-json-walist/symbol (reader : BufferedReader) (opt : JSONReadOptions))
-  (let* ((seen (make-hash-table test: eq?))
-         (key? (lambda (k) (hash-key? seen k)))
-         (put! (lambda (k v) (hash-put! seen k #t)))
-         (lst []))
+  (let ((seen (:> SymbolKeys (make-hash-table-eq)))
+        (lst []))
     (let lp ()
       (let (key (read-json-hash-key/symbol reader))
         (when key
           ;; If you see a duplicate key, it's as likely an attack as a bug. #LangSec
-          (if (key? key)
+          (if (seen.ref key #f)
             (raise-io-error read-json-walist/symbol "Duplicate hash key in JSON input" key)
             (let (val (parse-json reader opt))
-              (put! key val)
+              (seen.set! key #t)
               (set! lst (cons (cons key val) lst))
               (skip-whitespace reader)
               (let (char (reader.read-char-utf8))
@@ -113,21 +112,19 @@
                   ((#\}) (void))
                   (else
                    (raise-invalid-json-token read-json-walist/symbol reader char)))))))))
-    (walistq (reverse! lst))))
+    (__walistq (reverse! lst))))
 
 ;; symbol keys, hash-table result
 (def (read-json-hash/symbol (reader : BufferedReader) (opt : JSONReadOptions))
-  (let* ((obj (make-hash-table-eq))
-         (key? (lambda (k) (hash-key? obj k)))
-         (put! (lambda (k v) (hash-put! obj k v))))
+  (let (obj (make-hash-table-eq))
     (let lp ()
       (let (key (read-json-hash-key/symbol reader))
         (if key
           ;; If you see a duplicate key, it's as likely an attack as a bug. #LangSec
-          (if (key? key)
+          (if (hash-key? obj key)
             (raise-io-error read-json-hash/symbol "Duplicate hash key in JSON input" key)
             (let (val (parse-json reader opt))
-              (put! key val)
+              (obj.set! key val)
               (skip-whitespace reader)
               (let (char (reader.read-char-utf8))
                 (case char
@@ -140,17 +137,15 @@
 
 ;; string keys, hash-table result
 (def (read-json-hash/string (reader : BufferedReader) (opt : JSONReadOptions))
-  (let* ((obj (make-hash-table))
-         (key? (lambda (k) (hash-key? obj k)))
-         (put! (lambda (k v) (hash-put! obj k v))))
+  (let (obj (make-hash-table))
     (let lp ()
       (let (key (read-json-hash-key/string reader))
         (if key
           ;; If you see a duplicate key, it's as likely an attack as a bug. #LangSec
-          (if (key? key)
+          (if (hash-key? obj key)
             (raise-io-error read-json-hash/string "Duplicate hash key in JSON input" key)
             (let (val (parse-json reader opt))
-              (put! key val)
+              (obj.set! key val)
               (skip-whitespace reader)
               (let (char (reader.read-char-utf8))
                 (case char

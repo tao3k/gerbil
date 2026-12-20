@@ -81,7 +81,7 @@
             help: "rebuild installed package dependents")
       (flag 'build-release "-R" "--release" help: "build released (static) executables")
       (flag 'build-optimized "-O" "--optimized" help: "build full program optimized executables")
-      (flag 'build-debug "-g" "--debug" help: "build with debug symbols")
+      (flag 'build-debug "--debug" help: "build with debug symbols")
       (rest-arguments 'pkg help: "package to build; all for all packages, omit to build in current directory")))
   (def clean-cmd
     (command 'clean help: "clean compilation artefacts from one or more packages"
@@ -167,31 +167,31 @@
        (pkg-new .?package .?name .?link))
       ((build)
        (build-pkgs .pkg .?build-dependencies .?build-dependents .?build-release
-                   .?build-optimized .?build-debug .?global))
+                   .?build-optimized .?build-debug .?global-env))
       ((clean)
-       (clean-pkgs .pkg .?global))
+       (clean-pkgs .pkg .?global-env))
       ((deps)
-       (manage-deps .deps .?add .?install .?update .?remove .?global))
+       (manage-deps .deps .?add .?install .?update .?remove .?global-env))
       ((link)
-       (link-pkg .pkg .src .?global))
+       (link-pkg .pkg .src .?global-env))
       ((unlink)
-       (unlink-pkgs .pkg .?force .?global))
+       (unlink-pkgs .pkg .?force .?global-env))
       ((install)
-       (install-pkgs .pkg .?global))
+       (install-pkgs .pkg .?global-env))
       ((uninstall)
-       (uninstall-pkgs .pkg .?force .?global))
+       (uninstall-pkgs .pkg .?force .?global-env))
       ((update)
-       (update-pkgs .pkg .?global))
+       (update-pkgs .pkg .?global-env))
       ((list)
-       (list-pkgs .?global))
+       (list-pkgs .?global-env))
       ((retag)
-       (retag-pkgs .?global))
+       (retag-pkgs .?global-env))
       ((search)
        (search-pkgs .keywords .?directory .?as-list))
       ((dir)
-       (manage-dirs .directories .?add .?remove .?global))
+       (manage-dirs .directories .?add .?remove .?global-env))
       ((env)
-       (env-exec .command .command-args .?global)))))
+       (env-exec .command .command-args .?global-env)))))
 
 ;;; commands
 (def (env-exec command args global?)
@@ -669,7 +669,7 @@
               (else
                (remove-duplicates result)))))
          (manifests
-          (let lp ((rest deps) (result []))
+          (let lp ((rest deps) (result gerbil-system-manifest))
             (match rest
               ([dep . rest]
                (let (manifest
@@ -680,22 +680,16 @@
                  (lp rest (append result manifest))))
               (else
                (remove-duplicates result)))))
-         (gerbil-version
-          (cons "Gerbil" (gerbil-version-string)))
-         (gambit-version
-          (cons "Gambit" (system-version-string)))
          (write-version-manifest
           (lambda (manifest1 output)
             (pretty-print
              `(def version-manifest
-                (quote
-                 ,(remove-duplicates
-                   (cons* manifest1 gerbil-version gambit-version manifests))))
+                (quote ,(remove-duplicates (cons manifest1 manifests))))
              output)))
          (write-pkg-manifest
           (lambda (manifest1 output)
             (pretty-print
-             (remove-duplicates (cons* manifest1 gerbil-version gambit-version manifests))
+             (remove-duplicates (cons manifest1 manifests))
              output))))
 
     (if (equal? pkg ".")
@@ -1141,7 +1135,6 @@ END
 (def main.ss-template #<<END
 ;;; -*- Gerbil -*-
 (import :std/error
-        :std/sugar
         :std/cli/getopt
         ./lib)
 (export main)
@@ -1177,8 +1170,7 @@ END
 
 (def lib.ss-template #<<END
 ;;; -*- Gerbil -*-
-(import :std/error
-        :std/sugar)
+(import :std/error)
 (export #t)
 
 ;;; Your library support code

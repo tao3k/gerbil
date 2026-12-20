@@ -17,10 +17,10 @@
 (def current-temporary-directory
   (make-parameter (getenv "TMPDIR" "/tmp")))
 
-(def (call-with-temporary-file-name (prefix : :string)
-                                    (proc   : :procedure)
-                                    suffix: (suffix : :string := ""))
-  => :string
+(def {R} (call-with-temporary-file-name (prefix : :string)
+                                        (proc   : (Fn (:string) R))
+                                        suffix: (suffix : :string := ""))
+  => (:- R)
   (let (tmp (make-temporary-file-name prefix suffix: suffix))
     (unwind-protect
       (proc tmp)
@@ -29,11 +29,11 @@
 (def default-temporary-file-flags
   (fxior O_RDWR O_CREAT O_EXCL))
 
-(def (call-with-temporary-file (prefix : :string)
-                               (proc   : :procedure)
-                               suffix: (suffix : :string := "")
-                               flags:  (flags  : :fixnum := default-temporary-file-flags))
-  => :string
+(def {R} (call-with-temporary-file (prefix : :string)
+                                   (proc   : (Fn (InputOutputFileIO) R))
+                                   suffix: (suffix : :string := "")
+                                   flags:  (flags  : :fixnum := default-temporary-file-flags))
+  => (:- R)
   (call-with-temporary-file-name
    prefix
    (lambda (tmp)
@@ -44,10 +44,10 @@
          (device-close io.dev DIRECTION-INOUT))))
    suffix: suffix))
 
-(def (call-with-temporary-directory (prefix : :string)
-                                    (proc   : :procedure)
-                                    suffix: (suffix : :string := ""))
-  => :string
+(def {R} (call-with-temporary-directory (prefix : :string)
+                                        (proc   : (Fn (:string) R))
+                                        suffix: (suffix : :string := ""))
+  => (:- R)
   (call-with-temporary-file-name
    prefix
    (lambda (tmp)

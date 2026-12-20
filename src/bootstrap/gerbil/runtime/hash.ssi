@@ -11,121 +11,521 @@ namespace: #f
           :gerbil/runtime/interface)
          (%#export #t)
          (%#define-runtime UnboundKeyError::t UnboundKeyError::t)
-         (%#define-runtime UnboundKeyError? UnboundKeyError?)
-         (%#define-runtime make-UnboundKeyError make-UnboundKeyError)
-         (%#define-runtime UnboundKeyError-message UnboundKeyError-message)
-         (%#define-runtime UnboundKeyError-irritants UnboundKeyError-irritants)
-         (%#define-runtime UnboundKeyError-where UnboundKeyError-where)
+         (%#define-runtime
+          UnboundKeyError?
+          UnboundKeyError?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#UnboundKeyError?))
+         (%#define-runtime
+          make-UnboundKeyError
+          make-UnboundKeyError
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax UnboundKeyError)))
          (%#define-runtime
           UnboundKeyError-continuation
-          UnboundKeyError-continuation)
+          UnboundKeyError-continuation
+          type:
+          (%#ref gerbil/runtime/hash~0~types#UnboundKeyError-continuation))
          (%#define-runtime
-          UnboundKeyError-message-set!
-          UnboundKeyError-message-set!)
+          UnboundKeyError-message
+          UnboundKeyError-message
+          type:
+          (%#ref gerbil/runtime/hash~0~types#UnboundKeyError-message))
          (%#define-runtime
-          UnboundKeyError-irritants-set!
-          UnboundKeyError-irritants-set!)
+          UnboundKeyError-irritants
+          UnboundKeyError-irritants
+          type:
+          (%#ref gerbil/runtime/hash~0~types#UnboundKeyError-irritants))
          (%#define-runtime
-          UnboundKeyError-where-set!
-          UnboundKeyError-where-set!)
+          UnboundKeyError-where
+          UnboundKeyError-where
+          type:
+          (%#ref gerbil/runtime/hash~0~types#UnboundKeyError-where))
          (%#define-runtime
           UnboundKeyError-continuation-set!
-          UnboundKeyError-continuation-set!)
-         (%#define-runtime &UnboundKeyError-message &UnboundKeyError-message)
+          UnboundKeyError-continuation-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#UnboundKeyError-continuation-set!))
          (%#define-runtime
-          &UnboundKeyError-irritants
-          &UnboundKeyError-irritants)
-         (%#define-runtime &UnboundKeyError-where &UnboundKeyError-where)
+          UnboundKeyError-message-set!
+          UnboundKeyError-message-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#UnboundKeyError-message-set!))
+         (%#define-runtime
+          UnboundKeyError-irritants-set!
+          UnboundKeyError-irritants-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#UnboundKeyError-irritants-set!))
+         (%#define-runtime
+          UnboundKeyError-where-set!
+          UnboundKeyError-where-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#UnboundKeyError-where-set!))
          (%#define-runtime
           &UnboundKeyError-continuation
-          &UnboundKeyError-continuation)
+          &UnboundKeyError-continuation
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&UnboundKeyError-continuation))
          (%#define-runtime
-          &UnboundKeyError-message-set!
-          &UnboundKeyError-message-set!)
+          &UnboundKeyError-message
+          &UnboundKeyError-message
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&UnboundKeyError-message))
          (%#define-runtime
-          &UnboundKeyError-irritants-set!
-          &UnboundKeyError-irritants-set!)
+          &UnboundKeyError-irritants
+          &UnboundKeyError-irritants
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&UnboundKeyError-irritants))
          (%#define-runtime
-          &UnboundKeyError-where-set!
-          &UnboundKeyError-where-set!)
+          &UnboundKeyError-where
+          &UnboundKeyError-where
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&UnboundKeyError-where))
          (%#define-runtime
           &UnboundKeyError-continuation-set!
-          &UnboundKeyError-continuation-set!)
+          &UnboundKeyError-continuation-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&UnboundKeyError-continuation-set!))
+         (%#define-runtime
+          &UnboundKeyError-message-set!
+          &UnboundKeyError-message-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&UnboundKeyError-message-set!))
+         (%#define-runtime
+          &UnboundKeyError-irritants-set!
+          &UnboundKeyError-irritants-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&UnboundKeyError-irritants-set!))
+         (%#define-runtime
+          &UnboundKeyError-where-set!
+          &UnboundKeyError-where-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&UnboundKeyError-where-set!))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/runtime/hash~1")))
                   (%#define-syntax UnboundKeyError |[:0:]#UnboundKeyError|))
          (%#define-runtime UnboundKeyError:::init! UnboundKeyError:::init!)
-         (%#define-runtime raise-unbound-key-error raise-unbound-key-error)
-         (%#define-runtime unbound-key-error? unbound-key-error?)
-         (%#define-syntax @HashTable |[:0:]#@HashTable|)
-         (%#define-runtime HashTable::t HashTable::t)
+         (%#define-runtime
+          raise-unbound-key-error
+          raise-unbound-key-error
+          type:
+          (%#ref gerbil/runtime/hash~0~types#raise-unbound-key-error))
+         (%#define-runtime
+          unbound-key-error?
+          unbound-key-error?
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#make-slot-operation)
+                  (%#quote predicate)
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax UnboundKeyError))
+                  (%#quote #f)
+                  (%#quote #f)
+                  (%#quote #f)))
+         (%#define-syntax Table::instantiate |[:0:]#Table::instantiate|)
+         (%#define-syntax $%K205556 |[:0:]#$%K205556|)
+         (%#define-syntax $%V205557 |[:0:]#$%V205557|)
+         (%#define-syntax Table |[:0:]#Table|)
+         (%#define-syntax $%K205559 |[:0:]#$%K205559|)
+         (%#define-syntax $%V205560 |[:0:]#$%V205560|)
+         (%#define-syntax
+          _%$%self205561205896%_
+          |[:0:]#_%$%self205561205895%_|)
+         (%#define-syntax _%K205898%_ |[:0:]#_%K205897%_|)
+         (%#define-syntax _%V205900%_ |[:0:]#_%V205899%_|)
+         (%#define-syntax _%self205902%_ |[:0:]#_%self205901%_|)
+         (%#define-syntax _%Table206004%_ |[:0:]#_%Table206003%_|)
+         (%#define-syntax _%$%D206005206007%_ |[:0:]#_%$%D206005206006%_|)
+         (%#define-syntax _%$%D206008206010%_ |[:0:]#_%$%D206008206009%_|)
+         (%#begin-syntax
+          (%#define-runtime
+           _%$%template-methods205558206012%_
+           |[1]#_%$%template-methods205558206011%_|))
+         (%#define-syntax _%K206018%_ |[:0:]#_%K206017%_|)
+         (%#define-syntax _%V206020%_ |[:0:]#_%V206019%_|)
+         (%#define-syntax _%self206022%_ |[:0:]#_%self206021%_|)
+         (%#define-syntax _%Table206124%_ |[:0:]#_%Table206123%_|)
+         (%#define-syntax _%$%D206125206127%_ |[:0:]#_%$%D206125206126%_|)
+         (%#define-syntax _%$%D206128206130%_ |[:0:]#_%$%D206128206129%_|)
+         (%#define-runtime Table::template::t Table::template::t abstract: '#t)
+         (%#define-runtime
+          Table::template::interface
+          Table::template::interface)
+         (%#define-runtime make-Table::template make-Table::template)
+         (%#define-runtime try-Table::template try-Table::template)
+         (%#define-runtime
+          Table::template?
+          Table::template?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#Table::template?))
+         (%#define-runtime
+          is-Table::template?
+          is-Table::template?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#is-Table::template?))
+         (%#define-syntax Table::template |[:0:]#Table::template|)
+         (%#define-syntax
+          @Table::template-clear!-prototype
+          |[:0:]#@Table::template-clear!-prototype|)
+         (%#define-syntax
+          &Table::template-clear!
+          |[:0:]#&Table::template-clear!|)
+         (%#define-syntax
+          Table::template-clear!
+          |[:0:]#Table::template-clear!|)
+         (%#define-runtime
+          __Table::template-clear!
+          __Table::template-clear!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Table::template-clear!)
+          macro:
+          &Table::template-clear!)
+         (%#define-runtime
+          ::Table::template-clear!
+          ::Table::template-clear!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Table::template-clear!)
+          macro:
+          Table::template-clear!)
+         (%#define-syntax
+          @Table::template-copy-prototype
+          |[:0:]#@Table::template-copy-prototype|)
+         (%#define-syntax &Table::template-copy |[:0:]#&Table::template-copy|)
+         (%#define-syntax Table::template-copy |[:0:]#Table::template-copy|)
+         (%#define-runtime
+          __Table::template-copy
+          __Table::template-copy
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Table::template-copy)
+          macro:
+          &Table::template-copy)
+         (%#define-runtime
+          ::Table::template-copy
+          ::Table::template-copy
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Table::template-copy)
+          macro:
+          Table::template-copy)
+         (%#define-syntax
+          @Table::template-delete!-prototype
+          |[:0:]#@Table::template-delete!-prototype|)
+         (%#define-syntax
+          &Table::template-delete!
+          |[:0:]#&Table::template-delete!|)
+         (%#define-syntax
+          Table::template-delete!
+          |[:0:]#Table::template-delete!|)
+         (%#define-runtime
+          __Table::template-delete!
+          __Table::template-delete!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Table::template-delete!)
+          macro:
+          &Table::template-delete!)
+         (%#define-runtime
+          ::Table::template-delete!
+          ::Table::template-delete!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Table::template-delete!)
+          macro:
+          Table::template-delete!)
+         (%#define-syntax
+          @Table::template-for-each-prototype
+          |[:0:]#@Table::template-for-each-prototype|)
+         (%#define-syntax
+          &Table::template-for-each
+          |[:0:]#&Table::template-for-each|)
+         (%#define-syntax
+          Table::template-for-each
+          |[:0:]#Table::template-for-each|)
+         (%#define-runtime
+          __Table::template-for-each
+          __Table::template-for-each
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Table::template-for-each)
+          macro:
+          &Table::template-for-each)
+         (%#define-runtime
+          ::Table::template-for-each
+          ::Table::template-for-each
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Table::template-for-each)
+          macro:
+          Table::template-for-each)
+         (%#define-syntax
+          @Table::template-length-prototype
+          |[:0:]#@Table::template-length-prototype|)
+         (%#define-syntax
+          &Table::template-length
+          |[:0:]#&Table::template-length|)
+         (%#define-syntax
+          Table::template-length
+          |[:0:]#Table::template-length|)
+         (%#define-runtime
+          __Table::template-length
+          __Table::template-length
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Table::template-length)
+          macro:
+          &Table::template-length)
+         (%#define-runtime
+          ::Table::template-length
+          ::Table::template-length
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Table::template-length)
+          macro:
+          Table::template-length)
+         (%#define-syntax
+          @Table::template-new-prototype
+          |[:0:]#@Table::template-new-prototype|)
+         (%#define-syntax &Table::template-new |[:0:]#&Table::template-new|)
+         (%#define-syntax Table::template-new |[:0:]#Table::template-new|)
+         (%#begin (%#define-runtime
+                   __Table::template-new__%
+                   __Table::template-new__%)
+                  (%#begin (%#define-runtime
+                            __Table::template-new__0
+                            __Table::template-new__0)
+                           (%#define-runtime
+                            __Table::template-new
+                            __Table::template-new
+                            type:
+                            (%#ref gerbil/runtime/hash~0~types#__Table::template-new)
+                            macro:
+                            &Table::template-new)))
+         (%#begin (%#define-runtime
+                   ::Table::template-new__%
+                   ::Table::template-new__%)
+                  (%#begin (%#define-runtime
+                            ::Table::template-new__0
+                            ::Table::template-new__0)
+                           (%#define-runtime
+                            ::Table::template-new
+                            ::Table::template-new
+                            type:
+                            (%#ref gerbil/runtime/hash~0~types#::Table::template-new)
+                            macro:
+                            Table::template-new)))
+         (%#define-syntax
+          @Table::template-ref-prototype
+          |[:0:]#@Table::template-ref-prototype|)
+         (%#define-syntax &Table::template-ref |[:0:]#&Table::template-ref|)
+         (%#define-syntax Table::template-ref |[:0:]#Table::template-ref|)
+         (%#define-runtime
+          __Table::template-ref
+          __Table::template-ref
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Table::template-ref)
+          macro:
+          &Table::template-ref)
+         (%#define-runtime
+          ::Table::template-ref
+          ::Table::template-ref
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Table::template-ref)
+          macro:
+          Table::template-ref)
+         (%#define-syntax
+          @Table::template-set!-prototype
+          |[:0:]#@Table::template-set!-prototype|)
+         (%#define-syntax &Table::template-set! |[:0:]#&Table::template-set!|)
+         (%#define-syntax Table::template-set! |[:0:]#Table::template-set!|)
+         (%#define-runtime
+          __Table::template-set!
+          __Table::template-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Table::template-set!)
+          macro:
+          &Table::template-set!)
+         (%#define-runtime
+          ::Table::template-set!
+          ::Table::template-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Table::template-set!)
+          macro:
+          Table::template-set!)
+         (%#define-syntax
+          @Table::template-update!-prototype
+          |[:0:]#@Table::template-update!-prototype|)
+         (%#define-syntax
+          &Table::template-update!
+          |[:0:]#&Table::template-update!|)
+         (%#define-syntax
+          Table::template-update!
+          |[:0:]#Table::template-update!|)
+         (%#define-runtime
+          __Table::template-update!
+          __Table::template-update!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Table::template-update!)
+          macro:
+          &Table::template-update!)
+         (%#define-runtime
+          ::Table::template-update!
+          ::Table::template-update!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Table::template-update!)
+          macro:
+          Table::template-update!)
+         (%#define-runtime Table::instance? Table::instance?)
+         (%#define-syntax _%K206181%_ |[:0:]#_%K206180%_|)
+         (%#define-syntax _%V206183%_ |[:0:]#_%V206182%_|)
+         (%#define-syntax _%self206185%_ |[:0:]#_%self206184%_|)
+         (%#define-syntax _%Table206287%_ |[:0:]#_%Table206286%_|)
+         (%#define-syntax _%$%D206288206290%_ |[:0:]#_%$%D206288206289%_|)
+         (%#define-syntax _%$%D206291206293%_ |[:0:]#_%$%D206291206292%_|)
+         (%#define-runtime
+          HashTable::t
+          HashTable::t
+          template-checks:
+          '(|[:0:]#Table::check-argument-0| |[:0:]#Table::check-argument-1|)
+          template-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#make-type-application-info)
+                  (%#quote |[:0:]#Table|)
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax Table))
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax Table::template))
+                  (%#call (%#ref list)
+                          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                                  (%#let-values
+                                   (((_g223338_)
+                                     (%#call (%#ref ##structure)
+                                             (%#ref gx#syntax-quote::t)
+                                             (%#quote :t)
+                                             (%#quote #f)
+                                             (%#call (%#ref gx#import-module)
+                                                     (%#quote (:gerbil/core/mop
+                                                               MOP-system-classes)))
+                                             (%#quote ())
+                                             (%#quote #f))))
+                                   (%#ref _g223338_)))
+                          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                                  (%#let-values
+                                   (((_g223339_)
+                                     (%#call (%#ref ##structure)
+                                             (%#ref gx#syntax-quote::t)
+                                             (%#quote :t)
+                                             (%#quote #f)
+                                             (%#call (%#ref gx#import-module)
+                                                     (%#quote (:gerbil/core/mop
+                                                               MOP-system-classes)))
+                                             (%#quote ())
+                                             (%#quote #f))))
+                                   (%#ref _g223339_))))))
          (%#define-runtime HashTable::interface HashTable::interface)
          (%#define-runtime make-HashTable make-HashTable)
          (%#define-runtime try-HashTable try-HashTable)
-         (%#define-runtime HashTable? HashTable?)
-         (%#define-runtime is-HashTable? is-HashTable?)
+         (%#define-runtime
+          HashTable?
+          HashTable?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#HashTable?))
+         (%#define-runtime
+          is-HashTable?
+          is-HashTable?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#is-HashTable?))
          (%#define-syntax HashTable |[:0:]#HashTable|)
+         (%#define-syntax
+          @HashTable-clear!-prototype
+          |[:0:]#@HashTable-clear!-prototype|)
          (%#define-syntax &HashTable-clear! |[:0:]#&HashTable-clear!|)
          (%#define-syntax HashTable-clear! |[:0:]#HashTable-clear!|)
          (%#define-runtime
           __HashTable-clear!
           __HashTable-clear!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__HashTable-clear!)
           macro:
           &HashTable-clear!)
          (%#define-runtime
           ::HashTable-clear!
           ::HashTable-clear!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::HashTable-clear!)
           macro:
           HashTable-clear!)
+         (%#define-syntax
+          @HashTable-copy-prototype
+          |[:0:]#@HashTable-copy-prototype|)
          (%#define-syntax &HashTable-copy |[:0:]#&HashTable-copy|)
          (%#define-syntax HashTable-copy |[:0:]#HashTable-copy|)
          (%#define-runtime
           __HashTable-copy
           __HashTable-copy
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__HashTable-copy)
           macro:
           &HashTable-copy)
          (%#define-runtime
           ::HashTable-copy
           ::HashTable-copy
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::HashTable-copy)
           macro:
           HashTable-copy)
+         (%#define-syntax
+          @HashTable-delete!-prototype
+          |[:0:]#@HashTable-delete!-prototype|)
          (%#define-syntax &HashTable-delete! |[:0:]#&HashTable-delete!|)
          (%#define-syntax HashTable-delete! |[:0:]#HashTable-delete!|)
          (%#define-runtime
           __HashTable-delete!
           __HashTable-delete!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__HashTable-delete!)
           macro:
           &HashTable-delete!)
          (%#define-runtime
           ::HashTable-delete!
           ::HashTable-delete!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::HashTable-delete!)
           macro:
           HashTable-delete!)
+         (%#define-syntax
+          @HashTable-for-each-prototype
+          |[:0:]#@HashTable-for-each-prototype|)
          (%#define-syntax &HashTable-for-each |[:0:]#&HashTable-for-each|)
          (%#define-syntax HashTable-for-each |[:0:]#HashTable-for-each|)
          (%#define-runtime
           __HashTable-for-each
           __HashTable-for-each
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__HashTable-for-each)
           macro:
           &HashTable-for-each)
          (%#define-runtime
           ::HashTable-for-each
           ::HashTable-for-each
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::HashTable-for-each)
           macro:
           HashTable-for-each)
+         (%#define-syntax
+          @HashTable-length-prototype
+          |[:0:]#@HashTable-length-prototype|)
          (%#define-syntax &HashTable-length |[:0:]#&HashTable-length|)
          (%#define-syntax HashTable-length |[:0:]#HashTable-length|)
          (%#define-runtime
           __HashTable-length
           __HashTable-length
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__HashTable-length)
           macro:
           &HashTable-length)
          (%#define-runtime
           ::HashTable-length
           ::HashTable-length
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::HashTable-length)
           macro:
           HashTable-length)
+         (%#define-syntax
+          @HashTable-new-prototype
+          |[:0:]#@HashTable-new-prototype|)
          (%#define-syntax &HashTable-new |[:0:]#&HashTable-new|)
          (%#define-syntax HashTable-new |[:0:]#HashTable-new|)
          (%#begin (%#define-runtime __HashTable-new__% __HashTable-new__%)
@@ -135,6 +535,8 @@ namespace: #f
                            (%#define-runtime
                             __HashTable-new
                             __HashTable-new
+                            type:
+                            (%#ref gerbil/runtime/hash~0~types#__HashTable-new)
                             macro:
                             &HashTable-new)))
          (%#begin (%#define-runtime ::HashTable-new__% ::HashTable-new__%)
@@ -144,154 +546,747 @@ namespace: #f
                            (%#define-runtime
                             ::HashTable-new
                             ::HashTable-new
+                            type:
+                            (%#ref gerbil/runtime/hash~0~types#::HashTable-new)
                             macro:
                             HashTable-new)))
+         (%#define-syntax
+          @HashTable-ref-prototype
+          |[:0:]#@HashTable-ref-prototype|)
          (%#define-syntax &HashTable-ref |[:0:]#&HashTable-ref|)
          (%#define-syntax HashTable-ref |[:0:]#HashTable-ref|)
          (%#define-runtime
           __HashTable-ref
           __HashTable-ref
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__HashTable-ref)
           macro:
           &HashTable-ref)
          (%#define-runtime
           ::HashTable-ref
           ::HashTable-ref
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::HashTable-ref)
           macro:
           HashTable-ref)
+         (%#define-syntax
+          @HashTable-set!-prototype
+          |[:0:]#@HashTable-set!-prototype|)
          (%#define-syntax &HashTable-set! |[:0:]#&HashTable-set!|)
          (%#define-syntax HashTable-set! |[:0:]#HashTable-set!|)
          (%#define-runtime
           __HashTable-set!
           __HashTable-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__HashTable-set!)
           macro:
           &HashTable-set!)
          (%#define-runtime
           ::HashTable-set!
           ::HashTable-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::HashTable-set!)
           macro:
           HashTable-set!)
+         (%#define-syntax
+          @HashTable-update!-prototype
+          |[:0:]#@HashTable-update!-prototype|)
          (%#define-syntax &HashTable-update! |[:0:]#&HashTable-update!|)
          (%#define-syntax HashTable-update! |[:0:]#HashTable-update!|)
          (%#define-runtime
           __HashTable-update!
           __HashTable-update!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__HashTable-update!)
           macro:
           &HashTable-update!)
          (%#define-runtime
           ::HashTable-update!
           ::HashTable-update!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::HashTable-update!)
           macro:
           HashTable-update!)
+         (%#define-syntax _%K206344%_ |[:0:]#_%K206343%_|)
+         (%#define-syntax _%V206346%_ |[:0:]#_%V206345%_|)
+         (%#define-syntax _%self206348%_ |[:0:]#_%self206347%_|)
+         (%#define-syntax _%Table206450%_ |[:0:]#_%Table206449%_|)
+         (%#define-syntax _%$%D206451206453%_ |[:0:]#_%$%D206451206452%_|)
+         (%#define-syntax _%$%D206454206456%_ |[:0:]#_%$%D206454206455%_|)
+         (%#define-runtime
+          StringTable::t
+          StringTable::t
+          template-checks:
+          '(|[:0:]#Table::check-argument-0| |[:0:]#Table::check-argument-1|)
+          template-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#make-type-application-info)
+                  (%#quote |[:0:]#Table|)
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax Table))
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax Table::template))
+                  (%#call (%#ref list)
+                          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                                  (%#let-values
+                                   (((_g223340_)
+                                     (%#call (%#ref ##structure)
+                                             (%#ref gx#syntax-quote::t)
+                                             (%#quote :string)
+                                             (%#quote #f)
+                                             (%#call (%#ref gx#import-module)
+                                                     (%#quote (:gerbil/core/mop
+                                                               MOP-system-classes)))
+                                             (%#quote ())
+                                             (%#quote #f))))
+                                   (%#ref _g223340_)))
+                          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                                  (%#let-values
+                                   (((_g223341_)
+                                     (%#call (%#ref ##structure)
+                                             (%#ref gx#syntax-quote::t)
+                                             (%#quote :t)
+                                             (%#quote #f)
+                                             (%#call (%#ref gx#import-module)
+                                                     (%#quote (:gerbil/core/mop
+                                                               MOP-system-classes)))
+                                             (%#quote ())
+                                             (%#quote #f))))
+                                   (%#ref _g223341_))))))
+         (%#define-runtime StringTable::interface StringTable::interface)
+         (%#define-runtime make-StringTable make-StringTable)
+         (%#define-runtime try-StringTable try-StringTable)
+         (%#define-runtime
+          StringTable?
+          StringTable?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#StringTable?))
+         (%#define-runtime
+          is-StringTable?
+          is-StringTable?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#is-StringTable?))
+         (%#define-syntax StringTable |[:0:]#StringTable|)
+         (%#define-syntax
+          @StringTable-clear!-prototype
+          |[:0:]#@StringTable-clear!-prototype|)
+         (%#define-syntax &StringTable-clear! |[:0:]#&StringTable-clear!|)
+         (%#define-syntax StringTable-clear! |[:0:]#StringTable-clear!|)
+         (%#define-runtime
+          __StringTable-clear!
+          __StringTable-clear!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__StringTable-clear!)
+          macro:
+          &StringTable-clear!)
+         (%#define-runtime
+          ::StringTable-clear!
+          ::StringTable-clear!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::StringTable-clear!)
+          macro:
+          StringTable-clear!)
+         (%#define-syntax
+          @StringTable-copy-prototype
+          |[:0:]#@StringTable-copy-prototype|)
+         (%#define-syntax &StringTable-copy |[:0:]#&StringTable-copy|)
+         (%#define-syntax StringTable-copy |[:0:]#StringTable-copy|)
+         (%#define-runtime
+          __StringTable-copy
+          __StringTable-copy
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__StringTable-copy)
+          macro:
+          &StringTable-copy)
+         (%#define-runtime
+          ::StringTable-copy
+          ::StringTable-copy
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::StringTable-copy)
+          macro:
+          StringTable-copy)
+         (%#define-syntax
+          @StringTable-delete!-prototype
+          |[:0:]#@StringTable-delete!-prototype|)
+         (%#define-syntax &StringTable-delete! |[:0:]#&StringTable-delete!|)
+         (%#define-syntax StringTable-delete! |[:0:]#StringTable-delete!|)
+         (%#define-runtime
+          __StringTable-delete!
+          __StringTable-delete!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__StringTable-delete!)
+          macro:
+          &StringTable-delete!)
+         (%#define-runtime
+          ::StringTable-delete!
+          ::StringTable-delete!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::StringTable-delete!)
+          macro:
+          StringTable-delete!)
+         (%#define-syntax
+          @StringTable-for-each-prototype
+          |[:0:]#@StringTable-for-each-prototype|)
+         (%#define-syntax &StringTable-for-each |[:0:]#&StringTable-for-each|)
+         (%#define-syntax StringTable-for-each |[:0:]#StringTable-for-each|)
+         (%#define-runtime
+          __StringTable-for-each
+          __StringTable-for-each
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__StringTable-for-each)
+          macro:
+          &StringTable-for-each)
+         (%#define-runtime
+          ::StringTable-for-each
+          ::StringTable-for-each
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::StringTable-for-each)
+          macro:
+          StringTable-for-each)
+         (%#define-syntax
+          @StringTable-length-prototype
+          |[:0:]#@StringTable-length-prototype|)
+         (%#define-syntax &StringTable-length |[:0:]#&StringTable-length|)
+         (%#define-syntax StringTable-length |[:0:]#StringTable-length|)
+         (%#define-runtime
+          __StringTable-length
+          __StringTable-length
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__StringTable-length)
+          macro:
+          &StringTable-length)
+         (%#define-runtime
+          ::StringTable-length
+          ::StringTable-length
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::StringTable-length)
+          macro:
+          StringTable-length)
+         (%#define-syntax
+          @StringTable-new-prototype
+          |[:0:]#@StringTable-new-prototype|)
+         (%#define-syntax &StringTable-new |[:0:]#&StringTable-new|)
+         (%#define-syntax StringTable-new |[:0:]#StringTable-new|)
+         (%#begin (%#define-runtime __StringTable-new__% __StringTable-new__%)
+                  (%#begin (%#define-runtime
+                            __StringTable-new__0
+                            __StringTable-new__0)
+                           (%#define-runtime
+                            __StringTable-new
+                            __StringTable-new
+                            type:
+                            (%#ref gerbil/runtime/hash~0~types#__StringTable-new)
+                            macro:
+                            &StringTable-new)))
+         (%#begin (%#define-runtime ::StringTable-new__% ::StringTable-new__%)
+                  (%#begin (%#define-runtime
+                            ::StringTable-new__0
+                            ::StringTable-new__0)
+                           (%#define-runtime
+                            ::StringTable-new
+                            ::StringTable-new
+                            type:
+                            (%#ref gerbil/runtime/hash~0~types#::StringTable-new)
+                            macro:
+                            StringTable-new)))
+         (%#define-syntax
+          @StringTable-ref-prototype
+          |[:0:]#@StringTable-ref-prototype|)
+         (%#define-syntax &StringTable-ref |[:0:]#&StringTable-ref|)
+         (%#define-syntax StringTable-ref |[:0:]#StringTable-ref|)
+         (%#define-runtime
+          __StringTable-ref
+          __StringTable-ref
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__StringTable-ref)
+          macro:
+          &StringTable-ref)
+         (%#define-runtime
+          ::StringTable-ref
+          ::StringTable-ref
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::StringTable-ref)
+          macro:
+          StringTable-ref)
+         (%#define-syntax
+          @StringTable-set!-prototype
+          |[:0:]#@StringTable-set!-prototype|)
+         (%#define-syntax &StringTable-set! |[:0:]#&StringTable-set!|)
+         (%#define-syntax StringTable-set! |[:0:]#StringTable-set!|)
+         (%#define-runtime
+          __StringTable-set!
+          __StringTable-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__StringTable-set!)
+          macro:
+          &StringTable-set!)
+         (%#define-runtime
+          ::StringTable-set!
+          ::StringTable-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::StringTable-set!)
+          macro:
+          StringTable-set!)
+         (%#define-syntax
+          @StringTable-update!-prototype
+          |[:0:]#@StringTable-update!-prototype|)
+         (%#define-syntax &StringTable-update! |[:0:]#&StringTable-update!|)
+         (%#define-syntax StringTable-update! |[:0:]#StringTable-update!|)
+         (%#define-runtime
+          __StringTable-update!
+          __StringTable-update!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__StringTable-update!)
+          macro:
+          &StringTable-update!)
+         (%#define-runtime
+          ::StringTable-update!
+          ::StringTable-update!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::StringTable-update!)
+          macro:
+          StringTable-update!)
+         (%#define-syntax _%K206507%_ |[:0:]#_%K206506%_|)
+         (%#define-syntax _%V206509%_ |[:0:]#_%V206508%_|)
+         (%#define-syntax _%self206511%_ |[:0:]#_%self206510%_|)
+         (%#define-syntax _%Table206613%_ |[:0:]#_%Table206612%_|)
+         (%#define-syntax _%$%D206614206616%_ |[:0:]#_%$%D206614206615%_|)
+         (%#define-syntax _%$%D206617206619%_ |[:0:]#_%$%D206617206618%_|)
+         (%#define-runtime
+          SymbolicTable::t
+          SymbolicTable::t
+          template-checks:
+          '(|[:0:]#Table::check-argument-0| |[:0:]#Table::check-argument-1|)
+          template-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#make-type-application-info)
+                  (%#quote |[:0:]#Table|)
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax Table))
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax Table::template))
+                  (%#call (%#ref list)
+                          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                                  (%#let-values
+                                   (((_g223342_)
+                                     (%#call (%#ref ##structure)
+                                             (%#ref gx#syntax-quote::t)
+                                             (%#quote :symbolic)
+                                             (%#quote #f)
+                                             (%#call (%#ref gx#import-module)
+                                                     (%#quote (:gerbil/core/mop
+                                                               MOP-system-classes)))
+                                             (%#quote ())
+                                             (%#quote #f))))
+                                   (%#ref _g223342_)))
+                          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                                  (%#let-values
+                                   (((_g223343_)
+                                     (%#call (%#ref ##structure)
+                                             (%#ref gx#syntax-quote::t)
+                                             (%#quote :t)
+                                             (%#quote #f)
+                                             (%#call (%#ref gx#import-module)
+                                                     (%#quote (:gerbil/core/mop
+                                                               MOP-system-classes)))
+                                             (%#quote ())
+                                             (%#quote #f))))
+                                   (%#ref _g223343_))))))
+         (%#define-runtime SymbolicTable::interface SymbolicTable::interface)
+         (%#define-runtime make-SymbolicTable make-SymbolicTable)
+         (%#define-runtime try-SymbolicTable try-SymbolicTable)
+         (%#define-runtime
+          SymbolicTable?
+          SymbolicTable?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#SymbolicTable?))
+         (%#define-runtime
+          is-SymbolicTable?
+          is-SymbolicTable?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#is-SymbolicTable?))
+         (%#define-syntax SymbolicTable |[:0:]#SymbolicTable|)
+         (%#define-syntax
+          @SymbolicTable-clear!-prototype
+          |[:0:]#@SymbolicTable-clear!-prototype|)
+         (%#define-syntax &SymbolicTable-clear! |[:0:]#&SymbolicTable-clear!|)
+         (%#define-syntax SymbolicTable-clear! |[:0:]#SymbolicTable-clear!|)
+         (%#define-runtime
+          __SymbolicTable-clear!
+          __SymbolicTable-clear!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__SymbolicTable-clear!)
+          macro:
+          &SymbolicTable-clear!)
+         (%#define-runtime
+          ::SymbolicTable-clear!
+          ::SymbolicTable-clear!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::SymbolicTable-clear!)
+          macro:
+          SymbolicTable-clear!)
+         (%#define-syntax
+          @SymbolicTable-copy-prototype
+          |[:0:]#@SymbolicTable-copy-prototype|)
+         (%#define-syntax &SymbolicTable-copy |[:0:]#&SymbolicTable-copy|)
+         (%#define-syntax SymbolicTable-copy |[:0:]#SymbolicTable-copy|)
+         (%#define-runtime
+          __SymbolicTable-copy
+          __SymbolicTable-copy
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__SymbolicTable-copy)
+          macro:
+          &SymbolicTable-copy)
+         (%#define-runtime
+          ::SymbolicTable-copy
+          ::SymbolicTable-copy
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::SymbolicTable-copy)
+          macro:
+          SymbolicTable-copy)
+         (%#define-syntax
+          @SymbolicTable-delete!-prototype
+          |[:0:]#@SymbolicTable-delete!-prototype|)
+         (%#define-syntax
+          &SymbolicTable-delete!
+          |[:0:]#&SymbolicTable-delete!|)
+         (%#define-syntax SymbolicTable-delete! |[:0:]#SymbolicTable-delete!|)
+         (%#define-runtime
+          __SymbolicTable-delete!
+          __SymbolicTable-delete!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__SymbolicTable-delete!)
+          macro:
+          &SymbolicTable-delete!)
+         (%#define-runtime
+          ::SymbolicTable-delete!
+          ::SymbolicTable-delete!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::SymbolicTable-delete!)
+          macro:
+          SymbolicTable-delete!)
+         (%#define-syntax
+          @SymbolicTable-for-each-prototype
+          |[:0:]#@SymbolicTable-for-each-prototype|)
+         (%#define-syntax
+          &SymbolicTable-for-each
+          |[:0:]#&SymbolicTable-for-each|)
+         (%#define-syntax
+          SymbolicTable-for-each
+          |[:0:]#SymbolicTable-for-each|)
+         (%#define-runtime
+          __SymbolicTable-for-each
+          __SymbolicTable-for-each
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__SymbolicTable-for-each)
+          macro:
+          &SymbolicTable-for-each)
+         (%#define-runtime
+          ::SymbolicTable-for-each
+          ::SymbolicTable-for-each
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::SymbolicTable-for-each)
+          macro:
+          SymbolicTable-for-each)
+         (%#define-syntax
+          @SymbolicTable-length-prototype
+          |[:0:]#@SymbolicTable-length-prototype|)
+         (%#define-syntax &SymbolicTable-length |[:0:]#&SymbolicTable-length|)
+         (%#define-syntax SymbolicTable-length |[:0:]#SymbolicTable-length|)
+         (%#define-runtime
+          __SymbolicTable-length
+          __SymbolicTable-length
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__SymbolicTable-length)
+          macro:
+          &SymbolicTable-length)
+         (%#define-runtime
+          ::SymbolicTable-length
+          ::SymbolicTable-length
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::SymbolicTable-length)
+          macro:
+          SymbolicTable-length)
+         (%#define-syntax
+          @SymbolicTable-new-prototype
+          |[:0:]#@SymbolicTable-new-prototype|)
+         (%#define-syntax &SymbolicTable-new |[:0:]#&SymbolicTable-new|)
+         (%#define-syntax SymbolicTable-new |[:0:]#SymbolicTable-new|)
+         (%#begin (%#define-runtime
+                   __SymbolicTable-new__%
+                   __SymbolicTable-new__%)
+                  (%#begin (%#define-runtime
+                            __SymbolicTable-new__0
+                            __SymbolicTable-new__0)
+                           (%#define-runtime
+                            __SymbolicTable-new
+                            __SymbolicTable-new
+                            type:
+                            (%#ref gerbil/runtime/hash~0~types#__SymbolicTable-new)
+                            macro:
+                            &SymbolicTable-new)))
+         (%#begin (%#define-runtime
+                   ::SymbolicTable-new__%
+                   ::SymbolicTable-new__%)
+                  (%#begin (%#define-runtime
+                            ::SymbolicTable-new__0
+                            ::SymbolicTable-new__0)
+                           (%#define-runtime
+                            ::SymbolicTable-new
+                            ::SymbolicTable-new
+                            type:
+                            (%#ref gerbil/runtime/hash~0~types#::SymbolicTable-new)
+                            macro:
+                            SymbolicTable-new)))
+         (%#define-syntax
+          @SymbolicTable-ref-prototype
+          |[:0:]#@SymbolicTable-ref-prototype|)
+         (%#define-syntax &SymbolicTable-ref |[:0:]#&SymbolicTable-ref|)
+         (%#define-syntax SymbolicTable-ref |[:0:]#SymbolicTable-ref|)
+         (%#define-runtime
+          __SymbolicTable-ref
+          __SymbolicTable-ref
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__SymbolicTable-ref)
+          macro:
+          &SymbolicTable-ref)
+         (%#define-runtime
+          ::SymbolicTable-ref
+          ::SymbolicTable-ref
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::SymbolicTable-ref)
+          macro:
+          SymbolicTable-ref)
+         (%#define-syntax
+          @SymbolicTable-set!-prototype
+          |[:0:]#@SymbolicTable-set!-prototype|)
+         (%#define-syntax &SymbolicTable-set! |[:0:]#&SymbolicTable-set!|)
+         (%#define-syntax SymbolicTable-set! |[:0:]#SymbolicTable-set!|)
+         (%#define-runtime
+          __SymbolicTable-set!
+          __SymbolicTable-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__SymbolicTable-set!)
+          macro:
+          &SymbolicTable-set!)
+         (%#define-runtime
+          ::SymbolicTable-set!
+          ::SymbolicTable-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::SymbolicTable-set!)
+          macro:
+          SymbolicTable-set!)
+         (%#define-syntax
+          @SymbolicTable-update!-prototype
+          |[:0:]#@SymbolicTable-update!-prototype|)
+         (%#define-syntax
+          &SymbolicTable-update!
+          |[:0:]#&SymbolicTable-update!|)
+         (%#define-syntax SymbolicTable-update! |[:0:]#SymbolicTable-update!|)
+         (%#define-runtime
+          __SymbolicTable-update!
+          __SymbolicTable-update!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__SymbolicTable-update!)
+          macro:
+          &SymbolicTable-update!)
+         (%#define-runtime
+          ::SymbolicTable-update!
+          ::SymbolicTable-update!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::SymbolicTable-update!)
+          macro:
+          SymbolicTable-update!)
          (%#define-runtime Locker::t Locker::t)
          (%#define-runtime Locker::interface Locker::interface)
          (%#define-runtime make-Locker make-Locker)
          (%#define-runtime try-Locker try-Locker)
-         (%#define-runtime Locker? Locker?)
-         (%#define-runtime is-Locker? is-Locker?)
+         (%#define-runtime
+          Locker?
+          Locker?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#Locker?))
+         (%#define-runtime
+          is-Locker?
+          is-Locker?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#is-Locker?))
          (%#define-syntax Locker |[:0:]#Locker|)
+         (%#define-syntax
+          @Locker-read-lock!-prototype
+          |[:0:]#@Locker-read-lock!-prototype|)
          (%#define-syntax &Locker-read-lock! |[:0:]#&Locker-read-lock!|)
          (%#define-syntax Locker-read-lock! |[:0:]#Locker-read-lock!|)
          (%#define-runtime
           __Locker-read-lock!
           __Locker-read-lock!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Locker-read-lock!)
           macro:
           &Locker-read-lock!)
          (%#define-runtime
           ::Locker-read-lock!
           ::Locker-read-lock!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Locker-read-lock!)
           macro:
           Locker-read-lock!)
+         (%#define-syntax
+          @Locker-read-unlock!-prototype
+          |[:0:]#@Locker-read-unlock!-prototype|)
          (%#define-syntax &Locker-read-unlock! |[:0:]#&Locker-read-unlock!|)
          (%#define-syntax Locker-read-unlock! |[:0:]#Locker-read-unlock!|)
          (%#define-runtime
           __Locker-read-unlock!
           __Locker-read-unlock!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Locker-read-unlock!)
           macro:
           &Locker-read-unlock!)
          (%#define-runtime
           ::Locker-read-unlock!
           ::Locker-read-unlock!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Locker-read-unlock!)
           macro:
           Locker-read-unlock!)
+         (%#define-syntax
+          @Locker-write-lock!-prototype
+          |[:0:]#@Locker-write-lock!-prototype|)
          (%#define-syntax &Locker-write-lock! |[:0:]#&Locker-write-lock!|)
          (%#define-syntax Locker-write-lock! |[:0:]#Locker-write-lock!|)
          (%#define-runtime
           __Locker-write-lock!
           __Locker-write-lock!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Locker-write-lock!)
           macro:
           &Locker-write-lock!)
          (%#define-runtime
           ::Locker-write-lock!
           ::Locker-write-lock!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Locker-write-lock!)
           macro:
           Locker-write-lock!)
+         (%#define-syntax
+          @Locker-write-unlock!-prototype
+          |[:0:]#@Locker-write-unlock!-prototype|)
          (%#define-syntax &Locker-write-unlock! |[:0:]#&Locker-write-unlock!|)
          (%#define-syntax Locker-write-unlock! |[:0:]#Locker-write-unlock!|)
          (%#define-runtime
           __Locker-write-unlock!
           __Locker-write-unlock!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__Locker-write-unlock!)
           macro:
           &Locker-write-unlock!)
          (%#define-runtime
           ::Locker-write-unlock!
           ::Locker-write-unlock!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#::Locker-write-unlock!)
           macro:
           Locker-write-unlock!)
-         (%#define-syntax @wrap-hash |[:0:]#@wrap-hash|)
-         (%#define-runtime __wrap-hash __wrap-hash)
-         (%#define-runtime wrap-hash wrap-hash macro: @wrap-hash)
-         (%#define-syntax @wrap-hash-new |[:0:]#@wrap-hash-new|)
-         (%#define-runtime __wrap-hash-new __wrap-hash-new)
-         (%#define-runtime wrap-hash-new wrap-hash-new macro: @wrap-hash-new)
          (%#define-runtime gambit-table-update! gambit-table-update!)
          (%#define-runtime gambit-table-for-each gambit-table-for-each)
          (%#define-runtime gambit-table-clear! gambit-table-clear!)
          (%#define-runtime hash-table::t hash-table::t)
          (%#define-runtime gc-hash-table::t gc-hash-table::t)
          (%#define-runtime locked-hash-table::t locked-hash-table::t)
-         (%#define-runtime locked-hash-table? locked-hash-table?)
-         (%#define-runtime make-locked-hash-table make-locked-hash-table)
-         (%#define-runtime locked-hash-table-table locked-hash-table-table)
-         (%#define-runtime locked-hash-table-lock locked-hash-table-lock)
+         (%#define-runtime
+          locked-hash-table?
+          locked-hash-table?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#locked-hash-table?))
+         (%#define-runtime
+          locked-hash-table-table
+          locked-hash-table-table
+          type:
+          (%#ref gerbil/runtime/hash~0~types#locked-hash-table-table))
+         (%#define-runtime
+          locked-hash-table-lock
+          locked-hash-table-lock
+          type:
+          (%#ref gerbil/runtime/hash~0~types#locked-hash-table-lock))
+         (%#define-runtime
+          locked-hash-table-unchecked-table-set!
+          locked-hash-table-unchecked-table-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#locked-hash-table-unchecked-table-set!))
+         (%#define-runtime
+          locked-hash-table-unchecked-lock-set!
+          locked-hash-table-unchecked-lock-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#locked-hash-table-unchecked-lock-set!))
+         (%#define-runtime
+          &locked-hash-table-table
+          &locked-hash-table-table
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&locked-hash-table-table))
+         (%#define-runtime
+          &locked-hash-table-lock
+          &locked-hash-table-lock
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&locked-hash-table-lock))
+         (%#define-runtime
+          &locked-hash-table-unchecked-table-set!
+          &locked-hash-table-unchecked-table-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&locked-hash-table-unchecked-table-set!))
+         (%#define-runtime
+          &locked-hash-table-unchecked-lock-set!
+          &locked-hash-table-unchecked-lock-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#&locked-hash-table-unchecked-lock-set!))
+         (%#define-syntax locked-hash-table |[:0:]#locked-hash-table|)
+         (%#define-runtime
+          @contract-make-locked-hash-table-table-1
+          @contract-make-locked-hash-table-table-1)
+         (%#define-syntax
+          @make-locked-hash-table
+          |[:0:]#@make-locked-hash-table|)
+         (%#define-runtime
+          __make-locked-hash-table
+          __make-locked-hash-table
+          checked-entry:
+          (%#quote-syntax make-locked-hash-table))
+         (%#define-runtime
+          make-locked-hash-table
+          make-locked-hash-table
+          type:
+          (%#ref gerbil/runtime/hash~0~types#make-locked-hash-table)
+          macro:
+          @make-locked-hash-table)
+         (%#define-syntax
+          @locked-hash-table-table-set!
+          |[:0:]#@locked-hash-table-table-set!|)
+         (%#define-runtime
+          @contract-locked-hash-table-table-set!-table-1
+          @contract-locked-hash-table-table-set!-table-1)
+         (%#define-runtime
+          __locked-hash-table-table-set!
+          __locked-hash-table-table-set!
+          checked-entry:
+          (%#quote-syntax locked-hash-table-table-set!))
          (%#define-runtime
           locked-hash-table-table-set!
-          locked-hash-table-table-set!)
+          locked-hash-table-table-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#locked-hash-table-table-set!)
+          macro:
+          @locked-hash-table-table-set!)
+         (%#define-syntax
+          @locked-hash-table-lock-set!
+          |[:0:]#@locked-hash-table-lock-set!|)
+         (%#define-runtime
+          __locked-hash-table-lock-set!
+          __locked-hash-table-lock-set!)
          (%#define-runtime
           locked-hash-table-lock-set!
-          locked-hash-table-lock-set!)
-         (%#define-runtime &locked-hash-table-table &locked-hash-table-table)
-         (%#define-runtime &locked-hash-table-lock &locked-hash-table-lock)
-         (%#define-runtime
-          &locked-hash-table-table-set!
-          &locked-hash-table-table-set!)
-         (%#define-runtime
-          &locked-hash-table-lock-set!
-          &locked-hash-table-lock-set!)
-         (%#define-syntax locked-hash-table |[:0:]#locked-hash-table|)
-         (%#define-runtime checked-hash-table::t checked-hash-table::t)
-         (%#define-runtime checked-hash-table? checked-hash-table?)
-         (%#define-runtime make-checked-hash-table make-checked-hash-table)
-         (%#define-runtime checked-hash-table-table checked-hash-table-table)
-         (%#define-runtime
-          checked-hash-table-key-check
-          checked-hash-table-key-check)
-         (%#define-runtime
-          checked-hash-table-table-set!
-          checked-hash-table-table-set!)
-         (%#define-runtime
-          checked-hash-table-key-check-set!
-          checked-hash-table-key-check-set!)
-         (%#define-runtime &checked-hash-table-table &checked-hash-table-table)
-         (%#define-runtime
-          &checked-hash-table-key-check
-          &checked-hash-table-key-check)
-         (%#define-runtime
-          &checked-hash-table-table-set!
-          &checked-hash-table-table-set!)
-         (%#define-runtime
-          &checked-hash-table-key-check-set!
-          &checked-hash-table-key-check-set!)
-         (%#define-syntax checked-hash-table |[:0:]#checked-hash-table|)
+          locked-hash-table-lock-set!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#locked-hash-table-lock-set!)
+          macro:
+          @locked-hash-table-lock-set!)
          (%#define-runtime eq-hash-table::t eq-hash-table::t)
          (%#define-runtime eq-hash-table? eq-hash-table?)
          (%#define-runtime make-eq-hash-table make-eq-hash-table)
@@ -310,63 +1305,48 @@ namespace: #f
          (%#define-runtime hash-table? hash-table?)
          (%#define-runtime is-hash-table? is-hash-table?)
          (%#define-syntax deflocked-hash-method |[:0:]#deflocked-hash-method|)
+         (%#define-syntax @locked-table-ref |[:0:]#@locked-table-ref|)
          (%#define-runtime
-          _%locked-hash-table::HashTable::ref158466%_
-          _%locked-hash-table::HashTable::ref158465%_)
+          __locked-table-ref
+          __locked-table-ref
+          checked-entry:
+          (%#quote-syntax locked-table-ref)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__locked-table-ref))
          (%#define-runtime
-          _%locked-hash-table::HashTable::set!158468%_
-          _%locked-hash-table::HashTable::set!158467%_)
+          locked-table-ref
+          locked-table-ref
+          type:
+          (%#ref gerbil/runtime/hash~0~types#locked-table-ref)
+          macro:
+          @locked-table-ref)
          (%#define-runtime
-          _%locked-hash-table::HashTable::update!158470%_
-          _%locked-hash-table::HashTable::update!158469%_)
+          locked-hash-table::Table::template::ref
+          locked-hash-table::Table::template::ref)
          (%#define-runtime
-          _%locked-hash-table::HashTable::delete!158472%_
-          _%locked-hash-table::HashTable::delete!158471%_)
+          _%locked-hash-table::Table::template::set!206933%_
+          _%locked-hash-table::Table::template::set!206932%_)
          (%#define-runtime
-          _%locked-hash-table::HashTable::for-each158474%_
-          _%locked-hash-table::HashTable::for-each158473%_)
+          _%locked-hash-table::Table::template::update!206935%_
+          _%locked-hash-table::Table::template::update!206934%_)
          (%#define-runtime
-          _%locked-hash-table::HashTable::length158476%_
-          _%locked-hash-table::HashTable::length158475%_)
+          _%locked-hash-table::Table::template::delete!206937%_
+          _%locked-hash-table::Table::template::delete!206936%_)
          (%#define-runtime
-          _%locked-hash-table::HashTable::copy158478%_
-          _%locked-hash-table::HashTable::copy158477%_)
+          _%locked-hash-table::Table::template::for-each206939%_
+          _%locked-hash-table::Table::template::for-each206938%_)
          (%#define-runtime
-          _%locked-hash-table::HashTable::new158480%_
-          _%locked-hash-table::HashTable::new158479%_)
+          _%locked-hash-table::Table::template::length206941%_
+          _%locked-hash-table::Table::template::length206940%_)
          (%#define-runtime
-          _%locked-hash-table::HashTable::clear!158482%_
-          _%locked-hash-table::HashTable::clear!158481%_)
-         (%#define-syntax
-          defchecked-hash-method
-          |[:0:]#defchecked-hash-method|)
+          _%locked-hash-table::Table::template::copy206943%_
+          _%locked-hash-table::Table::template::copy206942%_)
          (%#define-runtime
-          _%checked-hash-table::HashTable::ref158693%_
-          _%checked-hash-table::HashTable::ref158692%_)
+          _%locked-hash-table::Table::template::new206945%_
+          _%locked-hash-table::Table::template::new206944%_)
          (%#define-runtime
-          _%checked-hash-table::HashTable::set!158695%_
-          _%checked-hash-table::HashTable::set!158694%_)
-         (%#define-runtime
-          _%checked-hash-table::HashTable::update!158697%_
-          _%checked-hash-table::HashTable::update!158696%_)
-         (%#define-runtime
-          _%checked-hash-table::HashTable::delete!158699%_
-          _%checked-hash-table::HashTable::delete!158698%_)
-         (%#define-runtime
-          _%checked-hash-table::HashTable::for-each158701%_
-          _%checked-hash-table::HashTable::for-each158700%_)
-         (%#define-runtime
-          _%checked-hash-table::HashTable::length158703%_
-          _%checked-hash-table::HashTable::length158702%_)
-         (%#define-runtime
-          _%checked-hash-table::HashTable::copy158705%_
-          _%checked-hash-table::HashTable::copy158704%_)
-         (%#define-runtime
-          _%checked-hash-table::HashTable::new158707%_
-          _%checked-hash-table::HashTable::new158706%_)
-         (%#define-runtime
-          _%checked-hash-table::HashTable::clear!158709%_
-          _%checked-hash-table::HashTable::clear!158708%_)
+          _%locked-hash-table::Table::template::clear!206947%_
+          _%locked-hash-table::Table::template::clear!206946%_)
          (%#begin (%#define-runtime
                    make-generic-hash-table__%
                    make-generic-hash-table__%)
@@ -375,134 +1355,828 @@ namespace: #f
                             make-generic-hash-table__0)
                            (%#define-runtime
                             make-generic-hash-table
-                            make-generic-hash-table)))
+                            make-generic-hash-table
+                            type:
+                            (%#ref gerbil/runtime/hash~0~types#make-generic-hash-table))))
+         (%#begin (%#define-runtime make-hash-storage__% make-hash-storage__%)
+                  (%#define-runtime make-hash-storage__@ make-hash-storage__@)
+                  (%#define-runtime
+                   make-hash-storage
+                   make-hash-storage
+                   type:
+                   (%#ref gerbil/runtime/hash~0~types#make-hash-storage)))
+         (%#define-runtime
+          __make-hash-table::construct
+          __make-hash-table::construct
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__make-hash-table::construct))
+         (%#define-syntax
+          make-hash-table::select
+          |[:0:]#make-hash-table::select|)
+         (%#define-syntax _%K207036%_ |[:0:]#_%K207035%_|)
+         (%#define-syntax _%V207038%_ |[:0:]#_%V207037%_|)
+         (%#define-alias _%Result207040%_ HashTable)
          (%#begin (%#define-runtime make-hash-table__% make-hash-table__%)
                   (%#define-runtime make-hash-table__@ make-hash-table__@)
-                  (%#define-runtime make-hash-table make-hash-table))
-         (%#define-runtime make-hash-table-eq make-hash-table-eq)
-         (%#define-runtime make-hash-table-eqv make-hash-table-eqv)
-         (%#define-runtime make-hash-table-symbolic make-hash-table-symbolic)
-         (%#define-runtime make-hash-table-string make-hash-table-string)
-         (%#define-runtime make-hash-table-immediate make-hash-table-immediate)
-         (%#define-runtime list->hash-table list->hash-table)
-         (%#define-runtime list->hash-table-eq list->hash-table-eq)
-         (%#define-runtime list->hash-table-eqv list->hash-table-eqv)
-         (%#define-runtime list->hash-table-symbolic list->hash-table-symbolic)
-         (%#define-runtime list->hash-table-string list->hash-table-string)
+                  (%#define-runtime
+                   make-hash-table
+                   make-hash-table
+                   instance-selector:
+                   (%#quote-syntax make-hash-table::select)
+                   type:
+                   (%#ref gerbil/runtime/hash~0~types#make-hash-table)))
+         (%#define-syntax defhash-constructor |[:0:]#defhash-constructor|)
+         (%#define-runtime
+          __make-hash-table-eq::construct
+          __make-hash-table-eq::construct
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__make-hash-table-eq::construct))
+         (%#define-syntax
+          make-hash-table-eq::select
+          |[:0:]#make-hash-table-eq::select|)
+         (%#define-syntax _%K207349%_ |[:0:]#_%K207348%_|)
+         (%#define-syntax _%V207351%_ |[:0:]#_%V207350%_|)
+         (%#define-alias _%Result207353%_ HashTable)
+         (%#define-runtime
+          make-hash-table-eq
+          make-hash-table-eq
+          instance-selector:
+          (%#quote-syntax make-hash-table-eq::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#make-hash-table-eq))
+         (%#define-runtime
+          __make-hash-table-eqv::construct
+          __make-hash-table-eqv::construct
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__make-hash-table-eqv::construct))
+         (%#define-syntax
+          make-hash-table-eqv::select
+          |[:0:]#make-hash-table-eqv::select|)
+         (%#define-syntax _%K207442%_ |[:0:]#_%K207441%_|)
+         (%#define-syntax _%V207444%_ |[:0:]#_%V207443%_|)
+         (%#define-alias _%Result207446%_ HashTable)
+         (%#define-runtime
+          make-hash-table-eqv
+          make-hash-table-eqv
+          instance-selector:
+          (%#quote-syntax make-hash-table-eqv::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#make-hash-table-eqv))
+         (%#define-runtime
+          __make-hash-table-immediate::construct
+          __make-hash-table-immediate::construct
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__make-hash-table-immediate::construct))
+         (%#define-syntax
+          make-hash-table-immediate::select
+          |[:0:]#make-hash-table-immediate::select|)
+         (%#define-syntax _%K207535%_ |[:0:]#_%K207534%_|)
+         (%#define-syntax _%V207537%_ |[:0:]#_%V207536%_|)
+         (%#define-alias _%Result207539%_ HashTable)
+         (%#define-runtime
+          make-hash-table-immediate
+          make-hash-table-immediate
+          instance-selector:
+          (%#quote-syntax make-hash-table-immediate::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#make-hash-table-immediate))
+         (%#define-runtime
+          __make-hash-table-symbolic::construct
+          __make-hash-table-symbolic::construct
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__make-hash-table-symbolic::construct))
+         (%#define-syntax
+          make-hash-table-symbolic::select
+          |[:0:]#make-hash-table-symbolic::select|)
+         (%#define-syntax _%V207628%_ |[:0:]#_%V207627%_|)
+         (%#define-alias _%Result207630%_ SymbolicTable)
+         (%#define-runtime
+          make-hash-table-symbolic
+          make-hash-table-symbolic
+          instance-selector:
+          (%#quote-syntax make-hash-table-symbolic::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#make-hash-table-symbolic))
+         (%#define-runtime
+          __make-hash-table-string::construct
+          __make-hash-table-string::construct
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__make-hash-table-string::construct))
+         (%#define-syntax
+          make-hash-table-string::select
+          |[:0:]#make-hash-table-string::select|)
+         (%#define-syntax _%V207719%_ |[:0:]#_%V207718%_|)
+         (%#define-alias _%Result207721%_ StringTable)
+         (%#define-runtime
+          make-hash-table-string
+          make-hash-table-string
+          instance-selector:
+          (%#quote-syntax make-hash-table-string::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#make-hash-table-string))
+         (%#define-syntax fill-alist! |[:0:]#fill-alist!|)
+         (%#define-syntax fill-plist! |[:0:]#fill-plist!|)
+         (%#define-syntax @list->hash-table! |[:0:]#@list->hash-table!|)
+         (%#define-runtime
+          __list->hash-table!
+          __list->hash-table!
+          checked-entry:
+          (%#quote-syntax list->hash-table!)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__list->hash-table!))
+         (%#define-runtime
+          list->hash-table!
+          list->hash-table!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#list->hash-table!)
+          macro:
+          @list->hash-table!)
+         (%#define-syntax fill-typed-alist! |[:0:]#fill-typed-alist!|)
+         (%#define-syntax
+          _%@$%fill-typed-alist!208022208038%_
+          |[:0:]#_%@$%fill-typed-alist!208022208037%_|)
+         (%#define-runtime
+          _%__$%fill-typed-alist!208022208040%_
+          _%__$%fill-typed-alist!208022208039%_
+          checked-entry:
+          (%#quote-syntax _%$%fill-typed-alist!208022208042%_)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#_%__$%fill-typed-alist!208022208040%_))
+         (%#define-runtime
+          _%$%fill-typed-alist!208022208042%_
+          _%$%fill-typed-alist!208022208041%_
+          type:
+          (%#ref gerbil/runtime/hash~0~types#_%$%fill-typed-alist!208022208042%_)
+          macro:
+          _%@$%fill-typed-alist!208022208038%_)
+         (%#define-syntax @plist->hash-table! |[:0:]#@plist->hash-table!|)
+         (%#define-runtime
+          __plist->hash-table!
+          __plist->hash-table!
+          checked-entry:
+          (%#quote-syntax plist->hash-table!)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__plist->hash-table!))
+         (%#define-runtime
+          plist->hash-table!
+          plist->hash-table!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#plist->hash-table!)
+          macro:
+          @plist->hash-table!)
+         (%#define-syntax fill-typed-plist! |[:0:]#fill-typed-plist!|)
+         (%#define-syntax
+          _%@$%fill-typed-plist!208043208059%_
+          |[:0:]#_%@$%fill-typed-plist!208043208058%_|)
+         (%#define-runtime
+          _%__$%fill-typed-plist!208043208061%_
+          _%__$%fill-typed-plist!208043208060%_
+          checked-entry:
+          (%#quote-syntax _%$%fill-typed-plist!208043208063%_)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#_%__$%fill-typed-plist!208043208061%_))
+         (%#define-runtime
+          _%$%fill-typed-plist!208043208063%_
+          _%$%fill-typed-plist!208043208062%_
+          type:
+          (%#ref gerbil/runtime/hash~0~types#_%$%fill-typed-plist!208043208063%_)
+          macro:
+          _%@$%fill-typed-plist!208043208059%_)
+         (%#define-syntax
+          defhash-list-constructor
+          |[:0:]#defhash-list-constructor|)
+         (%#define-syntax
+          list->hash-table::select
+          |[:0:]#list->hash-table::select|)
+         (%#define-syntax _%K208426%_ |[:0:]#_%K208425%_|)
+         (%#define-syntax _%V208428%_ |[:0:]#_%V208427%_|)
+         (%#define-alias _%Result208430%_ HashTable)
+         (%#define-syntax @list->hash-table |[:0:]#@list->hash-table|)
+         (%#define-runtime __list->hash-table __list->hash-table)
+         (%#define-runtime
+          list->hash-table
+          list->hash-table
+          instance-selector:
+          (%#quote-syntax list->hash-table::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#list->hash-table)
+          macro:
+          @list->hash-table)
+         (%#define-syntax
+          list->hash-table-eq::select
+          |[:0:]#list->hash-table-eq::select|)
+         (%#define-syntax _%K208519%_ |[:0:]#_%K208518%_|)
+         (%#define-syntax _%V208521%_ |[:0:]#_%V208520%_|)
+         (%#define-alias _%Result208523%_ HashTable)
+         (%#define-syntax @list->hash-table-eq |[:0:]#@list->hash-table-eq|)
+         (%#define-runtime __list->hash-table-eq __list->hash-table-eq)
+         (%#define-runtime
+          list->hash-table-eq
+          list->hash-table-eq
+          instance-selector:
+          (%#quote-syntax list->hash-table-eq::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#list->hash-table-eq)
+          macro:
+          @list->hash-table-eq)
+         (%#define-syntax
+          list->hash-table-eqv::select
+          |[:0:]#list->hash-table-eqv::select|)
+         (%#define-syntax _%K208612%_ |[:0:]#_%K208611%_|)
+         (%#define-syntax _%V208614%_ |[:0:]#_%V208613%_|)
+         (%#define-alias _%Result208616%_ HashTable)
+         (%#define-syntax @list->hash-table-eqv |[:0:]#@list->hash-table-eqv|)
+         (%#define-runtime __list->hash-table-eqv __list->hash-table-eqv)
+         (%#define-runtime
+          list->hash-table-eqv
+          list->hash-table-eqv
+          instance-selector:
+          (%#quote-syntax list->hash-table-eqv::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#list->hash-table-eqv)
+          macro:
+          @list->hash-table-eqv)
+         (%#define-syntax
+          list->hash-table-symbolic::select
+          |[:0:]#list->hash-table-symbolic::select|)
+         (%#define-syntax _%V208705%_ |[:0:]#_%V208704%_|)
+         (%#define-alias _%Result208707%_ SymbolicTable)
+         (%#define-syntax
+          @list->hash-table-symbolic
+          |[:0:]#@list->hash-table-symbolic|)
+         (%#define-runtime
+          __list->hash-table-symbolic
+          __list->hash-table-symbolic)
+         (%#define-runtime
+          list->hash-table-symbolic
+          list->hash-table-symbolic
+          instance-selector:
+          (%#quote-syntax list->hash-table-symbolic::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#list->hash-table-symbolic)
+          macro:
+          @list->hash-table-symbolic)
+         (%#define-syntax
+          list->hash-table-string::select
+          |[:0:]#list->hash-table-string::select|)
+         (%#define-syntax _%V208796%_ |[:0:]#_%V208795%_|)
+         (%#define-alias _%Result208798%_ StringTable)
+         (%#define-syntax
+          @list->hash-table-string
+          |[:0:]#@list->hash-table-string|)
+         (%#define-runtime __list->hash-table-string __list->hash-table-string)
+         (%#define-runtime
+          list->hash-table-string
+          list->hash-table-string
+          instance-selector:
+          (%#quote-syntax list->hash-table-string::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#list->hash-table-string)
+          macro:
+          @list->hash-table-string)
+         (%#define-syntax
+          list->hash-table-immediate::select
+          |[:0:]#list->hash-table-immediate::select|)
+         (%#define-syntax _%K208887%_ |[:0:]#_%K208886%_|)
+         (%#define-syntax _%V208889%_ |[:0:]#_%V208888%_|)
+         (%#define-alias _%Result208891%_ HashTable)
+         (%#define-syntax
+          @list->hash-table-immediate
+          |[:0:]#@list->hash-table-immediate|)
+         (%#define-runtime
+          __list->hash-table-immediate
+          __list->hash-table-immediate)
          (%#define-runtime
           list->hash-table-immediate
-          list->hash-table-immediate)
-         (%#define-runtime list->hash-table! list->hash-table!)
-         (%#define-runtime plist->hash-table plist->hash-table)
-         (%#define-runtime plist->hash-table-eq plist->hash-table-eq)
-         (%#define-runtime plist->hash-table-eqv plist->hash-table-eqv)
+          list->hash-table-immediate
+          instance-selector:
+          (%#quote-syntax list->hash-table-immediate::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#list->hash-table-immediate)
+          macro:
+          @list->hash-table-immediate)
+         (%#define-syntax
+          plist->hash-table::select
+          |[:0:]#plist->hash-table::select|)
+         (%#define-syntax _%K208980%_ |[:0:]#_%K208979%_|)
+         (%#define-syntax _%V208982%_ |[:0:]#_%V208981%_|)
+         (%#define-alias _%Result208984%_ HashTable)
+         (%#define-syntax @plist->hash-table |[:0:]#@plist->hash-table|)
+         (%#define-runtime __plist->hash-table __plist->hash-table)
+         (%#define-runtime
+          plist->hash-table
+          plist->hash-table
+          instance-selector:
+          (%#quote-syntax plist->hash-table::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#plist->hash-table)
+          macro:
+          @plist->hash-table)
+         (%#define-syntax
+          plist->hash-table-eq::select
+          |[:0:]#plist->hash-table-eq::select|)
+         (%#define-syntax _%K209073%_ |[:0:]#_%K209072%_|)
+         (%#define-syntax _%V209075%_ |[:0:]#_%V209074%_|)
+         (%#define-alias _%Result209077%_ HashTable)
+         (%#define-syntax @plist->hash-table-eq |[:0:]#@plist->hash-table-eq|)
+         (%#define-runtime __plist->hash-table-eq __plist->hash-table-eq)
+         (%#define-runtime
+          plist->hash-table-eq
+          plist->hash-table-eq
+          instance-selector:
+          (%#quote-syntax plist->hash-table-eq::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#plist->hash-table-eq)
+          macro:
+          @plist->hash-table-eq)
+         (%#define-syntax
+          plist->hash-table-eqv::select
+          |[:0:]#plist->hash-table-eqv::select|)
+         (%#define-syntax _%K209166%_ |[:0:]#_%K209165%_|)
+         (%#define-syntax _%V209168%_ |[:0:]#_%V209167%_|)
+         (%#define-alias _%Result209170%_ HashTable)
+         (%#define-syntax
+          @plist->hash-table-eqv
+          |[:0:]#@plist->hash-table-eqv|)
+         (%#define-runtime __plist->hash-table-eqv __plist->hash-table-eqv)
+         (%#define-runtime
+          plist->hash-table-eqv
+          plist->hash-table-eqv
+          instance-selector:
+          (%#quote-syntax plist->hash-table-eqv::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#plist->hash-table-eqv)
+          macro:
+          @plist->hash-table-eqv)
+         (%#define-syntax
+          plist->hash-table-symbolic::select
+          |[:0:]#plist->hash-table-symbolic::select|)
+         (%#define-syntax _%V209259%_ |[:0:]#_%V209258%_|)
+         (%#define-alias _%Result209261%_ SymbolicTable)
+         (%#define-syntax
+          @plist->hash-table-symbolic
+          |[:0:]#@plist->hash-table-symbolic|)
+         (%#define-runtime
+          __plist->hash-table-symbolic
+          __plist->hash-table-symbolic)
          (%#define-runtime
           plist->hash-table-symbolic
-          plist->hash-table-symbolic)
-         (%#define-runtime plist->hash-table-string plist->hash-table-string)
+          plist->hash-table-symbolic
+          instance-selector:
+          (%#quote-syntax plist->hash-table-symbolic::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#plist->hash-table-symbolic)
+          macro:
+          @plist->hash-table-symbolic)
+         (%#define-syntax
+          plist->hash-table-string::select
+          |[:0:]#plist->hash-table-string::select|)
+         (%#define-syntax _%V209350%_ |[:0:]#_%V209349%_|)
+         (%#define-alias _%Result209352%_ StringTable)
+         (%#define-syntax
+          @plist->hash-table-string
+          |[:0:]#@plist->hash-table-string|)
+         (%#define-runtime
+          __plist->hash-table-string
+          __plist->hash-table-string)
+         (%#define-runtime
+          plist->hash-table-string
+          plist->hash-table-string
+          instance-selector:
+          (%#quote-syntax plist->hash-table-string::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#plist->hash-table-string)
+          macro:
+          @plist->hash-table-string)
+         (%#define-syntax
+          plist->hash-table-immediate::select
+          |[:0:]#plist->hash-table-immediate::select|)
+         (%#define-syntax _%K209441%_ |[:0:]#_%K209440%_|)
+         (%#define-syntax _%V209443%_ |[:0:]#_%V209442%_|)
+         (%#define-alias _%Result209445%_ HashTable)
+         (%#define-syntax
+          @plist->hash-table-immediate
+          |[:0:]#@plist->hash-table-immediate|)
+         (%#define-runtime
+          __plist->hash-table-immediate
+          __plist->hash-table-immediate)
          (%#define-runtime
           plist->hash-table-immediate
-          plist->hash-table-immediate)
-         (%#define-runtime plist->hash-table! plist->hash-table!)
-         (%#define-syntax defhash-method |[:0:]#defhash-method|)
+          plist->hash-table-immediate
+          instance-selector:
+          (%#quote-syntax plist->hash-table-immediate::select)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#plist->hash-table-immediate)
+          macro:
+          @plist->hash-table-immediate)
          (%#define-syntax @hash-length |[:0:]#@hash-length|)
-         (%#define-runtime __hash-length __hash-length)
-         (%#define-runtime hash-length hash-length macro: @hash-length)
+         (%#define-runtime
+          __hash-length
+          __hash-length
+          checked-entry:
+          (%#quote-syntax hash-length)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-length))
+         (%#define-runtime
+          hash-length
+          hash-length
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-length)
+          macro:
+          @hash-length)
+         (%#define-syntax @hash-ref__case0 |[:0:]#@hash-ref__case0|)
+         (%#define-runtime
+          __hash-ref__case0
+          __hash-ref__case0
+          checked-entry:
+          (%#quote-syntax hash-ref__case0)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-ref__case0))
+         (%#define-runtime
+          hash-ref__case0
+          hash-ref__case0
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-ref__case0)
+          macro:
+          @hash-ref__case0)
+         (%#define-syntax @hash-ref__case1 |[:0:]#@hash-ref__case1|)
+         (%#define-runtime
+          __hash-ref__case1
+          __hash-ref__case1
+          checked-entry:
+          (%#quote-syntax hash-ref__case1)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-ref__case1))
+         (%#define-runtime
+          hash-ref__case1
+          hash-ref__case1
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-ref__case1)
+          macro:
+          @hash-ref__case1)
          (%#define-syntax @hash-ref |[:0:]#@hash-ref|)
-         (%#begin (%#define-runtime __hash-ref__% __hash-ref__%)
-                  (%#begin (%#define-runtime __hash-ref__0 __hash-ref__0)
-                           (%#define-runtime __hash-ref __hash-ref)))
-         (%#begin (%#define-runtime hash-ref__% hash-ref__%)
-                  (%#begin (%#define-runtime hash-ref__0 hash-ref__0)
-                           (%#define-runtime
-                            hash-ref
-                            hash-ref
-                            macro:
-                            @hash-ref)))
+         (%#begin (%#define-runtime hash-ref__0 hash-ref__0)
+                  (%#define-runtime hash-ref__1 hash-ref__1)
+                  (%#define-runtime
+                   hash-ref
+                   hash-ref
+                   type:
+                   (%#ref gerbil/runtime/hash~0~types#hash-ref)
+                   macro:
+                   @hash-ref))
          (%#define-syntax @hash-get |[:0:]#@hash-get|)
-         (%#define-runtime __hash-get __hash-get)
-         (%#define-runtime hash-get hash-get macro: @hash-get)
+         (%#define-runtime
+          __hash-get
+          __hash-get
+          checked-entry:
+          (%#quote-syntax hash-get)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-get))
+         (%#define-runtime
+          hash-get
+          hash-get
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-get)
+          macro:
+          @hash-get)
          (%#define-syntax @hash-put! |[:0:]#@hash-put!|)
-         (%#define-runtime __hash-put! __hash-put!)
-         (%#define-runtime hash-put! hash-put! macro: @hash-put!)
+         (%#define-runtime
+          __hash-put!
+          __hash-put!
+          checked-entry:
+          (%#quote-syntax hash-put!)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-put!))
+         (%#define-runtime
+          hash-put!
+          hash-put!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-put!)
+          macro:
+          @hash-put!)
+         (%#define-syntax @hash-update!__case0 |[:0:]#@hash-update!__case0|)
+         (%#define-runtime
+          __hash-update!__case0
+          __hash-update!__case0
+          checked-entry:
+          (%#quote-syntax hash-update!__case0)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-update!__case0))
+         (%#define-runtime
+          hash-update!__case0
+          hash-update!__case0
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-update!__case0)
+          macro:
+          @hash-update!__case0)
+         (%#define-syntax @hash-update!__case1 |[:0:]#@hash-update!__case1|)
+         (%#define-runtime
+          __hash-update!__case1
+          __hash-update!__case1
+          checked-entry:
+          (%#quote-syntax hash-update!__case1)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-update!__case1))
+         (%#define-runtime
+          hash-update!__case1
+          hash-update!__case1
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-update!__case1)
+          macro:
+          @hash-update!__case1)
          (%#define-syntax @hash-update! |[:0:]#@hash-update!|)
-         (%#begin (%#define-runtime __hash-update!__% __hash-update!__%)
-                  (%#begin (%#define-runtime
-                            __hash-update!__0
-                            __hash-update!__0)
-                           (%#define-runtime __hash-update! __hash-update!)))
-         (%#begin (%#define-runtime hash-update!__% hash-update!__%)
-                  (%#begin (%#define-runtime hash-update!__0 hash-update!__0)
-                           (%#define-runtime
-                            hash-update!
-                            hash-update!
-                            macro:
-                            @hash-update!)))
+         (%#begin (%#define-runtime hash-update!__0 hash-update!__0)
+                  (%#define-runtime hash-update!__1 hash-update!__1)
+                  (%#define-runtime
+                   hash-update!
+                   hash-update!
+                   type:
+                   (%#ref gerbil/runtime/hash~0~types#hash-update!)
+                   macro:
+                   @hash-update!))
          (%#define-syntax @hash-remove! |[:0:]#@hash-remove!|)
-         (%#define-runtime __hash-remove! __hash-remove!)
-         (%#define-runtime hash-remove! hash-remove! macro: @hash-remove!)
+         (%#define-runtime
+          __hash-remove!
+          __hash-remove!
+          checked-entry:
+          (%#quote-syntax hash-remove!)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-remove!))
+         (%#define-runtime
+          hash-remove!
+          hash-remove!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-remove!)
+          macro:
+          @hash-remove!)
          (%#define-syntax @hash-key? |[:0:]#@hash-key?|)
-         (%#define-runtime __hash-key? __hash-key?)
-         (%#define-runtime hash-key? hash-key? macro: @hash-key?)
+         (%#define-runtime
+          __hash-key?
+          __hash-key?
+          checked-entry:
+          (%#quote-syntax hash-key?)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-key?))
+         (%#define-runtime
+          hash-key?
+          hash-key?
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-key?)
+          macro:
+          @hash-key?)
          (%#define-syntax @hash->list |[:0:]#@hash->list|)
-         (%#define-runtime __hash->list __hash->list)
-         (%#define-runtime hash->list hash->list macro: @hash->list)
+         (%#define-runtime
+          __hash->list
+          __hash->list
+          checked-entry:
+          (%#quote-syntax hash->list)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash->list))
+         (%#define-runtime
+          hash->list
+          hash->list
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash->list)
+          macro:
+          @hash->list)
          (%#define-syntax @hash->plist |[:0:]#@hash->plist|)
-         (%#define-runtime __hash->plist __hash->plist)
-         (%#define-runtime hash->plist hash->plist macro: @hash->plist)
+         (%#define-runtime
+          __hash->plist
+          __hash->plist
+          checked-entry:
+          (%#quote-syntax hash->plist)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash->plist))
+         (%#define-runtime
+          hash->plist
+          hash->plist
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash->plist)
+          macro:
+          @hash->plist)
          (%#define-syntax @hash-for-each |[:0:]#@hash-for-each|)
-         (%#define-runtime __hash-for-each __hash-for-each)
-         (%#define-runtime hash-for-each hash-for-each macro: @hash-for-each)
+         (%#define-runtime
+          __hash-for-each
+          __hash-for-each
+          checked-entry:
+          (%#quote-syntax hash-for-each)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-for-each))
+         (%#define-runtime
+          hash-for-each
+          hash-for-each
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-for-each)
+          macro:
+          @hash-for-each)
          (%#define-syntax @hash-map |[:0:]#@hash-map|)
-         (%#define-runtime __hash-map __hash-map)
-         (%#define-runtime hash-map hash-map macro: @hash-map)
+         (%#define-runtime
+          __hash-map
+          __hash-map
+          checked-entry:
+          (%#quote-syntax hash-map)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-map))
+         (%#define-runtime
+          hash-map
+          hash-map
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-map)
+          macro:
+          @hash-map)
          (%#define-syntax @hash-fold |[:0:]#@hash-fold|)
-         (%#define-runtime __hash-fold __hash-fold)
-         (%#define-runtime hash-fold hash-fold macro: @hash-fold)
+         (%#define-runtime
+          __hash-fold
+          __hash-fold
+          checked-entry:
+          (%#quote-syntax hash-fold)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-fold))
+         (%#define-runtime
+          hash-fold
+          hash-fold
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-fold)
+          macro:
+          @hash-fold)
+         (%#define-syntax @hash-find__case0 |[:0:]#@hash-find__case0|)
+         (%#define-runtime
+          __hash-find__case0
+          __hash-find__case0
+          checked-entry:
+          (%#quote-syntax hash-find__case0)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-find__case0))
+         (%#define-runtime
+          hash-find__case0
+          hash-find__case0
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-find__case0)
+          macro:
+          @hash-find__case0)
+         (%#define-syntax @hash-find__case1 |[:0:]#@hash-find__case1|)
+         (%#define-runtime
+          __hash-find__case1
+          __hash-find__case1
+          checked-entry:
+          (%#quote-syntax hash-find__case1)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-find__case1))
+         (%#define-runtime
+          hash-find__case1
+          hash-find__case1
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-find__case1)
+          macro:
+          @hash-find__case1)
          (%#define-syntax @hash-find |[:0:]#@hash-find|)
-         (%#begin (%#define-runtime __hash-find__% __hash-find__%)
-                  (%#begin (%#define-runtime __hash-find__0 __hash-find__0)
-                           (%#define-runtime __hash-find __hash-find)))
-         (%#begin (%#define-runtime hash-find__% hash-find__%)
-                  (%#begin (%#define-runtime hash-find__0 hash-find__0)
-                           (%#define-runtime
-                            hash-find
-                            hash-find
-                            macro:
-                            @hash-find)))
+         (%#begin (%#define-runtime hash-find__0 hash-find__0)
+                  (%#define-runtime hash-find__1 hash-find__1)
+                  (%#define-runtime
+                   hash-find
+                   hash-find
+                   type:
+                   (%#ref gerbil/runtime/hash~0~types#hash-find)
+                   macro:
+                   @hash-find))
          (%#define-syntax @hash-keys |[:0:]#@hash-keys|)
-         (%#define-runtime __hash-keys __hash-keys)
-         (%#define-runtime hash-keys hash-keys macro: @hash-keys)
+         (%#define-runtime
+          __hash-keys
+          __hash-keys
+          checked-entry:
+          (%#quote-syntax hash-keys)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-keys))
+         (%#define-runtime
+          hash-keys
+          hash-keys
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-keys)
+          macro:
+          @hash-keys)
          (%#define-syntax @hash-values |[:0:]#@hash-values|)
-         (%#define-runtime __hash-values __hash-values)
-         (%#define-runtime hash-values hash-values macro: @hash-values)
+         (%#define-runtime
+          __hash-values
+          __hash-values
+          checked-entry:
+          (%#quote-syntax hash-values)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-values))
+         (%#define-runtime
+          hash-values
+          hash-values
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-values)
+          macro:
+          @hash-values)
+         (%#define-runtime @contract-hash-copy-h-1 @contract-hash-copy-h-1)
          (%#define-syntax @hash-copy |[:0:]#@hash-copy|)
-         (%#define-runtime __hash-copy __hash-copy)
-         (%#define-runtime hash-copy hash-copy macro: @hash-copy)
+         (%#define-runtime
+          __hash-copy
+          __hash-copy
+          checked-entry:
+          (%#quote-syntax hash-copy)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-copy))
+         (%#define-runtime
+          hash-copy
+          hash-copy
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-copy)
+          macro:
+          @hash-copy)
+         (%#define-runtime @contract-hash-new-h-1 @contract-hash-new-h-1)
          (%#define-syntax @hash-new |[:0:]#@hash-new|)
-         (%#define-runtime __hash-new __hash-new)
-         (%#define-runtime hash-new hash-new macro: @hash-new)
+         (%#define-runtime
+          __hash-new
+          __hash-new
+          checked-entry:
+          (%#quote-syntax hash-new)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-new))
+         (%#define-runtime
+          hash-new
+          hash-new
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-new)
+          macro:
+          @hash-new)
          (%#define-syntax @hash-clear! |[:0:]#@hash-clear!|)
-         (%#define-runtime __hash-clear! __hash-clear!)
-         (%#define-runtime hash-clear! hash-clear! macro: @hash-clear!)
+         (%#define-runtime
+          __hash-clear!
+          __hash-clear!
+          checked-entry:
+          (%#quote-syntax hash-clear!)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-clear!))
+         (%#define-runtime
+          hash-clear!
+          hash-clear!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-clear!)
+          macro:
+          @hash-clear!)
          (%#define-syntax @hash-merge |[:0:]#@hash-merge|)
-         (%#define-runtime __hash-merge __hash-merge)
-         (%#define-runtime hash-merge hash-merge macro: @hash-merge)
+         (%#define-runtime
+          __hash-merge
+          __hash-merge
+          checked-entry:
+          (%#quote-syntax hash-merge)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-merge))
+         (%#define-runtime
+          hash-merge
+          hash-merge
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-merge)
+          macro:
+          @hash-merge)
          (%#define-syntax @hash-merge-right |[:0:]#@hash-merge-right|)
-         (%#define-runtime __hash-merge-right __hash-merge-right)
+         (%#define-runtime
+          __hash-merge-right
+          __hash-merge-right
+          checked-entry:
+          (%#quote-syntax hash-merge-right)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-merge-right))
          (%#define-runtime
           hash-merge-right
           hash-merge-right
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-merge-right)
           macro:
           @hash-merge-right)
          (%#define-syntax @hash-merge! |[:0:]#@hash-merge!|)
-         (%#define-runtime __hash-merge! __hash-merge!)
-         (%#define-runtime hash-merge! hash-merge! macro: @hash-merge!)
+         (%#define-runtime
+          __hash-merge!
+          __hash-merge!
+          checked-entry:
+          (%#quote-syntax hash-merge!)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-merge!))
+         (%#define-runtime
+          hash-merge!
+          hash-merge!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-merge!)
+          macro:
+          @hash-merge!)
          (%#define-syntax @hash-merge-right! |[:0:]#@hash-merge-right!|)
-         (%#define-runtime __hash-merge-right! __hash-merge-right!)
+         (%#define-runtime
+          __hash-merge-right!
+          __hash-merge-right!
+          checked-entry:
+          (%#quote-syntax hash-merge-right!)
+          type:
+          (%#ref gerbil/runtime/hash~0~types#__hash-merge-right!))
          (%#define-runtime
           hash-merge-right!
           hash-merge-right!
+          type:
+          (%#ref gerbil/runtime/hash~0~types#hash-merge-right!)
           macro:
-          @hash-merge-right!))
+          @hash-merge-right!)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/runtime/hash~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/hash~0"))

@@ -44,10 +44,10 @@
 ;; accepting a self-signed certificate does not itself establish that identity.
 ;; X509_get_pubkey returns an owned reference, released after producing the strings.
 (def (tls-certificate->hostname+did (cert :~ X509? :- :foreign))
-  => :values
+  => (Values :string :string)
   (let (key (check-pointer tls-certificate->hostname+did (X509_get_pubkey cert)))
     (unwind-protect!
-      (let ((hostname (X509_get_common_name cert))
+      (let ((hostname (X509_get_common_name cert) :- (Maybe :string))
             (pubk (PubKey (EVP_PKEY_type key) key)))
         (unless hostname
           (raise-tls-peer-identity-error tls-certificate->hostname+did "Certificate has no common name"))

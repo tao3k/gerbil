@@ -5,7 +5,7 @@
         :gerbil/runtime/mop)
 (export metaclass-test)
 
-(defstruct (dyn class) ())
+(defstruct (dyn :class) ())
 
 (defmethod {instance-init! dyn}
   (lambda (self obj . args)
@@ -42,6 +42,21 @@
         (lambda (obj . args) 'y))
       (check {a.x} => 'x)
       (check {a.y} => 'y))
+    (test-case "metaclass initializers may depend on the receiver"
+      (defstruct (Meta :class) ())
+      (defmethod {direct-method-ref Meta}
+        (lambda (_ receiver id)
+          (and (eq? id ':init!)
+               (lambda (obj) (slot-set! obj 'owner receiver)))))
+      (defclass A (owner) constructor: :init! metaclass: Meta::t)
+      (defclass (B A) ())
+      (for-each
+       (lambda (klass)
+         (let ((a (make-instance klass)) (b (make-instance klass)))
+           (check (eq? (slot-ref a 'owner) a) => #t)
+           (check (eq? (slot-ref b 'owner) b) => #t)
+           (check (class-type-initializer klass) => #f)))
+       [A::t B::t]))
     (test-case "mixin metaclass"
       (defclass A (x y) metaclass: dyn::t)
       (defclass (B A) ())

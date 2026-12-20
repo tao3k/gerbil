@@ -144,7 +144,7 @@
 
 ;;; The attributes of a start tag, as (name . value) pairs in order; the first
 ;;; of attributes with the same name is kept. End tags have none.
-(def (html-token-attributes (tz : HTMLTokenizer)) => :list
+(def (html-token-attributes (tz : HTMLTokenizer)) => List
   (check-kind tz html-token-attributes html-token-start-tag html-token-end-tag)
   (html-token-attribute-list tz (atom value) (cons (html-atom-name tz atom) value)))
 

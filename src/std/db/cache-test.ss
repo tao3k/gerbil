@@ -26,8 +26,9 @@
               (Statement-bind! first [42])
               (check (for/collect (value (Statement-query first)) value) => [42])
               (statement-cache-put cache sql first)
-              (let (reused (statement-cache-get cache sql))
+              (let (reused (statement-cache-get cache (string-copy sql)))
                 (check (eq? reused first) => #t)
+                (check (hash-length (StatementCache-table cache)) => 0)
                 ;; SQLite treats an unbound parameter as NULL: put cleared 42.
                 (check (for/collect (value (Statement-query reused)) value) => [#f]))
               (set! second (statement-cache-get cache sql))

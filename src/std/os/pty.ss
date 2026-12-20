@@ -54,10 +54,10 @@
   (do-syscall (__terminal-resize fd rows columns))
   (void))
 
-;; A public callback can escape through a continuation: use dynamic-wind cleanup.
-(def (call-with-terminal-raw-mode (fd   : :fixnum)
-                                  (proc : :procedure))
-  => :t
+;; Restore the terminal even if the procedure leaves through a continuation.
+(def {R} (call-with-terminal-raw-mode (fd   : :fixnum)
+                                      (proc : (Fn () R)))
+  => R
   (let (saved (make-terminal_state))
     (do-syscall (__terminal-save fd saved))
     (dynamic-wind

@@ -615,12 +615,20 @@
       (check (optional-argument 'a parse: identity value: identity) =>! true)
       (check (rest-arguments 'a parse: identity value: identity) =>! true))
 
+    (test-case "positional ids use identity and preserve first declaration order"
+      (let* ((a (string-copy "id"))
+             (b (string-copy "id"))
+             (g (getopt (argument a) (argument b) (argument a) (rest-arguments 'more)))
+             (h (getopt-parse g '("first" "second" "last" "extra"))))
+        (check (getopt-parse->function-arguments g h) => '("last" "second" "extra"))))
+
     (test-case "multioption collects parsed values in argument order"
       (def g (getopt (multioption 'n "-n" "--number" parse: string->number)))
       (check-function (parser g 'n)
         => [[]]
         "-n" "2" => [[2]]
-        "--number=3" "-n2" "-n" "3" => [[3 2 3]])
+        "--number=3" "-n2" "-n" "3" => [[3 2 3]]
+        "-n1" "-ninvalid" "-n2" => [[1 #f 2]])
       (check (getopt (multioption 'n "-n") (flag 'n "--none"))
              =>! contract-violation-error?))
 

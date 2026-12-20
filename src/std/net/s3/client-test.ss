@@ -248,7 +248,7 @@
        (s3-test-response
         "<ListAllMyBucketsResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Buckets><Bucket/></Buckets></ListAllMyBucketsResult>")
        (lambda ((client : S3Client) bucket)
-         (check-exception (client.list-buckets) contract-violation-error?)))
+         (check-exception (client.list-buckets) io-error?)))
       (for-each
        (lambda (action)
          (with-s3-response

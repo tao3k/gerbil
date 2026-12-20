@@ -46,7 +46,7 @@
   => :u8vector
   (let loop ((current (buffer-cache.get buffer-size) :- :u8vector)
              (start   0  :- :fixnum)
-             (buffers [] :- :list))
+             (buffers [] :- List))
     => :u8vector
     (if (fx< start (u8vector-length current))
       (let (rd (reader.read current start))
@@ -83,7 +83,8 @@
         (fx+ start (u8vector-length u8v))))
     result))
 
-(def (call-with-buffered-reader i f)
+(def {R} (call-with-buffered-reader i (f : (Fn (BufferedReader) R)))
+  => (:- R)
   (cond
    ((BufferedReader? i)
     (f i))

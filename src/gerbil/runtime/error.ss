@@ -40,6 +40,17 @@ namespace: #f
       (##continuation-capture
        (lambda (cont)
          (unchecked-slot-set! exn 'continuation cont)))))
+  (##raise exn)
+  ;; A returning handler must not resume unchecked code or loop re-raising.
+  ;; Expose the enforced nonreturn to inference and generated .ssxi metadata.
+  (abort! (##thread-end-with-uncaught-exception! exn)))
+
+(def (raise-continuable exn)
+  (when (StackTrace? exn)
+    (unless (&StackTrace-continuation exn)
+      (##continuation-capture
+       (lambda (cont)
+         (unchecked-slot-set! exn 'continuation cont)))))
   (##raise exn))
 
 (def (error message . irritants)
@@ -57,14 +68,16 @@ namespace: #f
 
 (def contract-violation-error? ContractViolation?)
 
-(def (with-exception-handler (handler : :procedure) (thunk : :procedure))
+(def {H R} (with-exception-handler (handler : (Fn (:t) H))
+                                   (thunk : (Fn () R)))
+  => (:- (U H R))
   (##with-exception-handler
-   (lambda (exn)
-     (let (exn (wrap-runtime-exception exn))
-       (handler exn)))
+   (lambda (exn) (handler (wrap-runtime-exception exn)))
    thunk))
 
-(def (with-catch (handler : :procedure) (thunk : :procedure))
+(def {H R} (with-catch (handler : (Fn (:t) H))
+                       (thunk : (Fn () R)))
+  => (:- (U H R))
   (##continuation-capture
    (lambda (cont)
      (with-exception-handler
@@ -421,8 +434,6 @@ namespace: #f
    wrong-number-of-arguments-exception-procedure)
 
   (wrong-number-of-values-exception?
-   wrong-number-of-values-exception-code
-   wrong-number-of-values-exception-rte
    wrong-number-of-values-exception-vals)
 
   (wrong-processor-c-return-exception?))

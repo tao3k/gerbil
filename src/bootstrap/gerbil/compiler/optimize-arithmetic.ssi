@@ -1,0 +1,891 @@
+prelude: :gerbil/core
+package: gerbil/compiler
+namespace: gxc
+
+(%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-update! 0 hash-update!)
+           (0 hash-get 0 hash-get)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!)
+           (0 hash-ref 0 hash-ref))
+          :gerbil/expander
+          :gerbil/compiler/base
+          :gerbil/compiler/method
+          :gerbil/compiler/inference
+          :gerbil/compiler/optimize-base
+          :gerbil/compiler/optimize-top
+          :gerbil/compiler/optimize-xform
+          :gerbil/compiler/optimize-loop
+          :gerbil/compiler/optimize-inference)
+         (%#export
+          (spec: 0 optimize-arithmetic optimize-arithmetic)
+          (spec: 0 make-arithmetic-context make-arithmetic-context)
+          (spec: 0 arithmetic-result-refiner arithmetic-result-refiner)
+          (spec: 0 arithmetic-proof-lowerer arithmetic-proof-lowerer))
+         (%#define-runtime arithmetic-entry::t gxc#arithmetic-entry::t)
+         (%#define-runtime
+          arithmetic-entry?
+          gxc#arithmetic-entry?
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry?))
+         (%#define-runtime
+          arithmetic-entry-operator
+          gxc#arithmetic-entry-operator
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-operator))
+         (%#define-runtime
+          arithmetic-entry-minimum
+          gxc#arithmetic-entry-minimum
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-minimum))
+         (%#define-runtime
+          arithmetic-entry-maximum
+          gxc#arithmetic-entry-maximum
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-maximum))
+         (%#define-runtime
+          arithmetic-entry-domain
+          gxc#arithmetic-entry-domain
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-domain))
+         (%#define-runtime
+          arithmetic-entry-direct
+          gxc#arithmetic-entry-direct
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-direct))
+         (%#define-runtime
+          arithmetic-entry-guarded
+          gxc#arithmetic-entry-guarded
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-guarded))
+         (%#define-runtime
+          arithmetic-entry-result
+          gxc#arithmetic-entry-result
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-result))
+         (%#define-runtime
+          arithmetic-entry-obligation
+          gxc#arithmetic-entry-obligation
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-obligation))
+         (%#define-runtime
+          arithmetic-entry-unchecked-operator-set!
+          gxc#arithmetic-entry-unchecked-operator-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-operator-set!))
+         (%#define-runtime
+          arithmetic-entry-unchecked-minimum-set!
+          gxc#arithmetic-entry-unchecked-minimum-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-minimum-set!))
+         (%#define-runtime
+          arithmetic-entry-unchecked-maximum-set!
+          gxc#arithmetic-entry-unchecked-maximum-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-maximum-set!))
+         (%#define-runtime
+          arithmetic-entry-unchecked-domain-set!
+          gxc#arithmetic-entry-unchecked-domain-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-domain-set!))
+         (%#define-runtime
+          arithmetic-entry-unchecked-direct-set!
+          gxc#arithmetic-entry-unchecked-direct-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-direct-set!))
+         (%#define-runtime
+          arithmetic-entry-unchecked-guarded-set!
+          gxc#arithmetic-entry-unchecked-guarded-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-guarded-set!))
+         (%#define-runtime
+          arithmetic-entry-unchecked-result-set!
+          gxc#arithmetic-entry-unchecked-result-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-result-set!))
+         (%#define-runtime
+          arithmetic-entry-unchecked-obligation-set!
+          gxc#arithmetic-entry-unchecked-obligation-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-unchecked-obligation-set!))
+         (%#define-runtime
+          &arithmetic-entry-operator
+          gxc#&arithmetic-entry-operator
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-operator))
+         (%#define-runtime
+          &arithmetic-entry-minimum
+          gxc#&arithmetic-entry-minimum
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-minimum))
+         (%#define-runtime
+          &arithmetic-entry-maximum
+          gxc#&arithmetic-entry-maximum
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-maximum))
+         (%#define-runtime
+          &arithmetic-entry-domain
+          gxc#&arithmetic-entry-domain
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-domain))
+         (%#define-runtime
+          &arithmetic-entry-direct
+          gxc#&arithmetic-entry-direct
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-direct))
+         (%#define-runtime
+          &arithmetic-entry-guarded
+          gxc#&arithmetic-entry-guarded
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-guarded))
+         (%#define-runtime
+          &arithmetic-entry-result
+          gxc#&arithmetic-entry-result
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-result))
+         (%#define-runtime
+          &arithmetic-entry-obligation
+          gxc#&arithmetic-entry-obligation
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-obligation))
+         (%#define-runtime
+          &arithmetic-entry-unchecked-operator-set!
+          gxc#&arithmetic-entry-unchecked-operator-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-operator-set!))
+         (%#define-runtime
+          &arithmetic-entry-unchecked-minimum-set!
+          gxc#&arithmetic-entry-unchecked-minimum-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-minimum-set!))
+         (%#define-runtime
+          &arithmetic-entry-unchecked-maximum-set!
+          gxc#&arithmetic-entry-unchecked-maximum-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-maximum-set!))
+         (%#define-runtime
+          &arithmetic-entry-unchecked-domain-set!
+          gxc#&arithmetic-entry-unchecked-domain-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-domain-set!))
+         (%#define-runtime
+          &arithmetic-entry-unchecked-direct-set!
+          gxc#&arithmetic-entry-unchecked-direct-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-direct-set!))
+         (%#define-runtime
+          &arithmetic-entry-unchecked-guarded-set!
+          gxc#&arithmetic-entry-unchecked-guarded-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-guarded-set!))
+         (%#define-runtime
+          &arithmetic-entry-unchecked-result-set!
+          gxc#&arithmetic-entry-unchecked-result-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-result-set!))
+         (%#define-runtime
+          &arithmetic-entry-unchecked-obligation-set!
+          gxc#&arithmetic-entry-unchecked-obligation-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-entry-unchecked-obligation-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/compiler/optimize-arithmetic~1")))
+                  (%#define-syntax
+                   arithmetic-entry
+                   |gxc[:0:]#arithmetic-entry|))
+         (%#define-syntax
+          @make-arithmetic-entry
+          |gxc[:0:]#@make-arithmetic-entry|)
+         (%#define-runtime __make-arithmetic-entry gxc#__make-arithmetic-entry)
+         (%#define-runtime
+          make-arithmetic-entry
+          gxc#make-arithmetic-entry
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#make-arithmetic-entry)
+          macro:
+          @make-arithmetic-entry)
+         (%#define-syntax
+          @arithmetic-entry-operator-set!
+          |gxc[:0:]#@arithmetic-entry-operator-set!|)
+         (%#define-runtime
+          __arithmetic-entry-operator-set!
+          gxc#__arithmetic-entry-operator-set!)
+         (%#define-runtime
+          arithmetic-entry-operator-set!
+          gxc#arithmetic-entry-operator-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-operator-set!)
+          macro:
+          @arithmetic-entry-operator-set!)
+         (%#define-syntax
+          @arithmetic-entry-minimum-set!
+          |gxc[:0:]#@arithmetic-entry-minimum-set!|)
+         (%#define-runtime
+          __arithmetic-entry-minimum-set!
+          gxc#__arithmetic-entry-minimum-set!)
+         (%#define-runtime
+          arithmetic-entry-minimum-set!
+          gxc#arithmetic-entry-minimum-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-minimum-set!)
+          macro:
+          @arithmetic-entry-minimum-set!)
+         (%#define-syntax
+          @arithmetic-entry-maximum-set!
+          |gxc[:0:]#@arithmetic-entry-maximum-set!|)
+         (%#define-runtime
+          __arithmetic-entry-maximum-set!
+          gxc#__arithmetic-entry-maximum-set!)
+         (%#define-runtime
+          arithmetic-entry-maximum-set!
+          gxc#arithmetic-entry-maximum-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-maximum-set!)
+          macro:
+          @arithmetic-entry-maximum-set!)
+         (%#define-syntax
+          @arithmetic-entry-domain-set!
+          |gxc[:0:]#@arithmetic-entry-domain-set!|)
+         (%#define-runtime
+          __arithmetic-entry-domain-set!
+          gxc#__arithmetic-entry-domain-set!)
+         (%#define-runtime
+          arithmetic-entry-domain-set!
+          gxc#arithmetic-entry-domain-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-domain-set!)
+          macro:
+          @arithmetic-entry-domain-set!)
+         (%#define-syntax
+          @arithmetic-entry-direct-set!
+          |gxc[:0:]#@arithmetic-entry-direct-set!|)
+         (%#define-runtime
+          __arithmetic-entry-direct-set!
+          gxc#__arithmetic-entry-direct-set!)
+         (%#define-runtime
+          arithmetic-entry-direct-set!
+          gxc#arithmetic-entry-direct-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-direct-set!)
+          macro:
+          @arithmetic-entry-direct-set!)
+         (%#define-syntax
+          @arithmetic-entry-guarded-set!
+          |gxc[:0:]#@arithmetic-entry-guarded-set!|)
+         (%#define-runtime
+          __arithmetic-entry-guarded-set!
+          gxc#__arithmetic-entry-guarded-set!)
+         (%#define-runtime
+          arithmetic-entry-guarded-set!
+          gxc#arithmetic-entry-guarded-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-guarded-set!)
+          macro:
+          @arithmetic-entry-guarded-set!)
+         (%#define-syntax
+          @arithmetic-entry-result-set!
+          |gxc[:0:]#@arithmetic-entry-result-set!|)
+         (%#define-runtime
+          __arithmetic-entry-result-set!
+          gxc#__arithmetic-entry-result-set!)
+         (%#define-runtime
+          arithmetic-entry-result-set!
+          gxc#arithmetic-entry-result-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-result-set!)
+          macro:
+          @arithmetic-entry-result-set!)
+         (%#define-syntax
+          @arithmetic-entry-obligation-set!
+          |gxc[:0:]#@arithmetic-entry-obligation-set!|)
+         (%#define-runtime
+          __arithmetic-entry-obligation-set!
+          gxc#__arithmetic-entry-obligation-set!)
+         (%#define-runtime
+          arithmetic-entry-obligation-set!
+          gxc#arithmetic-entry-obligation-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-entry-obligation-set!)
+          macro:
+          @arithmetic-entry-obligation-set!)
+         (%#define-runtime arithmetic-table::t gxc#arithmetic-table::t)
+         (%#define-runtime
+          arithmetic-table?
+          gxc#arithmetic-table?
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table?))
+         (%#define-runtime
+          arithmetic-table-calls
+          gxc#arithmetic-table-calls
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-calls))
+         (%#define-runtime
+          arithmetic-table-results
+          gxc#arithmetic-table-results
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-results))
+         (%#define-runtime
+          arithmetic-table-domains
+          gxc#arithmetic-table-domains
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-domains))
+         (%#define-runtime
+          arithmetic-table-unchecked-calls-set!
+          gxc#arithmetic-table-unchecked-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-unchecked-calls-set!))
+         (%#define-runtime
+          arithmetic-table-unchecked-results-set!
+          gxc#arithmetic-table-unchecked-results-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-unchecked-results-set!))
+         (%#define-runtime
+          arithmetic-table-domains-set!
+          gxc#arithmetic-table-domains-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-domains-set!))
+         (%#define-runtime
+          &arithmetic-table-calls
+          gxc#&arithmetic-table-calls
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-calls))
+         (%#define-runtime
+          &arithmetic-table-results
+          gxc#&arithmetic-table-results
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-results))
+         (%#define-runtime
+          &arithmetic-table-domains
+          gxc#&arithmetic-table-domains
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-domains))
+         (%#define-runtime
+          &arithmetic-table-unchecked-calls-set!
+          gxc#&arithmetic-table-unchecked-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-unchecked-calls-set!))
+         (%#define-runtime
+          &arithmetic-table-unchecked-results-set!
+          gxc#&arithmetic-table-unchecked-results-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-unchecked-results-set!))
+         (%#define-runtime
+          &arithmetic-table-domains-set!
+          gxc#&arithmetic-table-domains-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-table-domains-set!))
+         (%#define-syntax arithmetic-table |gxc[:0:]#arithmetic-table|)
+         (%#define-syntax
+          @make-arithmetic-table
+          |gxc[:0:]#@make-arithmetic-table|)
+         (%#define-runtime __make-arithmetic-table gxc#__make-arithmetic-table)
+         (%#define-runtime
+          make-arithmetic-table
+          gxc#make-arithmetic-table
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#make-arithmetic-table)
+          macro:
+          @make-arithmetic-table)
+         (%#define-syntax
+          @arithmetic-table-calls-set!
+          |gxc[:0:]#@arithmetic-table-calls-set!|)
+         (%#define-runtime
+          __arithmetic-table-calls-set!
+          gxc#__arithmetic-table-calls-set!)
+         (%#define-runtime
+          arithmetic-table-calls-set!
+          gxc#arithmetic-table-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-calls-set!)
+          macro:
+          @arithmetic-table-calls-set!)
+         (%#define-syntax
+          @arithmetic-table-results-set!
+          |gxc[:0:]#@arithmetic-table-results-set!|)
+         (%#define-runtime
+          __arithmetic-table-results-set!
+          gxc#__arithmetic-table-results-set!)
+         (%#define-runtime
+          arithmetic-table-results-set!
+          gxc#arithmetic-table-results-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-table-results-set!)
+          macro:
+          @arithmetic-table-results-set!)
+         (%#define-runtime arithmetic-loop::t gxc#arithmetic-loop::t)
+         (%#define-runtime
+          arithmetic-loop?
+          gxc#arithmetic-loop?
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-loop?))
+         (%#define-runtime
+          make-arithmetic-loop
+          gxc#make-arithmetic-loop
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax arithmetic-loop)))
+         (%#define-runtime
+          arithmetic-loop-id
+          gxc#arithmetic-loop-id
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-loop-id))
+         (%#define-runtime
+          arithmetic-loop-assertions
+          gxc#arithmetic-loop-assertions
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-loop-assertions))
+         (%#define-runtime
+          arithmetic-loop-id-set!
+          gxc#arithmetic-loop-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-loop-id-set!))
+         (%#define-runtime
+          arithmetic-loop-assertions-set!
+          gxc#arithmetic-loop-assertions-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-loop-assertions-set!))
+         (%#define-runtime
+          &arithmetic-loop-id
+          gxc#&arithmetic-loop-id
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-loop-id))
+         (%#define-runtime
+          &arithmetic-loop-assertions
+          gxc#&arithmetic-loop-assertions
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-loop-assertions))
+         (%#define-runtime
+          &arithmetic-loop-id-set!
+          gxc#&arithmetic-loop-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-loop-id-set!))
+         (%#define-runtime
+          &arithmetic-loop-assertions-set!
+          gxc#&arithmetic-loop-assertions-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&arithmetic-loop-assertions-set!))
+         (%#define-syntax arithmetic-loop |gxc[:0:]#arithmetic-loop|)
+         (%#define-runtime ::arithmetic::t gxc#::arithmetic::t)
+         (%#define-runtime
+          ::arithmetic?
+          gxc#::arithmetic?
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic?))
+         (%#define-runtime
+          ::arithmetic-table
+          gxc#::arithmetic-table
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-table))
+         (%#define-runtime
+          ::arithmetic-rules
+          gxc#::arithmetic-rules
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-rules))
+         (%#define-runtime
+          ::arithmetic-predicates
+          gxc#::arithmetic-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-predicates))
+         (%#define-runtime
+          ::arithmetic-facts
+          gxc#::arithmetic-facts
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-facts))
+         (%#define-runtime
+          ::arithmetic-loops
+          gxc#::arithmetic-loops
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-loops))
+         (%#define-runtime
+          ::arithmetic-unchecked-table-set!
+          gxc#::arithmetic-unchecked-table-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-unchecked-table-set!))
+         (%#define-runtime
+          ::arithmetic-unchecked-rules-set!
+          gxc#::arithmetic-unchecked-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-unchecked-rules-set!))
+         (%#define-runtime
+          ::arithmetic-unchecked-predicates-set!
+          gxc#::arithmetic-unchecked-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-unchecked-predicates-set!))
+         (%#define-runtime
+          ::arithmetic-facts-set!
+          gxc#::arithmetic-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-facts-set!))
+         (%#define-runtime
+          ::arithmetic-loops-set!
+          gxc#::arithmetic-loops-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-loops-set!))
+         (%#define-runtime
+          &::arithmetic-table
+          gxc#&::arithmetic-table
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-table))
+         (%#define-runtime
+          &::arithmetic-rules
+          gxc#&::arithmetic-rules
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-rules))
+         (%#define-runtime
+          &::arithmetic-predicates
+          gxc#&::arithmetic-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-predicates))
+         (%#define-runtime
+          &::arithmetic-facts
+          gxc#&::arithmetic-facts
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-facts))
+         (%#define-runtime
+          &::arithmetic-loops
+          gxc#&::arithmetic-loops
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-loops))
+         (%#define-runtime
+          &::arithmetic-unchecked-table-set!
+          gxc#&::arithmetic-unchecked-table-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-unchecked-table-set!))
+         (%#define-runtime
+          &::arithmetic-unchecked-rules-set!
+          gxc#&::arithmetic-unchecked-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-unchecked-rules-set!))
+         (%#define-runtime
+          &::arithmetic-unchecked-predicates-set!
+          gxc#&::arithmetic-unchecked-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-unchecked-predicates-set!))
+         (%#define-runtime
+          &::arithmetic-facts-set!
+          gxc#&::arithmetic-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-facts-set!))
+         (%#define-runtime
+          &::arithmetic-loops-set!
+          gxc#&::arithmetic-loops-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#&::arithmetic-loops-set!))
+         (%#define-syntax ::arithmetic |gxc[:0:]#::arithmetic|)
+         (%#define-syntax @make-::arithmetic |gxc[:0:]#@make-::arithmetic|)
+         (%#begin (%#define-runtime
+                   __make-::arithmetic__%
+                   gxc#__make-::arithmetic__%)
+                  (%#define-runtime
+                   __make-::arithmetic__@
+                   gxc#__make-::arithmetic__@)
+                  (%#define-runtime
+                   __make-::arithmetic
+                   gxc#__make-::arithmetic
+                   checked-entry:
+                   (%#quote-syntax make-::arithmetic)))
+         (%#begin (%#define-runtime
+                   make-::arithmetic__%
+                   gxc#make-::arithmetic__%)
+                  (%#define-runtime
+                   make-::arithmetic__@
+                   gxc#make-::arithmetic__@)
+                  (%#define-runtime
+                   make-::arithmetic
+                   gxc#make-::arithmetic
+                   type:
+                   (%#ref gerbil/compiler/optimize-arithmetic~0~types#make-::arithmetic)
+                   macro:
+                   @make-::arithmetic))
+         (%#define-syntax
+          @::arithmetic-table-set!
+          |gxc[:0:]#@::arithmetic-table-set!|)
+         (%#define-runtime
+          __::arithmetic-table-set!
+          gxc#__::arithmetic-table-set!)
+         (%#define-runtime
+          ::arithmetic-table-set!
+          gxc#::arithmetic-table-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-table-set!)
+          macro:
+          @::arithmetic-table-set!)
+         (%#define-syntax
+          @::arithmetic-rules-set!
+          |gxc[:0:]#@::arithmetic-rules-set!|)
+         (%#define-runtime
+          __::arithmetic-rules-set!
+          gxc#__::arithmetic-rules-set!)
+         (%#define-runtime
+          ::arithmetic-rules-set!
+          gxc#::arithmetic-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-rules-set!)
+          macro:
+          @::arithmetic-rules-set!)
+         (%#define-syntax
+          @::arithmetic-predicates-set!
+          |gxc[:0:]#@::arithmetic-predicates-set!|)
+         (%#define-runtime
+          __::arithmetic-predicates-set!
+          gxc#__::arithmetic-predicates-set!)
+         (%#define-runtime
+          ::arithmetic-predicates-set!
+          gxc#::arithmetic-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#::arithmetic-predicates-set!)
+          macro:
+          @::arithmetic-predicates-set!)
+         (%#define-runtime
+          ::arithmetic-bind-methods!
+          gxc#::arithmetic-bind-methods!)
+         (%#define-syntax @apply-arithmetic |gxc[:0:]#@apply-arithmetic|)
+         (%#begin (%#define-runtime
+                   __apply-arithmetic__%
+                   gxc#__apply-arithmetic__%)
+                  (%#define-runtime
+                   __apply-arithmetic__@
+                   gxc#__apply-arithmetic__@)
+                  (%#define-runtime
+                   __apply-arithmetic
+                   gxc#__apply-arithmetic
+                   checked-entry:
+                   (%#quote-syntax apply-arithmetic)))
+         (%#begin (%#define-runtime
+                   apply-arithmetic__%
+                   gxc#apply-arithmetic__%)
+                  (%#define-runtime
+                   apply-arithmetic__@
+                   gxc#apply-arithmetic__@)
+                  (%#define-runtime
+                   apply-arithmetic
+                   gxc#apply-arithmetic
+                   type:
+                   (%#ref gerbil/compiler/optimize-arithmetic~0~types#apply-arithmetic)
+                   macro:
+                   @apply-arithmetic))
+         (%#define-syntax
+          @make-arithmetic-context
+          |gxc[:0:]#@make-arithmetic-context|)
+         (%#define-runtime
+          __make-arithmetic-context
+          gxc#__make-arithmetic-context)
+         (%#define-runtime
+          make-arithmetic-context
+          gxc#make-arithmetic-context
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#make-arithmetic-context)
+          macro:
+          @make-arithmetic-context)
+         (%#begin (%#define-runtime
+                   optimize-arithmetic__%
+                   gxc#optimize-arithmetic__%)
+                  (%#begin (%#define-runtime
+                            optimize-arithmetic__0
+                            gxc#optimize-arithmetic__0)
+                           (%#define-runtime
+                            optimize-arithmetic
+                            gxc#optimize-arithmetic
+                            type:
+                            (%#ref gerbil/compiler/optimize-arithmetic~0~types#optimize-arithmetic))))
+         (%#define-runtime arithmetic-class gxc#arithmetic-class)
+         (%#define-syntax @arithmetic-domain |gxc[:0:]#@arithmetic-domain|)
+         (%#define-runtime __arithmetic-domain gxc#__arithmetic-domain)
+         (%#define-runtime
+          arithmetic-domain
+          gxc#arithmetic-domain
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-domain)
+          macro:
+          @arithmetic-domain)
+         (%#define-runtime
+          observe-arithmetic-operands
+          gxc#observe-arithmetic-operands)
+         (%#define-syntax
+          @computed-bound-facts
+          |gxc[:0:]#@computed-bound-facts|)
+         (%#define-runtime __computed-bound-facts gxc#__computed-bound-facts)
+         (%#define-runtime
+          computed-bound-facts
+          gxc#computed-bound-facts
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#computed-bound-facts)
+          macro:
+          @computed-bound-facts)
+         (%#define-syntax
+          @arithmetic-true-facts
+          |gxc[:0:]#@arithmetic-true-facts|)
+         (%#define-runtime __arithmetic-true-facts gxc#__arithmetic-true-facts)
+         (%#define-runtime
+          arithmetic-true-facts
+          gxc#arithmetic-true-facts
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-true-facts)
+          macro:
+          @arithmetic-true-facts)
+         (%#define-syntax
+          @arithmetic-false-context
+          |gxc[:0:]#@arithmetic-false-context|)
+         (%#define-runtime
+          __arithmetic-false-context
+          gxc#__arithmetic-false-context)
+         (%#define-runtime
+          arithmetic-false-context
+          gxc#arithmetic-false-context
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-false-context)
+          macro:
+          @arithmetic-false-context)
+         (%#define-syntax @arithmetic-if% |gxc[:0:]#@arithmetic-if%|)
+         (%#define-runtime __arithmetic-if% gxc#__arithmetic-if%)
+         (%#define-runtime
+          arithmetic-if%
+          gxc#arithmetic-if%
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-if%)
+          macro:
+          @arithmetic-if%)
+         (%#define-syntax
+          @proved-binary-result?
+          |gxc[:0:]#@proved-binary-result?|)
+         (%#define-runtime __proved-binary-result? gxc#__proved-binary-result?)
+         (%#define-runtime
+          proved-binary-result?
+          gxc#proved-binary-result?
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#proved-binary-result?)
+          macro:
+          @proved-binary-result?)
+         (%#define-syntax @arithmetic-accepts? |gxc[:0:]#@arithmetic-accepts?|)
+         (%#define-runtime __arithmetic-accepts? gxc#__arithmetic-accepts?)
+         (%#define-runtime
+          arithmetic-accepts?
+          gxc#arithmetic-accepts?
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-accepts?)
+          macro:
+          @arithmetic-accepts?)
+         (%#define-runtime
+          arithmetic-proof-lowerer
+          gxc#arithmetic-proof-lowerer)
+         (%#define-syntax
+          @arithmetic-fold-steps
+          |gxc[:0:]#@arithmetic-fold-steps|)
+         (%#define-runtime __arithmetic-fold-steps gxc#__arithmetic-fold-steps)
+         (%#define-runtime
+          arithmetic-fold-steps
+          gxc#arithmetic-fold-steps
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-fold-steps)
+          macro:
+          @arithmetic-fold-steps)
+         (%#define-syntax
+          @emit-arithmetic-fold
+          |gxc[:0:]#@emit-arithmetic-fold|)
+         (%#define-runtime __emit-arithmetic-fold gxc#__emit-arithmetic-fold)
+         (%#define-runtime
+          emit-arithmetic-fold
+          gxc#emit-arithmetic-fold
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#emit-arithmetic-fold)
+          macro:
+          @emit-arithmetic-fold)
+         (%#define-runtime select-arithmetic gxc#select-arithmetic)
+         (%#define-syntax
+          @arithmetic-result-domain
+          |gxc[:0:]#@arithmetic-result-domain|)
+         (%#define-runtime
+          __arithmetic-result-domain
+          gxc#__arithmetic-result-domain)
+         (%#define-runtime
+          arithmetic-result-domain
+          gxc#arithmetic-result-domain
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-result-domain)
+          macro:
+          @arithmetic-result-domain)
+         (%#define-runtime
+          arithmetic-result-refiner
+          gxc#arithmetic-result-refiner)
+         (%#define-runtime lower-arithmetic gxc#lower-arithmetic)
+         (%#define-syntax
+          @arithmetic-source-domain
+          |gxc[:0:]#@arithmetic-source-domain|)
+         (%#define-runtime
+          __arithmetic-source-domain
+          gxc#__arithmetic-source-domain)
+         (%#define-runtime
+          arithmetic-source-domain
+          gxc#arithmetic-source-domain
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-source-domain)
+          macro:
+          @arithmetic-source-domain)
+         (%#define-syntax
+          @arithmetic-expression
+          |gxc[:0:]#@arithmetic-expression|)
+         (%#define-runtime __arithmetic-expression gxc#__arithmetic-expression)
+         (%#define-runtime
+          arithmetic-expression
+          gxc#arithmetic-expression
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-expression)
+          macro:
+          @arithmetic-expression)
+         (%#define-syntax
+          @arithmetic-annotation%
+          |gxc[:0:]#@arithmetic-annotation%|)
+         (%#define-runtime
+          __arithmetic-annotation%
+          gxc#__arithmetic-annotation%)
+         (%#define-runtime
+          arithmetic-annotation%
+          gxc#arithmetic-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-annotation%)
+          macro:
+          @arithmetic-annotation%)
+         (%#define-syntax @loop-for |gxc[:0:]#@loop-for|)
+         (%#define-runtime __loop-for gxc#__loop-for)
+         (%#define-runtime
+          loop-for
+          gxc#loop-for
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#loop-for)
+          macro:
+          @loop-for)
+         (%#define-runtime arithmetic-loop-args gxc#arithmetic-loop-args)
+         (%#define-runtime asserted-formal-domain gxc#asserted-formal-domain)
+         (%#define-runtime arithmetic-loop-facts gxc#arithmetic-loop-facts)
+         (%#define-syntax
+          @infer-arithmetic-loop-facts
+          |gxc[:0:]#@infer-arithmetic-loop-facts|)
+         (%#define-runtime
+          __infer-arithmetic-loop-facts
+          gxc#__infer-arithmetic-loop-facts)
+         (%#define-runtime
+          infer-arithmetic-loop-facts
+          gxc#infer-arithmetic-loop-facts
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#infer-arithmetic-loop-facts)
+          macro:
+          @infer-arithmetic-loop-facts)
+         (%#define-syntax
+          @arithmetic-named-let
+          |gxc[:0:]#@arithmetic-named-let|)
+         (%#define-runtime __arithmetic-named-let gxc#__arithmetic-named-let)
+         (%#define-runtime
+          arithmetic-named-let
+          gxc#arithmetic-named-let
+          type:
+          (%#ref gerbil/compiler/optimize-arithmetic~0~types#arithmetic-named-let)
+          macro:
+          @arithmetic-named-let)
+         (%#define-runtime arithmetic-call% gxc#arithmetic-call%)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-arithmetic~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-arithmetic~0"))

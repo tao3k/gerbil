@@ -14,14 +14,20 @@
   (displayln " -target                     the compilation output target: C or js; defaults to C")
   (displayln " -l,--lang <lang>            set prelude language")
   (displayln " -o <file>                   set executable or build result output file")
-  (displayln " -O                          optimize gerbil source")
+  (displayln " -O0                         verify types and emit unoptimized Gerbil code")
+  (displayln " -O1,-O                      verify and optimize Gerbil code (default)")
   (displayln " -full-program-optimization  perform full program optimization")
   (displayln " -static                     link the executable's external library dependencies statically")
   (displayln " -s                          keep intermediate .scm files")
   (displayln " -S                          don't invoke gsc")
+  (displayln " -portable                   use portable fixnum bounds and leave host placement to Gambit")
+  (displayln " -portable-fixnums           use fixnum bounds common to 32- and 64-bit builds")
+  (displayln " -fixpoint-budget <n>        refinement rounds before widening (default 32)")
+  (displayln " -inference-budget <n>       fact comparisons per search (default 4096)")
+  (displayln " -W<group>, -Wno-<group>     enable or disable a compiler warning group")
+  (displayln " -Werror                     treat compiler warnings as errors")
   (displayln " -V                          be verbose during compilation")
   (displayln " -g                          compile with debug symbols; c code is compiled with -g")
-  (displayln " -no-ssxi                    don't generate .ssxi modules for cross-module optimization")
   (displayln " -include-gambit-sharp       include _gambit# with necessary cond expand features")
   (displayln " -prelude <sexpr>            add [-prelude <sexpr>] to gsc options")
   (displayln " -cc-options <string>        add [-cc-options <string>] to gsc options")
@@ -35,11 +41,15 @@
   (def invoke-gsc #t)
   (def target 'C)
   (def keep-scm #f)
+  (def portable #f)
+  (def portable-fixnums #f)
   (def verbose #f)
-  (def optimize #f)
+  (def warnings-as-errors #f)
+  (def warning-groups [])
+  (def budgets [])
+  (def optimize #t)
   (def full-program-optimization #f)
   (def debug #f)
-  (def generate-ssxi #t) ; enable by default (only when optimizing)
   (def gsc-options #f)
   (def compile-exe #f)
   (def dependencies #f)
@@ -58,13 +68,17 @@
      compile-source: compile-source
      invoke-gsc: invoke-gsc
      keep-scm: keep-scm
+     portable: portable
+     portable-fixnums: portable-fixnums
      target: target
+     budgets ...
+     warning-groups: warning-groups
+     warnings-as-errors: warnings-as-errors
      verbose: verbose
      optimize: optimize
      full-program-optimization: full-program-optimization
      debug: debug
      static: #t
-     generate-ssxi: generate-ssxi
      gsc-options: gsc-options
      output-dir: outdir
      output-file: outfile])
@@ -91,6 +105,12 @@
          (("-S")
           (set! invoke-gsc #f)
           (lp rest))
+         (("-portable")
+          (set! portable #t)
+          (lp rest))
+         (("-portable-fixnums")
+          (set! portable-fixnums #t)
+          (lp rest))
          (("-s")
           (set! keep-scm #t)
           (lp rest))
@@ -104,17 +124,30 @@
           (set! keep-scm #t)
           (set! debug #t)
           (lp rest))
+         (("-fixpoint-budget" "-inference-budget")
+          (match rest
+            ([value . rest]
+             (let (n (string->number value))
+               (unless (and (fixnum? n) (positive? n))
+                 (error "Expected a positive compiler budget" arg value))
+               (set! budgets [(if (equal? arg "-fixpoint-budget") fixpoint-budget: inference-budget:)
+                              n budgets ...])
+               (lp rest)))
+            (else (error "Missing compiler budget" arg))))
+         (("-Werror")
+          (set! warnings-as-errors #t)
+          (lp rest))
          (("-V")
           (set! verbose #t)
           (lp rest))
-         (("-O")
+         (("-O0")
+          (set! optimize #f)
+          (lp rest))
+         (("-O1" "-O")
           (set! optimize #t)
           (lp rest))
          (("-full-program-optimization")
           (set! full-program-optimization #t)
-          (lp rest))
-         (("-no-ssxi")
-          (set! generate-ssxi #f)
           (lp rest))
          (("-exe")
           (set! compile-exe #t)
@@ -195,16 +228,21 @@
          (("-l" "--lang")
           (match rest
             ([lang-opt . rest]
-             (set! lang lang-opt)
+             (set! lang (if (string-prefix? ":" lang-opt)
+                            (string->symbol lang-opt)
+                            lang-opt))
              (lp rest))
             (else
              (gxc-print-usage!)
              (exit 1))))
          (else
-          (if (and (not (string-empty? arg))
-                   (eq? (string-ref arg 0) #\-))
-            (error "Unexpected option" arg)
-            (values compile-exe lang (make-opts) (cons arg rest))))))
+          (cond
+           ((string-prefix? "-W" arg)
+            (set! warning-groups (cons arg warning-groups))
+            (lp rest))
+           ((and (not (string-empty? arg)) (eq? (string-ref arg 0) #\-))
+            (error "Unexpected option" arg))
+           (else (values compile-exe lang (make-opts) (cons arg rest)))))))
       (else
        (values compile-exe lang (make-opts) rest)))))
 

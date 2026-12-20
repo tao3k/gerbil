@@ -20,7 +20,7 @@
 ;; table lock. Mark at entry, not around callbacks: finalizers are workers too.
 ;; Application threads spawned by a callback start with independent locals.
 (def (spawn-network-thread (name  : :symbol)
-                           (thunk : :procedure))
+                           (thunk : (Fn () :t)))
   => :thread
   (spawn/name name
     (lambda ()

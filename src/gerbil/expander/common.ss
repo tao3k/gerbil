@@ -5,13 +5,8 @@ prelude: "../core"
 package: gerbil/expander
 namespace: gx
 
-(export #t (import: "../core/expander"))
-(import "../core/expander")
-
-(defstruct AST (e source)
-  id:   gerbil#AST::t
-  name: syntax
-  print: (e))
+(export #t (import: "../core/expander" "ast"))
+(import "../core/expander" "ast")
 
 (defrules check-procedure ()
   ((_ proc)

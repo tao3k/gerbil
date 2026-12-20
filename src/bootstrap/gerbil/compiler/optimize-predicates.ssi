@@ -1,0 +1,1912 @@
+prelude: :gerbil/core
+package: gerbil/compiler
+namespace: gxc
+
+(%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-key? 0 hash-key?)
+           (0 hash-remove! 0 hash-remove!)
+           (0 hash-update! 0 hash-update!)
+           (0 hash-get 0 hash-get)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!)
+           (0 hash-ref 0 hash-ref))
+          :gerbil/expander
+          :gerbil/compiler/base
+          :gerbil/compiler/method
+          :gerbil/compiler/inference
+          :gerbil/compiler/optimize-base
+          :gerbil/compiler/optimize-flow
+          :gerbil/compiler/optimize-top
+          :gerbil/compiler/optimize-xform)
+         (%#export
+          (spec: 0 collect-source-bindings collect-source-bindings)
+          (spec: 0 infer-predicate-summaries! infer-predicate-summaries!)
+          (spec: 0 binding-proof-declarations binding-proof-declarations)
+          (spec:
+           0
+           register-higher-order-summary!
+           register-higher-order-summary!)
+          (spec: 0 load-predicate-summary! load-predicate-summary!)
+          (spec: 0 entry-predicate-application entry-predicate-application)
+          (spec: 0 matching-entry-predicates? matching-entry-predicates?)
+          (spec: 0 binding-predicate-class binding-predicate-class)
+          (spec: 0 proof-reference proof-reference)
+          (spec: 0 proof-result-reference proof-result-reference)
+          (spec: 0 proof-operator proof-operator)
+          (spec: 0 proof-operand proof-operand)
+          (spec: 0 proof-call proof-call)
+          (spec: 0 observe observe)
+          (spec: 0 apply-predicate-conjuncts apply-predicate-conjuncts)
+          (spec: 0 proof-effect proof-effect)
+          (spec: 0 proof-effect-name proof-effect-name)
+          (spec: 0 proof-effect-relations proof-effect-relations)
+          (spec: 0 annotation-effects annotation-effects)
+          (spec: 0 procedure-has-effect? procedure-has-effect?)
+          (spec: 0 apply-mentions-effect apply-mentions-effect)
+          (spec: 0 infer-proof-effects! infer-proof-effects!)
+          (spec: 0 invalidate-proof-facts invalidate-proof-facts)
+          (spec: 0 family-writer? family-writer?)
+          (spec: 0 shape-affected? shape-affected?)
+          (spec: 0 proof-alias proof-alias)
+          (spec: 0 intersect-proof-paths intersect-proof-paths)
+          (spec: 0 proof-value-operations proof-value-operations)
+          (spec: 0 instantiate-predicate instantiate-predicate)
+          (spec: 0 apply-result-predicate apply-result-predicate)
+          (spec:
+           0
+           make-nominal-predicate-lookup
+           make-nominal-predicate-lookup))
+         (%#define-runtime proof-effect::t gxc#proof-effect::t)
+         (%#define-runtime
+          proof-effect?
+          gxc#proof-effect?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#proof-effect?))
+         (%#define-runtime
+          proof-effect-name
+          gxc#proof-effect-name
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#proof-effect-name))
+         (%#define-runtime
+          proof-effect-relations
+          gxc#proof-effect-relations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#proof-effect-relations))
+         (%#define-runtime
+          proof-effect-procedures
+          gxc#proof-effect-procedures
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#proof-effect-procedures))
+         (%#define-runtime
+          proof-effect-unchecked-name-set!
+          gxc#proof-effect-unchecked-name-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#proof-effect-unchecked-name-set!))
+         (%#define-runtime
+          proof-effect-relations-set!
+          gxc#proof-effect-relations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#proof-effect-relations-set!))
+         (%#define-runtime
+          proof-effect-unchecked-procedures-set!
+          gxc#proof-effect-unchecked-procedures-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#proof-effect-unchecked-procedures-set!))
+         (%#define-runtime
+          &proof-effect-name
+          gxc#&proof-effect-name
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&proof-effect-name))
+         (%#define-runtime
+          &proof-effect-relations
+          gxc#&proof-effect-relations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&proof-effect-relations))
+         (%#define-runtime
+          &proof-effect-procedures
+          gxc#&proof-effect-procedures
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&proof-effect-procedures))
+         (%#define-runtime
+          &proof-effect-unchecked-name-set!
+          gxc#&proof-effect-unchecked-name-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&proof-effect-unchecked-name-set!))
+         (%#define-runtime
+          &proof-effect-relations-set!
+          gxc#&proof-effect-relations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&proof-effect-relations-set!))
+         (%#define-runtime
+          &proof-effect-unchecked-procedures-set!
+          gxc#&proof-effect-unchecked-procedures-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&proof-effect-unchecked-procedures-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/compiler/optimize-predicates~1")))
+                  (%#define-syntax proof-effect |gxc[:0:]#proof-effect|))
+         (%#define-syntax @make-proof-effect |gxc[:0:]#@make-proof-effect|)
+         (%#define-runtime __make-proof-effect gxc#__make-proof-effect)
+         (%#define-runtime
+          make-proof-effect
+          gxc#make-proof-effect
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#make-proof-effect)
+          macro:
+          @make-proof-effect)
+         (%#define-syntax
+          @proof-effect-name-set!
+          |gxc[:0:]#@proof-effect-name-set!|)
+         (%#define-runtime
+          __proof-effect-name-set!
+          gxc#__proof-effect-name-set!)
+         (%#define-runtime
+          proof-effect-name-set!
+          gxc#proof-effect-name-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#proof-effect-name-set!)
+          macro:
+          @proof-effect-name-set!)
+         (%#define-syntax
+          @proof-effect-procedures-set!
+          |gxc[:0:]#@proof-effect-procedures-set!|)
+         (%#define-runtime
+          __proof-effect-procedures-set!
+          gxc#__proof-effect-procedures-set!)
+         (%#define-runtime
+          proof-effect-procedures-set!
+          gxc#proof-effect-procedures-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#proof-effect-procedures-set!)
+          macro:
+          @proof-effect-procedures-set!)
+         (%#define-runtime annotation-effects gxc#annotation-effects)
+         (%#define-syntax
+          @procedure-has-effect?
+          |gxc[:0:]#@procedure-has-effect?|)
+         (%#define-runtime __procedure-has-effect? gxc#__procedure-has-effect?)
+         (%#define-runtime
+          procedure-has-effect?
+          gxc#procedure-has-effect?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#procedure-has-effect?)
+          macro:
+          @procedure-has-effect?)
+         (%#define-runtime effect-call-operands gxc#effect-call-operands)
+         (%#define-runtime ::mentions-effect::t gxc#::mentions-effect::t)
+         (%#define-runtime
+          ::mentions-effect?
+          gxc#::mentions-effect?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::mentions-effect?))
+         (%#define-runtime
+          ::mentions-effect-policy
+          gxc#::mentions-effect-policy
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::mentions-effect-policy))
+         (%#define-runtime
+          ::mentions-effect-unchecked-policy-set!
+          gxc#::mentions-effect-unchecked-policy-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::mentions-effect-unchecked-policy-set!))
+         (%#define-runtime
+          &::mentions-effect-policy
+          gxc#&::mentions-effect-policy
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::mentions-effect-policy))
+         (%#define-runtime
+          &::mentions-effect-unchecked-policy-set!
+          gxc#&::mentions-effect-unchecked-policy-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::mentions-effect-unchecked-policy-set!))
+         (%#define-syntax ::mentions-effect |gxc[:0:]#::mentions-effect|)
+         (%#define-syntax
+          @make-::mentions-effect
+          |gxc[:0:]#@make-::mentions-effect|)
+         (%#begin (%#define-runtime
+                   __make-::mentions-effect__%
+                   gxc#__make-::mentions-effect__%)
+                  (%#define-runtime
+                   __make-::mentions-effect__@
+                   gxc#__make-::mentions-effect__@)
+                  (%#define-runtime
+                   __make-::mentions-effect
+                   gxc#__make-::mentions-effect
+                   checked-entry:
+                   (%#quote-syntax make-::mentions-effect)))
+         (%#begin (%#define-runtime
+                   make-::mentions-effect__%
+                   gxc#make-::mentions-effect__%)
+                  (%#define-runtime
+                   make-::mentions-effect__@
+                   gxc#make-::mentions-effect__@)
+                  (%#define-runtime
+                   make-::mentions-effect
+                   gxc#make-::mentions-effect
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#make-::mentions-effect)
+                   macro:
+                   @make-::mentions-effect))
+         (%#define-syntax
+          @::mentions-effect-policy-set!
+          |gxc[:0:]#@::mentions-effect-policy-set!|)
+         (%#define-runtime
+          __::mentions-effect-policy-set!
+          gxc#__::mentions-effect-policy-set!)
+         (%#define-runtime
+          ::mentions-effect-policy-set!
+          gxc#::mentions-effect-policy-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::mentions-effect-policy-set!)
+          macro:
+          @::mentions-effect-policy-set!)
+         (%#define-runtime
+          ::mentions-effect-bind-methods!
+          gxc#::mentions-effect-bind-methods!)
+         (%#define-syntax
+          @apply-mentions-effect
+          |gxc[:0:]#@apply-mentions-effect|)
+         (%#begin (%#define-runtime
+                   __apply-mentions-effect__%
+                   gxc#__apply-mentions-effect__%)
+                  (%#define-runtime
+                   __apply-mentions-effect__@
+                   gxc#__apply-mentions-effect__@)
+                  (%#define-runtime
+                   __apply-mentions-effect
+                   gxc#__apply-mentions-effect
+                   checked-entry:
+                   (%#quote-syntax apply-mentions-effect)))
+         (%#begin (%#define-runtime
+                   apply-mentions-effect__%
+                   gxc#apply-mentions-effect__%)
+                  (%#define-runtime
+                   apply-mentions-effect__@
+                   gxc#apply-mentions-effect__@)
+                  (%#define-runtime
+                   apply-mentions-effect
+                   gxc#apply-mentions-effect
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#apply-mentions-effect)
+                   macro:
+                   @apply-mentions-effect))
+         (%#define-runtime mentions-effect-call% gxc#mentions-effect-call%)
+         (%#define-syntax
+          @mentions-effect-ref%
+          |gxc[:0:]#@mentions-effect-ref%|)
+         (%#define-runtime __mentions-effect-ref% gxc#__mentions-effect-ref%)
+         (%#define-runtime
+          mentions-effect-ref%
+          gxc#mentions-effect-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#mentions-effect-ref%)
+          macro:
+          @mentions-effect-ref%)
+         (%#define-syntax
+          @mentions-effect-annotation%
+          |gxc[:0:]#@mentions-effect-annotation%|)
+         (%#define-runtime
+          __mentions-effect-annotation%
+          gxc#__mentions-effect-annotation%)
+         (%#define-runtime
+          mentions-effect-annotation%
+          gxc#mentions-effect-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#mentions-effect-annotation%)
+          macro:
+          @mentions-effect-annotation%)
+         (%#define-syntax
+          @binding-effect-declarations
+          |gxc[:0:]#@binding-effect-declarations|)
+         (%#define-runtime
+          __binding-effect-declarations
+          gxc#__binding-effect-declarations)
+         (%#define-runtime
+          binding-effect-declarations
+          gxc#binding-effect-declarations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#binding-effect-declarations)
+          macro:
+          @binding-effect-declarations)
+         (%#define-runtime
+          ::effect-dependencies::t
+          gxc#::effect-dependencies::t)
+         (%#define-runtime
+          ::effect-dependencies?
+          gxc#::effect-dependencies?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::effect-dependencies?))
+         (%#define-runtime
+          ::effect-dependencies-refer
+          gxc#::effect-dependencies-refer
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::effect-dependencies-refer))
+         (%#define-runtime
+          ::effect-dependencies-note
+          gxc#::effect-dependencies-note
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::effect-dependencies-note))
+         (%#define-runtime
+          ::effect-dependencies-unchecked-refer-set!
+          gxc#::effect-dependencies-unchecked-refer-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::effect-dependencies-unchecked-refer-set!))
+         (%#define-runtime
+          ::effect-dependencies-unchecked-note-set!
+          gxc#::effect-dependencies-unchecked-note-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::effect-dependencies-unchecked-note-set!))
+         (%#define-runtime
+          &::effect-dependencies-refer
+          gxc#&::effect-dependencies-refer
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::effect-dependencies-refer))
+         (%#define-runtime
+          &::effect-dependencies-note
+          gxc#&::effect-dependencies-note
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::effect-dependencies-note))
+         (%#define-runtime
+          &::effect-dependencies-unchecked-refer-set!
+          gxc#&::effect-dependencies-unchecked-refer-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::effect-dependencies-unchecked-refer-set!))
+         (%#define-runtime
+          &::effect-dependencies-unchecked-note-set!
+          gxc#&::effect-dependencies-unchecked-note-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::effect-dependencies-unchecked-note-set!))
+         (%#define-syntax
+          ::effect-dependencies
+          |gxc[:0:]#::effect-dependencies|)
+         (%#define-syntax
+          @make-::effect-dependencies
+          |gxc[:0:]#@make-::effect-dependencies|)
+         (%#begin (%#define-runtime
+                   __make-::effect-dependencies__%
+                   gxc#__make-::effect-dependencies__%)
+                  (%#define-runtime
+                   __make-::effect-dependencies__@
+                   gxc#__make-::effect-dependencies__@)
+                  (%#define-runtime
+                   __make-::effect-dependencies
+                   gxc#__make-::effect-dependencies
+                   checked-entry:
+                   (%#quote-syntax make-::effect-dependencies)))
+         (%#begin (%#define-runtime
+                   make-::effect-dependencies__%
+                   gxc#make-::effect-dependencies__%)
+                  (%#define-runtime
+                   make-::effect-dependencies__@
+                   gxc#make-::effect-dependencies__@)
+                  (%#define-runtime
+                   make-::effect-dependencies
+                   gxc#make-::effect-dependencies
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#make-::effect-dependencies)
+                   macro:
+                   @make-::effect-dependencies))
+         (%#define-syntax
+          @::effect-dependencies-refer-set!
+          |gxc[:0:]#@::effect-dependencies-refer-set!|)
+         (%#define-runtime
+          __::effect-dependencies-refer-set!
+          gxc#__::effect-dependencies-refer-set!)
+         (%#define-runtime
+          ::effect-dependencies-refer-set!
+          gxc#::effect-dependencies-refer-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::effect-dependencies-refer-set!)
+          macro:
+          @::effect-dependencies-refer-set!)
+         (%#define-syntax
+          @::effect-dependencies-note-set!
+          |gxc[:0:]#@::effect-dependencies-note-set!|)
+         (%#define-runtime
+          __::effect-dependencies-note-set!
+          gxc#__::effect-dependencies-note-set!)
+         (%#define-runtime
+          ::effect-dependencies-note-set!
+          gxc#::effect-dependencies-note-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::effect-dependencies-note-set!)
+          macro:
+          @::effect-dependencies-note-set!)
+         (%#define-runtime
+          ::effect-dependencies-bind-methods!
+          gxc#::effect-dependencies-bind-methods!)
+         (%#define-syntax
+          @apply-effect-dependencies
+          |gxc[:0:]#@apply-effect-dependencies|)
+         (%#begin (%#define-runtime
+                   __apply-effect-dependencies__%
+                   gxc#__apply-effect-dependencies__%)
+                  (%#define-runtime
+                   __apply-effect-dependencies__@
+                   gxc#__apply-effect-dependencies__@)
+                  (%#define-runtime
+                   __apply-effect-dependencies
+                   gxc#__apply-effect-dependencies
+                   checked-entry:
+                   (%#quote-syntax apply-effect-dependencies)))
+         (%#begin (%#define-runtime
+                   apply-effect-dependencies__%
+                   gxc#apply-effect-dependencies__%)
+                  (%#define-runtime
+                   apply-effect-dependencies__@
+                   gxc#apply-effect-dependencies__@)
+                  (%#define-runtime
+                   apply-effect-dependencies
+                   gxc#apply-effect-dependencies
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#apply-effect-dependencies)
+                   macro:
+                   @apply-effect-dependencies))
+         (%#define-syntax
+          @effect-dependency-call%
+          |gxc[:0:]#@effect-dependency-call%|)
+         (%#define-runtime
+          __effect-dependency-call%
+          gxc#__effect-dependency-call%)
+         (%#define-runtime
+          effect-dependency-call%
+          gxc#effect-dependency-call%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#effect-dependency-call%)
+          macro:
+          @effect-dependency-call%)
+         (%#define-syntax
+          @effect-dependency-ref%
+          |gxc[:0:]#@effect-dependency-ref%|)
+         (%#define-runtime
+          __effect-dependency-ref%
+          gxc#__effect-dependency-ref%)
+         (%#define-runtime
+          effect-dependency-ref%
+          gxc#effect-dependency-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#effect-dependency-ref%)
+          macro:
+          @effect-dependency-ref%)
+         (%#define-syntax
+          @effect-dependency-annotation%
+          |gxc[:0:]#@effect-dependency-annotation%|)
+         (%#define-runtime
+          __effect-dependency-annotation%
+          gxc#__effect-dependency-annotation%)
+         (%#define-runtime
+          effect-dependency-annotation%
+          gxc#effect-dependency-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#effect-dependency-annotation%)
+          macro:
+          @effect-dependency-annotation%)
+         (%#define-syntax
+          @apply-binding-effect-dependencies
+          |gxc[:0:]#@apply-binding-effect-dependencies|)
+         (%#begin (%#define-runtime
+                   __apply-binding-effect-dependencies__%
+                   gxc#__apply-binding-effect-dependencies__%)
+                  (%#define-runtime
+                   __apply-binding-effect-dependencies__@
+                   gxc#__apply-binding-effect-dependencies__@)
+                  (%#define-runtime
+                   __apply-binding-effect-dependencies
+                   gxc#__apply-binding-effect-dependencies
+                   checked-entry:
+                   (%#quote-syntax apply-binding-effect-dependencies)))
+         (%#begin (%#define-runtime
+                   apply-binding-effect-dependencies__%
+                   gxc#apply-binding-effect-dependencies__%)
+                  (%#define-runtime
+                   apply-binding-effect-dependencies__@
+                   gxc#apply-binding-effect-dependencies__@)
+                  (%#define-runtime
+                   apply-binding-effect-dependencies
+                   gxc#apply-binding-effect-dependencies
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#apply-binding-effect-dependencies)
+                   macro:
+                   @apply-binding-effect-dependencies))
+         (%#define-runtime write-origins gxc#write-origins)
+         (%#define-runtime
+          propagate-proof-effects!
+          gxc#propagate-proof-effects!)
+         (%#define-syntax
+          @infer-proof-effects!
+          |gxc[:0:]#@infer-proof-effects!|)
+         (%#define-runtime __infer-proof-effects! gxc#__infer-proof-effects!)
+         (%#define-runtime
+          infer-proof-effects!
+          gxc#infer-proof-effects!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#infer-proof-effects!)
+          macro:
+          @infer-proof-effects!)
+         (%#define-runtime proof-term-reads? gxc#proof-term-reads?)
+         (%#define-runtime predicate-atom-reads? gxc#predicate-atom-reads?)
+         (%#define-runtime family-writer? gxc#family-writer?)
+         (%#define-runtime shape-affected? gxc#shape-affected?)
+         (%#define-runtime invalidate-proof-facts gxc#invalidate-proof-facts)
+         (%#define-runtime proof-reference gxc#proof-reference)
+         (%#define-runtime proof-operator gxc#proof-operator)
+         (%#define-runtime proof-number gxc#proof-number)
+         (%#define-runtime proof-operand gxc#proof-operand)
+         (%#begin (%#define-runtime proof-call__% gxc#proof-call__%)
+                  (%#begin (%#define-runtime proof-call__0 gxc#proof-call__0)
+                           (%#define-runtime
+                            proof-call
+                            gxc#proof-call
+                            type:
+                            (%#ref gerbil/compiler/optimize-predicates~0~types#proof-call))))
+         (%#define-runtime observe gxc#observe)
+         (%#define-runtime proof-alias gxc#proof-alias)
+         (%#define-runtime intersect-proof-paths gxc#intersect-proof-paths)
+         (%#define-syntax
+          @proof-value-operations
+          |gxc[:0:]#@proof-value-operations|)
+         (%#define-runtime
+          __proof-value-operations
+          gxc#__proof-value-operations)
+         (%#define-runtime
+          proof-value-operations
+          gxc#proof-value-operations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#proof-value-operations)
+          macro:
+          @proof-value-operations)
+         (%#define-runtime ::predicate-operand::t gxc#::predicate-operand::t)
+         (%#define-runtime
+          ::predicate-operand?
+          gxc#::predicate-operand?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-operand?))
+         (%#define-runtime
+          ::predicate-operand-lookup
+          gxc#::predicate-operand-lookup
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-operand-lookup))
+         (%#define-runtime
+          ::predicate-operand-unchecked-lookup-set!
+          gxc#::predicate-operand-unchecked-lookup-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-operand-unchecked-lookup-set!))
+         (%#define-runtime
+          &::predicate-operand-lookup
+          gxc#&::predicate-operand-lookup
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-operand-lookup))
+         (%#define-runtime
+          &::predicate-operand-unchecked-lookup-set!
+          gxc#&::predicate-operand-unchecked-lookup-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-operand-unchecked-lookup-set!))
+         (%#define-syntax ::predicate-operand |gxc[:0:]#::predicate-operand|)
+         (%#define-syntax
+          @make-::predicate-operand
+          |gxc[:0:]#@make-::predicate-operand|)
+         (%#begin (%#define-runtime
+                   __make-::predicate-operand__%
+                   gxc#__make-::predicate-operand__%)
+                  (%#define-runtime
+                   __make-::predicate-operand__@
+                   gxc#__make-::predicate-operand__@)
+                  (%#define-runtime
+                   __make-::predicate-operand
+                   gxc#__make-::predicate-operand
+                   checked-entry:
+                   (%#quote-syntax make-::predicate-operand)))
+         (%#begin (%#define-runtime
+                   make-::predicate-operand__%
+                   gxc#make-::predicate-operand__%)
+                  (%#define-runtime
+                   make-::predicate-operand__@
+                   gxc#make-::predicate-operand__@)
+                  (%#define-runtime
+                   make-::predicate-operand
+                   gxc#make-::predicate-operand
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#make-::predicate-operand)
+                   macro:
+                   @make-::predicate-operand))
+         (%#define-syntax
+          @::predicate-operand-lookup-set!
+          |gxc[:0:]#@::predicate-operand-lookup-set!|)
+         (%#define-runtime
+          __::predicate-operand-lookup-set!
+          gxc#__::predicate-operand-lookup-set!)
+         (%#define-runtime
+          ::predicate-operand-lookup-set!
+          gxc#::predicate-operand-lookup-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-operand-lookup-set!)
+          macro:
+          @::predicate-operand-lookup-set!)
+         (%#define-runtime
+          ::predicate-operand-bind-methods!
+          gxc#::predicate-operand-bind-methods!)
+         (%#define-syntax
+          @apply-predicate-operand
+          |gxc[:0:]#@apply-predicate-operand|)
+         (%#begin (%#define-runtime
+                   __apply-predicate-operand__%
+                   gxc#__apply-predicate-operand__%)
+                  (%#define-runtime
+                   __apply-predicate-operand__@
+                   gxc#__apply-predicate-operand__@)
+                  (%#define-runtime
+                   __apply-predicate-operand
+                   gxc#__apply-predicate-operand
+                   checked-entry:
+                   (%#quote-syntax apply-predicate-operand)))
+         (%#begin (%#define-runtime
+                   apply-predicate-operand__%
+                   gxc#apply-predicate-operand__%)
+                  (%#define-runtime
+                   apply-predicate-operand__@
+                   gxc#apply-predicate-operand__@)
+                  (%#define-runtime
+                   apply-predicate-operand
+                   gxc#apply-predicate-operand
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#apply-predicate-operand)
+                   macro:
+                   @apply-predicate-operand))
+         (%#define-syntax
+          @predicate-operand-ref%
+          |gxc[:0:]#@predicate-operand-ref%|)
+         (%#define-runtime
+          __predicate-operand-ref%
+          gxc#__predicate-operand-ref%)
+         (%#define-runtime
+          predicate-operand-ref%
+          gxc#predicate-operand-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#predicate-operand-ref%)
+          macro:
+          @predicate-operand-ref%)
+         (%#define-runtime
+          predicate-operand-quote%
+          gxc#predicate-operand-quote%)
+         (%#define-runtime ::predicate-term::t gxc#::predicate-term::t)
+         (%#define-runtime
+          ::predicate-term?
+          gxc#::predicate-term?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-term?))
+         (%#define-runtime
+          ::predicate-term-operations
+          gxc#::predicate-term-operations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-term-operations))
+         (%#define-runtime
+          ::predicate-term-lookup
+          gxc#::predicate-term-lookup
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-term-lookup))
+         (%#define-runtime
+          ::predicate-term-unchecked-operations-set!
+          gxc#::predicate-term-unchecked-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-term-unchecked-operations-set!))
+         (%#define-runtime
+          ::predicate-term-unchecked-lookup-set!
+          gxc#::predicate-term-unchecked-lookup-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-term-unchecked-lookup-set!))
+         (%#define-runtime
+          &::predicate-term-operations
+          gxc#&::predicate-term-operations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-term-operations))
+         (%#define-runtime
+          &::predicate-term-lookup
+          gxc#&::predicate-term-lookup
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-term-lookup))
+         (%#define-runtime
+          &::predicate-term-unchecked-operations-set!
+          gxc#&::predicate-term-unchecked-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-term-unchecked-operations-set!))
+         (%#define-runtime
+          &::predicate-term-unchecked-lookup-set!
+          gxc#&::predicate-term-unchecked-lookup-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-term-unchecked-lookup-set!))
+         (%#define-syntax ::predicate-term |gxc[:0:]#::predicate-term|)
+         (%#define-syntax
+          @make-::predicate-term
+          |gxc[:0:]#@make-::predicate-term|)
+         (%#begin (%#define-runtime
+                   __make-::predicate-term__%
+                   gxc#__make-::predicate-term__%)
+                  (%#define-runtime
+                   __make-::predicate-term__@
+                   gxc#__make-::predicate-term__@)
+                  (%#define-runtime
+                   __make-::predicate-term
+                   gxc#__make-::predicate-term
+                   checked-entry:
+                   (%#quote-syntax make-::predicate-term)))
+         (%#begin (%#define-runtime
+                   make-::predicate-term__%
+                   gxc#make-::predicate-term__%)
+                  (%#define-runtime
+                   make-::predicate-term__@
+                   gxc#make-::predicate-term__@)
+                  (%#define-runtime
+                   make-::predicate-term
+                   gxc#make-::predicate-term
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#make-::predicate-term)
+                   macro:
+                   @make-::predicate-term))
+         (%#define-syntax
+          @::predicate-term-operations-set!
+          |gxc[:0:]#@::predicate-term-operations-set!|)
+         (%#define-runtime
+          __::predicate-term-operations-set!
+          gxc#__::predicate-term-operations-set!)
+         (%#define-runtime
+          ::predicate-term-operations-set!
+          gxc#::predicate-term-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-term-operations-set!)
+          macro:
+          @::predicate-term-operations-set!)
+         (%#define-syntax
+          @::predicate-term-lookup-set!
+          |gxc[:0:]#@::predicate-term-lookup-set!|)
+         (%#define-runtime
+          __::predicate-term-lookup-set!
+          gxc#__::predicate-term-lookup-set!)
+         (%#define-runtime
+          ::predicate-term-lookup-set!
+          gxc#::predicate-term-lookup-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-term-lookup-set!)
+          macro:
+          @::predicate-term-lookup-set!)
+         (%#define-runtime
+          ::predicate-term-bind-methods!
+          gxc#::predicate-term-bind-methods!)
+         (%#define-syntax
+          @apply-predicate-term
+          |gxc[:0:]#@apply-predicate-term|)
+         (%#begin (%#define-runtime
+                   __apply-predicate-term__%
+                   gxc#__apply-predicate-term__%)
+                  (%#define-runtime
+                   __apply-predicate-term__@
+                   gxc#__apply-predicate-term__@)
+                  (%#define-runtime
+                   __apply-predicate-term
+                   gxc#__apply-predicate-term
+                   checked-entry:
+                   (%#quote-syntax apply-predicate-term)))
+         (%#begin (%#define-runtime
+                   apply-predicate-term__%
+                   gxc#apply-predicate-term__%)
+                  (%#define-runtime
+                   apply-predicate-term__@
+                   gxc#apply-predicate-term__@)
+                  (%#define-runtime
+                   apply-predicate-term
+                   gxc#apply-predicate-term
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#apply-predicate-term)
+                   macro:
+                   @apply-predicate-term))
+         (%#define-syntax
+          @predicate-term-call%
+          |gxc[:0:]#@predicate-term-call%|)
+         (%#define-runtime __predicate-term-call% gxc#__predicate-term-call%)
+         (%#define-runtime
+          predicate-term-call%
+          gxc#predicate-term-call%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#predicate-term-call%)
+          macro:
+          @predicate-term-call%)
+         (%#define-syntax
+          @predicate-term-annotation%
+          |gxc[:0:]#@predicate-term-annotation%|)
+         (%#define-runtime
+          __predicate-term-annotation%
+          gxc#__predicate-term-annotation%)
+         (%#define-runtime
+          predicate-term-annotation%
+          gxc#predicate-term-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#predicate-term-annotation%)
+          macro:
+          @predicate-term-annotation%)
+         (%#define-runtime
+          ::predicate-conjuncts::t
+          gxc#::predicate-conjuncts::t)
+         (%#define-runtime
+          ::predicate-conjuncts?
+          gxc#::predicate-conjuncts?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-conjuncts?))
+         (%#define-runtime
+          ::predicate-conjuncts-call-atoms
+          gxc#::predicate-conjuncts-call-atoms
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-conjuncts-call-atoms))
+         (%#define-runtime
+          ::predicate-conjuncts-operations
+          gxc#::predicate-conjuncts-operations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-conjuncts-operations))
+         (%#define-runtime
+          ::predicate-conjuncts-lookup
+          gxc#::predicate-conjuncts-lookup
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-conjuncts-lookup))
+         (%#define-runtime
+          ::predicate-conjuncts-unchecked-call-atoms-set!
+          gxc#::predicate-conjuncts-unchecked-call-atoms-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-conjuncts-unchecked-call-atoms-set!))
+         (%#define-runtime
+          ::predicate-conjuncts-unchecked-operations-set!
+          gxc#::predicate-conjuncts-unchecked-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-conjuncts-unchecked-operations-set!))
+         (%#define-runtime
+          ::predicate-conjuncts-unchecked-lookup-set!
+          gxc#::predicate-conjuncts-unchecked-lookup-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-conjuncts-unchecked-lookup-set!))
+         (%#define-runtime
+          &::predicate-conjuncts-call-atoms
+          gxc#&::predicate-conjuncts-call-atoms
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-conjuncts-call-atoms))
+         (%#define-runtime
+          &::predicate-conjuncts-operations
+          gxc#&::predicate-conjuncts-operations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-conjuncts-operations))
+         (%#define-runtime
+          &::predicate-conjuncts-lookup
+          gxc#&::predicate-conjuncts-lookup
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-conjuncts-lookup))
+         (%#define-runtime
+          &::predicate-conjuncts-unchecked-call-atoms-set!
+          gxc#&::predicate-conjuncts-unchecked-call-atoms-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-conjuncts-unchecked-call-atoms-set!))
+         (%#define-runtime
+          &::predicate-conjuncts-unchecked-operations-set!
+          gxc#&::predicate-conjuncts-unchecked-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-conjuncts-unchecked-operations-set!))
+         (%#define-runtime
+          &::predicate-conjuncts-unchecked-lookup-set!
+          gxc#&::predicate-conjuncts-unchecked-lookup-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-conjuncts-unchecked-lookup-set!))
+         (%#define-syntax
+          ::predicate-conjuncts
+          |gxc[:0:]#::predicate-conjuncts|)
+         (%#define-syntax
+          @make-::predicate-conjuncts
+          |gxc[:0:]#@make-::predicate-conjuncts|)
+         (%#begin (%#define-runtime
+                   __make-::predicate-conjuncts__%
+                   gxc#__make-::predicate-conjuncts__%)
+                  (%#define-runtime
+                   __make-::predicate-conjuncts__@
+                   gxc#__make-::predicate-conjuncts__@)
+                  (%#define-runtime
+                   __make-::predicate-conjuncts
+                   gxc#__make-::predicate-conjuncts
+                   checked-entry:
+                   (%#quote-syntax make-::predicate-conjuncts)))
+         (%#begin (%#define-runtime
+                   make-::predicate-conjuncts__%
+                   gxc#make-::predicate-conjuncts__%)
+                  (%#define-runtime
+                   make-::predicate-conjuncts__@
+                   gxc#make-::predicate-conjuncts__@)
+                  (%#define-runtime
+                   make-::predicate-conjuncts
+                   gxc#make-::predicate-conjuncts
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#make-::predicate-conjuncts)
+                   macro:
+                   @make-::predicate-conjuncts))
+         (%#define-syntax
+          @::predicate-conjuncts-call-atoms-set!
+          |gxc[:0:]#@::predicate-conjuncts-call-atoms-set!|)
+         (%#define-runtime
+          __::predicate-conjuncts-call-atoms-set!
+          gxc#__::predicate-conjuncts-call-atoms-set!)
+         (%#define-runtime
+          ::predicate-conjuncts-call-atoms-set!
+          gxc#::predicate-conjuncts-call-atoms-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-conjuncts-call-atoms-set!)
+          macro:
+          @::predicate-conjuncts-call-atoms-set!)
+         (%#define-syntax
+          @::predicate-conjuncts-operations-set!
+          |gxc[:0:]#@::predicate-conjuncts-operations-set!|)
+         (%#define-runtime
+          __::predicate-conjuncts-operations-set!
+          gxc#__::predicate-conjuncts-operations-set!)
+         (%#define-runtime
+          ::predicate-conjuncts-operations-set!
+          gxc#::predicate-conjuncts-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-conjuncts-operations-set!)
+          macro:
+          @::predicate-conjuncts-operations-set!)
+         (%#define-syntax
+          @::predicate-conjuncts-lookup-set!
+          |gxc[:0:]#@::predicate-conjuncts-lookup-set!|)
+         (%#define-runtime
+          __::predicate-conjuncts-lookup-set!
+          gxc#__::predicate-conjuncts-lookup-set!)
+         (%#define-runtime
+          ::predicate-conjuncts-lookup-set!
+          gxc#::predicate-conjuncts-lookup-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-conjuncts-lookup-set!)
+          macro:
+          @::predicate-conjuncts-lookup-set!)
+         (%#define-runtime
+          ::predicate-conjuncts-bind-methods!
+          gxc#::predicate-conjuncts-bind-methods!)
+         (%#define-syntax
+          @apply-predicate-conjuncts
+          |gxc[:0:]#@apply-predicate-conjuncts|)
+         (%#begin (%#define-runtime
+                   __apply-predicate-conjuncts__%
+                   gxc#__apply-predicate-conjuncts__%)
+                  (%#define-runtime
+                   __apply-predicate-conjuncts__@
+                   gxc#__apply-predicate-conjuncts__@)
+                  (%#define-runtime
+                   __apply-predicate-conjuncts
+                   gxc#__apply-predicate-conjuncts
+                   checked-entry:
+                   (%#quote-syntax apply-predicate-conjuncts)))
+         (%#begin (%#define-runtime
+                   apply-predicate-conjuncts__%
+                   gxc#apply-predicate-conjuncts__%)
+                  (%#define-runtime
+                   apply-predicate-conjuncts__@
+                   gxc#apply-predicate-conjuncts__@)
+                  (%#define-runtime
+                   apply-predicate-conjuncts
+                   gxc#apply-predicate-conjuncts
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#apply-predicate-conjuncts)
+                   macro:
+                   @apply-predicate-conjuncts))
+         (%#define-syntax
+          @predicate-conjuncts-bind
+          |gxc[:0:]#@predicate-conjuncts-bind|)
+         (%#define-runtime
+          __predicate-conjuncts-bind
+          gxc#__predicate-conjuncts-bind)
+         (%#define-runtime
+          predicate-conjuncts-bind
+          gxc#predicate-conjuncts-bind
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#predicate-conjuncts-bind)
+          macro:
+          @predicate-conjuncts-bind)
+         (%#define-syntax
+          @predicate-disjunction
+          |gxc[:0:]#@predicate-disjunction|)
+         (%#define-runtime __predicate-disjunction gxc#__predicate-disjunction)
+         (%#define-runtime
+          predicate-disjunction
+          gxc#predicate-disjunction
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#predicate-disjunction)
+          macro:
+          @predicate-disjunction)
+         (%#define-runtime predicate-let-result gxc#predicate-let-result)
+         (%#define-syntax
+          @predicate-conjuncts-let%
+          |gxc[:0:]#@predicate-conjuncts-let%|)
+         (%#define-runtime
+          __predicate-conjuncts-let%
+          gxc#__predicate-conjuncts-let%)
+         (%#define-runtime
+          predicate-conjuncts-let%
+          gxc#predicate-conjuncts-let%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#predicate-conjuncts-let%)
+          macro:
+          @predicate-conjuncts-let%)
+         (%#define-syntax
+          @predicate-conjuncts-call%
+          |gxc[:0:]#@predicate-conjuncts-call%|)
+         (%#define-runtime
+          __predicate-conjuncts-call%
+          gxc#__predicate-conjuncts-call%)
+         (%#define-runtime
+          predicate-conjuncts-call%
+          gxc#predicate-conjuncts-call%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#predicate-conjuncts-call%)
+          macro:
+          @predicate-conjuncts-call%)
+         (%#define-runtime predicate-conjuncts-if% gxc#predicate-conjuncts-if%)
+         (%#define-runtime
+          compact-predicate-summary?
+          gxc#compact-predicate-summary?)
+         (%#define-runtime instantiate-predicate gxc#instantiate-predicate)
+         (%#define-runtime
+          entry-predicate-application
+          gxc#entry-predicate-application)
+         (%#define-runtime
+          matching-entry-predicates?
+          gxc#matching-entry-predicates?)
+         (%#define-syntax
+          @binding-proof-declarations
+          |gxc[:0:]#@binding-proof-declarations|)
+         (%#define-runtime
+          __binding-proof-declarations
+          gxc#__binding-proof-declarations)
+         (%#define-runtime
+          binding-proof-declarations
+          gxc#binding-proof-declarations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#binding-proof-declarations)
+          macro:
+          @binding-proof-declarations)
+         (%#define-runtime load-predicate-summary! gxc#load-predicate-summary!)
+         (%#define-runtime ::predicate-arms::t gxc#::predicate-arms::t)
+         (%#define-runtime
+          ::predicate-arms?
+          gxc#::predicate-arms?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-arms?))
+         (%#define-runtime
+          ::predicate-arms-operations
+          gxc#::predicate-arms-operations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-arms-operations))
+         (%#define-runtime
+          ::predicate-arms-unchecked-operations-set!
+          gxc#::predicate-arms-unchecked-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-arms-unchecked-operations-set!))
+         (%#define-runtime
+          &::predicate-arms-operations
+          gxc#&::predicate-arms-operations
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-arms-operations))
+         (%#define-runtime
+          &::predicate-arms-unchecked-operations-set!
+          gxc#&::predicate-arms-unchecked-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::predicate-arms-unchecked-operations-set!))
+         (%#define-syntax ::predicate-arms |gxc[:0:]#::predicate-arms|)
+         (%#define-syntax
+          @make-::predicate-arms
+          |gxc[:0:]#@make-::predicate-arms|)
+         (%#begin (%#define-runtime
+                   __make-::predicate-arms__%
+                   gxc#__make-::predicate-arms__%)
+                  (%#define-runtime
+                   __make-::predicate-arms__@
+                   gxc#__make-::predicate-arms__@)
+                  (%#define-runtime
+                   __make-::predicate-arms
+                   gxc#__make-::predicate-arms
+                   checked-entry:
+                   (%#quote-syntax make-::predicate-arms)))
+         (%#begin (%#define-runtime
+                   make-::predicate-arms__%
+                   gxc#make-::predicate-arms__%)
+                  (%#define-runtime
+                   make-::predicate-arms__@
+                   gxc#make-::predicate-arms__@)
+                  (%#define-runtime
+                   make-::predicate-arms
+                   gxc#make-::predicate-arms
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#make-::predicate-arms)
+                   macro:
+                   @make-::predicate-arms))
+         (%#define-syntax
+          @::predicate-arms-operations-set!
+          |gxc[:0:]#@::predicate-arms-operations-set!|)
+         (%#define-runtime
+          __::predicate-arms-operations-set!
+          gxc#__::predicate-arms-operations-set!)
+         (%#define-runtime
+          ::predicate-arms-operations-set!
+          gxc#::predicate-arms-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::predicate-arms-operations-set!)
+          macro:
+          @::predicate-arms-operations-set!)
+         (%#define-runtime
+          ::predicate-arms-bind-methods!
+          gxc#::predicate-arms-bind-methods!)
+         (%#define-syntax
+          @apply-predicate-arms
+          |gxc[:0:]#@apply-predicate-arms|)
+         (%#begin (%#define-runtime
+                   __apply-predicate-arms__%
+                   gxc#__apply-predicate-arms__%)
+                  (%#define-runtime
+                   __apply-predicate-arms__@
+                   gxc#__apply-predicate-arms__@)
+                  (%#define-runtime
+                   __apply-predicate-arms
+                   gxc#__apply-predicate-arms
+                   checked-entry:
+                   (%#quote-syntax apply-predicate-arms)))
+         (%#begin (%#define-runtime
+                   apply-predicate-arms__%
+                   gxc#apply-predicate-arms__%)
+                  (%#define-runtime
+                   apply-predicate-arms__@
+                   gxc#apply-predicate-arms__@)
+                  (%#define-runtime
+                   apply-predicate-arms
+                   gxc#apply-predicate-arms
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#apply-predicate-arms)
+                   macro:
+                   @apply-predicate-arms))
+         (%#define-syntax @predicate-arm |gxc[:0:]#@predicate-arm|)
+         (%#define-runtime __predicate-arm gxc#__predicate-arm)
+         (%#define-runtime
+          predicate-arm
+          gxc#predicate-arm
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#predicate-arm)
+          macro:
+          @predicate-arm)
+         (%#define-runtime predicate-lambda% gxc#predicate-lambda%)
+         (%#define-runtime predicate-case-lambda% gxc#predicate-case-lambda%)
+         (%#define-runtime
+          ::proof-result-reference::t
+          gxc#::proof-result-reference::t)
+         (%#define-runtime
+          ::proof-result-reference?
+          gxc#::proof-result-reference?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::proof-result-reference?))
+         (%#define-runtime
+          make-::proof-result-reference
+          gxc#make-::proof-result-reference
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::proof-result-reference)))
+         (%#define-syntax
+          ::proof-result-reference
+          |gxc[:0:]#::proof-result-reference|)
+         (%#define-runtime
+          ::proof-result-reference-bind-methods!
+          gxc#::proof-result-reference-bind-methods!)
+         (%#define-runtime proof-result-reference gxc#proof-result-reference)
+         (%#define-runtime proof-result-ref% gxc#proof-result-ref%)
+         (%#define-runtime proof-result-let% gxc#proof-result-let%)
+         (%#define-runtime proof-result-if% gxc#proof-result-if%)
+         (%#define-runtime ::result-predicate::t gxc#::result-predicate::t)
+         (%#define-runtime
+          ::result-predicate?
+          gxc#::result-predicate?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::result-predicate?))
+         (%#define-runtime
+          ::result-predicate-results
+          gxc#::result-predicate-results
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::result-predicate-results))
+         (%#define-runtime
+          ::result-predicate-unchecked-results-set!
+          gxc#::result-predicate-unchecked-results-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::result-predicate-unchecked-results-set!))
+         (%#define-runtime
+          &::result-predicate-results
+          gxc#&::result-predicate-results
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::result-predicate-results))
+         (%#define-runtime
+          &::result-predicate-unchecked-results-set!
+          gxc#&::result-predicate-unchecked-results-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::result-predicate-unchecked-results-set!))
+         (%#define-syntax ::result-predicate |gxc[:0:]#::result-predicate|)
+         (%#define-syntax
+          @make-::result-predicate
+          |gxc[:0:]#@make-::result-predicate|)
+         (%#begin (%#define-runtime
+                   __make-::result-predicate__%
+                   gxc#__make-::result-predicate__%)
+                  (%#define-runtime
+                   __make-::result-predicate__@
+                   gxc#__make-::result-predicate__@)
+                  (%#define-runtime
+                   __make-::result-predicate
+                   gxc#__make-::result-predicate
+                   checked-entry:
+                   (%#quote-syntax make-::result-predicate)))
+         (%#begin (%#define-runtime
+                   make-::result-predicate__%
+                   gxc#make-::result-predicate__%)
+                  (%#define-runtime
+                   make-::result-predicate__@
+                   gxc#make-::result-predicate__@)
+                  (%#define-runtime
+                   make-::result-predicate
+                   gxc#make-::result-predicate
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#make-::result-predicate)
+                   macro:
+                   @make-::result-predicate))
+         (%#define-syntax
+          @::result-predicate-results-set!
+          |gxc[:0:]#@::result-predicate-results-set!|)
+         (%#define-runtime
+          __::result-predicate-results-set!
+          gxc#__::result-predicate-results-set!)
+         (%#define-runtime
+          ::result-predicate-results-set!
+          gxc#::result-predicate-results-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::result-predicate-results-set!)
+          macro:
+          @::result-predicate-results-set!)
+         (%#define-runtime
+          ::result-predicate-bind-methods!
+          gxc#::result-predicate-bind-methods!)
+         (%#define-syntax
+          @apply-result-predicate
+          |gxc[:0:]#@apply-result-predicate|)
+         (%#begin (%#define-runtime
+                   __apply-result-predicate__%
+                   gxc#__apply-result-predicate__%)
+                  (%#define-runtime
+                   __apply-result-predicate__@
+                   gxc#__apply-result-predicate__@)
+                  (%#define-runtime
+                   __apply-result-predicate
+                   gxc#__apply-result-predicate
+                   checked-entry:
+                   (%#quote-syntax apply-result-predicate)))
+         (%#begin (%#define-runtime
+                   apply-result-predicate__%
+                   gxc#apply-result-predicate__%)
+                  (%#define-runtime
+                   apply-result-predicate__@
+                   gxc#apply-result-predicate__@)
+                  (%#define-runtime
+                   apply-result-predicate
+                   gxc#apply-result-predicate
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#apply-result-predicate)
+                   macro:
+                   @apply-result-predicate))
+         (%#define-runtime
+          result-predicate-annotation%
+          gxc#result-predicate-annotation%)
+         (%#define-runtime result-predicate-let% gxc#result-predicate-let%)
+         (%#define-syntax
+          @result-predicate-call%
+          |gxc[:0:]#@result-predicate-call%|)
+         (%#define-runtime
+          __result-predicate-call%
+          gxc#__result-predicate-call%)
+         (%#define-runtime
+          result-predicate-call%
+          gxc#result-predicate-call%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#result-predicate-call%)
+          macro:
+          @result-predicate-call%)
+         (%#define-runtime binding-predicate-class gxc#binding-predicate-class)
+         (%#define-syntax
+          @make-nominal-predicate-lookup
+          |gxc[:0:]#@make-nominal-predicate-lookup|)
+         (%#define-runtime
+          __make-nominal-predicate-lookup
+          gxc#__make-nominal-predicate-lookup)
+         (%#define-runtime
+          make-nominal-predicate-lookup
+          gxc#make-nominal-predicate-lookup
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#make-nominal-predicate-lookup)
+          macro:
+          @make-nominal-predicate-lookup)
+         (%#define-runtime
+          ::collect-source-bindings::t
+          gxc#::collect-source-bindings::t)
+         (%#define-runtime
+          ::collect-source-bindings?
+          gxc#::collect-source-bindings?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings?))
+         (%#define-runtime
+          ::collect-source-bindings-seen
+          gxc#::collect-source-bindings-seen
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-seen))
+         (%#define-runtime
+          ::collect-source-bindings-calls
+          gxc#::collect-source-bindings-calls
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-calls))
+         (%#define-runtime
+          ::collect-source-bindings-writes
+          gxc#::collect-source-bindings-writes
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-writes))
+         (%#define-runtime
+          ::collect-source-bindings-loops
+          gxc#::collect-source-bindings-loops
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-loops))
+         (%#define-runtime
+          ::collect-source-bindings-visit
+          gxc#::collect-source-bindings-visit
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-visit))
+         (%#define-runtime
+          ::collect-source-bindings-unchecked-seen-set!
+          gxc#::collect-source-bindings-unchecked-seen-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-unchecked-seen-set!))
+         (%#define-runtime
+          ::collect-source-bindings-unchecked-calls-set!
+          gxc#::collect-source-bindings-unchecked-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-unchecked-calls-set!))
+         (%#define-runtime
+          ::collect-source-bindings-unchecked-writes-set!
+          gxc#::collect-source-bindings-unchecked-writes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-unchecked-writes-set!))
+         (%#define-runtime
+          ::collect-source-bindings-loops-set!
+          gxc#::collect-source-bindings-loops-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-loops-set!))
+         (%#define-runtime
+          ::collect-source-bindings-unchecked-visit-set!
+          gxc#::collect-source-bindings-unchecked-visit-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-unchecked-visit-set!))
+         (%#define-runtime
+          &::collect-source-bindings-seen
+          gxc#&::collect-source-bindings-seen
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::collect-source-bindings-seen))
+         (%#define-runtime
+          &::collect-source-bindings-calls
+          gxc#&::collect-source-bindings-calls
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::collect-source-bindings-calls))
+         (%#define-runtime
+          &::collect-source-bindings-writes
+          gxc#&::collect-source-bindings-writes
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::collect-source-bindings-writes))
+         (%#define-runtime
+          &::collect-source-bindings-loops
+          gxc#&::collect-source-bindings-loops
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::collect-source-bindings-loops))
+         (%#define-runtime
+          &::collect-source-bindings-visit
+          gxc#&::collect-source-bindings-visit
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::collect-source-bindings-visit))
+         (%#define-runtime
+          &::collect-source-bindings-unchecked-seen-set!
+          gxc#&::collect-source-bindings-unchecked-seen-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::collect-source-bindings-unchecked-seen-set!))
+         (%#define-runtime
+          &::collect-source-bindings-unchecked-calls-set!
+          gxc#&::collect-source-bindings-unchecked-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::collect-source-bindings-unchecked-calls-set!))
+         (%#define-runtime
+          &::collect-source-bindings-unchecked-writes-set!
+          gxc#&::collect-source-bindings-unchecked-writes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::collect-source-bindings-unchecked-writes-set!))
+         (%#define-runtime
+          &::collect-source-bindings-loops-set!
+          gxc#&::collect-source-bindings-loops-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::collect-source-bindings-loops-set!))
+         (%#define-runtime
+          &::collect-source-bindings-unchecked-visit-set!
+          gxc#&::collect-source-bindings-unchecked-visit-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::collect-source-bindings-unchecked-visit-set!))
+         (%#define-syntax
+          ::collect-source-bindings
+          |gxc[:0:]#::collect-source-bindings|)
+         (%#define-syntax
+          @make-::collect-source-bindings
+          |gxc[:0:]#@make-::collect-source-bindings|)
+         (%#begin (%#define-runtime
+                   __make-::collect-source-bindings__%
+                   gxc#__make-::collect-source-bindings__%)
+                  (%#define-runtime
+                   __make-::collect-source-bindings__@
+                   gxc#__make-::collect-source-bindings__@)
+                  (%#define-runtime
+                   __make-::collect-source-bindings
+                   gxc#__make-::collect-source-bindings
+                   checked-entry:
+                   (%#quote-syntax make-::collect-source-bindings)))
+         (%#begin (%#define-runtime
+                   make-::collect-source-bindings__%
+                   gxc#make-::collect-source-bindings__%)
+                  (%#define-runtime
+                   make-::collect-source-bindings__@
+                   gxc#make-::collect-source-bindings__@)
+                  (%#define-runtime
+                   make-::collect-source-bindings
+                   gxc#make-::collect-source-bindings
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#make-::collect-source-bindings)
+                   macro:
+                   @make-::collect-source-bindings))
+         (%#define-syntax
+          @::collect-source-bindings-seen-set!
+          |gxc[:0:]#@::collect-source-bindings-seen-set!|)
+         (%#define-runtime
+          __::collect-source-bindings-seen-set!
+          gxc#__::collect-source-bindings-seen-set!)
+         (%#define-runtime
+          ::collect-source-bindings-seen-set!
+          gxc#::collect-source-bindings-seen-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-seen-set!)
+          macro:
+          @::collect-source-bindings-seen-set!)
+         (%#define-syntax
+          @::collect-source-bindings-calls-set!
+          |gxc[:0:]#@::collect-source-bindings-calls-set!|)
+         (%#define-runtime
+          __::collect-source-bindings-calls-set!
+          gxc#__::collect-source-bindings-calls-set!)
+         (%#define-runtime
+          ::collect-source-bindings-calls-set!
+          gxc#::collect-source-bindings-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-calls-set!)
+          macro:
+          @::collect-source-bindings-calls-set!)
+         (%#define-syntax
+          @::collect-source-bindings-writes-set!
+          |gxc[:0:]#@::collect-source-bindings-writes-set!|)
+         (%#define-runtime
+          __::collect-source-bindings-writes-set!
+          gxc#__::collect-source-bindings-writes-set!)
+         (%#define-runtime
+          ::collect-source-bindings-writes-set!
+          gxc#::collect-source-bindings-writes-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-writes-set!)
+          macro:
+          @::collect-source-bindings-writes-set!)
+         (%#define-syntax
+          @::collect-source-bindings-visit-set!
+          |gxc[:0:]#@::collect-source-bindings-visit-set!|)
+         (%#define-runtime
+          __::collect-source-bindings-visit-set!
+          gxc#__::collect-source-bindings-visit-set!)
+         (%#define-runtime
+          ::collect-source-bindings-visit-set!
+          gxc#::collect-source-bindings-visit-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::collect-source-bindings-visit-set!)
+          macro:
+          @::collect-source-bindings-visit-set!)
+         (%#define-runtime
+          ::collect-source-bindings-bind-methods!
+          gxc#::collect-source-bindings-bind-methods!)
+         (%#define-syntax
+          @apply-collect-source-bindings
+          |gxc[:0:]#@apply-collect-source-bindings|)
+         (%#begin (%#define-runtime
+                   __apply-collect-source-bindings__%
+                   gxc#__apply-collect-source-bindings__%)
+                  (%#define-runtime
+                   __apply-collect-source-bindings__@
+                   gxc#__apply-collect-source-bindings__@)
+                  (%#define-runtime
+                   __apply-collect-source-bindings
+                   gxc#__apply-collect-source-bindings
+                   checked-entry:
+                   (%#quote-syntax apply-collect-source-bindings)))
+         (%#begin (%#define-runtime
+                   apply-collect-source-bindings__%
+                   gxc#apply-collect-source-bindings__%)
+                  (%#define-runtime
+                   apply-collect-source-bindings__@
+                   gxc#apply-collect-source-bindings__@)
+                  (%#define-runtime
+                   apply-collect-source-bindings
+                   gxc#apply-collect-source-bindings
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#apply-collect-source-bindings)
+                   macro:
+                   @apply-collect-source-bindings))
+         (%#define-syntax
+          @collect-source-setq%
+          |gxc[:0:]#@collect-source-setq%|)
+         (%#define-runtime __collect-source-setq% gxc#__collect-source-setq%)
+         (%#define-runtime
+          collect-source-setq%
+          gxc#collect-source-setq%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#collect-source-setq%)
+          macro:
+          @collect-source-setq%)
+         (%#define-syntax @collect-source-if% |gxc[:0:]#@collect-source-if%|)
+         (%#define-runtime __collect-source-if% gxc#__collect-source-if%)
+         (%#define-runtime
+          collect-source-if%
+          gxc#collect-source-if%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#collect-source-if%)
+          macro:
+          @collect-source-if%)
+         (%#define-runtime collect-source-call% gxc#collect-source-call%)
+         (%#define-syntax
+          @collect-source-reference%
+          |gxc[:0:]#@collect-source-reference%|)
+         (%#begin (%#define-runtime
+                   __collect-source-reference%__%
+                   gxc#__collect-source-reference%__%)
+                  (%#begin (%#define-runtime
+                            __collect-source-reference%__0
+                            gxc#__collect-source-reference%__0)
+                           (%#define-runtime
+                            __collect-source-reference%
+                            gxc#__collect-source-reference%)))
+         (%#begin (%#define-runtime
+                   collect-source-reference%__%
+                   gxc#collect-source-reference%__%)
+                  (%#begin (%#define-runtime
+                            collect-source-reference%__0
+                            gxc#collect-source-reference%__0)
+                           (%#define-runtime
+                            collect-source-reference%
+                            gxc#collect-source-reference%
+                            type:
+                            (%#ref gerbil/compiler/optimize-predicates~0~types#collect-source-reference%)
+                            macro:
+                            @collect-source-reference%)))
+         (%#define-runtime
+          register-higher-order-summary!
+          gxc#register-higher-order-summary!)
+         (%#define-syntax
+          @collect-case-entries%
+          |gxc[:0:]#@collect-case-entries%|)
+         (%#define-runtime __collect-case-entries% gxc#__collect-case-entries%)
+         (%#define-runtime
+          collect-case-entries%
+          gxc#collect-case-entries%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#collect-case-entries%)
+          macro:
+          @collect-case-entries%)
+         (%#define-runtime ::argument-escape::t gxc#::argument-escape::t)
+         (%#define-runtime
+          ::argument-escape?
+          gxc#::argument-escape?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::argument-escape?))
+         (%#define-runtime
+          ::argument-escape-aliases
+          gxc#::argument-escape-aliases
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::argument-escape-aliases))
+         (%#define-runtime
+          ::argument-escape-escape
+          gxc#::argument-escape-escape
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::argument-escape-escape))
+         (%#define-runtime
+          ::argument-escape-invoke
+          gxc#::argument-escape-invoke
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::argument-escape-invoke))
+         (%#define-runtime
+          ::argument-escape-rules
+          gxc#::argument-escape-rules
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::argument-escape-rules))
+         (%#define-runtime
+          ::argument-escape-aliases-set!
+          gxc#::argument-escape-aliases-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::argument-escape-aliases-set!))
+         (%#define-runtime
+          ::argument-escape-escape-set!
+          gxc#::argument-escape-escape-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::argument-escape-escape-set!))
+         (%#define-runtime
+          ::argument-escape-invoke-set!
+          gxc#::argument-escape-invoke-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::argument-escape-invoke-set!))
+         (%#define-runtime
+          ::argument-escape-unchecked-rules-set!
+          gxc#::argument-escape-unchecked-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::argument-escape-unchecked-rules-set!))
+         (%#define-runtime
+          &::argument-escape-aliases
+          gxc#&::argument-escape-aliases
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::argument-escape-aliases))
+         (%#define-runtime
+          &::argument-escape-escape
+          gxc#&::argument-escape-escape
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::argument-escape-escape))
+         (%#define-runtime
+          &::argument-escape-invoke
+          gxc#&::argument-escape-invoke
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::argument-escape-invoke))
+         (%#define-runtime
+          &::argument-escape-rules
+          gxc#&::argument-escape-rules
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::argument-escape-rules))
+         (%#define-runtime
+          &::argument-escape-aliases-set!
+          gxc#&::argument-escape-aliases-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::argument-escape-aliases-set!))
+         (%#define-runtime
+          &::argument-escape-escape-set!
+          gxc#&::argument-escape-escape-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::argument-escape-escape-set!))
+         (%#define-runtime
+          &::argument-escape-invoke-set!
+          gxc#&::argument-escape-invoke-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::argument-escape-invoke-set!))
+         (%#define-runtime
+          &::argument-escape-unchecked-rules-set!
+          gxc#&::argument-escape-unchecked-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#&::argument-escape-unchecked-rules-set!))
+         (%#define-syntax ::argument-escape |gxc[:0:]#::argument-escape|)
+         (%#define-syntax
+          @make-::argument-escape
+          |gxc[:0:]#@make-::argument-escape|)
+         (%#begin (%#define-runtime
+                   __make-::argument-escape__%
+                   gxc#__make-::argument-escape__%)
+                  (%#define-runtime
+                   __make-::argument-escape__@
+                   gxc#__make-::argument-escape__@)
+                  (%#define-runtime
+                   __make-::argument-escape
+                   gxc#__make-::argument-escape
+                   checked-entry:
+                   (%#quote-syntax make-::argument-escape)))
+         (%#begin (%#define-runtime
+                   make-::argument-escape__%
+                   gxc#make-::argument-escape__%)
+                  (%#define-runtime
+                   make-::argument-escape__@
+                   gxc#make-::argument-escape__@)
+                  (%#define-runtime
+                   make-::argument-escape
+                   gxc#make-::argument-escape
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#make-::argument-escape)
+                   macro:
+                   @make-::argument-escape))
+         (%#define-syntax
+          @::argument-escape-rules-set!
+          |gxc[:0:]#@::argument-escape-rules-set!|)
+         (%#define-runtime
+          __::argument-escape-rules-set!
+          gxc#__::argument-escape-rules-set!)
+         (%#define-runtime
+          ::argument-escape-rules-set!
+          gxc#::argument-escape-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#::argument-escape-rules-set!)
+          macro:
+          @::argument-escape-rules-set!)
+         (%#define-runtime
+          ::argument-escape-bind-methods!
+          gxc#::argument-escape-bind-methods!)
+         (%#define-syntax
+          @apply-argument-escape
+          |gxc[:0:]#@apply-argument-escape|)
+         (%#begin (%#define-runtime
+                   __apply-argument-escape__%
+                   gxc#__apply-argument-escape__%)
+                  (%#define-runtime
+                   __apply-argument-escape__@
+                   gxc#__apply-argument-escape__@)
+                  (%#define-runtime
+                   __apply-argument-escape
+                   gxc#__apply-argument-escape
+                   checked-entry:
+                   (%#quote-syntax apply-argument-escape)))
+         (%#begin (%#define-runtime
+                   apply-argument-escape__%
+                   gxc#apply-argument-escape__%)
+                  (%#define-runtime
+                   apply-argument-escape__@
+                   gxc#apply-argument-escape__@)
+                  (%#define-runtime
+                   apply-argument-escape
+                   gxc#apply-argument-escape
+                   type:
+                   (%#ref gerbil/compiler/optimize-predicates~0~types#apply-argument-escape)
+                   macro:
+                   @apply-argument-escape))
+         (%#define-syntax @argument-alias? |gxc[:0:]#@argument-alias?|)
+         (%#define-runtime __argument-alias? gxc#__argument-alias?)
+         (%#define-runtime
+          argument-alias?
+          gxc#argument-alias?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#argument-alias?)
+          macro:
+          @argument-alias?)
+         (%#define-syntax
+          @argument-escape-ref%
+          |gxc[:0:]#@argument-escape-ref%|)
+         (%#define-runtime __argument-escape-ref% gxc#__argument-escape-ref%)
+         (%#define-runtime
+          argument-escape-ref%
+          gxc#argument-escape-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#argument-escape-ref%)
+          macro:
+          @argument-escape-ref%)
+         (%#define-syntax
+          @argument-escape-capture%
+          |gxc[:0:]#@argument-escape-capture%|)
+         (%#define-runtime
+          __argument-escape-capture%
+          gxc#__argument-escape-capture%)
+         (%#define-runtime
+          argument-escape-capture%
+          gxc#argument-escape-capture%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#argument-escape-capture%)
+          macro:
+          @argument-escape-capture%)
+         (%#define-syntax
+          @argument-escape-call%
+          |gxc[:0:]#@argument-escape-call%|)
+         (%#define-runtime __argument-escape-call% gxc#__argument-escape-call%)
+         (%#define-runtime
+          argument-escape-call%
+          gxc#argument-escape-call%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#argument-escape-call%)
+          macro:
+          @argument-escape-call%)
+         (%#define-syntax
+          @argument-escape-annotation%
+          |gxc[:0:]#@argument-escape-annotation%|)
+         (%#define-runtime
+          __argument-escape-annotation%
+          gxc#__argument-escape-annotation%)
+         (%#define-runtime
+          argument-escape-annotation%
+          gxc#argument-escape-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#argument-escape-annotation%)
+          macro:
+          @argument-escape-annotation%)
+         (%#define-syntax
+          @argument-escape-let%
+          |gxc[:0:]#@argument-escape-let%|)
+         (%#define-runtime __argument-escape-let% gxc#__argument-escape-let%)
+         (%#define-runtime
+          argument-escape-let%
+          gxc#argument-escape-let%
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#argument-escape-let%)
+          macro:
+          @argument-escape-let%)
+         (%#define-syntax @argument-escapes? |gxc[:0:]#@argument-escapes?|)
+         (%#define-runtime __argument-escapes? gxc#__argument-escapes?)
+         (%#define-runtime
+          argument-escapes?
+          gxc#argument-escapes?
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#argument-escapes?)
+          macro:
+          @argument-escapes?)
+         (%#define-syntax
+          @record-argument-escapes!
+          |gxc[:0:]#@record-argument-escapes!|)
+         (%#define-runtime
+          __record-argument-escapes!
+          gxc#__record-argument-escapes!)
+         (%#define-runtime
+          record-argument-escapes!
+          gxc#record-argument-escapes!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#record-argument-escapes!)
+          macro:
+          @record-argument-escapes!)
+         (%#define-runtime local-procedure-source gxc#local-procedure-source)
+         (%#define-syntax
+          @collect-source-bindings
+          |gxc[:0:]#@collect-source-bindings|)
+         (%#begin (%#define-runtime
+                   __collect-source-bindings__%
+                   gxc#__collect-source-bindings__%)
+                  (%#begin (%#define-runtime
+                            __collect-source-bindings__0
+                            gxc#__collect-source-bindings__0)
+                           (%#define-runtime
+                            __collect-source-bindings__1
+                            gxc#__collect-source-bindings__1)
+                           (%#define-runtime
+                            __collect-source-bindings__2
+                            gxc#__collect-source-bindings__2)
+                           (%#define-runtime
+                            __collect-source-bindings
+                            gxc#__collect-source-bindings)))
+         (%#begin (%#define-runtime
+                   collect-source-bindings__%
+                   gxc#collect-source-bindings__%)
+                  (%#begin (%#define-runtime
+                            collect-source-bindings__0
+                            gxc#collect-source-bindings__0)
+                           (%#define-runtime
+                            collect-source-bindings__1
+                            gxc#collect-source-bindings__1)
+                           (%#define-runtime
+                            collect-source-bindings__2
+                            gxc#collect-source-bindings__2)
+                           (%#define-runtime
+                            collect-source-bindings
+                            gxc#collect-source-bindings
+                            type:
+                            (%#ref gerbil/compiler/optimize-predicates~0~types#collect-source-bindings)
+                            macro:
+                            @collect-source-bindings)))
+         (%#define-syntax
+          @infer-predicate-summaries!
+          |gxc[:0:]#@infer-predicate-summaries!|)
+         (%#define-runtime
+          __infer-predicate-summaries!
+          gxc#__infer-predicate-summaries!)
+         (%#define-runtime
+          infer-predicate-summaries!
+          gxc#infer-predicate-summaries!
+          type:
+          (%#ref gerbil/compiler/optimize-predicates~0~types#infer-predicate-summaries!)
+          macro:
+          @infer-predicate-summaries!)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-predicates~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-predicates~0"))

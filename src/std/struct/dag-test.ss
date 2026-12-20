@@ -1,6 +1,7 @@
 (export dag-test)
 
 (import
+  (only-in :std/error contract-violation-error?)
   :std/test
   ./dag)
 
@@ -20,4 +21,7 @@
              (cut apply <> values))
             ((number? expr) expr)
             (else (error "invalid expression" expr))))))
-      (check (simple-eval '(- (* (+ (* 4 5) (/ 18 3)) 2) 10)) => 42))))
+      (check (simple-eval '(- (* (+ (* 4 5) (/ 18 3)) 2) 10)) => 42))
+    (test-case "a cycle violates the DAG contract"
+      (check (walk-dag (cut <> 'start) arrows: list)
+             =>! contract-violation-error?))))

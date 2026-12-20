@@ -33,7 +33,7 @@
           (foreign-release! ctx)))
       (foreign-release! key.key))))
 
-(def (check-ssl-reader-minimum (chunks : :list)
+(def (check-ssl-reader-minimum (chunks : List)
                                (need   : :fixnum)
                                (eof?   : :boolean))
   => :void

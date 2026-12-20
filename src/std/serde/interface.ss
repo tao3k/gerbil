@@ -63,7 +63,7 @@
                   (ctx    : WriteContext))
   => :fixnum
   (write-class (writer : BufferedWriter)
-               (klass  : class)
+               (klass  : :class)
                (ctx    : WriteContext))
   => :fixnum
   (write-slot (writer : BufferedWriter)
@@ -138,7 +138,7 @@
                  (ctx    : WriteContext))
   => :fixnum
   (write-hash-table (writer : BufferedWriter)
-                    (ht     : HashTable)
+                    (ht     : Table::template)
                     (ctx    : WriteContext))
   => :fixnum)
 
@@ -149,37 +149,38 @@
   => :fixnum)
 
 (defsyntax-case defobject-writer ()
-  ((_ klass (write-method writer obj ctx)
-      body ...)
+  ((_ klass head body ...)
+   (identifier? #'klass)
+   #'(defobject-writer (klass) head body ...))
+  ((_ (klass ...) (write-method writer obj ctx) body ...)
    (with-identifier (writer.write-method #'writer #'writer "." #'write-method)
-                    #'(begin
-                        (defwriter-ext (write-method writer (obj : klass) (ctx : WriteContext))
-                          body ...)
-
-                        (defmethod {write klass}
-                          (lambda (self writer ctx)
-                            (writer.write-method self ctx))
-                          interface: ObjectWriter)
-                        (@implement ObjectWriter klass)))))
+     #'(begin
+         (defwriter-ext (write-method writer (obj : (U klass ...)) (ctx : WriteContext))
+           body ...)
+         (implement ObjectWriter
+           (klass (write (lambda (self writer ctx)
+                           (writer.write-method self ctx)))) ...)))))
 
 (defcall-interface-method ObjectWriter write
   (__object-write obj writer ctx)
   :- :fixnum)
 
 (deftype @ReadTraits ReadTraits)
+(deftype @AnchorTable AnchorTable)
 
-;; deserialization (read) ctxironment for the serde algorithm
+(definstance ClassTable (Table :string :class))
+
+;; Deserialization context
 (defstruct ReadContext
-  ((dict             :- HashTable)
+  ((dict             :- @AnchorTable)
    ;; deserialization methods
    (methods          :- @ReadTraits)
    ;; class deserialize filter
-   (classes          :- HashTable)
+   (classes          :- ClassTable)
    (allow-class?     :- :procedure)
    ;; procedure deserialize filter
-   (procedures       :- HashTable)
    (allow-procedure? :- :procedure)
-   ;; symblic intern filters
+   ;; symbolic intern filters
    (intern-symbol    :- :procedure)
    (intern-keyword   :- :procedure))
   transparent: #f
@@ -203,7 +204,7 @@
 ;; (potentially) cyclic object.
 (interface Anchor
   ;; progressive object construction
-  (cons! (klass : class) hint)
+  (cons! (klass : :class) hint)
   => ObjectBuilder
 
   ;; set the object associated with an anchor
@@ -224,10 +225,12 @@
   (resolve! (ctx : ReadContext))
   => :t)
 
+(definstance AnchorTable (Table :fixnum Anchor))
+
 ;; MetaConstructor is a class level interface for creating object
 ;; constructors for an anchor
 (interface MetaConstructor
-  (new (klass : class) (anchor : Anchor) hint)
+  (new (klass : :class) (anchor : Anchor) hint)
   => ObjectBuilder)
 
 ;; ReadTraits represents the machniery necessary to deserialize
@@ -242,7 +245,7 @@
   ;; resolves and if necessary (and allowed) loads a class by name
   ;; name can be a symbol or a string
   (resolve-class! name (ctx : ReadContext))
-  => class)
+  => :class)
 
 ;; ObjectDeserializer represents logic necessary to complete and
 ;; validate and object that has been deserialized.
@@ -314,13 +317,9 @@
                  (else #f))))
           (type-predicate
            (and type
-                (cond
-                 ((class-type-info? type)
-                  (!class-type-predicate type))
-                 ((interface-info? type)
-                  (interface-info-instance-predicate type))
-                 (else
-                  (raise-syntax-error #f "unexpected slot type" stx #'slot type))))))
+                (if (erased-member? type)
+                  (raise-syntax-error #f "slot type cannot be verified at runtime" stx #'slot type)
+                  (membership-predicate stx type)))))
 
      (with-identifier (untaint! ,untaint!)
        (cond

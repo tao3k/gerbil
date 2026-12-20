@@ -106,8 +106,8 @@
 ;;; prepared statements
 
 (defstruct (postgresql-statement postgresql-command)
-  ((cols   : :list := [])
-   (params : :list := [])
+  ((cols   : List := [])
+   (params : List := [])
    (bind   : :t := #f)
    (row    : :t := #f)
    (name   : :t := #f))
@@ -129,8 +129,8 @@
 
 (defstruct (postgresql-query postgresql-command)
   ((str    :? :string := #f)
-   (cmd    : :t := #f)
-   (cols   : :list := [])
+   (cmd    :? postgresql-command := #f)
+   (cols   : List := [])
    (stmt   :? postgresql-statement := #f)
    (greedy : :boolean := #t))
   constructor: :init!
@@ -445,7 +445,7 @@
        (postgresql-statement-query-fetch! self.stmt)
        (let ((greedy-in #f)
              (greedy self.greedy))
-         (using (cmd self.cmd :- postgresql-command)
+         (let (cmd self.cmd)
            (if (not self.input)
              #!eof
              (let again ()
@@ -479,9 +479,7 @@
                        (set! cmd #f)
                        (again))))
                   ((PGRowDescription? next)
-                   (using (stmt (postgresql-statement
-                                 self.conn (PGMessage-args next))
-                                :- postgresql-statement)
+                   (let (stmt (postgresql-statement self.conn (PGMessage-args next)))
                      (set! self.cmd stmt)
                      (set! cmd stmt)
                      (cond

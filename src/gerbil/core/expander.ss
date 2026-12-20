@@ -10,9 +10,14 @@ package: gerbil/core
 
 (module ExpanderRuntime
   (export #t)
+  (extern namespace: #f
+    syntax-error? make-syntax-error
+    AST? make-AST AST-e AST-source AST-locat
+    read-syntax read-syntax-from-file
+    source-location? source-location-path? source-location-path)
   (extern namespace: gx
     ;; syntax and friends
-    raise-syntax-error syntax-error?
+    raise-syntax-error
     identifier? identifier-list? free-identifier=? bound-identifier=?
     datum->syntax syntax->datum syntax-e syntax->list
     genident gentemps
@@ -57,13 +62,13 @@ package: gerbil/core
     core-resolve-module-path
     core-quote-syntax
     core-identifier=? core-identifier-key
-    core-apply-expander
+    core-apply-expander core-apply-user-macro
     syntax-local-introduce syntax-local-temp syntax-local-rewrap syntax-local-unwrap
     syntax-local-e syntax-local-value
     resolve-identifier core-resolve-identifier
     binding? binding-id
-    biding-properties binding-properties-set!
-    runtime-binding?
+    binding-properties binding-properties-set!
+    runtime-binding? runtime-binding-mutable?
     runtime-binding-type runtime-binding-type-set!
     runtime-binding-macro runtime-binding-macro-set!
     top-binding? module-binding? extern-binding?

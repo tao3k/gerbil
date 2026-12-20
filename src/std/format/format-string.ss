@@ -15,7 +15,7 @@
 (def (fold-format-string (folder : FormatFolder)
 			 (fmt    : :string)
                          (iv     : :t)
-                         (args   : :list))
+                         (args   : List))
   (let (fmt-len (string-length fmt))
 
     (defrule (with-argument (pat rest) body ...)

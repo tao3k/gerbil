@@ -7,13 +7,14 @@
         :std/net/ssl
         ./request)
 
+;; http-request checks the header list before connecting.
 (defrule (defrequest-method name method)
   (def (name target
-             headers:          (headers  : :list := [])      ; AList [string . string]; user supplied headers
-             body:             (body     : :u8vector := '#u8()) ; request body
-             follow-redirects: (follow?  :  :boolean := #t)  ; follow redirects?
+             headers:          (headers       :^ (AList :string :string) := [])
+             body:             (body          : :u8vector := '#u8())
+             follow-redirects: (follow?       : :boolean := #t)
              max-redirects:    (max-redirects : :fixnum := 10)
-             ssl-context:      (ssl-ctx :~ SSL_CTX? :- :foreign := (default-client-ssl-context))) ; SSL context for https
+             ssl-context:      (ssl-ctx       :~ SSL_CTX? :- :foreign := (default-client-ssl-context)))
     => Request
     (http-request (as-url target)
                   method: method

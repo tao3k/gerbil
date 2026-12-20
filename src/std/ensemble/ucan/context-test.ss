@@ -23,9 +23,13 @@
   (export context-test)
 
   ;; Retain seeds, not native wrappers; each get transfers a fresh key to its caller.
+  (definstance TestSeedIndex (Table :string :u8vector))
   (defstruct counting-keystore
-    ((seeds : HashTable) (gets : :fixnum) (puts : :fixnum)
-     (closed? : :boolean) (mutex : :mutex))
+    ((seeds   : TestSeedIndex)
+     (gets    : :fixnum)
+     (puts    : :fixnum)
+     (closed? : :boolean)
+     (mutex   : :mutex))
     transparent: #f)
 
   (def (counting-open! (self : counting-keystore)) => :void
@@ -56,7 +60,8 @@
       (unwind-protect (counting-put! self key)
         (foreign-release! (PrivKey-key key)))))
 
-  (def (counting-list (self : counting-keystore)) => :list
+  (def (counting-list (self : counting-keystore))
+    => (List :string)
     (do-with-lock self.mutex
       (counting-open! self)
       (list-sort string<? (hash-keys self.seeds))))
@@ -65,7 +70,7 @@
     (do-with-lock self.mutex
       (set! self.closed? #t)
       (for-each (lambda (seed) (u8vector-fill! seed 0)) (hash-values self.seeds))
-      (set! self.seeds (make-hash-table))))
+      (set! self.seeds (hash-new self.seeds))))
 
   (implement
    (Closer (counting-keystore (close counting-close)))
@@ -74,9 +79,9 @@
               (generate-key! counting-generate!) (list-keys counting-list))))
 
   (def (with-context (proc : :procedure) (path : :string := ":memory:")) => :void
-    (using ((backing (counting-keystore (make-hash-table) 0 0 #f (make-mutex))
-                    :- counting-keystore)
-            (store (Keystore backing) :- Keystore))
+    (let* ((backing (counting-keystore (:> TestSeedIndex (make-hash-table-string))
+                                       0 0 #f (make-mutex)))
+           (store (Keystore backing)))
       (let ((keys []) (ctx #f))
         (unwind-protect
           (begin
@@ -101,7 +106,8 @@
 
   ;; Join timeouts fail the case rather than hanging the central runner. Terminate
   ;; unfinished workers before fixture teardown can wait on a lock they hold.
-  (def (context-workers (procs : :list)) => :void
+  (def (context-workers (procs : (List :procedure)))
+    => :void
     (let (workers (map spawn procs))
       (unwind-protect
         (for-each (lambda (worker) (thread-join! worker 10)) workers)
@@ -162,30 +168,30 @@
                   (cache (slot-ref (interface-instance-object ctx) 'normalized-dids)))
              (check (eq? (ctx.normalize-did a) a) => #t)
              (check-exception (ctx.normalize-did "did:key:z0invalid") ContractViolation?)
-             (check (LRUCache-size cache) => 0)
+             (check (slot-ref cache 'size) => 0)
              (let ((na (ctx.normalize-did za)) (nb (ctx.normalize-did zb)))
                (check na => a)
                (check nb => b)
                (check (eq? na (ctx.normalize-did (string-copy za))) => #t)
                (ctx.normalize-did zc)
-               (check (LRUCache-size cache) => 2)
+               (check (slot-ref cache 'size) => 2)
                (check (lru-cache-get cache zb) => #f)
                (check (eq? na (ctx.normalize-did za)) => #t)
                (for-each
                 (lambda (bad)
                   (check-exception (ctx.normalize-did bad) ContractViolation?)
-                  (check (LRUCache-size cache) => 2)
+                  (check (slot-ref cache 'size) => 2)
                   (check (lru-cache-get cache bad) => #f))
                 ["" "did:key:u!invalid" "did:key:z0invalid" (string-append za "1")])
                (check (eq? nb (ctx.normalize-did zb)) => #f)
-               (check (LRUCache-size cache) => 2)
+               (check (slot-ref cache 'size) => 2)
                (let ((pub (ctx.public-key a))
                      (alias-pub (ctx.public-key za)))
                  (check (eq? pub alias-pub) => #f)
                  (check (public-key->bytes pub) => (public-key->bytes alias-pub))
                  (check (eq? alias-pub (ctx.public-key za)) => #t))
                (ctx.close)
-               (check (LRUCache-size cache) => 0)
+               (check (slot-ref cache 'size) => 0)
                (check na => a)
                (check-exception (ctx.normalize-did za) Closed?)
                (check (eq? (ctx.normalize-did a) a) => #t)

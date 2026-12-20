@@ -22,7 +22,7 @@
     arg)
 
   (defmethod-for-meta :u8vector (expand-ffi-c-unwrap self raw-arg arg)
-    (string-append "__uint8_t*" arg " = ___U8VECTOR_AS(__uint8_t*, " raw-arg ")"))
+    (string-append "___U8* " arg " = ___U8VECTOR_AS(___U8*, " raw-arg ")"))
 
   (defmethod-for-meta :fixnum (expand-ffi-c-prepare self arg)
     arg)
@@ -73,7 +73,7 @@
 #define ___U8VECTOR_AS(t, arg) ___CAST(t, ___BODY_AS (arg, ___tSUBTYPED))
 #define ___TRAP_ERRNO(expr) ({int _r = expr; (_r<0) ? (-errno) : _r;})
 
-#define U8_DATA(o) ___U8VECTOR_AS(__uint8_t*, o)
+#define U8_DATA(o) ___U8VECTOR_AS(___U8*, o)
 #define U8_LEN(o)  ___U8VECTORSIZE(o)
 
 #include <stdlib.h>
@@ -191,18 +191,27 @@ END-C
         (andmap identifier? #'(arg-type ...))
         (identifier? #'return-type)
         (stx-string? #'c-impl))
-   (with-syntax ((full-name
-                  (stx-identifier #'name
-                                  (or (core-context-namespace)
-                                      "__ffi")
-                                  "#"
-                                  #'name)))
-   #'(begin
-       (define-runtime name full-name)
-       (begin-foreign
-         (define full-name
-           (c-lambda (arg-type ...) return-type
-                c-impl))))))
+   (with-syntax* ((full-name (stx-identifier #'name (or (core-context-namespace) "__ffi")
+                                             "#" #'name))
+                  (result
+                   (case (stx-e #'return-type)
+                     ((bool) #':boolean)
+                     ((float double) #':flonum)
+                     ((int8 unsigned-int8 int16 unsigned-int16 int32 unsigned-int32
+                       int64 unsigned-int64 short unsigned-short int unsigned-int
+                       long unsigned-long long-long unsigned-long-long size_t ssize_t ptrdiff_t)
+                      #':integer)
+                     (else #f)))
+                  (binding
+                   (if (stx-e #'result)
+                     (with-syntax ((decl (procedure-type-repr #'(arg ...) #'result #f)))
+                       #'(define-runtime name full-name type: decl))
+                     #'(define-runtime name full-name))))
+     #'(begin
+         binding
+         (begin-foreign
+           (define full-name
+             (c-lambda (arg-type ...) return-type c-impl))))))
   ((_ (name (arg : arg-type) ...) => return-type)
    (identifier? #'name)
    (with-syntax ((c-impl (symbol->string (stx-e #'name))))

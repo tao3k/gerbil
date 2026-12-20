@@ -8,7 +8,7 @@
 
 ;; Inspect the real lock through its type metadata, without exporting internals.
 (def (rwlock-test-state (rw : RWLock))
-  => :list
+  => List
   (unless (mutex-lock! rw.mx 2)
     (error "Timed out inspecting RWLock"))
   (unwind-protect!

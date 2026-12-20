@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; (C) vyzo
 ;;; std parser base types
-(import :std/error)
+(import :std/error (only-in :gerbil/expander/ast AST? AST-e make-AST))
 (export #t)
 
 (defstruct token (t e loc) final: #t)

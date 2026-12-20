@@ -25,7 +25,7 @@
 
 ;; The global cache -- it is a registry of all (standard) caches in the process
 (defstruct (GlobalCache Cache)
-  ((caches   :- :list))
+  ((caches   :- List))
   final: #t)
 
 (def __global-cache
@@ -55,7 +55,7 @@
 (def DEFAULT-OBJECT-CACHE-SIZE 128)
 
 (defstruct (ObjectCache Cache)
-  ((objects  :- :list)
+  ((objects  :- List)
    (size     :- :fixnum)
    (max-size :- :fixnum)
    (new      :- :procedure)

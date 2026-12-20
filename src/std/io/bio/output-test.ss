@@ -38,6 +38,17 @@
 
 (def output-test
   (test-suite "bio-output-reserve!"
+    (test-case "output shorthands drain on a full buffer and on close"
+      (let* ((bytes (make-u8vector 2 0))
+             (target (open-memory-buffered-writer bytes #f))
+             (sink (make-sink-output-buffer (make-u8vector 1) #f #f 0 (Writer target))))
+        (check (__bio-write-u8 sink 17) => 1)
+        (check (__bio-write-u8 sink 23) => 1)
+        (check bytes => #u8(17 0))
+        (__bio-close-output sink)
+        (check bytes => #u8(17 23))
+        (check sink.closed? => #t)))
+
     (test-case "memory buffer: room already there"
       (using (mem (make-memory-output-buffer (make-u8vector 8) #f #f 2) :- memory-output-buffer)
         (let (buf mem.buf)

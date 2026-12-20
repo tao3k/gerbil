@@ -1,0 +1,125 @@
+prelude: :gerbil/core
+package: gerbil/expander
+namespace: gx
+
+(%#begin (%#export
+          (spec: 0 current-local-index current-local-index)
+          (spec: 0 make-local-index make-local-index)
+          (spec: 0 make-local-view make-local-view)
+          (spec: 0 local-table-view? local-table-view?)
+          (spec: 0 &local-table-view-index &local-table-view-index)
+          (spec: 0 &local-table-view-boundary &local-table-view-boundary)
+          (spec: 0 local-table-ref local-table-ref)
+          (spec: 0 local-table-set! local-table-set!)
+          (spec: 0 local-name-present? local-name-present?)
+          (spec: 0 probe-local-binding probe-local-binding)
+          (spec: 0 context-table->list context-table->list))
+         (%#import
+          (spec:
+           (:gerbil/runtime/table)
+           (0 raw-table-for-each 0 raw-table-for-each)
+           (0 __table-ref 0 __table-ref)
+           (0 &raw-table-seed 0 &raw-table-seed)
+           (0 make-raw-table 0 make-raw-table)
+           (0 &raw-table-table 0 &raw-table-table)
+           (0 raw-table-set! 0 raw-table-set!)))
+         (%#define-runtime local-table-view::t gx#local-table-view::t)
+         (%#define-runtime
+          local-table-view?
+          gx#local-table-view?
+          type:
+          (%#ref gerbil/expander/index~0~types#local-table-view?))
+         (%#define-runtime
+          make-local-table-view
+          gx#make-local-table-view
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax local-table-view)))
+         (%#define-runtime
+          local-table-view-index
+          gx#local-table-view-index
+          type:
+          (%#ref gerbil/expander/index~0~types#local-table-view-index))
+         (%#define-runtime
+          local-table-view-id
+          gx#local-table-view-id
+          type:
+          (%#ref gerbil/expander/index~0~types#local-table-view-id))
+         (%#define-runtime
+          local-table-view-boundary
+          gx#local-table-view-boundary
+          type:
+          (%#ref gerbil/expander/index~0~types#local-table-view-boundary))
+         (%#define-runtime
+          local-table-view-index-set!
+          gx#local-table-view-index-set!
+          type:
+          (%#ref gerbil/expander/index~0~types#local-table-view-index-set!))
+         (%#define-runtime
+          local-table-view-id-set!
+          gx#local-table-view-id-set!
+          type:
+          (%#ref gerbil/expander/index~0~types#local-table-view-id-set!))
+         (%#define-runtime
+          local-table-view-boundary-set!
+          gx#local-table-view-boundary-set!
+          type:
+          (%#ref gerbil/expander/index~0~types#local-table-view-boundary-set!))
+         (%#define-runtime
+          &local-table-view-index
+          gx#&local-table-view-index
+          type:
+          (%#ref gerbil/expander/index~0~types#&local-table-view-index))
+         (%#define-runtime
+          &local-table-view-id
+          gx#&local-table-view-id
+          type:
+          (%#ref gerbil/expander/index~0~types#&local-table-view-id))
+         (%#define-runtime
+          &local-table-view-boundary
+          gx#&local-table-view-boundary
+          type:
+          (%#ref gerbil/expander/index~0~types#&local-table-view-boundary))
+         (%#define-runtime
+          &local-table-view-index-set!
+          gx#&local-table-view-index-set!
+          type:
+          (%#ref gerbil/expander/index~0~types#&local-table-view-index-set!))
+         (%#define-runtime
+          &local-table-view-id-set!
+          gx#&local-table-view-id-set!
+          type:
+          (%#ref gerbil/expander/index~0~types#&local-table-view-id-set!))
+         (%#define-runtime
+          &local-table-view-boundary-set!
+          gx#&local-table-view-boundary-set!
+          type:
+          (%#ref gerbil/expander/index~0~types#&local-table-view-boundary-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/expander/index~1")))
+                  (%#define-syntax
+                   local-table-view
+                   |gx[:0:]#local-table-view|))
+         (%#define-runtime current-local-index gx#current-local-index)
+         (%#define-syntax local-binding-hash |gx[:0:]#local-binding-hash|)
+         (%#define-runtime make-local-index gx#make-local-index)
+         (%#define-runtime local-name-present? gx#local-name-present?)
+         (%#define-runtime probe-local-binding gx#probe-local-binding)
+         (%#begin (%#define-runtime make-local-view__% gx#make-local-view__%)
+                  (%#begin (%#define-runtime
+                            make-local-view__0
+                            gx#make-local-view__0)
+                           (%#define-runtime
+                            make-local-view
+                            gx#make-local-view
+                            type:
+                            (%#ref gerbil/expander/index~0~types#make-local-view))))
+         (%#define-runtime local-table-ref gx#local-table-ref)
+         (%#define-runtime local-table-set! gx#local-table-set!)
+         (%#define-runtime local-table-for-each gx#local-table-for-each)
+         (%#define-runtime context-table->list gx#context-table->list)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/expander/index~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/expander/index~0"))

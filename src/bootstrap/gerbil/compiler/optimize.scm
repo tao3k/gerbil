@@ -1,6 +1,7 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
   (begin
+    (load-module "gerbil/runtime/hash")
     (load-module "gerbil/core/expander")
     (load-module "gerbil/expander")
     (load-module "gerbil/compiler/base")
@@ -8,6 +9,10 @@
     (load-module "gerbil/compiler/compile")
     (load-module "gerbil/compiler/optimize-base")
     (load-module "gerbil/compiler/optimize-xform")
+    (load-module "gerbil/compiler/optimize-flow")
+    (load-module "gerbil/compiler/inference")
+    (load-module "gerbil/compiler/optimize-inference")
+    (load-module "gerbil/compiler/optimize-arithmetic")
     (load-module "gerbil/compiler/optimize-top")
     (load-module "gerbil/compiler/optimize-spec")
     (load-module "gerbil/compiler/optimize-ann")

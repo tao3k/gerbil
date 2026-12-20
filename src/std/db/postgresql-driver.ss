@@ -409,7 +409,7 @@
               ((channel-try-put query-output cols)
                (lp))
               (else
-               (channel-sync query-output cols query-token)
+               (channel-sync* query-output cols query-token)
                (break))))
             (['CommandComplete tag]
              (channel-sync query-output (PGCommandComplete tag))
@@ -449,7 +449,7 @@
                 ((channel-try-put query-output cols)        ;
                  (lp))                                      ;
                 (else                                       ;
-                 (channel-sync query-output cols query-token) ;
+                 (channel-sync* query-output cols query-token) ;
                  (break))))
               (['ReadyForQuery _]
                (channel-sync query-output #!eof))

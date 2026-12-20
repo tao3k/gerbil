@@ -16,7 +16,9 @@
 (defscanner :builtin (self ctx path)
   #!void)
 
-(def (scan-object-slots klass obj (ctx : ScanContext) (path : :list))
+(def (scan-object-slots klass obj
+                        (ctx  :  ScanContext)
+                        (path :^ List))
   (let (len (##structure-length obj))
     (when (fx> len 1)
       (if ctx.all-slots?
@@ -40,7 +42,7 @@
 	       (loop rest))
 	      (else (void)))))))))
 
-(defscanner class (self ctx path)
+(defscanner :class (self ctx path)
   (scan-object! (##type-id self) ctx path))
 
 (defscanner :object (self ctx path)
@@ -52,7 +54,7 @@
   (scan-object! (object-class self) ctx path)
   (scan-object! self.object ctx path))
 
-(defscanner HashTable (self ctx path)
+(defscanner Table::template (self ctx path)
   (self.for-each
    (lambda (k v)
      (scan-object! k ctx path)

@@ -106,7 +106,6 @@ Options:
  -S                          don't invoke gsc
  -v                          be verbose during compilation
  -g                          compile with debug symbols; c code is compiled with -g
- -no-ssxi                    don't generate .ssxi modules for cross-module optimization
  -include-gambit-sharp       include _gambit# with necessary cond expand features
  -prelude <sexpr>            add [-prelude <sexpr>] to gsc options
  -cc-options <string>        add [-cc-options <string>] to gsc options

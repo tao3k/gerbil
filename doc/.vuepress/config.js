@@ -16,7 +16,23 @@ module.exports = {
           '/guide/': [
               {
                   title: 'Guide',
-                  children: ['', 'intro', 'getting-started', 'eval', 'ffi', 'emacs', 'shell', 'env-vars', 'package-manager', 'docker', 'macos', 'nix', 'r7rs', 'hacking-on-the-stdlib']
+                  collapsable: false,
+                  children: ['', 'intro', 'module-system', 'object-system',
+                             'type-system', 'type-semantics', 'ffi', 'eval']
+              },
+              {
+                  title: 'Development',
+                  collapsable: false,
+                  children: ['getting-started', 'shell', 'emacs', 'package-manager',
+                             'env-vars', 'hacking-on-the-stdlib']
+              },
+              {
+                  title: 'Platforms',
+                  children: ['macos', 'docker', 'nix']
+              },
+              {
+                  title: 'Compatibility notes',
+                  children: ['r7rs', 'srfi']
               }
           ],
           '/tutorials/': [

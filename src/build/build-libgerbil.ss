@@ -19,12 +19,6 @@
 (def default-gerbil-gcc "gcc")
 (def default-gerbil-ar "ar")
 
-(cond-expand
- ((or freebsd netbsd)
-  (def default-ld-options "-lutil -lm -lpthread"))
- (else
-  (def default-ld-options "-ldl -lm")))
-
 (def stdlib-exclude
   '("gambit-sharp"                      ; _gambit#.scm wrapper
     "foreign-test-support"              ; test support module
@@ -43,39 +37,51 @@
     "gerbil/runtime/interface"
     "gerbil/runtime/hash"
     "gerbil/runtime/thread"
-    "gerbil/runtime/syntax"
-    "gerbil/runtime/eval"
+    "gerbil/runtime/readtable"
     "gerbil/runtime/repl"
     "gerbil/runtime/loader"
     "gerbil/runtime/init"
     "gerbil/runtime"))
 
 (def gerbil-expander
-  '("gerbil/expander/common"
+  '("gerbil/expander/ast"
+    "gerbil/expander/common"
     "gerbil/expander/stx"
+    "gerbil/expander/index"
     "gerbil/expander/core"
     "gerbil/expander/top"
     "gerbil/expander/module"
     "gerbil/expander/compile"
     "gerbil/expander/root"
     "gerbil/expander/stxcase"
+    "gerbil/expander/bootstrap"
     "gerbil/expander/init"
     "gerbil/expander"))
 
 (def gerbil-compiler
   '("gerbil/compiler/base"
     "gerbil/compiler/method"
+    "gerbil/compiler/contract"
     "gerbil/compiler/compile"
+    "gerbil/compiler/inference"
     "gerbil/compiler/optimize-base"
     "gerbil/compiler/optimize-xform"
+    "gerbil/compiler/optimize-flow"
+    "gerbil/compiler/optimize-lift"
     "gerbil/compiler/optimize-top"
     "gerbil/compiler/optimize-spec"
     "gerbil/compiler/optimize-ann"
+    "gerbil/compiler/optimize-loop"
+    "gerbil/compiler/optimize-predicates"
+    "gerbil/compiler/optimize-proof"
+    "gerbil/compiler/optimize-inference"
+    "gerbil/compiler/optimize-arithmetic"
     "gerbil/compiler/optimize-call"
     "gerbil/compiler/optimize"
     "gerbil/compiler/driver"
     "gerbil/compiler/ssxi"
-    "gerbil/compiler"))
+    "gerbil/compiler"
+    "gerbil/interpreter"))
 
 (def gsc-debug-opts
   '())
@@ -92,8 +98,6 @@
      (if-not-excluded modf))
     ([gsc: modf . _]
      (if-not-excluded modf))
-    ([ssi: . _]
-     #f)
     ([static-include: modf]
      #f)))
 
@@ -101,9 +105,22 @@
   (let (base (string-append "-I " (gerbil-static-dir)))
     (fold-options "-cc-options" stdlib-spec base)))
 
-(def (fold-ld-options stdlib-spec)
-  (let (base default-ld-options)
-    (fold-options "-ld-options" stdlib-spec base)))
+(def (write-module-link-options spec)
+  (let* ((path (static-file-path (file-replace-extension (static-module-scm-file (car spec)) ".ldd")))
+         (flags (pget "-ld-options" (cdr spec)))
+         (options
+          (filter
+           (lambda (arg)
+             (and (not (string-empty? arg))
+                  (cond-expand
+                   (darwin (not (equal? arg (string-append "-L" (gerbil-libdir)))))
+                   (else #t))))
+           (if flags (string-split flags #\space) []))))
+    (cond
+     ((pair? options)
+      (call-with-output-file path (cut write options <>)))
+     ((file-exists? path)
+      (delete-file path)))))
 
 (def (fold-options opt stdlib-spec base)
   (let lp ((rest stdlib-spec) (result base))
@@ -306,7 +323,6 @@
   (let* ((build-spec (build-spec))
          (stdlib-spec (filter-map filter-build-spec build-spec))
          (cc-options (fold-cc-options stdlib-spec))
-         (ld-options (fold-ld-options stdlib-spec))
          (stdlib-modules (map car stdlib-spec))
          (ordered-modules (order-modules stdlib-modules))
          (ordered-modules (remove-duplicates
@@ -327,9 +343,7 @@
              "-e" include-gambit-sharp]
             ["-e" include-gambit-sharp]))
          (gsc-gx-features
-          '("-e" "(define-cond-expand-feature|gerbil-separate-compilation|)"))
-         (libgerbil-ldd (filter (? (not string-empty?)) (string-split ld-options #\space)))
-         (libgerbil.ldd (library-file-path "libgerbil.ldd")))
+          '("-e" "(define-cond-expand-feature|gerbil-separate-compilation|)")))
     ;; compile each .scm to .c separately as we need them to link in the compiler
     ;; this also allows us to parallelize the build.
     (let (wg (make-wg/build-cores))
@@ -355,15 +369,7 @@
                          c-path]))))
       (wg-wait! wg))
 
-    (call-with-output-file libgerbil.ldd
-      (cut write
-           (filter
-            (cond-expand
-              (darwin
-               (lambda (arg) (not (string-prefix? (string-append "-L" (gerbil-libdir)) arg))))
-              (else true))
-            libgerbil-ldd)
-           <>))))
+    (for-each write-module-link-options stdlib-spec)))
 
 (def (remove-duplicates lst)
   (let lp ((rest lst) (result []))

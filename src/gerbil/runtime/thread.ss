@@ -41,7 +41,7 @@ namespace: #f
     (spawn-actor f args name tgroup)))
 
 (def (spawn-actor (f      : :procedure)
-                  (args   : :list)
+                  (args   : List)
                   (name   : :t)
                   (tgroup :? :thread-group))
   => :thread
@@ -135,7 +135,9 @@ namespace: #f
 (def (current-thread-group)
   (thread-thread-group (current-thread)))
 
-(def (with-lock (mx : :mutex) (proc : :procedure))
+(def {R} (with-lock (mx   : :mutex)
+                    (proc : (Fn () R)))
+  => R
   (let (handler (current-exception-handler))
     (with-exception-handler
      (lambda (e)
@@ -151,7 +153,9 @@ namespace: #f
          (mutex-unlock! mx)
          result)))))
 
-(def (with-dynamic-lock (mx : :mutex) (proc : :procedure))
+(def {R} (with-dynamic-lock (mx   : :mutex)
+                            (proc : (Fn () R)))
+  => R
   (dynamic-wind
       (cut mutex-lock! mx)
       proc

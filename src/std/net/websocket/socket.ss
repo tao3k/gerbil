@@ -20,20 +20,20 @@
    (writer         :- BufferedWriter)
    (server?        :- :boolean)
    (closed?        :- :boolean)
-   (proto          :- :t)
+   (proto          :- (Maybe :string))
    (max-frame-size :- :fixnum)
-   (mask           :- :u8vector))
+   (mask           :- (Maybe :u8vector)))
   final: #t
   constructor: :init!)
 
 (defmethod {:init! websocket}
   (lambda (self
-           (sock            : StreamSocket)
-           (reader          : BufferedReader)
-           (writer          : BufferedWriter)
-           (server?         : :boolean)
-           (proto           : :t)
-           (max-frame-size  : :fixnum))
+           (sock           :  StreamSocket)
+           (reader         :  BufferedReader)
+           (writer         :  BufferedWriter)
+           (server?        :  :boolean)
+           (proto          :? :string)
+           (max-frame-size :  :fixnum))
     (set! self.sock sock)
     (set! self.reader reader)
     (set! self.writer writer)
@@ -65,12 +65,13 @@
     (raise-bad-argument message "message type; text, binary, close, ping, or pong" type))))
 
 ;; returns the message payload as a u8vector, regardless of the message type
-(def (message-data (msg : Message)) => :u8vector
+(def (message-data (msg : Message))
+  => :u8vector
   (cond
    ((BinaryMessage? msg)
-    (using (bin msg :- BinaryMessage) bin.data))
+    (BinaryMessage-data msg))
    ((TextMessage? msg)
-    (string->utf8 (using (txt msg :- TextMessage) txt.data)))
+    (string->utf8 (TextMessage-data msg)))
    (else
     (raise-bad-argument message-data "websocket message" msg))))
 
@@ -145,7 +146,7 @@
                   (end    : :fixnum)
                   (typ    : :fixnum)
                   (fin    : :fixnum)
-                  mask)
+                  (mask   :? :u8vector))
   => :void
   (let (head (fxior (if (fx= fin 1) #x80 0) typ))
     (writer.write-u8 head))
@@ -168,36 +169,26 @@
 
 (def (read-frame (reader         : BufferedReader)
                  (max-frame-size : :fixnum))
-  => :values
-  (def typ #f)
-  (def fin #f)
-  (def mask #f)
-  (def len #f)
-
-  (let (head (reader.read-u8!))
-    (set! fin (fxarithmetic-shift-right head 7))
-    (set! typ (fxand head #x0f)))
-  (let (pbyte (reader.read-u8!))
-    (let ((mask? (fx= (fxand pbyte #x80) #x80))
-          (plen0 (fxand pbyte #x7f)))
-      (cond
-       ((fx< plen0 126)
-        (set! len plen0))
-       ((fx= plen0 126)
-        (set! len (reader.read-u16)))
-       (else
-        (set! len (reader.read-u64))))
-      (when mask?
-        (set! mask (make-u8vector 4))
-        (reader.read mask 0 4 4))))
-
-  (when (fx> len max-frame-size)
-    (raise-io-error websocket-recv "oversize frame" len max-frame-size))
-  (let (data (make-u8vector len))
-    (reader.read data 0 len len)
+  => (Values :u8vector :fixnum :fixnum)
+  (let* ((head (reader.read-u8!))
+         (fin (fxarithmetic-shift-right head 7))
+         (typ (fxand head #x0f))
+         (pbyte (reader.read-u8!))
+         (plen (fxand pbyte #x7f))
+         (len (cond
+               ((fx< plen 126) plen)
+               ((fx= plen 126) (reader.read-u16))
+               (else (reader.read-u64))))
+         (mask (and (fx= (fxand pbyte #x80) #x80) (make-u8vector 4))))
     (when mask
-      (frame-mask! data 0 len mask))
-    (values data typ fin)))
+      (reader.read mask 0 4 4))
+    (when (> len max-frame-size)
+      (raise-io-error websocket-recv "oversize frame" len max-frame-size))
+    (let (data (make-u8vector len))
+      (reader.read data 0 len len)
+      (when mask
+        (frame-mask! data 0 len mask))
+      (values data typ fin))))
 
 (def (frame-mask! (data  : :u8vector)
                   (start : :fixnum)

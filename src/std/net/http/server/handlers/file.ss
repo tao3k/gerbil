@@ -52,8 +52,8 @@
                     (writer (res.begin! OK [(content-type self.path)])
                             : Writer))
               (let (buffer (buffer-cache.get default-buffer-size))
-                (unwind-protect
-                  (io-copy! reader writer)
+                (unwind-protect!
+                  (io-copy! reader writer buffer)
                   (buffer-cache.put! buffer)
                   (reader.close)
                   (writer.close)))))
@@ -80,8 +80,8 @@
                     (writer (res.begin! OK [(content-type self.path)])
                             : Writer))
               (let (buffer (buffer-cache.get default-buffer-size))
-                (unwind-protect
-                  (io-copy! reader writer)
+                (unwind-protect!
+                  (io-copy! reader writer buffer)
                   (buffer-cache.put! buffer)
                   (reader.close)
                   (writer.close)))))

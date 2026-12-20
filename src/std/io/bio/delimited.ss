@@ -43,6 +43,7 @@
       (raise-io-error bio-delimited-read "input limit exceeded" need remaining)))))
 
 (def (bio-delimited-read-u8 (delim : delimited-input-buffer))
+  => (U :fixnum :eof)
   (__check-delimited-open! delimited-read-u8 delim)
   (let (remaining delim.remaining)
     (if (> remaining 0)
@@ -52,13 +53,15 @@
       '#!eof)))
 
 (def (bio-delimited-peek-u8 (delim : delimited-input-buffer))
+  => (U :fixnum :eof)
   (__check-delimited-open! delimited-peek-u8 delim)
   (let (remaining delim.remaining)
     (if (> remaining 0)
       (__bio-input-buffer-peek-u8 delim.input)
       '#!eof)))
 
-(def (bio-delimited-put-back (delim : delimited-input-buffer) previous-input)
+(def (bio-delimited-put-back (delim          : delimited-input-buffer)
+                             (previous-input : :t))
   => :void
   (__check-delimited-open! delimited-peek-u8 delim)
   (let* ((remaining delim.remaining)
@@ -88,8 +91,9 @@
 
 (def (bio-delimited-available (delim : delimited-input-buffer)) => :fixnum
   (__check-delimited-open! delimited-peek-u8 delim)
-  (min delim.remaining
-       (__bio-input-buffer-available delim.input)))
+  (let (available (__bio-input-buffer-available delim.input))
+    ;; Both counts are nonnegative, so their minimum fits in available's fixnum range.
+    (:- (min delim.remaining available) :fixnum)))
 
 (def (bio-delimited-close (delim : delimited-input-buffer))
   => :void

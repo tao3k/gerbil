@@ -1,0 +1,258 @@
+prelude: :gerbil/core
+package: gerbil/expander
+namespace: #f
+
+(%#begin (%#export #t)
+         (%#import
+          :gerbil/runtime/gambit
+          :gerbil/runtime/util
+          :gerbil/runtime/mop
+          :gerbil/runtime/error
+          :gerbil/runtime/system)
+         (%#define-runtime AST::t AST::t)
+         (%#define-runtime
+          AST?
+          AST?
+          type:
+          (%#ref gerbil/expander/ast~0~types#AST?))
+         (%#define-runtime
+          make-AST
+          make-AST
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax AST)))
+         (%#define-runtime
+          AST-e
+          AST-e
+          type:
+          (%#ref gerbil/expander/ast~0~types#AST-e))
+         (%#define-runtime
+          AST-source
+          AST-source
+          type:
+          (%#ref gerbil/expander/ast~0~types#AST-source))
+         (%#define-runtime
+          AST-e-set!
+          AST-e-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#AST-e-set!))
+         (%#define-runtime
+          AST-source-set!
+          AST-source-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#AST-source-set!))
+         (%#define-runtime
+          &AST-e
+          &AST-e
+          type:
+          (%#ref gerbil/expander/ast~0~types#&AST-e))
+         (%#define-runtime
+          &AST-source
+          &AST-source
+          type:
+          (%#ref gerbil/expander/ast~0~types#&AST-source))
+         (%#define-runtime
+          &AST-e-set!
+          &AST-e-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#&AST-e-set!))
+         (%#define-runtime
+          &AST-source-set!
+          &AST-source-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#&AST-source-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/expander/ast~1")))
+                  (%#define-syntax AST |[:0:]#AST|))
+         (%#define-runtime __AST-e __AST-e)
+         (%#define-runtime AST-locat AST-locat)
+         (%#define-runtime __AST-source __AST-source)
+         (%#define-runtime __AST->datum __AST->datum)
+         (%#define-runtime get-readenv get-readenv)
+         (%#begin (%#define-runtime read-syntax__% read-syntax__%)
+                  (%#begin (%#define-runtime read-syntax__0 read-syntax__0)
+                           (%#define-runtime
+                            read-syntax
+                            read-syntax
+                            type:
+                            (%#ref gerbil/expander/ast~0~types#read-syntax))))
+         (%#define-runtime read-syntax-from-file read-syntax-from-file)
+         (%#define-runtime __wrap-syntax __wrap-syntax)
+         (%#define-runtime __unwrap-syntax __unwrap-syntax)
+         (%#define-runtime __pp-syntax __pp-syntax)
+         (%#define-runtime source-location? source-location?)
+         (%#define-runtime source-location-path? source-location-path?)
+         (%#define-runtime source-location-path source-location-path)
+         (%#define-runtime SyntaxError::t SyntaxError::t)
+         (%#define-runtime
+          SyntaxError?
+          SyntaxError?
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError?))
+         (%#define-runtime
+          make-SyntaxError
+          make-SyntaxError
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax SyntaxError)))
+         (%#define-runtime
+          SyntaxError-message
+          SyntaxError-message
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-message))
+         (%#define-runtime
+          SyntaxError-irritants
+          SyntaxError-irritants
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-irritants))
+         (%#define-runtime
+          SyntaxError-where
+          SyntaxError-where
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-where))
+         (%#define-runtime
+          SyntaxError-context
+          SyntaxError-context
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-context))
+         (%#define-runtime
+          SyntaxError-phi
+          SyntaxError-phi
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-phi))
+         (%#define-runtime
+          SyntaxError-marks
+          SyntaxError-marks
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-marks))
+         (%#define-runtime
+          SyntaxError-continuation
+          SyntaxError-continuation
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-continuation))
+         (%#define-runtime
+          SyntaxError-message-set!
+          SyntaxError-message-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-message-set!))
+         (%#define-runtime
+          SyntaxError-irritants-set!
+          SyntaxError-irritants-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-irritants-set!))
+         (%#define-runtime
+          SyntaxError-where-set!
+          SyntaxError-where-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-where-set!))
+         (%#define-runtime
+          SyntaxError-context-set!
+          SyntaxError-context-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-context-set!))
+         (%#define-runtime
+          SyntaxError-phi-set!
+          SyntaxError-phi-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-phi-set!))
+         (%#define-runtime
+          SyntaxError-marks-set!
+          SyntaxError-marks-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-marks-set!))
+         (%#define-runtime
+          SyntaxError-continuation-set!
+          SyntaxError-continuation-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#SyntaxError-continuation-set!))
+         (%#define-runtime
+          &SyntaxError-message
+          &SyntaxError-message
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-message))
+         (%#define-runtime
+          &SyntaxError-irritants
+          &SyntaxError-irritants
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-irritants))
+         (%#define-runtime
+          &SyntaxError-where
+          &SyntaxError-where
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-where))
+         (%#define-runtime
+          &SyntaxError-context
+          &SyntaxError-context
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-context))
+         (%#define-runtime
+          &SyntaxError-phi
+          &SyntaxError-phi
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-phi))
+         (%#define-runtime
+          &SyntaxError-marks
+          &SyntaxError-marks
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-marks))
+         (%#define-runtime
+          &SyntaxError-continuation
+          &SyntaxError-continuation
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-continuation))
+         (%#define-runtime
+          &SyntaxError-message-set!
+          &SyntaxError-message-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-message-set!))
+         (%#define-runtime
+          &SyntaxError-irritants-set!
+          &SyntaxError-irritants-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-irritants-set!))
+         (%#define-runtime
+          &SyntaxError-where-set!
+          &SyntaxError-where-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-where-set!))
+         (%#define-runtime
+          &SyntaxError-context-set!
+          &SyntaxError-context-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-context-set!))
+         (%#define-runtime
+          &SyntaxError-phi-set!
+          &SyntaxError-phi-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-phi-set!))
+         (%#define-runtime
+          &SyntaxError-marks-set!
+          &SyntaxError-marks-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-marks-set!))
+         (%#define-runtime
+          &SyntaxError-continuation-set!
+          &SyntaxError-continuation-set!
+          type:
+          (%#ref gerbil/expander/ast~0~types#&SyntaxError-continuation-set!))
+         (%#define-syntax SyntaxError |[:0:]#SyntaxError|)
+         (%#define-runtime
+          SyntaxError::display-exception
+          SyntaxError::display-exception)
+         (%#define-runtime make-syntax-error make-syntax-error)
+         (%#define-runtime
+          syntax-error?
+          syntax-error?
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#make-slot-operation)
+                  (%#quote predicate)
+                  (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                          (%#quote-syntax SyntaxError))
+                  (%#quote #f)
+                  (%#quote #f)
+                  (%#quote #f)))
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/expander/ast~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/expander/ast~0"))

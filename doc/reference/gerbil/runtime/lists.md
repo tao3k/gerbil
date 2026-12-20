@@ -117,6 +117,7 @@ Returns the car of the last pair of `obj`. This is equivalent to `(car (last-pai
 
 ## assgetq
 ``` scheme
+(agetq key alist [default = #f]) -> any
 (assgetq key alist [default = #f]) -> any
 
   key   := any
@@ -124,11 +125,12 @@ Returns the car of the last pair of `obj`. This is equivalent to `(car (last-pai
 ```
 
 Returns the value associated with *key* in *alist*, using `eq?` for
-the key comparison.  If the key is not found, then if *default* is a
-procedure it is applied on the *key*. Otherwise returns *default*.
+the key comparison. On a miss it returns *default*, including when that
+value is a procedure. `assgetq` is an alias for `agetq`.
 
 ## assgetv
 ``` scheme
+(agetv key alist [default = #f]) -> any
 (assgetv key alist [default = #f]) -> any
 
   key   := any
@@ -139,6 +141,7 @@ Like `assgetq`, but uses `eqv?` for the key comparison.
 
 ## assget
 ``` scheme
+(aget key alist [default = #f]) -> any
 (assget key alist [default = #f]) -> any
 
   key   := any
@@ -176,6 +179,22 @@ Like `assgetv`, but for plists.
 ```
 
 Like `assget`, but for plists.
+
+## Lookup with a fallback thunk
+
+```scheme
+(agetq/else key alist on-miss)   (pgetq/else key plist on-miss)
+(agetv/else key alist on-miss)   (pgetv/else key plist on-miss)
+(aget/else  key alist on-miss)   (pget/else  key plist on-miss)
+```
+
+Each variant uses the same key comparison as its ordinary getter. On a
+miss it calls `(on-miss)` once and returns the result. A stored `#f` is
+a hit. A fallback that needs the key can close over it.
+
+```scheme
+(agetq/else key bindings (lambda () (error "Unbound name" key)))
+```
 
 ## find
 ``` scheme

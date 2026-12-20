@@ -3,6 +3,7 @@
 ;;; std parser grammar reader
 
 (import :gerbil/core/expander
+        (only-in :gerbil/expander/ast read-syntax make-AST)
         ../base
         ./rlang
         ./stream

@@ -5,6 +5,7 @@
 (export walk-dag)
 
 (import
+  (only-in :std/error raise-contract-violation)
   (only-in :std/hash/misc hash-ensure-ref)
   (only-in :std/list/list push! pop!))
 
@@ -35,7 +36,7 @@
   (def visiting-list [])
   (def (visit node)
     (when (hash-key? visiting-table node)
-      (error "Circularity in expected DAG for" node visiting-list))
+      (raise-contract-violation walk-dag "acyclic graph" node: node path: visiting-list))
     (hash-put! visiting-table node #t)
     (push! node visiting-list)
     (try

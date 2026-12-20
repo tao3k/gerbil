@@ -13,7 +13,7 @@
 ;; The peer stays open until the read assertions finish, unless EOF is requested.
 (def (check-stream-reader-minimum (listener : ServerSocket)
                                   (connect  : :procedure)
-                                  (chunks   : :list)
+                                  (chunks   : List)
                                   (need     : :fixnum)
                                   (eof?     : :boolean))
   => :void
@@ -80,7 +80,7 @@
       (check (thread-join! peer-thread 10 'timeout) => size))))
 
 (def (check-plain-reader-minimum (unix?  : :boolean)
-                                 (chunks : :list)
+                                 (chunks : List)
                                  (need   : :fixnum)
                                  (eof?   : :boolean))
   => :void

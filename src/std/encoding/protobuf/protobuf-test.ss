@@ -4,6 +4,7 @@
 
 (import :std/test
         :std/hash/misc
+        :std/io
         ./io
         ./macros)
 (export protobuf-test)
@@ -18,7 +19,14 @@
 (def (check-marshal-unmarshal obj bio-read-e bio-write-e (eqf equal?))
   (check (unmarshal-protobuf (marshal-protobuf obj bio-write-e)
                              bio-read-e)
-         => obj :: eqf))
+         => obj :: eqf)
+  (check-written-length obj bio-write-e))
+
+;; A writer returns the number of bytes it wrote
+(def (check-written-length obj bio-write-e)
+  (let* ((buf (open-buffered-writer #f))
+         (wr (bio-write-e buf obj)))
+    (check wr => (u8vector-length (get-memory-output-u8vector buf)))))
 
 (def protobuf-test
   (test-suite "test :std/protobuf"

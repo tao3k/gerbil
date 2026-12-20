@@ -463,7 +463,7 @@
 ;; Fixture resources remain owned by with-wire-client.
 (def (expect-wire-echo (wire      : :string)
                       (expected  : :string := "")
-                      (fields    : :list := [])
+                      (fields    : List := [])
                       (continue? : :boolean := #f))
   => :void
   (with-wire-client

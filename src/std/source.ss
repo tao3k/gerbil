@@ -3,18 +3,18 @@
 (import (for-syntax :std/string/path
                     :std/misc/ports))
 
-;;; Locations follow the Gambit convention: it's a vector of two values.
+;;; Gambit locations hold a container, a start position and an optional end position.
 ;;; The first value is either a string which is filename, or a list containing a symbol.
 ;;; The second value is a fixnum, either non-negative (+ (* 65536 column) line),
 ;;; or if the previous formula had overflows, negative file position.
 
 (begin-syntax
   (def (stx-source-file stx)
-    (alet (loc (stx-source stx))
+    (alet (loc (AST-locat stx))
       (vector-ref loc 0)))
 
   (def (stx-source-position stx)
-    (alet (loc (stx-source stx))
+    (alet (loc (AST-locat stx))
       (vector-ref loc 1)))
 
   (def (stx-source-directory stx)
@@ -31,7 +31,7 @@
 
 (defsyntax-case this-source-location ()
   ((t) #'(t t))
-  ((_ ctx) (with-syntax ((location (stx-source #'ctx))) #'(quote location))))
+  ((_ ctx) (with-syntax ((location (AST-locat #'ctx))) #'(quote location))))
 
 (defsyntax-case this-source-file ()
   ((t) #'(t t))

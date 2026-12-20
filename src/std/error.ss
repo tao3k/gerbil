@@ -96,8 +96,8 @@
     ((_ here)
      (with-syntax ((where
                     (cond
-                     ((or (stx-source #'here)
-                          (stx-source stx))
+                     ((or (AST-locat #'here)
+                          (AST-locat stx))
                       => (lambda (locat)
                            (call-with-output-string "" (cut ##display-locat locat #t <>))))
                      (else
@@ -108,28 +108,25 @@
   ((_ expr expectation argument)
    (begin-annotation @contract
      (unless expr
-       (abort!
-        (raise-contract-violation argument expr (string-append "bad argument; expected " expectation) argument))))))
+       (raise-contract-violation argument expr (string-append "bad argument; expected " expectation) argument)))))
 
 ;; check to the raiser!
 (defrules raise/context ()
   ((macro exn)
    (raise/context exn where: macro))
   ((_ exn where: ctx)
-   (abort!
-    (let (e exn)
-      (set! (@ e where) (exception-context ctx))
-      (raise e)))))
+   (let (e exn)
+     (set! (@ e where) (exception-context ctx))
+     (raise e))))
 
 (defrules defraise/context ()
   ((_ (rule where args ...) (Klass message irritants: irritants))
    (defrules rule ()
      ((_ where args ...)
-      (abort!
-       (raise
-        (Klass message
-               where: (exception-context where)
-               irritants: (cons 'where irritants))))))))
+      (raise
+       (Klass message
+              where: (exception-context where)
+              irritants: (cons 'where irritants)))))))
 
 (defraise/context (raise-io-error where message irritants ...)
   (IOError message irritants: [irritants ...]))
@@ -365,8 +362,6 @@
    wrong-number-of-arguments-exception-procedure)
 
   (wrong-number-of-values-exception?
-   wrong-number-of-values-exception-code
-   wrong-number-of-values-exception-rte
    wrong-number-of-values-exception-vals)
 
   (wrong-processor-c-return-exception?))

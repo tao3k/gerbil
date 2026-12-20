@@ -106,6 +106,9 @@
 
 (def address-test
   (test-suite "address to string round trip conversion"
+    (test-case "Unknown or missing domain"
+      (check-exception (string->address "unknown:localhost") ContractViolation?)
+      (check-exception (string->address "localhost") ContractViolation?))
     (test-case "ip4"
       (test-address<->string "ip4:127.0.0.1"))
     (test-case "ip6"

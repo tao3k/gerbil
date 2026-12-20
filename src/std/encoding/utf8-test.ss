@@ -4,6 +4,7 @@
 
 (export utf8-test)
 (import :std/error
+        (only-in :std/string/utf8 utf8-char-length)
         :std/test
         ./utf8)
 
@@ -41,11 +42,16 @@
       (check (utf8-decode (string->utf8 "plain ASCII text")) => "plain ASCII text")
       (for-each (lambda (code)
                   (let (str (string (integer->char code)))
+                    (check (utf8-char-length (string-ref str 0)) => (string-utf8-length str))
                     (check (utf8-encode str) => (string->utf8 str))
                     (check (utf8-decode (string->utf8 str)) => str)))
                 [0 #x7f #x80 #x7ff #x800 #xd7ff #xe000 #xfffd #xfffe #xffff #x10000 #x10ffff]))
 
     (test-case "start and end select a range"
+      (check (string-utf8-length sample 1 3) => 5)
+      (check (string-utf8-length sample 4 4) => 0)
+      (check-exception (string-utf8-length sample 3 2) contract-violation-error?)
+      (check-exception (string-utf8-length sample 1 5) contract-violation-error?)
       (check (utf8-encode sample 1 3) => #u8(#xc3 #xa9 #xe2 #x82 #xac))
       (check (utf8-encode sample 2) => #u8(#xe2 #x82 #xac #xf0 #x9f #x98 #x80))
       (check (utf8-decode sample-bytes 1 6) => (substring sample 1 3))

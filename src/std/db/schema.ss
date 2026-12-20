@@ -13,10 +13,10 @@
                    (schema : :string))
   => :void
   (for-each
-   (lambda ((fragment :- :string))
+   (lambda (fragment)
      (let (sql (string-trim
                 (string-join
-                 (filter (lambda ((line :- :string))
+                 (filter (lambda (line)
                            (not (string-prefix? "--" (string-trim line))))
                          (string-split fragment #\newline))
                  "\n")))

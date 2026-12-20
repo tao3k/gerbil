@@ -2,7 +2,8 @@
 ;;; (C) vyzo at hackzen.org
 ;;; package build script template
 
-(import :std/make)
+(import :std/make
+        (only-in :std/source this-source-file))
 (export defbuild-script)
 
 (def (build-main args build-spec keys that-file)
@@ -35,8 +36,6 @@
 (defsyntax (defbuild-script stx)
   (syntax-case stx ()
     ((macro build-spec keys ...)
-     (with-syntax* ((@this-script (stx-identifier #'macro 'this-source-file))
-                    (+this-source-file+ (syntax/loc stx (@this-script)))
-                    (@main        (stx-identifier #'macro 'main)))
+     (with-syntax ((@main (stx-identifier #'macro 'main)))
        #'(def (@main . args)
-           (build-main args build-spec [keys ...] +this-source-file+))))))
+           (build-main args build-spec [keys ...] (this-source-file macro)))))))

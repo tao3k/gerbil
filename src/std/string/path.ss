@@ -1,4 +1,4 @@
-;; Manipulate strings that denoting POSIX-style paths, independently from any underlying filesystem.
+;; Manipulate strings denoting POSIX-style paths independently of the filesystem.
 
 ;; TODO: support Windows?
 ;; TODO: something inspired by UIOP:TRUENAMIZE, etc.
@@ -7,48 +7,44 @@
         (only-in :std/string/misc string=))
 (export #t)
 
-;; : String (OrFalse String) -> String
-(def (path-default-extension path ext)
+(def (path-default-extension (path :  :string)
+                             (ext  :? :string))
+  => :string
   (if (and ext (string-empty? (path-extension path)))
     (string-append path ext)
     path))
 
-;; : String (OrFalse String) -> String
-(def (path-force-extension path ext)
+(def (path-force-extension (path :  :string)
+                           (ext  :? :string))
+  => :string
   (if ext
     (string-append (path-strip-extension path) ext)
     path))
 
-;; : String (OrFalse String) -> String
-(def (path-extension-is? path extension)
+(def (path-extension-is? (path      :  :string)
+                         (extension :? :string))
+  => :boolean
   (equal? (path-extension path) extension))
 
-;; : String String ... -> String
-(def (subpath top . sub-components)
+(def (subpath (top : :string) . sub-components)
+  => :string
   (path-expand (string-join sub-components "/") top))
 
-;; If `maybe-subpath` is a pathname that is under `base-path`, return a pathname object that
-;; when used with `path-expand` with defaults `base-path`, yields `maybe-subpath`.
-;; Otherwise, return #f.
-;; Strip any trailing / at the end of base-path or the beginning of the subpath.
-;; : (OrFalse String) (OrFalse String) -> (OrFalse String)
-;;
 ;; If `maybe-subpath` is lexically under `base-path`, return the relative
-;; suffix. This function does not canonicalize "." or ".."; callers that want
-;; that should canonicalize first.
+;; suffix. Otherwise return #f. Canonicalize first if "." or ".." should
+;; affect the comparison.
 ;;
 ;; A run of multiple separators in either base-path or maybe-subpath
 ;; is treated as a single path boundary while matching the base prefix.
 ;; The returned suffix preserves the spelling from `maybe-subpath`, except that
 ;; the boundary separator run is consumed so the result is relative.
 ;;
-;; "" is treated as the empty relative base-path, at which point the string maybe-subpath
-;; is returned unchanged (which might cause issues if someone later modifies it).
-;;
-;; : (OrFalse String) (OrFalse String) -> (OrFalse String)
-(def (subpath? (maybe-subpath :? :string) (base-path :? :string))
-  (and (string? maybe-subpath)
-       (string? base-path)
+;; An empty relative base returns the original relative path unchanged.
+(def (subpath? (maybe-subpath :? :string)
+               (base-path     :? :string))
+  => (Maybe :string)
+  (and maybe-subpath
+       base-path
        (let ((maybe-absolute? (path-absolute? maybe-subpath))
              (base-absolute? (path-absolute? base-path)))
          (and (eq? maybe-absolute? base-absolute?)
@@ -101,64 +97,65 @@
                                      (slash-at? maybe-subpath js))
                                  (match jb js)))))))))))))
 
-;; : String -> Bool
-(def (path-absolute? path)
+(def (path-absolute? (path : :string))
+  => :boolean
   (string-prefix? "/" path))
 
-;; : Any -> Bool
 (def (absolute-path? path)
+  => :boolean
   (and (string? path) (path-absolute? path)))
 
 ;; Return the absolute path associated to a designator.
 ;; Throw an error if the designator is invalid or does not designate an absolute path.
 ;; A string designates itself. A thunk designates its result. #f designates the current-directory.
-;; : (Or String False (-> String)) -> String
 (def (get-absolute-path path-designator)
+  => :string
   (cond
-   ((absolute-path? path-designator) path-designator)
-   ((string? path-designator) (error "Path not absolute" path-designator))
+   ((string? path-designator)
+    (unless (path-absolute? path-designator)
+      (error "Path not absolute" path-designator))
+    path-designator)
    ((not path-designator) (get-absolute-path (current-directory)))
    ((procedure? path-designator) (get-absolute-path (path-designator)))
    (else (error "Invalid path designator" path-designator))))
 
-;; : String (Or String False (-> String)) -> String
-(def (ensure-absolute-path path (base #f))
+;; Resolve the base designator only for relative paths.
+(def (ensure-absolute-path (path : :string)
+                           (base #f))
+  => :string
   (if (path-absolute? path) path
       (path-expand path (get-absolute-path base))))
 
-;; Normalize will fail if the file doesn't exist, or
-;; if some funky business happens with symlink or magic mounts.
-;; So we gracefully fall back to non-normalized path when that's the case.
-;; : String -> String
-(def (path-maybe-normalize path)
+;; Fall back to lexical simplification if the filesystem can't resolve the path.
+(def (path-maybe-normalize (path : :string))
+  => :string
   (with-catch (lambda (_) (path-simplify path)) (cut path-normalize path)))
 
 ;; If `sub` is a pathname that is under `base`, return a pathname string that
 ;; when used with `path-expand` with defaults `base`, returns `sub`.
 ;; Compare CL:ENOUGH-NAMESTRING, UIOP:ENOUGH-PATHNAME.
-;; : String <- String String
-(def (path-enough sub base)
+(def (path-enough (sub  :  :string)
+                  (base :? :string))
+  => :string
   (or (and base (subpath? sub base)) sub))
 
-;; : String -> String
-(def (path-simplify-directory path)
+(def (path-simplify-directory (path : :string))
+  => :string
   (path-simplify (path-directory path)))
 
-;; : String -> String
-(def (path-normalized-directory path)
+(def (path-normalized-directory (path : :string))
+  => :string
   (path-maybe-normalize (path-directory path)))
 
-;; : String -> String
-(def (path-parent path)
+(def (path-parent (path : :string))
+  => :string
   (path-maybe-normalize (path-expand "../" path)))
 
-;; Given a path to a file that may or may exists on the current filesystem,
-;; return a simplified path, eliminating redundant uses of "." or "/",
-;; and, unless keep..? is true, also remove ".."
-;; (assuming no weird symlinks or mounts that makes you want not to simplify foo/..)
-;; NB: Always simplify away a trailing / except for the root directory /.
-;; : String keep..?:Bool -> String
-(def (path-simplify path keep-dot-dot: (keep-dot-dot #f))
+;; Simplify "." and repeated separators without consulting the filesystem.
+;; Keep "dir/.." intact when keep-dot-dot: is true, e.g. for symlinks.
+(def (path-simplify (path                       : :string)
+                    keep-dot-dot: (keep-dot-dot : :boolean := #f))
+  => :string
   (def abs? (string-prefix? "/" path))
   (def dir? (string-suffix? "/" path))
   (def l (remove (cut member <> '("" ".")) (string-split path #\/)))

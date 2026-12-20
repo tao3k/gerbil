@@ -25,7 +25,7 @@ namespace: gx
        (syntax-pattern-id pat)))
 
     (def (getvar q vars)
-      (agetq q vars BUG))
+      (agetq/else q vars (cut BUG q)))
 
     (def (getarg arg vars)
       (match arg
@@ -340,7 +340,7 @@ namespace: gx
                                      (cons* $lp $lp-tl
                                             (map (lambda (svar lvar)
                                                    (core-list 'cons
-                                                     (agetq svar hdvars BUG)
+                                                     (agetq/else svar hdvars (cut BUG svar))
                                                      lvar))
                                               svars lvars))))))
                               (core-list 'let-values
@@ -429,7 +429,11 @@ namespace: gx
 
     (def (make-body vars)
       ;; remap vars->mvars [order], dispatch to K
-      (cons K (map (lambda (mvar) (agetq (car mvar) vars BUG)) mvars)))
+      (cons K
+        (map (lambda (mvar)
+               (let (id (car mvar))
+                 (agetq/else id vars (cut BUG id))))
+          mvars)))
 
     (recur hd [] target E make-body))
 

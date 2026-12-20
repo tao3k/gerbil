@@ -1392,8 +1392,6 @@ Procedures provided by the Gambit runtime.
     wrong-number-of-arguments-exception-arguments
     wrong-number-of-arguments-exception-procedure
     wrong-number-of-arguments-exception?
-    wrong-number-of-values-exception-code
-    wrong-number-of-values-exception-rte
     wrong-number-of-values-exception-vals
     wrong-number-of-values-exception?
     wrong-processor-c-return-exception?
@@ -1436,12 +1434,21 @@ Procedures and objects provided by the Gerbil runtime.
     andmap
     ormap
     filter-map
+    agetq
+    agetv
+    aget
+    agetq/else
+    agetv/else
+    aget/else
     assgetq
     assgetv
     assget
     pgetq
     pgetv
     pget
+    pgetq/else
+    pgetv/else
+    pget/else
     find
     memf
     remove1
@@ -1462,6 +1469,7 @@ Procedures and objects provided by the Gerbil runtime.
     interned-symbol?
     display-as-string
     as-string
+    string-template
     make-symbol
     make-keyword
     interned-keyword?
@@ -1555,7 +1563,6 @@ Procedures and objects provided by the Gerbil runtime.
     direct-instance?
     struct-instance?
     class-instance?
-    make-object
     object?
     object-type
     object-fill!

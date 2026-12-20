@@ -25,8 +25,8 @@
    (defclass monitor
      ((mutex    : :mutex := (make-mutex 'network-e2e))
       (cv       : :condvar := (make-condition-variable 'network-e2e))
-      (events   : :list := [])
-      (workers  : :list := [])
+      (events   : List := [])
+      (workers  : List := [])
       (handlers : HashTable := (make-hash-table)))
      final: #t)
 
@@ -101,7 +101,7 @@
    (def (monitor-await (self  : monitor)
                        (kind  : :symbol)
                        (count : :fixnum))
-     => :list
+     => List
      (let (deadline (seconds->time (+ (##current-time-point) 60)))
        (unwind-protect
          (let loop ()

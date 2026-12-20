@@ -22,10 +22,10 @@
 (defclass Request
   ((url         :- URL)
    (method      :- :string)
-   (history     :- :list)
+   (history     :- (List URL))
    (status      :- :fixnum)
    (status-line :- :string)
-   (headers     :- :list)
+   (headers     :- (AList :string :string))
    (sock        :- StreamSocket)
    (reader      :- BufferedReader)
    (writer      :- BufferedWriter))
@@ -38,14 +38,14 @@
 (def http-connect
   (make-parameter #f))
 
-(def (http-request (url :  URL)
-                   method:           (method   : :string)
-                   headers:          (user-headers : :list)      ; AList [string . string]; user supplied headers
-                   body:             (body     : :u8vector := '#u8()) ; request body
-                   follow-redirects: (follow?  :  :boolean)  ; follow redirects?
-                   redirect-history: (history  :  :list)     ; List URL; redirect history
+(def (http-request (url : URL)
+                   method:           (method        : :string)
+                   headers:          (user-headers  : (AList :string :string))
+                   body:             (body          : :u8vector := '#u8())
+                   follow-redirects: (follow?       : :boolean)
+                   redirect-history: (history       : (List URL))
                    max-redirects:    (max-redirects : :fixnum)
-                   ssl-context:      (ssl-ctx :~ SSL_CTX? :- :foreign)) ; SSL context for https
+                   ssl-context:      (ssl-ctx       :~ SSL_CTX? :- :foreign))
   => Request
   ;; first check for redirect loops
   (when (and follow? (member url history))
@@ -65,7 +65,7 @@
      ;; A 101 response belongs to the WebSocket upgrade caller, not this loop.
      (let* (((values status status-line headers)
              (let read-head ()
-               => :values
+               => (Values :number :string (AList :string :string))
                (let* (((values status status-line)
                        (read-status-line! reader (box max-status-line-length)))
                       (headers (read-headers! reader (box max-headers-length))))
@@ -170,18 +170,20 @@
         (config-have-zlib
          '("Accept-Encoding" . "gzip, deflate, identity"))
         (else
-         '("Accept-Encoding" . "identity")))))
+         '("Accept-Encoding" . "identity"))))
+  : (AList :string :string))
 
 (def (__request-write-headers! (writer :- BufferedWriter)
                                (url    :- URL)
-                               (user   :- :list)
+                               (user   :- (AList :string :string))
                                (body   :- :u8vector))
   => :void
   (write-header! writer "Host" url.host)
-  (write-headers! writer __std-headers)
+  ;; Defaults are checked at module initialization and user fields at http-request.
+  (__write-headers! writer __std-headers)
   (when (fx> (u8vector-length body) 0)
     (write-header! writer "Content-Length" (number->string (u8vector-length body))))
-  (write-headers! writer user))
+  (__write-headers! writer user))
 
 (def (__request-write-body! (writer :- BufferedWriter)
                             (body   :- :u8vector))

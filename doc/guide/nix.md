@@ -1,43 +1,32 @@
-# Using Gerbil with Nix
+# Gerbil with Nix
 
-You can use Gerbil with the [Nix package manager](https://nixos.org), and
-it will guarantee you that Gerbil is correctly built, in a deterministic way,
-on top of an appropriate Gambit properly built with all the correct options.
+For the development tree, use a Nix shell to supply the native tools
+and libraries. The Gerbil checkout selects the matching Gambit revision
+during configuration. This keeps the compiler and runtime in sync when
+you switch branches.
 
-Satisfactory Nix recipes for Gerbil were initially merged in
-[nixpkgs](https://git.cons.io/NixOS/nixpkgs) starting in September 2017,
-and propagated to other branches from there.
-Updates have been upstreamed regularly, but if you care for the latest recipe,
-see this [nixpkgs fork](http://git.cons.io/MuKnIO/nixpkgs), branch `devel`
-(beware, it is often rebased).
+## A development shell
 
-Assuming your `NIX_PATH` contains an entry `nixpkgs=/path/to/nixpkgs` which
-may point to the nixpkgs fork URL above or to your own `git` checkout thereof,
-you can install Gerbil with: `nix-env -f '<nixpkgs>' -iA gerbil-unstable`
-and then interact with a REPL using `gxi`.
-You can also use `nix-env -f '<nixpkgs> ...'`, `nix-shell '<nixpkgs>'`, etc.,
-to install or develop Gerbil-based packages.
+Run this in a checkout with `nixpkgs` on your Nix search path.
 
-The recipe is being actively developed on Linux amd64.
-In the past, it has been tried on Linux i686 and on macOS amd64 and more,
-but no one is currently actively maintaining support, though the code
-should be mostly portable and should work on all platforms supported by Nix,
-with few tweaks required when necessary at all.
-Please report successes and failures to us.
+```sh
+nix-shell -p bash git gnumake gcc pkg-config openssl zlib sqlite
+```
 
-Note that static linking of Gerbil programs is not well supported in Nix;
-fixing that will require updating the recipes for relevant libraries;
-at the same time, Nix makes static linking not necessary.
+Inside the shell, follow the [source build](./README.md#build_from_source).
+Use a writable prefix if you intend to install. For work on the compiler
+or standard library, you can use `./run.sh` in the checkout after the
+build.
 
-To compile using `gxc` should work fine from within Nix recipes
-or from within a `nix-shell`, if you add `gerbil-unstable`, and
-all the libraries you use to your package's `buildInputs`.
-See the `pkgs.gerbil-support`,
-as defined in `pkgs/development/compilers/gerbil/gerbil-support.nix`
-in the latest nixpkgs, for functions to help you define packages
-for your Gerbil libraries, with `gerbil-utils` as an example.
+Keep the shell open when compiling applications. The C compiler and
+linker need the library search paths supplied by the shell, including
+any additional libraries your [foreign bindings](./ffi.md) use.
 
-To use `gxc` interactively from the command-line outside a `nix-shell`,
-you may use the script `gerbil-nix-env.sh` from the
-[Gerbil Clan](https://git.cons.io/mighty-gerbils/gerbil-utils),
-the free software collection of utilities.
+## A packaged Gerbil
+
+If your Nix package set provides Gerbil, check the selected version
+with `gerbil version` before trying the examples. Include Gerbil and
+the libraries your project uses in the same development environment.
+For a reproducible build pin both the package set and the source
+revision. A sandboxed derivation also needs the pinned Gambit sources
+available before configuration.

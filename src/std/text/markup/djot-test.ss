@@ -31,14 +31,14 @@
                       (else (plain-inline-text child))))
               (djot-container-children node))))
 
-(def (inline-children (input : :string)) => :list
+(def (inline-children (input : :string)) => List
   (djot-container-children (first-block input)))
 
 (def (first-inline (input : :string)) => djot-node
   (car (inline-children input)))
 
-(def (attribute-values (node : djot-node)) => :list
-  (map (lambda ((a : djot-attribute)) => :list
+(def (attribute-values (node : djot-node)) => List
+  (map (lambda ((a : djot-attribute)) => List
          [(djot-attribute-name a) (djot-attribute-value a)])
        (djot-node-attributes node)))
 
@@ -69,15 +69,15 @@
                   (map node-sexp node.children)))))
    (else node)))
 
-(def (attribute-sexp (attribute : XMLAttribute)) => :list
+(def (attribute-sexp (attribute : XMLAttribute)) => List
   [(string->symbol attribute.name.local) attribute.value])
 
-(def (fragment-sexp (document : djot-document)) => :list
+(def (fragment-sexp (document : djot-document)) => List
   (map node-sexp (djot->html-fragment document)))
 
 ;;; The elements named tag in nodes and their descendants, in document order.
 (def (elements-named (tag   : :string)
-                     (nodes : :list)) => :list
+                     (nodes : List)) => List
   (reverse
    (let walk ((nodes nodes) (found []))
      (foldl (lambda (node found)
@@ -90,13 +90,13 @@
             found nodes))))
 
 (def (element-sexps (tag      : :string)
-                    (document : djot-document)) => :list
+                    (document : djot-document)) => List
   (map node-sexp (elements-named tag (djot->html-fragment document))))
 
 ;;; The attributes named name (any name when #f) of the elements named tag.
 (def (attribute-sexps (tag      : :string)
                       (name     : :t)
-                      (document : djot-document)) => :list
+                      (document : djot-document)) => List
   (foldr (lambda ((element : XMLElement) found)
            (append (filter-map (lambda ((attribute : XMLAttribute))
                                  (and (or (not name)
@@ -132,7 +132,7 @@
         (check [(djot-source-range-start source) (djot-source-range-end source)] => [2 14])))
     (test-case "link literal spans preserve escapes and destination normalization"
       (for-each
-       (lambda ((example : :list)) => :void
+       (lambda ((example : List)) => :void
          (for-each
           (lambda ((located? : :boolean)) => :void
             (let* ((doc (string->djot (car example) source-locations: located?))
@@ -180,7 +180,7 @@
         (check (map (lambda ((node : djot-node)) => :string
                       (if (djot-soft-break? node) "\n" (djot-textual-text node))) nodes)
                => ["α \t" "\n" "β " "\n" "😀"])
-        (check (map (lambda ((node : djot-node)) => :list
+        (check (map (lambda ((node : djot-node)) => List
                       (let (source (djot-node-source node))
                         [(djot-source-range-start source) (djot-source-range-end source)
                          (djot-source-range-start-line source) (djot-source-range-start-column source)
@@ -198,7 +198,7 @@
         (check (length links) => 100)
         (let loop ((rest links) (offset 0 : :fixnum)) => :void
           (unless (null? rest)
-            (let* ((link (:- (car rest) djot-link))
+            (let* ((link (car rest) :- djot-link)
                    (source (djot-node-source link)))
               (check (djot-link-destination link) => "url")
               (check (plain-inline-text link) => "α")
@@ -216,7 +216,7 @@
         (check (map (lambda ((node : djot-node)) => :string
                       (if (djot-soft-break? node) "\n" (djot-textual-text node))) nodes)
                => ["α" "\n" "\n" "β"])
-        (check (map (lambda ((node : djot-node)) => :list
+        (check (map (lambda ((node : djot-node)) => List
                       (let (source (djot-node-source node))
                         [(djot-source-range-start source) (djot-source-range-end source)
                          (djot-source-range-start-line source) (djot-source-range-start-column source)
@@ -752,7 +752,7 @@
 
     (test-case "attribute key assignment, shorthand merging, and quoted normalization"
       (for-each
-       (lambda ((example : :list)) => :void
+       (lambda ((example : List)) => :void
          (let (node (first-block (string-append (car example) "\ntext")))
            (check (map djot-attribute-value (djot-node-attributes node)) => (cadr example))))
        '(("{.a class=b}" ("b"))
@@ -1157,7 +1157,7 @@
 
     (test-case "link and image attributes override generated and inherited defaults once"
       (for-each
-       (lambda ((example : :list)) => :void
+       (lambda ((example : List)) => :void
          (let* ((doc (string->djot (car example)))
                 (before (document-snapshot doc)))
            (check (djot->html doc) => (cadr example))
@@ -1184,7 +1184,7 @@
 
     (test-case "generated attributes keep their first values without duplicate names"
       (for-each
-       (lambda ((example : :list)) => :void
+       (lambda ((example : List)) => :void
          (for-each
           (lambda ((located? : :boolean)) => :void
             (let* ((doc (string->djot (car example) source-locations: located?))

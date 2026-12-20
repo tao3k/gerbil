@@ -496,7 +496,7 @@
               (with-stream-io-lock (StreamIO-output-mx io)
                 (using (state (StreamIO-state io) :- StreamState)
                   (def (snapshot)
-                    => :list
+                    => List
                     [state.receive.head state.receive.size state.receive-credit state.pending-credit
                                         state.send.head state.send.size state.peer-window state.send-credit state.in-flight
                                         state.receive-fin? state.output-state state.aborted? (StreamIO-drain-deadline io)

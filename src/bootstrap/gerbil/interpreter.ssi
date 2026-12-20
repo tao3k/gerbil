@@ -1,0 +1,320 @@
+prelude: :gerbil/core
+package: gerbil
+namespace: gerbil/interpreter
+
+(%#begin (%#import
+          :gerbil/expander
+          :gerbil/expander/bootstrap
+          :gerbil/compiler/base
+          :gerbil/compiler/method
+          :gerbil/compiler/contract)
+         (%#export (spec: 0 interpreter-compile interpreter-compile))
+         (%#define-runtime
+          ::interpreter-calls::t
+          gerbil/interpreter#::interpreter-calls::t)
+         (%#define-runtime
+          ::interpreter-calls?
+          gerbil/interpreter#::interpreter-calls?
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-calls?))
+         (%#define-runtime
+          ::interpreter-calls-record
+          gerbil/interpreter#::interpreter-calls-record
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-calls-record))
+         (%#define-runtime
+          ::interpreter-calls-guards
+          gerbil/interpreter#::interpreter-calls-guards
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-calls-guards))
+         (%#define-runtime
+          ::interpreter-calls-visit
+          gerbil/interpreter#::interpreter-calls-visit
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-calls-visit))
+         (%#define-runtime
+          ::interpreter-calls-record-set!
+          gerbil/interpreter#::interpreter-calls-record-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-calls-record-set!))
+         (%#define-runtime
+          ::interpreter-calls-guards-set!
+          gerbil/interpreter#::interpreter-calls-guards-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-calls-guards-set!))
+         (%#define-runtime
+          ::interpreter-calls-unchecked-visit-set!
+          gerbil/interpreter#::interpreter-calls-unchecked-visit-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-calls-unchecked-visit-set!))
+         (%#define-runtime
+          &::interpreter-calls-record
+          gerbil/interpreter#&::interpreter-calls-record
+          type:
+          (%#ref gerbil/interpreter~0~types#&::interpreter-calls-record))
+         (%#define-runtime
+          &::interpreter-calls-guards
+          gerbil/interpreter#&::interpreter-calls-guards
+          type:
+          (%#ref gerbil/interpreter~0~types#&::interpreter-calls-guards))
+         (%#define-runtime
+          &::interpreter-calls-visit
+          gerbil/interpreter#&::interpreter-calls-visit
+          type:
+          (%#ref gerbil/interpreter~0~types#&::interpreter-calls-visit))
+         (%#define-runtime
+          &::interpreter-calls-record-set!
+          gerbil/interpreter#&::interpreter-calls-record-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#&::interpreter-calls-record-set!))
+         (%#define-runtime
+          &::interpreter-calls-guards-set!
+          gerbil/interpreter#&::interpreter-calls-guards-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#&::interpreter-calls-guards-set!))
+         (%#define-runtime
+          &::interpreter-calls-unchecked-visit-set!
+          gerbil/interpreter#&::interpreter-calls-unchecked-visit-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#&::interpreter-calls-unchecked-visit-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/interpreter~1")))
+                  (%#define-syntax
+                   ::interpreter-calls
+                   |gerbil/interpreter[:0:]#::interpreter-calls|))
+         (%#define-syntax
+          @make-::interpreter-calls
+          |gerbil/interpreter[:0:]#@make-::interpreter-calls|)
+         (%#begin (%#define-runtime
+                   __make-::interpreter-calls__%
+                   gerbil/interpreter#__make-::interpreter-calls__%)
+                  (%#define-runtime
+                   __make-::interpreter-calls__@
+                   gerbil/interpreter#__make-::interpreter-calls__@)
+                  (%#define-runtime
+                   __make-::interpreter-calls
+                   gerbil/interpreter#__make-::interpreter-calls
+                   checked-entry:
+                   (%#quote-syntax make-::interpreter-calls)))
+         (%#begin (%#define-runtime
+                   make-::interpreter-calls__%
+                   gerbil/interpreter#make-::interpreter-calls__%)
+                  (%#define-runtime
+                   make-::interpreter-calls__@
+                   gerbil/interpreter#make-::interpreter-calls__@)
+                  (%#define-runtime
+                   make-::interpreter-calls
+                   gerbil/interpreter#make-::interpreter-calls
+                   type:
+                   (%#ref gerbil/interpreter~0~types#make-::interpreter-calls)
+                   macro:
+                   @make-::interpreter-calls))
+         (%#define-syntax
+          @::interpreter-calls-visit-set!
+          |gerbil/interpreter[:0:]#@::interpreter-calls-visit-set!|)
+         (%#define-runtime
+          __::interpreter-calls-visit-set!
+          gerbil/interpreter#__::interpreter-calls-visit-set!)
+         (%#define-runtime
+          ::interpreter-calls-visit-set!
+          gerbil/interpreter#::interpreter-calls-visit-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-calls-visit-set!)
+          macro:
+          @::interpreter-calls-visit-set!)
+         (%#define-runtime
+          ::interpreter-calls-bind-methods!
+          gerbil/interpreter#::interpreter-calls-bind-methods!)
+         (%#define-syntax
+          @collect-interpreter-calls
+          |gerbil/interpreter[:0:]#@collect-interpreter-calls|)
+         (%#begin (%#define-runtime
+                   __collect-interpreter-calls__%
+                   gerbil/interpreter#__collect-interpreter-calls__%)
+                  (%#define-runtime
+                   __collect-interpreter-calls__@
+                   gerbil/interpreter#__collect-interpreter-calls__@)
+                  (%#define-runtime
+                   __collect-interpreter-calls
+                   gerbil/interpreter#__collect-interpreter-calls
+                   checked-entry:
+                   (%#quote-syntax collect-interpreter-calls)))
+         (%#begin (%#define-runtime
+                   collect-interpreter-calls__%
+                   gerbil/interpreter#collect-interpreter-calls__%)
+                  (%#define-runtime
+                   collect-interpreter-calls__@
+                   gerbil/interpreter#collect-interpreter-calls__@)
+                  (%#define-runtime
+                   collect-interpreter-calls
+                   gerbil/interpreter#collect-interpreter-calls
+                   type:
+                   (%#ref gerbil/interpreter~0~types#collect-interpreter-calls)
+                   macro:
+                   @collect-interpreter-calls))
+         (%#define-syntax
+          @record-call%
+          |gerbil/interpreter[:0:]#@record-call%|)
+         (%#define-runtime __record-call% gerbil/interpreter#__record-call%)
+         (%#define-runtime
+          record-call%
+          gerbil/interpreter#record-call%
+          type:
+          (%#ref gerbil/interpreter~0~types#record-call%)
+          macro:
+          @record-call%)
+         (%#define-syntax
+          @record-return%
+          |gerbil/interpreter[:0:]#@record-return%|)
+         (%#define-runtime
+          __record-return%
+          gerbil/interpreter#__record-return%)
+         (%#define-runtime
+          record-return%
+          gerbil/interpreter#record-return%
+          type:
+          (%#ref gerbil/interpreter~0~types#record-return%)
+          macro:
+          @record-return%)
+         (%#define-runtime
+          ::interpreter-guards::t
+          gerbil/interpreter#::interpreter-guards::t)
+         (%#define-runtime
+          ::interpreter-guards?
+          gerbil/interpreter#::interpreter-guards?
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-guards?))
+         (%#define-runtime
+          ::interpreter-guards-result
+          gerbil/interpreter#::interpreter-guards-result
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-guards-result))
+         (%#define-runtime
+          ::interpreter-guards-guards
+          gerbil/interpreter#::interpreter-guards-guards
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-guards-guards))
+         (%#define-runtime
+          ::interpreter-guards-result-set!
+          gerbil/interpreter#::interpreter-guards-result-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-guards-result-set!))
+         (%#define-runtime
+          ::interpreter-guards-unchecked-guards-set!
+          gerbil/interpreter#::interpreter-guards-unchecked-guards-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-guards-unchecked-guards-set!))
+         (%#define-runtime
+          &::interpreter-guards-result
+          gerbil/interpreter#&::interpreter-guards-result
+          type:
+          (%#ref gerbil/interpreter~0~types#&::interpreter-guards-result))
+         (%#define-runtime
+          &::interpreter-guards-guards
+          gerbil/interpreter#&::interpreter-guards-guards
+          type:
+          (%#ref gerbil/interpreter~0~types#&::interpreter-guards-guards))
+         (%#define-runtime
+          &::interpreter-guards-result-set!
+          gerbil/interpreter#&::interpreter-guards-result-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#&::interpreter-guards-result-set!))
+         (%#define-runtime
+          &::interpreter-guards-unchecked-guards-set!
+          gerbil/interpreter#&::interpreter-guards-unchecked-guards-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#&::interpreter-guards-unchecked-guards-set!))
+         (%#define-syntax
+          ::interpreter-guards
+          |gerbil/interpreter[:0:]#::interpreter-guards|)
+         (%#define-syntax
+          @make-::interpreter-guards
+          |gerbil/interpreter[:0:]#@make-::interpreter-guards|)
+         (%#begin (%#define-runtime
+                   __make-::interpreter-guards__%
+                   gerbil/interpreter#__make-::interpreter-guards__%)
+                  (%#define-runtime
+                   __make-::interpreter-guards__@
+                   gerbil/interpreter#__make-::interpreter-guards__@)
+                  (%#define-runtime
+                   __make-::interpreter-guards
+                   gerbil/interpreter#__make-::interpreter-guards
+                   checked-entry:
+                   (%#quote-syntax make-::interpreter-guards)))
+         (%#begin (%#define-runtime
+                   make-::interpreter-guards__%
+                   gerbil/interpreter#make-::interpreter-guards__%)
+                  (%#define-runtime
+                   make-::interpreter-guards__@
+                   gerbil/interpreter#make-::interpreter-guards__@)
+                  (%#define-runtime
+                   make-::interpreter-guards
+                   gerbil/interpreter#make-::interpreter-guards
+                   type:
+                   (%#ref gerbil/interpreter~0~types#make-::interpreter-guards)
+                   macro:
+                   @make-::interpreter-guards))
+         (%#define-syntax
+          @::interpreter-guards-guards-set!
+          |gerbil/interpreter[:0:]#@::interpreter-guards-guards-set!|)
+         (%#define-runtime
+          __::interpreter-guards-guards-set!
+          gerbil/interpreter#__::interpreter-guards-guards-set!)
+         (%#define-runtime
+          ::interpreter-guards-guards-set!
+          gerbil/interpreter#::interpreter-guards-guards-set!
+          type:
+          (%#ref gerbil/interpreter~0~types#::interpreter-guards-guards-set!)
+          macro:
+          @::interpreter-guards-guards-set!)
+         (%#define-runtime
+          ::interpreter-guards-bind-methods!
+          gerbil/interpreter#::interpreter-guards-bind-methods!)
+         (%#define-syntax
+          @guard-interpreter-calls
+          |gerbil/interpreter[:0:]#@guard-interpreter-calls|)
+         (%#begin (%#define-runtime
+                   __guard-interpreter-calls__%
+                   gerbil/interpreter#__guard-interpreter-calls__%)
+                  (%#define-runtime
+                   __guard-interpreter-calls__@
+                   gerbil/interpreter#__guard-interpreter-calls__@)
+                  (%#define-runtime
+                   __guard-interpreter-calls
+                   gerbil/interpreter#__guard-interpreter-calls
+                   checked-entry:
+                   (%#quote-syntax guard-interpreter-calls)))
+         (%#begin (%#define-runtime
+                   guard-interpreter-calls__%
+                   gerbil/interpreter#guard-interpreter-calls__%)
+                  (%#define-runtime
+                   guard-interpreter-calls__@
+                   gerbil/interpreter#guard-interpreter-calls__@)
+                  (%#define-runtime
+                   guard-interpreter-calls
+                   gerbil/interpreter#guard-interpreter-calls
+                   type:
+                   (%#ref gerbil/interpreter~0~types#guard-interpreter-calls)
+                   macro:
+                   @guard-interpreter-calls))
+         (%#define-syntax
+          @guard-return%
+          |gerbil/interpreter[:0:]#@guard-return%|)
+         (%#define-runtime __guard-return% gerbil/interpreter#__guard-return%)
+         (%#define-runtime
+          guard-return%
+          gerbil/interpreter#guard-return%
+          type:
+          (%#ref gerbil/interpreter~0~types#guard-return%)
+          macro:
+          @guard-return%)
+         (%#define-runtime
+          check-interpreted-source
+          gerbil/interpreter#check-interpreted-source)
+         (%#define-runtime
+          interpreter-compile
+          gerbil/interpreter#interpreter-compile)
+         (%#begin-syntax
+          (%#call (%#ref load-module) (%#quote "gerbil/interpreter~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/interpreter~0"))

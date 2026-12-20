@@ -5,68 +5,91 @@
         :std/interface
         :std/iter/interface
         :std/iter/iterators)
-(export PQueue PQueue?
+(export PQueueOf PQueue PQueue?
         make-PQueue
         pqueue-empty? pqueue-size
-        pqueue-peek pqueue-pop! pqueue-push! pqueue-contents
+        pqueue-peek pqueue-pop! pqueue-push! pqueue->list
         pqueue-copy
         PQueueIterator PQueueIterator?
-        in-pqueue)
+        in-pqueue in-pqueue!)
 
 ;; so that we don't have to write ##vector-ref/set!
 ;; the module is statically type checked anyway.
 (declare (not safe))
 
-(defstruct PQueue ((e    : :vector)
-                   (cmp  : :procedure)
-                   (prio : :procedure))
-  constructor: :init!
-  final: #t)
+(deftemplate {T P} PQueueOf
+  (struct ()
+    ((e    : :vector)
+     (cmp  : (Fn (P P) :t))
+     (prio : (Fn (T) P)))
+    constructor: :init!
+    final: #t))
 
-;; prio: function returning a real priority for objects inserted in the queue
+(definstance PQueue (PQueueOf :t :real))
+
+;; prio: compute the priority used by cmp for each inserted element.
 ;; cmp: heap comparison function, defaults to < (min-heap)
-(defmethod {:init! PQueue}
-  (lambda (self (prio : :procedure) (cmp : :procedure := <) (isz 15))
-    (let (e (make-vector (fx1+ isz)))
-      (set! (heap-size e) 0)
-      (struct-instance-init! self e cmp prio))))
+;; isz: positive initial capacity; index zero holds the heap size.
+(def {T P} (init-pqueue! (self : (PQueueOf T P))
+                         (prio : (Fn (T) P))
+                         (cmp  : (Fn (P P) :t))
+                         (isz  : :fixnum))
+  (let (e (make-vector (fx1+ isz)))
+    (set! (heap-size e) 0)
+    (struct-instance-init! self e cmp prio)))
 
-(def (pqueue-empty? (pq : PQueue))
+(defmethod {:init! PQueueOf::template}
+  (lambda (self prio (cmp <)
+           (isz :~ (in-range? 1 (##greatest-fixnum)) :- :fixnum := 15))
+    (init-pqueue! self prio cmp isz)))
+
+(def {T P} (pqueue-empty? (pq : (PQueueOf T P)))
   => :boolean
   (fxzero? (heap-size pq.e)))
 
-(def (pqueue-size (pq : PQueue))
+(def {T P} (pqueue-size (pq : (PQueueOf T P)))
   => :fixnum
   (heap-size pq.e))
 
-(def (pqueue-peek (pq : PQueue) (default absent-obj))
-  (if (fxzero? (heap-size pq.e))
-    (if (eq? default absent-obj)
-      (raise-context-error pqueue-peek "empty pqueue" pq)
-      default)
-    (heap-top pq.e)))
+(def* {T P D} pqueue-peek
+  (((pq : (PQueueOf T P)))
+   => (:- T)
+   (if (pqueue-empty? pq)
+     (raise-context-error pqueue-peek "empty pqueue" pq)
+     (heap-top pq.e)))
+  (((pq : (PQueueOf T P)) (default : D))
+   => (:- (U T D))
+   (if (pqueue-empty? pq) default (heap-top pq.e))))
 
-(def (pqueue-pop! (pq : PQueue) (default absent-obj))
-  (if (fxzero? (heap-size pq.e))
-    (if (eq? default absent-obj)
-      (raise-context-error pqueue-pop! "Cannot pop; empty pqueue" pq)
-      default)
-    (let (obj (heap-top pq.e))
-      (heap-pop! pq.e pq.cmp)
-      obj)))
+(def (pop-top! (pq :- PQueueOf::template))
+  (let (obj (heap-top pq.e))
+    (heap-pop! pq.e pq.cmp)
+    obj))
 
-(def (pqueue-push! (pq : PQueue) obj)
+(def* {T P D} pqueue-pop!
+  (((pq : (PQueueOf T P)))
+   => (:- T)
+   (if (pqueue-empty? pq)
+     (raise-context-error pqueue-pop! "Cannot pop; empty pqueue" pq)
+     (pop-top! pq)))
+  (((pq : (PQueueOf T P)) (default : D))
+   => (:- (U T D))
+   (if (pqueue-empty? pq) default (pop-top! pq))))
+
+(def {T P} (pqueue-push! (pq  : (PQueueOf T P))
+                         (obj : T))
+  => :void
   (let (e* (heap-push! pq.e pq.cmp (pq.prio obj) obj))
     (unless (eq? pq.e e*)   ; avoid store if same vector (most likely)
       (set! pq.e e*))))
 
-(def (pqueue-copy (pq : PQueue))
-  => PQueue
-  (using (new (make-PQueue pq.prio pq.cmp) :- PQueue)
-    (set! new.e (vector-copy pq.e))
+(def {Q} (pqueue-copy (pq :~ PQueueOf::instance? : Q))
+  => (:- Q)
+  (let (new (struct-copy pq) :- PQueueOf::template)
+    (set! new.e (vector-copy new.e))
     new))
 
-(defstruct PQueueIterator ((pq :- PQueue))
+(defstruct PQueueIterator ((pq :- PQueueOf::template))
   final: #t)
 
 (implement Iterator PQueueIterator
@@ -74,18 +97,22 @@
    (lambda (self)
      (pqueue-pop! self.pq '#!eof))))
 
-(def (in-pqueue (pq : PQueue))
+(def (in-pqueue! (pq : PQueueOf::template))
   => Iterator
-  (Iterator (make-PQueueIterator (pqueue-copy pq))))
+  (Iterator (make-PQueueIterator pq)))
 
-(implement Iterable PQueue
-  (iter
-   (lambda (self)
-     (Iterator (make-PQueueIterator self)))))
+(def {T P} (in-pqueue (pq : (PQueueOf T P)))
+  => Iterator
+  (in-pqueue! (pqueue-copy pq)))
 
-(def (pqueue-contents (pq : PQueue))
+(implement Iterable PQueueOf::template
+  (iter __in-pqueue!))
+
+;; Copy elements in heap-array order. Iteration with in-pqueue yields priority order.
+(def {T P} (pqueue->list (pq : (PQueueOf T P)))
+  => (:- (List T))
   (let (e pq.e)
-    (let loop ((i (:- (vector-ref e 0) :fixnum)) (a []))
+    (let loop ((i (vector-ref e 0) :- :fixnum) (a []))
       (if (fxzero? i)
         a
         (loop (fx- i 1) (cons (cdr (vector-ref e i)) a))))))
@@ -102,12 +129,12 @@
   (vector-set! e 0 sz))
 
 (def (heap-top (e : :vector))
-  => :fixnum
-  (:- (cdr (vector-ref e 1)) :fixnum))
+  => :t
+  (cdr (vector-ref e 1)))
 
 (def (heap-prio (e : :vector) (i : :fixnum))
-  => :fixnum
-  (:- (car (vector-ref e i)) :fixnum))
+  => :t
+  (car (vector-ref e i)))
 
 (def (heap-parent (i : :fixnum))
   => :fixnum
@@ -127,7 +154,7 @@
     (set! (heap-size e) sz-1)
     (unless (fxzero? sz-1)
       (vector-set! e 1 (vector-ref e sz))
-      (let lp ((i 1))
+      (let lp ((i 1 :- :fixnum))
         (let* ((l (heap-left i))
                (r (heap-right i))
                (xchg
@@ -150,7 +177,7 @@
          (sz+1 (fx+ sz 1))
          (e (heap-resize! e sz+1)))
     (vector-set! e sz+1 (cons prio obj))
-    (let lp ((i sz+1))
+    (let lp ((i sz+1 :- :fixnum))
       => :vector
       (using (e :- :vector)
         (if (fx> i 1)
@@ -174,7 +201,9 @@
       (begin
         (set! (heap-size e) sz+1)
         e)
-      (let (new (make-vector (fxquotient (fx* 3 len) 2)))
+      (let* ((new-len (or (##fx+? len (fxquotient len 2))
+                          (raise-context-error heap-resize! "priority queue is too large" len)))
+             (new (make-vector new-len)))
         (set! (heap-size new) sz+1)
         (##subvector-move! e 1 len new 1)
         new))))

@@ -1,0 +1,1690 @@
+prelude: :gerbil/core
+package: gerbil/compiler
+namespace: gxc
+
+(%#begin (%#import
+          (spec:
+           (:gerbil/runtime/hash)
+           (0 hash-get 0 hash-get)
+           (0 HashTable 0 HashTable)
+           (0 hash-put! 0 hash-put!))
+          :gerbil/expander
+          :gerbil/compiler/base
+          :gerbil/compiler/method
+          :gerbil/compiler/inference
+          :gerbil/compiler/optimize-base
+          :gerbil/compiler/optimize-flow
+          :gerbil/compiler/optimize-loop
+          :gerbil/compiler/optimize-top
+          :gerbil/compiler/optimize-xform
+          :gerbil/compiler/optimize-predicates
+          :gerbil/compiler/optimize-proof)
+         (%#export
+          (spec: 0 collect-source-bindings collect-source-bindings)
+          (spec: 0 infer-source-checks infer-source-checks)
+          (spec: 0 infer-predicate-summaries! infer-predicate-summaries!)
+          (spec: 0 binding-proof-declarations binding-proof-declarations)
+          (spec:
+           0
+           register-higher-order-summary!
+           register-higher-order-summary!)
+          (spec: 0 load-predicate-summary! load-predicate-summary!)
+          (spec: 0 entry-predicate-application entry-predicate-application)
+          (spec: 0 matching-entry-predicates? matching-entry-predicates?)
+          (spec: 0 binding-predicate-class binding-predicate-class)
+          (spec: 0 proof-reference proof-reference)
+          (spec: 0 proof-result-reference proof-result-reference)
+          (spec: 0 proof-operator proof-operator)
+          (spec: 0 proof-operand proof-operand)
+          (spec: 0 proof-call proof-call)
+          (spec: 0 observe observe)
+          (spec: 0 apply-predicate-conjuncts apply-predicate-conjuncts)
+          (spec: 0 observed-conjuncts observed-conjuncts))
+         (%#define-runtime ::lower-proofs::t gxc#::lower-proofs::t)
+         (%#define-runtime
+          ::lower-proofs?
+          gxc#::lower-proofs?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs?))
+         (%#define-runtime
+          ::lower-proofs-arithmetic
+          gxc#::lower-proofs-arithmetic
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-arithmetic))
+         (%#define-runtime
+          ::lower-proofs-entries
+          gxc#::lower-proofs-entries
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-entries))
+         (%#define-runtime
+          ::lower-proofs-tuple-changed?
+          gxc#::lower-proofs-tuple-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-tuple-changed?))
+         (%#define-runtime
+          ::lower-proofs-traversals
+          gxc#::lower-proofs-traversals
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-traversals))
+         (%#define-runtime
+          ::lower-proofs-facts
+          gxc#::lower-proofs-facts
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-facts))
+         (%#define-runtime
+          ::lower-proofs-refinement
+          gxc#::lower-proofs-refinement
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-refinement))
+         (%#define-runtime
+          ::lower-proofs-projections
+          gxc#::lower-proofs-projections
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-projections))
+         (%#define-runtime
+          ::lower-proofs-rules
+          gxc#::lower-proofs-rules
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-rules))
+         (%#define-runtime
+          ::lower-proofs-rewrite?
+          gxc#::lower-proofs-rewrite?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-rewrite?))
+         (%#define-runtime
+          ::lower-proofs-effects
+          gxc#::lower-proofs-effects
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-effects))
+         (%#define-runtime
+          ::lower-proofs-split
+          gxc#::lower-proofs-split
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-split))
+         (%#define-runtime
+          ::lower-proofs-indexed
+          gxc#::lower-proofs-indexed
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-indexed))
+         (%#define-runtime
+          ::lower-proofs-predicates
+          gxc#::lower-proofs-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-predicates))
+         (%#define-runtime
+          ::lower-proofs-operations
+          gxc#::lower-proofs-operations
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-operations))
+         (%#define-runtime
+          ::lower-proofs-nominal-predicates
+          gxc#::lower-proofs-nominal-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-nominal-predicates))
+         (%#define-runtime
+          ::lower-proofs-unchecked-arithmetic-set!
+          gxc#::lower-proofs-unchecked-arithmetic-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-arithmetic-set!))
+         (%#define-runtime
+          ::lower-proofs-unchecked-entries-set!
+          gxc#::lower-proofs-unchecked-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-entries-set!))
+         (%#define-runtime
+          ::lower-proofs-tuple-changed?-set!
+          gxc#::lower-proofs-tuple-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-tuple-changed?-set!))
+         (%#define-runtime
+          ::lower-proofs-traversals-set!
+          gxc#::lower-proofs-traversals-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-traversals-set!))
+         (%#define-runtime
+          ::lower-proofs-facts-set!
+          gxc#::lower-proofs-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-facts-set!))
+         (%#define-runtime
+          ::lower-proofs-unchecked-refinement-set!
+          gxc#::lower-proofs-unchecked-refinement-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-refinement-set!))
+         (%#define-runtime
+          ::lower-proofs-unchecked-projections-set!
+          gxc#::lower-proofs-unchecked-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-projections-set!))
+         (%#define-runtime
+          ::lower-proofs-unchecked-rules-set!
+          gxc#::lower-proofs-unchecked-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-rules-set!))
+         (%#define-runtime
+          ::lower-proofs-unchecked-rewrite?-set!
+          gxc#::lower-proofs-unchecked-rewrite?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-rewrite?-set!))
+         (%#define-runtime
+          ::lower-proofs-effects-set!
+          gxc#::lower-proofs-effects-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-effects-set!))
+         (%#define-runtime
+          ::lower-proofs-unchecked-split-set!
+          gxc#::lower-proofs-unchecked-split-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-split-set!))
+         (%#define-runtime
+          ::lower-proofs-unchecked-indexed-set!
+          gxc#::lower-proofs-unchecked-indexed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-indexed-set!))
+         (%#define-runtime
+          ::lower-proofs-unchecked-predicates-set!
+          gxc#::lower-proofs-unchecked-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-predicates-set!))
+         (%#define-runtime
+          ::lower-proofs-unchecked-operations-set!
+          gxc#::lower-proofs-unchecked-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-operations-set!))
+         (%#define-runtime
+          ::lower-proofs-unchecked-nominal-predicates-set!
+          gxc#::lower-proofs-unchecked-nominal-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-unchecked-nominal-predicates-set!))
+         (%#define-runtime
+          &::lower-proofs-arithmetic
+          gxc#&::lower-proofs-arithmetic
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-arithmetic))
+         (%#define-runtime
+          &::lower-proofs-entries
+          gxc#&::lower-proofs-entries
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-entries))
+         (%#define-runtime
+          &::lower-proofs-tuple-changed?
+          gxc#&::lower-proofs-tuple-changed?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-tuple-changed?))
+         (%#define-runtime
+          &::lower-proofs-traversals
+          gxc#&::lower-proofs-traversals
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-traversals))
+         (%#define-runtime
+          &::lower-proofs-facts
+          gxc#&::lower-proofs-facts
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-facts))
+         (%#define-runtime
+          &::lower-proofs-refinement
+          gxc#&::lower-proofs-refinement
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-refinement))
+         (%#define-runtime
+          &::lower-proofs-projections
+          gxc#&::lower-proofs-projections
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-projections))
+         (%#define-runtime
+          &::lower-proofs-rules
+          gxc#&::lower-proofs-rules
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-rules))
+         (%#define-runtime
+          &::lower-proofs-rewrite?
+          gxc#&::lower-proofs-rewrite?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-rewrite?))
+         (%#define-runtime
+          &::lower-proofs-effects
+          gxc#&::lower-proofs-effects
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-effects))
+         (%#define-runtime
+          &::lower-proofs-split
+          gxc#&::lower-proofs-split
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-split))
+         (%#define-runtime
+          &::lower-proofs-indexed
+          gxc#&::lower-proofs-indexed
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-indexed))
+         (%#define-runtime
+          &::lower-proofs-predicates
+          gxc#&::lower-proofs-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-predicates))
+         (%#define-runtime
+          &::lower-proofs-operations
+          gxc#&::lower-proofs-operations
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-operations))
+         (%#define-runtime
+          &::lower-proofs-nominal-predicates
+          gxc#&::lower-proofs-nominal-predicates
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-nominal-predicates))
+         (%#define-runtime
+          &::lower-proofs-unchecked-arithmetic-set!
+          gxc#&::lower-proofs-unchecked-arithmetic-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-arithmetic-set!))
+         (%#define-runtime
+          &::lower-proofs-unchecked-entries-set!
+          gxc#&::lower-proofs-unchecked-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-entries-set!))
+         (%#define-runtime
+          &::lower-proofs-tuple-changed?-set!
+          gxc#&::lower-proofs-tuple-changed?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-tuple-changed?-set!))
+         (%#define-runtime
+          &::lower-proofs-traversals-set!
+          gxc#&::lower-proofs-traversals-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-traversals-set!))
+         (%#define-runtime
+          &::lower-proofs-facts-set!
+          gxc#&::lower-proofs-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-facts-set!))
+         (%#define-runtime
+          &::lower-proofs-unchecked-refinement-set!
+          gxc#&::lower-proofs-unchecked-refinement-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-refinement-set!))
+         (%#define-runtime
+          &::lower-proofs-unchecked-projections-set!
+          gxc#&::lower-proofs-unchecked-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-projections-set!))
+         (%#define-runtime
+          &::lower-proofs-unchecked-rules-set!
+          gxc#&::lower-proofs-unchecked-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-rules-set!))
+         (%#define-runtime
+          &::lower-proofs-unchecked-rewrite?-set!
+          gxc#&::lower-proofs-unchecked-rewrite?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-rewrite?-set!))
+         (%#define-runtime
+          &::lower-proofs-effects-set!
+          gxc#&::lower-proofs-effects-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-effects-set!))
+         (%#define-runtime
+          &::lower-proofs-unchecked-split-set!
+          gxc#&::lower-proofs-unchecked-split-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-split-set!))
+         (%#define-runtime
+          &::lower-proofs-unchecked-indexed-set!
+          gxc#&::lower-proofs-unchecked-indexed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-indexed-set!))
+         (%#define-runtime
+          &::lower-proofs-unchecked-predicates-set!
+          gxc#&::lower-proofs-unchecked-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-predicates-set!))
+         (%#define-runtime
+          &::lower-proofs-unchecked-operations-set!
+          gxc#&::lower-proofs-unchecked-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-operations-set!))
+         (%#define-runtime
+          &::lower-proofs-unchecked-nominal-predicates-set!
+          gxc#&::lower-proofs-unchecked-nominal-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::lower-proofs-unchecked-nominal-predicates-set!))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/compiler/optimize-inference~1")))
+                  (%#define-syntax ::lower-proofs |gxc[:0:]#::lower-proofs|))
+         (%#define-syntax @make-::lower-proofs |gxc[:0:]#@make-::lower-proofs|)
+         (%#begin (%#define-runtime
+                   __make-::lower-proofs__%
+                   gxc#__make-::lower-proofs__%)
+                  (%#define-runtime
+                   __make-::lower-proofs__@
+                   gxc#__make-::lower-proofs__@)
+                  (%#define-runtime
+                   __make-::lower-proofs
+                   gxc#__make-::lower-proofs
+                   checked-entry:
+                   (%#quote-syntax make-::lower-proofs)))
+         (%#begin (%#define-runtime
+                   make-::lower-proofs__%
+                   gxc#make-::lower-proofs__%)
+                  (%#define-runtime
+                   make-::lower-proofs__@
+                   gxc#make-::lower-proofs__@)
+                  (%#define-runtime
+                   make-::lower-proofs
+                   gxc#make-::lower-proofs
+                   type:
+                   (%#ref gerbil/compiler/optimize-inference~0~types#make-::lower-proofs)
+                   macro:
+                   @make-::lower-proofs))
+         (%#define-syntax
+          @::lower-proofs-arithmetic-set!
+          |gxc[:0:]#@::lower-proofs-arithmetic-set!|)
+         (%#define-runtime
+          __::lower-proofs-arithmetic-set!
+          gxc#__::lower-proofs-arithmetic-set!)
+         (%#define-runtime
+          ::lower-proofs-arithmetic-set!
+          gxc#::lower-proofs-arithmetic-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-arithmetic-set!)
+          macro:
+          @::lower-proofs-arithmetic-set!)
+         (%#define-syntax
+          @::lower-proofs-entries-set!
+          |gxc[:0:]#@::lower-proofs-entries-set!|)
+         (%#define-runtime
+          __::lower-proofs-entries-set!
+          gxc#__::lower-proofs-entries-set!)
+         (%#define-runtime
+          ::lower-proofs-entries-set!
+          gxc#::lower-proofs-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-entries-set!)
+          macro:
+          @::lower-proofs-entries-set!)
+         (%#define-syntax
+          @::lower-proofs-refinement-set!
+          |gxc[:0:]#@::lower-proofs-refinement-set!|)
+         (%#define-runtime
+          __::lower-proofs-refinement-set!
+          gxc#__::lower-proofs-refinement-set!)
+         (%#define-runtime
+          ::lower-proofs-refinement-set!
+          gxc#::lower-proofs-refinement-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-refinement-set!)
+          macro:
+          @::lower-proofs-refinement-set!)
+         (%#define-syntax
+          @::lower-proofs-projections-set!
+          |gxc[:0:]#@::lower-proofs-projections-set!|)
+         (%#define-runtime
+          __::lower-proofs-projections-set!
+          gxc#__::lower-proofs-projections-set!)
+         (%#define-runtime
+          ::lower-proofs-projections-set!
+          gxc#::lower-proofs-projections-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-projections-set!)
+          macro:
+          @::lower-proofs-projections-set!)
+         (%#define-syntax
+          @::lower-proofs-rules-set!
+          |gxc[:0:]#@::lower-proofs-rules-set!|)
+         (%#define-runtime
+          __::lower-proofs-rules-set!
+          gxc#__::lower-proofs-rules-set!)
+         (%#define-runtime
+          ::lower-proofs-rules-set!
+          gxc#::lower-proofs-rules-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-rules-set!)
+          macro:
+          @::lower-proofs-rules-set!)
+         (%#define-syntax
+          @::lower-proofs-rewrite?-set!
+          |gxc[:0:]#@::lower-proofs-rewrite?-set!|)
+         (%#define-runtime
+          __::lower-proofs-rewrite?-set!
+          gxc#__::lower-proofs-rewrite?-set!)
+         (%#define-runtime
+          ::lower-proofs-rewrite?-set!
+          gxc#::lower-proofs-rewrite?-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-rewrite?-set!)
+          macro:
+          @::lower-proofs-rewrite?-set!)
+         (%#define-syntax
+          @::lower-proofs-split-set!
+          |gxc[:0:]#@::lower-proofs-split-set!|)
+         (%#define-runtime
+          __::lower-proofs-split-set!
+          gxc#__::lower-proofs-split-set!)
+         (%#define-runtime
+          ::lower-proofs-split-set!
+          gxc#::lower-proofs-split-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-split-set!)
+          macro:
+          @::lower-proofs-split-set!)
+         (%#define-syntax
+          @::lower-proofs-indexed-set!
+          |gxc[:0:]#@::lower-proofs-indexed-set!|)
+         (%#define-runtime
+          __::lower-proofs-indexed-set!
+          gxc#__::lower-proofs-indexed-set!)
+         (%#define-runtime
+          ::lower-proofs-indexed-set!
+          gxc#::lower-proofs-indexed-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-indexed-set!)
+          macro:
+          @::lower-proofs-indexed-set!)
+         (%#define-syntax
+          @::lower-proofs-predicates-set!
+          |gxc[:0:]#@::lower-proofs-predicates-set!|)
+         (%#define-runtime
+          __::lower-proofs-predicates-set!
+          gxc#__::lower-proofs-predicates-set!)
+         (%#define-runtime
+          ::lower-proofs-predicates-set!
+          gxc#::lower-proofs-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-predicates-set!)
+          macro:
+          @::lower-proofs-predicates-set!)
+         (%#define-syntax
+          @::lower-proofs-operations-set!
+          |gxc[:0:]#@::lower-proofs-operations-set!|)
+         (%#define-runtime
+          __::lower-proofs-operations-set!
+          gxc#__::lower-proofs-operations-set!)
+         (%#define-runtime
+          ::lower-proofs-operations-set!
+          gxc#::lower-proofs-operations-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-operations-set!)
+          macro:
+          @::lower-proofs-operations-set!)
+         (%#define-syntax
+          @::lower-proofs-nominal-predicates-set!
+          |gxc[:0:]#@::lower-proofs-nominal-predicates-set!|)
+         (%#define-runtime
+          __::lower-proofs-nominal-predicates-set!
+          gxc#__::lower-proofs-nominal-predicates-set!)
+         (%#define-runtime
+          ::lower-proofs-nominal-predicates-set!
+          gxc#::lower-proofs-nominal-predicates-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::lower-proofs-nominal-predicates-set!)
+          macro:
+          @::lower-proofs-nominal-predicates-set!)
+         (%#define-runtime
+          ::lower-proofs-bind-methods!
+          gxc#::lower-proofs-bind-methods!)
+         (%#define-syntax @apply-lower-proofs |gxc[:0:]#@apply-lower-proofs|)
+         (%#begin (%#define-runtime
+                   __apply-lower-proofs__%
+                   gxc#__apply-lower-proofs__%)
+                  (%#define-runtime
+                   __apply-lower-proofs__@
+                   gxc#__apply-lower-proofs__@)
+                  (%#define-runtime
+                   __apply-lower-proofs
+                   gxc#__apply-lower-proofs
+                   checked-entry:
+                   (%#quote-syntax apply-lower-proofs)))
+         (%#begin (%#define-runtime
+                   apply-lower-proofs__%
+                   gxc#apply-lower-proofs__%)
+                  (%#define-runtime
+                   apply-lower-proofs__@
+                   gxc#apply-lower-proofs__@)
+                  (%#define-runtime
+                   apply-lower-proofs
+                   gxc#apply-lower-proofs
+                   type:
+                   (%#ref gerbil/compiler/optimize-inference~0~types#apply-lower-proofs)
+                   macro:
+                   @apply-lower-proofs))
+         (%#define-syntax @lower-proof-module% |gxc[:0:]#@lower-proof-module%|)
+         (%#define-runtime __lower-proof-module% gxc#__lower-proof-module%)
+         (%#define-runtime
+          lower-proof-module%
+          gxc#lower-proof-module%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-module%)
+          macro:
+          @lower-proof-module%)
+         (%#define-syntax
+          @lower-proof-definition%
+          |gxc[:0:]#@lower-proof-definition%|)
+         (%#define-runtime
+          __lower-proof-definition%
+          gxc#__lower-proof-definition%)
+         (%#define-runtime
+          lower-proof-definition%
+          gxc#lower-proof-definition%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-definition%)
+          macro:
+          @lower-proof-definition%)
+         (%#define-runtime local-entry::t gxc#local-entry::t)
+         (%#define-runtime
+          local-entry?
+          gxc#local-entry?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-entry?))
+         (%#define-runtime
+          make-local-entry
+          gxc#make-local-entry
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax local-entry)))
+         (%#define-runtime
+          local-entry-formals
+          gxc#local-entry-formals
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-entry-formals))
+         (%#define-runtime
+          local-entry-body
+          gxc#local-entry-body
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-entry-body))
+         (%#define-runtime
+          local-entry-facts
+          gxc#local-entry-facts
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-entry-facts))
+         (%#define-runtime
+          local-entry-formals-set!
+          gxc#local-entry-formals-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-entry-formals-set!))
+         (%#define-runtime
+          local-entry-body-set!
+          gxc#local-entry-body-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-entry-body-set!))
+         (%#define-runtime
+          local-entry-facts-set!
+          gxc#local-entry-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-entry-facts-set!))
+         (%#define-runtime
+          &local-entry-formals
+          gxc#&local-entry-formals
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&local-entry-formals))
+         (%#define-runtime
+          &local-entry-body
+          gxc#&local-entry-body
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&local-entry-body))
+         (%#define-runtime
+          &local-entry-facts
+          gxc#&local-entry-facts
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&local-entry-facts))
+         (%#define-runtime
+          &local-entry-formals-set!
+          gxc#&local-entry-formals-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&local-entry-formals-set!))
+         (%#define-runtime
+          &local-entry-body-set!
+          gxc#&local-entry-body-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&local-entry-body-set!))
+         (%#define-runtime
+          &local-entry-facts-set!
+          gxc#&local-entry-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&local-entry-facts-set!))
+         (%#define-syntax local-entry |gxc[:0:]#local-entry|)
+         (%#define-runtime local-update gxc#local-update)
+         (%#define-syntax @local-call-facts |gxc[:0:]#@local-call-facts|)
+         (%#define-runtime __local-call-facts gxc#__local-call-facts)
+         (%#define-runtime
+          local-call-facts
+          gxc#local-call-facts
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-call-facts)
+          macro:
+          @local-call-facts)
+         (%#define-runtime ::local-references::t gxc#::local-references::t)
+         (%#define-runtime
+          ::local-references?
+          gxc#::local-references?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-references?))
+         (%#define-runtime
+          ::local-references-entries
+          gxc#::local-references-entries
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-references-entries))
+         (%#define-runtime
+          ::local-references-join
+          gxc#::local-references-join
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-references-join))
+         (%#define-runtime
+          ::local-references-unchecked-entries-set!
+          gxc#::local-references-unchecked-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-references-unchecked-entries-set!))
+         (%#define-runtime
+          ::local-references-unchecked-join-set!
+          gxc#::local-references-unchecked-join-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-references-unchecked-join-set!))
+         (%#define-runtime
+          &::local-references-entries
+          gxc#&::local-references-entries
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-references-entries))
+         (%#define-runtime
+          &::local-references-join
+          gxc#&::local-references-join
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-references-join))
+         (%#define-runtime
+          &::local-references-unchecked-entries-set!
+          gxc#&::local-references-unchecked-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-references-unchecked-entries-set!))
+         (%#define-runtime
+          &::local-references-unchecked-join-set!
+          gxc#&::local-references-unchecked-join-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-references-unchecked-join-set!))
+         (%#define-syntax ::local-references |gxc[:0:]#::local-references|)
+         (%#define-syntax
+          @make-::local-references
+          |gxc[:0:]#@make-::local-references|)
+         (%#begin (%#define-runtime
+                   __make-::local-references__%
+                   gxc#__make-::local-references__%)
+                  (%#define-runtime
+                   __make-::local-references__@
+                   gxc#__make-::local-references__@)
+                  (%#define-runtime
+                   __make-::local-references
+                   gxc#__make-::local-references
+                   checked-entry:
+                   (%#quote-syntax make-::local-references)))
+         (%#begin (%#define-runtime
+                   make-::local-references__%
+                   gxc#make-::local-references__%)
+                  (%#define-runtime
+                   make-::local-references__@
+                   gxc#make-::local-references__@)
+                  (%#define-runtime
+                   make-::local-references
+                   gxc#make-::local-references
+                   type:
+                   (%#ref gerbil/compiler/optimize-inference~0~types#make-::local-references)
+                   macro:
+                   @make-::local-references))
+         (%#define-syntax
+          @::local-references-entries-set!
+          |gxc[:0:]#@::local-references-entries-set!|)
+         (%#define-runtime
+          __::local-references-entries-set!
+          gxc#__::local-references-entries-set!)
+         (%#define-runtime
+          ::local-references-entries-set!
+          gxc#::local-references-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-references-entries-set!)
+          macro:
+          @::local-references-entries-set!)
+         (%#define-syntax
+          @::local-references-join-set!
+          |gxc[:0:]#@::local-references-join-set!|)
+         (%#define-runtime
+          __::local-references-join-set!
+          gxc#__::local-references-join-set!)
+         (%#define-runtime
+          ::local-references-join-set!
+          gxc#::local-references-join-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-references-join-set!)
+          macro:
+          @::local-references-join-set!)
+         (%#define-runtime
+          ::local-references-bind-methods!
+          gxc#::local-references-bind-methods!)
+         (%#define-syntax @local-reference% |gxc[:0:]#@local-reference%|)
+         (%#define-runtime __local-reference% gxc#__local-reference%)
+         (%#define-runtime
+          local-reference%
+          gxc#local-reference%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-reference%)
+          macro:
+          @local-reference%)
+         (%#define-runtime ::local-paths::t gxc#::local-paths::t)
+         (%#define-runtime
+          ::local-paths?
+          gxc#::local-paths?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths?))
+         (%#define-runtime
+          ::local-paths-context
+          gxc#::local-paths-context
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-context))
+         (%#define-runtime
+          ::local-paths-refs
+          gxc#::local-paths-refs
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-refs))
+         (%#define-runtime
+          ::local-paths-bound
+          gxc#::local-paths-bound
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-bound))
+         (%#define-runtime
+          ::local-paths-facts
+          gxc#::local-paths-facts
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-facts))
+         (%#define-runtime
+          ::local-paths-entries
+          gxc#::local-paths-entries
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-entries))
+         (%#define-runtime
+          ::local-paths-join
+          gxc#::local-paths-join
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-join))
+         (%#define-runtime
+          ::local-paths-context-set!
+          gxc#::local-paths-context-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-context-set!))
+         (%#define-runtime
+          ::local-paths-refs-set!
+          gxc#::local-paths-refs-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-refs-set!))
+         (%#define-runtime
+          ::local-paths-bound-set!
+          gxc#::local-paths-bound-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-bound-set!))
+         (%#define-runtime
+          ::local-paths-facts-set!
+          gxc#::local-paths-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-facts-set!))
+         (%#define-runtime
+          ::local-paths-unchecked-entries-set!
+          gxc#::local-paths-unchecked-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-unchecked-entries-set!))
+         (%#define-runtime
+          ::local-paths-unchecked-join-set!
+          gxc#::local-paths-unchecked-join-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-unchecked-join-set!))
+         (%#define-runtime
+          &::local-paths-context
+          gxc#&::local-paths-context
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-context))
+         (%#define-runtime
+          &::local-paths-refs
+          gxc#&::local-paths-refs
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-refs))
+         (%#define-runtime
+          &::local-paths-bound
+          gxc#&::local-paths-bound
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-bound))
+         (%#define-runtime
+          &::local-paths-facts
+          gxc#&::local-paths-facts
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-facts))
+         (%#define-runtime
+          &::local-paths-entries
+          gxc#&::local-paths-entries
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-entries))
+         (%#define-runtime
+          &::local-paths-join
+          gxc#&::local-paths-join
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-join))
+         (%#define-runtime
+          &::local-paths-context-set!
+          gxc#&::local-paths-context-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-context-set!))
+         (%#define-runtime
+          &::local-paths-refs-set!
+          gxc#&::local-paths-refs-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-refs-set!))
+         (%#define-runtime
+          &::local-paths-bound-set!
+          gxc#&::local-paths-bound-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-bound-set!))
+         (%#define-runtime
+          &::local-paths-facts-set!
+          gxc#&::local-paths-facts-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-facts-set!))
+         (%#define-runtime
+          &::local-paths-unchecked-entries-set!
+          gxc#&::local-paths-unchecked-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-unchecked-entries-set!))
+         (%#define-runtime
+          &::local-paths-unchecked-join-set!
+          gxc#&::local-paths-unchecked-join-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-paths-unchecked-join-set!))
+         (%#define-syntax ::local-paths |gxc[:0:]#::local-paths|)
+         (%#define-syntax @make-::local-paths |gxc[:0:]#@make-::local-paths|)
+         (%#begin (%#define-runtime
+                   __make-::local-paths__%
+                   gxc#__make-::local-paths__%)
+                  (%#define-runtime
+                   __make-::local-paths__@
+                   gxc#__make-::local-paths__@)
+                  (%#define-runtime
+                   __make-::local-paths
+                   gxc#__make-::local-paths
+                   checked-entry:
+                   (%#quote-syntax make-::local-paths)))
+         (%#begin (%#define-runtime
+                   make-::local-paths__%
+                   gxc#make-::local-paths__%)
+                  (%#define-runtime
+                   make-::local-paths__@
+                   gxc#make-::local-paths__@)
+                  (%#define-runtime
+                   make-::local-paths
+                   gxc#make-::local-paths
+                   type:
+                   (%#ref gerbil/compiler/optimize-inference~0~types#make-::local-paths)
+                   macro:
+                   @make-::local-paths))
+         (%#define-syntax
+          @::local-paths-entries-set!
+          |gxc[:0:]#@::local-paths-entries-set!|)
+         (%#define-runtime
+          __::local-paths-entries-set!
+          gxc#__::local-paths-entries-set!)
+         (%#define-runtime
+          ::local-paths-entries-set!
+          gxc#::local-paths-entries-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-entries-set!)
+          macro:
+          @::local-paths-entries-set!)
+         (%#define-syntax
+          @::local-paths-join-set!
+          |gxc[:0:]#@::local-paths-join-set!|)
+         (%#define-runtime
+          __::local-paths-join-set!
+          gxc#__::local-paths-join-set!)
+         (%#define-runtime
+          ::local-paths-join-set!
+          gxc#::local-paths-join-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-paths-join-set!)
+          macro:
+          @::local-paths-join-set!)
+         (%#define-runtime
+          ::local-paths-bind-methods!
+          gxc#::local-paths-bind-methods!)
+         (%#define-syntax @local-opaque% |gxc[:0:]#@local-opaque%|)
+         (%#define-runtime __local-opaque% gxc#__local-opaque%)
+         (%#define-runtime
+          local-opaque%
+          gxc#local-opaque%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-opaque%)
+          macro:
+          @local-opaque%)
+         (%#define-syntax @local-visit |gxc[:0:]#@local-visit|)
+         (%#begin (%#define-runtime __local-visit__% gxc#__local-visit__%)
+                  (%#begin (%#define-runtime
+                            __local-visit__0
+                            gxc#__local-visit__0)
+                           (%#define-runtime __local-visit gxc#__local-visit)))
+         (%#begin (%#define-runtime local-visit__% gxc#local-visit__%)
+                  (%#begin (%#define-runtime local-visit__0 gxc#local-visit__0)
+                           (%#define-runtime
+                            local-visit
+                            gxc#local-visit
+                            type:
+                            (%#ref gerbil/compiler/optimize-inference~0~types#local-visit)
+                            macro:
+                            @local-visit)))
+         (%#define-syntax @local-call% |gxc[:0:]#@local-call%|)
+         (%#define-runtime __local-call% gxc#__local-call%)
+         (%#define-runtime
+          local-call%
+          gxc#local-call%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-call%)
+          macro:
+          @local-call%)
+         (%#define-syntax @local-if% |gxc[:0:]#@local-if%|)
+         (%#define-runtime __local-if% gxc#__local-if%)
+         (%#define-runtime
+          local-if%
+          gxc#local-if%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-if%)
+          macro:
+          @local-if%)
+         (%#define-syntax @local-begin% |gxc[:0:]#@local-begin%|)
+         (%#define-runtime __local-begin% gxc#__local-begin%)
+         (%#define-runtime
+          local-begin%
+          gxc#local-begin%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-begin%)
+          macro:
+          @local-begin%)
+         (%#define-syntax @local-let% |gxc[:0:]#@local-let%|)
+         (%#define-runtime __local-let% gxc#__local-let%)
+         (%#define-runtime
+          local-let%
+          gxc#local-let%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-let%)
+          macro:
+          @local-let%)
+         (%#define-runtime ::local-index::t gxc#::local-index::t)
+         (%#define-runtime
+          ::local-index?
+          gxc#::local-index?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-index?))
+         (%#define-runtime
+          ::local-index-calls
+          gxc#::local-index-calls
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-index-calls))
+         (%#define-runtime
+          ::local-index-unchecked-calls-set!
+          gxc#::local-index-unchecked-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-index-unchecked-calls-set!))
+         (%#define-runtime
+          &::local-index-calls
+          gxc#&::local-index-calls
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-index-calls))
+         (%#define-runtime
+          &::local-index-unchecked-calls-set!
+          gxc#&::local-index-unchecked-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::local-index-unchecked-calls-set!))
+         (%#define-syntax ::local-index |gxc[:0:]#::local-index|)
+         (%#define-syntax @make-::local-index |gxc[:0:]#@make-::local-index|)
+         (%#begin (%#define-runtime
+                   __make-::local-index__%
+                   gxc#__make-::local-index__%)
+                  (%#define-runtime
+                   __make-::local-index__@
+                   gxc#__make-::local-index__@)
+                  (%#define-runtime
+                   __make-::local-index
+                   gxc#__make-::local-index
+                   checked-entry:
+                   (%#quote-syntax make-::local-index)))
+         (%#begin (%#define-runtime
+                   make-::local-index__%
+                   gxc#make-::local-index__%)
+                  (%#define-runtime
+                   make-::local-index__@
+                   gxc#make-::local-index__@)
+                  (%#define-runtime
+                   make-::local-index
+                   gxc#make-::local-index
+                   type:
+                   (%#ref gerbil/compiler/optimize-inference~0~types#make-::local-index)
+                   macro:
+                   @make-::local-index))
+         (%#define-syntax
+          @::local-index-calls-set!
+          |gxc[:0:]#@::local-index-calls-set!|)
+         (%#define-runtime
+          __::local-index-calls-set!
+          gxc#__::local-index-calls-set!)
+         (%#define-runtime
+          ::local-index-calls-set!
+          gxc#::local-index-calls-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::local-index-calls-set!)
+          macro:
+          @::local-index-calls-set!)
+         (%#define-runtime
+          ::local-index-bind-methods!
+          gxc#::local-index-bind-methods!)
+         (%#define-syntax @find-local-index |gxc[:0:]#@find-local-index|)
+         (%#begin (%#define-runtime
+                   __find-local-index__%
+                   gxc#__find-local-index__%)
+                  (%#define-runtime
+                   __find-local-index__@
+                   gxc#__find-local-index__@)
+                  (%#define-runtime
+                   __find-local-index
+                   gxc#__find-local-index
+                   checked-entry:
+                   (%#quote-syntax find-local-index)))
+         (%#begin (%#define-runtime
+                   find-local-index__%
+                   gxc#find-local-index__%)
+                  (%#define-runtime
+                   find-local-index__@
+                   gxc#find-local-index__@)
+                  (%#define-runtime
+                   find-local-index
+                   gxc#find-local-index
+                   type:
+                   (%#ref gerbil/compiler/optimize-inference~0~types#find-local-index)
+                   macro:
+                   @find-local-index))
+         (%#define-syntax @local-index-ref% |gxc[:0:]#@local-index-ref%|)
+         (%#define-runtime __local-index-ref% gxc#__local-index-ref%)
+         (%#define-runtime
+          local-index-ref%
+          gxc#local-index-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#local-index-ref%)
+          macro:
+          @local-index-ref%)
+         (%#define-syntax @infer-local-entries |gxc[:0:]#@infer-local-entries|)
+         (%#define-runtime __infer-local-entries gxc#__infer-local-entries)
+         (%#define-runtime
+          infer-local-entries
+          gxc#infer-local-entries
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#infer-local-entries)
+          macro:
+          @infer-local-entries)
+         (%#define-syntax @lower-proof-lambda% |gxc[:0:]#@lower-proof-lambda%|)
+         (%#define-runtime __lower-proof-lambda% gxc#__lower-proof-lambda%)
+         (%#define-runtime
+          lower-proof-lambda%
+          gxc#lower-proof-lambda%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-lambda%)
+          macro:
+          @lower-proof-lambda%)
+         (%#define-runtime
+          lower-proof-case-lambda%
+          gxc#lower-proof-case-lambda%)
+         (%#define-syntax @lower-proof-setq% |gxc[:0:]#@lower-proof-setq%|)
+         (%#define-runtime __lower-proof-setq% gxc#__lower-proof-setq%)
+         (%#define-runtime
+          lower-proof-setq%
+          gxc#lower-proof-setq%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-setq%)
+          macro:
+          @lower-proof-setq%)
+         (%#define-syntax @lower-proof-begin% |gxc[:0:]#@lower-proof-begin%|)
+         (%#define-runtime __lower-proof-begin% gxc#__lower-proof-begin%)
+         (%#define-runtime
+          lower-proof-begin%
+          gxc#lower-proof-begin%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-begin%)
+          macro:
+          @lower-proof-begin%)
+         (%#define-syntax @known-proof-test? |gxc[:0:]#@known-proof-test?|)
+         (%#define-runtime __known-proof-test? gxc#__known-proof-test?)
+         (%#define-runtime
+          known-proof-test?
+          gxc#known-proof-test?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#known-proof-test?)
+          macro:
+          @known-proof-test?)
+         (%#define-syntax @lower-proof-region% |gxc[:0:]#@lower-proof-region%|)
+         (%#define-runtime __lower-proof-region% gxc#__lower-proof-region%)
+         (%#define-runtime
+          lower-proof-region%
+          gxc#lower-proof-region%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-region%)
+          macro:
+          @lower-proof-region%)
+         (%#define-runtime observe-checked-call gxc#observe-checked-call)
+         (%#define-syntax
+          @assume-predicate-checks
+          |gxc[:0:]#@assume-predicate-checks|)
+         (%#define-runtime
+          __assume-predicate-checks
+          gxc#__assume-predicate-checks)
+         (%#define-runtime
+          assume-predicate-checks
+          gxc#assume-predicate-checks
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#assume-predicate-checks)
+          macro:
+          @assume-predicate-checks)
+         (%#define-syntax @improve-loop-site |gxc[:0:]#@improve-loop-site|)
+         (%#define-runtime __improve-loop-site gxc#__improve-loop-site)
+         (%#define-runtime
+          improve-loop-site
+          gxc#improve-loop-site
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#improve-loop-site)
+          macro:
+          @improve-loop-site)
+         (%#define-syntax
+          @improve-loop-expression
+          |gxc[:0:]#@improve-loop-expression|)
+         (%#define-runtime
+          __improve-loop-expression
+          gxc#__improve-loop-expression)
+         (%#define-runtime
+          improve-loop-expression
+          gxc#improve-loop-expression
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#improve-loop-expression)
+          macro:
+          @improve-loop-expression)
+         (%#define-syntax @improve-loop-check |gxc[:0:]#@improve-loop-check|)
+         (%#define-runtime __improve-loop-check gxc#__improve-loop-check)
+         (%#define-runtime
+          improve-loop-check
+          gxc#improve-loop-check
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#improve-loop-check)
+          macro:
+          @improve-loop-check)
+         (%#define-runtime
+          proven-procedure-result?
+          gxc#proven-procedure-result?)
+         (%#define-syntax
+          @lower-template-argument
+          |gxc[:0:]#@lower-template-argument|)
+         (%#begin (%#define-runtime
+                   __lower-template-argument__%
+                   gxc#__lower-template-argument__%)
+                  (%#begin (%#define-runtime
+                            __lower-template-argument__0
+                            gxc#__lower-template-argument__0)
+                           (%#define-runtime
+                            __lower-template-argument__1
+                            gxc#__lower-template-argument__1)
+                           (%#define-runtime
+                            __lower-template-argument__2
+                            gxc#__lower-template-argument__2)
+                           (%#define-runtime
+                            __lower-template-argument
+                            gxc#__lower-template-argument)))
+         (%#begin (%#define-runtime
+                   lower-template-argument__%
+                   gxc#lower-template-argument__%)
+                  (%#begin (%#define-runtime
+                            lower-template-argument__0
+                            gxc#lower-template-argument__0)
+                           (%#define-runtime
+                            lower-template-argument__1
+                            gxc#lower-template-argument__1)
+                           (%#define-runtime
+                            lower-template-argument__2
+                            gxc#lower-template-argument__2)
+                           (%#define-runtime
+                            lower-template-argument
+                            gxc#lower-template-argument
+                            type:
+                            (%#ref gerbil/compiler/optimize-inference~0~types#lower-template-argument)
+                            macro:
+                            @lower-template-argument)))
+         (%#define-syntax
+          @lower-spine-traversal
+          |gxc[:0:]#@lower-spine-traversal|)
+         (%#define-runtime __lower-spine-traversal gxc#__lower-spine-traversal)
+         (%#define-runtime
+          lower-spine-traversal
+          gxc#lower-spine-traversal
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-spine-traversal)
+          macro:
+          @lower-spine-traversal)
+         (%#define-syntax @lower-proof-loop |gxc[:0:]#@lower-proof-loop|)
+         (%#define-runtime __lower-proof-loop gxc#__lower-proof-loop)
+         (%#define-runtime
+          lower-proof-loop
+          gxc#lower-proof-loop
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-loop)
+          macro:
+          @lower-proof-loop)
+         (%#define-syntax
+          @with-loop-parameters
+          |gxc[:0:]#@with-loop-parameters|)
+         (%#define-runtime __with-loop-parameters gxc#__with-loop-parameters)
+         (%#define-runtime
+          with-loop-parameters
+          gxc#with-loop-parameters
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#with-loop-parameters)
+          macro:
+          @with-loop-parameters)
+         (%#define-runtime ::repeating-scan::t gxc#::repeating-scan::t)
+         (%#define-runtime
+          ::repeating-scan?
+          gxc#::repeating-scan?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::repeating-scan?))
+         (%#define-runtime
+          make-::repeating-scan
+          gxc#make-::repeating-scan
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::repeating-scan)))
+         (%#define-runtime
+          ::repeating-scan-loop
+          gxc#::repeating-scan-loop
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::repeating-scan-loop))
+         (%#define-runtime
+          ::repeating-scan-site
+          gxc#::repeating-scan-site
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::repeating-scan-site))
+         (%#define-runtime
+          ::repeating-scan-loop-set!
+          gxc#::repeating-scan-loop-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::repeating-scan-loop-set!))
+         (%#define-runtime
+          ::repeating-scan-site-set!
+          gxc#::repeating-scan-site-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::repeating-scan-site-set!))
+         (%#define-runtime
+          &::repeating-scan-loop
+          gxc#&::repeating-scan-loop
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::repeating-scan-loop))
+         (%#define-runtime
+          &::repeating-scan-site
+          gxc#&::repeating-scan-site
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::repeating-scan-site))
+         (%#define-runtime
+          &::repeating-scan-loop-set!
+          gxc#&::repeating-scan-loop-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::repeating-scan-loop-set!))
+         (%#define-runtime
+          &::repeating-scan-site-set!
+          gxc#&::repeating-scan-site-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::repeating-scan-site-set!))
+         (%#define-syntax ::repeating-scan |gxc[:0:]#::repeating-scan|)
+         (%#define-runtime
+          ::repeating-scan-bind-methods!
+          gxc#::repeating-scan-bind-methods!)
+         (%#begin (%#define-runtime
+                   find-repeating-scan__%
+                   gxc#find-repeating-scan__%)
+                  (%#define-runtime
+                   find-repeating-scan__@
+                   gxc#find-repeating-scan__@)
+                  (%#define-runtime
+                   find-repeating-scan
+                   gxc#find-repeating-scan
+                   type:
+                   (%#ref gerbil/compiler/optimize-inference~0~types#find-repeating-scan)))
+         (%#define-syntax @repeating-scan-if% |gxc[:0:]#@repeating-scan-if%|)
+         (%#define-runtime __repeating-scan-if% gxc#__repeating-scan-if%)
+         (%#define-runtime
+          repeating-scan-if%
+          gxc#repeating-scan-if%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#repeating-scan-if%)
+          macro:
+          @repeating-scan-if%)
+         (%#define-syntax
+          @repeating-scan-annotation%
+          |gxc[:0:]#@repeating-scan-annotation%|)
+         (%#define-runtime
+          __repeating-scan-annotation%
+          gxc#__repeating-scan-annotation%)
+         (%#define-runtime
+          repeating-scan-annotation%
+          gxc#repeating-scan-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#repeating-scan-annotation%)
+          macro:
+          @repeating-scan-annotation%)
+         (%#define-syntax
+          @warn-repeated-traversal
+          |gxc[:0:]#@warn-repeated-traversal|)
+         (%#define-runtime
+          __warn-repeated-traversal
+          gxc#__warn-repeated-traversal)
+         (%#define-runtime
+          warn-repeated-traversal
+          gxc#warn-repeated-traversal
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#warn-repeated-traversal)
+          macro:
+          @warn-repeated-traversal)
+         (%#define-syntax
+          @lower-proof-annotation%
+          |gxc[:0:]#@lower-proof-annotation%|)
+         (%#define-runtime
+          __lower-proof-annotation%
+          gxc#__lower-proof-annotation%)
+         (%#define-runtime
+          lower-proof-annotation%
+          gxc#lower-proof-annotation%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-annotation%)
+          macro:
+          @lower-proof-annotation%)
+         (%#define-runtime ::unproved-store::t gxc#::unproved-store::t)
+         (%#define-runtime
+          ::unproved-store?
+          gxc#::unproved-store?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::unproved-store?))
+         (%#define-runtime
+          make-::unproved-store
+          gxc#make-::unproved-store
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::unproved-store)))
+         (%#define-runtime
+          ::unproved-store-id
+          gxc#::unproved-store-id
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::unproved-store-id))
+         (%#define-runtime
+          ::unproved-store-setters
+          gxc#::unproved-store-setters
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::unproved-store-setters))
+         (%#define-runtime
+          ::unproved-store-element
+          gxc#::unproved-store-element
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::unproved-store-element))
+         (%#define-runtime
+          ::unproved-store-id-set!
+          gxc#::unproved-store-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::unproved-store-id-set!))
+         (%#define-runtime
+          ::unproved-store-setters-set!
+          gxc#::unproved-store-setters-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::unproved-store-setters-set!))
+         (%#define-runtime
+          ::unproved-store-element-set!
+          gxc#::unproved-store-element-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::unproved-store-element-set!))
+         (%#define-runtime
+          &::unproved-store-id
+          gxc#&::unproved-store-id
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::unproved-store-id))
+         (%#define-runtime
+          &::unproved-store-setters
+          gxc#&::unproved-store-setters
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::unproved-store-setters))
+         (%#define-runtime
+          &::unproved-store-element
+          gxc#&::unproved-store-element
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::unproved-store-element))
+         (%#define-runtime
+          &::unproved-store-id-set!
+          gxc#&::unproved-store-id-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::unproved-store-id-set!))
+         (%#define-runtime
+          &::unproved-store-setters-set!
+          gxc#&::unproved-store-setters-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::unproved-store-setters-set!))
+         (%#define-runtime
+          &::unproved-store-element-set!
+          gxc#&::unproved-store-element-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::unproved-store-element-set!))
+         (%#define-syntax ::unproved-store |gxc[:0:]#::unproved-store|)
+         (%#define-runtime
+          ::unproved-store-bind-methods!
+          gxc#::unproved-store-bind-methods!)
+         (%#begin (%#define-runtime
+                   find-unproved-store__%
+                   gxc#find-unproved-store__%)
+                  (%#define-runtime
+                   find-unproved-store__@
+                   gxc#find-unproved-store__@)
+                  (%#define-runtime
+                   find-unproved-store
+                   gxc#find-unproved-store
+                   type:
+                   (%#ref gerbil/compiler/optimize-inference~0~types#find-unproved-store)))
+         (%#define-syntax @unproved-store-ref% |gxc[:0:]#@unproved-store-ref%|)
+         (%#define-runtime __unproved-store-ref% gxc#__unproved-store-ref%)
+         (%#define-runtime
+          unproved-store-ref%
+          gxc#unproved-store-ref%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#unproved-store-ref%)
+          macro:
+          @unproved-store-ref%)
+         (%#define-syntax
+          @unproved-store-call%
+          |gxc[:0:]#@unproved-store-call%|)
+         (%#define-runtime __unproved-store-call% gxc#__unproved-store-call%)
+         (%#define-runtime
+          unproved-store-call%
+          gxc#unproved-store-call%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#unproved-store-call%)
+          macro:
+          @unproved-store-call%)
+         (%#define-runtime proved-filled-storage? gxc#proved-filled-storage?)
+         (%#define-runtime ::union-result-type::t gxc#::union-result-type::t)
+         (%#define-runtime
+          ::union-result-type?
+          gxc#::union-result-type?
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::union-result-type?))
+         (%#define-runtime
+          make-::union-result-type
+          gxc#make-::union-result-type
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::union-result-type)))
+         (%#define-runtime
+          ::union-result-type-target
+          gxc#::union-result-type-target
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::union-result-type-target))
+         (%#define-runtime
+          ::union-result-type-target-set!
+          gxc#::union-result-type-target-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#::union-result-type-target-set!))
+         (%#define-runtime
+          &::union-result-type-target
+          gxc#&::union-result-type-target
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::union-result-type-target))
+         (%#define-runtime
+          &::union-result-type-target-set!
+          gxc#&::union-result-type-target-set!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#&::union-result-type-target-set!))
+         (%#define-syntax ::union-result-type |gxc[:0:]#::union-result-type|)
+         (%#define-runtime
+          ::union-result-type-bind-methods!
+          gxc#::union-result-type-bind-methods!)
+         (%#begin (%#define-runtime
+                   apply-union-result-type__%
+                   gxc#apply-union-result-type__%)
+                  (%#define-runtime
+                   apply-union-result-type__@
+                   gxc#apply-union-result-type__@)
+                  (%#define-runtime
+                   apply-union-result-type
+                   gxc#apply-union-result-type
+                   type:
+                   (%#ref gerbil/compiler/optimize-inference~0~types#apply-union-result-type)))
+         (%#define-syntax @union-result-if% |gxc[:0:]#@union-result-if%|)
+         (%#define-runtime __union-result-if% gxc#__union-result-if%)
+         (%#define-runtime
+          union-result-if%
+          gxc#union-result-if%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#union-result-if%)
+          macro:
+          @union-result-if%)
+         (%#define-syntax
+          @lower-structural-check
+          |gxc[:0:]#@lower-structural-check|)
+         (%#define-runtime
+          __lower-structural-check
+          gxc#__lower-structural-check)
+         (%#define-runtime
+          lower-structural-check
+          gxc#lower-structural-check
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-structural-check)
+          macro:
+          @lower-structural-check)
+         (%#define-syntax @lower-result-check |gxc[:0:]#@lower-result-check|)
+         (%#define-runtime __lower-result-check gxc#__lower-result-check)
+         (%#define-runtime
+          lower-result-check
+          gxc#lower-result-check
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-result-check)
+          macro:
+          @lower-result-check)
+         (%#define-syntax
+          @operand-evaluation-context
+          |gxc[:0:]#@operand-evaluation-context|)
+         (%#define-runtime
+          __operand-evaluation-context
+          gxc#__operand-evaluation-context)
+         (%#define-runtime
+          operand-evaluation-context
+          gxc#operand-evaluation-context
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#operand-evaluation-context)
+          macro:
+          @operand-evaluation-context)
+         (%#define-runtime lower-proof-operands% gxc#lower-proof-operands%)
+         (%#define-syntax
+          @check-argument-predicates!
+          |gxc[:0:]#@check-argument-predicates!|)
+         (%#define-runtime
+          __check-argument-predicates!
+          gxc#__check-argument-predicates!)
+         (%#define-runtime
+          check-argument-predicates!
+          gxc#check-argument-predicates!
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#check-argument-predicates!)
+          macro:
+          @check-argument-predicates!)
+         (%#define-runtime
+          effect-on-normal-return?
+          gxc#effect-on-normal-return?)
+         (%#define-runtime traversal-writes? gxc#traversal-writes?)
+         (%#define-runtime lower-invoked-lambda gxc#lower-invoked-lambda)
+         (%#define-runtime accumulator-type gxc#accumulator-type)
+         (%#define-syntax
+          @lower-element-arguments
+          |gxc[:0:]#@lower-element-arguments|)
+         (%#define-runtime
+          __lower-element-arguments
+          gxc#__lower-element-arguments)
+         (%#define-runtime
+          lower-element-arguments
+          gxc#lower-element-arguments
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-element-arguments)
+          macro:
+          @lower-element-arguments)
+         (%#define-syntax
+          @lower-immediate-thunk
+          |gxc[:0:]#@lower-immediate-thunk|)
+         (%#define-runtime __lower-immediate-thunk gxc#__lower-immediate-thunk)
+         (%#define-runtime
+          lower-immediate-thunk
+          gxc#lower-immediate-thunk
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-immediate-thunk)
+          macro:
+          @lower-immediate-thunk)
+         (%#define-syntax @lower-values-call |gxc[:0:]#@lower-values-call|)
+         (%#define-runtime __lower-values-call gxc#__lower-values-call)
+         (%#define-runtime
+          lower-values-call
+          gxc#lower-values-call
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-values-call)
+          macro:
+          @lower-values-call)
+         (%#define-syntax @lower-proof-call% |gxc[:0:]#@lower-proof-call%|)
+         (%#define-runtime __lower-proof-call% gxc#__lower-proof-call%)
+         (%#define-runtime
+          lower-proof-call%
+          gxc#lower-proof-call%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-call%)
+          macro:
+          @lower-proof-call%)
+         (%#define-runtime bind-values-shapes gxc#bind-values-shapes)
+         (%#define-syntax @lower-proof-let% |gxc[:0:]#@lower-proof-let%|)
+         (%#define-runtime __lower-proof-let% gxc#__lower-proof-let%)
+         (%#define-runtime
+          lower-proof-let%
+          gxc#lower-proof-let%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-let%)
+          macro:
+          @lower-proof-let%)
+         (%#define-syntax @lower-proof-letrec% |gxc[:0:]#@lower-proof-letrec%|)
+         (%#define-runtime __lower-proof-letrec% gxc#__lower-proof-letrec%)
+         (%#define-runtime
+          lower-proof-letrec%
+          gxc#lower-proof-letrec%
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#lower-proof-letrec%)
+          macro:
+          @lower-proof-letrec%)
+         (%#define-runtime observed-conjuncts gxc#observed-conjuncts)
+         (%#define-syntax @infer-source-checks |gxc[:0:]#@infer-source-checks|)
+         (%#define-runtime __infer-source-checks gxc#__infer-source-checks)
+         (%#define-runtime
+          infer-source-checks
+          gxc#infer-source-checks
+          type:
+          (%#ref gerbil/compiler/optimize-inference~0~types#infer-source-checks)
+          macro:
+          @infer-source-checks)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-inference~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-inference~0"))

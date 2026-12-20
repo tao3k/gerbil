@@ -1,0 +1,75 @@
+prelude: :gerbil/core
+package: gerbil/compiler
+namespace: gxc
+
+(%#begin (%#import
+          (spec: (:gerbil/runtime/hash) (0 hash-put! 0 hash-put!))
+          :gerbil/core/expander
+          :gerbil/expander
+          :gerbil/compiler/base
+          :gerbil/compiler/method
+          :gerbil/compiler/compile
+          :gerbil/compiler/optimize-base
+          :gerbil/compiler/optimize-xform)
+         (%#export #t)
+         (%#define-runtime ::lift-top-lambdas::t gxc#::lift-top-lambdas::t)
+         (%#define-runtime
+          ::lift-top-lambdas?
+          gxc#::lift-top-lambdas?
+          type:
+          (%#ref gerbil/compiler/optimize-lift~0~types#::lift-top-lambdas?))
+         (%#define-runtime
+          make-::lift-top-lambdas
+          gxc#make-::lift-top-lambdas
+          constructor-result:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#quote-syntax ::lift-top-lambdas)))
+         (%#begin (%#begin-syntax
+                   (%#call (%#ref load-module)
+                           (%#quote "gerbil/compiler/optimize-lift~1")))
+                  (%#define-syntax
+                   ::lift-top-lambdas
+                   |gxc[:0:]#::lift-top-lambdas|))
+         (%#define-runtime
+          ::lift-top-lambdas-bind-methods!
+          gxc#::lift-top-lambdas-bind-methods!)
+         (%#define-runtime apply-lift-top-lambdas gxc#apply-lift-top-lambdas)
+         (%#define-runtime
+          bind-lifted-positional-entry!
+          gxc#bind-lifted-positional-entry!)
+         (%#define-runtime dispatch-lambda-form? gxc#dispatch-lambda-form?)
+         (%#define-runtime
+          dispatch-lambda-form-delegate
+          gxc#dispatch-lambda-form-delegate)
+         (%#define-runtime lambda-form-arity gxc#lambda-form-arity)
+         (%#define-runtime lambda-expr? gxc#lambda-expr?)
+         (%#define-runtime case-lambda-expr? gxc#case-lambda-expr?)
+         (%#define-runtime opt-lambda-expr? gxc#opt-lambda-expr?)
+         (%#define-runtime kw-lambda-expr? gxc#kw-lambda-expr?)
+         (%#begin (%#define-runtime
+                   lift-case-lambda-clauses__%
+                   gxc#lift-case-lambda-clauses__%)
+                  (%#begin (%#define-runtime
+                            lift-case-lambda-clauses__0
+                            gxc#lift-case-lambda-clauses__0)
+                           (%#define-runtime
+                            lift-case-lambda-clauses
+                            gxc#lift-case-lambda-clauses
+                            type:
+                            (%#ref gerbil/compiler/optimize-lift~0~types#lift-case-lambda-clauses))))
+         (%#define-runtime
+          lift-top-lambda-define-values%
+          gxc#lift-top-lambda-define-values%)
+         (%#define-runtime
+          lift-top-lambda-let-values%
+          gxc#lift-top-lambda-let-values%)
+         (%#define-runtime
+          lift-top-lambda-letrec-values%
+          gxc#lift-top-lambda-letrec-values%)
+         (%#define-runtime
+          lift-top-lambda-binding?
+          gxc#lift-top-lambda-binding?)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/compiler/optimize-lift~0~types"))))
+(%#call (%#ref load-module) (%#quote "gerbil/compiler/optimize-lift~0"))

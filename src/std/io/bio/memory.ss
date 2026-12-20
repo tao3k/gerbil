@@ -58,10 +58,12 @@
               __mem-fill! __mem-read! __mem-read))
 
 (def (mem-read-u8 (mem : memory-input-buffer))
+  => (U :fixnum :eof)
   (__check-buffer-open! mem-read-u8 mem)
   (__bio-read-u8 mem __mem-fill!))
 
 (def (mem-peek-u8 (mem : memory-input-buffer))
+  => (U :fixnum :eof)
   (__check-buffer-open! mem-peek-u8 mem)
   (__bio-peek-u8 mem __mem-fill!))
 

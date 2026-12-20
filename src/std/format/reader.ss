@@ -33,7 +33,7 @@
 (def (parse (reader : BufferedReader)
             (env    : ReaderEnv)
             (anchor : Anchor))
-  (let loop ((sk [] :- :list) (esc? #f :- :boolean))
+  (let loop ((sk [] :- List) (esc? #f :- :boolean))
     (let (next (reader.peek-char-utf8))
       (cond
        ((eof-object? next)
@@ -116,7 +116,7 @@
   (reader.read-char-utf8)
   (defrule (sk->string sk)
     (anchor.set! (list->string (reverse! sk))))
-  (let loop ((sk [] :- :list))
+  (let loop ((sk [] :- List))
     (let (next (reader.peek-char-utf8))
       (cond
        ((eof-object? next)
@@ -277,7 +277,7 @@
     (anchor.set! lst)))
 
 ;; symbol, keyword or number
-(def (parse-symbolic (sk : :list) (env : ReaderEnv) (anchor : Anchor))
+(def (parse-symbolic (sk : List) (env : ReaderEnv) (anchor : Anchor))
   ;; NOTE maybe hand-write this parser, but feeley's code is fine
   ;;      for now
   (def (string->object str)
@@ -338,7 +338,7 @@
 (def (parse-sharp-index (reader : BufferedReader)
                         (env    : ReaderEnv)
                         (anchor : Anchor))
-  (let loop ((sk [] :- :list))
+  (let loop ((sk [] :- List))
     => :t
     (let (next (reader.read-char-utf8))
       (cond
@@ -367,9 +367,10 @@
   (let (ranchor (env.ctx.methods.anchor! index env.ctx))
     (anchor.set! (parse reader env ranchor))))
 
-(def (sharp-index->fixnum (sk : :list))
+(def (sharp-index->fixnum (sk : List))
   => :fixnum
-  (let loop ((rest sk) (val 0))
+  (let loop ((rest sk) (val 0 :- :fixnum))
+    => :fixnum
     (match rest
       ([char . rest]
        (let (digit (fx- (char->integer char) (@char->int #\0)))
@@ -530,7 +531,7 @@
                        (env    : ReaderEnv)
                        (anchor : Anchor))
   (reader.read-char-utf8)
-  (let loop ((sk [] :- :list))
+  (let loop ((sk [] :- List))
     (let (next (reader.read-char-utf8))
       (cond
        ((eof-object? next)
@@ -548,8 +549,8 @@
   macro-deleted-obj
   macro-absent-obj)
 
-(def (sharp-bang->special (sk : :list))
-  => :special
+(def (sharp-bang->special (sk : List))
+  => (:- :special)
   (let (str (list->string (reverse! sk)))
     (case str
       (("void")     #!void)

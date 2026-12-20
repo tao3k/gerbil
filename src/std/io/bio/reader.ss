@@ -81,7 +81,7 @@
       uint
       (- uint (expt-cache.get bits)))))
 
-(defreader-ext (read-sint reader (len : :fixnum))
+(defreader-ext (read-sint reader (len :~ signed-byte-width? :- :fixnum))
   => :integer
   (let (uint (reader.read-uint len))
     (complement-input uint len)))
@@ -571,7 +571,7 @@
 
 
 (def (bio-read-line-utf8 (bio        : basic-input-buffer)
-                         (separators : :list)
+                         (separators : List)
                          (read-more? : :procedure)
                          (finish     : :procedure))
   (__bio-input-read-line bio separators read-more? finish
@@ -579,7 +579,7 @@
                          __bio-read-char-utf8))
 
 (def (bio-read-line-utf8-generic (reader     : BufferedReader)
-                                 (separators : :list)
+                                 (separators : List)
                                  (read-more? : :procedure)
                                  (finish     : :procedure))
   (__bio-input-read-line reader separators read-more? finish

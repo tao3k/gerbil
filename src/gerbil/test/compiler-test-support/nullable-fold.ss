@@ -7,7 +7,11 @@
 
 (defclass Item ())
 (interface View (value))
-(defmethod {value Item} (lambda (self) 42))
+(defmethod {value Item} (lambda (self) 42) interface: View)
+
+(def (maybe-item (present? : :boolean))
+  => (Maybe Item)
+  (and present? (make-Item)))
 
 (def (class-known (x : Item)) (list (Item? x) (: x Item)))
 (def (class-truth (x :? Item))
@@ -30,6 +34,8 @@
 (def (main)
   (def item (make-Item))
   (def view (View item))
+  (check (maybe-item #f) => #f)
+  (check (maybe-item #t) ? Item?)
   (for-each
     (lambda (proc) (check (proc item) => (list #t item)))
     (list class-known class-truth class-predicate))

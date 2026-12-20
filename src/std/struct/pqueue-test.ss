@@ -3,12 +3,68 @@
 ;;; :std/struct/pqueue test
 
 (import ./pqueue
+        (only-in :gerbil/runtime/error contract-violation-error?)
         :std/iter
         :std/test)
 (export pqueue-test)
 
+(definstance WordPQueue (PQueueOf :symbol :string))
+
+(def (copy-word-pqueue (pq : WordPQueue))
+  => WordPQueue
+  (pqueue-copy pq))
+
 (def pqueue-test
   (test-suite "test :std/struct/pqueue"
+    (test-case "the default queue checks real priorities before insertion"
+      (let (pq (make-PQueue identity))
+        (pqueue-push! pq 1/2)
+        (check-exception (pqueue-push! pq 'bad) contract-violation-error?)
+        (check (pqueue-size pq) => 1)
+        (check (pqueue-pop! pq) => 1/2)))
+
+    (test-case "typed priorities, independent copies, and inherited iteration"
+      (let (pq (make-WordPQueue symbol->string string<? 1))
+        (pqueue-push! pq 'beta)
+        (pqueue-push! pq 'alpha)
+        (let (push! (car [pqueue-push!]))
+          (check-exception (push! pq 42) contract-violation-error?))
+        (let (copy (copy-word-pqueue pq))
+          (check (WordPQueue? copy) => #t)
+          (check (pqueue-pop! copy) => 'alpha)
+          (pqueue-push! copy 'gamma)
+          (check (for/collect (x copy) x) => '(beta gamma)))
+        (check (pqueue-size pq) => 2)
+        (check (for/collect (x pq) x) => '(alpha beta))
+        (check (pqueue-peek pq 42) => 42)
+        (check (eq? (pqueue-peek pq absent-value) absent-value) => #t)
+        (check (eq? (pqueue-pop! pq absent-value) absent-value) => #t)
+        (check (pqueue-pop! pq #f) => #f)))
+
+    (test-case "pqueue->list copies the elements in heap order"
+      (let (pq (make-PQueue identity))
+        (check (pqueue->list pq) => [])
+        (for-each (cut pqueue-push! pq <>) [1 4 2])
+        (let (items (pqueue->list pq))
+          (check items => [1 4 2])
+          (set-car! items 0))
+        (check (pqueue-peek pq) => 1)
+        (check (pqueue-size pq) => 3)))
+
+    (test-case "initial capacity must leave room for the heap size"
+      (for-each
+       (lambda (n)
+         (check-exception (make-PQueue cdr < n) contract-violation-error?))
+       [0 -1 1.5 (##greatest-fixnum)]))
+
+    (test-case "grow from capacity one with mixed real priorities"
+      (let (pq (make-PQueue cdr < 1))
+        (for-each (cut pqueue-push! pq <>)
+                  '((a . 1/2) (b . -1.5) (c . 2) (d . 0.25)))
+        (check (pqueue-peek pq) => '(b . -1.5))
+        (check (for/collect (x pq) x)
+               => '((b . -1.5) (d . 0.25) (a . 1/2) (c . 2)))))
+
     (test-case "test pqueue ops"
       (def pq (make-PQueue cdr))
       (check (pqueue-empty? pq) => #t)
@@ -41,10 +97,14 @@
       (check (for/collect (x (in-pqueue pq)) x) => '((a . 1) (c . 2) (b . 3)))
       ;; original is intact
       (check (pqueue-size pq) => 3)
-      (check (pqueue-pop! pq) => ['a . 1])
+      (let (it (in-pqueue! pq))
+        (check (pqueue-size pq) => 3)
+        (check (Iterator-next! it) => ['a . 1])
+        (check (pqueue-size pq) => 2))
       ;; iterating over the pqueue itself is destructive
       (pqueue-push! pq ['d . 1])
       (check (for/collect (x pq) x) => '((d . 1) (c . 2) (b . 3)))
       (check (pqueue-empty? pq) => #t)
       ;; empty pqueue
-      (check (for/collect (x (in-pqueue (make-PQueue cdr))) x) => '()))))
+      (check (for/collect (x (in-pqueue (make-PQueue cdr))) x) => '())
+      (check (Iterator-next! (in-pqueue! pq)) => #!eof))))

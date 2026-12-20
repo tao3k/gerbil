@@ -31,21 +31,32 @@
       (check (gxc#optimizer-type-expression
               (gxc#optimizer-resolve-type-expression 'test '(nullable (nullable fixnum::t))))
              => '(nullable fixnum::t))
-      (check (gxc#map-type-expressions gxc#type-expression->datum
-				       '((nullable fixnum::t) #f . (nullable string::t)))
-             => '((nullable fixnum::t) #f . (nullable string::t)))
-      (check (gxc#!signature-return
-              (gxc#!procedure-signature
-               (gxc#apply-basic-expression-type
-                '(%#case-lambda (() (%#quote 1)) ((x) (%#ref unknown-result))))))
-             => 't::t)
+      ;; A default supplied at a polymorphic call can introduce #f into
+      ;; either arm, or itself be a nullable type.
+      (def (normalize members)
+        (gxc#optimizer-type-expression
+         (gxc#optimizer-resolve-type-expression 'test (cons 'union members))))
+      (check (normalize '(fixnum::t false::t)) => '(nullable fixnum::t))
+      (check (normalize '(false::t fixnum::t)) => '(nullable fixnum::t))
+      (check (normalize '((nullable fixnum::t) symbol::t false::t))
+             => '(nullable (union fixnum::t symbol::t)))
+      (check (normalize '(false::t false::t)) => 'false::t)
+      (check (normalize '(boolean::t false::t)) => 'boolean::t)
+      (let (proc (gxc#apply-basic-expression-type
+                   '(%#case-lambda (() (%#quote 1)) ((x) (%#ref unknown-result)))))
+        (check (gxc#optimizer-signature-return-type 'test (gxc#!procedure-signature proc))
+               => #f)
+        (check (map (lambda (arm) (gxc#!signature-return (gxc#!procedure-signature arm)))
+                    (gxc#!case-lambda-clauses proc))
+               => '(fixnum::t #f)))
       (check (eq? integer (gxc#greatest-common-type 'test integer (gxc#make-!abort))) => #t))
     (test-case "nullable checked accessors require a stable truthy guard"
       (gxc#optimizer-info-init!)
       (gxc#optimizer-load-builtin-ssxi (current-expander-context))
       (parameterize ((gxc#current-compile-local-type (make-hash-table-eq))
-                     (gxc#current-compile-mutators (make-hash-table-eq))
+                     (current-expander-context (make-local-context))
                      (gxc#current-compile-path-type []))
+        (core-bind-runtime-reference! 'root 'root)
         (def klass (gxc#make-!class 'nullable-root [] '(field) #f #t #f #f #f))
         (gxc#optimizer-declare-class! 'nullable-root::t klass)
         (gxc#optimizer-declare-type! 'root (gxc#nullable-type klass) #t)
@@ -62,7 +73,16 @@
                => '(%#if (%#ref root)
                          (%#struct-unchecked-ref (%#ref nullable-root::t) (%#quote 1) (%#ref root))
                          (%#quote #f)))
-        (hash-put! (gxc#current-compile-mutators) 'root #t)
+        (def guarded-sequence
+          '(%#begin
+            (%#if (%#ref root) (%#quote #t)
+                   (%#call (%#ref raise) (%#quote missing-root)))
+            (%#call (%#ref get-field) (%#ref root))))
+        (check (last (syntax->datum (gxc#apply-optimize-call guarded-sequence)))
+               => '(%#struct-unchecked-ref (%#ref nullable-root::t) (%#quote 1) (%#ref root)))
+        (core-expand-expression '(set! root #f))
+        (check (last (syntax->datum (gxc#apply-optimize-call guarded-sequence)))
+               => '(%#struct-ref (%#ref nullable-root::t) (%#quote 1) (%#ref root)))
         (check (syntax->datum (gxc#apply-optimize-call guarded))
                => '(%#if (%#ref root)
                          (%#struct-ref (%#ref nullable-root::t) (%#quote 1) (%#ref root))
@@ -71,8 +91,9 @@
       (gxc#optimizer-info-init!)
       (gxc#optimizer-load-builtin-ssxi (current-expander-context))
       (parameterize ((gxc#current-compile-local-type (make-hash-table-eq))
-                     (gxc#current-compile-mutators (make-hash-table-eq))
+                     (current-expander-context (make-local-context))
                      (gxc#current-compile-path-type []))
+        (core-bind-runtime-reference! 'value 'value)
         (def integer (gxc#optimizer-resolve-class 'test 'fixnum::t))
         (gxc#optimizer-declare-type! 'value integer #t)
         (gxc#optimizer-declare-type! 'pred (gxc#make-!predicate 'fixnum::t) #t)
@@ -112,7 +133,7 @@
           (check (gxc#!type-id (cdr (assq 'value yes))) => 'false)
           (check (cdr (assq 'value no)) => integer))
         (check (gxc#current-compile-path-type) => [])
-        (hash-put! (gxc#current-compile-mutators) 'value #t)
+        (core-expand-expression '(set! value #f))
         (check (call-with-values
                    (lambda () (gxc#expression-path-types '(%#ref value))) list)
                => '(() ()))

@@ -16,7 +16,7 @@
    (object      :- :t)
    (has-object? :- :boolean)
    (resolved?   :- :boolean)
-   (dict        :- HashTable))
+   (dict        :- (Maybe AnchorTable)))
   transparent: #f)
 
 (defstruct (TopAnchor BasicAnchor) ()
@@ -42,8 +42,8 @@
                                         self.object))
          (set! self.object obj)
          (set! self.has-object? #t)
-         (when self.dict
-           (self.dict.set! self.index self.this))
+         (alet (dict self.dict)
+           (dict.set! self.index self.this))
          self.this))
    (temporary
     (lambda (self)
@@ -112,12 +112,10 @@
           anchor))))
    (reference
     (lambda (self index ctx)
-      (cond
-       ((ctx.dict.ref index #f) => (lambda (o) (:- o Anchor)))
-       (else
-        (runtime-contract-violation! ReaderTraits::reference
-                                     (ctx.dict.ref index #f)
-                                     index)))))
+      (or (ctx.dict.ref index #f)
+          (runtime-contract-violation! ReaderTraits::reference
+                                       (ctx.dict.ref index #f)
+                                       index))))
    (resolve-class!
     (lambda (self name ctx)
       (let (name
@@ -129,7 +127,7 @@
                                            (? string? symbol?)
                                            name))))
         (cond
-         ((ctx.classes.ref name #f) => (lambda (o) (:- o class)))
+         ((ctx.classes.ref name #f))
          ((ctx.allow-class? name)
           (let (klass (load-class name))
             (ctx.classes.set! name klass)
@@ -146,6 +144,8 @@
                                      (not (ctx.dict.ref index #f))
                                      index)
         (new-anchor index ctx.dict))))))
+
+(definstance SlotOffsets (Table :t :fixnum))
 
 (defstruct BasicBuilder (object (anchor :- Anchor))
   constructor: :init!
@@ -167,21 +167,43 @@
 ;; this should be symmetric to what is serializable in ./serialize
 (defmeta-constructors
   ;; the standard object hierarchy
-  (class              ClassBuilder ())
-  (:object            BaseObjectBuilder ((slots :- HashTable)))
+  (:class             ClassBuilder ())
+  (:object            BaseObjectBuilder ((slots :- SlotOffsets)))
   (interface-instance InterfaceInstanceBuilder ())
+  (Table::template    HashTableBuilder ((descriptor :- interface-descriptor))))
 
-  ;; the inner hash table zoo
-  (HashTable      HashTableBuilder ())
-  (hash-table     GenericHashTableBuilder ())
-  (gc-hash-table  GCHashTableBuilder ())
-  (eq-hash-table  EqHashTableBuilder ())
-  (eqv-hash-table EqvHashTableBuilder ())
-  (symbol-hash-table SymbolHashTableBuilder ())
-  (string-hash-table StringHashTableBuilder ())
-  (immediate-hash-table ImmediateHashTableBuilder ())
-  ;; TODO builtin composite objects for binary deserialization
-  )
+;; Backend classes select the storage constructor. The enclosing interface
+;; selects the concrete Table instance independently of that choice.
+(defstruct TableEntries
+  ((table  :- HashTable)
+   (anchor :- Anchor)))
+
+(defrules def-table-builder ()
+  ;; Check the key before invoking a backend with a restricted domain.
+  ((_ backend (builder key-type) constructor option ...)
+   (begin
+     (defstruct (builder TableEntries) () final: #t)
+     (defmethod {push! builder}
+       (lambda (self val hint ctx)
+         (self.table.set! (: (resolve-hint! hint ctx) key-type) val))
+       interface: ObjectBuilder)
+     (def-table-builder backend builder constructor option ...)))
+  ((_ backend builder constructor option ...)
+   (implement MetaConstructor backend
+     (new (lambda (self klass anchor hint)
+            (let (size (and (fixnum? hint) hint))
+              (ObjectBuilder (builder (constructor size: size option ...) anchor))))))))
+
+(def-table-builder hash-table     TableEntries make-hash-table)
+(def-table-builder gc-hash-table  TableEntries make-hash-table-eq)
+(def-table-builder eq-hash-table  TableEntries make-hash-table-eq seed: 0)
+(def-table-builder eqv-hash-table TableEntries make-hash-table-eqv)
+(def-table-builder symbol-hash-table (SymbolicEntries :symbolic)
+  make-hash-table test: eq? hash: symbolic-hash)
+(def-table-builder string-hash-table (StringEntries :string)
+  make-hash-table test: string=? hash: string-hash)
+(def-table-builder immediate-hash-table (ImmediateEntries :immediate)
+  make-hash-table-immediate)
 
 (defmethod {:init! ClassBuilder}
   (lambda (self klass anchor hint)
@@ -201,22 +223,21 @@
       => (lambda (tab)
            (set! self.slots tab)))
      (else
-      (let* ((tab (make-hash-table))
-               (slot-vector (class-type-slot-vector klass))
-               (slot-vector-len (##vector-length slot-vector)))
-          (let loop ((i 1 :- :fixnum))
-
-            (if (fx< i slot-vector-len)
-              (let* ((slot (##vector-ref slot-vector i))
-                     (slot-str (symbol->string slot))
-                     (slot-key (string->keyword slot-str)))
-                (hash-put! tab slot i)
-                (hash-put! tab slot-str i)
-                (hash-put! tab slot-key i)
-                (loop (fx+ i 1)))
-              (begin
-                (class-type-properties-put! klass serde-slots: tab)
-                (set! self.slots tab)))))))))
+      (let* ((tab (:> SlotOffsets (make-hash-table)))
+             (slot-vector (class-type-slot-vector klass))
+             (slot-vector-len (##vector-length slot-vector)))
+        (let loop ((i 1 :- :fixnum))
+          (if (fx< i slot-vector-len)
+            (let* ((slot (##vector-ref slot-vector i))
+                   (slot-str (symbol->string slot))
+                   (slot-key (string->keyword slot-str)))
+              (tab.set! slot i)
+              (tab.set! slot-str i)
+              (tab.set! slot-key i)
+              (loop (fx+ i 1)))
+            (begin
+              (class-type-properties-put! klass serde-slots: tab)
+              (set! self.slots tab)))))))))
 
 (defmethod {:init! InterfaceInstanceBuilder}
   (lambda (self klass anchor hint)
@@ -225,37 +246,8 @@
 
 (defmethod {:init! HashTableBuilder}
   (lambda (self klass anchor hint)
+    (set! self.descriptor (agetq interface-descriptor: (class-type-properties klass)))
     (set! self.anchor anchor)))
-
-(defmethod {:init! GenericHashTableBuilder}
-  (lambda (self klass anchor hint)
-    (let (size (if (fixnum? hint) hint #f))
-      (set! self.object (make-hash-table size: size))
-      (set! self.anchor anchor))))
-
-(defmethod {:init! EqHashTableBuilder}
-  (lambda (self klass anchor hint)
-    (let (size (if (fixnum? hint) hint #f))
-      (set! self.object (make-hash-table-eq size: size))
-      (set! self.anchor anchor))))
-
-(defmethod {:init! EqvHashTableBuilder}
-  (lambda (self klass anchor hint)
-    (let (size (if (fixnum? hint) hint #f))
-      (set! self.object (make-hash-table-eqv size: size))
-      (set! self.anchor anchor))))
-
-(defmethod {:init! GCHashTableBuilder}
-  EqHashTableBuilder:::init!)
-
-(defmethod {:init! SymbolHashTableBuilder}
-  EqHashTableBuilder:::init!)
-
-(defmethod {:init! StringHashTableBuilder}
-  GenericHashTableBuilder:::init!)
-
-(defmethod {:init! ImmediateHashTableBuilder}
-  EqvHashTableBuilder:::init!)
 
 (defmethod {finish! BasicBuilder}
   (lambda (self)
@@ -318,23 +310,15 @@
         (if (or (eq? hint 'object)
                 (eq? hint 'object:)
                 (equal? hint "object"))
-          (set! self.object (: val HashTable))
-          (runtime-contract-violation! ClassBuilder::push! (hint: object) hint))))))
-  (GenericHashTableBuilder
+          (set! self.object (cast self.descriptor (: val Table::template)))
+          (runtime-contract-violation! HashTableBuilder::push! (hint: object) hint))))))
+  (TableEntries
    (push!
     (lambda (self val hint ctx)
-      (let (hint (resolve-hint! hint ctx))
-        (using (ht self.object :- HashTable)
-          (ht.set! hint val))))))
-  (EqHashTableBuilder
-   (push!
-    HashTableBuilder::std/serde/interface::ObjectBuilder::push!))
-  (EqvHashTableBuilder
-   (push!
-    HashTableBuilder::std/serde/interface::ObjectBuilder::push!))
-  (GCHashTableBuilder
-   (push!
-    HashTableBuilder::std/serde/interface::ObjectBuilder::push!)))
+      (self.table.set! (resolve-hint! hint ctx) val)))
+   (finish!
+    (lambda (self)
+      (self.anchor.set! self.table)))))
 
 (defrule (do-vector-resolve vec ctx start
                             v-len v-ref v-set!)
@@ -353,8 +337,17 @@
         (loop (fx+ i 1))))))
 
 
+;; A value can be an anchor during parsing. Check both components against
+;; the concrete table's contracts once their references have been resolved.
+(def {K V} (resolve-table! (ht  : (Table K V))
+                           (ctx : ReadContext))
+  => :void
+  (ht.for-each
+   (lambda (k v)
+     (ht.set! (resolve! k ctx) (resolve! v ctx)))))
+
 (implement ObjectDeserializer
-  (class
+  (:class
    (resolve!  void)
    (untaint! void))
   (interface-instance
@@ -365,18 +358,22 @@
    (untaint!
     (lambda (self seen)
       (untaint! self.object seen))))
-  (HashTable
+  (Table::template
    (resolve!
     (lambda (self ctx)
-      (self.for-each
-       (lambda (k v)
-	 (self.set! (resolve! k ctx) (resolve! v ctx))))))
+      (resolve-table! self ctx)))
    (untaint!
     (lambda (self seen)
       (self.for-each
        (lambda (k v)
 	 (untaint! k seen)
 	 (untaint! v seen))))))
+  (HashTable
+   (resolve!
+    (lambda (self ctx)
+      (self.for-each
+       (lambda (k v)
+         (self.set! (resolve! k ctx) (resolve! v ctx)))))))
   ;; builtins
   (:pair
    (resolve!
@@ -461,7 +458,8 @@
       (set! top.this inst)
       inst)))
 
-(def (new-anchor (index : :fixnum) (dict :- HashTable))
+(def (new-anchor (index : :fixnum)
+                 (dict  : (Maybe AnchorTable)))
   => Anchor
   (using (ext (BasicAnchor #f index #!void #f #f dict) : BasicAnchor)
     (let (inst (Anchor ext))
@@ -476,7 +474,7 @@
       inst)))
 
 ;; object constructors
-(def (object-builder-for-class (klass : class)
+(def (object-builder-for-class (klass : :class)
                                (anchor : Anchor)
                                (hint : :t))
   => ObjectBuilder
@@ -545,11 +543,10 @@
            intern-symbol:   (intern-symbol   : :procedure)
            intern-keyword:  (intern-keyword  : :procedure)
            dag:             (dag?            : :boolean := #f))
-    (set! self.dict (make-hash-table-eqv))
+    (set! self.dict (:> AnchorTable (make-hash-table-eqv)))
     (set! self.methods (if dag? __dag-deserializer __deserializer))
-    (set! self.classes (make-hash-table))
+    (set! self.classes (:> ClassTable (make-hash-table-string)))
     (set! self.allow-class? allow-class)
-    (set! self.procedures (make-hash-table))
     (set! self.allow-procedure? allow-procedure)
     (set! self.intern-symbol intern-symbol)
     (set! self.intern-keyword intern-keyword)))

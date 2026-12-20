@@ -1,6 +1,7 @@
 (import :std/test
         :std/error
         :std/text/pregexp
+        (only-in ./address/types DNSAddress-port)
         ./url)
 
 (export url-constructor-test
@@ -44,6 +45,15 @@
 
 (def url-constructor-test
   (test-suite "URL from string"
+    (test-case "Protocol ports"
+      (def (port url) (DNSAddress-port (URL-address (URL url))))
+      (check (port "http://example.org") => 80)
+      (check (port "ws://example.org") => 80)
+      (check (port "https://example.org") => 443)
+      (check (port "wss://example.org") => 443)
+      (check (port "ws://example.org:8080") => 8080)
+      (check-exception (URL "unknown://example.org") ContractViolation?))
+
     (test-case "Well-formed URL"
       (check-well-formed-URLs "http://www.example.com/api/v1/users?id=42#section2" ; complete URL string
                               "www.example.com/api/v1/users?id=42#section2" ; empty proto
@@ -94,6 +104,13 @@
       (check-query "http://example.com/api/users?old_param=1"
                    '(("new_param" . "2"))
                    "http://example.com/api/users?new_param=2"))
+
+    (test-case "Repeated flags and values"
+      (check-query "http://example.com/"
+                   '(("k" . #f) ("k" . "") ("k" . "a b"))
+                   "http://example.com/?k&k=&k=a+b")
+      (check-exception (URL-with-query (URL "http://example.com/") '(("k" . 42)))
+                       contract-violation-error?))
 
     (test-case "Remove query params with empty list"
       (check-query "http://example.com/api/users?delete=me"

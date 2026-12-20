@@ -107,17 +107,17 @@
        [ma mb]))
 
    (def (renewal-connection-metadata (conn : Connection))
-     => :list
+     => List
      [(conn.network) (conn.address) (conn.peer) (conn.peer-address) (conn.direction)])
 
-   (def (renewal-stream-identities (streams : :list))
-     => :list
+   (def (renewal-stream-identities (streams : List))
+     => List
      (map (lambda ((stream : Stream))
             [stream (stream.connection) (stream.id) (stream.direction)
                     (stream.protocol) (stream.reader) (stream.writer)])
           streams))
 
-   (def (renewal-check-identities! (snapshots : :list))
+   (def (renewal-check-identities! (snapshots : List))
      => :void
      (for-each
        (lambda (snapshot)
@@ -173,7 +173,7 @@
    (def (renewal-inject! (conn   : Connection)
                          (type   : :fixnum)
                          (id     : :integer)
-                         (fields : :list))
+                         (fields : List))
      => :void
      (using (impl (interface-instance-object conn) :- NetworkConnection)
        (let (work

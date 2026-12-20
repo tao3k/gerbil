@@ -6,7 +6,23 @@ namespace: #f
          (%#export #t)
          (%#define-runtime
           raise-contract-violation-error
-          raise-contract-violation-error)
+          raise-contract-violation-error
+          mutable:
+          #t
+          type:
+          (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
+                  (%#let-values
+                   (((_g180261_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote :procedure)
+                             (%#quote #f)
+                             (%#call (%#ref gx#import-module)
+                                     (%#quote (:gerbil/core/mop
+                                               MOP-system-classes)))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180261_))))
          (%#begin (%#begin-syntax
                    (%#call (%#ref load-module)
                            (%#quote "gerbil/runtime/util~1")))
@@ -15,11 +31,25 @@ namespace: #f
          (%#define-syntax __lock-inline! |[:0:]#__lock-inline!|)
          (%#define-syntax __unlock-inline! |[:0:]#__unlock-inline!|)
          (%#define-syntax __do-inline-lock! |[:0:]#__do-inline-lock!|)
-         (%#define-runtime displayln displayln)
-         (%#define-runtime display* display*)
+         (%#define-runtime
+          displayln
+          displayln
+          type:
+          (%#ref gerbil/runtime/util~0~types#displayln))
+         (%#define-runtime
+          display*
+          display*
+          type:
+          (%#ref gerbil/runtime/util~0~types#display*))
          (%#define-syntax @file-newer? |[:0:]#@file-newer?|)
          (%#define-runtime __file-newer? __file-newer?)
-         (%#define-runtime file-newer? file-newer? macro: @file-newer?)
+         (%#define-runtime
+          file-newer?
+          file-newer?
+          type:
+          (%#ref gerbil/runtime/util~0~types#file-newer?)
+          macro:
+          @file-newer?)
          (%#define-syntax @create-directory* |[:0:]#@create-directory*|)
          (%#begin (%#define-runtime
                    __create-directory*__%
@@ -37,6 +67,8 @@ namespace: #f
                            (%#define-runtime
                             create-directory*
                             create-directory*
+                            type:
+                            (%#ref gerbil/runtime/util~0~types#create-directory*)
                             macro:
                             @create-directory*)))
          (%#define-syntax @move-file |[:0:]#@move-file|)
@@ -48,175 +80,3083 @@ namespace: #f
                            (%#define-runtime
                             move-file
                             move-file
+                            type:
+                            (%#ref gerbil/runtime/util~0~types#move-file)
                             macro:
                             @move-file)))
          (%#define-runtime absent-obj absent-obj)
          (%#define-runtime absent-value absent-value)
-         (%#define-runtime true true)
-         (%#define-runtime true? true?)
-         (%#define-runtime false false)
-         (%#define-runtime void void)
-         (%#define-runtime void? void?)
-         (%#define-runtime dssl-object? dssl-object?)
-         (%#define-runtime dssl-key-object? dssl-key-object?)
-         (%#define-runtime dssl-rest-object? dssl-rest-object?)
-         (%#define-runtime dssl-optional-object? dssl-optional-object?)
-         (%#define-runtime immediate? immediate?)
-         (%#define-runtime nonnegative-fixnum? nonnegative-fixnum?)
-         (%#define-runtime pair-or-null? pair-or-null?)
-         (%#define-runtime values-count values-count)
+         (%#define-runtime
+          true
+          true
+          type:
+          (%#ref gerbil/runtime/util~0~types#true))
+         (%#define-runtime
+          true?
+          true?
+          type:
+          (%#ref gerbil/runtime/util~0~types#true?))
+         (%#define-runtime
+          false
+          false
+          type:
+          (%#ref gerbil/runtime/util~0~types#false))
+         (%#define-runtime
+          void
+          void
+          type:
+          (%#ref gerbil/runtime/util~0~types#void))
+         (%#define-runtime
+          void?
+          void?
+          type:
+          (%#ref gerbil/runtime/util~0~types#void?))
+         (%#define-runtime
+          dssl-object?
+          dssl-object?
+          type:
+          (%#ref gerbil/runtime/util~0~types#dssl-object?))
+         (%#define-runtime
+          dssl-key-object?
+          dssl-key-object?
+          type:
+          (%#ref gerbil/runtime/util~0~types#dssl-key-object?))
+         (%#define-runtime
+          dssl-rest-object?
+          dssl-rest-object?
+          type:
+          (%#ref gerbil/runtime/util~0~types#dssl-rest-object?))
+         (%#define-runtime
+          dssl-optional-object?
+          dssl-optional-object?
+          type:
+          (%#ref gerbil/runtime/util~0~types#dssl-optional-object?))
+         (%#define-runtime
+          immediate?
+          immediate?
+          type:
+          (%#ref gerbil/runtime/util~0~types#immediate?))
+         (%#define-syntax definteger-predicates |[:0:]#definteger-predicates|)
+         (%#define-runtime
+          u8?
+          u8?
+          type:
+          (%#ref gerbil/runtime/util~0~types#u8?))
+         (%#define-runtime
+          s8?
+          s8?
+          type:
+          (%#ref gerbil/runtime/util~0~types#s8?))
+         (%#define-runtime
+          u16?
+          u16?
+          type:
+          (%#ref gerbil/runtime/util~0~types#u16?))
+         (%#define-runtime
+          s16?
+          s16?
+          type:
+          (%#ref gerbil/runtime/util~0~types#s16?))
+         (%#define-runtime
+          u32?
+          u32?
+          type:
+          (%#ref gerbil/runtime/util~0~types#u32?))
+         (%#define-runtime
+          s32?
+          s32?
+          type:
+          (%#ref gerbil/runtime/util~0~types#s32?))
+         (%#define-runtime
+          u64?
+          u64?
+          type:
+          (%#ref gerbil/runtime/util~0~types#u64?))
+         (%#define-runtime
+          s64?
+          s64?
+          type:
+          (%#ref gerbil/runtime/util~0~types#s64?))
+         (%#define-runtime
+          pair-or-null?
+          pair-or-null?
+          type:
+          (%#ref gerbil/runtime/util~0~types#pair-or-null?))
+         (%#define-runtime
+          values-count
+          values-count
+          type:
+          (%#ref gerbil/runtime/util~0~types#values-count))
          (%#define-syntax @values-ref |[:0:]#@values-ref|)
          (%#define-runtime __values-ref __values-ref)
-         (%#define-runtime values-ref values-ref macro: @values-ref)
-         (%#define-runtime values->list values->list)
+         (%#define-runtime
+          values-ref
+          values-ref
+          type:
+          (%#ref gerbil/runtime/util~0~types#values-ref)
+          macro:
+          @values-ref)
+         (%#define-runtime
+          values->list
+          values->list
+          type:
+          (%#ref gerbil/runtime/util~0~types#values->list))
          (%#define-syntax @foldl1 |[:0:]#@foldl1|)
-         (%#define-runtime __foldl1 __foldl1)
-         (%#define-runtime foldl1 foldl1 macro: @foldl1)
+         (%#define-runtime
+          __foldl1
+          __foldl1
+          checked-entry:
+          (%#quote-syntax foldl1)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__foldl1))
+         (%#define-runtime
+          foldl1
+          foldl1
+          type:
+          (%#ref gerbil/runtime/util~0~types#foldl1)
+          macro:
+          @foldl1)
          (%#define-syntax @foldl2 |[:0:]#@foldl2|)
-         (%#define-runtime __foldl2 __foldl2)
-         (%#define-runtime foldl2 foldl2 macro: @foldl2)
+         (%#define-runtime
+          __foldl2
+          __foldl2
+          checked-entry:
+          (%#quote-syntax foldl2)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__foldl2))
+         (%#define-runtime
+          foldl2
+          foldl2
+          type:
+          (%#ref gerbil/runtime/util~0~types#foldl2)
+          macro:
+          @foldl2)
+         (%#define-syntax @foldl__case0 |[:0:]#@foldl__case0|)
+         (%#define-runtime
+          __foldl__case0
+          __foldl__case0
+          checked-entry:
+          (%#quote-syntax foldl__case0)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__foldl__case0))
+         (%#define-runtime
+          foldl__case0
+          foldl__case0
+          type:
+          (%#ref gerbil/runtime/util~0~types#foldl__case0)
+          macro:
+          @foldl__case0)
+         (%#define-syntax @foldl__case1 |[:0:]#@foldl__case1|)
+         (%#define-runtime
+          __foldl__case1
+          __foldl__case1
+          checked-entry:
+          (%#quote-syntax foldl__case1)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__foldl__case1))
+         (%#define-runtime
+          foldl__case1
+          foldl__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#foldl__case1)
+          macro:
+          @foldl__case1)
+         (%#define-syntax @foldl |[:0:]#@foldl|)
          (%#begin (%#define-runtime foldl__0 foldl__0)
                   (%#define-runtime foldl__1 foldl__1)
-                  (%#define-runtime foldl foldl))
+                  (%#define-runtime foldl__2 foldl__2)
+                  (%#define-runtime
+                   foldl
+                   foldl
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#foldl)
+                   macro:
+                   @foldl))
          (%#define-syntax @foldl* |[:0:]#@foldl*|)
          (%#define-runtime __foldl* __foldl*)
-         (%#define-runtime foldl* foldl* macro: @foldl*)
+         (%#define-runtime
+          foldl*
+          foldl*
+          type:
+          (%#ref gerbil/runtime/util~0~types#foldl*)
+          macro:
+          @foldl*)
          (%#define-syntax @foldr1 |[:0:]#@foldr1|)
-         (%#define-runtime __foldr1 __foldr1)
-         (%#define-runtime foldr1 foldr1 macro: @foldr1)
+         (%#define-runtime
+          __foldr1
+          __foldr1
+          checked-entry:
+          (%#quote-syntax foldr1)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__foldr1))
+         (%#define-runtime
+          foldr1
+          foldr1
+          type:
+          (%#ref gerbil/runtime/util~0~types#foldr1)
+          macro:
+          @foldr1)
          (%#define-syntax @foldr2 |[:0:]#@foldr2|)
-         (%#define-runtime __foldr2 __foldr2)
-         (%#define-runtime foldr2 foldr2 macro: @foldr2)
+         (%#define-runtime
+          __foldr2
+          __foldr2
+          checked-entry:
+          (%#quote-syntax foldr2)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__foldr2))
+         (%#define-runtime
+          foldr2
+          foldr2
+          type:
+          (%#ref gerbil/runtime/util~0~types#foldr2)
+          macro:
+          @foldr2)
+         (%#define-syntax @foldr__case0 |[:0:]#@foldr__case0|)
+         (%#define-runtime
+          __foldr__case0
+          __foldr__case0
+          checked-entry:
+          (%#quote-syntax foldr__case0)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__foldr__case0))
+         (%#define-runtime
+          foldr__case0
+          foldr__case0
+          type:
+          (%#ref gerbil/runtime/util~0~types#foldr__case0)
+          macro:
+          @foldr__case0)
+         (%#define-syntax @foldr__case1 |[:0:]#@foldr__case1|)
+         (%#define-runtime
+          __foldr__case1
+          __foldr__case1
+          checked-entry:
+          (%#quote-syntax foldr__case1)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__foldr__case1))
+         (%#define-runtime
+          foldr__case1
+          foldr__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#foldr__case1)
+          macro:
+          @foldr__case1)
+         (%#define-syntax @foldr |[:0:]#@foldr|)
          (%#begin (%#define-runtime foldr__0 foldr__0)
                   (%#define-runtime foldr__1 foldr__1)
-                  (%#define-runtime foldr foldr))
+                  (%#define-runtime foldr__2 foldr__2)
+                  (%#define-runtime
+                   foldr
+                   foldr
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#foldr)
+                   macro:
+                   @foldr))
          (%#define-syntax @foldr* |[:0:]#@foldr*|)
          (%#define-runtime __foldr* __foldr*)
-         (%#define-runtime foldr* foldr* macro: @foldr*)
+         (%#define-runtime
+          foldr*
+          foldr*
+          type:
+          (%#ref gerbil/runtime/util~0~types#foldr*)
+          macro:
+          @foldr*)
          (%#define-runtime remove-nulls! remove-nulls!)
-         (%#define-runtime append1! append1!)
+         (%#define-runtime
+          append1!
+          append1!
+          type:
+          (%#ref gerbil/runtime/util~0~types#append1!))
          (%#define-syntax @append-reverse-until |[:0:]#@append-reverse-until|)
          (%#define-runtime __append-reverse-until __append-reverse-until)
          (%#define-runtime
           append-reverse-until
           append-reverse-until
+          type:
+          (%#ref gerbil/runtime/util~0~types#append-reverse-until)
           macro:
           @append-reverse-until)
+         (%#define-syntax @box-of?__case0 |[:0:]#@box-of?__case0|)
+         (%#define-runtime __box-of?__case0 __box-of?__case0)
+         (%#define-runtime
+          box-of?__case0
+          box-of?__case0
+          type:
+          (%#ref gerbil/runtime/util~0~types#box-of?__case0)
+          macro:
+          @box-of?__case0)
+         (%#define-syntax @box-of?__case1 |[:0:]#@box-of?__case1|)
+         (%#define-runtime __box-of?__case1 __box-of?__case1)
+         (%#define-runtime
+          box-of?__case1
+          box-of?__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#box-of?__case1)
+          macro:
+          @box-of?__case1)
+         (%#define-syntax @box-of? |[:0:]#@box-of?|)
+         (%#begin (%#define-runtime box-of?__0 box-of?__0)
+                  (%#define-runtime box-of?__1 box-of?__1)
+                  (%#define-runtime
+                   box-of?
+                   box-of?
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#box-of?)
+                   macro:
+                   @box-of?))
+         (%#define-syntax @pair-of?__case0 |[:0:]#@pair-of?__case0|)
+         (%#define-runtime __pair-of?__case0 __pair-of?__case0)
+         (%#define-runtime
+          pair-of?__case0
+          pair-of?__case0
+          type:
+          (%#ref gerbil/runtime/util~0~types#pair-of?__case0)
+          macro:
+          @pair-of?__case0)
+         (%#define-syntax @pair-of?__case1 |[:0:]#@pair-of?__case1|)
+         (%#define-runtime __pair-of?__case1 __pair-of?__case1)
+         (%#define-runtime
+          pair-of?__case1
+          pair-of?__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#pair-of?__case1)
+          macro:
+          @pair-of?__case1)
+         (%#define-syntax @pair-of? |[:0:]#@pair-of?|)
+         (%#begin (%#define-runtime pair-of?__0 pair-of?__0)
+                  (%#define-runtime pair-of?__1 pair-of?__1)
+                  (%#define-runtime
+                   pair-of?
+                   pair-of?
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#pair-of?)
+                   macro:
+                   @pair-of?))
+         (%#define-syntax @list-of?__case0 |[:0:]#@list-of?__case0|)
+         (%#define-runtime __list-of?__case0 __list-of?__case0)
+         (%#define-runtime
+          list-of?__case0
+          list-of?__case0
+          type:
+          (%#ref gerbil/runtime/util~0~types#list-of?__case0)
+          macro:
+          @list-of?__case0)
+         (%#define-syntax @list-of?__case1 |[:0:]#@list-of?__case1|)
+         (%#define-runtime __list-of?__case1 __list-of?__case1)
+         (%#define-runtime
+          list-of?__case1
+          list-of?__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#list-of?__case1)
+          macro:
+          @list-of?__case1)
+         (%#define-syntax @list-of? |[:0:]#@list-of?|)
+         (%#begin (%#define-runtime list-of?__0 list-of?__0)
+                  (%#define-runtime list-of?__1 list-of?__1)
+                  (%#define-runtime
+                   list-of?
+                   list-of?
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#list-of?)
+                   macro:
+                   @list-of?))
+         (%#define-syntax @vector-of?__case0 |[:0:]#@vector-of?__case0|)
+         (%#define-runtime __vector-of?__case0 __vector-of?__case0)
+         (%#define-runtime
+          vector-of?__case0
+          vector-of?__case0
+          type:
+          (%#ref gerbil/runtime/util~0~types#vector-of?__case0)
+          macro:
+          @vector-of?__case0)
+         (%#define-syntax @vector-of?__case1 |[:0:]#@vector-of?__case1|)
+         (%#define-runtime __vector-of?__case1 __vector-of?__case1)
+         (%#define-runtime
+          vector-of?__case1
+          vector-of?__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#vector-of?__case1)
+          macro:
+          @vector-of?__case1)
+         (%#define-syntax @vector-of? |[:0:]#@vector-of?|)
+         (%#begin (%#define-runtime vector-of?__0 vector-of?__0)
+                  (%#define-runtime vector-of?__1 vector-of?__1)
+                  (%#define-runtime
+                   vector-of?
+                   vector-of?
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#vector-of?)
+                   macro:
+                   @vector-of?))
+         (%#define-syntax @plist-of?__case0 |[:0:]#@plist-of?__case0|)
+         (%#define-runtime __plist-of?__case0 __plist-of?__case0)
+         (%#define-runtime
+          plist-of?__case0
+          plist-of?__case0
+          type:
+          (%#ref gerbil/runtime/util~0~types#plist-of?__case0)
+          macro:
+          @plist-of?__case0)
+         (%#define-syntax @plist-of?__case1 |[:0:]#@plist-of?__case1|)
+         (%#define-runtime __plist-of?__case1 __plist-of?__case1)
+         (%#define-runtime
+          plist-of?__case1
+          plist-of?__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#plist-of?__case1)
+          macro:
+          @plist-of?__case1)
+         (%#define-syntax @plist-of? |[:0:]#@plist-of?|)
+         (%#begin (%#define-runtime plist-of?__0 plist-of?__0)
+                  (%#define-runtime plist-of?__1 plist-of?__1)
+                  (%#define-runtime
+                   plist-of?
+                   plist-of?
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#plist-of?)
+                   macro:
+                   @plist-of?))
          (%#define-syntax @andmap1 |[:0:]#@andmap1|)
-         (%#define-runtime __andmap1 __andmap1)
-         (%#define-runtime andmap1 andmap1 macro: @andmap1)
+         (%#define-runtime
+          __andmap1
+          __andmap1
+          checked-entry:
+          (%#quote-syntax andmap1)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__andmap1))
+         (%#define-runtime
+          andmap1
+          andmap1
+          type:
+          (%#ref gerbil/runtime/util~0~types#andmap1)
+          macro:
+          @andmap1)
          (%#define-syntax @andmap2 |[:0:]#@andmap2|)
-         (%#define-runtime __andmap2 __andmap2)
-         (%#define-runtime andmap2 andmap2 macro: @andmap2)
+         (%#define-runtime
+          __andmap2
+          __andmap2
+          checked-entry:
+          (%#quote-syntax andmap2)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__andmap2))
+         (%#define-runtime
+          andmap2
+          andmap2
+          type:
+          (%#ref gerbil/runtime/util~0~types#andmap2)
+          macro:
+          @andmap2)
+         (%#define-syntax @andmap__case0 |[:0:]#@andmap__case0|)
+         (%#define-runtime
+          __andmap__case0
+          __andmap__case0
+          checked-entry:
+          (%#quote-syntax andmap__case0)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__andmap__case0))
+         (%#define-runtime
+          andmap__case0
+          andmap__case0
+          type:
+          (%#ref gerbil/runtime/util~0~types#andmap__case0)
+          macro:
+          @andmap__case0)
+         (%#define-syntax @andmap__case1 |[:0:]#@andmap__case1|)
+         (%#define-runtime
+          __andmap__case1
+          __andmap__case1
+          checked-entry:
+          (%#quote-syntax andmap__case1)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__andmap__case1))
+         (%#define-runtime
+          andmap__case1
+          andmap__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#andmap__case1)
+          macro:
+          @andmap__case1)
+         (%#define-syntax @andmap |[:0:]#@andmap|)
          (%#begin (%#define-runtime andmap__0 andmap__0)
                   (%#define-runtime andmap__1 andmap__1)
-                  (%#define-runtime andmap andmap))
+                  (%#define-runtime andmap__2 andmap__2)
+                  (%#define-runtime
+                   andmap
+                   andmap
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#andmap)
+                   macro:
+                   @andmap))
          (%#define-syntax @andmap* |[:0:]#@andmap*|)
          (%#define-runtime __andmap* __andmap*)
-         (%#define-runtime andmap* andmap* macro: @andmap*)
+         (%#define-runtime
+          andmap*
+          andmap*
+          type:
+          (%#ref gerbil/runtime/util~0~types#andmap*)
+          macro:
+          @andmap*)
          (%#define-syntax @ormap1 |[:0:]#@ormap1|)
-         (%#define-runtime __ormap1 __ormap1)
-         (%#define-runtime ormap1 ormap1 macro: @ormap1)
+         (%#define-runtime
+          __ormap1
+          __ormap1
+          checked-entry:
+          (%#quote-syntax ormap1)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__ormap1))
+         (%#define-runtime
+          ormap1
+          ormap1
+          type:
+          (%#ref gerbil/runtime/util~0~types#ormap1)
+          macro:
+          @ormap1)
          (%#define-syntax @ormap2 |[:0:]#@ormap2|)
-         (%#define-runtime __ormap2 __ormap2)
-         (%#define-runtime ormap2 ormap2 macro: @ormap2)
+         (%#define-runtime
+          __ormap2
+          __ormap2
+          checked-entry:
+          (%#quote-syntax ormap2)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__ormap2))
+         (%#define-runtime
+          ormap2
+          ormap2
+          type:
+          (%#ref gerbil/runtime/util~0~types#ormap2)
+          macro:
+          @ormap2)
+         (%#define-syntax @ormap__case0 |[:0:]#@ormap__case0|)
+         (%#define-runtime
+          __ormap__case0
+          __ormap__case0
+          checked-entry:
+          (%#quote-syntax ormap__case0)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__ormap__case0))
+         (%#define-runtime
+          ormap__case0
+          ormap__case0
+          type:
+          (%#ref gerbil/runtime/util~0~types#ormap__case0)
+          macro:
+          @ormap__case0)
+         (%#define-syntax @ormap__case1 |[:0:]#@ormap__case1|)
+         (%#define-runtime
+          __ormap__case1
+          __ormap__case1
+          checked-entry:
+          (%#quote-syntax ormap__case1)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__ormap__case1))
+         (%#define-runtime
+          ormap__case1
+          ormap__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#ormap__case1)
+          macro:
+          @ormap__case1)
+         (%#define-syntax @ormap |[:0:]#@ormap|)
          (%#begin (%#define-runtime ormap__0 ormap__0)
                   (%#define-runtime ormap__1 ormap__1)
-                  (%#define-runtime ormap ormap))
+                  (%#define-runtime ormap__2 ormap__2)
+                  (%#define-runtime
+                   ormap
+                   ormap
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#ormap)
+                   macro:
+                   @ormap))
          (%#define-syntax @ormap* |[:0:]#@ormap*|)
          (%#define-runtime __ormap* __ormap*)
-         (%#define-runtime ormap* ormap* macro: @ormap*)
+         (%#define-runtime
+          ormap*
+          ormap*
+          type:
+          (%#ref gerbil/runtime/util~0~types#ormap*)
+          macro:
+          @ormap*)
          (%#define-syntax @filter-map1 |[:0:]#@filter-map1|)
-         (%#define-runtime __filter-map1 __filter-map1)
-         (%#define-runtime filter-map1 filter-map1 macro: @filter-map1)
+         (%#define-runtime
+          __filter-map1
+          __filter-map1
+          checked-entry:
+          (%#quote-syntax filter-map1)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__filter-map1))
+         (%#define-runtime
+          filter-map1
+          filter-map1
+          type:
+          (%#ref gerbil/runtime/util~0~types#filter-map1)
+          macro:
+          @filter-map1)
          (%#define-syntax @filter-map2 |[:0:]#@filter-map2|)
-         (%#define-runtime __filter-map2 __filter-map2)
-         (%#define-runtime filter-map2 filter-map2 macro: @filter-map2)
+         (%#define-runtime
+          __filter-map2
+          __filter-map2
+          checked-entry:
+          (%#quote-syntax filter-map2)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__filter-map2))
+         (%#define-runtime
+          filter-map2
+          filter-map2
+          type:
+          (%#ref gerbil/runtime/util~0~types#filter-map2)
+          macro:
+          @filter-map2)
+         (%#define-syntax @filter-map__case0 |[:0:]#@filter-map__case0|)
+         (%#define-runtime
+          __filter-map__case0
+          __filter-map__case0
+          checked-entry:
+          (%#quote-syntax filter-map__case0)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__filter-map__case0))
+         (%#define-runtime
+          filter-map__case0
+          filter-map__case0
+          type:
+          (%#ref gerbil/runtime/util~0~types#filter-map__case0)
+          macro:
+          @filter-map__case0)
+         (%#define-syntax @filter-map__case1 |[:0:]#@filter-map__case1|)
+         (%#define-runtime
+          __filter-map__case1
+          __filter-map__case1
+          checked-entry:
+          (%#quote-syntax filter-map__case1)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__filter-map__case1))
+         (%#define-runtime
+          filter-map__case1
+          filter-map__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#filter-map__case1)
+          macro:
+          @filter-map__case1)
+         (%#define-syntax @filter-map |[:0:]#@filter-map|)
          (%#begin (%#define-runtime filter-map__0 filter-map__0)
                   (%#define-runtime filter-map__1 filter-map__1)
-                  (%#define-runtime filter-map filter-map))
+                  (%#define-runtime filter-map__2 filter-map__2)
+                  (%#define-runtime
+                   filter-map
+                   filter-map
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#filter-map)
+                   macro:
+                   @filter-map))
          (%#define-syntax @filter-map* |[:0:]#@filter-map*|)
          (%#define-runtime __filter-map* __filter-map*)
-         (%#define-runtime filter-map* filter-map* macro: @filter-map*)
+         (%#define-runtime
+          filter-map*
+          filter-map*
+          type:
+          (%#ref gerbil/runtime/util~0~types#filter-map*)
+          macro:
+          @filter-map*)
          (%#define-syntax defaget |[:0:]#defaget|)
-         (%#begin (%#define-runtime agetq__% agetq__%)
-                  (%#begin (%#define-runtime agetq__0 agetq__0)
-                           (%#define-runtime agetq agetq)))
-         (%#begin (%#define-runtime agetv__% agetv__%)
-                  (%#begin (%#define-runtime agetv__0 agetv__0)
-                           (%#define-runtime agetv agetv)))
-         (%#begin (%#define-runtime aget__% aget__%)
-                  (%#begin (%#define-runtime aget__0 aget__0)
-                           (%#define-runtime aget aget)))
-         (%#define-runtime assgetq assgetq)
-         (%#define-runtime assgetv assgetv)
-         (%#define-runtime assget assget)
+         (%#define-runtime
+          agetq__case1
+          agetq__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#agetq__case1))
+         (%#define-syntax @agetq |[:0:]#@agetq|)
+         (%#begin (%#define-runtime agetq__0 agetq__0)
+                  (%#define-runtime
+                   agetq
+                   agetq
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#agetq)
+                   macro:
+                   @agetq))
+         (%#define-runtime
+          agetq/else
+          agetq/else
+          type:
+          (%#ref gerbil/runtime/util~0~types#agetq/else))
+         (%#define-runtime
+          agetv__case1
+          agetv__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#agetv__case1))
+         (%#define-syntax @agetv |[:0:]#@agetv|)
+         (%#begin (%#define-runtime agetv__0 agetv__0)
+                  (%#define-runtime
+                   agetv
+                   agetv
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#agetv)
+                   macro:
+                   @agetv))
+         (%#define-runtime
+          agetv/else
+          agetv/else
+          type:
+          (%#ref gerbil/runtime/util~0~types#agetv/else))
+         (%#define-runtime
+          aget__case1
+          aget__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#aget__case1))
+         (%#define-syntax @aget |[:0:]#@aget|)
+         (%#begin (%#define-runtime aget__0 aget__0)
+                  (%#define-runtime
+                   aget
+                   aget
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#aget)
+                   macro:
+                   @aget))
+         (%#define-runtime
+          aget/else
+          aget/else
+          type:
+          (%#ref gerbil/runtime/util~0~types#aget/else))
+         (%#define-runtime
+          assgetq
+          assgetq
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#restore-quantified-type)
+                  (%#call (%#ref list)
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180262_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171759%_)
+                                                       (V . _%V171757%_)
+                                                       (on-miss . _%on-miss171766%_)
+                                                       (default . _%default171833%_)
+                                                       (lst . _%lst171764%_)
+                                                       (key . _%key171762%_)
+                                                       (K . _%K171755%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180263_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote K)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180262_))
+                                              (%#quote #f))))
+                                    (%#ref _g180263_)))
+                                  (%#quote K))
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180264_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171759%_)
+                                                       (V . _%V171757%_)
+                                                       (on-miss . _%on-miss171766%_)
+                                                       (default . _%default171833%_)
+                                                       (lst . _%lst171764%_)
+                                                       (key . _%key171762%_)
+                                                       (K . _%K171755%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180265_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote V)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180264_))
+                                              (%#quote #f))))
+                                    (%#ref _g180265_)))
+                                  (%#quote V))
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180266_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171759%_)
+                                                       (V . _%V171757%_)
+                                                       (on-miss . _%on-miss171766%_)
+                                                       (default . _%default171833%_)
+                                                       (lst . _%lst171764%_)
+                                                       (key . _%key171762%_)
+                                                       (K . _%K171755%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180267_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote D)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180266_))
+                                              (%#quote #f))))
+                                    (%#ref _g180267_)))
+                                  (%#quote D)))
+                  (%#call (%#ref gerbil/core/contract~TypeInfo#restore-signature)
+                          (%#call (%#ref list)
+                                  (%#call (%#ref list)
+                                          (%#call (%#ref list)
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180268_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180269_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote key)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180268_))
+                                      (%#quote #f))))
+                            (%#ref _g180269_)))
+                          (%#quote key))
+                  (%#let-values
+                   (((_g180270_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180270_))
+                  (%#quote #f)
+                  (%#quote ()))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180271_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180272_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote lst)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180271_))
+                                      (%#quote #f))))
+                            (%#ref _g180272_)))
+                          (%#quote lst))
+                  (%#let-values
+                   (((_g180273_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180273_))
+                  (%#quote #f)
+                  (%#call (%#ref list)
+                          (%#let-values
+                           (((_g180274_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180275_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote :^)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180274_))
+                                      (%#quote #f))))
+                            (%#ref _g180275_)))
+                          (%#call (%#ref list)
+                                  (%#let-values
+                                   (((_g180276_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171759%_)
+                                                       (V . _%V171757%_)
+                                                       (on-miss . _%on-miss171766%_)
+                                                       (default . _%default171833%_)
+                                                       (lst . _%lst171764%_)
+                                                       (key . _%key171762%_)
+                                                       (K . _%K171755%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180277_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote AList)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180276_))
+                                              (%#quote #f))))
+                                    (%#ref _g180277_)))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180278_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171759%_)
+                                                               (V . _%V171757%_)
+                                                               (on-miss . _%on-miss171766%_)
+                                                               (default . _%default171833%_)
+                                                               (lst . _%lst171764%_)
+                                                               (key . _%key171762%_)
+                                                               (K . _%K171755%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180279_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote K)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180278_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180279_)))
+                                          (%#quote K))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180280_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171759%_)
+                                                               (V . _%V171757%_)
+                                                               (on-miss . _%on-miss171766%_)
+                                                               (default . _%default171833%_)
+                                                               (lst . _%lst171764%_)
+                                                               (key . _%key171762%_)
+                                                               (K . _%K171755%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180281_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote V)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180280_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180281_)))
+                                          (%#quote V))))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                          (%#call (%#ref list)
+                                                  (%#let-values
+                                                   (((_g180282_)
+                                                     (%#call (%#ref gx#core-deserialize-mark)
+                                                             (%#quote (0
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                               (D . _%D171759%_)
+                               (V . _%V171757%_)
+                               (on-miss . _%on-miss171766%_)
+                               (default . _%default171833%_)
+                               (lst . _%lst171764%_)
+                               (key . _%key171762%_)
+                               (K . _%K171755%_)))
+                     (%#call (%#ref gx#current-expander-context)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                   (%#let-values
+                                                    (((_g180283_)
+                                                      (%#call (%#ref ##structure)
+                                                              (%#ref gx#syntax-quote::t)
+                                                              (%#quote :^)
+                                                              (%#quote #f)
+                                                              (%#call (%#ref gx#current-expander-context))
+                                                              (%#call (%#ref list)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                              (%#ref _g180282_))
+                      (%#quote #f))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                    (%#ref _g180283_)))
+                                                  (%#call (%#ref list)
+                                                          (%#let-values
+                                                           (((_g180284_)
+                                                             (%#call (%#ref gx#core-deserialize-mark)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                             (%#quote (0
+                                       (D . _%D171759%_)
+                                       (V . _%V171757%_)
+                                       (on-miss . _%on-miss171766%_)
+                                       (default . _%default171833%_)
+                                       (lst . _%lst171764%_)
+                                       (key . _%key171762%_)
+                                       (K . _%K171755%_)))
+                             (%#call (%#ref gx#current-expander-context)))))
+                   (%#let-values
+                    (((_g180285_)
+                      (%#call (%#ref ##structure)
+                              (%#ref gx#syntax-quote::t)
+                              (%#quote Maybe)
+                              (%#quote #f)
+                              (%#call (%#ref gx#current-expander-context))
+                              (%#call (%#ref list) (%#ref _g180284_))
+                              (%#quote #f))))
+                    (%#ref _g180285_)))
+                  (%#call (%#ref gx#datum->syntax)
+                          (%#let-values
+                           (((_g180286_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180287_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote V)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180286_))
+                                      (%#quote #f))))
+                            (%#ref _g180287_)))
+                          (%#quote V)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                  (%#call (%#ref list)
+                                          (%#call (%#ref list)
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180288_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180289_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote key)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180288_))
+                                      (%#quote #f))))
+                            (%#ref _g180289_)))
+                          (%#quote key))
+                  (%#let-values
+                   (((_g180290_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180290_))
+                  (%#quote #f)
+                  (%#quote ()))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180291_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180292_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote lst)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180291_))
+                                      (%#quote #f))))
+                            (%#ref _g180292_)))
+                          (%#quote lst))
+                  (%#let-values
+                   (((_g180293_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180293_))
+                  (%#quote #f)
+                  (%#call (%#ref list)
+                          (%#let-values
+                           (((_g180294_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180295_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote :^)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180294_))
+                                      (%#quote #f))))
+                            (%#ref _g180295_)))
+                          (%#call (%#ref list)
+                                  (%#let-values
+                                   (((_g180296_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171759%_)
+                                                       (V . _%V171757%_)
+                                                       (on-miss . _%on-miss171766%_)
+                                                       (default . _%default171833%_)
+                                                       (lst . _%lst171764%_)
+                                                       (key . _%key171762%_)
+                                                       (K . _%K171755%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180297_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote AList)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180296_))
+                                              (%#quote #f))))
+                                    (%#ref _g180297_)))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180298_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171759%_)
+                                                               (V . _%V171757%_)
+                                                               (on-miss . _%on-miss171766%_)
+                                                               (default . _%default171833%_)
+                                                               (lst . _%lst171764%_)
+                                                               (key . _%key171762%_)
+                                                               (K . _%K171755%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180299_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote K)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180298_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180299_)))
+                                          (%#quote K))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180300_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171759%_)
+                                                               (V . _%V171757%_)
+                                                               (on-miss . _%on-miss171766%_)
+                                                               (default . _%default171833%_)
+                                                               (lst . _%lst171764%_)
+                                                               (key . _%key171762%_)
+                                                               (K . _%K171755%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180301_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote V)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180300_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180301_)))
+                                          (%#quote V)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180302_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180303_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote default)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180302_))
+                                      (%#quote #f))))
+                            (%#ref _g180303_)))
+                          (%#quote default))
+                  (%#let-values
+                   (((_g180304_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180304_))
+                  (%#quote #f)
+                  (%#call (%#ref list)
+                          (%#let-values
+                           (((_g180305_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180306_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote :)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180305_))
+                                      (%#quote #f))))
+                            (%#ref _g180306_)))
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180307_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171759%_)
+                                                       (V . _%V171757%_)
+                                                       (on-miss . _%on-miss171766%_)
+                                                       (default . _%default171833%_)
+                                                       (lst . _%lst171764%_)
+                                                       (key . _%key171762%_)
+                                                       (K . _%K171755%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180308_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote D)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180307_))
+                                              (%#quote #f))))
+                                    (%#ref _g180308_)))
+                                  (%#quote D)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                          (%#call (%#ref list)
+                                                  (%#let-values
+                                                   (((_g180309_)
+                                                     (%#call (%#ref gx#core-deserialize-mark)
+                                                             (%#quote (0
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                               (D . _%D171759%_)
+                               (V . _%V171757%_)
+                               (on-miss . _%on-miss171766%_)
+                               (default . _%default171833%_)
+                               (lst . _%lst171764%_)
+                               (key . _%key171762%_)
+                               (K . _%K171755%_)))
+                     (%#call (%#ref gx#current-expander-context)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                   (%#let-values
+                                                    (((_g180310_)
+                                                      (%#call (%#ref ##structure)
+                                                              (%#ref gx#syntax-quote::t)
+                                                              (%#quote :^)
+                                                              (%#quote #f)
+                                                              (%#call (%#ref gx#current-expander-context))
+                                                              (%#call (%#ref list)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                              (%#ref _g180309_))
+                      (%#quote #f))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                    (%#ref _g180310_)))
+                                                  (%#call (%#ref list)
+                                                          (%#let-values
+                                                           (((_g180311_)
+                                                             (%#call (%#ref gx#core-deserialize-mark)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                             (%#quote (0
+                                       (D . _%D171759%_)
+                                       (V . _%V171757%_)
+                                       (on-miss . _%on-miss171766%_)
+                                       (default . _%default171833%_)
+                                       (lst . _%lst171764%_)
+                                       (key . _%key171762%_)
+                                       (K . _%K171755%_)))
+                             (%#call (%#ref gx#current-expander-context)))))
+                   (%#let-values
+                    (((_g180312_)
+                      (%#call (%#ref ##structure)
+                              (%#ref gx#syntax-quote::t)
+                              (%#quote U)
+                              (%#quote #f)
+                              (%#call (%#ref gx#current-expander-context))
+                              (%#call (%#ref list) (%#ref _g180311_))
+                              (%#quote #f))))
+                    (%#ref _g180312_)))
+                  (%#call (%#ref gx#datum->syntax)
+                          (%#let-values
+                           (((_g180313_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180314_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote V)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180313_))
+                                      (%#quote #f))))
+                            (%#ref _g180314_)))
+                          (%#quote V))
+                  (%#call (%#ref gx#datum->syntax)
+                          (%#let-values
+                           (((_g180315_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171759%_)
+                                               (V . _%V171757%_)
+                                               (on-miss . _%on-miss171766%_)
+                                               (default . _%default171833%_)
+                                               (lst . _%lst171764%_)
+                                               (key . _%key171762%_)
+                                               (K . _%K171755%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180316_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote D)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180315_))
+                                      (%#quote #f))))
+                            (%#ref _g180316_)))
+                          (%#quote D))))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                          (%#quote #f)
+                          (%#quote lambda))))
+         (%#define-runtime
+          assgetv
+          assgetv
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#restore-quantified-type)
+                  (%#call (%#ref list)
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180317_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171654%_)
+                                                       (V . _%V171652%_)
+                                                       (on-miss . _%on-miss171661%_)
+                                                       (default . _%default171728%_)
+                                                       (lst . _%lst171659%_)
+                                                       (key . _%key171657%_)
+                                                       (K . _%K171650%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180318_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote K)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180317_))
+                                              (%#quote #f))))
+                                    (%#ref _g180318_)))
+                                  (%#quote K))
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180319_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171654%_)
+                                                       (V . _%V171652%_)
+                                                       (on-miss . _%on-miss171661%_)
+                                                       (default . _%default171728%_)
+                                                       (lst . _%lst171659%_)
+                                                       (key . _%key171657%_)
+                                                       (K . _%K171650%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180320_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote V)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180319_))
+                                              (%#quote #f))))
+                                    (%#ref _g180320_)))
+                                  (%#quote V))
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180321_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171654%_)
+                                                       (V . _%V171652%_)
+                                                       (on-miss . _%on-miss171661%_)
+                                                       (default . _%default171728%_)
+                                                       (lst . _%lst171659%_)
+                                                       (key . _%key171657%_)
+                                                       (K . _%K171650%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180322_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote D)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180321_))
+                                              (%#quote #f))))
+                                    (%#ref _g180322_)))
+                                  (%#quote D)))
+                  (%#call (%#ref gerbil/core/contract~TypeInfo#restore-signature)
+                          (%#call (%#ref list)
+                                  (%#call (%#ref list)
+                                          (%#call (%#ref list)
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180323_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180324_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote key)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180323_))
+                                      (%#quote #f))))
+                            (%#ref _g180324_)))
+                          (%#quote key))
+                  (%#let-values
+                   (((_g180325_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180325_))
+                  (%#quote #f)
+                  (%#quote ()))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180326_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180327_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote lst)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180326_))
+                                      (%#quote #f))))
+                            (%#ref _g180327_)))
+                          (%#quote lst))
+                  (%#let-values
+                   (((_g180328_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180328_))
+                  (%#quote #f)
+                  (%#call (%#ref list)
+                          (%#let-values
+                           (((_g180329_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180330_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote :^)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180329_))
+                                      (%#quote #f))))
+                            (%#ref _g180330_)))
+                          (%#call (%#ref list)
+                                  (%#let-values
+                                   (((_g180331_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171654%_)
+                                                       (V . _%V171652%_)
+                                                       (on-miss . _%on-miss171661%_)
+                                                       (default . _%default171728%_)
+                                                       (lst . _%lst171659%_)
+                                                       (key . _%key171657%_)
+                                                       (K . _%K171650%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180332_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote AList)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180331_))
+                                              (%#quote #f))))
+                                    (%#ref _g180332_)))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180333_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171654%_)
+                                                               (V . _%V171652%_)
+                                                               (on-miss . _%on-miss171661%_)
+                                                               (default . _%default171728%_)
+                                                               (lst . _%lst171659%_)
+                                                               (key . _%key171657%_)
+                                                               (K . _%K171650%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180334_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote K)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180333_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180334_)))
+                                          (%#quote K))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180335_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171654%_)
+                                                               (V . _%V171652%_)
+                                                               (on-miss . _%on-miss171661%_)
+                                                               (default . _%default171728%_)
+                                                               (lst . _%lst171659%_)
+                                                               (key . _%key171657%_)
+                                                               (K . _%K171650%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180336_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote V)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180335_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180336_)))
+                                          (%#quote V))))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                          (%#call (%#ref list)
+                                                  (%#let-values
+                                                   (((_g180337_)
+                                                     (%#call (%#ref gx#core-deserialize-mark)
+                                                             (%#quote (0
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                               (D . _%D171654%_)
+                               (V . _%V171652%_)
+                               (on-miss . _%on-miss171661%_)
+                               (default . _%default171728%_)
+                               (lst . _%lst171659%_)
+                               (key . _%key171657%_)
+                               (K . _%K171650%_)))
+                     (%#call (%#ref gx#current-expander-context)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                   (%#let-values
+                                                    (((_g180338_)
+                                                      (%#call (%#ref ##structure)
+                                                              (%#ref gx#syntax-quote::t)
+                                                              (%#quote :^)
+                                                              (%#quote #f)
+                                                              (%#call (%#ref gx#current-expander-context))
+                                                              (%#call (%#ref list)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                              (%#ref _g180337_))
+                      (%#quote #f))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                    (%#ref _g180338_)))
+                                                  (%#call (%#ref list)
+                                                          (%#let-values
+                                                           (((_g180339_)
+                                                             (%#call (%#ref gx#core-deserialize-mark)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                             (%#quote (0
+                                       (D . _%D171654%_)
+                                       (V . _%V171652%_)
+                                       (on-miss . _%on-miss171661%_)
+                                       (default . _%default171728%_)
+                                       (lst . _%lst171659%_)
+                                       (key . _%key171657%_)
+                                       (K . _%K171650%_)))
+                             (%#call (%#ref gx#current-expander-context)))))
+                   (%#let-values
+                    (((_g180340_)
+                      (%#call (%#ref ##structure)
+                              (%#ref gx#syntax-quote::t)
+                              (%#quote Maybe)
+                              (%#quote #f)
+                              (%#call (%#ref gx#current-expander-context))
+                              (%#call (%#ref list) (%#ref _g180339_))
+                              (%#quote #f))))
+                    (%#ref _g180340_)))
+                  (%#call (%#ref gx#datum->syntax)
+                          (%#let-values
+                           (((_g180341_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180342_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote V)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180341_))
+                                      (%#quote #f))))
+                            (%#ref _g180342_)))
+                          (%#quote V)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                  (%#call (%#ref list)
+                                          (%#call (%#ref list)
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180343_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180344_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote key)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180343_))
+                                      (%#quote #f))))
+                            (%#ref _g180344_)))
+                          (%#quote key))
+                  (%#let-values
+                   (((_g180345_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180345_))
+                  (%#quote #f)
+                  (%#quote ()))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180346_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180347_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote lst)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180346_))
+                                      (%#quote #f))))
+                            (%#ref _g180347_)))
+                          (%#quote lst))
+                  (%#let-values
+                   (((_g180348_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180348_))
+                  (%#quote #f)
+                  (%#call (%#ref list)
+                          (%#let-values
+                           (((_g180349_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180350_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote :^)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180349_))
+                                      (%#quote #f))))
+                            (%#ref _g180350_)))
+                          (%#call (%#ref list)
+                                  (%#let-values
+                                   (((_g180351_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171654%_)
+                                                       (V . _%V171652%_)
+                                                       (on-miss . _%on-miss171661%_)
+                                                       (default . _%default171728%_)
+                                                       (lst . _%lst171659%_)
+                                                       (key . _%key171657%_)
+                                                       (K . _%K171650%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180352_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote AList)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180351_))
+                                              (%#quote #f))))
+                                    (%#ref _g180352_)))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180353_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171654%_)
+                                                               (V . _%V171652%_)
+                                                               (on-miss . _%on-miss171661%_)
+                                                               (default . _%default171728%_)
+                                                               (lst . _%lst171659%_)
+                                                               (key . _%key171657%_)
+                                                               (K . _%K171650%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180354_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote K)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180353_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180354_)))
+                                          (%#quote K))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180355_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171654%_)
+                                                               (V . _%V171652%_)
+                                                               (on-miss . _%on-miss171661%_)
+                                                               (default . _%default171728%_)
+                                                               (lst . _%lst171659%_)
+                                                               (key . _%key171657%_)
+                                                               (K . _%K171650%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180356_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote V)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180355_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180356_)))
+                                          (%#quote V)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180357_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180358_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote default)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180357_))
+                                      (%#quote #f))))
+                            (%#ref _g180358_)))
+                          (%#quote default))
+                  (%#let-values
+                   (((_g180359_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180359_))
+                  (%#quote #f)
+                  (%#call (%#ref list)
+                          (%#let-values
+                           (((_g180360_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180361_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote :)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180360_))
+                                      (%#quote #f))))
+                            (%#ref _g180361_)))
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180362_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171654%_)
+                                                       (V . _%V171652%_)
+                                                       (on-miss . _%on-miss171661%_)
+                                                       (default . _%default171728%_)
+                                                       (lst . _%lst171659%_)
+                                                       (key . _%key171657%_)
+                                                       (K . _%K171650%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180363_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote D)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180362_))
+                                              (%#quote #f))))
+                                    (%#ref _g180363_)))
+                                  (%#quote D)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                          (%#call (%#ref list)
+                                                  (%#let-values
+                                                   (((_g180364_)
+                                                     (%#call (%#ref gx#core-deserialize-mark)
+                                                             (%#quote (0
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                               (D . _%D171654%_)
+                               (V . _%V171652%_)
+                               (on-miss . _%on-miss171661%_)
+                               (default . _%default171728%_)
+                               (lst . _%lst171659%_)
+                               (key . _%key171657%_)
+                               (K . _%K171650%_)))
+                     (%#call (%#ref gx#current-expander-context)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                   (%#let-values
+                                                    (((_g180365_)
+                                                      (%#call (%#ref ##structure)
+                                                              (%#ref gx#syntax-quote::t)
+                                                              (%#quote :^)
+                                                              (%#quote #f)
+                                                              (%#call (%#ref gx#current-expander-context))
+                                                              (%#call (%#ref list)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                              (%#ref _g180364_))
+                      (%#quote #f))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                    (%#ref _g180365_)))
+                                                  (%#call (%#ref list)
+                                                          (%#let-values
+                                                           (((_g180366_)
+                                                             (%#call (%#ref gx#core-deserialize-mark)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                             (%#quote (0
+                                       (D . _%D171654%_)
+                                       (V . _%V171652%_)
+                                       (on-miss . _%on-miss171661%_)
+                                       (default . _%default171728%_)
+                                       (lst . _%lst171659%_)
+                                       (key . _%key171657%_)
+                                       (K . _%K171650%_)))
+                             (%#call (%#ref gx#current-expander-context)))))
+                   (%#let-values
+                    (((_g180367_)
+                      (%#call (%#ref ##structure)
+                              (%#ref gx#syntax-quote::t)
+                              (%#quote U)
+                              (%#quote #f)
+                              (%#call (%#ref gx#current-expander-context))
+                              (%#call (%#ref list) (%#ref _g180366_))
+                              (%#quote #f))))
+                    (%#ref _g180367_)))
+                  (%#call (%#ref gx#datum->syntax)
+                          (%#let-values
+                           (((_g180368_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180369_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote V)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180368_))
+                                      (%#quote #f))))
+                            (%#ref _g180369_)))
+                          (%#quote V))
+                  (%#call (%#ref gx#datum->syntax)
+                          (%#let-values
+                           (((_g180370_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171654%_)
+                                               (V . _%V171652%_)
+                                               (on-miss . _%on-miss171661%_)
+                                               (default . _%default171728%_)
+                                               (lst . _%lst171659%_)
+                                               (key . _%key171657%_)
+                                               (K . _%K171650%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180371_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote D)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180370_))
+                                      (%#quote #f))))
+                            (%#ref _g180371_)))
+                          (%#quote D))))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                          (%#quote #f)
+                          (%#quote lambda))))
+         (%#define-runtime
+          assget
+          assget
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#restore-quantified-type)
+                  (%#call (%#ref list)
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180372_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171549%_)
+                                                       (V . _%V171547%_)
+                                                       (on-miss . _%on-miss171556%_)
+                                                       (default . _%default171623%_)
+                                                       (lst . _%lst171554%_)
+                                                       (key . _%key171552%_)
+                                                       (K . _%K171545%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180373_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote K)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180372_))
+                                              (%#quote #f))))
+                                    (%#ref _g180373_)))
+                                  (%#quote K))
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180374_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171549%_)
+                                                       (V . _%V171547%_)
+                                                       (on-miss . _%on-miss171556%_)
+                                                       (default . _%default171623%_)
+                                                       (lst . _%lst171554%_)
+                                                       (key . _%key171552%_)
+                                                       (K . _%K171545%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180375_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote V)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180374_))
+                                              (%#quote #f))))
+                                    (%#ref _g180375_)))
+                                  (%#quote V))
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180376_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171549%_)
+                                                       (V . _%V171547%_)
+                                                       (on-miss . _%on-miss171556%_)
+                                                       (default . _%default171623%_)
+                                                       (lst . _%lst171554%_)
+                                                       (key . _%key171552%_)
+                                                       (K . _%K171545%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180377_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote D)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180376_))
+                                              (%#quote #f))))
+                                    (%#ref _g180377_)))
+                                  (%#quote D)))
+                  (%#call (%#ref gerbil/core/contract~TypeInfo#restore-signature)
+                          (%#call (%#ref list)
+                                  (%#call (%#ref list)
+                                          (%#call (%#ref list)
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180378_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180379_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote key)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180378_))
+                                      (%#quote #f))))
+                            (%#ref _g180379_)))
+                          (%#quote key))
+                  (%#let-values
+                   (((_g180380_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180380_))
+                  (%#quote #f)
+                  (%#quote ()))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180381_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180382_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote lst)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180381_))
+                                      (%#quote #f))))
+                            (%#ref _g180382_)))
+                          (%#quote lst))
+                  (%#let-values
+                   (((_g180383_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180383_))
+                  (%#quote #f)
+                  (%#call (%#ref list)
+                          (%#let-values
+                           (((_g180384_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180385_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote :^)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180384_))
+                                      (%#quote #f))))
+                            (%#ref _g180385_)))
+                          (%#call (%#ref list)
+                                  (%#let-values
+                                   (((_g180386_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171549%_)
+                                                       (V . _%V171547%_)
+                                                       (on-miss . _%on-miss171556%_)
+                                                       (default . _%default171623%_)
+                                                       (lst . _%lst171554%_)
+                                                       (key . _%key171552%_)
+                                                       (K . _%K171545%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180387_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote AList)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180386_))
+                                              (%#quote #f))))
+                                    (%#ref _g180387_)))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180388_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171549%_)
+                                                               (V . _%V171547%_)
+                                                               (on-miss . _%on-miss171556%_)
+                                                               (default . _%default171623%_)
+                                                               (lst . _%lst171554%_)
+                                                               (key . _%key171552%_)
+                                                               (K . _%K171545%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180389_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote K)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180388_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180389_)))
+                                          (%#quote K))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180390_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171549%_)
+                                                               (V . _%V171547%_)
+                                                               (on-miss . _%on-miss171556%_)
+                                                               (default . _%default171623%_)
+                                                               (lst . _%lst171554%_)
+                                                               (key . _%key171552%_)
+                                                               (K . _%K171545%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180391_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote V)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180390_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180391_)))
+                                          (%#quote V))))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                          (%#call (%#ref list)
+                                                  (%#let-values
+                                                   (((_g180392_)
+                                                     (%#call (%#ref gx#core-deserialize-mark)
+                                                             (%#quote (0
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                               (D . _%D171549%_)
+                               (V . _%V171547%_)
+                               (on-miss . _%on-miss171556%_)
+                               (default . _%default171623%_)
+                               (lst . _%lst171554%_)
+                               (key . _%key171552%_)
+                               (K . _%K171545%_)))
+                     (%#call (%#ref gx#current-expander-context)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                   (%#let-values
+                                                    (((_g180393_)
+                                                      (%#call (%#ref ##structure)
+                                                              (%#ref gx#syntax-quote::t)
+                                                              (%#quote :^)
+                                                              (%#quote #f)
+                                                              (%#call (%#ref gx#current-expander-context))
+                                                              (%#call (%#ref list)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                              (%#ref _g180392_))
+                      (%#quote #f))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                    (%#ref _g180393_)))
+                                                  (%#call (%#ref list)
+                                                          (%#let-values
+                                                           (((_g180394_)
+                                                             (%#call (%#ref gx#core-deserialize-mark)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                             (%#quote (0
+                                       (D . _%D171549%_)
+                                       (V . _%V171547%_)
+                                       (on-miss . _%on-miss171556%_)
+                                       (default . _%default171623%_)
+                                       (lst . _%lst171554%_)
+                                       (key . _%key171552%_)
+                                       (K . _%K171545%_)))
+                             (%#call (%#ref gx#current-expander-context)))))
+                   (%#let-values
+                    (((_g180395_)
+                      (%#call (%#ref ##structure)
+                              (%#ref gx#syntax-quote::t)
+                              (%#quote Maybe)
+                              (%#quote #f)
+                              (%#call (%#ref gx#current-expander-context))
+                              (%#call (%#ref list) (%#ref _g180394_))
+                              (%#quote #f))))
+                    (%#ref _g180395_)))
+                  (%#call (%#ref gx#datum->syntax)
+                          (%#let-values
+                           (((_g180396_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180397_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote V)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180396_))
+                                      (%#quote #f))))
+                            (%#ref _g180397_)))
+                          (%#quote V)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                  (%#call (%#ref list)
+                                          (%#call (%#ref list)
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180398_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180399_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote key)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180398_))
+                                      (%#quote #f))))
+                            (%#ref _g180399_)))
+                          (%#quote key))
+                  (%#let-values
+                   (((_g180400_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180400_))
+                  (%#quote #f)
+                  (%#quote ()))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180401_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180402_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote lst)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180401_))
+                                      (%#quote #f))))
+                            (%#ref _g180402_)))
+                          (%#quote lst))
+                  (%#let-values
+                   (((_g180403_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180403_))
+                  (%#quote #f)
+                  (%#call (%#ref list)
+                          (%#let-values
+                           (((_g180404_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180405_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote :^)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180404_))
+                                      (%#quote #f))))
+                            (%#ref _g180405_)))
+                          (%#call (%#ref list)
+                                  (%#let-values
+                                   (((_g180406_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171549%_)
+                                                       (V . _%V171547%_)
+                                                       (on-miss . _%on-miss171556%_)
+                                                       (default . _%default171623%_)
+                                                       (lst . _%lst171554%_)
+                                                       (key . _%key171552%_)
+                                                       (K . _%K171545%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180407_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote AList)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180406_))
+                                              (%#quote #f))))
+                                    (%#ref _g180407_)))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180408_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171549%_)
+                                                               (V . _%V171547%_)
+                                                               (on-miss . _%on-miss171556%_)
+                                                               (default . _%default171623%_)
+                                                               (lst . _%lst171554%_)
+                                                               (key . _%key171552%_)
+                                                               (K . _%K171545%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180409_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote K)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180408_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180409_)))
+                                          (%#quote K))
+                                  (%#call (%#ref gx#datum->syntax)
+                                          (%#let-values
+                                           (((_g180410_)
+                                             (%#call (%#ref gx#core-deserialize-mark)
+                                                     (%#quote (0
+                                                               (D . _%D171549%_)
+                                                               (V . _%V171547%_)
+                                                               (on-miss . _%on-miss171556%_)
+                                                               (default . _%default171623%_)
+                                                               (lst . _%lst171554%_)
+                                                               (key . _%key171552%_)
+                                                               (K . _%K171545%_)))
+                                                     (%#call (%#ref gx#current-expander-context)))))
+                                           (%#let-values
+                                            (((_g180411_)
+                                              (%#call (%#ref ##structure)
+                                                      (%#ref gx#syntax-quote::t)
+                                                      (%#quote V)
+                                                      (%#quote #f)
+                                                      (%#call (%#ref gx#current-expander-context))
+                                                      (%#call (%#ref list)
+                                                              (%#ref _g180410_))
+                                                      (%#quote #f))))
+                                            (%#ref _g180411_)))
+                                          (%#quote V)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                  (%#call (%#ref list)
+                                                          (%#call (%#ref gx#datum->syntax)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                          (%#let-values
+                           (((_g180412_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180413_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote default)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180412_))
+                                      (%#quote #f))))
+                            (%#ref _g180413_)))
+                          (%#quote default))
+                  (%#let-values
+                   (((_g180414_)
+                     (%#call (%#ref ##structure)
+                             (%#ref gx#syntax-quote::t)
+                             (%#quote required)
+                             (%#quote #f)
+                             (%#call (%#ref gx#current-expander-context))
+                             (%#quote ())
+                             (%#quote #f))))
+                   (%#ref _g180414_))
+                  (%#quote #f)
+                  (%#call (%#ref list)
+                          (%#let-values
+                           (((_g180415_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180416_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote :)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180415_))
+                                      (%#quote #f))))
+                            (%#ref _g180416_)))
+                          (%#call (%#ref gx#datum->syntax)
+                                  (%#let-values
+                                   (((_g180417_)
+                                     (%#call (%#ref gx#core-deserialize-mark)
+                                             (%#quote (0
+                                                       (D . _%D171549%_)
+                                                       (V . _%V171547%_)
+                                                       (on-miss . _%on-miss171556%_)
+                                                       (default . _%default171623%_)
+                                                       (lst . _%lst171554%_)
+                                                       (key . _%key171552%_)
+                                                       (K . _%K171545%_)))
+                                             (%#call (%#ref gx#current-expander-context)))))
+                                   (%#let-values
+                                    (((_g180418_)
+                                      (%#call (%#ref ##structure)
+                                              (%#ref gx#syntax-quote::t)
+                                              (%#quote D)
+                                              (%#quote #f)
+                                              (%#call (%#ref gx#current-expander-context))
+                                              (%#call (%#ref list)
+                                                      (%#ref _g180417_))
+                                              (%#quote #f))))
+                                    (%#ref _g180418_)))
+                                  (%#quote D)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                          (%#call (%#ref list)
+                                                  (%#let-values
+                                                   (((_g180419_)
+                                                     (%#call (%#ref gx#core-deserialize-mark)
+                                                             (%#quote (0
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                               (D . _%D171549%_)
+                               (V . _%V171547%_)
+                               (on-miss . _%on-miss171556%_)
+                               (default . _%default171623%_)
+                               (lst . _%lst171554%_)
+                               (key . _%key171552%_)
+                               (K . _%K171545%_)))
+                     (%#call (%#ref gx#current-expander-context)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                   (%#let-values
+                                                    (((_g180420_)
+                                                      (%#call (%#ref ##structure)
+                                                              (%#ref gx#syntax-quote::t)
+                                                              (%#quote :^)
+                                                              (%#quote #f)
+                                                              (%#call (%#ref gx#current-expander-context))
+                                                              (%#call (%#ref list)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                              (%#ref _g180419_))
+                      (%#quote #f))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                    (%#ref _g180420_)))
+                                                  (%#call (%#ref list)
+                                                          (%#let-values
+                                                           (((_g180421_)
+                                                             (%#call (%#ref gx#core-deserialize-mark)
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                             (%#quote (0
+                                       (D . _%D171549%_)
+                                       (V . _%V171547%_)
+                                       (on-miss . _%on-miss171556%_)
+                                       (default . _%default171623%_)
+                                       (lst . _%lst171554%_)
+                                       (key . _%key171552%_)
+                                       (K . _%K171545%_)))
+                             (%#call (%#ref gx#current-expander-context)))))
+                   (%#let-values
+                    (((_g180422_)
+                      (%#call (%#ref ##structure)
+                              (%#ref gx#syntax-quote::t)
+                              (%#quote U)
+                              (%#quote #f)
+                              (%#call (%#ref gx#current-expander-context))
+                              (%#call (%#ref list) (%#ref _g180421_))
+                              (%#quote #f))))
+                    (%#ref _g180422_)))
+                  (%#call (%#ref gx#datum->syntax)
+                          (%#let-values
+                           (((_g180423_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180424_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote V)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180423_))
+                                      (%#quote #f))))
+                            (%#ref _g180424_)))
+                          (%#quote V))
+                  (%#call (%#ref gx#datum->syntax)
+                          (%#let-values
+                           (((_g180425_)
+                             (%#call (%#ref gx#core-deserialize-mark)
+                                     (%#quote (0
+                                               (D . _%D171549%_)
+                                               (V . _%V171547%_)
+                                               (on-miss . _%on-miss171556%_)
+                                               (default . _%default171623%_)
+                                               (lst . _%lst171554%_)
+                                               (key . _%key171552%_)
+                                               (K . _%K171545%_)))
+                                     (%#call (%#ref gx#current-expander-context)))))
+                           (%#let-values
+                            (((_g180426_)
+                              (%#call (%#ref ##structure)
+                                      (%#ref gx#syntax-quote::t)
+                                      (%#quote D)
+                                      (%#quote #f)
+                                      (%#call (%#ref gx#current-expander-context))
+                                      (%#call (%#ref list) (%#ref _g180425_))
+                                      (%#quote #f))))
+                            (%#ref _g180426_)))
+                          (%#quote D))))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                          (%#quote #f)
+                          (%#quote lambda))))
          (%#define-syntax defpget |[:0:]#defpget|)
-         (%#begin (%#define-runtime pgetq__% pgetq__%)
-                  (%#begin (%#define-runtime pgetq__0 pgetq__0)
-                           (%#define-runtime pgetq pgetq)))
-         (%#begin (%#define-runtime pgetv__% pgetv__%)
-                  (%#begin (%#define-runtime pgetv__0 pgetv__0)
-                           (%#define-runtime pgetv pgetv)))
-         (%#begin (%#define-runtime pget__% pget__%)
-                  (%#begin (%#define-runtime pget__0 pget__0)
-                           (%#define-runtime pget pget)))
+         (%#define-runtime
+          pgetq__case1
+          pgetq__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#pgetq__case1))
+         (%#define-syntax @pgetq |[:0:]#@pgetq|)
+         (%#begin (%#define-runtime pgetq__0 pgetq__0)
+                  (%#define-runtime
+                   pgetq
+                   pgetq
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#pgetq)
+                   macro:
+                   @pgetq))
+         (%#define-runtime
+          pgetq/else
+          pgetq/else
+          type:
+          (%#ref gerbil/runtime/util~0~types#pgetq/else))
+         (%#define-runtime
+          pgetv__case1
+          pgetv__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#pgetv__case1))
+         (%#define-syntax @pgetv |[:0:]#@pgetv|)
+         (%#begin (%#define-runtime pgetv__0 pgetv__0)
+                  (%#define-runtime
+                   pgetv
+                   pgetv
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#pgetv)
+                   macro:
+                   @pgetv))
+         (%#define-runtime
+          pgetv/else
+          pgetv/else
+          type:
+          (%#ref gerbil/runtime/util~0~types#pgetv/else))
+         (%#define-runtime
+          pget__case1
+          pget__case1
+          type:
+          (%#ref gerbil/runtime/util~0~types#pget__case1))
+         (%#define-syntax @pget |[:0:]#@pget|)
+         (%#begin (%#define-runtime pget__0 pget__0)
+                  (%#define-runtime
+                   pget
+                   pget
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#pget)
+                   macro:
+                   @pget))
+         (%#define-runtime
+          pget/else
+          pget/else
+          type:
+          (%#ref gerbil/runtime/util~0~types#pget/else))
          (%#define-syntax @find |[:0:]#@find|)
-         (%#define-runtime __find __find)
-         (%#define-runtime find find macro: @find)
+         (%#define-runtime
+          __find
+          __find
+          checked-entry:
+          (%#quote-syntax find)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__find))
+         (%#define-runtime
+          find
+          find
+          type:
+          (%#ref gerbil/runtime/util~0~types#find)
+          macro:
+          @find)
          (%#define-syntax @memf |[:0:]#@memf|)
-         (%#define-runtime __memf __memf)
-         (%#define-runtime memf memf macro: @memf)
+         (%#define-runtime
+          __memf
+          __memf
+          checked-entry:
+          (%#quote-syntax memf)
+          type:
+          (%#ref gerbil/runtime/util~0~types#__memf))
+         (%#define-runtime
+          memf
+          memf
+          type:
+          (%#ref gerbil/runtime/util~0~types#memf)
+          macro:
+          @memf)
          (%#define-syntax defremove1 |[:0:]#defremove1|)
-         (%#define-runtime remove1 remove1)
-         (%#define-runtime remv1 remv1)
-         (%#define-runtime remq1 remq1)
-         (%#define-syntax @remf |[:0:]#@remf|)
-         (%#define-runtime __remf __remf)
-         (%#define-runtime remf remf macro: @remf)
+         (%#define-runtime
+          remove1
+          remove1
+          type:
+          (%#ref gerbil/runtime/util~0~types#remove1))
+         (%#define-runtime
+          remv1
+          remv1
+          type:
+          (%#ref gerbil/runtime/util~0~types#remv1))
+         (%#define-runtime
+          remq1
+          remq1
+          type:
+          (%#ref gerbil/runtime/util~0~types#remq1))
+         (%#define-runtime
+          remf
+          remf
+          type:
+          (%#ref gerbil/runtime/util~0~types#remf))
          (%#define-syntax @1+ |[:0:]#@1+|)
          (%#define-runtime __1+ __1+)
-         (%#define-runtime 1+ 1+ macro: @1+)
+         (%#define-runtime
+          1+
+          1+
+          type:
+          (%#ref gerbil/runtime/util~0~types#1+)
+          macro:
+          @1+)
          (%#define-syntax @1- |[:0:]#@1-|)
          (%#define-runtime __1- __1-)
-         (%#define-runtime 1- 1- macro: @1-)
+         (%#define-runtime
+          1-
+          1-
+          type:
+          (%#ref gerbil/runtime/util~0~types#1-)
+          macro:
+          @1-)
          (%#define-syntax @fx1+ |[:0:]#@fx1+|)
          (%#define-runtime __fx1+ __fx1+)
-         (%#define-runtime fx1+ fx1+ macro: @fx1+)
+         (%#define-runtime
+          fx1+
+          fx1+
+          type:
+          (%#ref gerbil/runtime/util~0~types#fx1+)
+          macro:
+          @fx1+)
          (%#define-syntax @fx1- |[:0:]#@fx1-|)
          (%#define-runtime __fx1- __fx1-)
-         (%#define-runtime fx1- fx1- macro: @fx1-)
+         (%#define-runtime
+          fx1-
+          fx1-
+          type:
+          (%#ref gerbil/runtime/util~0~types#fx1-)
+          macro:
+          @fx1-)
          (%#define-runtime fxshift fxshift)
          (%#define-runtime fx/ fx/)
          (%#define-runtime fx% fx%)
-         (%#define-runtime fx>=0? fx>=0?)
-         (%#define-runtime fx>0? fx>0?)
-         (%#define-runtime fx=0? fx=0?)
-         (%#define-runtime fx<0? fx<0?)
-         (%#define-runtime fx<=0? fx<=0?)
-         (%#define-runtime interned-symbol? interned-symbol?)
+         (%#define-runtime
+          fx>=0?
+          fx>=0?
+          type:
+          (%#ref gerbil/runtime/util~0~types#fx>=0?))
+         (%#define-runtime
+          nonnegative-fixnum?
+          nonnegative-fixnum?
+          inferred-type:
+          (%#call (%#ref gerbil/core/contract~TypeInfo#restore-signature)
+                  (%#quote ((((x required #f ())) :boolean)))
+                  (%#quote #t)
+                  (%#quote lambda)))
+         (%#define-runtime
+          fx>0?
+          fx>0?
+          type:
+          (%#ref gerbil/runtime/util~0~types#fx>0?))
+         (%#define-runtime
+          fx=0?
+          fx=0?
+          type:
+          (%#ref gerbil/runtime/util~0~types#fx=0?))
+         (%#define-runtime
+          fx<0?
+          fx<0?
+          type:
+          (%#ref gerbil/runtime/util~0~types#fx<0?))
+         (%#define-runtime
+          fx<=0?
+          fx<=0?
+          type:
+          (%#ref gerbil/runtime/util~0~types#fx<=0?))
+         (%#define-runtime
+          interned-symbol?
+          interned-symbol?
+          type:
+          (%#ref gerbil/runtime/util~0~types#interned-symbol?))
+         (%#define-runtime
+          @contract-display-as-string-port-1
+          @contract-display-as-string-port-1)
          (%#define-syntax @display-as-string |[:0:]#@display-as-string|)
-         (%#define-runtime __display-as-string __display-as-string)
+         (%#define-runtime
+          __display-as-string
+          __display-as-string
+          checked-entry:
+          (%#quote-syntax display-as-string))
          (%#define-runtime
           display-as-string
           display-as-string
+          type:
+          (%#ref gerbil/runtime/util~0~types#display-as-string)
           macro:
           @display-as-string)
          (%#begin (%#define-runtime as-string__0 as-string__0)
                   (%#define-runtime as-string__1 as-string__1)
-                  (%#define-runtime as-string as-string))
+                  (%#define-runtime
+                   as-string
+                   as-string
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#as-string)))
+         (%#define-runtime
+          string-template
+          string-template
+          type:
+          (%#ref gerbil/runtime/util~0~types#string-template))
          (%#begin (%#define-runtime make-symbol__0 make-symbol__0)
                   (%#define-runtime make-symbol__1 make-symbol__1)
-                  (%#define-runtime make-symbol make-symbol))
+                  (%#define-runtime
+                   make-symbol
+                   make-symbol
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#make-symbol)))
          (%#begin (%#define-runtime make-keyword__0 make-keyword__0)
                   (%#define-runtime make-keyword__1 make-keyword__1)
-                  (%#define-runtime make-keyword make-keyword))
-         (%#define-runtime interned-keyword? interned-keyword?)
+                  (%#define-runtime
+                   make-keyword
+                   make-keyword
+                   type:
+                   (%#ref gerbil/runtime/util~0~types#make-keyword)))
+         (%#define-runtime
+          interned-keyword?
+          interned-keyword?
+          type:
+          (%#ref gerbil/runtime/util~0~types#interned-keyword?))
          (%#define-syntax @symbol->keyword |[:0:]#@symbol->keyword|)
          (%#define-runtime __symbol->keyword __symbol->keyword)
          (%#define-runtime
           symbol->keyword
           symbol->keyword
+          type:
+          (%#ref gerbil/runtime/util~0~types#symbol->keyword)
           macro:
           @symbol->keyword)
          (%#define-syntax @keyword->symbol |[:0:]#@keyword->symbol|)
@@ -224,6 +3164,8 @@ namespace: #f
          (%#define-runtime
           keyword->symbol
           keyword->symbol
+          type:
+          (%#ref gerbil/runtime/util~0~types#keyword->symbol)
           macro:
           @keyword->symbol)
          (%#define-syntax @bytes->string |[:0:]#@bytes->string|)
@@ -237,6 +3179,8 @@ namespace: #f
                            (%#define-runtime
                             bytes->string
                             bytes->string
+                            type:
+                            (%#ref gerbil/runtime/util~0~types#bytes->string)
                             macro:
                             @bytes->string)))
          (%#define-syntax @string->bytes |[:0:]#@string->bytes|)
@@ -250,8 +3194,16 @@ namespace: #f
                            (%#define-runtime
                             string->bytes
                             string->bytes
+                            type:
+                            (%#ref gerbil/runtime/util~0~types#string->bytes)
                             macro:
                             @string->bytes)))
+         (%#define-runtime
+          @contract-substring->bytes-start-1
+          @contract-substring->bytes-start-1)
+         (%#define-runtime
+          @contract-substring->bytes-end-2
+          @contract-substring->bytes-end-2)
          (%#define-syntax @substring->bytes |[:0:]#@substring->bytes|)
          (%#begin (%#define-runtime
                    __substring->bytes__%
@@ -261,7 +3213,9 @@ namespace: #f
                             __substring->bytes__0)
                            (%#define-runtime
                             __substring->bytes
-                            __substring->bytes)))
+                            __substring->bytes
+                            checked-entry:
+                            (%#quote-syntax substring->bytes))))
          (%#begin (%#define-runtime substring->bytes__% substring->bytes__%)
                   (%#begin (%#define-runtime
                             substring->bytes__0
@@ -269,11 +3223,28 @@ namespace: #f
                            (%#define-runtime
                             substring->bytes
                             substring->bytes
+                            type:
+                            (%#ref gerbil/runtime/util~0~types#substring->bytes)
                             macro:
                             @substring->bytes)))
          (%#define-syntax @string-empty? |[:0:]#@string-empty?|)
          (%#define-runtime __string-empty? __string-empty?)
-         (%#define-runtime string-empty? string-empty? macro: @string-empty?)
+         (%#define-runtime
+          string-empty?
+          string-empty?
+          type:
+          (%#ref gerbil/runtime/util~0~types#string-empty?)
+          macro:
+          @string-empty?)
+         (%#define-runtime
+          @contract-string-index-criterion-1
+          @contract-string-index-criterion-1)
+         (%#define-runtime
+          @contract-string-index-start-2
+          @contract-string-index-start-2)
+         (%#define-runtime
+          @contract-string-index-end-3
+          @contract-string-index-end-3)
          (%#define-syntax @string-index |[:0:]#@string-index|)
          (%#begin (%#define-runtime __string-index__% __string-index__%)
                   (%#begin (%#define-runtime
@@ -282,13 +3253,19 @@ namespace: #f
                            (%#define-runtime
                             __string-index__1
                             __string-index__1)
-                           (%#define-runtime __string-index __string-index)))
+                           (%#define-runtime
+                            __string-index
+                            __string-index
+                            checked-entry:
+                            (%#quote-syntax string-index))))
          (%#begin (%#define-runtime string-index__% string-index__%)
                   (%#begin (%#define-runtime string-index__0 string-index__0)
                            (%#define-runtime string-index__1 string-index__1)
                            (%#define-runtime
                             string-index
                             string-index
+                            type:
+                            (%#ref gerbil/runtime/util~0~types#string-index)
                             macro:
                             @string-index)))
          (%#define-syntax @__string-index/char |[:0:]#@__string-index/char|)
@@ -296,6 +3273,8 @@ namespace: #f
          (%#define-runtime
           __string-index/char
           __string-index/char
+          type:
+          (%#ref gerbil/runtime/util~0~types#__string-index/char)
           macro:
           @__string-index/char)
          (%#define-syntax @__string-index/pred |[:0:]#@__string-index/pred|)
@@ -303,8 +3282,19 @@ namespace: #f
          (%#define-runtime
           __string-index/pred
           __string-index/pred
+          type:
+          (%#ref gerbil/runtime/util~0~types#__string-index/pred)
           macro:
           @__string-index/pred)
+         (%#define-runtime
+          @contract-string-rindex-criterion-1
+          @contract-string-rindex-criterion-1)
+         (%#define-runtime
+          @contract-string-rindex-start-2
+          @contract-string-rindex-start-2)
+         (%#define-runtime
+          @contract-string-rindex-end-3
+          @contract-string-rindex-end-3)
          (%#define-syntax @string-rindex |[:0:]#@string-rindex|)
          (%#begin (%#define-runtime __string-rindex__% __string-rindex__%)
                   (%#begin (%#define-runtime
@@ -313,13 +3303,19 @@ namespace: #f
                            (%#define-runtime
                             __string-rindex__1
                             __string-rindex__1)
-                           (%#define-runtime __string-rindex __string-rindex)))
+                           (%#define-runtime
+                            __string-rindex
+                            __string-rindex
+                            checked-entry:
+                            (%#quote-syntax string-rindex))))
          (%#begin (%#define-runtime string-rindex__% string-rindex__%)
                   (%#begin (%#define-runtime string-rindex__0 string-rindex__0)
                            (%#define-runtime string-rindex__1 string-rindex__1)
                            (%#define-runtime
                             string-rindex
                             string-rindex
+                            type:
+                            (%#ref gerbil/runtime/util~0~types#string-rindex)
                             macro:
                             @string-rindex)))
          (%#define-syntax @__string-rindex/char |[:0:]#@__string-rindex/char|)
@@ -327,6 +3323,8 @@ namespace: #f
          (%#define-runtime
           __string-rindex/char
           __string-rindex/char
+          type:
+          (%#ref gerbil/runtime/util~0~types#__string-rindex/char)
           macro:
           @__string-rindex/char)
          (%#define-syntax @__string-rindex/pred |[:0:]#@__string-rindex/pred|)
@@ -334,12 +3332,37 @@ namespace: #f
          (%#define-runtime
           __string-rindex/pred
           __string-rindex/pred
+          type:
+          (%#ref gerbil/runtime/util~0~types#__string-rindex/pred)
           macro:
           @__string-rindex/pred)
          (%#define-syntax @string-split |[:0:]#@string-split|)
          (%#define-runtime __string-split __string-split)
-         (%#define-runtime string-split string-split macro: @string-split)
-         (%#define-runtime string-join string-join)
+         (%#define-runtime
+          string-split
+          string-split
+          type:
+          (%#ref gerbil/runtime/util~0~types#string-split)
+          macro:
+          @string-split)
+         (%#define-syntax @string-join |[:0:]#@string-join|)
+         (%#define-runtime __string-join __string-join)
+         (%#define-runtime
+          string-join
+          string-join
+          type:
+          (%#ref gerbil/runtime/util~0~types#string-join)
+          macro:
+          @string-join)
+         (%#define-runtime
+          @contract-read-u8vector-port-1
+          @contract-read-u8vector-port-1)
+         (%#define-runtime
+          @contract-read-u8vector-start-2
+          @contract-read-u8vector-start-2)
+         (%#define-runtime
+          @contract-read-u8vector-end-3
+          @contract-read-u8vector-end-3)
          (%#define-syntax @read-u8vector |[:0:]#@read-u8vector|)
          (%#begin (%#define-runtime __read-u8vector__% __read-u8vector__%)
                   (%#begin (%#define-runtime
@@ -348,15 +3371,27 @@ namespace: #f
                            (%#define-runtime
                             __read-u8vector__1
                             __read-u8vector__1)
-                           (%#define-runtime __read-u8vector __read-u8vector)))
+                           (%#define-runtime
+                            __read-u8vector
+                            __read-u8vector
+                            checked-entry:
+                            (%#quote-syntax read-u8vector))))
          (%#begin (%#define-runtime read-u8vector__% read-u8vector__%)
                   (%#begin (%#define-runtime read-u8vector__0 read-u8vector__0)
                            (%#define-runtime read-u8vector__1 read-u8vector__1)
                            (%#define-runtime
                             read-u8vector
                             read-u8vector
+                            type:
+                            (%#ref gerbil/runtime/util~0~types#read-u8vector)
                             macro:
                             @read-u8vector)))
+         (%#define-runtime
+          @contract-write-u8vector-port-1
+          @contract-write-u8vector-port-1)
+         (%#define-runtime
+          @contract-write-u8vector-end-2
+          @contract-write-u8vector-end-2)
          (%#define-syntax @write-u8vector |[:0:]#@write-u8vector|)
          (%#begin (%#define-runtime __write-u8vector__% __write-u8vector__%)
                   (%#begin (%#define-runtime
@@ -367,7 +3402,9 @@ namespace: #f
                             __write-u8vector__1)
                            (%#define-runtime
                             __write-u8vector
-                            __write-u8vector)))
+                            __write-u8vector
+                            checked-entry:
+                            (%#quote-syntax write-u8vector))))
          (%#begin (%#define-runtime write-u8vector__% write-u8vector__%)
                   (%#begin (%#define-runtime
                             write-u8vector__0
@@ -378,10 +3415,15 @@ namespace: #f
                            (%#define-runtime
                             write-u8vector
                             write-u8vector
+                            type:
+                            (%#ref gerbil/runtime/util~0~types#write-u8vector)
                             macro:
                             @write-u8vector)))
          (%#define-syntax DBG |[:0:]#DBG|)
          (%#define-syntax DBG/1 |[:0:]#DBG/1|)
          (%#define-runtime DBG-printer DBG-printer)
-         (%#define-runtime DBG-helper DBG-helper))
+         (%#define-runtime DBG-helper DBG-helper)
+         (%#begin-syntax
+          (%#call (%#ref load-module)
+                  (%#quote "gerbil/runtime/util~0~types"))))
 (%#call (%#ref load-module) (%#quote "gerbil/runtime/util~0"))

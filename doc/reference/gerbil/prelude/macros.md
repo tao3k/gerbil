@@ -274,6 +274,41 @@ Anaphoric lets which short circuit to `#f` if any of the bindings is `#f`.
 
 This is the reader macro for `[...]`.
 
+### @template
+``` scheme
+#"text ${datum} text"
+(@template #f (text ...) datum ...)
+=> (string-template text datum text)
+
+#$tag"text ${datum} text"
+(@template tag (text ...) datum ...)
+=> (tag '(text ...) datum ...)
+```
+
+This is the reader macro for templates, which are like the template literals of JavaScript.
+
+Without a tag, the result is a string, with the values as `display` shows them:
+``` scheme
+(def name "Ada")
+#"${name} has ${(string-length name)} letters"
+=> "Ada has 3 letters"
+```
+
+A tag is a procedure or a macro, with no space between it and the text. Its first argument is the
+list of the texts, which is always one longer than the number of values:
+``` scheme
+(def (html texts . values)
+  (apply string-append (car texts)
+         (append-map (lambda (value text) [(escape-html value) text]) values (cdr texts))))
+#$html"<b>${name}</b>"  ; where escape-html is a procedure of yours
+=> (html '("<b>" "</b>") name)
+```
+
+There is exactly one datum between `${` and `}`, and it can have templates in it. A text can have
+several lines. Its escapes are those of strings, such as `\n`, `\"`, `\x41;` and a `\` at the end of
+a line, which continues it, and `\$` for a `$`, so `\${` is a literal `${`. A `#` alone, followed by
+a space, is still the last result at the REPL.
+
 ### quasiquote
 ``` scheme
 (quasiquote expr)

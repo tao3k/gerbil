@@ -90,9 +90,9 @@
 
 ;; Only the payload receives this environment; the monitor starts with an empty
 ;; environment. These bytes become C strings only at the payload exec boundary.
-(def (process-send-environment! (control     : Writer)
-                                (environment : :list)
-                                (buffer      : :u8vector))
+(def (process-send-environment! (control     :  Writer)
+                                (environment :^ (List :string))
+                                (buffer      :  :u8vector))
   => :void
   (u8vector-u32-native-set! buffer 0 (length environment))
   (control.write buffer 0 4)
@@ -162,8 +162,8 @@
 ;; On Linux, cgroup: selects a delegated cgroup v2 root. gxexec creates a
 ;; leaf per launch and waits for it to empty before reporting the payload exit.
 (def (start-process! (path : :string)
-                     (argv :~ (list-of? string?) :- :list)
-                     environment: (environment :~ (list-of? string?) :- :list :=
+                     (argv : (List :string))
+                     environment: (environment : (List :string) :=
                                   (map (lambda (entry) (string-append (car entry) "=" (cdr entry)))
                                        (get-environment-variables)))
                      directory: (directory : :string := (current-directory))

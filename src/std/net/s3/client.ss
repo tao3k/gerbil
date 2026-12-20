@@ -65,15 +65,16 @@
     (set! client.this (S3Client client))
     client.this))
 
-(def (make-client-bucket (client : s3-client-impl) (name : :string))
+(def (make-client-bucket (client : s3-client-impl)
+                         (name   : :string))
   => S3Bucket
   (S3Bucket (make-bucket client name client.region)))
 
 (defmethod {list-buckets s3-client-impl}
   (lambda (self)
-    (let (request (s3-request/error self verb: 'GET))
-      (map (lambda (name) (make-client-bucket self name))
-           (s3-bucket-names (s3-response-root (Request-content request))))))
+    (let* ((request (s3-request/error self verb: 'GET))
+           (names (s3-bucket-names (s3-response-root (Request-content request)))))
+      (map (lambda (name) (make-client-bucket self name)) names)))
   interface: S3Client)
 
 (defmethod {create-bucket! s3-client-impl}
@@ -240,14 +241,15 @@
                         ""
                         (string-append "?" query)))))
 
+;; The signer validates the query and the complete header list together.
 (def (s3-request (self : s3-client-impl)
-                 verb: (verb : :symbol := 'GET)
-                 bucket: (bucket :? :string := #f)
-                 path: (path : :string := "/")
-                 query: (query : :list := [])
-                 body: (body : :u8vector := '#u8())
-                 extra-headers: (extra-headers : :list := [])
-                 content-type: (content-type :? :string := #f))
+                 verb:          (verb          :  :symbol := 'GET)
+                 bucket:        (bucket        :? :string := #f)
+                 path:          (path          :  :string := "/")
+                 query:         (query         :^ (AList :string :t) := [])
+                 body:          (body          :  :u8vector := '#u8())
+                 extra-headers: (extra-headers :^ (AList :string :string) := [])
+                 content-type:  (content-type  :? :string := #f))
   => Request
   (when (and (fx> (u8vector-length body) 0)
              (not content-type))
@@ -262,7 +264,6 @@
                  (sha256 body)))
          (host (s3-request-host self bucket))
          (request-path (s3-request-path self bucket path))
-         (query-string (aws4-canonical-query-string query))
          (headers
           (append
            (list (cons "Host" host)
@@ -272,16 +273,13 @@
              (list (cons "Content-Type" content-type))
              [])
            extra-headers))
-         (canonical-request
-          (aws4-canonical-request
-           verb: verb
-           uri: request-path
-           query: query
-           headers: headers
-           hash: hash))
-         (authorization
-          (aws4-auth scope canonical-request timestamp headers
-                     self.secret-key self.access-key))
+         ((values query-string authorization)
+          (aws4-sign-request scope timestamp self.secret-key self.access-key
+                             verb: verb
+                             uri: request-path
+                             query: query
+                             headers: headers
+                             hash: hash))
          ;; The HTTP client emits Host from the URL; do not duplicate it.
          (wire-headers
           (cons (cons "Authorization" authorization)

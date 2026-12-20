@@ -24,7 +24,7 @@
   => :void
 
   (list-objects)
-  => :list)
+  => (List :string))
 
 (interface S3Client
   (get-bucket (name : :string))
@@ -40,4 +40,4 @@
   => :boolean
 
   (list-buckets)
-  => :list)
+  => (List S3Bucket))

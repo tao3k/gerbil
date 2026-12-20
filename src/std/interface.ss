@@ -81,135 +81,36 @@
    (let (info (syntax-local-value #'Interface))
      (interface-info-interface-descriptor info))))
 
-(defsyntax-case @interface-method-offset ()
-  ((_ Interface method)
-   (and (syntax-local-interface-info? #'Interface)
-        (identifier? #'method))
-   (let ((method (stx-e #'method))
-         (info (syntax-local-value #'Interface)))
-     (cond
-      ((interface-info-method-offset info method))
-      (else
-       (raise-syntax-error #f "unknown interface method" stx #'Interface method))))))
+;; Let the prelude bind defaults and enforce the method contract before
+;; dispatch. The prototype call works with either a raw or a wrapped receiver.
+(defsyntax-case @call-interface-method ()
+  ((_ Interface method obj arg ...)
+   (begin
+     (check-interface! stx #'Interface)
+     (let* ((info (syntax-local-value #'Interface))
+            (offset (interface-info-method-offset info (stx-e #'method))))
+       (unless offset
+         (raise-syntax-error #f "unknown interface method" stx #'Interface #'method))
+       (with-syntax ((call (list-ref (interface-info-prototype-call-macros info)
+                                     (fx- offset 2))))
+         #'(call obj arg ...))))))
 
-(defrule (@apply-prototype-method method-name method-offset arg ...)
-  (lambda (descriptor prototype receiver)
-    (if prototype
-      (let ()
-        (declare (not safe))
-        (let (method
-              (##unchecked-structure-ref
-               prototype
-               method-offset
-               #f 'method-name))
-          (method receiver arg ...)))
-      (abort!
-       (raise-cast-error 'apply-prototype-method "cannot create interface prototype"
-                         interface: descriptor
-                         object: receiver
-                         method: 'method-name)))))
-
-(defrule (@apply-prototype-method/fallback method-name method-offset fallback arg ...)
-  (lambda (descriptor prototype receiver)
-    (if prototype
-      (let ()
-        (declare (not safe))
-        (let (method
-              (##unchecked-structure-ref
-               prototype
-               method-offset
-               #f 'method-name))
-          (method receiver arg ...)))
-      (fallback receiver arg ...))))
-
-(defrule (@apply-prototype-method/object method-name method-offset arg ...)
-  (lambda (obj)
-    (declare (not safe))
-    (let* ((receiver (&interface-instance-object obj))
-           (method
-            (##unchecked-structure-ref
-             obj
-             method-offset
-             #f 'method-name)))
-      (method receiver arg ...))))
-
-;; TODO extract interface method signature and check/set argument contracts
-(defrule (@call-interface-method Interface method-name obj arg ...)
-  (with-prototype (@interface-descriptor Interface)
-    obj
-    (@apply-prototype-method
-     method
-     (@interface-method-offset Interface method)
-     arg ...)
-    (@apply-prototype-method/object
-     method
-     (@interface-method-offset Interface method)
-     arg ...)))
-
-;; TODO extract interface method signature and check/set argument contracts
 (defrules defcall-interface-method ()
   ((_ Interface method (proc obj arg ...))
    (def (proc obj arg ...)
-     (@cast (@interface-descriptor Interface)
-            obj create-prototype
-            (@apply-prototype-method
-             method
-             (@interface-method-offset Interface method)
-             arg ...)
-            (@apply-prototype-method/object
-             method
-             (@interface-method-offset Interface method)
-             arg ...))))
+     (@call-interface-method Interface method obj arg ...)))
   ((_ Interface method (proc obj arg ...) ~ Type)
    (def (proc obj arg ...) => Type
-     (~ (@cast (@interface-descriptor Interface)
-               obj create-prototype
-               (@apply-prototype-method
-                method
-                (@interface-method-offset Interface method)
-                arg ...)
-               (@apply-prototype-method/object
-                method
-                (@interface-method-offset Interface method)
-                arg ...))
-        Type))))
-
-;; TODO extract interface method signature and check/set argument contracts
-(defrules defcall-interface-method/fallback ()
-  ((_ Interface method (proc obj arg ...) fallback)
-   (def (proc obj arg ...)
-     (@cast (@interface-descriptor Interface)
-            obj try-create-prototype
-            (@apply-prototype-method/fallback
-             method
-             (@interface-method-offset Interface method)
-             fallback arg ...)
-            (@apply-prototype-method/object
-             method
-             (@interface-method-offset Interface method)
-             arg ...))))
-  ((_ Interface method-name (proc obj arg ...) fallback ~ Type)
-   (def (proc obj arg ...) => Type
-     (~ (@cast (@interface-descriptor Interface)
-               obj try-create-prototype
-               (@apply-prototype-method/fallback
-                method
-                (@interface-method-offset Interface method)
-                fallback arg ...)
-               (@apply-prototype-method/object
-                method
-                (@interface-method-offset Interface method)
-                arg ...))
-        Type))))
+     (~ (@call-interface-method Interface method obj arg ...) Type))))
 
 ;; A "class interface" is a meta interface that applies on the class,
 ;; meaning methods are invoked with a nil/#f receiver (the prototype
 ;; has none).
 ;; which in Gerbil's object system means "just grab the prototype"...
 ;; USE WITH CARE.
-(def (class-interface-prototype (klass          : class)
+(def (class-interface-prototype (klass          : :class)
 				(descriptor     : interface-descriptor)
-				(instance-class : class))
+				(instance-class : :class))
   (let (tab (class-type-interface-table klass))
     (cond
      ((__prototype-table-get tab descriptor))

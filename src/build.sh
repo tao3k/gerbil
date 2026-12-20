@@ -116,7 +116,17 @@ build_gambit() {
   feedback_low "Building Gambit in ${GERBIL_BUILD_PREFIX}/gambit"
   feedback_mid "Building core gambit"
   (cd gambit && rm -rf boot gsc-boot) || die
-  (cd gambit && m="make -j ${GERBIL_BUILD_CORES:-1}" && $m bootstrap && $m from-scratch)
+  # Both the checked-in C and the C emitted by that compiler predate
+  # host register maps. Enable register passing on the final rebuild.
+  # gsi and gsc can finish together. Run their Git index updates serially
+  # after compilation, including when bootstrapping from a submodule.
+  (cd gambit && m="make -j ${GERBIL_BUILD_CORES:-1} RC=:" &&
+    $m bootstrap DEFS_OBJ=-D___HOST_PROC_PARAMS_IN_REGS=1 &&
+    $m bootclean &&
+    $m bootstrap DEFS_OBJ=-D___HOST_PROC_PARAMS_IN_REGS=1 &&
+    $m bootclean &&
+    $m core &&
+    make -j1 deselect-gen-for-commit) || die
 
   feedback_mid "Installing Gambit to ${GERBIL_BUILD_PREFIX}"
   cp -v gambit/gsi/gsi "${GERBIL_STAGE0}/bin"
@@ -165,6 +175,23 @@ finalize_stage1 () {
   (cd "${target_bin}" && ln -sf gerbil gxc)
 }
 
+# GCC emits vzeroupper even on scalar tail jumps between Gambit hosts.
+# Keep this local to the core. Native extensions may mix AVX and legacy SSE.
+core_compile () (
+  local flags
+  flags=$(gambuild-C CORCXXFLAGS_GAMBUILD)
+  case " $flags " in
+    *" -mvzeroupper "*|*" -mno-vzeroupper "*) ;;
+    *)
+      if $(gambuild-C C_COMPILER) $(gambuild-C FLAGS_OBJ) -mno-vzeroupper \
+           -dM -E -x c /dev/null 2>/dev/null | grep -q '^#define __x86_64__ '; then
+        export CORCXXFLAGS_GAMBUILD="$flags -mno-vzeroupper"
+      fi
+      ;;
+  esac
+  "$@"
+)
+
 build_stage0 () {
   local target_bin="${GERBIL_STAGE0}/bin"
   local target_lib="${GERBIL_STAGE0}/lib"
@@ -178,7 +205,7 @@ build_stage0 () {
   find "${target_lib}" -name \*.scm > .build.stage0
 
   feedback_mid "compiling bootstrap gerbil"
-  gsi ./build/build0.scm || die
+  core_compile gsi ./build/build0.scm || die
 
   ## cleaning up
   rm -f .build.stage0
@@ -190,8 +217,6 @@ build_stage0 () {
 
 build_stage1 () {
   ## constants
-  local target_bin="${GERBIL_BUILD_PREFIX}/bin"
-  local target_lib="${GERBIL_BUILD_PREFIX}/lib"
   local target_lib_gerbil="${GERBIL_BUILD_PREFIX}/lib/gerbil"
   local target_lib_static="${GERBIL_BUILD_PREFIX}/lib/static"
 
@@ -201,7 +226,6 @@ build_stage1 () {
   ## stage1 build
   feedback_mid "preparing core build"
   mkdir -p "${target_lib_gerbil}"
-  cp -v gerbil/builtin.ssxi.ss gerbil/builtin-inline-rules.ssxi.ss "${target_lib_gerbil}"
   mkdir -p "${target_lib_static}"
 
   feedback_mid "updating gerbil version"
@@ -211,31 +235,25 @@ build_stage1 () {
   export GERBIL_HOME
 
   feedback_mid "compiling gerbil core"
-  "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build1.ss || die
+  # The bootstrap runtime and its expander must use the same procedure entries.
+  GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" GERBIL_BUILTIN_SSXI="${target_lib_gerbil}/builtin.ssxi" \
+    "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-builtin-ssxi.ss || die
+  GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" core_compile "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build1.ss || die
 
-  feedback_mid "compiling gerbil bach"
-  "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
-
-  ## unset GERBIL_HOME from its bootstrap value to avoid confusing the rest of the build
-  unset GERBIL_HOME
-
-  ## finalize build
-  feedback_mid "finalizing build ${final:+${final_string}}"
-  finalize_stage1 "${target_lib}" "${target_bin}"
+  build_stage1_bach
 }
 
 build_stage1_bach () {
   ## constants
   local target_bin="${GERBIL_BUILD_PREFIX}/bin"
   local target_lib="${GERBIL_BUILD_PREFIX}/lib"
-  local target_lib_gerbil="${GERBIL_BUILD_PREFIX}/lib/gerbil"
-  local target_lib_static="${GERBIL_BUILD_PREFIX}/lib/static"
 
   GERBIL_HOME="${GERBIL_STAGE0}" # required by boot-gxi
   export GERBIL_HOME
 
   feedback_mid "compiling gerbil bach"
-  "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
+  # Compile main against the runtime and compiler that will be linked into it.
+  core_compile env GERBIL_STAGE0="${GERBIL_BUILD_PREFIX}" "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
 
   ## unset GERBIL_HOME from its bootstrap value to avoid confusing the rest of the build
   unset GERBIL_HOME
@@ -360,7 +378,7 @@ else
          build_stage1_bach || die
          ;;
       "stage1-noopt")
-         GERBIL_NOOPT=t build_stage1 || die
+         GERBIL_BUILD_NOOPT=t build_stage1 || die
          ;;
       "stage1-debug")
          debug_stage1

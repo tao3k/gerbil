@@ -101,6 +101,16 @@
         ; Gregorian 100-ns = Unix_s × 10^7 + gregorian_epoch_offset
         (check (uuid-v6-timestamp u) => (+ (* 1645557742 10000000) 122192928000000000))))
 
+    (test-case "UUID timestamps are nonnegative exact integers"
+      (check (uuid-v6-timestamp (uuid-v6 0)) => 122192928000000000)
+      (check (uuid-v7-timestamp (uuid-v7 0)) => 0)
+      (for-each (lambda (make)
+                  (check-function make
+                    -1  =>! ContractViolation?
+                    1.0 =>! ContractViolation?
+                    1/2 =>! ContractViolation?))
+                [uuid-v6 uuid-v7]))
+
     (test-case "uuid-v6 structure"
       (let (u (uuid-v6))
         (check (uuid-version u) => 6)))
@@ -123,6 +133,14 @@
         (check (u8vector-length bytes)                                => 16)
         (check (arithmetic-shift (bitwise-and (u8vector-ref bytes 6) #xf0) -4) => 4)
         (check (bitwise-and (u8vector-ref bytes 8) #xc0)              => #x80)))
+
+    (test-case "uuid-v8 validates and copies its input"
+      (def bytes (make-u8vector uuid-length 0))
+      (check (uuid->string (uuid-v8 bytes)) => "00000000-0000-8000-8000-000000000000")
+      (check bytes => (make-u8vector uuid-length 0))
+      (check-function uuid-v8
+        (make-u8vector 15) =>! ContractViolation?
+        (make-u8vector 17) =>! ContractViolation?))
 
     (test-case "random-uuid distinct"
       (check (equal? (random-uuid) (random-uuid)) => #f))))

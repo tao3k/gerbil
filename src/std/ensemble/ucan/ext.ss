@@ -96,7 +96,7 @@
                       (protocol : :string)
                       (expire   : :integer)
                       (group    :? :string := #f))
-  => :list
+  => (List Token)
   (def canonical-issuer (ctx.normalize-did issuer))
   (def canonical-audience (if (equal? audience "*") "*" (ctx.normalize-did audience)))
   (let (anchors
@@ -109,7 +109,7 @@
                 (capability-includes? t.protocol protocol)
                 (group-capability-includes? t.group group)))))
     (cons (ctx.grant! type canonical-issuer canonical-audience protocol expire group)
-          (map (lambda ((t :- Token))
+          (map (lambda (t)
                  (ctx.delegate! t type canonical-issuer canonical-audience protocol expire group))
                anchors))))
 
@@ -120,7 +120,7 @@
                                (protocol : :string)
                                (expire   : :integer)
                                (group    :? :string := #f))
-  => :list
+  => (List Token)
   (ctx.provide! DELEGATE issuer audience protocol expire group))
 
 ;; provide tokens granting invoke capabilities from issuer to audience
@@ -130,7 +130,7 @@
                              (protocol : :string)
                              (expire   : :integer)
                              (group    :? :string := #f))
-  => :list
+  => (List Token)
   (ctx.provide! INVOKE issuer audience protocol expire group))
 
 ;; provide tokens granting broadcast capabilities from issuer to audience
@@ -139,5 +139,5 @@
                                 (protocol : :string)
                                 (expire   : :integer)
                                 (group    : :string))
-  => :list
+  => (List Token)
   (ctx.provide! BROADCAST issuer "*" protocol expire group))

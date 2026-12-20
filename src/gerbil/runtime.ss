@@ -20,8 +20,7 @@ namespace: #f
   "runtime/interface"
   "runtime/hash"
   "runtime/thread"
-  "runtime/syntax"
-  "runtime/eval"
+  "runtime/readtable"
   "runtime/repl"
   "runtime/loader"
   "runtime/init")
@@ -38,8 +37,7 @@ namespace: #f
    "runtime/interface"
    "runtime/hash"
    "runtime/thread"
-   "runtime/syntax"
-   "runtime/eval"
+   "runtime/readtable"
    "runtime/repl"
    "runtime/loader"
    "runtime/init"))

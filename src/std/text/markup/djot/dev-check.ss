@@ -36,9 +36,9 @@
      fixtures)
     count))
 
-(def (check-djot-scaling (sizes : :list := [1000 2000 4000])) => :list
+(def (check-djot-scaling (sizes : List := [1000 2000 4000])) => List
   (map
-   (lambda ((size : :fixnum)) => :list
+   (lambda ((size : :fixnum)) => List
      (unless (> size 0)
        (error "Djot check size must be positive" size))
      (let (count 0)

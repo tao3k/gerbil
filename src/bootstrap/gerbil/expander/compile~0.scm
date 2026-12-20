@@ -1,924 +1,1089 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
-  (define gerbil/expander/compile::timestamp 1789839226)
-  (begin
-    (declare (not safe))
-    (define gx#core-compile-top-syntax
-      (lambda (_%stx199151%_)
-        (let* ((_%$%e199152199159%_ _%stx199151%_)
-               (_%$%E199154199163%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e199152199159%_)))
-               (_%$%E199153199177%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e199152199159%_)
-                      (let ((_%$%e199155199167%_
-                             (gx#syntax-e _%$%e199152199159%_)))
-                        (let ((_%$%hd199156199170%_
-                               (##car _%$%e199155199167%_))
-                              (_%$%tl199157199172%_
-                               (##cdr _%$%e199155199167%_)))
-                          (let* ((_%form199175%_ _%$%hd199156199170%_)
-                                 (__self199180
-                                  (gx#syntax-local-e__0 _%form199175%_))
-                                 (__method199181
-                                  (__method-ref
-                                   __self199180
-                                   'compile-top-syntax)))
-                            (if __method199181
-                                (__method199181 __self199180 _%stx199151%_)
-                                (begin
-                                  (error '"Missing method"
-                                         __self199180
-                                         'compile-top-syntax)
-                                  '#!void)))))
-                      (_%$%E199154199163%_)))))
-          (_%$%E199153199177%_))))
-    (define gx#core-expander::compile-top-syntax
-      (lambda (_%self199100%_ _%stx199101%_)
-        (let* ((_%self199104%_ _%self199100%_)
-               (_%$%self199113199121%_ _%self199104%_)
-               (_%$%E199115199124%_
-                (lambda ()
-                  (error '"No clause matching"
-                         _%$%self199113199121%_
-                         '((core-expander _ _ K)))
-                  '#!void))
-               (_%$%K199116199137%_
-                (lambda (_%K199127%_)
-                  (let ((_%$e199129%_ (gx#stx-source _%stx199101%_)))
-                    (if _%$e199129%_
-                        (gx#stx-wrap-source
-                         (_%K199127%_ _%stx199101%_)
-                         _%$e199129%_)
-                        (_%K199127%_ _%stx199101%_)))))
-               (_%$%e199117199140%_
-                (##unchecked-structure-ref _%$%self199113199121%_ '1 '#f '#f))
-               (_%$%e199118199143%_
-                (##unchecked-structure-ref _%$%self199113199121%_ '2 '#f '#f))
-               (_%$%e199119199146%_
-                (##unchecked-structure-ref _%$%self199113199121%_ '3 '#f '#f))
-               (_%K199149%_ _%$%e199119199146%_))
-          (_%$%K199116199137%_ _%K199149%_))))
-    (__bind-method!__%
-     gx#core-expander::t
-     'compile-top-syntax
-     gx#core-expander::compile-top-syntax
-     '#f)
-    (define gx#core-compile-top-error
-      (lambda (_%stx198974%_)
-        (gx#raise-syntax-error 'compile '"Cannot compile form" _%stx198974%_)))
-    (define gx#core-compile-top-begin%
-      (lambda (_%stx198944%_)
-        (let* ((_%$%e198945198952%_ _%stx198944%_)
-               (_%$%E198947198956%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198945198952%_)))
-               (_%$%E198946198970%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198945198952%_)
-                      (let ((_%$%e198948198960%_
-                             (gx#syntax-e _%$%e198945198952%_)))
-                        (let ((_%$%hd198949198963%_
-                               (##car _%$%e198948198960%_))
-                              (_%$%tl198950198965%_
-                               (##cdr _%$%e198948198960%_)))
-                          (let ((_%body198968%_ _%$%tl198950198965%_))
-                            (cons '%#begin
-                                  (gx#stx-map1
-                                   gx#core-compile-top-syntax
-                                   _%body198968%_)))))
-                      (_%$%E198947198956%_)))))
-          (_%$%E198946198970%_))))
-    (define gx#core-compile-top-begin-syntax%
-      (lambda (_%stx198913%_)
-        (let* ((_%$%e198914198921%_ _%stx198913%_)
-               (_%$%E198916198925%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198914198921%_)))
-               (_%$%E198915198940%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198914198921%_)
-                      (let ((_%$%e198917198929%_
-                             (gx#syntax-e _%$%e198914198921%_)))
-                        (let ((_%$%hd198918198932%_
-                               (##car _%$%e198917198929%_))
-                              (_%$%tl198919198934%_
-                               (##cdr _%$%e198917198929%_)))
-                          (let ((_%body198937%_ _%$%tl198919198934%_))
-                            (cons '%#begin-syntax
-                                  (call-with-parameters__1
-                                   (lambda ()
-                                     (gx#stx-map1
-                                      gx#core-compile-top-syntax
-                                      _%body198937%_))
-                                   gx#current-expander-phi
-                                   (##fx+ (gx#current-expander-phi) '1))))))
-                      (_%$%E198916198925%_)))))
-          (_%$%E198915198940%_))))
-    (define gx#core-compile-top-begin-foreign%
-      (lambda (_%stx198883%_)
-        (let* ((_%$%e198884198891%_ _%stx198883%_)
-               (_%$%E198886198895%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198884198891%_)))
-               (_%$%E198885198909%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198884198891%_)
-                      (let ((_%$%e198887198899%_
-                             (gx#syntax-e _%$%e198884198891%_)))
-                        (let ((_%$%hd198888198902%_
-                               (##car _%$%e198887198899%_))
-                              (_%$%tl198889198904%_
-                               (##cdr _%$%e198887198899%_)))
-                          (let ((_%body198907%_ _%$%tl198889198904%_))
-                            (cons '%#begin-foreign _%body198907%_))))
-                      (_%$%E198886198895%_)))))
-          (_%$%E198885198909%_))))
-    (define gx#core-compile-top-begin-annotation%
-      (lambda (_%stx198829%_)
-        (let* ((_%$%e198830198843%_ _%stx198829%_)
-               (_%$%E198832198847%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198830198843%_)))
-               (_%$%E198831198879%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198830198843%_)
-                      (let ((_%$%e198833198851%_
-                             (gx#syntax-e _%$%e198830198843%_)))
-                        (let ((_%$%hd198834198854%_
-                               (##car _%$%e198833198851%_))
-                              (_%$%tl198835198856%_
-                               (##cdr _%$%e198833198851%_)))
-                          (if (gx#stx-pair? _%$%tl198835198856%_)
-                              (let ((_%$%e198836198859%_
-                                     (gx#syntax-e _%$%tl198835198856%_)))
-                                (let ((_%$%hd198837198862%_
-                                       (##car _%$%e198836198859%_))
-                                      (_%$%tl198838198864%_
-                                       (##cdr _%$%e198836198859%_)))
-                                  (let ((_%ann198867%_ _%$%hd198837198862%_))
-                                    (if (gx#stx-pair? _%$%tl198838198864%_)
-                                        (let ((_%$%e198839198869%_
-                                               (gx#syntax-e
-                                                _%$%tl198838198864%_)))
-                                          (let ((_%$%hd198840198872%_
-                                                 (##car _%$%e198839198869%_))
-                                                (_%$%tl198841198874%_
-                                                 (##cdr _%$%e198839198869%_)))
-                                            (let ((_%expr198877%_
-                                                   _%$%hd198840198872%_))
-                                              (if (gx#stx-null?
-                                                   _%$%tl198841198874%_)
-                                                  (gx#core-compile-top-syntax
-                                                   _%expr198877%_)
-                                                  (_%$%E198832198847%_)))))
-                                        (_%$%E198832198847%_)))))
-                              (_%$%E198832198847%_))))
-                      (_%$%E198832198847%_)))))
-          (_%$%E198831198879%_))))
-    (define gx#core-compile-top-import%
-      (lambda (_%stx198799%_)
-        (let* ((_%$%e198800198807%_ _%stx198799%_)
-               (_%$%E198802198811%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198800198807%_)))
-               (_%$%E198801198825%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198800198807%_)
-                      (let ((_%$%e198803198815%_
-                             (gx#syntax-e _%$%e198800198807%_)))
-                        (let ((_%$%hd198804198818%_
-                               (##car _%$%e198803198815%_))
-                              (_%$%tl198805198820%_
-                               (##cdr _%$%e198803198815%_)))
-                          (let ((_%body198823%_ _%$%tl198805198820%_))
-                            (cons '%#import _%body198823%_))))
-                      (_%$%E198802198811%_)))))
-          (_%$%E198801198825%_))))
-    (define gx#core-compile-top-module%
-      (lambda (_%stx198756%_)
-        (let* ((_%$%e198757198767%_ _%stx198756%_)
-               (_%$%E198759198771%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198757198767%_)))
-               (_%$%E198758198795%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198757198767%_)
-                      (let ((_%$%e198760198775%_
-                             (gx#syntax-e _%$%e198757198767%_)))
-                        (let ((_%$%hd198761198778%_
-                               (##car _%$%e198760198775%_))
-                              (_%$%tl198762198780%_
-                               (##cdr _%$%e198760198775%_)))
-                          (if (gx#stx-pair? _%$%tl198762198780%_)
-                              (let ((_%$%e198763198783%_
-                                     (gx#syntax-e _%$%tl198762198780%_)))
-                                (let ((_%$%hd198764198786%_
-                                       (##car _%$%e198763198783%_))
-                                      (_%$%tl198765198788%_
-                                       (##cdr _%$%e198763198783%_)))
-                                  (let* ((_%hd198791%_ _%$%hd198764198786%_)
-                                         (_%body198793%_ _%$%tl198765198788%_))
-                                    (cons '%#module
-                                          (cons (##structure-ref
-                                                 (gx#syntax-local-e__0
-                                                  _%hd198791%_)
-                                                 '1
-                                                 gx#expander-context::t
-                                                 '#f)
-                                                (gx#stx-map1
-                                                 gx#core-compile-top-syntax
-                                                 _%body198793%_))))))
-                              (_%$%E198759198771%_))))
-                      (_%$%E198759198771%_)))))
-          (_%$%E198758198795%_))))
-    (define gx#core-compile-top-export%
-      (lambda (_%stx198726%_)
-        (let* ((_%$%e198727198734%_ _%stx198726%_)
-               (_%$%E198729198738%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198727198734%_)))
-               (_%$%E198728198752%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198727198734%_)
-                      (let ((_%$%e198730198742%_
-                             (gx#syntax-e _%$%e198727198734%_)))
-                        (let ((_%$%hd198731198745%_
-                               (##car _%$%e198730198742%_))
-                              (_%$%tl198732198747%_
-                               (##cdr _%$%e198730198742%_)))
-                          (let ((_%body198750%_ _%$%tl198732198747%_))
-                            (cons '%#export _%body198750%_))))
-                      (_%$%E198729198738%_)))))
-          (_%$%E198728198752%_))))
-    (define gx#core-compile-top-provide%
-      (lambda (_%stx198696%_)
-        (let* ((_%$%e198697198704%_ _%stx198696%_)
-               (_%$%E198699198708%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198697198704%_)))
-               (_%$%E198698198722%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198697198704%_)
-                      (let ((_%$%e198700198712%_
-                             (gx#syntax-e _%$%e198697198704%_)))
-                        (let ((_%$%hd198701198715%_
-                               (##car _%$%e198700198712%_))
-                              (_%$%tl198702198717%_
-                               (##cdr _%$%e198700198712%_)))
-                          (let ((_%body198720%_ _%$%tl198702198717%_))
-                            (cons '%#provide _%body198720%_))))
-                      (_%$%E198699198708%_)))))
-          (_%$%E198698198722%_))))
-    (define gx#core-compile-top-extern%
-      (lambda (_%stx198666%_)
-        (let* ((_%$%e198667198674%_ _%stx198666%_)
-               (_%$%E198669198678%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198667198674%_)))
-               (_%$%E198668198692%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198667198674%_)
-                      (let ((_%$%e198670198682%_
-                             (gx#syntax-e _%$%e198667198674%_)))
-                        (let ((_%$%hd198671198685%_
-                               (##car _%$%e198670198682%_))
-                              (_%$%tl198672198687%_
-                               (##cdr _%$%e198670198682%_)))
-                          (let ((_%body198690%_ _%$%tl198672198687%_))
-                            (cons '%#extern _%body198690%_))))
-                      (_%$%E198669198678%_)))))
-          (_%$%E198668198692%_))))
-    (define gx#core-compile-top-define-values%
-      (lambda (_%stx198612%_)
-        (let* ((_%$%e198613198626%_ _%stx198612%_)
-               (_%$%E198615198630%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198613198626%_)))
-               (_%$%E198614198662%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198613198626%_)
-                      (let ((_%$%e198616198634%_
-                             (gx#syntax-e _%$%e198613198626%_)))
-                        (let ((_%$%hd198617198637%_
-                               (##car _%$%e198616198634%_))
-                              (_%$%tl198618198639%_
-                               (##cdr _%$%e198616198634%_)))
-                          (if (gx#stx-pair? _%$%tl198618198639%_)
-                              (let ((_%$%e198619198642%_
-                                     (gx#syntax-e _%$%tl198618198639%_)))
-                                (let ((_%$%hd198620198645%_
-                                       (##car _%$%e198619198642%_))
-                                      (_%$%tl198621198647%_
-                                       (##cdr _%$%e198619198642%_)))
-                                  (let ((_%hd198650%_ _%$%hd198620198645%_))
-                                    (if (gx#stx-pair? _%$%tl198621198647%_)
-                                        (let ((_%$%e198622198652%_
-                                               (gx#syntax-e
-                                                _%$%tl198621198647%_)))
-                                          (let ((_%$%hd198623198655%_
-                                                 (##car _%$%e198622198652%_))
-                                                (_%$%tl198624198657%_
-                                                 (##cdr _%$%e198622198652%_)))
-                                            (let ((_%expr198660%_
-                                                   _%$%hd198623198655%_))
-                                              (if (gx#stx-null?
-                                                   _%$%tl198624198657%_)
-                                                  (cons '%#define-values
-                                                        (cons (gx#stx-map1
-                                                               gx#core-compile-top-runtime-bind
-                                                               _%hd198650%_)
-                                                              (cons (gx#core-compile-top-syntax
+  (declare (not safe))
+  (define gx#core-compile-top-syntax
+    (lambda (_%stx246597%_)
+      (let* ((_%$%e246598246605%_ _%stx246597%_)
+             (_%$%E246600246609%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e246598246605%_)))
+             (_%$%E246599246623%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246598246605%_)
+                    (let ((_%$%e246601246613%_
+                           (##fast-call gx#syntax-e _%$%e246598246605%_)))
+                      (let ((_%$%hd246602246616%_ (##car _%$%e246601246613%_))
+                            (_%$%tl246603246618%_ (##cdr _%$%e246601246613%_)))
+                        (let* ((_%form246621%_ _%$%hd246602246616%_)
+                               (__self246626
+                                (##fast-call
+                                 gx#syntax-local-e__0
+                                 _%form246621%_))
+                               (__method246627
+                                (##fast-call
+                                 method-ref
+                                 __self246626
+                                 'compile-top-syntax)))
+                          (if __method246627
+                              (__method246627 __self246626 _%stx246597%_)
+                              (begin
+                                (error '"Missing method"
+                                       __self246626
+                                       'compile-top-syntax)
+                                '#!void)))))
+                    (_%$%E246600246609%_)))))
+        (_%$%E246599246623%_))))
+  (define gx#core-expander::compile-top-syntax
+    (lambda (_%self246537%_ _%stx246538%_)
+      (let* ((_%self246548%_ _%self246537%_)
+             (_%$%self246559246567%_ _%self246548%_)
+             (_%$%E246561246570%_
+              (lambda ()
+                (error '"No clause matching"
+                       _%$%self246559246567%_
+                       '((core-expander _ _ K)))
+                '#!void))
+             (_%$%K246562246583%_
+              (lambda (_%K246573%_)
+                (let ((_%$e246575%_ (##fast-call gx#stx-source _%stx246538%_)))
+                  (if _%$e246575%_
+                      (##fast-call
+                       gx#stx-wrap-source
+                       (_%K246573%_ _%stx246538%_)
+                       _%$e246575%_)
+                      (_%K246573%_ _%stx246538%_)))))
+             (_%$%e246563246586%_
+              (##unchecked-structure-ref _%$%self246559246567%_ '1 '#f '#f))
+             (_%$%e246564246589%_
+              (##unchecked-structure-ref _%$%self246559246567%_ '2 '#f '#f))
+             (_%$%e246565246592%_
+              (##unchecked-structure-ref _%$%self246559246567%_ '3 '#f '#f))
+             (_%K246595%_ _%$%e246565246592%_))
+        (_%$%K246562246583%_ _%K246595%_))))
+  (##fast-call
+   bind-method!__%
+   gx#core-expander::t
+   'compile-top-syntax
+   gx#core-expander::compile-top-syntax
+   '#f)
+  (define gx#core-compile-top-error
+    (lambda (_%stx246412%_)
+      (gx#raise-syntax-error 'compile '"Cannot compile form" _%stx246412%_)))
+  (define gx#core-compile-top-begin%
+    (lambda (_%stx246382%_)
+      (let* ((_%$%e246383246390%_ _%stx246382%_)
+             (_%$%E246385246394%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e246383246390%_)))
+             (_%$%E246384246408%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246383246390%_)
+                    (let ((_%$%e246386246398%_
+                           (##fast-call gx#syntax-e _%$%e246383246390%_)))
+                      (let ((_%$%hd246387246401%_ (##car _%$%e246386246398%_))
+                            (_%$%tl246388246403%_ (##cdr _%$%e246386246398%_)))
+                        (let ((_%body246406%_ _%$%tl246388246403%_))
+                          (cons '%#begin
+                                (##fast-call
+                                 gx#stx-map1
+                                 gx#core-compile-top-syntax
+                                 _%body246406%_)))))
+                    (_%$%E246385246394%_)))))
+        (_%$%E246384246408%_))))
+  (define gx#core-compile-top-begin-syntax%
+    (lambda (_%stx246351%_)
+      (let* ((_%$%e246352246359%_ _%stx246351%_)
+             (_%$%E246354246363%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e246352246359%_)))
+             (_%$%E246353246378%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246352246359%_)
+                    (let ((_%$%e246355246367%_
+                           (##fast-call gx#syntax-e _%$%e246352246359%_)))
+                      (let ((_%$%hd246356246370%_ (##car _%$%e246355246367%_))
+                            (_%$%tl246357246372%_ (##cdr _%$%e246355246367%_)))
+                        (let ((_%body246375%_ _%$%tl246357246372%_))
+                          (cons '%#begin-syntax
+                                (##fast-call
+                                 call-with-parameters__1
+                                 (lambda ()
+                                   (##fast-call
+                                    gx#stx-map1
+                                    gx#core-compile-top-syntax
+                                    _%body246375%_))
+                                 gx#current-expander-phi
+                                 (fx+ (gx#current-expander-phi) '1))))))
+                    (_%$%E246354246363%_)))))
+        (_%$%E246353246378%_))))
+  (define gx#core-compile-top-begin-foreign%
+    (lambda (_%stx246321%_)
+      (let* ((_%$%e246322246329%_ _%stx246321%_)
+             (_%$%E246324246333%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e246322246329%_)))
+             (_%$%E246323246347%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246322246329%_)
+                    (let ((_%$%e246325246337%_
+                           (##fast-call gx#syntax-e _%$%e246322246329%_)))
+                      (let ((_%$%hd246326246340%_ (##car _%$%e246325246337%_))
+                            (_%$%tl246327246342%_ (##cdr _%$%e246325246337%_)))
+                        (let ((_%body246345%_ _%$%tl246327246342%_))
+                          (cons '%#begin-foreign _%body246345%_))))
+                    (_%$%E246324246333%_)))))
+        (_%$%E246323246347%_))))
+  (define gx#core-compile-top-begin-annotation%
+    (lambda (_%stx246143%_)
+      (let* ((_%$%e246144246189%_ _%stx246143%_)
+             (_%$%E246178246193%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e246144246189%_)))
+             (_%$%E246162246225%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246144246189%_)
+                    (let ((_%$%e246179246197%_
+                           (##fast-call gx#syntax-e _%$%e246144246189%_)))
+                      (let ((_%$%hd246180246200%_ (##car _%$%e246179246197%_))
+                            (_%$%tl246181246202%_ (##cdr _%$%e246179246197%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl246181246202%_)
+                            (let ((_%$%e246182246205%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl246181246202%_)))
+                              (let ((_%$%hd246183246208%_
+                                     (##car _%$%e246182246205%_))
+                                    (_%$%tl246184246210%_
+                                     (##cdr _%$%e246182246205%_)))
+                                (let ((_%ann246213%_ _%$%hd246183246208%_))
+                                  (if (##fast-call
+                                       gx#stx-pair?
+                                       _%$%tl246184246210%_)
+                                      (let ((_%$%e246185246215%_
+                                             (##fast-call
+                                              gx#syntax-e
+                                              _%$%tl246184246210%_)))
+                                        (let ((_%$%hd246186246218%_
+                                               (##car _%$%e246185246215%_))
+                                              (_%$%tl246187246220%_
+                                               (##cdr _%$%e246185246215%_)))
+                                          (let ((_%expr246223%_
+                                                 _%$%hd246186246218%_))
+                                            (if (##fast-call
+                                                 gx#stx-null?
+                                                 _%$%tl246187246220%_)
+                                                (gx#core-compile-top-syntax
+                                                 _%expr246223%_)
+                                                (_%$%E246178246193%_)))))
+                                      (_%$%E246178246193%_)))))
+                            (_%$%E246178246193%_))))
+                    (_%$%E246178246193%_))))
+             (_%$%E246146246271%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246144246189%_)
+                    (let ((_%$%e246163246229%_
+                           (##fast-call gx#syntax-e _%$%e246144246189%_)))
+                      (let ((_%$%hd246164246232%_ (##car _%$%e246163246229%_))
+                            (_%$%tl246165246234%_ (##cdr _%$%e246163246229%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl246165246234%_)
+                            (let ((_%$%e246166246237%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl246165246234%_)))
+                              (let ((_%$%hd246167246240%_
+                                     (##car _%$%e246166246237%_))
+                                    (_%$%tl246168246242%_
+                                     (##cdr _%$%e246166246237%_)))
+                                (if (##fast-call
+                                     gx#stx-pair?
+                                     _%$%hd246167246240%_)
+                                    (let ((_%$%e246172246245%_
+                                           (##fast-call
+                                            gx#syntax-e
+                                            _%$%hd246167246240%_)))
+                                      (let ((_%$%hd246173246248%_
+                                             (##car _%$%e246172246245%_))
+                                            (_%$%tl246174246250%_
+                                             (##cdr _%$%e246172246245%_)))
+                                        (if (and (##fast-call
+                                                  gx#identifier?
+                                                  _%$%hd246173246248%_)
+                                                 (##fast-call
+                                                  gx#core-identifier=?
+                                                  _%$%hd246173246248%_
+                                                  '@fn-union-proof))
+                                            (if (##fast-call
+                                                 gx#stx-pair?
+                                                 _%$%tl246174246250%_)
+                                                (let ((_%$%e246175246253%_
+                                                       (##fast-call
+                                                        gx#syntax-e
+                                                        _%$%tl246174246250%_)))
+                                                  (let ((_%$%hd246176246256%_
+                                                         (##car _%$%e246175246253%_))
+                                                        (_%$%tl246177246258%_
+                                                         (##cdr _%$%e246175246253%_)))
+                                                    (if (##fast-call
+                                                         gx#stx-null?
+                                                         _%$%tl246177246258%_)
+                                                        (if (##fast-call
+                                                             gx#stx-pair?
+                                                             _%$%tl246168246242%_)
+                                                            (let ((_%$%e246169246261%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             _%expr198660%_)
-                            '())))
+                           (##fast-call gx#syntax-e _%$%tl246168246242%_)))
+                      (let ((_%$%hd246170246264%_ (##car _%$%e246169246261%_))
+                            (_%$%tl246171246266%_ (##cdr _%$%e246169246261%_)))
+                        (let ((_%expr246269%_ _%$%hd246170246264%_))
+                          (if (##fast-call gx#stx-null? _%$%tl246171246266%_)
+                              (gx#raise-syntax-error
+                               '#f
+                               '"Erased union member needs a statically verified procedure signature"
+                               _%stx246143%_
+                               _%expr246269%_)
+                              (_%$%E246162246225%_)))))
+                    (_%$%E246162246225%_))
+                (_%$%E246162246225%_))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                                  (_%$%E198615198630%_)))))
-                                        (_%$%E198615198630%_)))))
-                              (_%$%E198615198630%_))))
-                      (_%$%E198615198630%_)))))
-          (_%$%E198614198662%_))))
-    (define gx#core-compile-top-define-syntax%
-      (lambda (_%stx198557%_)
-        (let* ((_%$%e198558198571%_ _%stx198557%_)
-               (_%$%E198560198575%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198558198571%_)))
-               (_%$%E198559198608%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198558198571%_)
-                      (let ((_%$%e198561198579%_
-                             (gx#syntax-e _%$%e198558198571%_)))
-                        (let ((_%$%hd198562198582%_
-                               (##car _%$%e198561198579%_))
-                              (_%$%tl198563198584%_
-                               (##cdr _%$%e198561198579%_)))
-                          (if (gx#stx-pair? _%$%tl198563198584%_)
-                              (let ((_%$%e198564198587%_
-                                     (gx#syntax-e _%$%tl198563198584%_)))
-                                (let ((_%$%hd198565198590%_
-                                       (##car _%$%e198564198587%_))
-                                      (_%$%tl198566198592%_
-                                       (##cdr _%$%e198564198587%_)))
-                                  (let ((_%hd198595%_ _%$%hd198565198590%_))
-                                    (if (gx#stx-pair? _%$%tl198566198592%_)
-                                        (let ((_%$%e198567198597%_
-                                               (gx#syntax-e
-                                                _%$%tl198566198592%_)))
-                                          (let ((_%$%hd198568198600%_
-                                                 (##car _%$%e198567198597%_))
-                                                (_%$%tl198569198602%_
-                                                 (##cdr _%$%e198567198597%_)))
-                                            (let ((_%expr198605%_
-                                                   _%$%hd198568198600%_))
-                                              (if (gx#stx-null?
-                                                   _%$%tl198569198602%_)
-                                                  (cons '%#define-syntax
-                                                        (cons _%hd198595%_
-                                                              (cons (call-with-parameters__1
+                                                (_%$%E246162246225%_))
+                                            (_%$%E246162246225%_))))
+                                    (_%$%E246162246225%_))))
+                            (_%$%E246162246225%_))))
+                    (_%$%E246162246225%_))))
+             (_%$%E246145246317%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246144246189%_)
+                    (let ((_%$%e246147246275%_
+                           (##fast-call gx#syntax-e _%$%e246144246189%_)))
+                      (let ((_%$%hd246148246278%_ (##car _%$%e246147246275%_))
+                            (_%$%tl246149246280%_ (##cdr _%$%e246147246275%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl246149246280%_)
+                            (let ((_%$%e246150246283%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl246149246280%_)))
+                              (let ((_%$%hd246151246286%_
+                                     (##car _%$%e246150246283%_))
+                                    (_%$%tl246152246288%_
+                                     (##cdr _%$%e246150246283%_)))
+                                (if (##fast-call
+                                     gx#stx-pair?
+                                     _%$%hd246151246286%_)
+                                    (let ((_%$%e246156246291%_
+                                           (##fast-call
+                                            gx#syntax-e
+                                            _%$%hd246151246286%_)))
+                                      (let ((_%$%hd246157246294%_
+                                             (##car _%$%e246156246291%_))
+                                            (_%$%tl246158246296%_
+                                             (##cdr _%$%e246156246291%_)))
+                                        (if (and (##fast-call
+                                                  gx#identifier?
+                                                  _%$%hd246157246294%_)
+                                                 (##fast-call
+                                                  gx#core-identifier=?
+                                                  _%$%hd246157246294%_
+                                                  '@quantified-cast))
+                                            (if (##fast-call
+                                                 gx#stx-pair?
+                                                 _%$%tl246158246296%_)
+                                                (let ((_%$%e246159246299%_
+                                                       (##fast-call
+                                                        gx#syntax-e
+                                                        _%$%tl246158246296%_)))
+                                                  (let ((_%$%hd246160246302%_
+                                                         (##car _%$%e246159246299%_))
+                                                        (_%$%tl246161246304%_
+                                                         (##cdr _%$%e246159246299%_)))
+                                                    (if (##fast-call
+                                                         gx#stx-null?
+                                                         _%$%tl246161246304%_)
+                                                        (if (##fast-call
+                                                             gx#stx-pair?
+                                                             _%$%tl246152246288%_)
+                                                            (let ((_%$%e246153246307%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             (lambda ()
-                               (gx#core-compile-top-syntax _%expr198605%_))
-                             gx#current-expander-phi
-                             (##fx+ (gx#current-expander-phi) '1))
-                            '())))
+                           (##fast-call gx#syntax-e _%$%tl246152246288%_)))
+                      (let ((_%$%hd246154246310%_ (##car _%$%e246153246307%_))
+                            (_%$%tl246155246312%_ (##cdr _%$%e246153246307%_)))
+                        (let ((_%expr246315%_ _%$%hd246154246310%_))
+                          (if (##fast-call gx#stx-null? _%$%tl246155246312%_)
+                              (gx#raise-syntax-error
+                               '#f
+                               '"This erased type requires compiler verification or an explicit :-"
+                               _%stx246143%_
+                               _%expr246315%_)
+                              (_%$%E246146246271%_)))))
+                    (_%$%E246146246271%_))
+                (_%$%E246146246271%_))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                                  (_%$%E198560198575%_)))))
-                                        (_%$%E198560198575%_)))))
-                              (_%$%E198560198575%_))))
-                      (_%$%E198560198575%_)))))
-          (_%$%E198559198608%_))))
-    (define gx#core-compile-top-define-alias%
-      (lambda (_%stx198527%_)
-        (let* ((_%$%e198528198535%_ _%stx198527%_)
-               (_%$%E198530198539%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198528198535%_)))
-               (_%$%E198529198553%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198528198535%_)
-                      (let ((_%$%e198531198543%_
-                             (gx#syntax-e _%$%e198528198535%_)))
-                        (let ((_%$%hd198532198546%_
-                               (##car _%$%e198531198543%_))
-                              (_%$%tl198533198548%_
-                               (##cdr _%$%e198531198543%_)))
-                          (let ((_%body198551%_ _%$%tl198533198548%_))
-                            (cons '%#define-alias _%body198551%_))))
-                      (_%$%E198530198539%_)))))
-          (_%$%E198529198553%_))))
-    (define gx#core-compile-top-define-runtime%
-      (lambda (_%stx198497%_)
-        (let* ((_%$%e198498198505%_ _%stx198497%_)
-               (_%$%E198500198509%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198498198505%_)))
-               (_%$%E198499198523%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198498198505%_)
-                      (let ((_%$%e198501198513%_
-                             (gx#syntax-e _%$%e198498198505%_)))
-                        (let ((_%$%hd198502198516%_
-                               (##car _%$%e198501198513%_))
-                              (_%$%tl198503198518%_
-                               (##cdr _%$%e198501198513%_)))
-                          (let ((_%body198521%_ _%$%tl198503198518%_))
-                            (cons '%#define-runtime _%body198521%_))))
-                      (_%$%E198500198509%_)))))
-          (_%$%E198499198523%_))))
-    (define gx#core-compile-top-declare%
-      (lambda (_%stx198467%_)
-        (let* ((_%$%e198468198475%_ _%stx198467%_)
-               (_%$%E198470198479%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198468198475%_)))
-               (_%$%E198469198493%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198468198475%_)
-                      (let ((_%$%e198471198483%_
-                             (gx#syntax-e _%$%e198468198475%_)))
-                        (let ((_%$%hd198472198486%_
-                               (##car _%$%e198471198483%_))
-                              (_%$%tl198473198488%_
-                               (##cdr _%$%e198471198483%_)))
-                          (let ((_%decls198491%_ _%$%tl198473198488%_))
-                            (cons '%#declare _%decls198491%_))))
-                      (_%$%E198470198479%_)))))
-          (_%$%E198469198493%_))))
-    (define gx#core-compile-top-lambda%
-      (lambda (_%stx198437%_)
-        (let* ((_%$%e198438198445%_ _%stx198437%_)
-               (_%$%E198440198449%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198438198445%_)))
-               (_%$%E198439198463%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198438198445%_)
-                      (let ((_%$%e198441198453%_
-                             (gx#syntax-e _%$%e198438198445%_)))
-                        (let ((_%$%hd198442198456%_
-                               (##car _%$%e198441198453%_))
-                              (_%$%tl198443198458%_
-                               (##cdr _%$%e198441198453%_)))
-                          (let ((_%clause198461%_ _%$%tl198443198458%_))
-                            (cons '%#lambda
-                                  (gx#core-compile-top-lambda-clause
-                                   _%clause198461%_)))))
-                      (_%$%E198440198449%_)))))
-          (_%$%E198439198463%_))))
-    (define gx#core-compile-top-lambda-clause
-      (lambda (_%stx198394%_)
-        (let* ((_%$%e198395198405%_ _%stx198394%_)
-               (_%$%E198397198409%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198395198405%_)))
-               (_%$%E198396198433%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198395198405%_)
-                      (let ((_%$%e198398198413%_
-                             (gx#syntax-e _%$%e198395198405%_)))
-                        (let ((_%$%hd198399198416%_
-                               (##car _%$%e198398198413%_))
-                              (_%$%tl198400198418%_
-                               (##cdr _%$%e198398198413%_)))
-                          (let ((_%hd198421%_ _%$%hd198399198416%_))
-                            (if (gx#stx-pair? _%$%tl198400198418%_)
-                                (let ((_%$%e198401198423%_
-                                       (gx#syntax-e _%$%tl198400198418%_)))
-                                  (let ((_%$%hd198402198426%_
-                                         (##car _%$%e198401198423%_))
-                                        (_%$%tl198403198428%_
-                                         (##cdr _%$%e198401198423%_)))
-                                    (let ((_%body198431%_
-                                           _%$%hd198402198426%_))
-                                      (if (gx#stx-null? _%$%tl198403198428%_)
-                                          (cons (gx#stx-map1
-                                                 gx#core-compile-top-runtime-bind
-                                                 _%hd198421%_)
-                                                (cons (gx#core-compile-top-syntax
-                                                       _%body198431%_)
+                                                (_%$%E246146246271%_))
+                                            (_%$%E246146246271%_))))
+                                    (_%$%E246146246271%_))))
+                            (_%$%E246146246271%_))))
+                    (_%$%E246146246271%_)))))
+        (_%$%E246145246317%_))))
+  (define gx#core-compile-top-import%
+    (lambda (_%stx246113%_)
+      (let* ((_%$%e246114246121%_ _%stx246113%_)
+             (_%$%E246116246125%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e246114246121%_)))
+             (_%$%E246115246139%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246114246121%_)
+                    (let ((_%$%e246117246129%_
+                           (##fast-call gx#syntax-e _%$%e246114246121%_)))
+                      (let ((_%$%hd246118246132%_ (##car _%$%e246117246129%_))
+                            (_%$%tl246119246134%_ (##cdr _%$%e246117246129%_)))
+                        (let ((_%body246137%_ _%$%tl246119246134%_))
+                          (cons '%#import _%body246137%_))))
+                    (_%$%E246116246125%_)))))
+        (_%$%E246115246139%_))))
+  (define gx#core-compile-top-module%
+    (lambda (_%stx246070%_)
+      (let* ((_%$%e246071246081%_ _%stx246070%_)
+             (_%$%E246073246085%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e246071246081%_)))
+             (_%$%E246072246109%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246071246081%_)
+                    (let ((_%$%e246074246089%_
+                           (##fast-call gx#syntax-e _%$%e246071246081%_)))
+                      (let ((_%$%hd246075246092%_ (##car _%$%e246074246089%_))
+                            (_%$%tl246076246094%_ (##cdr _%$%e246074246089%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl246076246094%_)
+                            (let ((_%$%e246077246097%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl246076246094%_)))
+                              (let ((_%$%hd246078246100%_
+                                     (##car _%$%e246077246097%_))
+                                    (_%$%tl246079246102%_
+                                     (##cdr _%$%e246077246097%_)))
+                                (let* ((_%hd246105%_ _%$%hd246078246100%_)
+                                       (_%body246107%_ _%$%tl246079246102%_))
+                                  (cons '%#module
+                                        (cons (##structure-ref
+                                               (##fast-call
+                                                gx#syntax-local-e__0
+                                                _%hd246105%_)
+                                               '1
+                                               gx#expander-context::t
+                                               '#f)
+                                              (##fast-call
+                                               gx#stx-map1
+                                               gx#core-compile-top-syntax
+                                               _%body246107%_))))))
+                            (_%$%E246073246085%_))))
+                    (_%$%E246073246085%_)))))
+        (_%$%E246072246109%_))))
+  (define gx#core-compile-top-export%
+    (lambda (_%stx246040%_)
+      (let* ((_%$%e246041246048%_ _%stx246040%_)
+             (_%$%E246043246052%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e246041246048%_)))
+             (_%$%E246042246066%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246041246048%_)
+                    (let ((_%$%e246044246056%_
+                           (##fast-call gx#syntax-e _%$%e246041246048%_)))
+                      (let ((_%$%hd246045246059%_ (##car _%$%e246044246056%_))
+                            (_%$%tl246046246061%_ (##cdr _%$%e246044246056%_)))
+                        (let ((_%body246064%_ _%$%tl246046246061%_))
+                          (cons '%#export _%body246064%_))))
+                    (_%$%E246043246052%_)))))
+        (_%$%E246042246066%_))))
+  (define gx#core-compile-top-provide%
+    (lambda (_%stx246010%_)
+      (let* ((_%$%e246011246018%_ _%stx246010%_)
+             (_%$%E246013246022%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e246011246018%_)))
+             (_%$%E246012246036%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e246011246018%_)
+                    (let ((_%$%e246014246026%_
+                           (##fast-call gx#syntax-e _%$%e246011246018%_)))
+                      (let ((_%$%hd246015246029%_ (##car _%$%e246014246026%_))
+                            (_%$%tl246016246031%_ (##cdr _%$%e246014246026%_)))
+                        (let ((_%body246034%_ _%$%tl246016246031%_))
+                          (cons '%#provide _%body246034%_))))
+                    (_%$%E246013246022%_)))))
+        (_%$%E246012246036%_))))
+  (define gx#core-compile-top-extern%
+    (lambda (_%stx245980%_)
+      (let* ((_%$%e245981245988%_ _%stx245980%_)
+             (_%$%E245983245992%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245981245988%_)))
+             (_%$%E245982246006%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245981245988%_)
+                    (let ((_%$%e245984245996%_
+                           (##fast-call gx#syntax-e _%$%e245981245988%_)))
+                      (let ((_%$%hd245985245999%_ (##car _%$%e245984245996%_))
+                            (_%$%tl245986246001%_ (##cdr _%$%e245984245996%_)))
+                        (let ((_%body246004%_ _%$%tl245986246001%_))
+                          (cons '%#extern _%body246004%_))))
+                    (_%$%E245983245992%_)))))
+        (_%$%E245982246006%_))))
+  (define gx#core-compile-top-define-values%
+    (lambda (_%stx245926%_)
+      (let* ((_%$%e245927245940%_ _%stx245926%_)
+             (_%$%E245929245944%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245927245940%_)))
+             (_%$%E245928245976%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245927245940%_)
+                    (let ((_%$%e245930245948%_
+                           (##fast-call gx#syntax-e _%$%e245927245940%_)))
+                      (let ((_%$%hd245931245951%_ (##car _%$%e245930245948%_))
+                            (_%$%tl245932245953%_ (##cdr _%$%e245930245948%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl245932245953%_)
+                            (let ((_%$%e245933245956%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl245932245953%_)))
+                              (let ((_%$%hd245934245959%_
+                                     (##car _%$%e245933245956%_))
+                                    (_%$%tl245935245961%_
+                                     (##cdr _%$%e245933245956%_)))
+                                (let ((_%hd245964%_ _%$%hd245934245959%_))
+                                  (if (##fast-call
+                                       gx#stx-pair?
+                                       _%$%tl245935245961%_)
+                                      (let ((_%$%e245936245966%_
+                                             (##fast-call
+                                              gx#syntax-e
+                                              _%$%tl245935245961%_)))
+                                        (let ((_%$%hd245937245969%_
+                                               (##car _%$%e245936245966%_))
+                                              (_%$%tl245938245971%_
+                                               (##cdr _%$%e245936245966%_)))
+                                          (let ((_%expr245974%_
+                                                 _%$%hd245937245969%_))
+                                            (if (##fast-call
+                                                 gx#stx-null?
+                                                 _%$%tl245938245971%_)
+                                                (cons '%#define-values
+                                                      (cons (##fast-call
+                                                             gx#stx-map1
+                                                             gx#core-compile-top-runtime-bind
+                                                             _%hd245964%_)
+                                                            (cons (gx#core-compile-top-syntax
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                           _%expr245974%_)
+                          '())))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                (_%$%E245929245944%_)))))
+                                      (_%$%E245929245944%_)))))
+                            (_%$%E245929245944%_))))
+                    (_%$%E245929245944%_)))))
+        (_%$%E245928245976%_))))
+  (define gx#core-compile-top-define-syntax%
+    (lambda (_%stx245871%_)
+      (let* ((_%$%e245872245885%_ _%stx245871%_)
+             (_%$%E245874245889%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245872245885%_)))
+             (_%$%E245873245922%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245872245885%_)
+                    (let ((_%$%e245875245893%_
+                           (##fast-call gx#syntax-e _%$%e245872245885%_)))
+                      (let ((_%$%hd245876245896%_ (##car _%$%e245875245893%_))
+                            (_%$%tl245877245898%_ (##cdr _%$%e245875245893%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl245877245898%_)
+                            (let ((_%$%e245878245901%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl245877245898%_)))
+                              (let ((_%$%hd245879245904%_
+                                     (##car _%$%e245878245901%_))
+                                    (_%$%tl245880245906%_
+                                     (##cdr _%$%e245878245901%_)))
+                                (let ((_%hd245909%_ _%$%hd245879245904%_))
+                                  (if (##fast-call
+                                       gx#stx-pair?
+                                       _%$%tl245880245906%_)
+                                      (let ((_%$%e245881245911%_
+                                             (##fast-call
+                                              gx#syntax-e
+                                              _%$%tl245880245906%_)))
+                                        (let ((_%$%hd245882245914%_
+                                               (##car _%$%e245881245911%_))
+                                              (_%$%tl245883245916%_
+                                               (##cdr _%$%e245881245911%_)))
+                                          (let ((_%expr245919%_
+                                                 _%$%hd245882245914%_))
+                                            (if (##fast-call
+                                                 gx#stx-null?
+                                                 _%$%tl245883245916%_)
+                                                (cons '%#define-syntax
+                                                      (cons _%hd245909%_
+                                                            (cons (##fast-call
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                           call-with-parameters__1
+                           (lambda ()
+                             (gx#core-compile-top-syntax _%expr245919%_))
+                           gx#current-expander-phi
+                           (fx+ (gx#current-expander-phi) '1))
+                          '())))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                (_%$%E245874245889%_)))))
+                                      (_%$%E245874245889%_)))))
+                            (_%$%E245874245889%_))))
+                    (_%$%E245874245889%_)))))
+        (_%$%E245873245922%_))))
+  (define gx#core-compile-top-define-alias%
+    (lambda (_%stx245841%_)
+      (let* ((_%$%e245842245849%_ _%stx245841%_)
+             (_%$%E245844245853%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245842245849%_)))
+             (_%$%E245843245867%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245842245849%_)
+                    (let ((_%$%e245845245857%_
+                           (##fast-call gx#syntax-e _%$%e245842245849%_)))
+                      (let ((_%$%hd245846245860%_ (##car _%$%e245845245857%_))
+                            (_%$%tl245847245862%_ (##cdr _%$%e245845245857%_)))
+                        (let ((_%body245865%_ _%$%tl245847245862%_))
+                          (cons '%#define-alias _%body245865%_))))
+                    (_%$%E245844245853%_)))))
+        (_%$%E245843245867%_))))
+  (define gx#core-compile-top-define-runtime%
+    (lambda (_%stx245811%_)
+      (let* ((_%$%e245812245819%_ _%stx245811%_)
+             (_%$%E245814245823%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245812245819%_)))
+             (_%$%E245813245837%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245812245819%_)
+                    (let ((_%$%e245815245827%_
+                           (##fast-call gx#syntax-e _%$%e245812245819%_)))
+                      (let ((_%$%hd245816245830%_ (##car _%$%e245815245827%_))
+                            (_%$%tl245817245832%_ (##cdr _%$%e245815245827%_)))
+                        (let ((_%body245835%_ _%$%tl245817245832%_))
+                          (cons '%#define-runtime _%body245835%_))))
+                    (_%$%E245814245823%_)))))
+        (_%$%E245813245837%_))))
+  (define gx#core-compile-top-declare%
+    (lambda (_%stx245781%_)
+      (let* ((_%$%e245782245789%_ _%stx245781%_)
+             (_%$%E245784245793%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245782245789%_)))
+             (_%$%E245783245807%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245782245789%_)
+                    (let ((_%$%e245785245797%_
+                           (##fast-call gx#syntax-e _%$%e245782245789%_)))
+                      (let ((_%$%hd245786245800%_ (##car _%$%e245785245797%_))
+                            (_%$%tl245787245802%_ (##cdr _%$%e245785245797%_)))
+                        (let ((_%decls245805%_ _%$%tl245787245802%_))
+                          (cons '%#declare _%decls245805%_))))
+                    (_%$%E245784245793%_)))))
+        (_%$%E245783245807%_))))
+  (define gx#core-compile-top-lambda%
+    (lambda (_%stx245751%_)
+      (let* ((_%$%e245752245759%_ _%stx245751%_)
+             (_%$%E245754245763%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245752245759%_)))
+             (_%$%E245753245777%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245752245759%_)
+                    (let ((_%$%e245755245767%_
+                           (##fast-call gx#syntax-e _%$%e245752245759%_)))
+                      (let ((_%$%hd245756245770%_ (##car _%$%e245755245767%_))
+                            (_%$%tl245757245772%_ (##cdr _%$%e245755245767%_)))
+                        (let ((_%clause245775%_ _%$%tl245757245772%_))
+                          (cons '%#lambda
+                                (gx#core-compile-top-lambda-clause
+                                 _%clause245775%_)))))
+                    (_%$%E245754245763%_)))))
+        (_%$%E245753245777%_))))
+  (define gx#core-compile-top-lambda-clause
+    (lambda (_%stx245708%_)
+      (let* ((_%$%e245709245719%_ _%stx245708%_)
+             (_%$%E245711245723%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245709245719%_)))
+             (_%$%E245710245747%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245709245719%_)
+                    (let ((_%$%e245712245727%_
+                           (##fast-call gx#syntax-e _%$%e245709245719%_)))
+                      (let ((_%$%hd245713245730%_ (##car _%$%e245712245727%_))
+                            (_%$%tl245714245732%_ (##cdr _%$%e245712245727%_)))
+                        (let ((_%hd245735%_ _%$%hd245713245730%_))
+                          (if (##fast-call gx#stx-pair? _%$%tl245714245732%_)
+                              (let ((_%$%e245715245737%_
+                                     (##fast-call
+                                      gx#syntax-e
+                                      _%$%tl245714245732%_)))
+                                (let ((_%$%hd245716245740%_
+                                       (##car _%$%e245715245737%_))
+                                      (_%$%tl245717245742%_
+                                       (##cdr _%$%e245715245737%_)))
+                                  (let ((_%body245745%_ _%$%hd245716245740%_))
+                                    (if (##fast-call
+                                         gx#stx-null?
+                                         _%$%tl245717245742%_)
+                                        (cons (##fast-call
+                                               gx#stx-map1
+                                               gx#core-compile-top-runtime-bind
+                                               _%hd245735%_)
+                                              (cons (gx#core-compile-top-syntax
+                                                     _%body245745%_)
+                                                    '()))
+                                        (_%$%E245711245723%_)))))
+                              (_%$%E245711245723%_)))))
+                    (_%$%E245711245723%_)))))
+        (_%$%E245710245747%_))))
+  (define gx#core-compile-top-case-lambda%
+    (lambda (_%stx245678%_)
+      (let* ((_%$%e245679245686%_ _%stx245678%_)
+             (_%$%E245681245690%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245679245686%_)))
+             (_%$%E245680245704%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245679245686%_)
+                    (let ((_%$%e245682245694%_
+                           (##fast-call gx#syntax-e _%$%e245679245686%_)))
+                      (let ((_%$%hd245683245697%_ (##car _%$%e245682245694%_))
+                            (_%$%tl245684245699%_ (##cdr _%$%e245682245694%_)))
+                        (let ((_%clauses245702%_ _%$%tl245684245699%_))
+                          (cons '%#case-lambda
+                                (##fast-call
+                                 gx#stx-map1
+                                 gx#core-compile-top-lambda-clause
+                                 _%clauses245702%_)))))
+                    (_%$%E245681245690%_)))))
+        (_%$%E245680245704%_))))
+  (define gx#core-compile-top-let-values%__%
+    (lambda (_%stx245613%_ _%form245614%_)
+      (let* ((_%$%e245615245628%_ _%stx245613%_)
+             (_%$%E245617245632%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245615245628%_)))
+             (_%$%E245616245664%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245615245628%_)
+                    (let ((_%$%e245618245636%_
+                           (##fast-call gx#syntax-e _%$%e245615245628%_)))
+                      (let ((_%$%hd245619245639%_ (##car _%$%e245618245636%_))
+                            (_%$%tl245620245641%_ (##cdr _%$%e245618245636%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl245620245641%_)
+                            (let ((_%$%e245621245644%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl245620245641%_)))
+                              (let ((_%$%hd245622245647%_
+                                     (##car _%$%e245621245644%_))
+                                    (_%$%tl245623245649%_
+                                     (##cdr _%$%e245621245644%_)))
+                                (let ((_%hd245652%_ _%$%hd245622245647%_))
+                                  (if (##fast-call
+                                       gx#stx-pair?
+                                       _%$%tl245623245649%_)
+                                      (let ((_%$%e245624245654%_
+                                             (##fast-call
+                                              gx#syntax-e
+                                              _%$%tl245623245649%_)))
+                                        (let ((_%$%hd245625245657%_
+                                               (##car _%$%e245624245654%_))
+                                              (_%$%tl245626245659%_
+                                               (##cdr _%$%e245624245654%_)))
+                                          (let ((_%body245662%_
+                                                 _%$%hd245625245657%_))
+                                            (if (##fast-call
+                                                 gx#stx-null?
+                                                 _%$%tl245626245659%_)
+                                                (cons _%form245614%_
+                                                      (cons (##fast-call
+                                                             gx#stx-map1
+                                                             gx#core-compile-top-lambda-clause
+                                                             _%hd245652%_)
+                                                            (cons (gx#core-compile-top-syntax
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                           _%body245662%_)
+                          '())))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                (_%$%E245617245632%_)))))
+                                      (_%$%E245617245632%_)))))
+                            (_%$%E245617245632%_))))
+                    (_%$%E245617245632%_)))))
+        (_%$%E245616245664%_))))
+  (define gx#core-compile-top-let-values%__0
+    (lambda (_%stx245671%_)
+      (let ((_%form245673%_ '%#let-values))
+        (gx#core-compile-top-let-values%__% _%stx245671%_ _%form245673%_))))
+  (define gx#core-compile-top-let-values%
+    (lambda (_g246628_ #!optional (_g246629_ '#!missing-argument))
+      (cond ((##eq? _g246629_ '#!missing-argument)
+             (gx#core-compile-top-let-values%__0 _g246628_))
+            (else (gx#core-compile-top-let-values%__% _g246628_ _g246629_)))))
+  (define gx#core-compile-top-letrec-values%
+    (lambda (_%stx245610%_)
+      (gx#core-compile-top-let-values%__% _%stx245610%_ '%#letrec-values)))
+  (define gx#core-compile-top-letrec*-values%
+    (lambda (_%stx245608%_)
+      (gx#core-compile-top-let-values%__% _%stx245608%_ '%#letrec*-values)))
+  (define gx#core-compile-top-quote%
+    (lambda (_%stx245567%_)
+      (let* ((_%$%e245568245578%_ _%stx245567%_)
+             (_%$%E245570245582%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245568245578%_)))
+             (_%$%E245569245604%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245568245578%_)
+                    (let ((_%$%e245571245586%_
+                           (##fast-call gx#syntax-e _%$%e245568245578%_)))
+                      (let ((_%$%hd245572245589%_ (##car _%$%e245571245586%_))
+                            (_%$%tl245573245591%_ (##cdr _%$%e245571245586%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl245573245591%_)
+                            (let ((_%$%e245574245594%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl245573245591%_)))
+                              (let ((_%$%hd245575245597%_
+                                     (##car _%$%e245574245594%_))
+                                    (_%$%tl245576245599%_
+                                     (##cdr _%$%e245574245594%_)))
+                                (let ((_%e245602%_ _%$%hd245575245597%_))
+                                  (if (##fast-call
+                                       gx#stx-null?
+                                       _%$%tl245576245599%_)
+                                      (cons '%#quote
+                                            (cons (##fast-call
+                                                   gx#syntax->datum
+                                                   _%e245602%_)
+                                                  '()))
+                                      (_%$%E245570245582%_)))))
+                            (_%$%E245570245582%_))))
+                    (_%$%E245570245582%_)))))
+        (_%$%E245569245604%_))))
+  (define gx#core-compile-top-quote-syntax%
+    (lambda (_%stx245526%_)
+      (let* ((_%$%e245527245537%_ _%stx245526%_)
+             (_%$%E245529245541%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245527245537%_)))
+             (_%$%E245528245563%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245527245537%_)
+                    (let ((_%$%e245530245545%_
+                           (##fast-call gx#syntax-e _%$%e245527245537%_)))
+                      (let ((_%$%hd245531245548%_ (##car _%$%e245530245545%_))
+                            (_%$%tl245532245550%_ (##cdr _%$%e245530245545%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl245532245550%_)
+                            (let ((_%$%e245533245553%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl245532245550%_)))
+                              (let ((_%$%hd245534245556%_
+                                     (##car _%$%e245533245553%_))
+                                    (_%$%tl245535245558%_
+                                     (##cdr _%$%e245533245553%_)))
+                                (let ((_%e245561%_ _%$%hd245534245556%_))
+                                  (if (##fast-call
+                                       gx#stx-null?
+                                       _%$%tl245535245558%_)
+                                      (cons '%#quote-syntax
+                                            (cons (##fast-call
+                                                   gx#core-quote-syntax__0
+                                                   _%e245561%_)
+                                                  '()))
+                                      (_%$%E245529245541%_)))))
+                            (_%$%E245529245541%_))))
+                    (_%$%E245529245541%_)))))
+        (_%$%E245528245563%_))))
+  (define gx#core-compile-top-call%
+    (lambda (_%stx245483%_)
+      (let* ((_%$%e245484245494%_ _%stx245483%_)
+             (_%$%E245486245498%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245484245494%_)))
+             (_%$%E245485245522%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245484245494%_)
+                    (let ((_%$%e245487245502%_
+                           (##fast-call gx#syntax-e _%$%e245484245494%_)))
+                      (let ((_%$%hd245488245505%_ (##car _%$%e245487245502%_))
+                            (_%$%tl245489245507%_ (##cdr _%$%e245487245502%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl245489245507%_)
+                            (let ((_%$%e245490245510%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl245489245507%_)))
+                              (let ((_%$%hd245491245513%_
+                                     (##car _%$%e245490245510%_))
+                                    (_%$%tl245492245515%_
+                                     (##cdr _%$%e245490245510%_)))
+                                (let* ((_%rator245518%_ _%$%hd245491245513%_)
+                                       (_%args245520%_ _%$%tl245492245515%_))
+                                  (cons '%#call
+                                        (cons (gx#core-compile-top-syntax
+                                               _%rator245518%_)
+                                              (##fast-call
+                                               gx#stx-map1
+                                               gx#core-compile-top-syntax
+                                               _%args245520%_))))))
+                            (_%$%E245486245498%_))))
+                    (_%$%E245486245498%_)))))
+        (_%$%E245485245522%_))))
+  (define gx#core-compile-top-if%
+    (lambda (_%stx245416%_)
+      (let* ((_%$%e245417245433%_ _%stx245416%_)
+             (_%$%E245419245437%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245417245433%_)))
+             (_%$%E245418245479%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245417245433%_)
+                    (let ((_%$%e245420245441%_
+                           (##fast-call gx#syntax-e _%$%e245417245433%_)))
+                      (let ((_%$%hd245421245444%_ (##car _%$%e245420245441%_))
+                            (_%$%tl245422245446%_ (##cdr _%$%e245420245441%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl245422245446%_)
+                            (let ((_%$%e245423245449%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl245422245446%_)))
+                              (let ((_%$%hd245424245452%_
+                                     (##car _%$%e245423245449%_))
+                                    (_%$%tl245425245454%_
+                                     (##cdr _%$%e245423245449%_)))
+                                (let ((_%test245457%_ _%$%hd245424245452%_))
+                                  (if (##fast-call
+                                       gx#stx-pair?
+                                       _%$%tl245425245454%_)
+                                      (let ((_%$%e245426245459%_
+                                             (##fast-call
+                                              gx#syntax-e
+                                              _%$%tl245425245454%_)))
+                                        (let ((_%$%hd245427245462%_
+                                               (##car _%$%e245426245459%_))
+                                              (_%$%tl245428245464%_
+                                               (##cdr _%$%e245426245459%_)))
+                                          (let ((_%K245467%_
+                                                 _%$%hd245427245462%_))
+                                            (if (##fast-call
+                                                 gx#stx-pair?
+                                                 _%$%tl245428245464%_)
+                                                (let ((_%$%e245429245469%_
+                                                       (##fast-call
+                                                        gx#syntax-e
+                                                        _%$%tl245428245464%_)))
+                                                  (let ((_%$%hd245430245472%_
+                                                         (##car _%$%e245429245469%_))
+                                                        (_%$%tl245431245474%_
+                                                         (##cdr _%$%e245429245469%_)))
+                                                    (let ((_%E245477%_
+                                                           _%$%hd245430245472%_))
+                                                      (if (##fast-call
+                                                           gx#stx-null?
+                                                           _%$%tl245431245474%_)
+                                                          (cons '%#if
+                                                                (cons (gx#core-compile-top-syntax
+;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+                               _%test245457%_)
+                              (cons (gx#core-compile-top-syntax _%K245467%_)
+                                    (cons (gx#core-compile-top-syntax
+                                           _%E245477%_)
+                                          '()))))
+                  (_%$%E245419245437%_)))))
+;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                                                (_%$%E245419245437%_)))))
+                                      (_%$%E245419245437%_)))))
+                            (_%$%E245419245437%_))))
+                    (_%$%E245419245437%_)))))
+        (_%$%E245418245479%_))))
+  (define gx#core-compile-top-ref%
+    (lambda (_%stx245375%_)
+      (let* ((_%$%e245376245386%_ _%stx245375%_)
+             (_%$%E245378245390%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245376245386%_)))
+             (_%$%E245377245412%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245376245386%_)
+                    (let ((_%$%e245379245394%_
+                           (##fast-call gx#syntax-e _%$%e245376245386%_)))
+                      (let ((_%$%hd245380245397%_ (##car _%$%e245379245394%_))
+                            (_%$%tl245381245399%_ (##cdr _%$%e245379245394%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl245381245399%_)
+                            (let ((_%$%e245382245402%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl245381245399%_)))
+                              (let ((_%$%hd245383245405%_
+                                     (##car _%$%e245382245402%_))
+                                    (_%$%tl245384245407%_
+                                     (##cdr _%$%e245382245402%_)))
+                                (let ((_%id245410%_ _%$%hd245383245405%_))
+                                  (if (##fast-call
+                                       gx#stx-null?
+                                       _%$%tl245384245407%_)
+                                      (if (##fast-call
+                                           gx#identifier?
+                                           _%id245410%_)
+                                          (cons '%#ref
+                                                (cons (gx#core-compile-top-runtime-ref
+                                                       _%id245410%_)
                                                       '()))
-                                          (_%$%E198397198409%_)))))
-                                (_%$%E198397198409%_)))))
-                      (_%$%E198397198409%_)))))
-          (_%$%E198396198433%_))))
-    (define gx#core-compile-top-case-lambda%
-      (lambda (_%stx198364%_)
-        (let* ((_%$%e198365198372%_ _%stx198364%_)
-               (_%$%E198367198376%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198365198372%_)))
-               (_%$%E198366198390%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198365198372%_)
-                      (let ((_%$%e198368198380%_
-                             (gx#syntax-e _%$%e198365198372%_)))
-                        (let ((_%$%hd198369198383%_
-                               (##car _%$%e198368198380%_))
-                              (_%$%tl198370198385%_
-                               (##cdr _%$%e198368198380%_)))
-                          (let ((_%clauses198388%_ _%$%tl198370198385%_))
-                            (cons '%#case-lambda
-                                  (gx#stx-map1
-                                   gx#core-compile-top-lambda-clause
-                                   _%clauses198388%_)))))
-                      (_%$%E198367198376%_)))))
-          (_%$%E198366198390%_))))
-    (define gx#core-compile-top-let-values%__%
-      (lambda (_%stx198299%_ _%form198300%_)
-        (let* ((_%$%e198301198314%_ _%stx198299%_)
-               (_%$%E198303198318%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198301198314%_)))
-               (_%$%E198302198350%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198301198314%_)
-                      (let ((_%$%e198304198322%_
-                             (gx#syntax-e _%$%e198301198314%_)))
-                        (let ((_%$%hd198305198325%_
-                               (##car _%$%e198304198322%_))
-                              (_%$%tl198306198327%_
-                               (##cdr _%$%e198304198322%_)))
-                          (if (gx#stx-pair? _%$%tl198306198327%_)
-                              (let ((_%$%e198307198330%_
-                                     (gx#syntax-e _%$%tl198306198327%_)))
-                                (let ((_%$%hd198308198333%_
-                                       (##car _%$%e198307198330%_))
-                                      (_%$%tl198309198335%_
-                                       (##cdr _%$%e198307198330%_)))
-                                  (let ((_%hd198338%_ _%$%hd198308198333%_))
-                                    (if (gx#stx-pair? _%$%tl198309198335%_)
-                                        (let ((_%$%e198310198340%_
-                                               (gx#syntax-e
-                                                _%$%tl198309198335%_)))
-                                          (let ((_%$%hd198311198343%_
-                                                 (##car _%$%e198310198340%_))
-                                                (_%$%tl198312198345%_
-                                                 (##cdr _%$%e198310198340%_)))
-                                            (let ((_%body198348%_
-                                                   _%$%hd198311198343%_))
-                                              (if (gx#stx-null?
-                                                   _%$%tl198312198345%_)
-                                                  (cons _%form198300%_
-                                                        (cons (gx#stx-map1
-                                                               gx#core-compile-top-lambda-clause
-                                                               _%hd198338%_)
-                                                              (cons (gx#core-compile-top-syntax
+                                          (_%$%E245378245390%_))
+                                      (_%$%E245378245390%_)))))
+                            (_%$%E245378245390%_))))
+                    (_%$%E245378245390%_)))))
+        (_%$%E245377245412%_))))
+  (define gx#core-compile-top-setq%
+    (lambda (_%stx245321%_)
+      (let* ((_%$%e245322245335%_ _%stx245321%_)
+             (_%$%E245324245339%_
+              (lambda ()
+                (gx#raise-syntax-error
+                 '#f
+                 '"Bad syntax; invalid syntax-case clause"
+                 _%$%e245322245335%_)))
+             (_%$%E245323245371%_
+              (lambda ()
+                (if (##fast-call gx#stx-pair? _%$%e245322245335%_)
+                    (let ((_%$%e245325245343%_
+                           (##fast-call gx#syntax-e _%$%e245322245335%_)))
+                      (let ((_%$%hd245326245346%_ (##car _%$%e245325245343%_))
+                            (_%$%tl245327245348%_ (##cdr _%$%e245325245343%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl245327245348%_)
+                            (let ((_%$%e245328245351%_
+                                   (##fast-call
+                                    gx#syntax-e
+                                    _%$%tl245327245348%_)))
+                              (let ((_%$%hd245329245354%_
+                                     (##car _%$%e245328245351%_))
+                                    (_%$%tl245330245356%_
+                                     (##cdr _%$%e245328245351%_)))
+                                (let ((_%id245359%_ _%$%hd245329245354%_))
+                                  (if (##fast-call
+                                       gx#stx-pair?
+                                       _%$%tl245330245356%_)
+                                      (let ((_%$%e245331245361%_
+                                             (##fast-call
+                                              gx#syntax-e
+                                              _%$%tl245330245356%_)))
+                                        (let ((_%$%hd245332245364%_
+                                               (##car _%$%e245331245361%_))
+                                              (_%$%tl245333245366%_
+                                               (##cdr _%$%e245331245361%_)))
+                                          (let ((_%expr245369%_
+                                                 _%$%hd245332245364%_))
+                                            (if (##fast-call
+                                                 gx#stx-null?
+                                                 _%$%tl245333245366%_)
+                                                (if (##fast-call
+                                                     gx#identifier?
+                                                     _%id245359%_)
+                                                    (cons '%#set!
+                                                          (cons (gx#core-compile-top-runtime-ref
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             _%body198348%_)
-                            '())))
+                         _%id245359%_)
+                        (cons (gx#core-compile-top-syntax _%expr245369%_)
+                              '())))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                                  (_%$%E198303198318%_)))))
-                                        (_%$%E198303198318%_)))))
-                              (_%$%E198303198318%_))))
-                      (_%$%E198303198318%_)))))
-          (_%$%E198302198350%_))))
-    (define gx#core-compile-top-let-values%__0
-      (lambda (_%stx198357%_)
-        (let ((_%form198359%_ '%#let-values))
-          (gx#core-compile-top-let-values%__% _%stx198357%_ _%form198359%_))))
-    (define gx#core-compile-top-let-values%
-      (lambda _g199182_
-        (let ((_g199183_ (##length _g199182_)))
-          (cond ((##fx= _g199183_ 1)
-                 (apply gx#core-compile-top-let-values%__0 _g199182_))
-                ((##fx= _g199183_ 2)
-                 (apply gx#core-compile-top-let-values%__% _g199182_))
-                (else
-                 (##raise-wrong-number-of-arguments-exception
-                  gx#core-compile-top-let-values%
-                  _g199182_))))))
-    (define gx#core-compile-top-letrec-values%
-      (lambda (_%stx198296%_)
-        (gx#core-compile-top-let-values%__% _%stx198296%_ '%#letrec-values)))
-    (define gx#core-compile-top-letrec*-values%
-      (lambda (_%stx198294%_)
-        (gx#core-compile-top-let-values%__% _%stx198294%_ '%#letrec*-values)))
-    (define gx#core-compile-top-quote%
-      (lambda (_%stx198253%_)
-        (let* ((_%$%e198254198264%_ _%stx198253%_)
-               (_%$%E198256198268%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198254198264%_)))
-               (_%$%E198255198290%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198254198264%_)
-                      (let ((_%$%e198257198272%_
-                             (gx#syntax-e _%$%e198254198264%_)))
-                        (let ((_%$%hd198258198275%_
-                               (##car _%$%e198257198272%_))
-                              (_%$%tl198259198277%_
-                               (##cdr _%$%e198257198272%_)))
-                          (if (gx#stx-pair? _%$%tl198259198277%_)
-                              (let ((_%$%e198260198280%_
-                                     (gx#syntax-e _%$%tl198259198277%_)))
-                                (let ((_%$%hd198261198283%_
-                                       (##car _%$%e198260198280%_))
-                                      (_%$%tl198262198285%_
-                                       (##cdr _%$%e198260198280%_)))
-                                  (let ((_%e198288%_ _%$%hd198261198283%_))
-                                    (if (gx#stx-null? _%$%tl198262198285%_)
-                                        (cons '%#quote
-                                              (cons (gx#syntax->datum
-                                                     _%e198288%_)
-                                                    '()))
-                                        (_%$%E198256198268%_)))))
-                              (_%$%E198256198268%_))))
-                      (_%$%E198256198268%_)))))
-          (_%$%E198255198290%_))))
-    (define gx#core-compile-top-quote-syntax%
-      (lambda (_%stx198212%_)
-        (let* ((_%$%e198213198223%_ _%stx198212%_)
-               (_%$%E198215198227%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198213198223%_)))
-               (_%$%E198214198249%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198213198223%_)
-                      (let ((_%$%e198216198231%_
-                             (gx#syntax-e _%$%e198213198223%_)))
-                        (let ((_%$%hd198217198234%_
-                               (##car _%$%e198216198231%_))
-                              (_%$%tl198218198236%_
-                               (##cdr _%$%e198216198231%_)))
-                          (if (gx#stx-pair? _%$%tl198218198236%_)
-                              (let ((_%$%e198219198239%_
-                                     (gx#syntax-e _%$%tl198218198236%_)))
-                                (let ((_%$%hd198220198242%_
-                                       (##car _%$%e198219198239%_))
-                                      (_%$%tl198221198244%_
-                                       (##cdr _%$%e198219198239%_)))
-                                  (let ((_%e198247%_ _%$%hd198220198242%_))
-                                    (if (gx#stx-null? _%$%tl198221198244%_)
-                                        (cons '%#quote-syntax
-                                              (cons (gx#core-quote-syntax__0
-                                                     _%e198247%_)
-                                                    '()))
-                                        (_%$%E198215198227%_)))))
-                              (_%$%E198215198227%_))))
-                      (_%$%E198215198227%_)))))
-          (_%$%E198214198249%_))))
-    (define gx#core-compile-top-call%
-      (lambda (_%stx198169%_)
-        (let* ((_%$%e198170198180%_ _%stx198169%_)
-               (_%$%E198172198184%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198170198180%_)))
-               (_%$%E198171198208%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198170198180%_)
-                      (let ((_%$%e198173198188%_
-                             (gx#syntax-e _%$%e198170198180%_)))
-                        (let ((_%$%hd198174198191%_
-                               (##car _%$%e198173198188%_))
-                              (_%$%tl198175198193%_
-                               (##cdr _%$%e198173198188%_)))
-                          (if (gx#stx-pair? _%$%tl198175198193%_)
-                              (let ((_%$%e198176198196%_
-                                     (gx#syntax-e _%$%tl198175198193%_)))
-                                (let ((_%$%hd198177198199%_
-                                       (##car _%$%e198176198196%_))
-                                      (_%$%tl198178198201%_
-                                       (##cdr _%$%e198176198196%_)))
-                                  (let* ((_%rator198204%_ _%$%hd198177198199%_)
-                                         (_%args198206%_ _%$%tl198178198201%_))
-                                    (cons '%#call
-                                          (cons (gx#core-compile-top-syntax
-                                                 _%rator198204%_)
-                                                (gx#stx-map1
-                                                 gx#core-compile-top-syntax
-                                                 _%args198206%_))))))
-                              (_%$%E198172198184%_))))
-                      (_%$%E198172198184%_)))))
-          (_%$%E198171198208%_))))
-    (define gx#core-compile-top-if%
-      (lambda (_%stx198102%_)
-        (let* ((_%$%e198103198119%_ _%stx198102%_)
-               (_%$%E198105198123%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198103198119%_)))
-               (_%$%E198104198165%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198103198119%_)
-                      (let ((_%$%e198106198127%_
-                             (gx#syntax-e _%$%e198103198119%_)))
-                        (let ((_%$%hd198107198130%_
-                               (##car _%$%e198106198127%_))
-                              (_%$%tl198108198132%_
-                               (##cdr _%$%e198106198127%_)))
-                          (if (gx#stx-pair? _%$%tl198108198132%_)
-                              (let ((_%$%e198109198135%_
-                                     (gx#syntax-e _%$%tl198108198132%_)))
-                                (let ((_%$%hd198110198138%_
-                                       (##car _%$%e198109198135%_))
-                                      (_%$%tl198111198140%_
-                                       (##cdr _%$%e198109198135%_)))
-                                  (let ((_%test198143%_ _%$%hd198110198138%_))
-                                    (if (gx#stx-pair? _%$%tl198111198140%_)
-                                        (let ((_%$%e198112198145%_
-                                               (gx#syntax-e
-                                                _%$%tl198111198140%_)))
-                                          (let ((_%$%hd198113198148%_
-                                                 (##car _%$%e198112198145%_))
-                                                (_%$%tl198114198150%_
-                                                 (##cdr _%$%e198112198145%_)))
-                                            (let ((_%K198153%_
-                                                   _%$%hd198113198148%_))
-                                              (if (gx#stx-pair?
-                                                   _%$%tl198114198150%_)
-                                                  (let ((_%$%e198115198155%_
-                                                         (gx#syntax-e
-                                                          _%$%tl198114198150%_)))
-                                                    (let ((_%$%hd198116198158%_
-                                                           (##car _%$%e198115198155%_))
-                                                          (_%$%tl198117198160%_
-                                                           (##cdr _%$%e198115198155%_)))
-                                                      (let ((_%E198163%_
-                                                             _%$%hd198116198158%_))
-                                                        (if (gx#stx-null?
-                                                             _%$%tl198117198160%_)
-                                                            (cons '%#if
-;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (cons (gx#core-compile-top-syntax _%test198143%_)
-                                (cons (gx#core-compile-top-syntax _%K198153%_)
-                                      (cons (gx#core-compile-top-syntax
-                                             _%E198163%_)
-                                            '()))))
-                    (_%$%E198105198123%_)))))
-;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                                  (_%$%E198105198123%_)))))
-                                        (_%$%E198105198123%_)))))
-                              (_%$%E198105198123%_))))
-                      (_%$%E198105198123%_)))))
-          (_%$%E198104198165%_))))
-    (define gx#core-compile-top-ref%
-      (lambda (_%stx198061%_)
-        (let* ((_%$%e198062198072%_ _%stx198061%_)
-               (_%$%E198064198076%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198062198072%_)))
-               (_%$%E198063198098%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198062198072%_)
-                      (let ((_%$%e198065198080%_
-                             (gx#syntax-e _%$%e198062198072%_)))
-                        (let ((_%$%hd198066198083%_
-                               (##car _%$%e198065198080%_))
-                              (_%$%tl198067198085%_
-                               (##cdr _%$%e198065198080%_)))
-                          (if (gx#stx-pair? _%$%tl198067198085%_)
-                              (let ((_%$%e198068198088%_
-                                     (gx#syntax-e _%$%tl198067198085%_)))
-                                (let ((_%$%hd198069198091%_
-                                       (##car _%$%e198068198088%_))
-                                      (_%$%tl198070198093%_
-                                       (##cdr _%$%e198068198088%_)))
-                                  (let ((_%id198096%_ _%$%hd198069198091%_))
-                                    (if (gx#stx-null? _%$%tl198070198093%_)
-                                        (if (gx#identifier? _%id198096%_)
-                                            (cons '%#ref
-                                                  (cons (gx#core-compile-top-runtime-ref
-                                                         _%id198096%_)
-                                                        '()))
-                                            (_%$%E198064198076%_))
-                                        (_%$%E198064198076%_)))))
-                              (_%$%E198064198076%_))))
-                      (_%$%E198064198076%_)))))
-          (_%$%E198063198098%_))))
-    (define gx#core-compile-top-setq%
-      (lambda (_%stx198007%_)
-        (let* ((_%$%e198008198021%_ _%stx198007%_)
-               (_%$%E198010198025%_
-                (lambda ()
-                  (gx#raise-syntax-error
-                   '#f
-                   '"Bad syntax; invalid syntax-case clause"
-                   _%$%e198008198021%_)))
-               (_%$%E198009198057%_
-                (lambda ()
-                  (if (gx#stx-pair? _%$%e198008198021%_)
-                      (let ((_%$%e198011198029%_
-                             (gx#syntax-e _%$%e198008198021%_)))
-                        (let ((_%$%hd198012198032%_
-                               (##car _%$%e198011198029%_))
-                              (_%$%tl198013198034%_
-                               (##cdr _%$%e198011198029%_)))
-                          (if (gx#stx-pair? _%$%tl198013198034%_)
-                              (let ((_%$%e198014198037%_
-                                     (gx#syntax-e _%$%tl198013198034%_)))
-                                (let ((_%$%hd198015198040%_
-                                       (##car _%$%e198014198037%_))
-                                      (_%$%tl198016198042%_
-                                       (##cdr _%$%e198014198037%_)))
-                                  (let ((_%id198045%_ _%$%hd198015198040%_))
-                                    (if (gx#stx-pair? _%$%tl198016198042%_)
-                                        (let ((_%$%e198017198047%_
-                                               (gx#syntax-e
-                                                _%$%tl198016198042%_)))
-                                          (let ((_%$%hd198018198050%_
-                                                 (##car _%$%e198017198047%_))
-                                                (_%$%tl198019198052%_
-                                                 (##cdr _%$%e198017198047%_)))
-                                            (let ((_%expr198055%_
-                                                   _%$%hd198018198050%_))
-                                              (if (gx#stx-null?
-                                                   _%$%tl198019198052%_)
-                                                  (if (gx#identifier?
-                                                       _%id198045%_)
-                                                      (cons '%#set!
-                                                            (cons (gx#core-compile-top-runtime-ref
-;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                           _%id198045%_)
-                          (cons (gx#core-compile-top-syntax _%expr198055%_)
-                                '())))
-              (_%$%E198010198025%_))
-;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                                  (_%$%E198010198025%_)))))
-                                        (_%$%E198010198025%_)))))
-                              (_%$%E198010198025%_))))
-                      (_%$%E198010198025%_)))))
-          (_%$%E198009198057%_))))
-    (define gx#core-compile-top-runtime-ref
-      (lambda (_%id198001%_)
-        (let ((_%$e198003%_ (gx#resolve-identifier__0 _%id198001%_)))
-          (if _%$e198003%_
-              (##unchecked-structure-ref _%$e198003%_ '1 '#f '#f)
-              _%id198001%_))))
-    (define gx#core-compile-top-runtime-bind
-      (lambda (_%hd197999%_)
-        (if (gx#identifier? _%hd197999%_)
-            (gx#core-compile-top-runtime-ref _%hd197999%_)
-            '#f)))))
+                                                    (_%$%E245324245339%_))
+                                                (_%$%E245324245339%_)))))
+                                      (_%$%E245324245339%_)))))
+                            (_%$%E245324245339%_))))
+                    (_%$%E245324245339%_)))))
+        (_%$%E245323245371%_))))
+  (define gx#core-compile-top-runtime-ref
+    (lambda (_%id245315%_)
+      (let ((_%$e245317%_ (##fast-call gx#resolve-identifier__0 _%id245315%_)))
+        (if _%$e245317%_
+            (##unchecked-structure-ref _%$e245317%_ '1 '#f '#f)
+            _%id245315%_))))
+  (define gx#core-compile-top-runtime-bind
+    (lambda (_%hd245313%_)
+      (if (##fast-call gx#identifier? _%hd245313%_)
+          (gx#core-compile-top-runtime-ref _%hd245313%_)
+          '#f))))

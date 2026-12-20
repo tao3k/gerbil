@@ -29,7 +29,7 @@
 (def (test-normalize (self : test-key-context) (did : :string)) => :string
   (normalize-did did))
 
-(def (test-list (self : test-key-context)) => :list
+(def (test-list (self : test-key-context)) => List
   (hash-keys self.private))
 
 (def (test-pub (self : test-key-context) (did : :string)) => PubKey
