@@ -5,6 +5,19 @@
 ;; v0.19 staging
 (defbuild-script
   '("env"
+    "gxrun"
+    "gxensemble/options"
+    "gxensemble/common"
+    "gxensemble/identity"
+    "gxensemble/alias"
+    "gxensemble/agent"
+    "gxensemble/cap"
+    "gxensemble/addr"
+    "gxensemble/console"
+    "gxensemble/remote"
+    "gxensemble/server"
+    "gxensemble/dispatch"
+    "gxensemble"
     "gxtest"
     "gxpkg"
     "gxtags"
@@ -14,27 +27,6 @@
     "gxhttpd/config"
     "gxhttpd/server"
     "gxhttpd"
-    )
-  libdir: (path-expand "lib" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
-  bindir: (path-expand "bin" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
-  debug: #f)
-
-
-#;(defbuild-script
-  '(
-    "gxensemble/opt"
-    "gxensemble/util"
-    "gxensemble/cmd"
-    "gxensemble/admin"
-    "gxensemble/env"
-    "gxensemble/control"
-    "gxensemble/config"
-    "gxensemble/ca"
-    "gxensemble/list"
-    "gxensemble/misc"
-    "gxensemble/repl"
-    "gxensemble/srv"
-    "gxensemble"
     )
   libdir: (path-expand "lib" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
   bindir: (path-expand "bin" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))

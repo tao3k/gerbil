@@ -23,21 +23,24 @@ construction fails. The caller must keep that keystore open while using the cont
 
 The database is assumed to be manipulated only through a capability context.
 Insertion verifies anchors, and database opening removes expired rows. Opening
-does not reverify or repair stored anchors. Manual database modification bypasses
-this invariant and is unsupported; invalid credentials may fail when used.
+checks canonical stored roots and every issuer/non-wildcard audience in the
+remaining token chains, rejecting noncanonical records rather than rewriting
+them. It does not reverify stored signatures or repair anchors. Manual database
+modification bypasses the admission invariant and is unsupported.
 
-Opening lists the keystore's principal DIDs once and retains them in the private
-`implicit-roots` slot. These principals are trusted roots for token verification,
-without loading their private keys or writing root records into the database.
-`Keystore.list-keys` guarantees canonical DIDs, so this snapshot needs no further
-normalization.
+Opening combines the keystore's principal DIDs with the DIDs supplied through
+`roots:` in an immutable set of implicit roots. A managed child can thus trust
+its parent without receiving the parent's private key or writing a database
+record. The `input-anchors:` argument similarly supplies input anchors for
+this incarnation. Verification enforces their expiration.
 
 SQLite support is required. The context does not take a passphrase: encryption
 and unlocking are responsibilities of the already-constructed keystore.
 
 ## Private Keys
 
-`get-principal` normalizes its DID and checks a canonical-keyed hash-table cache. On a miss it calls
+`get-principal` requires a canonical DID and checks a canonical-keyed hash-table
+cache without normalization. On a miss it calls
 `Keystore.get-private-key` and retains the resulting key until context close.
 There is no eviction or expiration for private keys. Repeated signing with the
 same DID requires neither keystore access nor DID decoding.
@@ -56,6 +59,11 @@ explicit trust immediately in an already open context.
 
 ## Normalization And Public Keys
 
+All DID arguments to internal context operations are canonical preconditions,
+including key lookups and root management. The explicit `normalize-did` method
+is the exception: use it once for unsigned external input before calling those
+operations. Internal callers must not rely on a backend accepting aliases.
+
 `normalize-did(did: string) -> string` strictly validates Ed25519 DIDs and returns
 the canonical unpadded base64url spelling. Canonical `u` inputs take the strict
 lexical validation path and are returned directly, without occupying an alias
@@ -72,12 +80,12 @@ strings already returned to callers.
 with `did->public-key` and insert the resulting `PubKey`. The least recently
 used entry is evicted when capacity is reached. Failed decoding is not cached.
 
-The private-key cache uses canonical DIDs. The public-key cache uses the supplied
-DID string without normalization: equivalent spellings may occupy separate entries,
-avoiding normalization overhead on hits. Misses validate while decoding the key.
-Trust matching normalizes identities through the context;
-the context never rewrites identifiers inside signed tokens or changes their
-serialized bytes.
+Both key caches use canonical DIDs supplied by their callers, without repeated
+normalization on lookup. Public-key misses decode through the generic
+`did->public-key` utility; that utility's alias support does not relax the context
+precondition. Trust matching uses exact canonical identity strings. The separate
+alias cache remains available only through explicit `normalize-did` calls.
+The context never rewrites signed identifiers or changes their serialized bytes.
 
 Cached private and public keys are shared, read-only objects. Callers must not
 mutate or explicitly release their native pointers. Public-key eviction drops
@@ -88,37 +96,46 @@ garbage collection after the last reference disappears.
 ## Signing And Trust
 
 `sign!` calls `sign-token!` with the context's cached interface instance. It
+requires a canonical issuer and canonical audience or `"*"`, and verifies any parent chain. It
 neither chooses an output anchor nor saves the token automatically. Callers
 construct the desired chain and explicitly call `save-token!` when needed.
 The optional [extension module](ext.md) adds explicit grant, delegation, and
 output-anchor selection helpers without changing this base signing behavior.
 
-`verify` first runs `verify-token`. Any signature, expiration, or delegation
-failure is returned immediately. For a valid chain it then accepts either:
+`verify` first runs `verify-token`. Any canonical-identity, signature, expiration,
+or delegation failure is returned immediately. For a valid chain it then accepts
+either:
 
 - A configured root matching `token-rooted-at?`.
-- An opening-time principal DID in `implicit-roots` matching `token-rooted-at?`.
+- An implicit root matching `token-rooted-at?`.
 - An unexpired input anchor matching `token-anchored-at?`.
+- A direct signed `INVOKE` accepted by the optional `trust-invocation?:`
+  predicate for its issuer, audience and protocol. Server uses this for a live
+  child's return transport. The default predicate returns false.
 
 The helper signatures are `(token-rooted-at? token did ctx)` and
-`(token-anchored-at? token anchor ctx)`, with the context last.
+`(token-anchored-at? token anchor ctx)`, with the context last. These helpers retain
+that argument but do not call its normalizer.
 
 Otherwise it returns `!AnchorVerificationError`. Output anchors do not authorize
 incoming tokens. Opening-time principals authorize both direct grants and valid
 chains containing their issuer DID; signatures, expiration, and delegation checks
 are never bypassed. Key lookup, decoding, and storage exceptions propagate normally.
 
-`roots`, `add-root!`, and `remove-root!` manage only explicit database roots.
-Removing an explicit root does not revoke the same DID's implicit principal trust.
-Implicit roots remain an immutable snapshot for the context's lifetime.
-The shared database add/remove boundary strictly normalizes explicit roots.
-Aliases deduplicate and can remove the same canonical root; malformed roots are
-rejected without changing policy. Root listings contain canonical strings.
+`(ctx.roots)` lists the union of explicit and implicit roots.
+`(ctx.roots #f)` lists only explicit database roots. `add-root!` and `remove-root!` act
+on the database. A DID that also belongs to the opening snapshot retains its
+implicit trust for the context's lifetime.
+Context callers supply canonical roots. The lower-level database add/remove API
+retains normalization as an unsigned admission boundary: aliases deduplicate and
+can remove the same canonical root there; malformed roots are rejected without
+changing policy. Root listings contain canonical strings.
 
 Both `add-input-anchor!` and `add-output-anchor!` run `verify-token` before storing
-the anchor. Invalid signatures, missing signatures/nonces, expired tokens, and
-invalid delegation chains are rejected with `ContractViolation`; key lookup,
-codec, and crypto exceptions propagate unchanged. Rejection leaves the stored
+the anchor. Noncanonical chain identities, invalid signatures, missing
+signatures/nonces, expired tokens, and invalid delegation chains are rejected
+with `ContractViolation`; key lookup, codec, and crypto exceptions propagate
+unchanged. Rejection leaves the stored
 anchor sets unchanged. Validation runs outside the context mutex because public
 key lookup reenters it. The database persists a serialized snapshot.
 
@@ -128,6 +145,10 @@ confer partial input trust, while output anchors only supply outgoing credential
 Root and saved-token management still delegate directly to `ucan-db`, as do
 expiration filtering and periodic cleanup. A verified anchor must remain unexpired
 when used; insertion verification is not an indefinite authorization grant.
+Saving validates canonical identities throughout the serialized/unmarshaled
+snapshot, but does not establish valid signatures or trust. Raw decoded tokens
+remain unadmitted until the appropriate verification or storage boundary checks
+them. Treat admitted token graphs and identity strings as immutable.
 
 Verification does not infer an intended actor, recipient, or requested operation
 from the call. The surrounding operation must also check the token's applicability
@@ -138,8 +159,7 @@ to its particular subject and capability.
 A mutex protects lifecycle checks, the normalization LRU, and both key caches,
 including misses. Normalization rejects unsupported prefixes and validates `u`
 DIDs before any locking; only the `z` alias-cache path acquires the mutex.
-Private-key lookup normalizes before entering its key-cache critical section;
-public-key lookup uses the supplied string directly. Signing
+Both key lookups use the supplied canonical string directly. Signing
 and verification run outside it because their helpers reenter the key methods.
 Database operations have their own mutex; user predicates run outside both locks
 and can safely call back into the context. Callers must not concurrently mutate

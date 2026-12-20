@@ -1,0 +1,21 @@
+[Unit]
+Description=Gerbil Ensemble Server %i
+After=network.target
+
+[Service]
+Type=exec
+User=ensemble
+Environment=PATH=/usr/local/gerbil/bin:/usr/local/bin:/usr/bin:/bin
+StateDirectory=gerbil-ensemble/%i
+StateDirectoryMode=0700
+LoadCredentialEncrypted=ensemble-%i.key:/etc/credstore.encrypted/ensemble-%i.key
+ExecStart=/usr/bin/env gerbil ensemble server boot --secret-file %d/ensemble-%i.key -- /var/lib/gerbil-ensemble/%i
+ExecStop=/usr/bin/env gerbil ensemble server stop -- /var/lib/gerbil-ensemble/%i
+Delegate=yes
+KillMode=mixed
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

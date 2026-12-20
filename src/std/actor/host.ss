@@ -9,29 +9,28 @@
 (interface ActorHost
   ;; the name of the host
   (name)
+  => :string
 
-  ;; register the current thread as an actor in the ensemble with
-  ;; name
-  (register! (name : :string))
+  ;; Register the current actor's canonical UUID plus zero or more string aliases.
+  ;; Validate the whole batch before changing registrations; return the canonical
+  ;; Handle, not an alias Handle. Repeated names already owned by this actor are OK.
+  (register! . names)
   => Handle
 
   ;; lookup a local actor by name
-  ;; returns the handle of the actor or #f
+  ;; returns the locally known peer or #f
   (lookup (name : :string))
-  => (Maybe Handle)
+  => (Maybe Peer)
 
-  ;; send a message to an ensemble actor
+  ;; returns a list of Peer values locally known to the host
+  (actors)
+  => :list
+
+  ;; Attempt to route an envelope without waiting for delivery acknowledgement.
+  ;; Operational unreachability returns normally and may produce a best-effort !Error
+  ;; through Continue; expired messages are discarded without a late reply. Closed
+  ;; hosts and programmer/argument errors remain synchronous exceptions.
   (send! (e : Envelope))
-  => :void
-
-  ;; send a reply to a previous message
-  (send-reply! (msg      : :t)
-               (in-reply : Envelope)
-               (continue :? ReplyOption))
-  => :void
-
-  ;; broadcast a message ensemble wide
-  (broadcast! (e : Envelope))
   => :void
   )
 

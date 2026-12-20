@@ -2,11 +2,28 @@
 ;;; © gerbil-mcp contributors
 ;;; Thread-group utilities — recursive inspection and deterministic shutdown.
 
-(import :std/error)
+(import (only-in :gerbil/runtime/thread spawn-thread)
+        :std/error)
 (export make-detached-thread-group
         thread-group->thread-list*
         thread-group-kill!
-        thread-join!/error)
+        thread-join!/error
+        on-all-processors)
+
+;; Start one worker per VM processor and return the threads in processor order.
+;; Yield after pinning so each thunk runs on its designated processor.
+(def (on-all-processors (thunk : :procedure))
+  => :list
+  (cond-expand
+    (gerbil-smp
+     (map (lambda (index)
+            (spawn-thread
+             (lambda ()
+               (##thread-pin! (current-thread) (##processor index))
+               (thread-yield!)
+               (thunk))))
+          (iota (##current-vm-processor-count))))
+    (else [(spawn-thread thunk)])))
 
 ;; Join with the native timeout/timeout-value semantics, but propagate the
 ;; worker's original exception instead of its uncaught-exception wrapper.

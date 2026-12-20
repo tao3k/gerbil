@@ -8,6 +8,7 @@
         :std/test
         :std/time/time
         ./config
+        ./error
         ./connection
         (only-in ./interface
                  DIRECTION-OUT)
@@ -77,7 +78,8 @@
                       :std/error
                       :std/time/time
                       :std/ensemble/network/auth
-                      :std/ensemble/network/connection
+                       :std/ensemble/network/connection
+                       :std/ensemble/network/error
                       :std/ensemble/network/renewal
                       :std/ensemble/network/stream
                       :std/ensemble/network/wire)
@@ -225,7 +227,7 @@
                                            (set! scope.operation last)
                                            (source#connection-renewal-launch! owner scope last)
                                            (check [last.finished? last.reason scope.exhausted?] => [#t reason-limit #t])
-                                           (check last.error ? Closed?)
+                                            (check last.error ? ResourceLimitExceeded?)
                                            (source#connection-renewal-settle! owner scope)
                                            (for-each (lambda (scan) (source#connection-renewal-service! owner #f)) [1 2 3])
                                            (check (length rounds) => 1)
@@ -299,7 +301,7 @@
                                              (source#connection-renewal-service! owner #f)
                                              (check scope.exhausted? => #t)
                                              (check first.state => 'failed)
-                                             (check first.error ? Closed?)
+                                              (check first.error ? ResourceLimitExceeded?)
                                              (check queued.state => 'failed)
                                              (set! scope.requests [later covered queued first])
                                              (for-each (lambda (scan) (source#connection-renewal-service! owner #f)) [1 2 3])
@@ -330,9 +332,9 @@
                                                owner.openings)
                                              (check-renewal-limits-preserved! owner expire expire work)
                                              (check queued.state => 'failed)
-                                             (check queued.error ? Closed?)
+                                              (check queued.error ? ResourceLimitExceeded?)
                                              (check later.state => 'failed)
-                                             (check later.error ? Closed?))
+                                              (check later.error ? ResourceLimitExceeded?))
                                            ;; This unit owns the unqueued reservation, not a worker or writer.
                                            ;; Even a failed assertion cancels it only after the observed body.
                                            (when work (connection-control-cancel! work)))
@@ -396,7 +398,7 @@
                                                  (check (< now higher.deadline) => #t)
                                                  (source#connection-renewal-service! owner #f)
                                                  (check [scope.exhausted? first.state higher.state covered.state] => [#t 'failed 'failed 'succeeded])
-                                                 (check higher.error ? Closed?)
+                                                  (check higher.error ? ResourceLimitExceeded?)
                                                  (check [scope.active scope.deferred scope.operation] => [#f #f #f])
                                                  (if borrowed?
                                                    (begin
@@ -467,7 +469,7 @@
                                                  (using (next (RenewalRequest target: (+ expire offset) deadline: (+ start 60)) :- RenewalRequest)
                                                    (source#connection-renewal-request-wire! owner scope next)
                                                    (check next.state => 'failed)
-                                                   (check next.error ? Closed?)
+                                                    (check next.error ? ResourceLimitExceeded?)
                                                    (check scope.request-id => renewal-limits-maxu64)))
                                                [2 3])
                                              (check scope.exhausted? => #t)
@@ -529,7 +531,7 @@
                                                    (check (eq? round.error failure) => #t)
                                                    (source#connection-renewal-service! owner #f)
                                                    (check [scope.exhausted? request.state covered.state] => [#t 'failed 'succeeded])
-                                                   (check request.error ? Closed?)
+                                                    (check request.error ? ResourceLimitExceeded?)
                                                    (check [scope.last-id scope.request-id scope.owned] => [renewal-limits-maxu64 0 [round]])
                                                    (check [round.retired? round.worker-done? round.worker round.staging-work] => [#t #f #f work])
                                                    (check (eq? work.renewal round) => #t)

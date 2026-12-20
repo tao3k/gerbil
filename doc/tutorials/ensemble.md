@@ -1,1044 +1,773 @@
-# Working with Actor Ensembles
+# Ensemble Tutorial
 
-## Ensemble Basics
+This tutorial introduces Gerbil Ensembles through a small network deployment.
+Let’s build a site for our internal network, with a development server on our
+workstation and a production server on a second machine with a different
+architecture. From the workstation, we’ll test a change against the running
+development server, then build and publish the release on the production
+machine.
 
-The concept of the ensemble denotes the totality of actors running on
-a server substrate, perhaps in the Internet at large using TLS.
-Actors in the local server share a secret _cookie_ that allows them to
-authenticate and communicate with each other.  Actors in the Internet
-at large use TLS certificates issued by a private CA, owned by the
-operators of the software and usually created with the `gerbil ensemble`
-tool.
+## An introduction to Gerbil Ensembles
 
-Each server has a _server identifier_, which is a symbol, that
-uniquely names the server within the ensemble.  Each ensemble has a
-_registry_ server, which plays a role similar to DNS resolvers in the
-Internet.  It allows servers to find each other by using the server
-identifier, and implicit connect as needed without requiring the
-programmer or the operator to explicitly connect to each other.
+A Gerbil ensemble is an actor space that spans a collection of servers on a
+network. An actor owns its state and communicates by exchanging messages.
+A service handle pairs the host’s cryptographic identity with the actor’s
+registered name. Our two servers can each run a Logger named `/sys/logger/v0`.
+Each Logger has a distinct handle that stays valid when its server changes
+network address.
 
-By default, each server binds and listens to a UNIX domain socket
-`/tmp/ensemble/<server-identifier>`. Obviously you can specify
-additional addresses, including TLS addresses where the server
-should listen. If your ensemble spans multiple hosts, you should
-specify the TLS addresses where your servers listen explicitly.
+Our workstation console participates in that space. Suppose the development
+site serves our new greeting while the production site still serves the old
+one. From a single Gerbil session we can ask each server which services are
+running, read the HTTP request logs on both, and open a REPL on the
+development server to call the greeting procedure directly. We can give a
+colleague access to those same logs while reserving the REPL for ourselves.
+Each server checks the capabilities presented by the caller.
 
-::: tip Note
-This tutorial covers low level, unstructured ensembles and is intended
-to ground your understanding of ensembles at the lowest level.  See the
-[Advanced Ensembles Tutorial](advanced-ensembe.md) for structured
-ensembles and advanced ensemble concepts.
-:::
+## Part 0. A small ensemble
 
-## The gxensemble Management Tool
+Our ensemble has two long-lived members, `dev` and `site`. Each offers the
+same HTTP service. We try changes on `dev` while `site` continues to serve
+the published release. When we open a console, its client joins the ensemble
+as a third participant. Each participant runs a **Host** with its own
+cryptographic identity, identified by a **DID**. Both servers trust our
+operator identity to grant the client permission to use their services.
 
-Gerbil comes with a powerful tool for managing actor ensembles: `gerbil ensemble`
-or just `gxensemble`.
+The names `dev` and `site` are aliases. When we provision `site`, we save
+its DID and network address in our profile. That gives our console a known
+peer to contact. One of the actors on `site` runs the ensemble registry,
+where `dev` publishes its alias and address. We can ask the registry for
+`dev`, then connect directly to the address it returns and authenticate
+the peer against its DID.
 
-Here are the commands it supports:
-```
-$ gerbil ensemble help
-gxensemble: the Gerbil Actor Ensemble Manager
+Those roles occupy two machines. On the **workstation**, the `dev` server
+process supervises the development HTTP service and the services we use to
+inspect it, open a shell, and evaluate code. The console runs in a separate
+process. It can send requests to either server and can exit while both keep
+running. A third local process, the **agent**, unlocks our operator keystore
+and signs the grants we approve for the console.
 
-Usage: gxensemble [option ...] <command> command-arg ...
+On the **production machine**, the `site` server process hosts both the
+registry and the published HTTP service. A browser connects to the HTTP
+service to fetch a page. Our console connects to the same machine over
+Ensemble to inspect the running services or read their logs. When we decide
+to publish a change, the deployment tool uses SSH to build the release for
+that machine’s architecture and start serving it.
 
-Options:
- -g --global-env                  use the user global env even in local package context
- -G --gerbil-path <gerbil-path>   specifies the GERBIL_PATH for ensemble operations [default: #f]
+### What gives a console permission?
 
-Commands:
- supervisor                       runs the ensemble supervisor
- registry                         runs the ensemble registry
- run                              run a server in the ensemble
- env                              ensemble environment operations
- control                          ensemble supervisory control operations
- load                             loads code in a running server
- eval                             evals code in a running server
- repl                             provides a repl for a running server
- ping                             pings a server or actor in the server
- lookup                           looks up a server by id or role
- shutdown                         shuts down an actor, server, or the entire ensemble including the registry
- admin                            ensemble administrative operations
- list                             list server state
- ca                               ensemble CA operations
- package                          package ensemble state to ship an actor server environment
- config                           configure the ensemble
- help                             display help; help <command> for command help
-```
+Suppose our console requests inspection and shell access until noon. We
+approve inspection alone. The console can ask `dev` which services are
+running. Opening a shell on that same server requires a separate grant for
+Exec.
 
-### Generating an ensemble administrative cookie
+**Under the hood.** Ensemble uses the UCAN (User Controlled Authorization
+Network) model. A **delegation** is a signed statement of who grants which
+authority to whom and for how long. Here the agent signs with our operator
+key, names the console’s DID as the audience and the DID of `dev` as the
+subject, and grants the Inspect protocol, `/sys/inspect/v0`, until noon.
+To exercise that grant, the console signs an **invocation** addressed to
+`dev` with its own key and includes the delegation as proof. The operator’s
+private key stays on our workstation.
+[UCAN overview](https://ucan.xyz/)
 
-Before starting an ensemble, we must generate a cookie for our local servers
-to authenticate each other. The cookie is placed in `$GERBIL_PATH/ensemble/cookie`;
-Note that the tool will not overwrite an existing ensemble cookie.
+`dev` can verify that proof locally, even after we stop the agent. It knows
+our operator DID as a trust root. It checks both signatures, that the
+invocation came from the console named in the grant, and that the requested
+protocol and expiry fit within the grant. The same rule applies if the console
+delegates further. It can give another client inspection access until eleven,
+but granting Exec, changing the subject to `site`, or extending access past
+noon would break the chain.
+[Ensemble capability and verification rules](../../src/std/ensemble/ucan.md)
 
-If you intend to have your ensemble substrate spanning hosts in the
-open Internet, you should generate a TLS CA and appropriate
-certificates for your servers; see [Working with TLS](#working-with-tls) later in
-this tutorial.
+### Using the ensemble console
 
-Here is the usage:
-```
-$ gerbil ensemble admin help cookie
-Usage: gxensemble admin cookie [command-option ...]
-       generate or inspect the ensemble cookie
+The console is a local Gerbil prompt. Once we provision `dev`, evaluating
+`(inspect "dev" 'services)` sends an actor request to that server and gives
+us a list we can use in another expression. From the same prompt, we can
+open a remote REPL with `(repl "dev")` or an operating-system terminal with
+`(shell "dev")`.
 
-Command Options:
- -f --force                       force the action
- --view                           inspect existing, don't generate
-  ```
+We can also run those forms in a script or make a single request with the
+`client` subcommand. All three can use the same named client. The server sees
+the same caller whether we type a request at the prompt or run it from a
+script, so the grants we approve interactively can serve both.
 
-### Generating an administrative key pair
+## Part 1. Start with our identity
 
-If you want to limit administrative actions only to administrators,
-you should generate an administrative key pair with `gxensemble admin creds`.
-See [Administrative Privileges](#administrative-privileges) below.
+Our operator profile holds the key we use as the root of trust for our
+servers. It also keeps our address book and capability grants across
+console sessions. We use the profile named `default` throughout this
+tutorial. The first command creates it on our workstation, asks for a
+passphrase twice, and prints its public DID. If we already have a default
+profile, we can start at `identity show`.
 
-Here is the usage:
-```
-$ gerbil ensemble admin help creds
-Usage: gxensemble admin creds [command-option ...]
-       generate or inspect ensemble administrator credentials
-
-Command Options:
- -f --force                       force the action
- --view                           inspect existing, don't generate
- ```
-
-### Authorizing capabilities
-
-This is an administrative action, that confers capabilities to an
-authorized server within the context of another server.
-See [Administrative Privileges](#administrative-privileges) below.
-
-Here is the usage:
-```
-$ gerbil ensemble admin help authorize
-Usage: gxensemble admin authorize [command-option ...] <server-id> <authorized-server-id> [<capabilities>]
-       authorize capabilities for a server as an administrator
-
-Command Options:
- -c --console <console>           console server id [default: console]
- -r --registry <registry>         additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -S --supervisor <supervisor>     specifies the ensemble supervisor [default: #f]
-
-Arguments:
- server-id                        the server id
- authorized-server-id             the server to authorize capabilities for
- capabilities                     the server capabilities to authorize [default: ()]
- ```
-
-### Retracting capabilities
-This is also an administrative action, that retracts capabilities from a
-previously authorized server.
-
-Here is the usage:
-```
-$ gerbil ensemble admin help retract
-Usage: gxensemble admin retract [command-option ...] <server-id> <authorized-server-id>
-       retract all capabilities granted to a server by an administrator
-
-Command Options:
- -c --console <console>           console server id [default: console]
- -r --registry <registry>         additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -S --supervisor <supervisor>     specifies the ensemble supervisor [default: #f]
-
-Arguments:
- server-id                        the server id
- authorized-server-id             the server to authorize capabilities for
- ```
-
-### Starting the ensemble
-
-The first order of business when starting an (unsupervised) actor ensemble, is to run a registry.
-We can do this with the `gxensemble registry` command:
-```
-$ gerbil ensemble help registry
-Usage: gxensemble registry [command-option ...] [<server-id>]
-       runs the ensemble registry
-
-Command Options:
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -D --ensemble-domain <ensemble-domain>  specifies the ensemble domain [default: #f]
- --log  <logging>                 specifies the log level to run with [default: INFO]
- --log-file  <logging-file>       specifies a log file instead of logging to stderr; if it is - then the log will be written into the ensemble server directory log [default: #f]
- -l --listen <listen>             additional addresses to listen to; by default the server listens at unix /tmp/ensemble/<server-id> [default: ()]
-
-Arguments:
- server-id                        the server id [default: #f]
+```sh
+gerbil ensemble identity new
+gerbil ensemble identity show
+gerbil ensemble agent
 ```
 
-### Running an ensemble server
+We can look up our DID with `identity show` even when the agent is
+offline. We leave the agent running in its terminal for approvals.
+Here the operator key is a software key. When hardware-backed signing
+is available, we’ll be able to keep it on a YubiKey.
 
-We can do this with the `gxensemble run` command; it takes a module id
-as an argument, loads it and executes the `main` entry point with the
-arguments passed in the command line.
+The agent uses the terminal palette to highlight requests, questions, and
+approvals. To turn this off, run
+`gerbil ensemble agent --color never`. The default, `auto`, honors a
+nonempty `NO_COLOR` and leaves redirected output plain. Use `--color always`
+to force color.
 
-Here is the usage of the tool:
-```
-$ gerbil ensemble help run
-Usage: gxensemble run [command-option ...] <server-id> <module-id> <main-args> ...
-       run a server in the ensemble
+### Using a named profile
 
-Command Options:
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -D --ensemble-domain <ensemble-domain>  specifies the ensemble domain [default: #f]
- --log  <logging>                 specifies the log level to run with [default: INFO]
- --log-file  <logging-file>       specifies a log file instead of logging to stderr; if it is - then the log will be written into the ensemble server directory log [default: #f]
- -l --listen <listen>             additional addresses to listen to; by default the server listens at unix /tmp/ensemble/<server-id> [default: ()]
- -a --announce <announce>         public addresses to announce to the registry; by default these are the listen addresses [default: #f]
- -r --registry <registry>         additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
- --roles  <roles>                 server roles; a list of symbols [default: ()]
+We can keep separate operator identities on the same workstation. For
+example, `gerbil ensemble identity new work` creates a profile named
+`work` with its own keys, grants and address book. Select it by putting
+`-p work` (or `--profile work`) before the subcommand. We would start
+its agent with `gerbil ensemble -p work agent` and open its console
+in another terminal with `gerbil -:te ensemble -p work console`.
 
-Arguments:
- server-id                        the server id
- module-id                        the module id
- main-args                        arguments for the module's main procedure
-```
+If we already provisioned our servers under `work`, we can follow the
+examples below by adding `-p work` after `ensemble`. That keeps using
+the contacts, server homes and credentials we saved in that profile.
 
-### Loading code
+### Try an ephemeral console
 
-You can dynamically load code in any ensemble server using the
-`gxensemble load` command.  This command will ship the object file to
-the remote server and load them; note that it will also load the
-library dependencies unless the force flag is specified.
+With the agent running, we open a second terminal for our first console.
+Its session DID belongs to a fresh key held in memory. We can compare it
+with the operator DID and then leave the prompt with `,q`.
+We put `-:te` immediately after `gerbil` to enable Gambit’s terminal
+editor. Left and Right move the cursor, and Up recalls the previous
+input. The same keys work when we enter the remote REPL later.
 
-Here is the usage:
-```
-$ gerbil ensemble help load
-Usage: gxensemble load [command-option ...] <server-id> <module-id>
-       loads code in a running server
-
-Command Options:
- -c --console <console>           console server id [default: console]
- --library                        loads the code as library module; the library must be in the servers load path
- -r --registry <registry>         additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
- --library-prefix  <library-prefix>  list of package prefixes to consider as library modules installed in the server [default: (gerbil scheme std)]
- -f --force                       force the action
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -S --supervisor <supervisor>     specifies the ensemble supervisor [default: #f]
-
-Arguments:
- server-id                        the server id
- module-id                        the module id
+```text
+$ gerbil -:te ensemble console --ephemeral
+Operator default did:key:…
+Session did:key:…
+ensemble> (equal? operator-did session-did)
+#f
+ensemble> ,q
 ```
 
-### Evaluating code
+Closing this console discards its key. A grant issued to its DID would be
+of no use to our next console, which would have a different key.
 
-You can evaluate an expression in a server using the `gxensemble eval` command.
-Note that the evaluator is the raw gambit evaluator, with no gerbil expansion.
+### Open our default console
 
-```
-$ gerbil ensemble help eval
-Usage: gxensemble eval [command-option ...] <server-id> <expr>
-       evals code in a running server
+For the rest of the walkthrough we use a persistent console. We open it in
+the second terminal.
 
-Command Options:
- -c --console <console>           console server id [default: console]
- -r --registry <registry>         additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -S --supervisor <supervisor>     specifies the ensemble supervisor [default: #f]
-
-Arguments:
- server-id                        the server id
- expr                             the expression to eval
+```sh
+gerbil -:te ensemble console
 ```
 
-### Getting a repl
+On first use the agent asks in its terminal:
 
-The next step up from `eval` is to get a repl on the running server; you can do this with the `gxensemble repl` command.
-
-Note that the repl does _local expansion_ and _remote evaluation_; that means you can use the full gamut of gerbil code
-
-Here is the usage of the command:
-```
-$ gerbil ensemble help repl
-Usage: gxensemble repl [command-option ...] <server-id>
-       provides a repl for a running server
-
-Command Options:
- -c --console <console>           console server id [default: console]
- -r --registry <registry>         additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
- --library-prefix  <library-prefix>  list of package prefixes to consider as library modules installed in the server [default: (gerbil scheme std)]
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -S --supervisor <supervisor>     specifies the ensemble supervisor [default: #f]
-
-Arguments:
- server-id                        the server id
+```text
+Create console default in profile default and save its passphrase? [yes/no] yes
 ```
 
-The repl supports a few control commands:
-```
-Control commands:
-  ,(import module-id)    -- import a module locally for expansion
-  ,(load module-id)      -- load the code and dependencies for a module
-  ,(load -f module-id)   -- forcibly load a module ignoring dependencies
-  ,(load -l module-id)   -- load a library module
-  ,(defined? id)         -- checks if an identifier is defined at the server
-  ,(thread-state)        -- display the thread state for the primordial thread group
-  ,(thread-state -g)     -- display the thread state for all thread groups recursively
-  ,(thread-state sn)     -- display the thread state for a thread or group identified by its serial number
-  ,(thread-backtrace sn) -- display a backtrace for a thread identified by its serial number
-  ,(shutdown)            -- shut down the server and exit the repl
-  ,q ,quit               -- quit the repl
-  ,h ,help               -- display this help message
-```
+The agent generates the console passphrase and stores it encrypted. The
+calling terminal reports creation and the prompt shows the new session DID.
+When the agent asks whether to remember the unlock approval until it exits,
+we can answer `yes`. Type `,q` to close the console.
 
-### Ping a server or an actor
+The next `console` or `client` command uses that same DID. As we visit the
+servers, we approve each capability the console needs. It saves those grants
+in its own database, so a later invocation only needs approval for missing
+or expired authority. Both commands also see the contacts in our profile.
 
-You can ping a server or an actor for liveness using the `gxensemble ping` command:
-```
-$ gxensemble help ping
-Usage: gxensemble ping [command-option ...] <server-id> [<actor-id>]
-       pings a server or actor in the server
+Each profile can also hold several persistent consoles. For example,
+`console --new desk` creates another console, and `-c desk` (also spelled
+`--console desk`) selects it for either command. Here we use the default.
 
-Command Options:
-  --registry <registry>           additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
+## Part 2. Provision two servers
 
-Arguments:
- server-id                        the server id
- actor-id                         the actor's registered name [default: #f]
-```
+Call the workstation server `dev` and the second server `site`. Those are
+names we give the servers. The console on the workstation has its own identity
+even while `dev` is stopped.
 
-### General Management Commands
+We use a workstation for development and a second machine for the published
+site and registry. Both have Gerbil installed. The deployment account can run
+`gerbil` and `gxpkg` over noninteractive SSH. If we choose container
+deployment, we use a Gerbil distribution that includes the Alpine image, or
+build the image with `make alpine-image docker=podman` as described in the
+[container guide](../guide/docker.md). The native walkthrough below runs
+directly on each machine.
 
-The following commands are useful for general management tasks:
-```
-$ gerbil ensemble list help
-Usage: gxensemble list  <command> command-arg ...
+### Prepare the garden
 
-Commands:
- servers                          lists known servers
- actors                           list actors registered in a server
- connections                      list a server's connections
- help                             display help; help <command> for command help
+We copy the [garden example](../../src/tutorial/ensemble) into its own project.
+On our LAN, the workstation running `dev` is `thinker0.lan`. The production
+machine running `site` is `spark.lan` (or simply `spark`). On another LAN,
+set the hostname in `dev.ss` and `site.ss` to the DNS name of each machine.
 
-$ gerbil ensemble list help servers
-Usage: gxensemble list servers [command-option ...]
-       lists known servers
+Both machines use port 8443 for Ensemble and port 8080 for HTTP. The
+development HTTP service listens on loopback so we can preview changes
+locally. The production HTTP service listens on the LAN.
 
-Command Options:
- --pretty                         pretty print
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -S --supervisor <supervisor>     specifies the ensemble supervisor [default: #f]
- -c --console <console>           console server id [default: console]
- -r --registry <registry>         additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
+#### The production declaration
 
-$ gerbil ensemble list help actors
-Usage: gxensemble list actors [command-option ...] <server-id>
-       list actors registered in a server
+The [site.ss declaration](../../src/tutorial/ensemble/site.ss) describes what
+we want running on the Spark. Its prelude supplies `defserver` and the
+configuration clauses.
 
-Command Options:
- --pretty                         pretty print
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -S --supervisor <supervisor>     specifies the ensemble supervisor [default: #f]
- -c --console <console>           console server id [default: console]
- -r --registry <registry>         additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
-
-Arguments:
- server-id                        the server id
-
-$ gerbil ensemble list help connections
-Usage: gxensemble list connections [command-option ...] <server-id>
-       list a server's connections
-
-Command Options:
- --pretty                         pretty print
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -S --supervisor <supervisor>     specifies the ensemble supervisor [default: #f]
- -c --console <console>           console server id [default: console]
- -r --registry <registry>         additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
-
-Arguments:
- server-id                        the server id
-
-
-$ gerbil ensemble help lookup
-Usage: gxensemble lookup [command-option ...] <server-or-role>
-       looks up a server by id or role
-
-Command Options:
- -c --console <console>           console server id [default: console]
- -r --registry <registry>         additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
- -s --supervised                  the operation is supervised by the ensemble supervisor
- -S --supervisor <supervisor>     specifies the ensemble supervisor [default: #f]
- --role                           lookup by role
-
-Arguments:
- server-or-role                   the server or role to lookup
-
-$ gxensemble help shutdown
-Usage: gxensemble shutdown [command-option ...] [<server-id>] [<actor-id>]
-       shuts down an actor, server, or the entire ensemble
-
-Command Options:
- -f --force                       force the action
-  --registry <registry>           additional registry addresses; by default the registry is reachable at unix /tmp/ensemble/registry [default: #f]
-
-Arguments:
- server-id                        the server id [default: #f]
- actor-id                         the actor's registered name [default: #f]
-```
-
-## A Working example: embedded httpd with dynamic handler registration
-
-We can make all this concrete with a working example: an httpd server
-ensemble, that supports dynamic handler registration.
-
-The source code for the tutorial is available in the gerbil source distribution, in
-[src/tutorial/ensemble](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/ensemble).
-You can build it using the [build script](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/ensemble/build.ss):
-```
-$ cd gerbil/src/tutorial/ensemble
-$ gerbil build
-...
-```
-
-First let's look at the server implementation in [src/tutorial/ensemble/server.ss](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/ensemble/server.ss):
 ```scheme
-(import :gerbil/gambit/threads
-        :std/net/httpd
-        :std/io)
-(export run!)
+prelude: :std/ensemble/server/lang
 
-(def (run! port)
-  (let* ((addr (cons inaddr-any4 port))
-         (httpd (start-http-server! addr)))
-    (thread-join! httpd)))
+(defserver site
+  (hostname "spark.lan")
+  (registry)
+  (service "/app/httpd/v0"
+    (factory :tutorial/web 'new-web-params)
+    (content "public/" "www/")))
 ```
 
-This is a very thin server, that gets started with the `run!` method
-of the module; it takes a port, starts an httpd server and waits for
-it to shutdown.  Notice that the server is initialized with the
-default mux, and it is initially empty; there are no handlers, so
-everything will 404.
+`(defserver site ...)` exports the declaration as `site`. We can inspect
+its settings and services in a script, or pass it to a console command.
+The console looks up the primary alias, `"site"`, in our address book.
+The `hostname` clause makes the server listen on
+port 8443 on all IPv4 interfaces and announce `spark.lan:8443` to peers.
+With `(registry)` enabled, `site` also answers discovery requests for peers
+such as `dev` that publish their addresses there.
 
-We also have a server wrapper for running the server as a service with `gxensemble run`.
-This is the code for the wrapper (see [src/tutorial/ensemble/httpd-svc.ss](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/ensemble/httpd-svc.ss)):
+The `service` clause names our supervised HTTP actor, `/app/httpd/v0`.
+At startup the server calls the application’s factory, `new-web-params` in
+`:tutorial/web`. The garden serves HTTP on port 8080 by default.
+The `content` clause packages the project’s `public/` directory with the
+release and installs it as `www/` in the service’s working directory. A
+browser request for `/` reads `www/index.html`. A request for `/greeting`
+runs the Gerbil handler from the same release.
+
+#### The development declaration
+
+The [dev.ss declaration](../../src/tutorial/ensemble/dev.ss) uses the same
+HTTP factory and content. We give it the workstation hostname and bind its
+HTTP listener to loopback.
+
 ```scheme
-(import ./server)
-(export main)
+prelude: :std/ensemble/server/lang
 
-(def (main (port "8080"))
-  (run! (string->number port)))
+(defserver dev
+  (hostname "thinker0.lan")
+  (service "/app/httpd/v0"
+    (factory :tutorial/web 'new-web-params)
+    (config [(InetAddress localhost4 8080)])
+    (content "public/" "www/")))
 ```
 
-With all this, let's start an ensemble with two httpds, named `httpd1` and `httpd2`:
-```
-# switch to the local environment context
-$ gerbil env bash
+We can preview the development site at `http://127.0.0.1:8080` while Ensemble
+peers can reach `thinker0.lan` on port 8443. Only `site` runs the registry.
+Both servers start REPL and Exec by default. If we need to debug a live
+request on `site`, our console can open a REPL or a shell there as well.
+The server checks our capability for the service we request.
 
-# generate a cookie for our ensemble
-$ gerbil ensemble admin cookie
+Both files use **declarative configuration**, and both are ordinary Gerbil
+modules. We can import other modules, define procedures, or compute settings
+with the full Gerbil language. For example, we could put the garden’s shared
+service definition in one module and use it for a dozen servers. The bundler
+accepts any module that exports a zero-argument `server-definition` procedure
+returning a `ServerDefinition`. Here `defserver` defines and exports that
+procedure for us. It runs on the machine building the release.
 
-# start the registry in one terminal
-$ gerbil ensemble registry
-...
+#### Prepare the project
 
-# start the servers in separate terminals
-$ gerbil env bash
-$ gerbil ensemble run --roles "(httpd)" httpd1 :tutorial/ensemble/httpd-svc 8080
-...
+```sh
+cd garden
+export SITE_SSH=spark.lan
+export DEV_URL=http://127.0.0.1:8080
+export SITE_URL=http://spark.lan:8080
 
-$ gerbil env bash
-$ gerbil ensemble run --roles "(httpd)" httpd2 :tutorial/ensemble/httpd-svc 8081
-...
-```
-
-Now let's look at our servers:
-```
-$ gerbil env bash
-$ gerbil ensemble lookup --role httpd
-(httpd1 (unix: "dellicious" "/tmp/ensemble/httpd1"))
-(httpd2 (unix: "dellicious" "/tmp/ensemble/httpd2"))
+git init
+git add .
+git commit -m 'Configure our garden'
+gerbil build
 ```
 
-We can also ping them for liveness:
-```
-$ gerbil ensemble ping httpd1
-OK
-$ gerbil ensemble ping httpd2
-OK
+### Provision dev on the workstation
+
+With the agent running, we can start the development site from the garden
+project. On Linux, `server create` uses the XDG data directory automatically.
+With the default settings, our server home is
+`~/.local/share/gerbil/ensemble/servers/dev`.
+
+```sh
+gerbil ensemble server create dev.ss
+curl --fail "$DEV_URL/greeting"
+gerbil ensemble addr lookup dev
+gerbil ensemble client inspect dev services
 ```
 
-Now if we do a request at them we will see that there are no handlers:
-```
-$ curl -I http://localhost:8080/
-HTTP/1.1 404 Not Found
-Date: Tue Aug 15 06:34:30 2023
-Content-Length: 0
+We can run `gerbil ensemble server list` to find the saved home, including
+an older deployment created under a project's `.gerbil`. Use
+`gerbil ensemble server status --server dev` to see which release is running.
 
-$ curl -I http://localhost:8081/
-HTTP/1.1 404 Not Found
-Date: Tue Aug 15 06:34:43 2023
-Content-Length: 0
+The garden project's compiled modules live in `.gerbil/lib`. The server
+keeps its keys, releases and service data in its own home. If our
+workstation already sets an absolute `XDG_DATA_HOME`, the server home is
+under that directory. To choose a location just for `dev`, pass `--home DIR`.
+[Where state lives](../../src/tools/gxensemble.md#where-state-lives)
+
+We approve the requests in the agent terminal. The greeting reads
+“Hello from the garden.” The address book shows the new DID and
+`thinker0.lan:8443`. Inspect lists `/app/httpd/v0` among the running
+services. We can pause here and leave `dev` running until the second machine
+is ready.
+
+### Bring up site and register dev
+
+We start the registry and published site on the second machine. The SSH build
+compiles the committed project there, so an ARM server gets ARM modules even
+when our workstation is x86-64.
+
+```sh
+gerbil ensemble server create -a garden \
+  --ssh "$SITE_SSH" --home ensemble/site site.ss
 ```
 
-At the next step, we can load some code that implements handlers for our httpds;
-the code with the handlers lives in [src/tutorial/ensemble/handler.ss](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/ensemble/handler.ss):
+We run `create` again against the same development home, this time naming
+the registry. It reuses the server’s identity and enrolls it for publication.
+
+```sh
+gerbil ensemble server create -a garden -a development --publish-to site dev.ss
+```
+
+In the agent terminal we approve the generated server credentials and the
+transport grants. For `dev` we also approve registry publication. Each command
+prints the server's identity and announced addresses and saves the contact in
+our profile. We can immediately use the names. The following commands
+check HTTP, the saved contact, and then discovery through the live registry.
+
+```sh
+curl --fail "$DEV_URL/greeting"
+curl --fail "$SITE_URL/greeting"
+gerbil ensemble addr lookup dev
+gerbil -:te ensemble console
+```
+
 ```scheme
-(import :std/net/httpd)
-(export #t)
-
-(def greeting
-  "hello there!\n")
-
-(def (set-greeting! what)
-  (set! greeting what))
-
-(def (write-simple-handler req res)
-  (http-response-write res 200 '(("Content-Type" . "text/plain"))
-                       greeting))
-
-(def (write-chunked-handler req res)
-  (http-response-begin res 200 '(("Content-Type" . "text/plain")))
-  (http-response-chunk res "hello ")
-  (http-response-chunk res "there!\n")
-  (http-response-end res))
-
-(def (root-handler req res)
-  (http-response-write res 200 [] "the world is not flat but round!\n"))
-
-(http-register-handler (current-http-server) "/" root-handler)
+(import (only-in "dev" dev) (only-in "site" site))
+(lookup site dev)
+(lookup "garden")
+(lookup site "garden")
+(inspect dev 'services)
 ```
 
-This code registers a root handler, and provides two more handlers
-that are not initially registered anywhere.
+From the garden directory, we import the two declarations once per console
+session. When we use their names, the client resolves them through its
+address book.
 
-Here is how we can load the code:
+Both HTTP responses should read “Hello from the garden.” Discovery returns a
+list containing the same DID and addresses as the saved contact. Publication
+runs in the background. If discovery is initially empty, repeat it after the
+publisher has contacted the registry.
+
+We gave both servers the alias `garden`. Our local lookup reads the console’s
+contacts. The registry lookup asks `site`, which knows its own announcement
+and receives `dev`’s publication. Both lookups return a DID and its addresses
+for each match. An alias can describe a whole deployment (`garden`), a role
+(`web`), or an environment (`development`). Each server can carry several.
+
+`--publish-to` selects the recipients of an announcement. If two registries
+share the profile alias `registries`, `--publish-to registries` publishes to
+both in parallel. We can also name separate destinations with
+`--publish-to site --publish-to backup`. A registry matched twice receives
+one publication. Provisioning saves the DIDs, so we rerun the command to
+pick up changes to the registry group.
+
+#### Under the hood
+
+For a fresh pair of servers, the following commands perform the same
+operations individually. We can skip this subsection when following the
+one-command path. We give the remote build a reusable bundle name here.
+`create` uses a temporary bundle and the deployed home retains the release.
+
+```sh
+gerbil ensemble server bundle --ssh "$SITE_SSH" site.ss garden-v1
+SITE_DID=$(gerbil ensemble server deploy --ssh "$SITE_SSH" \
+  --credential site -a garden --home ensemble/site garden-v1)
+gerbil ensemble server enroll --ssh "$SITE_SSH" \
+  --duration 8h ensemble/site "$SITE_DID"
+gerbil ensemble server contact --save --ssh "$SITE_SSH" ensemble/site
+
+dev_home=$(gxi -e '(import :std/ensemble/server/config)' \
+               -e '(display (server-directory "dev"))')
+DEV_DID=$(gerbil ensemble server deploy -a garden -a development \
+  --home "$dev_home" --publish-to site dev.ss)
+gerbil ensemble server enroll --duration 8h \
+  "$dev_home" "$DEV_DID" /ensemble/resolver/register/v0
+gerbil ensemble server contact --save "$dev_home"
 ```
-# load with -f as there is no need to load any library dependencies
-$ gerbil ensemble load -f httpd1 :tutorial/ensemble/handler
-... loading code object file /home/vyzo/gerbil/src/tutorial/ensemble/.gerbil/lib/tutorial/ensemble/handler__0.o1
-7eea9ca8dbcb1c6987b38c724c2c1d24bd81ca2d42dff43bc0dbee4b293d75e7
 
-$ gerbil ensemble load -f httpd2 :tutorial/ensemble/handler
-... loading code object file /home/vyzo/gerbil/src/tutorial/ensemble/.gerbil/lib/tutorial/ensemble/handler__0.o1
-7eea9ca8dbcb1c6987b38c724c2c1d24bd81ca2d42dff43bc0dbee4b293d75e7
-```
+`deploy` creates an identity on the target, records the operator trust root,
+and waits for the services. `--publish-to site` looks up the registry in our
+profile and stores its bootstrap address and DID in the development home.
+Later deployments reuse that setting. `enroll` asks the agent to issue grants
+to the **server's** DID. This lets it authenticate its side of a connection
+and, with the publication grant, register its address. `contact --save` reads
+the running server's actual announcements, including ports selected at
+startup, and saves its aliases. We can renew expiring grants by repeating
+enrollment.
+[Deployment and releases](../../src/std/ensemble/server/deployment.md)
 
-and we can verify that the two servers now have a root handler:
-```
-$ curl http://localhost:8080/
-the world is not flat but round!
+## Part 3. Develop here, publish there
 
-$ curl http://localhost:8081/
-the world is not flat but round!
-```
+We can edit `public/index.html` and run `server plan` to see a content change
+independently of the handler code. For an SSH build, we commit the page
+first so it is included in the project archive.
 
-Finally, we can use the repl to install another handler from the module we just loaded:
-```
-$ gerbil ensemble repl httpd1
-httpd1> ,(import :tutorial/ensemble/handler)
-httpd1> ,(import :std/net/httpd)
-httpd1> (set-greeting! "hello, i am httpd1\n")
-httpd1> (http-register-handler (current-http-server) "/greeting" write-simple-handler)
-httpd1> ,q
-$ curl http://localhost:8080/greeting
-hello, i am httpd1
-```
+For a faster editing loop we can instead configure the HTTP document root as
+`/srv/garden/www` and declare
+`(external-content "public/" "/srv/garden/www")`.
+Then `gerbil ensemble server sync site.ss` publishes our working
+tree edits while the HTTP service keeps running. Our profile remembers the
+SSH destination from `server create`. Syncing `dev.ss` uses the local
+filesystem because we created `dev` on the workstation. For a containerized
+site we bind the same directory into the container.
+[Live document roots](../../src/std/ensemble/server/deployment.md#synchronize-a-live-document-root)
 
-## Working with binary executables
+For this change we’ll work on the code. On both servers the `/greeting`
+handler calls a procedure exported by `:tutorial/greeting`. We can call that
+procedure directly in the development server’s REPL.
 
-So far we have demonstrated ensembles with _dynamic_ executable modules; in
-practice however, you are most likely to ship a binary executable to your
-server. Of course this is not a problem; all you have to do is run your
-server's entry point using `call-with-ensemble-server`; this is what
-`gxensemble run` does after all.  The only difference is that you will
-have to parse CLI options on your own, probably using [getopt](../reference/getopt.md).
-
-Note that some care should be taken to ensure necessary bindings are
-available in the server and not eliminated by the tree shaker from
-full program optimization.  As such, it is _strongly_ recommended that
-you do not use full program optimization for executable binaries
-compiled for servers; otherwise it is very much likely that some
-essential bindings will be missing, causing your server to crash when
-trying to load code.
-
-Here is an example binary executable running our httpd; the code is at [src/tutorial/ensemble/httpd-exe.ss](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/ensemble/httpd-exe.ss):
 ```scheme
-(import :std/actor
-        ./server)
-(export main)
+(def (greeting)
+  "Hello from the garden.\n")
 
-(def (main server-id (port "8080"))
-  (let ((port (string->number port))
-        (server-id (string->symbol server-id)))
-     (call-with-ensemble-server
-      server-id (cut run! port)
-      roles: '(httpd))))
+(def (greet (req : Request) (res : ResponseHandler))
+  (res.write! OK '(("Content-Type" . "text/plain; charset=utf-8"))
+              (string->utf8 (greeting))))
 ```
 
-And here it running and getting managed with `gxensemble`:
-```
-$ httpd-exe httpd3 8082
-...
+### Try the change in the development REPL
 
-$ gerbil ensemble lookup --role httpd
-(httpd1 (unix: "dellicious" "/tmp/ensemble/httpd1"))
-(httpd2 (unix: "dellicious" "/tmp/ensemble/httpd2"))
-(httpd3 (unix: "dellicious" "/tmp/ensemble/httpd3"))
+Both sites start with the garden greeting. For this session, authorize the
+client to use REPL and Loader on `dev`. From the workstation console, open the
+remote REPL and import the compiled tutorial module. The frontend expands our
+Gerbil forms locally, and `dev` evaluates them in its running process. The
+prompts below label where each form runs.
 
-$ gerbil ensemble repl httpd3
-httpd3> ,(load :tutorial/ensemble/handler)    ; load the code in the remote server
-httpd3> ,(import :tutorial/ensemble/handler)  ; import for local expansion
-httpd3> (set-greeting! "hello, i am httpd3 and i am a binary executable\n")
-httpd3> ,(import :std/net/httpd)              ; import for local expansion
-httpd3> (http-register-handler (current-http-server) "/greeting" write-simple-handler)
-httpd3> ,q
+If we opened a fresh console, import the target before connecting:
 
-$ curl http://localhost:8082/greeting
-hello, i am httpd3 and i am a binary executable
+```scheme
+(import (only-in "dev" dev))
 ```
 
-## Shutting down
-
-At this point, we are done with this tutorial, and we can shutdown our ensemble:
-```
-$ gerbil ensemble shutdown -f
-... shutting down httpd1
-... shutting down httpd2
-... shutting down httpd3
-... shutting down registry
+```text
+ensemble> (repl dev)
+dev> ,(import :tutorial/greeting)
+dev> (greeting)
+"Hello from the garden.\n"
 ```
 
-## Administrative Privileges
+Leave the session open. In the workstation checkout, change `garden` to
+`greenhouse` and run `gerbil build` in a second terminal.
 
-You may have noticed that the `gxensemble` tool has some powerful and
-potentially destructive capabilities. In general, this is fine for
-development or when your ensemble is limited to a single host, but as
-your system grows and spans more hosts and involves more people, it
-might be prudent to limit administrative capabilities to authorized
-administrators.
+### Watch the reload in the server log
 
-The actor system in Gerbil allows you to (optionally) use a Ed25519
-key pair that limits administrative actions (shutdown, code loading
-and evaluation, etc) only to entities that can prove that they have
-access to the private key material.
+Give the client access to Logger on `dev`. We enable INFO for the Loader
+source. Start a live subscription named `tutorial-reload` at the REPL, then
+reload the module at the same prompt.
 
-Actor TLS certificates have capabilities embedded in the certificate
-so that they can automatically acquire the relevant privileges by
-presenting the certificate during the handshake. So when using TLS,
-there is strictly no need to use administrative credentials, but
-instead issue a certificate with the right capabilities; the `console`
-server (which is the default server for interaction) is automatically
-issued a certificate with administrative capabilities when creating a
-CA.
-
-Nonetheless, it is still recommended to generate administrative
-credentials in case you have issues with expired certificates; you
-will still be able to connect to your server via the UNIX domain
-socket or TCP on localhost tunneled through ssh, and issue
-administrative commands.
-
-This is integrated with the `gxensemble` tool:
-- You can generate an administrative key pair with the `gxensemble
-  admin creds` command. The command will ask for a passphrase to encrypt
-  the private key, and will leave the key pair in
-  `$GERBIL_PATH/ensemble/admin.{pub,priv}`.
-- Subsequently, when attempting a sensitive action via a non-TLS connection
-  that requires administrative privileges, the tool will ask you to enter the
-  passphrase in order to unlock and use the private key to elevate
-  privileges in the servers involved.
-
-Furthermore, using the administrative key pair, you can confer
-capabilities to servers, within the the context of another server.
-For example, you can confer the `shutdown` capability to another
-server within the context of server.
-
-For example, to allow actors in `my-authorized-server` to shutdown
-`my-server`, you can issue the following command with administrative
-privileges:
-```
-$ gerbil ensemble admin authorize my-server my-authorized-server "(shutdown)"
+```text
+dev> ,(set-log-source-level "/ensemble/svc/sys/loader" INFO)
+dev> ,(stream-logs "tutorial-reload" INFO)
+dev> ,(reload :tutorial/greeting)
+dev> (greeting)
+"Hello from the greenhouse.\n"
+dev> ,stop-logs
+dev> ,(search-logs "uploaded module loaded")
+dev> ,q
+ensemble>
 ```
 
-You can retract capabilities from a server with the `retract` command
-of the `gxensemble` tool:
-```
-$ gerbil ensemble admin retract my-server my-authorized-server
-```
+In the live output, look for `loading uploaded module` followed by
+`uploaded module loaded` with the tutorial module in the `module` field.
+Stopping the stream leaves the REPL open. The search reads the primary sink’s
+files and returns the filename, line number, and text of each match. A fresh
+record becomes searchable after the sink flushes.
+[Logger streams and searches](../../src/std/ensemble/svc/sys/logger.md)
 
-::: warning
-In order to effectively and securely confer capabilities to other
-servers by name, it is strongly recommended that you use TLS.
+The greeting returned by the REPL tells us which code it can call on `dev`. An
+HTTP route can still hold a handler it installed earlier. After leaving the
+REPL, we deploy the rebuilt application from the garden project directory.
 
-Otherwise anyone in the ensemble connecting from localhost can claim
-your authorized server's id and acquire capabilities that are not
-intended.
-:::
-
-## Working with TLS
-
-So far we have been using actor ensembles in the localhost. This is
-fine for tutorial purposes, but in practice you will have ensembles
-spanning multiple hosts and eventually in contact with the open
-Internet. Actor ensembles do support bare TCP connections, but these
-are supported mostly for debugging and development purposes. Once you
-deploy you actor servers to their natural location in the Internet you
-_should_ use TLS -- after all the only systems not connected to the
-Internet these days are air gapped high security installations and
-even these networks can be breached as we know.
-
-So what do you need to do in order to enable TLS? Well, not all that
-much, as TLS is deeply integrated in the actors package:
-- You need to generate an actor ensemble CA; the is handled by the
-  `gerbil ensemble ca` tool, as we will see shortly.
-- You need to generate certificates for your servers; this again is
-  handled by the `gerbil ensemble ca` tool.
-- You need to bundle and ship your servers'  ensemble environment
-  together with the binaries; this is simplified with the
-  `gerbil ensemble package` tool.
-- You need to listen and announce TLS addresses from your actors.
-
-Let's see whow this all fits together.
-
-### Generating an Actor TLS CA
-
-This is accomplished with the `gerbil ensemble ca` tool.
-Here is the usage:
-```
-$ gerbil ensemble ca help
-Usage: gxensemble ca  <command> command-arg ...
-
-Commands:
- setup                            setup or inspect the ensemble CAs
- cert                             generate or inspect an actor server certificate
- help                             display help; help <command> for command help
-
-$ gerbil ensemble ca help setup
-Usage: gxensemble ca setup [command-option ...]
-       setup or inspect the ensemble CAs
-
-Command Options:
- --view                           inspect existing, don't generate
- --domain  <domain>               ensemble TLS domain [default: ensemble.local]
- --subject/C  <subject/C>         ensemble TLS CA Country [default: UN]
- --subject/O  <subject/O>         ensemble TLS CA Organization [default: Mighty Gerbils]
- --subject/L  <subject/L>         ensemble TLS certificate location [default: Internet]
- ```
-
-So let's set up a new CA for our tutorial project:
-```
-$ gerbil ensemble ca setup
-Enter root CA passphrase: ...
-....
-Enter subordinate CA passphrase: ...
-...
+```sh
+gerbil ensemble server deploy --server dev dev.ss
 ```
 
-You'll notice that the tool asked for two passphrases: one for the
-root CA that will generate certificates for subordinate CAs, and one
-for the subordinate CA which will generate the actual server
-certificates.
+`--server dev` selects the home we saved at creation, including a custom
+home. The service factory and the greeting now come from the same release.
+[REPL frontend and reload semantics](../../src/std/ensemble/client/repl.md)
 
-You only need the subordinate CA for generating server certificates,
-so it is recommended that you keep your root CA keys somewhere secure
-and only have the subordinate CA keys available.  Note that the CA
-private keys are _encrypted_ for both CAs, but that doesn't mean that
-you should be lax with security.
+### Look around from a shell on dev
 
-Let's take a look at what the tool generated:
-```
-$ ls -lR .gerbil/ensemble
-.gerbil/ensemble:
-total 12
-...
-drwxr-xr-x 7 vyzo vyzo 4096 Oct  4 20:52 server
-drwxr-xr-x 5 vyzo vyzo 4096 Oct  4 20:52 tls
+In the metashell, we initiate the request by typing `(shell dev)`. The
+client uses the grants it already has and asks our profile agent for the
+missing ones. A fresh console needs permission to connect, to exchange actor
+messages, and to use Exec. If we already have the transport grants from the
+REPL, the agent need only ask about Exec.
 
-.gerbil/ensemble/server:
-total 20
-drwxr-xr-x 3 vyzo vyzo 4096 Oct  4 20:52 console
-...
+`(shell dev)` starts `/bin/sh`. For Bash line editing and shell history,
+we can run `(shell dev "/bin/bash")` on a server with Bash installed.
+The client forwards keystrokes to that shell’s terminal.
 
-.gerbil/ensemble/server/console:
-total 4
-drwxr-xr-x 2 vyzo vyzo 4096 Oct  4 20:52 tls
+The default request lasts one hour. To request fifteen minutes for this
+operation, we type:
 
-.gerbil/ensemble/server/console/tls:
-total 24
--rw-rw-r-- 1 vyzo vyzo 6505 Oct  4 20:52 chain.pem
--rw-rw-r-- 1 vyzo vyzo  234 Oct  4 20:52 server.conf
--rw-rw-r-- 1 vyzo vyzo 2317 Oct  4 20:52 server.crt
--rw-rw-r-- 1 vyzo vyzo 1765 Oct  4 20:52 server.csr
--rw------- 1 vyzo vyzo 3268 Oct  4 20:52 server.key
-
-...
-
-.gerbil/ensemble/tls:
-total 28
-drwxr-xr-x 2 vyzo vyzo 4096 Oct  4 20:52 ca-certificates
--rw-rw-r-- 1 vyzo vyzo 4188 Oct  4 20:52 ca.pem
--rwxrwxr-x 1 vyzo vyzo 1915 Oct  4 20:52 caroot.pem
--rw-rw-r-- 1 vyzo vyzo   15 Oct  4 20:52 domain
-drwxr-xr-x 5 vyzo vyzo 4096 Oct  4 20:52 root-ca
-drwxr-xr-x 5 vyzo vyzo 4096 Oct  4 20:52 sub-ca
-
-.gerbil/ensemble/tls/ca-certificates:
-total 8
-lrwxrwxrwx 1 vyzo vyzo   11 Oct  4 20:52 0a629ca0.0 -> root-ca.crt
-lrwxrwxrwx 1 vyzo vyzo   10 Oct  4 20:52 2c9fc12b.0 -> sub-ca.crt
--rwxrwxr-x 1 vyzo vyzo 1915 Oct  4 20:52 root-ca.crt
--rwxrwxr-x 1 vyzo vyzo 2273 Oct  4 20:52 sub-ca.crt
-
-.gerbil/ensemble/tls/root-ca:
-total 24
-drwxr-xr-x 2 vyzo vyzo 4096 Oct  4 20:52 certs
-drwxr-xr-x 2 vyzo vyzo 4096 Oct  4 20:52 db
-drwx------ 2 vyzo vyzo 4096 Oct  4 20:52 private
--rw-rw-r-- 1 vyzo vyzo 2444 Oct  4 20:52 root-ca.conf
--rw-rw-r-- 1 vyzo vyzo 1915 Oct  4 20:52 root-ca.crt
--rw-rw-r-- 1 vyzo vyzo 1765 Oct  4 20:52 root-ca.csr
-
-.gerbil/ensemble/tls/root-ca/certs:
-total 8
--rw-rw-r-- 1 vyzo vyzo 1915 Oct  4 20:52 7BB8A25DC81B438DF7362526BF0FE947.pem
--rw-rw-r-- 1 vyzo vyzo 2273 Oct  4 20:52 7BB8A25DC81B438DF7362526BF0FE948.pem
-
-.gerbil/ensemble/tls/root-ca/db:
-total 28
--rw-rw-r-- 1 vyzo vyzo   5 Oct  4 20:52 crlnumber
--rw-rw-r-- 1 vyzo vyzo 221 Oct  4 20:52 index
--rw-rw-r-- 1 vyzo vyzo  20 Oct  4 20:52 index.attr
--rw-rw-r-- 1 vyzo vyzo  20 Oct  4 20:52 index.attr.old
--rw-rw-r-- 1 vyzo vyzo 107 Oct  4 20:52 index.old
--rw-rw-r-- 1 vyzo vyzo  33 Oct  4 20:52 serial
--rw-rw-r-- 1 vyzo vyzo  33 Oct  4 20:52 serial.old
-
-.gerbil/ensemble/tls/root-ca/private:
-total 4
--rw------- 1 vyzo vyzo 3414 Oct  4 20:52 root-ca.key
-
-.gerbil/ensemble/tls/sub-ca:
-total 24
-drwxr-xr-x 2 vyzo vyzo 4096 Oct  4 20:52 certs
-drwxr-xr-x 2 vyzo vyzo 4096 Oct  4 20:52 db
-drwx------ 2 vyzo vyzo 4096 Oct  4 20:52 private
--rw-rw-r-- 1 vyzo vyzo 2249 Oct  4 20:52 sub-ca.conf
--rw-rw-r-- 1 vyzo vyzo 2273 Oct  4 20:52 sub-ca.crt
--rw-rw-r-- 1 vyzo vyzo 1663 Oct  4 20:52 sub-ca.csr
-
-.gerbil/ensemble/tls/sub-ca/certs:
-total 4
--rw-rw-r-- 1 vyzo vyzo 2317 Oct  4 20:52 4162738C34C77D19D7BF83CCC037E6BB.pem
-
-.gerbil/ensemble/tls/sub-ca/db:
-total 20
--rw-rw-r-- 1 vyzo vyzo   5 Oct  4 20:52 crlnumber
--rw-rw-r-- 1 vyzo vyzo 107 Oct  4 20:52 index
--rw-rw-r-- 1 vyzo vyzo  20 Oct  4 20:52 index.attr
--rw-rw-r-- 1 vyzo vyzo   0 Oct  4 20:52 index.old
--rw-rw-r-- 1 vyzo vyzo  33 Oct  4 20:52 serial
--rw-rw-r-- 1 vyzo vyzo  33 Oct  4 20:52 serial.old
-
-.gerbil/ensemble/tls/sub-ca/private:
-total 4
--rw------- 1 vyzo vyzo 3414 Oct  4 20:52 sub-ca.key
-
+```scheme
+(with-grant-duration "15m" (shell dev))
 ```
 
-From the output you can see that there are two full fledged CAs, the
-root and subordinate CAs. The template follows standard industry
-practices -- see the [OpenSSL Cookbook](https://www.feistyduck.com/library/openssl-cookbook/online/).
+By this point `default` already holds the transport grants it used to inspect
+`dev`. If those are still valid, the new request is for Exec. The agent
+shows the DID of `default` as the recipient and the DID of `dev` as the subject.
+For example, at 10:00 UTC we might approve five minutes of shell access:
 
-You will also notice that the tool generated a private key and issued
-a certificate for the _console_ server, which is the default name of
-the `gxensemble` tool interactive server.  This certificate has _admin
-capabilities_ and you can use it for interacting with your ensemble
-servers over the Internet.  Careful not to expose the private key, as
-it is _not_ encrypted.
-
-### Generate Actor server certificates
-
-Next we are going to generate two server certificates: one for the
-registry and one for the httpd we are going to run; we will not grant
-any capabilities to the servers.
-
-Here is the usage of the `gerbil ensemble ca cert` tool:
-```
-$ gerbil ensemble ca help cert
-Usage: gxensemble ca cert [command-option ...] <server-id> [<capabilities>]
-       generate or inspect an actor server certificate
-
-Command Options:
- -f --force                       force the action
- --view                           inspect existing, don't generate
- --subject/C  <subject/C>         ensemble TLS CA Country [default: UN]
- --subject/O  <subject/O>         ensemble TLS CA Organization [default: Mighty Gerbils]
- --subject/L  <subject/L>         ensemble TLS certificate location [default: Internet]
-
-Arguments:
- server-id                        the server id
- capabilities                     the server capabilities to authorize [default: ()]
+```text
+Grant "/sys/exec/v0" (use Exec, including starting shells and other processes)? [yes/no, or enter a broader capability path] yes
+Expiry [Enter to keep requested expiry, 5m or a UTC date to shorten, no to deny]: 5m
 ```
 
-And here is how we generate the certificates:
-```
-$ gerbil ensemble ca cert registry
-Enter subordinate CA passphrase: ...
-...
-$ gerbil ensemble ca cert httpd
-Enter subordinate CA passphrase: ...
-...
-```
+For a known recipient, the agent displays the names we saved for its DID in
+our profile address book. The recipient is our console. The shell command
+chooses `dev` as the destination. Each delegation binds its protocol to the DID of `dev`.
+The same console needs fresh authority to use Exec on `site`. Exec manages
+the lifetime of a process once it starts.
 
-### Packaging the ensemble environment for binaries
+Once the client receives the grants, it can connect to `dev` and request the
+shell. The example uses the workstation account and server home from Part 2.
+We read the `home:` entry for `dev` from `gerbil ensemble server list`
+and use that absolute path in the remote shell. Exec chooses the shell’s initial
+working directory.
 
-Next, we need to package an ensemble environment to ship to our servers.
-We can do this with the `gerbil ensemble package` command:
-```
-$ gerbil ensemble help package
-Usage: gxensemble package [command-option ...] <server-id>
-       package ensemble state to ship an actor server environment
-
-Command Options:
- -o --output <output>             output file for the server package [default: ensemble.tar.gz]
-
-Arguments:
- server-id                        the server id
-```
-
-Next, we package our `registry` server's environment in `ensemble-registry.tar.gz` and our `httpd` server's environment in `ensemble-httpd.tar.gz`:
-```
-$ gerbil ensemble package -o ensemble-registry.tar.gz registry
-ensemble/cookie
-ensemble/admin.pub
-ensemble/tls/ca-certificates/
-ensemble/tls/ca-certificates/root-ca.crt
-ensemble/tls/ca-certificates/2c9fc12b.0
-ensemble/tls/ca-certificates/0a629ca0.0
-ensemble/tls/ca-certificates/sub-ca.crt
-ensemble/tls/ca.pem
-ensemble/tls/caroot.pem
-ensemble/tls/domain
-ensemble/server/registry/tls/chain.pem
-ensemble/server/registry/tls/server.key
-
-$ gerbil ensemble package -o ensemble-httpd.tar.gz httpd
-ensemble/cookie
-ensemble/admin.pub
-ensemble/tls/ca-certificates/
-ensemble/tls/ca-certificates/root-ca.crt
-ensemble/tls/ca-certificates/2c9fc12b.0
-ensemble/tls/ca-certificates/0a629ca0.0
-ensemble/tls/ca-certificates/sub-ca.crt
-ensemble/tls/ca.pem
-ensemble/tls/caroot.pem
-ensemble/tls/domain
-ensemble/server/httpd/tls/chain.pem
-ensemble/server/httpd/tls/server.key
+```text
+ensemble> (shell dev)
+$ cd /home/our-user/.local/share/gerbil/ensemble/servers/dev
+$ pwd
+/home/our-user/.local/share/gerbil/ensemble/servers/dev
+$ ls -d config share svc
+config  share  svc
+$ ls -d svc/sys/exec/v0 svc/sys/loader/v0 svc/sys/repl/v0
+svc/sys/exec/v0  svc/sys/loader/v0  svc/sys/repl/v0
+$ exit
+ensemble>
 ```
 
+`config` is the server configuration file. Each versioned directory under
+`svc/` is a service’s working directory. For example, `svc/sys/loader/v0`
+belongs to the Loader we just used. The server’s `share/` directory is where
+services can exchange files through the default FS root.
+[server home layout](../../src/std/ensemble/server/config.md) ·
+[Interactive shell client](../../src/std/ensemble/client/shell.md)
 
-### Putting it all together
+We can also run a shell script from the workstation. This prints the
+remote hostname, then opens a prompt on that machine if the script succeeds.
 
-Now are ready to ship our servers and demonstrate ensemble actor TLS capabilities.
-
-First, let's build the binaries for our servers, using the docker
-[Makefile](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/ensemble/Makefile)
-to build fully static binaries:
-```
-$ gerbil clean
-$ make
-...
-```
-
-This gives us the [`httpd-prod-exe`](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/ensemble/httpd-prod-exe.ss) and [`registry-prod-exe`](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/ensemble/registry-prod-exe.ss) binaries in `.gerbil`.
-
-Next, we need to ship the code and ensemble environment and run the
-servers.  I set up two ephemeral linodes for this demonstration, you
-should use your favorite cloud provider to do the same.
-
-**Note** that these servers are ephemeral and the IPs will be long
-relinquished by the time you read this, so please substitute your real
-server IPs.  In this demonstration, `172.104.139.107` is the `registry`
-IP and `172.104.139.226` is the `httpd` IP.
-
-In one terminal:
-```
-$ scp .gerbil/bin/registry-prod-exe ensemble-registry.tar.gz root@172.104.139.107:
-$ ssh root@172.104.139.107
-# mkdir .gerbil
-# cd .gerbil
-# tar xzvf ../ensemble-registry.tar.gz
-# cd
-# ./registry-prod-exe
-Error: Missing argument
-Irritants: listen
-
-registry: registry server
-
-Usage: registry [option ...] <listen>
-
-Options:
- -h --help                        display help
-
-Arguments:
- listen                           TLS address to listen to
-
-# ./registry-prod-exe '(tls: ":4999")'
-...
+```sh
+printf 'hostname\n' > where.sh
+gerbil ensemble client shell -i --script where.sh dev
 ```
 
-and in another:
-```
-$ scp .gerbil/bin/httpd-prod-exe ensemble-httpd.tar.gz root@172.104.139.226:
-$ ssh root@172.104.139.226
-# mkdir .gerbil
-# cd .gerbil
-# tar xzvf ../ensemble-httpd.tar.gz
-# cd ..
-# ./httpd-prod-exe
-Error: Missing argument
-Irritants: listen
+Omit `-i` to return directly to the workstation. Repeat `--script` to run
+several files in order. The first nonzero exit status ends the batch.
 
-httpd: httpd server
+For a pipeline we use `-T` to connect the remote process to our local
+standard streams. Here we save the remote hostname on the workstation.
 
-Usage: httpd [option ...] <listen> <announce> <registry>
-
-Options:
- --id  <server-id>                server id [default: httpd]
- -p  <port>                       port to bind to [default: 8080]
- -h --help                        display help
-
-Arguments:
- listen                           TLS address to listen to
- announce                         TLS address to announce to the registry
- registry                         registry TLS address
-
-# ./httpd-prod-exe '(tls: ":4999")' '(tls: "172.104.139.226:4999")' '(tls: "172.104.139.107:4999")'
- ...
+```sh
+gerbil ensemble client shell -T dev < where.sh > dev-hostname.txt
 ```
 
-And now we can repeat the dance from above to dynamically ship and load a handler to our server:
-```
-$ gerbil ensemble list servers -r '((tls: "172.104.139.107:4999"))'
-(httpd (httpd) (tls: "172.104.139.226:4999"))
+### Find a request in httpd’s access log
 
-$ gerbil ensemble repl -r '((tls: "172.104.139.107:4999"))' httpd
-httpd> ,(load :tutorial/ensemble/handler)    ; load the code in the remote server
-httpd> ,(import :tutorial/ensemble/handler)  ; import for local expansion
-httpd> (set-greeting! "hello, i am httpd and i am a tls server\n")
-httpd> ,(import :std/net/httpd)              ; import for local expansion
-httpd> (http-register-handler (current-http-server) "/greeting" write-simple-handler)
-httpd> ,q
+httpd writes requests to its own rotating sink. The HTTP service registers
+that sink with the Ensemble Logger. This example uses httpd’s default sink
+name, `/net/httpd`, and active filename, `request.log`. From a workstation
+terminal, make one request.
+
+```text
+$ curl "$DEV_URL/greeting"
+Hello from the greenhouse.
 ```
 
-And voila:
-```
-$ curl http://172.104.139.226:8080/
-the world is not flat but round!
+Back in the console, open the REPL on `dev` and ask Logger for the files in
+the HTTP sink. Read the last ten lines of the active file, then search across
+its retained files for the greeting route.
 
-$ curl http://172.104.139.226:8080/greeting
-hello, i am httpd and i am a tls server
+```text
+ensemble> (repl dev)
+dev> ,(list-logs "/net/httpd")
+dev> ,(tail-log "request.log" 10 "/net/httpd")
+dev> ,(search-logs "/greeting" "/net/httpd")
+dev> ,q
+ensemble>
 ```
 
-and finally we can remotely shutdown our little ensemble and destroy the linodes:
-```
-$ gerbil ensemble shutdown -f -r '((tls: "172.104.139.107:4999"))'
+Look for a record from the source `/net/httpd/request` with method `GET` and
+target `/greeting`. The access record tells us httpd received the request, and
+the response body tells us which greeting it served. The console only needs
+the sink name to find its files.
+We can run the same search directly from a workstation terminal with
+`gerbil ensemble client logs --sink /net/httpd search dev '/greeting'`.
+[Application log files](../../src/std/ensemble/svc/app/design-notes.md#application-loggers)
+
+### Check the endpoints and publish
+
+From the workstation, compare the development and published responses before
+deploying.
+
+```sh
+curl "$DEV_URL/greeting"    # Hello from the greenhouse.
+curl "$SITE_URL/greeting"   # Hello from the garden.
 ```
 
-And this concludes the actor ensemble tutorial; Happy Hacking!
+We commit the tested change, then publish it to the production machine.
+`server publish` builds the committed project on the target, prints the
+deployment plan, and deploys that same bundle. It returns when the server
+is ready. The declaration names `site`, so `publish` looks up its SSH
+destination and home in our profile and reuses the saved credential.
+
+```sh
+git add greeting.ss
+git commit -m 'Publish the greenhouse greeting'
+gerbil ensemble server publish site.ss
+curl --fail "$SITE_URL/greeting"
+```
+
+The deployment prints the same site DID. The HTTP response now reads “Hello
+from the greenhouse.”
+
+#### Under the hood: publishing a release
+
+To review the plan before deciding whether to deploy, we can run the three
+steps individually. These commands are an alternative to the publish command
+above.
+
+```sh
+gerbil ensemble server bundle --server site site.ss garden-v2
+gerbil ensemble server plan --server site garden-v2
+gerbil ensemble server deploy --server site garden-v2
+```
+
+1. `bundle` builds the project from Git `HEAD` on the target and writes the
+   native modules, service configuration, and bundled content to `garden-v2`.
+2. `plan` compares that bundle with the deployed release in `ensemble/site`.
+   We can stop here to inspect the changes while the current site serves
+   requests.
+3. `deploy` applies the bundle we reviewed. Here the greeting module changed,
+   so the server restarts with the new code and keeps its identity. The server
+   home retains the release even if we remove the bundle directory.
+
+## Part 4. Run an inventory with saved grants
+
+We can put our interactive queries in a script. The garden’s
+[inventory.ss](../../src/tutorial/ensemble/inventory.ss) prints the session
+DID, then collects the services from both servers. The console supplies
+`session-did` and `inspect` to scripts just as it does at the prompt.
+The string imports load the declarations beside `inventory.ss`,
+even if we invoke it from another directory. Only the application modules
+need a build.
+
+```scheme
+(import :std/ensemble/server/definition
+        (only-in "dev" dev) (only-in "site" site))
+
+(displayln "Session " session-did)
+(for-each
+  (lambda ((server : ServerDefinition))
+    (print-console-result (list server.settings.name (inspect server 'services))))
+  [dev site])
+```
+
+We leave the interactive prompt with `,q` before running the script as
+`default`. Its identity can be open in one client process at a time.
+
+```sh
+gerbil ensemble console inventory.ss
+gerbil ensemble console --cached-only inventory.ss
+gerbil ensemble client --cached-only inspect site platform
+```
+
+The first run can ask for inspection authority on `site` if we have only
+approved it on `dev`. Both runs print the same session DID. With
+`--cached-only`, an operation that needs a new grant fails immediately.
+This is useful for an unattended inventory after we have approved the
+grants and unlocked the key for the agent session.
+
+Each script runs its forms in order and shares one client across them.
+For interactive development we can leave the named prompt open to reuse
+its connections too. Reopening `default` starts a fresh Host with the saved
+identity and capabilities.
+
+Finally we stop the development server and check the published site again. We
+can also revert the published release and confirm that the original greeting
+returns.
+
+```sh
+gerbil ensemble server stop --server dev
+curl --fail "$SITE_URL/greeting"
+gerbil ensemble server revert --server site
+curl --fail "$SITE_URL/greeting"
+```
+
+To bring `dev` back on another day, run
+`gerbil ensemble server start --server dev`. It uses the saved home and
+active release. When we finish, `gerbil ensemble server stop --server site`
+stops the tutorial server and retains its home.
+
+## Where to go from here
+
+For day-to-day operations, including how to upgrade Gerbil while keeping
+the site's identity, see the [Ensemble Cookbook](../../src/std/ensemble/cookbook.md).
+
+The [Ensemble architecture reference](../../src/std/ensemble.md) connects
+Hosts, services, and discovery. The [gxensemble command reference](../../src/tools/gxensemble.md)
+covers profiles, clients and deployment. For the rules behind the grants
+we used, see the
+[Ensemble capability and verification rules](../../src/std/ensemble/ucan.md).
+
+- **Go beyond the garden.** The HTTP tutorial rewrite will walk through
+  [a more complex containerized web application](httpd.md) backed by
+  PostgreSQL.
+- **Turn the inventory script into a standalone Gerbil program.** Use
+  `call-with-client` to open the named profile for the duration of the job.
+  The Inspect guide shows how to list services and their status through the
+  client API. [Ensemble client](../../src/std/ensemble/client.md) ·
+  [Inspect service](../../src/std/ensemble/svc/sys/inspect.md)
+- **Add a third server.** Follow the provisioning workflow to create its home
+  and configure its trust roots. Use the Resolver service to look up its alias
+  and check which addresses other Hosts can discover.
+  [server provisioning](../../src/std/ensemble/server/util.md) ·
+  [Resolver service](../../src/std/ensemble/svc/sys/resolver.md)
+- **Share a capability with another operator.** Save Fare’s DID once with
+  `gerbil ensemble alias set fare "$FARE_DID"`. We can then use
+  `cap grant --for site --duration 4h fare` followed by the protocol paths
+  to give him a time-limited delegation for that server.
+  The recipient uses `cap provide` to
+  add it to their profile’s outgoing proofs. To administer a server’s
+  incoming trust and outgoing grants, use its Cap service.
+  [Exchange profile grants](../../src/std/ensemble/agent.md#exchange-profile-grants) ·
+  [server capability administration](../../src/std/ensemble/svc/sys/cap.md#cap)
+- **Investigate a problem on the published site.** Search archived logs or
+  follow a filtered live stream. If you need a terminal on `site`, the shell
+  guide shows how to start Bash and reattach to a retained session.
+  [Logger service](../../src/std/ensemble/svc/sys/logger.md) ·
+  [Interactive shell client](../../src/std/ensemble/client/shell.md)
+- **Run the site as a supervised execution.** Start with one web server
+  process, then try two workers serving the same content directory. The Exec
+  examples show how to inspect each replica and configure its restart policy.
+  [Running a native executable](../../src/std/ensemble/svc/sys/exec.md#running-a-native-executable) ·
+  [Running a pool](../../src/std/ensemble/svc/sys/exec.md#running-a-pool)
+- **Run a release in Podman.** On a Linux server, load the site image into the
+  server user's Podman store, launch it through Exec, and publish its HTTP
+  port. Inspect the execution to see which host port was assigned.
+  [Running a Podman container](../../src/std/ensemble/svc/sys/exec.md#running-a-podman-container) ·
+  [Publishing container ports](../../src/std/ensemble/svc/sys/exec.md#publishing-container-ports)
+- **Give a staging site its own Ensemble server.** Have `dev` supervise a
+  named subserver with its own DID and persistent home. Then explore how to
+  run that same child inside a Podman container and announce an address the
+  console can dial.
+  [Native managed subservers](../../src/std/ensemble/svc/sys/exec.md#native-managed-subservers) ·
+  [Podman-managed subservers](../../src/std/ensemble/svc/sys/exec.md#podman-managed-subservers)

@@ -9,6 +9,7 @@
         :std/time/time
         :std/time/timeout
         ./config
+        ./error
         ./wire
         ./stream
         ./connection)
@@ -313,7 +314,7 @@
               (connection-control-fill! work [reason-closed])
               (check-eq? (connection-scheduler-next! s) work)
               (connection-work-release! work))
-            (check-exception (connection-control-reserve! s frame-window-update 1 4 #t) Closed?)
+            (check-exception (connection-control-reserve! s frame-window-update 1 4 #t) ResourceLimitExceeded?)
             (check (ConnectionScheduler-closed? s) => #t)
             (check-control-budget s 0 0))
           (connection-scheduler-close! s))))
@@ -326,7 +327,7 @@
         (let* ((work (connection-scheduler-next! s))
                (bytes (ConnectionWork-bytes work))
                (control (connection-control-reserve! s frame-fin 2 0 #t)))
-          (check-exception (connection-control-reserve! s frame-reset 1 2 #t) Closed?)
+          (check-exception (connection-control-reserve! s frame-reset 1 2 #t) ResourceLimitExceeded?)
           (check (ConnectionScheduler-closed? s) => #t)
           (check (ConnectionWork-state control) => 'released)
           (check-control-budget s 0 0)
@@ -393,7 +394,7 @@
         (check-exception (connection-scheduler-register! s 1 b) IOError?)
         (check-exception (connection-scheduler-register! s 2 a) IOError?)
         (connection-scheduler-register! s 3 b)
-        (check-exception (connection-scheduler-register! s 5 b) IOError?)
+        (check-exception (connection-scheduler-register! s 5 b) ResourceLimitExceeded?)
         (let ((head (connection-control-reserve! s frame-fin 8 0 #f))
               (tail (connection-control-reserve! s frame-fin 9 0 #f)))
           (connection-control-fill! tail [])
@@ -607,7 +608,7 @@
              (Reader-read (StreamIO-reader io) (make-u8vector 1))
              (let (queued (connection-scheduler-credit! s 1))
                (check-control-budget s 2 34)
-               (check-exception (connection-control-reserve! s frame-reset 3 2 #t) Closed?)
+               (check-exception (connection-control-reserve! s frame-reset 3 2 #t) ResourceLimitExceeded?)
                (check (ConnectionScheduler-closed? s) => #t)
                (check (ConnectionWork-state queued) => 'released)
                (check-control-budget s 1 17)
@@ -622,7 +623,7 @@
         (connection-scheduler-register! s 1 io)
         (stream-io-receive! io #u8(1))
         (Reader-read (StreamIO-reader io) (make-u8vector 1))
-        (check-exception (connection-scheduler-credit! s 1) Closed?)
+        (check-exception (connection-scheduler-credit! s 1) ResourceLimitExceeded?)
         (check-control-budget s 0 0)
         (check (StreamState-receive-credit (StreamIO-state io)) => 0)
         (check (stream-io-retirable? io) => #t))
@@ -631,7 +632,7 @@
         (with-scheduler-workers s start
           (let (closing (start (lambda () (Writer-close (StreamIO-writer io)) 'closed)))
             (scheduler-test-wait! closing (StreamIO-output-cv io))
-            (check-exception (connection-scheduler-fin! s 1) Closed?)
+            (check-exception (connection-scheduler-fin! s 1) ResourceLimitExceeded?)
             (check (thread-join!/error closing 1) ? Closed?)
             (check-control-budget s 0 0)
             (check (stream-io-retirable? io) => #t)))))

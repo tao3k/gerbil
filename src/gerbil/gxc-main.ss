@@ -23,7 +23,7 @@
   (displayln " -portable                   use portable fixnum bounds and leave host placement to Gambit")
   (displayln " -portable-fixnums           use fixnum bounds common to 32- and 64-bit builds")
   (displayln " -fixpoint-budget <n>        refinement rounds before widening (default 32)")
-  (displayln " -inference-budget <n>       fact comparisons per search (default 4096)")
+  (displayln " -inference-budget <n>       fact comparisons per search (default 16384)")
   (displayln " -W<group>, -Wno-<group>     enable or disable a compiler warning group")
   (displayln " -Werror                     treat compiler warnings as errors")
   (displayln " -V                          be verbose during compilation")

@@ -240,6 +240,25 @@ static int ffi_EVP_DigestVerify(EVP_MD_CTX *ctx, ___SCMOBJ sig, ___SCMOBJ tbs)
   return EVP_DigestVerify(ctx, U8_DATA(sig), U8_LEN(sig), U8_DATA(tbs), U8_LEN(tbs));
 }
 
+/* Range variants preserve caller-owned buffers and never shrink signatures. */
+static int ffi_EVP_DigestSignRange(EVP_MD_CTX *ctx, ___SCMOBJ sig, ___SCMOBJ tbs,
+                                  unsigned long start, unsigned long end)
+{
+  size_t siglen = U8_LEN(sig);
+  if (start > end || end > (unsigned long)U8_LEN(tbs)) return 0;
+  return EVP_DigestSign(ctx, U8_DATA(sig), &siglen,
+                        U8_DATA(tbs) + start, end - start) == 1 ? (int)siglen : 0;
+}
+static int ffi_EVP_DigestVerifyRange(EVP_MD_CTX *ctx, ___SCMOBJ sig,
+                                    unsigned long sigstart, unsigned long sigend,
+                                    ___SCMOBJ tbs, unsigned long start, unsigned long end)
+{
+  if (start > end || end > (unsigned long)U8_LEN(tbs) ||
+      sigstart > sigend || sigend > (unsigned long)U8_LEN(sig)) return -1;
+  return EVP_DigestVerify(ctx, U8_DATA(sig) + sigstart, sigend - sigstart,
+                          U8_DATA(tbs) + start, end - start);
+}
+
 static int ffi_EVP_DigestSignInit(EVP_MD_CTX *ctx, EVP_PKEY *pkey)
 {
  return EVP_DigestSignInit(ctx, NULL, NULL, NULL, pkey);
@@ -478,6 +497,10 @@ END-C
 (def-C-lambda EVP_DigestSign (EVP_MD_CTX* scheme-object scheme-object) int "ffi_EVP_DigestSign")
 (def-C-lambda EVP_DigestVerifyInit (EVP_MD_CTX* EVP_PKEY*) int "ffi_EVP_DigestVerifyInit")
 (def-C-lambda EVP_DigestVerify (EVP_MD_CTX* scheme-object scheme-object) int "ffi_EVP_DigestVerify")
+(def-C-lambda EVP_DigestSignRange (EVP_MD_CTX* scheme-object scheme-object unsigned-long unsigned-long)
+  int "ffi_EVP_DigestSignRange")
+(def-C-lambda EVP_DigestVerifyRange (EVP_MD_CTX* scheme-object unsigned-long unsigned-long scheme-object unsigned-long unsigned-long)
+  int "ffi_EVP_DigestVerifyRange")
 
 (def-C-lambda EVP_PKEY_derive_init (EVP_PKEY_CTX*) int)
 (def-C-lambda EVP_PKEY_CTX_set1_pbe_pass (EVP_PKEY_CTX* scheme-object) int "ffi_EVP_PKEY_CTX_set1_pbe_pass")

@@ -35,6 +35,23 @@
 
 (def format-test
   (test-suite "formating"
+    (test-case "threads are opaque and their names participate in cycle scanning"
+      (for-each
+       (lambda (start)
+         (let* ((name (list 'worker))
+                (worker (start name)))
+           (check (thread-join! worker 5 'timeout) ? void?)
+           (check-format
+             "%s" worker => "#{thread::t name: (worker)}"
+             "%a" worker => "#{thread name: (worker)}")
+           ;; A name may refer back to its thread; scanning only the thread
+           ;; itself would miss this cycle and fail during writing.
+           (set-cdr! name worker)
+           (check-format
+             "%s" worker => "#0=#{thread::t name: (worker . #0#)}"
+             "%a" worker => "#0=#{thread name: (worker . #0#)}")))
+       [(lambda (name) (spawn-thread void name))
+        (lambda (name) (spawn/name name void))]))
     (test-case "format integers"
       (check-format
         ;; decimal

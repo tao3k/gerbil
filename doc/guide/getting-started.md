@@ -166,3 +166,6 @@ For a dependency distributed separately, record it with the
 [package manager](./package-manager.md). Run `gerbil help deps` in
 the project to see the dependency commands. Use `gerbil clean` to
 remove the project's generated artifacts when you want a fresh build.
+
+For a static release executable in `.gerbil/bin/`, use the generated
+Makefile with the [installed Alpine build image](./docker.md#build-a-static-executable).

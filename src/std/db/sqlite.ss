@@ -82,25 +82,28 @@
       (raise-bad-argument sqlite-bind! "bind parameters do not match statement count" args params))
     (for ((arg args)
           (param (in-range-inclusive 1 params)))
-      (cond
-       ((not arg)
-        (sqlite3_bind_null self.ptr param))
-       ((number? arg)
-        (cond
-         ((exact-integer? arg)
-           (if (<= (- (expt 2 31)) arg (- (expt 2 31) 1))
-            (sqlite3_bind_int self.ptr param arg)
-            (sqlite3_bind_int64 self.ptr param arg)))
-         ((real? arg)
-          (sqlite3_bind_double self.ptr param (exact->inexact arg)))
-         (else
-          (raise-bad-argument sqlite-bind! "unknown number conversion" arg))))
-       ((string? arg)
-        (sqlite3_bind_text self.ptr param arg))
-       ((u8vector? arg)
-        (sqlite3_bind_blob self.ptr param arg))
-       (else
-        (raise-bad-argument sqlite "unknown bind conversion" arg))))))
+      (let (result
+            (cond
+             ((not arg)
+              (sqlite3_bind_null self.ptr param))
+             ((number? arg)
+              (cond
+               ((exact-integer? arg)
+                (if (<= (- (expt 2 31)) arg (- (expt 2 31) 1))
+                  (sqlite3_bind_int self.ptr param arg)
+                  (sqlite3_bind_int64 self.ptr param arg)))
+               ((real? arg)
+                (sqlite3_bind_double self.ptr param (exact->inexact arg)))
+               (else
+                (raise-bad-argument sqlite-bind! "unknown number conversion" arg))))
+             ((string? arg)
+              (sqlite3_bind_text self.ptr param arg))
+             ((u8vector? arg)
+              (sqlite3_bind_blob self.ptr param arg))
+             (else
+              (raise-bad-argument sqlite "unknown bind conversion" arg))))
+        (unless (eq? result SQLITE_OK)
+          (raise-sqlite-error sqlite-statement-bind! result param))))))
 
 (def (sqlite-statement-exec! (self : sqlite-statement))
   => :void

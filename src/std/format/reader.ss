@@ -32,13 +32,14 @@
 
 (def (parse (reader : BufferedReader)
             (env    : ReaderEnv)
-            (anchor : Anchor))
-  (let loop ((sk [] :- List) (esc? #f :- :boolean))
+            (anchor : Anchor)
+            (prefix : List := []))
+  (let loop ((sk prefix :- List) (esc? #f :- :boolean))
     (let (next (reader.peek-char-utf8))
       (cond
        ((eof-object? next)
         (if (null? sk)
-          #!eof
+          (anchor.set! #!eof)
           (parse-symbolic sk env anchor)))
        ((null? sk)
         ;; new token
@@ -132,7 +133,7 @@
              (loop (cons #\\ sk)))
             ;; hex ascii encoding
             ((#\x)
-             (let (char (parse-hex-char reader env anchor 2))
+             (let (char (parse-hex-char reader env anchor #f))
                (loop (cons char sk))))
             ;; unicode encoding
             ((#\u)
@@ -156,19 +157,23 @@
 (def (parse-hex-char (reader : BufferedReader)
                      (env    : ReaderEnv)
                      (anchor : Anchor)
-                     (gits   : :fixnum))
-  (reader.read-char-utf8)
+                     (digits :? :fixnum))
   (let loop ((i 0 :- :fixnum) (int 0))
-    (if (fx< i gits)
-      (let (b (reader.read-char-utf8))
-        (if (eof-object? b)
-          (raise-premature-end-of-input parse-hex-char)
-          (let* ((x (char->integer b))
-                 (x (or (and (fx< x (vector-length __sharp-hex-alphabet))
-                             (##vector-ref __sharp-hex-alphabet x))
-                        (raise-parse-error parse-hex-char "invalid hex char" char: b anchor: anchor))))
-            (loop (fx+ i 1) (fxior (fxshift int 4) (:- x :fixnum))))))
-      (integer->char int))))
+    (if (and digits (fx= i digits))
+      (integer->char int)
+      (let (next (reader.read-char-utf8))
+        (cond
+         ((eof-object? next)
+          (raise-premature-end-of-input parse-hex-char))
+         ((and (not digits) (eq? next #\;) (fxpositive? i))
+          (integer->char int))
+         (else
+          (let* ((code (char->integer next))
+                 (digit (and (fx< code (vector-length __sharp-hex-alphabet))
+                             (##vector-ref __sharp-hex-alphabet code))))
+            (unless digit
+              (raise-parse-error parse-hex-char "invalid hex char" char: next anchor: anchor))
+            (loop (fx1+ i) (+ (arithmetic-shift int 4) digit)))))))))
 
 (def (parse-list (reader : BufferedReader)
                  (env    : ReaderEnv)
@@ -200,6 +205,10 @@
                ((eq? next #\.)
                 (reader.read-char-utf8)
                 (cond
+                 ;; A dot starts an improper tail only as a complete token.
+                 ((let (next (reader.peek-char-utf8))
+                    (and (char? next) (not (char-symbolic-delimiter? next))))
+                  (loop (cons (parse reader env (anchor.temporary) [#\.]) lst)))
                  ((not allow-improper?)
                   (raise-parse-error parse-list "unexpected character; improper list not allowed" char: next anchor: anchor))
                  ((null? lst)
@@ -246,35 +255,24 @@
              (BUG parse-list "unexpected delimiter" start)))))
     (anchor.set! lst)))
 
-(def (parse-quote (reader : BufferedReader)
-                  (env    : ReaderEnv)
-                  (anchor : Anchor))
+(def (parse-quote (reader  : BufferedReader)
+                  (env     : ReaderEnv)
+                  (anchor  : Anchor)
+                  (syntax? : :boolean := #f))
   (let* ((next (reader.read-char-utf8))
-         (obj  (parse reader env anchor))
-         (lst
+         (splice? (and (eq? next #\,) (eq? (reader.peek-char-utf8) #\@)))
+         (macro
           (case next
-            ((#\')
-             (if env.opt.quote
-               [env.opt.quote obj]
-               (raise-parse-error parse-quote "unexpected quote" anchor: anchor)))
-            ((#\`)
-             (if env.opt.quasiquote
-               [env.opt.quasiquote obj]
-               (raise-parse-error parse-quote "unexpected quasiquote" anchor: anchor)))
+            ((#\') (if syntax? env.opt.syntax env.opt.quote))
+            ((#\`) (if syntax? env.opt.quasisyntax env.opt.quasiquote))
             ((#\,)
-             (let (next (reader.peek-char-utf8))
-               (if (eq? next #\@)
-                 (begin
-                   (reader.read-char-utf8)
-                   (if env.opt.unquote-splicing
-                     [env.opt.unquote-splicing obj]
-                     (raise-parse-error parse-quote "unexpected unquote-splicing" anchor: anchor)))
-                 (if env.opt.unquote
-                   [env.opt.unquote obj]
-                   (raise-parse-error parse-quote "unexpected unquote" anchor: anchor)))))
-            (else
-             (BUG parse-quote "unespected quote character" next)))))
-    (anchor.set! lst)))
+             (if splice?
+               (if syntax? env.opt.unsyntax-splicing env.opt.unquote-splicing)
+               (if syntax? env.opt.unsyntax env.opt.unquote))))))
+    (unless macro
+      (raise-parse-error parse-quote "quotation is disabled" char: next syntax: syntax?))
+    (when splice? (reader.read-char-utf8))
+    (anchor.set! [macro (parse reader env (anchor.temporary))])))
 
 ;; symbol, keyword or number
 (def (parse-symbolic (sk : List) (env : ReaderEnv) (anchor : Anchor))
@@ -318,7 +316,7 @@
 (def (char-readable? (char : :char))
   => :boolean
   (let (int (char->integer char))
-    (and (fx< int (##vector-length __readable-chars))
+    (or (fx>= int (##vector-length __readable-chars))
          (:- (##vector-ref __readable-chars int)
              :boolean))))
 
@@ -338,22 +336,35 @@
 (def (parse-sharp-index (reader : BufferedReader)
                         (env    : ReaderEnv)
                         (anchor : Anchor))
-  (let loop ((sk [] :- List))
-    => :t
-    (let (next (reader.read-char-utf8))
+  (let loop ((index 0))
+    (let (next (reader.peek-char-utf8))
       (cond
-       ((eof-object? next)
-        (raise-premature-end-of-input parse-sharp-index))
-       ((char-numeric? next)
-        (loop (cons next sk)))
-       ;; anchor
-       ((eq? next #\=)
-        (parse-sharp-anchor (sharp-index->fixnum sk) reader env anchor))
-       ;; reference
-       ((eq? next #\#)
-        (parse-sharp-reference (sharp-index->fixnum sk) env anchor))
+       ((and (char? next) (char<=? #\0 next #\9))
+        (reader.read-char-utf8)
+        (loop (+ (* index 10) (- (char->integer next) (char->integer #\0)))))
+       ((memq next '(#\= #\#))
+        (unless (fixnum? index)
+          (raise-parse-error parse-sharp-index "anchor index out of range" index: index))
+        (reader.read-char-utf8)
+        (if (eq? next #\=)
+          (parse-sharp-anchor index reader env anchor)
+          (parse-sharp-reference index env anchor)))
+       ((or (eof-object? next) (char-symbolic-delimiter? next))
+        (let (option env.opt.serial-number)
+          (anchor.set!
+           (cond
+            ((eq? option #t)
+             (let (object (serial-number->object index))
+               (unless env.ctx.trusted
+                 (set! env.ctx.trusted (hash-eq)))
+               (env.ctx.trusted.set! object #t)
+               object))
+            ((symbol? option) [option index])
+            (else
+             (raise-parse-error parse-sharp-index "object serial numbers are disabled"
+                               serial-number: index))))))
        (else
-        (raise-parse-error parse-sharp-index "unexpected characater" char: next))))))
+        (raise-parse-error parse-sharp-index "unexpected character" char: next))))))
 
 (def (parse-sharp-reference (index  : :fixnum)
                             (env    : ReaderEnv)
@@ -367,15 +378,42 @@
   (let (ranchor (env.ctx.methods.anchor! index env.ctx))
     (anchor.set! (parse reader env ranchor))))
 
-(def (sharp-index->fixnum (sk : List))
-  => :fixnum
-  (let loop ((rest sk) (val 0 :- :fixnum))
-    => :fixnum
-    (match rest
-      ([char . rest]
-       (let (digit (fx- (char->integer char) (@char->int #\0)))
-         (loop rest (fx+ (fx* val 10) digit))))
-      (else val))))
+(def (parse-sharp-char (reader : BufferedReader)
+                       (env    : ReaderEnv)
+                       (anchor : Anchor))
+  (reader.read-char-utf8)
+  (let (first (reader.read-char-utf8))
+    (when (eof-object? first)
+      (raise-premature-end-of-input parse-sharp-char))
+    (anchor.set!
+     (if (char-symbolic-delimiter? first)
+       first
+       (let loop ((chars [first]))
+         (let (next (reader.peek-char-utf8))
+           (if (or (eof-object? next) (char-symbolic-delimiter? next))
+             (if (null? (cdr chars))
+               first
+               (parse-char-name (list->string (reverse! chars))))
+             (begin
+               (reader.read-char-utf8)
+               (loop (cons next chars))))))))))
+
+;; Reuse the writer's name table, including its optional ASCII names. Gambit's
+;; atom reader supplies the remaining character syntax, such as #\x03bb.
+(def (parse-char-name (name : :string))
+  => (:- :char)
+  (def (name? alias)
+    (and alias (string-ci=? name (symbol->string alias))))
+  (or (let/cc found
+        (for (info (in-vector __ascii-special-chars))
+          (when info
+            (using (info : ascii-special-char-info)
+              (when (or (name? info.char-scm-name) (name? info.char-std-name))
+                (found info.char)))))
+        #f)
+      (try (call-with-input-string (string-append "#\\" name) read)
+           (catch (e)
+             (raise-parse-error parse-char-name "invalid character name" name: name error: e)))))
 
 (def (parse-sharp-vector (reader : BufferedReader)
                          (env    : ReaderEnv)
@@ -500,44 +538,20 @@
 (def (parse-sharp-syntax (reader : BufferedReader)
                          (env    : ReaderEnv)
                          (anchor : Anchor))
-  (let* ((next (reader.read-char-utf8))
-         (obj (parse reader env (anchor.temporary)))
-         (lst
-          (case next
-            ((#\')
-             (if env.opt.syntax
-               [env.opt.syntax obj]
-               (raise-parse-error parse-sharp-syntax "unexpected quote" anchor: anchor)))
-            ((#\`)
-             (if env.opt.quasisyntax
-               [env.opt.quasisyntax obj]
-               (raise-parse-error parse-sharp-syntax "unexpected quasiquote" anchor: anchor)))
-            ((#\,)
-             (let (next (reader.peek-char-utf8))
-               (if (eq? next #\@)
-                 (begin
-                   (reader.read-char-utf8)
-                   (if env.opt.unsyntax-splicing
-                     [env.opt.unsyntax-splicing obj]
-                     (raise-parse-error parse-sharp-syntax "unexpected unsyntax-splicing" anchor: anchor)))
-                 (if env.opt.unsyntax
-                   [env.opt.unsyntax obj]
-                   (raise-parse-error parse-sharp-syntax "unexpected unsyntax" anchor: anchor)))))
-            (else
-             (BUG parse-sharp-syntax "unespected syntax character" next)))))
-    (anchor.set! lst)))
+  (parse-quote reader env anchor #t))
 
 (def (parse-sharp-bang (reader : BufferedReader)
                        (env    : ReaderEnv)
                        (anchor : Anchor))
   (reader.read-char-utf8)
   (let loop ((sk [] :- List))
-    (let (next (reader.read-char-utf8))
+    (let (next (reader.peek-char-utf8))
       (cond
        ((eof-object? next)
         (anchor.set! (sharp-bang->special sk)))
        ((or (char-alphabetic? next)
             (char-numeric? next))
+        (reader.read-char-utf8)
         (loop (cons next sk)))
        ((char-symbolic-delimiter? next)
         (anchor.set! (sharp-bang->special sk)))
@@ -639,6 +653,7 @@
   (let (rt (make-vector 128 #f))
     (for (i (in-range 48 58))
       (vector-set! rt i parse-sharp-index))
+    (vector-set! rt (@char->int #\\) parse-sharp-char)
     (vector-set! rt (@char->int #\() parse-sharp-vector)
     (vector-set! rt (@char->int #\[) parse-sharp-values)
     (vector-set! rt (@char->int #\{) parse-sharp-object)

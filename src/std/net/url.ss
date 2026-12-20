@@ -133,11 +133,13 @@
 ;; url-path-rx always captures the path. Only the query group is optional.
 (def (split-url-path (str : :string))
   => (:- (Values :string (Maybe :string)))
-  (match (pregexp-match url-path-rx str)
-    ([_ path query]
-     (values path query))
-    (else
-     (raise-bad-argument split-url-path "bad url path" str))))
+  (cond
+   ((or (string-index str #\?) (string-index str #\#))
+    (match (pregexp-match url-path-rx str)
+      ([_ path query] (values path query))
+      (else (raise-bad-argument split-url-path "bad url path" str))))
+   (else
+    (values str #f))))
 
 (def (URL-with-query (url    : URL)
                      (params : (AList :string (Maybe :string))))

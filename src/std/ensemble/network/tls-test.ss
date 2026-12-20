@@ -20,6 +20,7 @@
         :std/time/timeout
         :std/io
         ../ucan/did
+        ./error
         ./tls)
 (export tls-context-test)
 
@@ -52,17 +53,17 @@
         (set! worker
           (spawn
            (lambda ()
-             (with-catch (lambda (e) [e])
+             (with-catch identity
                (lambda ()
                  (set! server (ServerSocket-accept listener))
-                 (void))))))
+                 #f)))))
         (set! client (ssl-connect (ServerSocket-address listener)
                                   context: client-context host: host timeout: (IOTimeout 5)))
         (let (result (thread-join! worker 10 'timeout))
           (when (eq? result 'timeout)
             (raise-timeout with-tls-connection "TLS accept timed out"))
-          (when (pair? result)
-            (raise (car result))))
+          (when result
+            (raise result)))
         (for-each
           (lambda (sock)
             (StreamSocket-set-input-timeout! sock (IOTimeout 5))
@@ -81,6 +82,15 @@
 
 (def tls-context-test
   (test-suite "ensemble TLS"
+    (test-case "peer identity errors retain their identity and authorization superclass"
+      (let (failure (with-catch identity
+                     (lambda () (raise-tls-peer-identity-error tls-context-test "Wrong peer" "peer"))))
+        (check failure ? TLSPeerIdentityError?)
+        (check failure ? AuthorizationFailure?)
+        (check failure ? IOError?)
+        (check (AuthorizationFailure-reason failure) => #f)
+        (check (Error-irritants failure) => ['tls-context-test "peer"])))
+
     (test-case "shared SSL close boundary releases native state before propagating failure"
       (with-tls-contexts
        (lambda (key1 key2 ctx1 ctx2)
@@ -285,18 +295,18 @@
                  (set! worker
                    (spawn
                     (lambda ()
-                      (with-catch (lambda (e) [e])
+                      (with-catch identity
                         (lambda ()
                           (set! server (ssl-server-upgrade server ctx1 timeout: deadline))
-                          (void))))))
+                          #f)))))
                  (set! client
                    (ssl-client-upgrade client timeout: deadline context: ctx2
                                        host: (did->hostname (private-key->did key1)))))
                (let (result (thread-join! worker 10 'timeout))
                  (when (eq? result 'timeout)
                    (raise-timeout tls-context-test "TLS server upgrade timed out"))
-                 (when (pair? result)
-                   (raise (car result))))
+                 (when result
+                   (raise result)))
                (let-values (((host did) (tls-certificate->hostname+did (TLS-peer-certificate server))))
                  (check did => (private-key->did key2)))
                (let-values (((host did) (tls-certificate->hostname+did (TLS-peer-certificate client))))

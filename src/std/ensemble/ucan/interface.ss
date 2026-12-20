@@ -2,9 +2,10 @@
 ;;; © vyzo
 ;;; ensemble ucan interfaces
 (import :std/crypto/pkey
+        (only-in :std/number/misc uint64?)
         :std/serde/interface
         :std/serde/deserialize
-        :std/io)
+        :std/io/interface/base)
 (export #t)
 
 (deftype @Token Token)
@@ -18,9 +19,17 @@
 
 (defrule (token-type? o)
   (and (fixnum? o)
-       (one-of ,DELEGATE ,INVOKE ,BROADCAST ,REVOKE)))
+       ((one-of ,DELEGATE ,INVOKE ,BROADCAST ,REVOKE) o)))
+
+(defrule (token-group? o)
+  (or (not o)
+      (and (string? o) (not (string-empty? o)))))
 
 ;; UCAN Capability tokens
+;; Admitted tokens have a canonical Ed25519 issuer and canonical audience (or "*")
+;; at every chain node. Raw decoded/directly constructed tokens are not admitted.
+;; Verification rejects noncanonical signed references; it never rewrites them.
+;; Treat admitted token graphs and identity strings as immutable.
 ;; see https://github.com/ucan-wg/spec for background
 (defclass Token
   (;; the type of the token
@@ -29,14 +38,16 @@
    (issuer     : :string)
    ;; the audience did or * for any recipient
    (audience   : :string)
+   ;; the terminal server DID, or * for authority on any server
+   (subject    : :string := "*")
    ;; the protocol capability granted
    (protocol   : :string)
    ;; the broadcast capability granted
-   (group      :? :string := #f)
-   ;; list of arguments as a keyword-value plist; used only in revocation
-   (args       : List := [])
+   (group      :~ token-group? :? :string := #f)
+   ;; list of arguments
+   (args       : (List :string) := [])
    ;; the expiration time of the token in UNIX seconds
-   (expire     : :integer)
+   (expire     :~ uint64? :- :integer)
    ;; the next token in the chain, if any
    (chain      :? @Token := #f)
    ;; the token nonce, filled in when signing
@@ -48,6 +59,9 @@
 (defobject-untaint Token)
 
 ;; UCAN capability management interface
+;; DID arguments are canonical by contract, except for the explicit normalize-did
+;; boundary utility. Normalize unsigned external input once before calling these
+;; methods; implementations do not repeat validation on internal identity lookups.
 (interface (CapabilityContext Closer)
   ;; Strictly normalize an Ed25519 DID; the returned string is borrowed/read-only.
   (normalize-did (did : :string))
@@ -82,6 +96,7 @@
 
   ;; verifies a token for a subject
   ;; - all signatures in the chain must be valid
+  ;; - every issuer and non-wildcard audience in the chain must be canonical
   ;; - no part of the chain must have expired
   ;; - capabilities in the chain can only be narrowed
   ;; - the token must be anchored either at a root anchor
@@ -143,8 +158,8 @@
   (remove-root! (did : :string))
   => :void
 
-  ;; lists existing root anchors.
-  (roots)
+  ;; List effective roots by default. Pass #f to list only explicit roots.
+  (roots (implicit? : :boolean := #t))
   => (List :string)
   )
 

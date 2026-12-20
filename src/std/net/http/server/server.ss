@@ -256,17 +256,20 @@
 
     ;; The connection boundary must not translate a mux/application exception
     ;; merely because it has the same type as a parser error.
+    (def head (head-buffer-cache.get))
     (def reading-request-head? #f)
+    (def reuse? #f)
 
     (def (handle-next-request!)
       => :void
       (sock.set-input-timeout! (timeout->deadline self.cfg.request-timeout))
       (set! reading-request-head? #t)
+      (set! reuse? #f)
       (let* (((values method target proto)
-              (read-request-line! reader (box self.cfg.max-request-line)))
-             (log (Logger self.cfg.log))
+              (read-request-line! reader (box self.cfg.max-request-line) head))
              (headers
-              (read-headers! reader (box self.cfg.max-headers)))
+              (read-headers! reader (box self.cfg.max-headers) head))
+             (log (Logger self.cfg.log))
              (request
               (new-request method target proto headers sock reader log))
              (_ (set! reading-request-head? #f))
@@ -282,7 +285,12 @@
                             (Request-headers request)
                             headers))
                    (let (handler (self.cfg.mux.request-handler request))
-                     (handler.handle-request! request response))))))
+                     (handler.handle-request! request response)))
+                 (and (member proto '("HTTP/1.1" "HTTP/1.0"))
+                      (request-persistent? proto headers)
+                      ;; Chunked input includes a trailer section after the body.
+                      (not (aget "Transfer-Encoding" headers)))
+                 (string=? method "HEAD"))))
              (handler
               (case proto
                 (("HTTP/1.1" "HTTP/1.0")
@@ -302,17 +310,29 @@
              (write-newline! writer)
              (writer.flush))
            (handler.handle-request! request response)
+           (set! reuse?
+             (and (response-persistent? response)
+                  (or (not (is-Delimited? request.body))
+                      (zero? (delimited-remaining request.body)))))
            (catch (e)
              (self.cfg.log.error "unhandled exception in handler"
                            exception: (call-with-output-string ""
                                         (cut display-exception e <>)))
-             (response.write! Internal-Server-Error [] #u8()))
+             (response.write! Internal-Server-Error '(("Connection" . "close")) #u8()))
            (finally
-            (request.body.close)
+            (if (and reuse? (is-Delimited? request.body))
+              (buffer-detach! request.body)
+              (request.body.close))
             (finalize-response! response))))))
 
     (try
-     (handle-next-request!)
+     (let loop ()
+       (handle-next-request!)
+       (when reuse?
+         (sock.set-input-timeout! (timeout->deadline self.cfg.request-timeout))
+         ;; EOF and idle timeout between requests end the connection quietly.
+         (unless (try (eof-object? (reader.peek-u8)) (catch (Timeout? _) #t))
+           (loop))))
      (catch (e)
        (try
         (if (and reading-request-head?
@@ -330,6 +350,7 @@
                         exception: (call-with-output-string ""
                                      (cut display-exception e <>))))))
      (finally
+      (head-buffer-cache.put! head)
       (ignore-errors (reader.close))
       (ignore-errors (writer.close))
       (ignore-errors (sock.close))

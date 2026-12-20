@@ -44,6 +44,15 @@
 	     => 1/3)
       (check (read-object-from-string "-1/3" (reader-environment))
 	     => -1/3))
+    (test-case "leading dots distinguish numeric and symbolic tokens from improper tails"
+      (check (read-object-from-string "(.25 .1 .name ...)" (reader-environment))
+             => '(.25 .1 .name ...))
+      (check (read-object-from-string "#(.25 .1)" (reader-environment))
+             => '#(.25 .1))
+      (check (read-object-from-string "(1 . .25)" (reader-environment))
+             => '(1 . .25))
+      (check-exception (read-object-from-string "(. 1)" (reader-environment)) ParseError?)
+      (check-exception (read-object-from-string "#(1 . 2)" (reader-environment)) ParseError?))
     (test-case "read cpxnums"
       (check (read-object-from-string "3+i" (reader-environment))
 	     => 3+i)

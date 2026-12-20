@@ -50,6 +50,7 @@
                    (ctx    : WriteContext))
   => :fixnum
   (write-object-begin (writer : BufferedWriter)
+                      (object : :t)
                       (ctx    : WriteContext))
   => :fixnum
   (write-object-end (writer : BufferedWriter)
@@ -182,7 +183,9 @@
    (allow-procedure? :- :procedure)
    ;; symbolic intern filters
    (intern-symbol    :- :procedure)
-   (intern-keyword   :- :procedure))
+   (intern-keyword   :- :procedure)
+   ;; Existing local objects referenced while reading; not serialized input.
+   (trusted          :- HashTable))
   transparent: #f
   final: #t
   constructor: :init!)

@@ -13,13 +13,13 @@
 (defobject-untaint
   Handle
   ActorGroup
-  ReplyOption
-  AuthOption
-  Options
+  Continue
+  Auth
   Envelope
   !OK
   !Error
   !Shutdown
+  !Status
   !Ping)
 
 (def (marshal-envelope (e : Envelope))

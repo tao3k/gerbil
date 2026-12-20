@@ -50,7 +50,7 @@
       (set! sslsock.timeo-in deadline)
       (set! sslsock.timeo-out deadline)
       (try
-       (with-ssl-result (SSL_set_fd ssl sslsock.dev.fd))
+       (with-ssl-result (SSL_set_fd ssl sslsock.dev.fd sslsock.diagnostic))
        (ssl-server-handshake sslsock)
        (catch (e)
          (foreign-release! ssl)
@@ -64,7 +64,7 @@
   (do-with-read-lock sock.lock
     (let loop ()
       (do-check-device-direction ssl-server-handshake sock.dev DIRECTION-INOUT
-        (let (result (SSL_accept sock.ssl))
+        (let (result (SSL_accept sock.ssl sock.diagnostic))
           (cond
            ((and (fixnum? result) (fx> result 0)) (void))
            ((eq? result SSL_ERROR_WANT_READ)

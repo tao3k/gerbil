@@ -33,5 +33,10 @@
 
 (def (format-read (reader : BufferedReader) (env : ReaderEnv))
   (using (top (top-anchor) : Anchor)
-    (parse reader env top)
-    (top.resolve! env.ctx)))
+    ;; Local serial references already exist; preserve them without resolving or
+    ;; validating them as newly read objects. Drop the temporary roots on exit.
+    (unwind-protect!
+      (begin
+        (parse reader env top)
+        (top.resolve! env.ctx))
+      (set! env.ctx.trusted #f))))

@@ -88,15 +88,15 @@
 (defrules __bio-close-output ()
   ((_ output-buffer __close __drain!)
    (using (bio output-buffer :- basic-output-buffer)
-     (let (exn #f)
+     (let (failure [])
        (unless bio.closed?
          (set! bio.closed? #t)
-         (with-catch (lambda (e) (set! exn e)) (cut __drain! bio bio.buf bio.whi))
+         (with-catch (lambda (e) (set! failure [e])) (cut __drain! bio bio.buf bio.whi))
          (when bio.cached?
            (buffer-cache.put! bio.buf))
          (set! bio.buf #f)
          (__close bio)
-         (when exn (raise exn))))))
+         (unless (null? failure) (raise (car failure)))))))
   ((_ output-buffer)
    (__bio-close-output output-buffer __bio-output-buffer-close __bio-output-buffer-drain!)))
 

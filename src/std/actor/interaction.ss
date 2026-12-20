@@ -21,51 +21,40 @@
      ((LocalActor? e.dest)
       (using (dest e.dest : LocalActor)
         (thread-send dest.thread e)))
-     ((Handle? e.dest)
+     ((or (Handle? e.dest) (ActorGroup? e.dest))
       (let (host (actor-local-host))
         (host.send! e)))
-     ((ActorGroup? e.dest)
-      (let (host (actor-local-host))
-        (host.broadcast! e)))
      (else
-      (raise-bad-argument send! "invalid peer" e.dest)))))
+      (raise-bad-argument send-message! "invalid peer" e.dest)))))
 
 ;; send a reply to a message
-(def (send-reply! (msg      : :t)
-                  (in-reply : Envelope)
-                  continue: (continue :? ReplyOption := #f))
+(def (send-reply! (msg                :  :t)
+                  (in-reply           :  Envelope)
+                  continue: (continue :? Continue := #f))
   => :void
   (cond
-   ((and in-reply.options in-reply.options.continue)
-    => (lambda ((reply :- ReplyOption))
+   (in-reply.continue
+    => (lambda ((reply :- Continue))
          (let (dest in-reply.source)
-           (cond
-            ((LocalActor? dest)
-             (send-message!
-              (Envelope source:   (actor-local-peer)
-                        dest:     dest
-                        message:  msg
-                        protocol: in-reply.protocol
-                        continue: reply.seqno
-                        options:
-                        (if (or continue in-reply.options.expire)
-                          (Options expire: in-reply.options.expire
-                                   continue: continue)
-                          #f))))
-            ((Handle? dest)
-             (let (host (actor-local-host))
-               (host.send-reply! msg in-reply continue)))
-            (else
-             (raise-bad-argument send-reply! "invalid peer" dest))))))
+           (send-message!
+            (Envelope source: (actor-local-peer)
+                      dest: dest
+                      message: msg
+                      protocol: reply.protocol
+                      continue: continue
+                      expire: in-reply.expire
+                      ;; This is a hint for the sending Host, not the request's
+                      ;; opposite-direction proof, nonce or signature.
+                      auth: (and reply.auth (Auth auth: reply.auth)))))))
    (else
     (raise-bad-argument send-reply! "reply not expected" in-reply))))
 
 ;; sends a message wrapped in an envelope.
-;; dest can be a thread or a Peer
+;; dest is a Peer; wrap a thread in LocalActor for direct delivery
 ;; msg is the message in the envelope
 ;; proto is the protocol for the interaction
-(def (-> (dest : Peer)
-         (msg : :t)
+(def (-> (dest     : Peer)
+         (msg      : :t)
          (protocol : :string))
   => :void
   (send-message!
@@ -93,13 +82,13 @@
 ;; and returns the envelope of the reply
 ;; this is the generalized form of ->> that can be used for
 ;; threaded interactions that consist of multiple messages
-(def (->>> (dest     : Peer)
-           (msg      : :t)
-           (protocol : :string)
-            timeout: (timeo : :real := default-reply-timeout)
-            expire:  (expire :? :integer := #f))
+(def (->>> (dest           :  Peer)
+           (msg            :  :t)
+           (protocol       :  :string)
+           timeout: (timeo :  :real := default-reply-timeout)
+           expire: (expire :? :integer := #f))
   => Envelope
-  (let* ((seqno (actor-next-seqno!))
+  (let* ((reply-protocol (actor-next-interaction-protocol!))
          (deadline (or expire (+ (##current-time-point) timeo)))
          (expire (exact (ceiling deadline))))
     (send-message!
@@ -107,11 +96,10 @@
                dest: dest
                message: msg
                protocol: protocol
-               options: (Options expire: expire
-                                 continue: (ReplyOption seqno: seqno))))
-    (<- continue: seqno
+               expire: expire
+               continue: (Continue protocol: reply-protocol)))
+    (<- protocol: reply-protocol
         timeout: (seconds->time deadline)
-        protocol: protocol
         (_ @envelope))))
 
 ;; sends a reply in a reaction context
@@ -121,19 +109,18 @@
 ;; sends a conditional reply in a reaction context, if the sender
 ;; expects one
 (defrule (-->? reply)
-  (when (alet (opt (Envelope-options @envelope))
-          (Options-continue opt))
+  (when (Envelope-continue @envelope)
     (send-reply! reply @envelope)))
 
 ;; sends a reply with a continuation in a reaction context and reacts
 ;; to the continuation
 (defrule (-->> reply continue ...)
-  (let (seqno (actor-next-seqno!))
-    (send-reply! reply @envelope continue: (ReplyOption seqno: seqno))
-    (<- continue: seqno
-        protocol: @protocol
-        continue ...
-        timeout: (seconds->time (Options-expire (Envelope-options @envelope))))))
+  (let (reply-protocol (actor-next-interaction-protocol!))
+    (send-reply! reply @envelope continue: (Continue protocol: reply-protocol))
+    (let (expire (Envelope-expire @envelope))
+      (<- protocol: reply-protocol
+          continue ...
+          timeout: (if expire (seconds->time expire) #f)))))
 
 ;; sends a message starting a reply continuation thread
 (defrule (---> dest msg protocol continue ...)
@@ -166,35 +153,42 @@
     (raise-bad-argument reaction-timeout "bad timeout" timeo))))
 
 (begin-syntax
-  (def (generate-receive stx generate-recv-e raw?)
+  (def (generate-receive stx
+                         generate-recv-e
+                         raw?)
     (syntax-case stx ()
       ((_ body ...)
-       (with-syntax* (((values clauses else-clause timeout)
+       (with-syntax* (((values clauses else-clause timeout bindings)
                        (parse-receive stx #'(body ...) raw?))
+                      ((binding ...) bindings)
                       (loop (genident 'loop))
-                      (recv-e (generate-recv-e stx clauses #'loop)))
-         (cond
-          ((and (not else-clause) (not timeout))
-           #'(let loop ()
-               (let (next (thread-mailbox-next))
-                 (recv-e next))))
-          (else-clause
-           (with-syntax (((else-body ...) else-clause))
-             #'(let loop ()
-                 (let (next (mailbox-next))
-                   (if (eq? next mailbox-empty)
-                     ((lambda () (thread-mailbox-rewind) else-body ...))
-                     (recv-e next))))))
-          (else
-           (with-syntax ((timeo timeout))
-             #'(let (expiry (reaction-timeout timeo))
-                 (let loop ()
-                   (let (next (thread-mailbox-next expiry mailbox-timeout))
-                     (if (eq? next mailbox-timeout)
-                       (begin
-                         (thread-mailbox-rewind)
-                         (raise-timeout receive "receive timeout" expiry))
-                       (recv-e next))))))))))))
+                      (recv-e (generate-recv-e stx clauses #'loop))
+                      (receive-body
+                       (cond
+                        ((and (not else-clause) (not timeout))
+                         #'(let loop ()
+                             (let (next (thread-mailbox-next))
+                               (recv-e next))))
+                        (else-clause
+                         (with-syntax (((else-body ...) else-clause))
+                           #'(let loop ()
+                               (let (next (mailbox-next))
+                                 (if (eq? next mailbox-empty)
+                                   ((lambda () (thread-mailbox-rewind) else-body ...))
+                                   (recv-e next))))))
+                        (else
+                         (with-syntax ((timeo timeout))
+                           #'(let (expiry (reaction-timeout timeo))
+                               (let loop ()
+                                 (let (next (thread-mailbox-next expiry mailbox-timeout))
+                                   (if (eq? next mailbox-timeout)
+                                     (begin
+                                       (thread-mailbox-rewind)
+                                       (raise-timeout receive "receive timeout" expiry))
+                                     (recv-e next))))))))))
+         ;; Evaluate protocol options once in the enclosing reaction, before
+         ;; candidate envelopes install their own syntax-parameter bindings.
+         #'(let* (binding ...) receive-body)))))
 
   (def (generate-receive-raw stx)
     (generate-receive stx generate-receive-raw-e #t))
@@ -202,7 +196,9 @@
   (def (generate-receive-envelope stx)
     (generate-receive stx generate-receive-envelope-e #f))
 
-  (def (generate-receive-raw-e stx clauses loop)
+  (def (generate-receive-raw-e stx
+                               clauses
+                               loop)
     (with-syntax ((((pat body ...) ...) clauses)
                   (loop loop))
       #'(lambda (msg)
@@ -210,13 +206,15 @@
             (pat (thread-mailbox-extract-and-rewind) body ...) ...
             (else (loop))))))
 
-  (def (generate-receive-envelope-e stx clauses loop)
-    (with-syntax ((((proto cont pat body ...) ...) clauses)
+  (def (generate-receive-envelope-e stx
+                                    clauses
+                                    loop)
+    (with-syntax ((((proto-pattern pat body ...) ...) clauses)
                   (loop loop)
                   (receive (genident 'receive)))
       #'(lambda ($envelope)
           (let receive (($envelope $envelope))
-            (if (envelope-expired? $envelope)
+            (if (and (Envelope? $envelope) (envelope-expired? $envelope))
               (let (next (mailbox-extract-and-next))
                 (if (eq? next mailbox-empty)
                   (loop)
@@ -229,34 +227,38 @@
                                          (@@message  (quote-syntax $message))
                                          (@@protocol (quote-syntax $protocol))
                                          (@@continue (quote-syntax $continue)))
-                     (match* ($protocol $continue $message)
-                       (((equal? proto) (eqv? cont) pat)
+                     (match* ($protocol $message)
+                       ((proto-pattern pat)
                         (thread-mailbox-extract-and-rewind)
                         body ...) ...
                        (else (loop))))))
                 (else (loop))))))))
 
-  (def (parse-receive stx body raw?)
-    (let lp ((rest body) (proto #f) (continue #f) (clauses []) (timeout #f))
+  (def (parse-receive stx
+                      body
+                      raw?)
+    (let lp ((rest body) (proto #f) (clauses []) (timeout #f) (bindings []))
       (syntax-case rest ()
-        ((continue: cont . rest)
-         (if raw?
-           (raise-syntax-error #f "protocol specification not applicable to raw reaction" stx)
-            (lp #'rest proto #'cont clauses timeout)))
         ((protocol: proto . rest)
-         (if raw?
-           (raise-syntax-error #f "protocol specification not applicable to raw reaction" stx)
-           (lp #'rest #'proto continue clauses timeout)))
+         (cond
+          (raw?
+           (raise-syntax-error #f "protocol specification not applicable to raw reaction" stx))
+          ((underscore? #'proto)
+           (lp #'rest #'_ clauses timeout bindings))
+          (else
+           (with-syntax ((id (genident 'protocol)))
+             (lp #'rest #'(equal? id) clauses timeout
+                 (cons [#'id #'proto] bindings))))))
         ((timeout: timeo . rest)
          (cond
           (timeout
            (raise-syntax-error #f "Bad syntax; duplicate timeout" stx))
           (else
-           (lp #'rest proto continue clauses #'timeo))))
+           (lp #'rest proto clauses #'timeo bindings))))
         (()
          (if (null? clauses)
            (raise-syntax-error #f "Bad syntax; no reaction clauses" stx)
-           (values (reverse clauses) #f timeout)))
+           (values (reverse clauses) #f timeout (reverse bindings))))
         ((hd . rest)
          (syntax-case #'hd (else unquote unquote-splicing)
            ((else expr ...)
@@ -266,14 +268,14 @@
              ((not (stx-null? #'rest))
               (raise-syntax-error #f "Bad syntax; else clause must be last" stx))
              (else
-              (values (reverse clauses) #'(expr ...) #f))))
+              (values (reverse clauses) #'(expr ...) #f (reverse bindings)))))
            ((unquote macro-expr)
             (syntax-case #'macro-expr ()
               ((macro . args)
                (let* ((expander (syntax-local-e #'macro))
                       (new-clause (core-apply-expander expander #'macro-expr))
                       (new-rest (cons new-clause #'rest)))
-                 (lp new-rest proto continue clauses timeout)))
+                 (lp new-rest proto clauses timeout bindings)))
               (_ (raise-syntax-error #f "Bad syntax; not a macro expression" stx #'macro-expr))))
            ((unquote-splicing macro-expr)
             (syntax-case #'macro-expr ()
@@ -281,22 +283,20 @@
                (let* ((expander (syntax-local-e #'macro))
                       (new-clauses (core-apply-expander expander #'macro-expr))
                       (new-rest (stx-foldr cons #'rest new-clauses)))
-                 (lp new-rest proto continue clauses timeout)))
+                 (lp new-rest proto clauses timeout bindings)))
               (_ (raise-syntax-error #f "Bad syntax; not a macro expression" stx #'macro-expr))))
            ((pat body ...)
             (cond
              (proto
               (lp #'rest
                   proto
-                  continue
-                  (cons (cons* proto continue #'(pat body ...)) clauses)
-                  timeout))
+                  (cons (cons proto #'(pat body ...)) clauses)
+                  timeout bindings))
              (raw?
               (lp #'rest
                   proto
-                  continue
                   (cons #'(pat body ...) clauses)
-                  timeout))
+                  timeout bindings))
              (else
               (raise-syntax-error #f "no protocol specified for clause" stx #'hd))))))))))
 

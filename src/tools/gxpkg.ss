@@ -24,6 +24,7 @@
 ;;; TODO: add private repos support
 
 (import :std/cli/getopt
+        :std/error
         :std/format
         :std/hash/misc
         :std/iter
@@ -95,18 +96,15 @@
         help: "the package name; defaults to the current directory name")
       (option 'link "-l" "--link"
         help: "link this package with a public package name; for example: git.cons.io/your-user/your-package")))
+  (def packages (rest-arguments 'deps help: "Package dependencies"))
   (def deps-cmd
     (command 'deps help: "manage dependencies for the current project"
-      (flag 'add "-a" "--add"
-        help: "add dependencies")
-      (flag 'install "-i" "--install"
-        help: "install dependencies")
-      (flag 'update "-u" "--update"
-        help: "update dependencies")
-      (flag 'remove "-r" "--remove"
-        help: "remove dependencies")
-      (rest-arguments 'deps
-        help: "the list of dependencies to add, update or remove; empty for all; if no flags are specified it displays current deps")))
+      (command 'list help: "list dependencies")
+      (command 'add help: "add dependencies"
+        (flag 'install "-i" "--install" help: "also install the added dependencies") packages)
+      (command 'install help: "install project dependencies" packages)
+      (command 'update help: "update dependencies" packages)
+      (command 'remove help: "remove dependencies" packages)))
   (def list-cmd
     (command 'list
       global-env-flag
@@ -124,22 +122,19 @@
         help: "Print the results as a list, do not format it")
       (rest-arguments 'keywords help: "keywords to search for, as a boolean and")))
 
+  (def directories (rest-arguments 'directories help: "Package directory URLs or repository names"))
   (def dir-cmd
-    (command 'dir help: "manage the directory list"
-      global-env-flag
-      (flag 'add "-a" "--add"
-        help: "add a directory to the list of searched directories")
-      (flag 'remove "-r" "--remove"
-        help: "remove a directory from the list")
-      (rest-arguments 'directories
-        help: "the directory to add or remove; the directory can be a fully qualified https url to the package-list or a git.cons.io, github.com or gitlab.com repo of the form git.cons.io/some-org/some-repo")))
+    (command 'dir help: "manage the directory list" global-env-flag
+      (command 'list help: "list directories or show their packages" directories)
+      (command 'add help: "add directories" directories)
+      (command 'remove help: "remove directories" directories)))
 
   (def env-cmd
     (command 'env help: "execute a command within the local package context"
       (argument 'command help: "the command to execute")
       (rest-arguments 'command-args help: "the command arguments")))
 
-  (call-with-getopt gxpkg-main args
+  (call-with-getopt-dispatch commands (package-command-args args)
     program: "gxpkg"
     help: "The Gerbil Package Manager"
     new-cmd
@@ -158,40 +153,66 @@
     env-cmd
     version-cmd))
 
-(def (gxpkg-main cmd opt)
-  (let-hash opt
-    (case cmd
-      ((version)
-       (displayln "gxpkg " (gerbil-version-string)))
-      ((new)
-       (pkg-new .?package .?name .?link))
-      ((build)
-       (build-pkgs .pkg .?build-dependencies .?build-dependents .?build-release
-                   .?build-optimized .?build-debug .?global-env))
-      ((clean)
-       (clean-pkgs .pkg .?global-env))
-      ((deps)
-       (manage-deps .deps .?add .?install .?update .?remove .?global-env))
-      ((link)
-       (link-pkg .pkg .src .?global-env))
-      ((unlink)
-       (unlink-pkgs .pkg .?force .?global-env))
-      ((install)
-       (install-pkgs .pkg .?global-env))
-      ((uninstall)
-       (uninstall-pkgs .pkg .?force .?global-env))
-      ((update)
-       (update-pkgs .pkg .?global-env))
-      ((list)
-       (list-pkgs .?global-env))
-      ((retag)
-       (retag-pkgs .?global-env))
-      ((search)
-       (search-pkgs .keywords .?directory .?as-list))
-      ((dir)
-       (manage-dirs .directories .?add .?remove .?global-env))
-      ((env)
-       (env-exec .command .command-args .?global-env)))))
+;; Keep the original flag spellings usable by existing projects and scripts.
+;; Only translate the leading options of the two former flag-based commands.
+(def (package-command-args args)
+  (match args
+    ([(and group (or "deps" "dir")) . rest]
+     (let loop ((rest rest) (global []) (actions []))
+       (match rest
+         ([(and flag (or "-g" "--global-env")) . tail]
+          (if (equal? group "dir")
+            (loop tail [flag] actions)
+            args))
+         ([(or "-a" "--add") . tail] (loop tail global (cons "add" actions)))
+         ([(or "-r" "--remove") . tail] (loop tail global (cons "remove" actions)))
+         ([(or "-i" "--install") . tail]
+          (if (equal? group "deps") (loop tail global (cons "install" actions)) args))
+         ([(or "-u" "--update") . tail]
+          (if (equal? group "deps") (loop tail global (cons "update" actions)) args))
+         (else
+          (let (actions (remove-duplicates actions))
+            (cond
+             ((null? actions)
+              (if (or (null? rest)
+                      (and (equal? group "dir")
+                           (not (member (car rest) '("list" "add" "remove" "help" "-h" "--help")))))
+                [group global ... "list" rest ...]
+                args))
+             ((null? (cdr actions)) [group global ... (car actions) rest ...])
+             ((and (= (length actions) 2) (member "add" actions) (member "install" actions))
+              [group global ... "add" "--install" rest ...])
+             (else (raise-bad-argument gxpkg "incompatible action flags" actions))))))))
+    (else args)))
+
+(defsyntax-case action ()
+  ((form expr)
+   (with-syntax ((bind (stx-identifier #'form 'let-hash)))
+     #'(lambda (opt) (bind opt expr)))))
+
+(defgetopt-dispatch commands
+  (version => (lambda (_) (displayln "gxpkg " (gerbil-version-string))))
+  (new => (action (pkg-new .?package .?name .?link)))
+  (build => (action (build-pkgs .pkg .?build-dependencies .?build-dependents .?build-release
+                                .?build-optimized .?build-debug .?global-env)))
+  (clean => (action (clean-pkgs .pkg .?global-env)))
+  (deps (list => (action (manage-deps [] #f #f #f #f #f)))
+        (add => (action (manage-deps .deps #t .?install #f #f #f)))
+        (install => (action (manage-deps .deps #f #t #f #f #f)))
+        (update => (action (manage-deps .deps #f #f #t #f #f)))
+        (remove => (action (manage-deps .deps #f #f #f #t #f))))
+  (link => (action (link-pkg .pkg .src .?global-env)))
+  (unlink => (action (unlink-pkgs .pkg .?force .?global-env)))
+  (install => (action (install-pkgs .pkg .?global-env)))
+  (uninstall => (action (uninstall-pkgs .pkg .?force .?global-env)))
+  (update => (action (update-pkgs .pkg .?global-env)))
+  (list => (action (list-pkgs .?global-env)))
+  (retag => (action (retag-pkgs .?global-env)))
+  (search => (action (search-pkgs .keywords .?directory .?as-list)))
+  (dir (list => (action (manage-dirs .directories #f #f .?global-env)))
+       (add => (action (manage-dirs .directories #t #f .?global-env)))
+       (remove => (action (manage-dirs .directories #f #t .?global-env))))
+  (env => (action (env-exec .command .command-args #f))))
 
 ;;; commands
 (def (env-exec command args global?)
@@ -1015,6 +1036,8 @@
            (install-pkgs deps #t)))
         (update?
          (update-pkgs deps #t))
+        (install?
+         (install-pkgs deps #t))
         (remove?
          (for (dep deps)
            (remove-dep! dep))
@@ -1180,20 +1203,28 @@ END
 )
 
 (def Makefile-template #<<END
-ARCH := \$(shell uname -m)
-DOCKER_IMAGE := "gerbil/gerbilxx:\$(ARCH)"
+docker ?= docker
 default: linux-static
 
 build-release:
-	/opt/gerbil/bin/gxpkg deps -i
+	/opt/gerbil/bin/gxpkg deps install
 	/opt/gerbil/bin/gxpkg build --release
 
 linux-static:
-	docker run -it \\
-	-e USER=\$(USER) \\
+	@set -e; image="\$(DOCKER_IMAGE)"; \\
+	if [ -z "\$\$image" ]; then \\
+		dir=\$\$(gxi -e '(display (path-expand "share/images/alpine" (gerbil-home)))'); \\
+		if [ ! -r "\$\$dir/gerbil.id" ]; then \\
+			echo "Missing Gerbil build image in \$\$dir. Install the alpine-image build or set DOCKER_IMAGE." >&2; exit 1; \\
+		fi; \\
+		image=\$\$(cat "\$\$dir/gerbil.id"); \\
+		\$(docker) image inspect "\$\$image" >/dev/null 2>&1 || \$(docker) load -i "\$\$dir/gerbil.tar"; \\
+	fi; \\
+	\$(docker) run --rm \\
+	-e USER="\$(USER)" \\
 	-e GERBIL_PATH=/src/.gerbil \\
-	-v \$(PWD):/src:z \\
-	\$(DOCKER_IMAGE) \\
+	-v "\$(CURDIR):/src:z" \\
+	"\$\$image" \\
 	make -C /src/ build-release
 
 install:

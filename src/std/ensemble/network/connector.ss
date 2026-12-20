@@ -4,6 +4,7 @@
 (import :std/error
         :std/interface
         :std/io
+        (only-in :std/list/list append-map delete-duplicates/hash)
         :std/net/address
         :std/net/ssl
         :std/number/misc
@@ -12,10 +13,12 @@
         (only-in :std/os/socket AF_UNIX SocketConnectError?)
         :std/time/time
         :std/time/timeout
+        ../address
         ../ucan/interface
         ../ucan/did
         ./auth
         ./config
+        ./error
         ./handshake
         ./wire
         ./tls)
@@ -56,6 +59,38 @@
            (error : :t))
   => :void)
 
+;; Keep the caller's scope preference and the Unix-first order within a scope.
+;; Bare routes retain their original reachability alongside explicit public routes.
+(def (connector-addresses (addresses : :list)
+                          (config    : NetworkConfig)
+                          (peer      : :string))
+  => :list
+  (def (unix-first routes)
+    (list-sort (lambda (a b) (and (UnixAddress? a) (not (UnixAddress? b)))) routes))
+  (def (in-scope scope)
+    (unix-first
+     (filter-map
+      (lambda (address)
+        (if (ScopedAddress? address)
+          (using (route address :- ScopedAddress)
+            (and (string-ci=? route.scope scope) route.address))
+          (and (equal? scope "public") address)))
+      addresses)))
+  (cond
+   ((null? addresses)
+    (raise-io-error connector-addresses "No addresses for an outgoing attempt" peer))
+   ((not (ormap ScopedAddress? addresses))
+    ;; A caller may explicitly request multiple attempts at the same endpoint.
+    (unix-first addresses))
+   (else
+    (let* ((scopes (delete-duplicates/hash
+                    (append (map string-downcase (or config.scopes [])) ["public"])
+                    from-end?: #t))
+           (routes (delete-duplicates/hash (append-map in-scope scopes) from-end?: #t)))
+      (when (null? routes)
+        (raise-io-error connector-addresses "No eligible address for peer" peer scopes))
+      routes))))
+
 ;; Sequential Unix-first transport fallback and credential retries. Only typed
 ;; recoverable setup errors advance addresses; all later exceptions abort.
 ;; A well-formed eligible refusal consumes the next credential and starts again
@@ -79,16 +114,9 @@
   (with-catch raise
               (lambda ()
                 (unwind-protect
-                  (let* ((host (normalize-did host))
-                         (peer (normalize-did peer))
-                         (ordered
-                          (list-sort (lambda (a b)
-                                       (and (UnixAddress? a) (not (UnixAddress? b))))
-                                     addresses)))
+                  (let (ordered (connector-addresses addresses config peer))
                     (when (equal? host peer)
                       (raise-io-error connector-connect! "Self connection" host))
-                    (when (null? ordered)
-                      (raise-io-error connector-connect! "No addresses for an outgoing attempt" peer))
                     (let next-credential ((sequence ordered) (attempt-start start))
                       (connector-check-live! deadline min-auth-expire adaptive?: adaptive?)
                       (let-values (((available? parent)
@@ -101,7 +129,7 @@
                                (let (address (car pending))
                                  ;; Monitor errors are outside the transport-fallback catch.
                                  (monitor.connecting! address attempt-start)
-                                 (let-values (((connected? retry? result)
+                                 (let-values (((connected? retry? result origin)
                                                (connector-setup context tls-context host peer address
                                                                 attempt-start deadline min-auth-expire
                                                                 parent config limits monitor adaptive?: adaptive?)))
@@ -110,7 +138,10 @@
                                        (monitor.failed! address result)
                                        (if (and retry? (pair? (cdr pending)))
                                          (next-address (cdr pending) (current-time-seconds))
-                                         (raise result)))
+                                         (case origin
+                                           ((timeout) (raise-establishment-timeout connector-connect! result))
+                                           ((connect resolve tls) (raise-establishment-error connector-connect! origin result))
+                                           (else (raise result)))))
                                      (using (candidate result :- Handshake)
                                        (let (target #f)
                                          ;; Capture the actual endpoint while its socket is live,
@@ -240,13 +271,22 @@
                         limits: (limits       :  ConnectionLimits := (ConnectionLimits))
                         monitor: (monitor     :? ConnectorMonitor := #f))
   => Handshake
-  (let-values (((connected? retry? result)
-                (connector-setup context tls-context host peer address start deadline
+  (let-values (((connected? retry? result origin)
+                (connector-setup context tls-context host peer
+                                 (if (ScopedAddress? address)
+                                   (car (connector-addresses [address] config peer))
+                                   address)
+                                 start deadline
                                  min-auth-expire auth config limits monitor adaptive?: adaptive?)))
     (if connected? (:- result Handshake)
-        (raise result))))
+        (case origin
+          ((timeout) (raise-establishment-timeout connect-handshake result))
+          ((connect resolve tls) (raise-establishment-error connect-handshake origin result))
+          (else (raise result))))))
 
-;; Return setup success, retry eligibility, and candidate/original exception.
+;; Return setup success, retry eligibility, candidate/original exception, and
+;; failure origin. Keep fallback and monitor.failed! on the original exception;
+;; classify only the final outward failure after fallback has been exhausted.
 ;; Keep provenance separate from exception type: an attachment callback throwing
 ;; a transport error is still terminal. Cleanup precedes every failure result.
 (def (connector-setup (context              :  CapabilityContext)
@@ -266,9 +306,7 @@
   (let (retry? #t)
     (try
       (connector-check-live! deadline min-auth-expire adaptive?: adaptive?)
-      (let ((host (normalize-did host))
-            (peer (normalize-did peer))
-            (timeo (IOTimeout (seconds->time deadline))))
+      (let (timeo (IOTimeout (seconds->time deadline)))
         (when (equal? host peer)
           (raise-io-error connect-handshake "Self connection" host))
         (connector-check-live! deadline min-auth-expire adaptive?: adaptive?)
@@ -291,11 +329,21 @@
             ;; Verify the actual TLS key and reinstall the deadline cleared by TLS.
             (values #t #f
                     (make-handshake socket context host peer DIRECTION-OUT start deadline min-auth-expire
-                                    auth: auth adaptive?: adaptive? config: config limits: limits))
+                                    auth: auth adaptive?: adaptive? config: config limits: limits)
+                    #f)
             (catch (e)
               (ignore-errors (socket.close))
               (raise e)))))
-      (catch (e) (values #f (and retry? (connector-retry-setup? e)) e)))))
+      (catch (e)
+        (values #f (and retry? (connector-retry-setup? e)) e
+                (and retry?
+                     (cond
+                      ((EstablishmentError? e) #f)
+                      ((Timeout? e) 'timeout)
+                      ((SocketConnectError? e) 'connect)
+                      ((ResolverError? e) 'resolve)
+                      ((SSLHandshakeError? e) 'tls)
+                      (else #f))))))))
 
 (def (connector-check-live! (deadline             :~ uint64? :- :integer)
                             (min-auth-expire      :~ uint64? :- :integer)
@@ -303,8 +351,8 @@
   => :void
   (let (now (current-time-seconds))
     (when (operation-expired? deadline now)
-      (raise-timeout connect-handshake "Establishment deadline expired"))
+      (raise-establishment-timeout connect-handshake #f))
     (when (and adaptive? (not (= min-auth-expire 0)))
       (raise-bad-argument connect-handshake "Adaptive establishment requires target zero"))
     (when (and (not adaptive?) (<= min-auth-expire now))
-      (raise-io-closed connect-handshake "Required authorization expired"))))
+      (raise (network-rejection-error 'connect-handshake "Required authorization expired" reason-lifetime)))))

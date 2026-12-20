@@ -7,13 +7,17 @@
         :std/io
         :std/net/address
         :std/net/ssl
+        (only-in :std/net/ssl/error ssl-local-error? with-ssl-result)
         :std/net/ssl/error-test-support
         (only-in :std/net/ssl/libssl
                  make-self-signed-tls-context
+                 make-ssl-diagnostic-buffer
+                 SSL_new
+                 SSL_connect
                  SSL_read
                  SSL_write
                  SSL_ERROR_WANT_READ)
-        (only-in :std/net/ssl/socket ssl-socket-ssl)
+        (only-in :std/net/ssl/socket ssl-socket)
         :std/test
         :std/time/timeout
         (only-in "../../io/socket/stream-test.ss" check-stream-reader-minimum))
@@ -67,6 +71,33 @@
 
 (def ssl-error-test
   (test-suite "TLS native error queue isolation"
+    (test-case "native result allocation failure is local"
+      (check (ssl-local-error? #f) => #t)
+      (check-exception (with-ssl-result (values #f)) AllocationError?))
+    (test-case "TLS failure retains its diagnostic after the call and a collection"
+      (call-with-reader-tls-context "error-client.test"
+        (lambda (ctx)
+          (let (ssl (check-pointer ssl-error-test (SSL_new ctx)))
+            (unwind-protect!
+              (begin
+                (check (ssl-test-disable-protocols! ssl) => #t)
+                (let* ((detail (make-ssl-diagnostic-buffer))
+                       (result (SSL_connect ssl detail))
+                       (expected (ssl-test-last-error))
+                       (again (SSL_connect ssl detail)))
+                  (check (pair? again) => #t)
+                  (check (eq? again result) => #f)
+                  (ssl-test-clear-errors!)
+                  (##gc)
+                  (match result
+                    ([r code last]
+                     (check (fx< r 0) => #t)
+                     (check code => TEST_SSL_ERROR_SSL)
+                     (check (positive? last) => #t)
+                     (check last => expected))
+                    (else (error "expected a complete SSL diagnostic" result)))))
+              (foreign-release! ssl)
+              (ssl-test-clear-errors!))))))
     (test-case "stale errors do not poison healthy I/O or hide a real peer EOF"
       (unwind-protect
         (call-with-reader-tls-context "reader-server.test"
@@ -91,23 +122,23 @@
                         ;; No other thread can touch TLS between queue seeding
                         ;; and the adjacent nonblocking native operation below.
                         (thread-join! worker 10)
-                        (let ((client-ssl (ssl-socket-ssl (interface-instance-object client)))
-                              (server-ssl (ssl-socket-ssl (interface-instance-object server)))
+                        (let ((cli (interface-instance-object client) : ssl-socket)
+                              (srv (interface-instance-object server) : ssl-socket)
                               (output (make-u8vector 1 255))
                               (input #u8(42)))
                           (ssl-test-clear-errors!)
-                          (check (SSL_read client-ssl output 0 1) => SSL_ERROR_WANT_READ)
+                          (check (SSL_read cli.ssl output 0 1 cli.diagnostic) => SSL_ERROR_WANT_READ)
                           (let (result
                                 (begin
                                   (ssl-test-push-error! TEST_SSL_NEGOTIATION)
-                                  (SSL_read client-ssl output 0 1)))
+                                  (SSL_read cli.ssl output 0 1 cli.diagnostic)))
                             (check result => SSL_ERROR_WANT_READ))
                           (check (ssl-test-last-error) => 0)
                           (check output => #u8(255))
                           (let (result
                                 (begin
                                   (ssl-test-push-error! TEST_SSL_NEGOTIATION)
-                                  (SSL_write server-ssl input 0 1)))
+                                  (SSL_write srv.ssl input 0 1 srv.diagnostic)))
                             (check result => 1))
                           (check (ssl-test-last-error) => 0)
                           (StreamSocket-set-input-timeout! client (timeout->deadline 5))

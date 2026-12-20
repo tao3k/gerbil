@@ -78,8 +78,9 @@
                          :std/number/misc
                          :std/struct/queue
                          :std/time/time
-                         :std/ensemble/network/config
-                         :std/ensemble/network/wire
+                          :std/ensemble/network/config
+                          :std/ensemble/network/error
+                          :std/ensemble/network/wire
                          (only-in :std/ensemble/network/renewal
                                   renewal-frame?)
                          :std/ensemble/network/stream
@@ -162,9 +163,13 @@
      => :void
      (Writer-close self.delegate))
 
-   (implement Writer FramedTestWriter
-     (write framed-test-writer-write)
-     (close framed-test-writer-close))
+   (implement
+    (Closer
+     (FramedTestWriter
+      (close framed-test-writer-close)))
+    (Writer
+     (FramedTestWriter
+      (write framed-test-writer-write))))
 
    ;; All parents and application workers belong to the fixture. Close both real
    ;; endpoints before joining, including when setup or an assertion raises. Only

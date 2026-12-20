@@ -80,6 +80,38 @@
       (foreign-release! mctx)
       sig)))
 
+;; Sign a data slice into caller-owned storage. Return the signature length without
+;; shrinking the buffer, so cache-backed storage can be returned at full capacity.
+(def (digest-sign-range! (pk    : PrivKey)
+                        (bytes : :u8vector)
+                        (start :~ (in-range-inclusive? 0 (u8vector-length bytes)) :- :fixnum)
+                        (end   :~ (in-range-inclusive? start (u8vector-length bytes)) :- :fixnum)
+                        (sig   : :u8vector))
+  => (:- :fixnum) ; the signature length is bounded by the length of sig
+  (let (mctx (check-pointer digest-sign-range! (EVP_MD_CTX_new)))
+    (unwind-protect!
+      (begin
+        (with-libcrypto-error digest-sign-range! (EVP_DigestSignInit mctx pk.key))
+        (with-libcrypto-error digest-sign-range!
+          (EVP_DigestSignRange mctx sig bytes start end)))
+      (foreign-release! mctx))))
+
+;; Verify data and signature slices without allocating copies of either vector.
+(def (digest-verify-range! (pk        : PubKey)
+                          (bytes     : :u8vector)
+                          (start     :~ (in-range-inclusive? 0 (u8vector-length bytes)) :- :fixnum)
+                          (end       :~ (in-range-inclusive? start (u8vector-length bytes)) :- :fixnum)
+                          (sig       : :u8vector)
+                          (sig-start :~ (in-range-inclusive? 0 (u8vector-length sig)) :- :fixnum := 0)
+                          (sig-end   :~ (in-range-inclusive? sig-start (u8vector-length sig)) :- :fixnum := (u8vector-length sig)))
+  => :boolean
+  (let (mctx (check-pointer digest-verify-range! (EVP_MD_CTX_new)))
+    (unwind-protect!
+      (begin
+        (with-libcrypto-error digest-verify-range! (EVP_DigestVerifyInit mctx pk.key))
+        (fx= 1 (EVP_DigestVerifyRange mctx sig sig-start sig-end bytes start end)))
+      (foreign-release! mctx))))
+
 (def (digest-verify! (pk    : PubKey)
                      (bytes : :u8vector)
                      (sig   : :u8vector))

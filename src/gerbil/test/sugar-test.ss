@@ -336,4 +336,13 @@ c" => "ab\nc")
       (with-id ((H o hell o))
         (def H "world"))
       (check (let ((xx 11)) (with-id ((X o x x) (Y o y y) (Z o x y)) [X Y Z])) => [11 77 27])
-      (check hello => "world"))))
+      (check hello => "world"))
+    (test-case "spawn! evaluates its captured body in a child thread"
+      (def parent (current-thread))
+      (def value 41)
+      (def worker
+        (spawn!
+         (def result (1+ value))
+         (set! result (1+ result))
+         [result (eq? (current-thread) parent)]))
+      (check (thread-join! worker 3 'join-timeout) => [43 #f]))))

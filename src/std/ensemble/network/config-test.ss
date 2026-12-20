@@ -10,6 +10,7 @@
   (test-suite "network configuration"
     (test-case "defaults"
       (def c (NetworkConfig))
+      (check (NetworkConfig-scopes c) => ["public"])
       (check (NetworkConfig-connection-ttl c) => 3600)
       (check (NetworkConfig-stream-ttl c) => 3600)
       (check (NetworkConfig-handshake-timeout c) => 10)
@@ -26,6 +27,11 @@
       (def s (ConnectionLimits-stream-limits l))
       (check (NetworkLimits-pending-connections n) => 32)
       (check (NetworkLimits-election-history n) => 256)
+      (for-each
+        (lambda (get) (check (get n) => (##greatest-fixnum)))
+        [NetworkLimits-total-connections NetworkLimits-inbound-connections
+         NetworkLimits-outbound-connections NetworkLimits-total-streams
+         NetworkLimits-inbound-streams NetworkLimits-outbound-streams])
       (check (ConnectionLimits-total-streams l) => 128)
       (check (ConnectionLimits-pending-streams l) => 16)
       (check (ConnectionLimits-renewing-streams l) => 16)
@@ -37,6 +43,13 @@
       (check (ConnectionLimits-control-burst l) => 8)
       (check (StreamLimits-recv-window s) => 262144)
       (check (StreamLimits-outbound-buffer s) => 262144))
+    (test-case "routing scopes"
+      (check (NetworkConfig-scopes (NetworkConfig scopes: ["public" "oak.vyzo.internal"]))
+             => ["public" "oak.vyzo.internal"])
+      (for-each
+        (lambda (scopes)
+          (check-exception (NetworkConfig scopes: scopes) ContractViolation?))
+        ["public" [""] ["a..b"] [42]]))
     (test-case "overrides and independent limits"
       (def t (IOTimeout 1/2))
       (def c (NetworkConfig connection-ttl: 1 stream-ttl: 7200
@@ -112,6 +125,22 @@
          (check-exception (NetworkConfig renewal-timeout: x) true))
        [0 -1 1/2 0.25 1.0 +inf.0 -inf.0 +nan.0 1+2i #f (IOTimeout 10)]))
     (test-case "invalid limits"
+      (for-each
+        (lambda (construct)
+          (for-each
+            (lambda (value)
+              (check (NetworkLimits? (construct value)) => #t))
+            [0 1 (##greatest-fixnum)])
+          (for-each
+            (lambda (value)
+              (check-exception (construct value) true))
+            [-1 1.0 1/2 (+ (##greatest-fixnum) 1) #f]))
+        [(lambda (x) (NetworkLimits total-connections: x))
+         (lambda (x) (NetworkLimits inbound-connections: x))
+         (lambda (x) (NetworkLimits outbound-connections: x))
+         (lambda (x) (NetworkLimits total-streams: x))
+         (lambda (x) (NetworkLimits inbound-streams: x))
+         (lambda (x) (NetworkLimits outbound-streams: x))])
       (for-each
         (lambda (x)
           (check-exception (StreamLimits recv-window: x) true)

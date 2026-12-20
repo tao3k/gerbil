@@ -908,7 +908,7 @@ The two limits measure different kinds of work.
 | Warning | Option | Default | What happens at the limit |
 | --- | --- | ---: | --- |
 | `-Wfixpoint` | `-fixpoint-budget N` | 32 | If binding types are still changing after `N` rounds, subsequent rounds can only widen them until they stabilize. |
-| `-Winference` | `-inference-budget N` | 4096 | Each proof search can compare up to `N` candidate facts against rule premises. A truncated search keeps established facts and leaves unsettled queries unknown. |
+| `-Winference` | `-inference-budget N` | 16384 | Each proof search can compare up to `N` candidate facts against rule premises. A truncated search keeps established facts and leaves unsettled queries unknown. |
 
 Both options take positive integers. A warning means the compiler
 may have missed an optimization. For example, a check stays in place

@@ -23,3 +23,8 @@
 
 (def (current-time-inexact) => InexactTime
   (InexactTime (##current-time-point)))
+
+;; Is the current wall-clock time strictly before this absolute Unix timestamp?
+(definline (time-seconds-before? (seconds : :real))
+  => :boolean
+  (< (##current-time-point) seconds))

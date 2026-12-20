@@ -1,11 +1,14 @@
 ;;; -*- Gerbil -*-
 ;;; system logger lifecycle regressions
 (import :std/interface
+        :std/io
+        :std/actor/message
         :std/list/walist
         :std/log
         :std/sync/channel
         :std/test
         :std/time/precise
+        ./format
         (only-in ./system system-log-lovel))
 (export system-test)
 
@@ -45,8 +48,114 @@
 (def (make-record level source message)
   (Record (current-time-coarse) level source message (wanull)))
 
+(defclass (ordered-sink BasicLogger)
+  ((events     :  Channel)
+   (start-gate :? Channel := #f)
+   (fail-start :  :boolean := #f)
+   (fail-stop  :  :boolean := #f))
+  final: #t)
+
+(defmethod {log ordered-sink}
+  (lambda (self (record : Record))
+    (when (string=? record.source late-source)
+      (channel-put self.events ['record record.msg])))
+  interface: Logger)
+(defmethod {start! ordered-sink}
+  (lambda (self)
+    (channel-put self.events ['start])
+    (when self.start-gate (channel-get self.start-gate))
+    (when self.fail-start (error "test sink start failure")))
+  interface: LogSink)
+(defmethod {stop! ordered-sink}
+  (lambda (self)
+    (channel-put self.events ['stop])
+    (when self.fail-stop (error "test sink stop failure")))
+  interface: LogSink)
+(@implement Logger ordered-sink)
+(@implement LogSink ordered-sink)
+
 (def system-test
   (test-suite "system logger lifecycle"
+    (test-case "queued removal stops the old sink before dispatch to its replacement"
+      (for-each
+       (lambda (fail-stop)
+         (let ((events (make-channel))
+               (name "/std/log/system-test/ordered")
+               (level (system-log-lovel)))
+           (using ((source (get-logger late-source INFO) : Logger)
+                   (first (LogSink (ordered-sink name: name level: VERBOSE
+                                                 events: events fail-stop: fail-stop)) : LogSink)
+                   (second (LogSink (ordered-sink name: name level: VERBOSE
+                                                  events: events)) : LogSink))
+             (try
+              (set-system-log-level! VERBOSE)
+              (add-system-sink! first)
+              (source.log (make-record INFO late-source "first"))
+              (remove-system-sink! name)
+              ;; Repeated removal is harmless; no record reaches the removed sink.
+              (remove-system-sink! name)
+              (source.log (make-record INFO late-source "discarded"))
+              (add-system-sink! second)
+              (source.log (make-record INFO late-source "second"))
+              (remove-system-sink! name)
+              (check (member name (current-log-sinks)) => #f)
+              (check (channel-get events 5 'timeout) => '(start))
+              (check (channel-get events 5 'timeout) => '(record "first"))
+              (check (channel-get events 5 'timeout) => '(stop))
+              (check (channel-get events 5 'timeout) => '(start))
+              (check (channel-get events 5 'timeout) => '(record "second"))
+              (check (channel-get events 5 'timeout) => '(stop))
+              (check (channel-try-get events 'empty) => 'empty)
+              (finally
+               (remove-system-sink! name)
+               (set-system-log-level! level))))))
+       '(#f #t)))
+
+    (test-case "startup failure does not remove a queued replacement or kill dispatch"
+      (let ((events (make-channel))
+            (gate (make-channel))
+            (name "/std/log/system-test/start-failure")
+            (level (system-log-lovel)))
+        (using ((source (get-logger late-source INFO) : Logger)
+                (failed (LogSink (ordered-sink name: name level: VERBOSE events: events
+                                               start-gate: gate fail-start: #t)) : LogSink)
+                (replacement (LogSink (ordered-sink name: name level: VERBOSE events: events)) : LogSink))
+          (try
+           (set-system-log-level! VERBOSE)
+           (add-system-sink! failed)
+           (check (channel-get events 5 'timeout) => '(start))
+           (source.log (make-record INFO late-source "discarded"))
+           (remove-system-sink! name)
+           (add-system-sink! replacement)
+           (source.log (make-record INFO late-source "replacement"))
+           (channel-put gate 'continue)
+           (check (channel-get events 5 'timeout) => '(start))
+           (check (channel-get events 5 'timeout) => '(record "replacement"))
+           (check (member name (current-log-sinks)) ? pair?)
+           (remove-system-sink! name)
+           (check (channel-get events 5 'timeout) => '(stop))
+           (check (channel-try-get events 'empty) => 'empty)
+           (finally
+            (channel-put gate 'continue)
+            (remove-system-sink! name)
+            (set-system-log-level! level))))))
+
+    (test-case "log formatting writes LocalActor sources without scanning actor state"
+      (let ((worker (spawn/name 'resolver-response void))
+            (now (current-time-coarse)))
+        (check (thread-join! worker 5 'timeout) ? void?)
+        (using (writer (open-buffered-writer #f) : BufferedWriter)
+          (unwind-protect!
+            (begin
+              (format-log-line writer
+                (Record now DEBUG "/ensemble/resolver" "query"
+                        (wacollect source: (LocalActor worker))))
+              (check (get-memory-output-string-utf8 writer)
+                     => (string-append
+                         (number->string (CoarseTime-seconds now)) "."
+                         (number->string (CoarseTime-useconds now))
+                         " DEBUG /ensemble/resolver query ((source: . #{std/actor/message#LocalActor::t thread: #{thread::t name: resolver-response}}))\n")))
+            (writer.close)))))
     (test-case "late sources are registered with the running logger"
       (let ((system-level (system-log-lovel))
             (missing (gensym)))

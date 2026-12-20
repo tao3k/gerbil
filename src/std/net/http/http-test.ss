@@ -14,6 +14,7 @@
   (make-temporary-file-name "log."))
 
 (def assets-dir (path-expand "assets" log-dir))
+(def test-file-path (path-expand "resource.txt" log-dir))
 
 (def server
   (delay
@@ -24,7 +25,11 @@
             dir: "/assets" assets-dir
             path: "/simple" (new-closure-handler simple-handler)
             path: "/chunked" (new-closure-handler chunked-handler)
-            path: "/echo" (new-closure-handler echo-handler))
+            path: "/echo" (new-closure-handler echo-handler)
+            path: "/cached-file" (new-caching-file-handler test-file-path)
+            path: "/plain-file" (new-file-handler test-file-path)
+            file: "/index" "index.html"
+            dir: "/assets" "assets")
       log: (new-log-rotate-sink
             (LogRotateOpt
              name: "/net/httpd"
@@ -120,6 +125,25 @@
         (check (client.Request-status req) => 200)
         (check (client.Request-content req) => (string->utf8 greeting))
         (client.Request-close req)))
+
+    (test-case "file handlers honor deletion and replacement by a directory"
+      (def (check-file-responses status)
+        (for-each
+         (lambda (route)
+           (let (req (client.http-get (string-append server-url route)))
+             (unwind-protect!
+               (begin
+                 (check (client.Request-status req) => status)
+                 (when (= status 200)
+                   (check (client.Request-content req) => (string->utf8 greeting))))
+               (client.Request-close req))))
+         '("/cached-file" "/plain-file")))
+      (write-file-string test-file-path greeting)
+      (check-file-responses 200)
+      (delete-file test-file-path)
+      (check-file-responses 404)
+      (create-directory test-file-path)
+      (check-file-responses 403))
 
     (test-case "Expect 100-continue returns the fixed-length final response"
       (let (req (client.http-post (string-append server-url "/simple")

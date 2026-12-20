@@ -172,7 +172,7 @@ namespace: gxc
         (error "Expected a positive compiler budget" key n))
       n))
   (compile-budgets fixpoint: (limit fixpoint-budget: 32)
-                   inference: (limit inference-budget: 4096)))
+                   inference: (limit inference-budget: 16384)))
 
 (def current-compile-budgets (make-parameter (compiler-budgets [])))
 

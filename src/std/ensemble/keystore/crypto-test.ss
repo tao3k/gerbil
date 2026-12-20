@@ -18,9 +18,9 @@
 
 ;; Independent fixtures: OpenSSL enc -aes-256-ctr and Python hmac/hashlib.
 (def test-snapshot
-  (hex-decode "474b53310101000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000102030405060708090a0b0c0d0e0f000000245a6e045608fa7395f42b533a0acaac996cfe1edad3944a4e4103ed466afc3ad400786944191d0c18cfb677b27715db18d7817eefff06496e52c13c6b1b50458d336893ea"))
+  (hex-decode "474b53310201000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000102030405060708090a0b0c0d0e0f000000245a6e045608fa7395f42b533a0acaac996cfe1edad3944a4e4103ed466afc3ad400786944e783b00831453fe815e288a3ecf8491af9a86787961fb268279ca88d900e9980"))
 (def test-bad-count
-  (hex-decode "474b53310101000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000102030405060708090a0b0c0d0e0f000000245a6e045508fa7395f42b533a0acaac996cfe1edad3944a4e4103ed466afc3ad400786944c29719a5ec0aed66aa2f779340baa052d6fc3412f488ded5d116683b579fdf6b"))
+  (hex-decode "474b53310201000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000102030405060708090a0b0c0d0e0f000000245a6e045508fa7395f42b533a0acaac996cfe1edad3944a4e4103ed466afc3ad40078694494d0e46559330b4b5252de6f679013022edea999e81fbd02e33e783b8c155bf0"))
 
 (def crypto-test
   (test-suite "keystore crypto"
@@ -136,14 +136,14 @@
                       ['encrypt-keystore contract: "invalid derived key length"
                        length: 63 expected: 64]))))
       (let (bad (u8vector-copy test-snapshot))
-        (u8vector-set! bad 4 2)
+        (u8vector-set! bad 4 1)
         (check-exception
          (keystore-snapshot-salt bad)
          (lambda (e)
            (and (ContractViolation? e)
                 (equal? (Error-irritants e)
                         ['keystore-snapshot-length contract: "unsupported keystore header"
-                         offset: 4 byte: 2 expected: 1]))))))
+                         offset: 4 byte: 1 expected: 2]))))))
     (test-case "best effort wipe"
       (let (bytes (test-byte-sequence 64))
         (wipe-keystore-bytes! bytes)

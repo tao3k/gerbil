@@ -15,6 +15,7 @@
   :std/test
   :std/time/timeout
   (only-in ../common/ioutil
+           new-head-buffer
            read-request-line!
            read-headers!
            max-headers-length
@@ -365,10 +366,11 @@
 ;; Private raw-wire fixtures, adapted from the native server framing tests.
 ;; RFC 9112 sections 2, 3.2 and 6.3 define the request and framing expectations;
 ;; RFC 9110 sections 5.1, 5.5 and 10.1.1 define fields and 100-continue.
-;; The owned echo server closes each response; read through EOF, not one packet.
+;; Successful echo responses carry a Content-Length and may share a connection.
 ;; EXERCISE borrows the socket, reader, writer and dispatch channel. The owner
 ;; closes the socket and server even when a test assertion escapes its continuation.
-(def (with-wire-client (exercise : :procedure))
+(def (with-wire-client (exercise         : :procedure)
+                       (response-headers : :list := []))
   => :void
   (let* ((entered (make-channel 2))
          (log (stderr-log-sink))
@@ -385,7 +387,7 @@
                                                   "wire fixture dispatched too many requests"
                                                   capacity: 2))
                                 (ResponseHandler-write!
-                                 response OK []
+                                 response OK response-headers
                                  (read-all-from-reader (Request-body request))))))
             log: log
             listen: [server-listen-address]
@@ -433,7 +435,7 @@
           (utf8->string (subu8vector bytes 0 next))
           (loop next))))))
 
-;; Consume the final echo through EOF and return the sole dispatched Request.
+;; Read the framed echo and return the sole dispatched Request.
 ;; CONTINUE? permits one interim 100; failed assertions escape through :std/test.
 (def (check-echo-response! (reader    : BufferedReader)
                           (entered   : Channel)
@@ -445,7 +447,10 @@
          (head (if (and continue? (string-prefix? "HTTP/1.1 100 " first-head))
                  (read-wire-head reader)
                  first-head))
-         (body (utf8->string (read-all-from-reader reader)))
+         (bytes (make-u8vector (u8vector-length (string->utf8 expected))))
+         (_ (unless (fxzero? (u8vector-length bytes))
+              (reader.read bytes 0 (u8vector-length bytes) (u8vector-length bytes))))
+         (body (utf8->string bytes))
          (request (channel-try-get entered #f)))
     (check (string-prefix? "HTTP/1.1 200 OK\r\n" head) => #t)
     (check body => expected)
@@ -678,6 +683,27 @@
             (string? (MalformedRequestLine-where failure))
             (equal? (MalformedRequestLine-irritants failure)
                     '(read-request-line! "invalid"))))))
+  (test-case "two requests share a connection and the second closes it"
+    (with-wire-client
+     (lambda (client reader writer entered)
+       (write-wire! writer "GET /one HTTP/1.1\r\nHost: localhost\r\n\r\n")
+       (check-echo-response! reader entered "")
+       (write-wire! writer "GET /two HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+       (check-echo-response! reader entered "")
+       (check (BufferedReader-read-u8 reader) ? eof-object?))))
+  (test-case "close in a repeated Connection field overrides keep-alive"
+    (with-wire-client
+     (lambda (client reader writer entered)
+       (write-wire! writer
+         "GET / HTTP/1.0\r\nConnection: keep-alive\r\nHost: localhost\r\nConnection: upgrade, CLOSE\r\n\r\n")
+       (check (string-contains (read-wire-head reader) "\r\nConnection: close\r\n") ? fixnum?))))
+  (test-case "a handler can close a persistent connection with a mixed-case response field"
+    (with-wire-client
+     (lambda (client reader writer entered)
+       (write-wire! writer "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+       (check (string-contains (read-wire-head reader) "\r\nConnection: close\r\n") ? fixnum?)
+       (check (BufferedReader-read-u8 reader) ? eof-object?))
+     '(("cOnNeCtIoN" . "keep-alive, CLOSE"))))
   (test-case "application protocol and IO errors remain server errors"
     (for-each
      (lambda ((failure : Error))
@@ -852,6 +878,21 @@
     (expect-wire-echo
      "POST /probe HTTP/1.1\r\nHOST: native.invalid\r\ntRaNsFeR-EnCoDiNg:\tchunked \t\r\n\r\n4\r\nwire\r\n0\r\n\r\n"
      "wire"))
+  (test-case "request fields survive workspace growth and reuse for the next head"
+    (let* ((head (new-head-buffer))
+           (target (string-append "/" (make-string 400 #\t)))
+           (name (make-string 600 #\x))
+           (value (make-string 1200 #\v))
+           (wire (string-append "GET " target " HTTP/1.1\r\n" name ": " value " \t\r\n\r\n"
+                                "POST /next HTTP/1.0\r\nX: next\r\n\r\n"))
+           (reader (open-buffered-reader (string->utf8 wire)))
+           ((values method path proto) (read-request-line! reader (box 1024) head))
+           (headers (read-headers! reader (box max-headers-length) head))
+           ((values method2 path2 proto2) (read-request-line! reader (box 1024) head)))
+      (check (read-headers! reader (box max-headers-length) head) => '(("X" . "next")))
+      (check [method2 path2 proto2] => '("POST" "/next" "HTTP/1.0"))
+      (check [method path proto] => ["GET" target "HTTP/1.1"])
+      (check headers => [(cons (string-append "X" (make-string 599 #\x)) value)])))
   (test-case "header parser preserves non-optional value bytes"
     ;; Read raw octets, not UTF-8: obs-text, including NBSP, is not optional whitespace.
     (let* ((value (list->string (map integer->char [160 128 255 160])))

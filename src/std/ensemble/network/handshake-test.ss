@@ -10,9 +10,12 @@
           :std/io/tempfile
           :std/net/address
           :std/net/ssl
+          :std/sync/completion
           :std/time/time
           :std/time/timeout
-          :std/vector/u8vector
+           :std/vector/u8vector
+           (only-in :std/os/socket raise-socket-connect-error)
+           (only-in :std/os/error ECONNREFUSED)
           (only-in :std/os/device
                    DIRECTION-IN
                    DIRECTION-OUT)
@@ -27,6 +30,7 @@
           ../ucan/util
           ./auth
           ./config
+          ./error
           ./handshake
           ./tls
           ./wire)
@@ -406,6 +410,30 @@
                   [[small large] [large small]]))
               '(unix tls)))))
 
+      (test-case "TLS delivers an authorization refusal while the larger DID sends ACCEPT"
+        (with-handshake-contexts
+         (lambda (ctx1 ctx2 small large other)
+           (with-handshake-sockets 'tls ctx1 small large
+             (lambda (server client)
+               (let (start (current-time-seconds))
+                 (using ((incoming (make-handshake server ctx1 small #f DIRECTION-IN start (+ start 5) 0)
+                                   : Handshake)
+                         (outgoing (make-handshake client ctx2 large small DIRECTION-OUT
+                                                  start (+ start 5) (+ start 3600))
+                                   : Handshake))
+                   (check (handshake-test-peer server client
+                            (lambda ()
+                              (check (handshake-identify! incoming) => #t)
+                              (handshake-reject! incoming reason-auth-failed))
+                            (lambda ()
+                              (handshake-test-authenticate outgoing)
+                              (check (handshake-ready! outgoing) => #t)
+                              (check (handshake-commit! outgoing) => #f)))
+                          => '(returned #f))
+                   (check outgoing.peer-rejected? => #t)
+                   (check outgoing.reason => reason-auth-failed)
+                   (check incoming.peer-rejected? => #f))))))))
+
       (test-case "authenticated peer refusal after readiness, before commitment"
         (with-handshake-contexts
          (lambda (ctx1 ctx2 small large other)
@@ -433,6 +461,39 @@
                    (check larger.reason => reason-refused)
                    (check larger.peer-rejected? => #t)
                    (check larger.identity-proven? => #t)
+                   (handshake-test-closed smaller)
+                   (handshake-test-closed larger))))))))
+
+      (test-case "a refusal is found after the peer has already closed"
+        (with-handshake-contexts
+         (lambda (ctx1 ctx2 small large other)
+           (with-handshake-sockets 'unix ctx1 large small
+             (lambda (server client)
+               (let ((start (current-time-seconds)) (refused (make-completion)))
+                 (using ((smaller (make-handshake client ctx1 small large DIRECTION-OUT
+                                    start (+ start 30) (+ start 3600))
+                            :- Handshake)
+                         (larger (make-handshake server ctx2 large #f DIRECTION-IN
+                                   start (+ start 30) 0)
+                            :- Handshake))
+                   (check (handshake-test-peer server client
+                            (lambda ()
+                              (handshake-test-authenticate larger)
+                              ;; Send only when nobody is there to receive it
+                              (completion-wait! refused)
+                              ;; The write of the ACCEPT can fail, or go to a
+                              ;; buffer, as in JS. Then the refusal is read
+                              ;; in place of the commitment.
+                              (and (handshake-ready! larger)
+                                   (handshake-commit! larger)))
+                            (lambda ()
+                              (handshake-test-authenticate smaller)
+                              (check (handshake-reject! smaller reason-refused) => #f)
+                              (completion-post! refused #t)))
+                          => '(returned #f))
+                   (check larger.reason => reason-refused)
+                   (check larger.peer-rejected? => #t)
+                   (check larger.committed? => #f)
                    (handshake-test-closed smaller)
                    (handshake-test-closed larger))))))))
 
@@ -555,7 +616,12 @@
                                     (handshake-test-read client frame-auth)
                                     (handshake-test-write client frame-auth
                                                           (encode-frame-payload frame-auth [blobs proof] unix?: #t))))))
-                          (check (car result) => 'raised))
+                          (check (car result) => 'raised)
+                          (if tamper?
+                            (begin
+                              (check (cadr result) ? AuthorizationFailure?)
+                              (check (AuthorizationFailure-reason (cadr result)) => reason-auth-failed))
+                            (check (AuthorizationFailure? (cadr result)) => #f)))
                         (check identified? => (not tamper?))
                         (check candidate.identity-proven? => (not tamper?))
                         (check candidate.peer-rejected? => #f)
@@ -696,6 +762,41 @@
                           (handshake-test-closed candidate))))))
                 '(unix tls))))))
 
+      (test-case "context failures retain exact identity without establishment provenance"
+        (for-each
+         (lambda (failure)
+           (with-handshake-contexts
+            (lambda ((ctx1 : CapabilityContext) ctx2 small large other)
+              (with-handshake-sockets 'unix ctx1 large small
+                (lambda (server client)
+                  (let ((start (current-time-seconds)) (calls 0))
+                    (using ((candidate (make-handshake client ctx1 small large DIRECTION-OUT
+                                                      start (+ start 10) (+ start 3600)) :- Handshake)
+                            (peer (make-handshake server ctx2 large small DIRECTION-IN
+                                                 start (+ start 10) 0) :- Handshake))
+                      (check (handshake-test-peer server client
+                               (lambda () (handshake-identify! peer))
+                               (lambda () (check (handshake-identify! candidate) => #t)))
+                             => '(returned #t))
+                      (let (failing (new-instance CapabilityContext::t))
+                        (apply class-instance-init! failing
+                          (list object: ctx1
+                                normalize-did: CapabilityContext-normalize-did
+                                verify: (lambda (context token)
+                                          (set! calls (+ calls 1))
+                                          (raise failure))))
+                        (set! candidate.context (: failing CapabilityContext)))
+                      (let (result (with-catch (lambda (e) ['raised e])
+                                     (lambda () ['returned (handshake-authenticate! candidate)])))
+                        (check (car result) => 'raised)
+                        (check-eq? (cadr result) failure)
+                        (check (EstablishmentError? (cadr result)) => #f))
+                      (check calls => 1)
+                      (handshake-test-closed candidate))))))))
+         [(Timeout "context timeout")
+          (with-catch identity (lambda () (raise-socket-connect-error context-test ECONNREFUSED)))
+          #f]))
+
       (test-case "authentication enforces its deadline after real UCAN verification returns"
         (with-handshake-contexts
          (lambda ((ctx1 : CapabilityContext) ctx2 small large other)
@@ -733,7 +834,9 @@
                            (lambda () ['returned (handshake-authenticate! candidate)])))
                      (check (car result) => 'raised)
                      (when (eq? (car result) 'raised)
-                       (check (Timeout? (cadr result)) => #t)))
+                        (check (Timeout? (cadr result)) => #t)
+                        (check (cadr result) ? EstablishmentTimeout?)
+                        (check (EstablishmentError-cause (cadr result)) => #f)))
                    (check verify-calls => 1)
                    (check verification => !VerificationOK)
                    (check (>= (current-time-seconds) candidate.deadline) => #t)
@@ -754,7 +857,9 @@
                          (handshake-test-peer server client
                            (lambda () (handshake-identify! candidate))
                            (lambda () (handshake-test-read client frame-hello))))
-                     (check (car result) => 'raised))
+                      (check (car result) => 'raised)
+                      (check (cadr result) ? EstablishmentTimeout?)
+                      (check (EstablishmentError-code (cadr result)) => 'timeout))
                    (check (>= (current-time-seconds) candidate.deadline) => #t)
                    (check candidate.identity-proven? => #f)
                    (handshake-test-closed candidate))))))))))))

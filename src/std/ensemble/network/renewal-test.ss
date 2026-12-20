@@ -32,6 +32,7 @@
                     api-await
                     api-check-pairs!)
            ./connection
+           ./error
            ./handshake
            ./renewal
            ./wire
@@ -690,7 +691,7 @@
                    (check-eq? entry.renewal.seed seed)
                    (check (RenewalRound-id round) => 1)
                    (check (RenewalRound-old-expire round) => short)
-                   (check (RenewalRound-target round) => target)
+                   (check (RenewalRound-target round) => (+ short 1))
                    (check (RenewalRound-adaptive? round) => #t)
                    (check entry.renewal.owned => [round]))
                  (renewal-pulse! stream in)
@@ -704,7 +705,7 @@
                    (with-stream-io-lock remote.parent.mx
                      (check-eq? entry.renewal.active round)
                      (check (RenewalRound-phase round) => 'offered)
-                     (check (RenewalRound-target round) => target)
+                     (check (RenewalRound-target round) => (+ short 1))
                      (check (RenewalRound-deadline round) => cutoff)
                      ;; The old seed cannot cover target. The connection and
                      ;; sibling anchors do not confer this protocol capability.
@@ -713,7 +714,7 @@
                    (with-stream-io-lock local.parent.mx
                      (check incoming.renewal.coordinator? => #f)
                      (check (RenewalRound-id other) => 1)
-                     (check (RenewalRound-target other) => target)
+                     (check (RenewalRound-target other) => (+ short 1))
                      (check (RenewalRound-deadline other) => cutoff)
                      (check incoming.renewal.owned => [other]))))
                (renewal-wait!
@@ -742,7 +743,7 @@
                      (check completed.installed? => #t)
                      (check completed.failed? => #f)
                      (check completed.deadline => cutoff)
-                     (check completed.target => target)
+                     (check completed.target => (+ short 1))
                      (check opening.renewal.last-id => 1)
                      (check opening.renewal.active => #f)
                      (check untouched.renewal.last-id => 0)
@@ -784,6 +785,36 @@
          (check-dual-automatic-renewal 'unix))
        (test-case "TLS dual automatic policy coalesces two generations with linked duplex traffic"
          (check-dual-automatic-renewal 'tls))
+       (test-case "a short linked grant renews on the same stream while the connection lease stays fixed"
+         (call-with-renewal-authorities 'unix
+           (lambda ((a : Network) (b : Network) ma mb
+                    (root : CapabilityContext) root-did
+                    (ca : CapabilityContext) (cb : CapabilityContext) address start)
+             (let ((parent (+ (current-time-seconds) 80))
+                   (protocol "/renewal/short/v0"))
+               (for-each
+                 (lambda ((ctx : CapabilityContext) (host : Network))
+                   (ctx.add-output-anchor!
+                    (root.grant! DELEGATE root-did (host.host) proto:/network/connect parent)))
+                 [ca cb] [a b])
+               (using (conn (a.connect! (b.host) [(b.listen! address)] expire: parent) : Connection)
+                 (let* ((short (+ (current-time-seconds) 10))
+                        (fresh (+ short 20))
+                        (seed (root.grant! DELEGATE root-did (a.host) protocol short))
+                        (out (conn.open-stream! protocol seed lease: 'connection))
+                        (in (api-await mb 'stream-open (lambda (s) (= (Stream-id s) (Stream-id out))))))
+                   (check (Stream-expire out) => short)
+                   (check (Stream-expire in) => short)
+                   (renewal-disallow-new! ma mb)
+                   (ca.add-output-anchor! (root.grant! DELEGATE root-did (a.host) protocol fresh))
+                   (renewal-wait! (lambda () (and (= (Stream-expire out) fresh)
+                                                  (= (Stream-expire in) fresh)))
+                                  short)
+                   (renewal-wait! (lambda () (>= (current-time-seconds) short)) (+ short 3))
+                   (renewal-pulse! out in)
+                   (check (conn.expire) => parent)
+                   (check (renewal-event-count mb 'stream-open) => 1)))))))
+
        (test-case "linked stream refresh selects fresh delegated authority beyond its explicit seed on Unix and TLS"
          (for-each check-linked-seed-refresh '(unix tls)))
 
@@ -858,6 +889,9 @@
                           (short (+ before 2))
                           (denied-parent (root.grant! DELEGATE root-did (a.host) "/renewal/denied/v0" short))
                           (sibling-parent (root.grant! DELEGATE root-did (a.host) "/renewal/sibling/v0" horizon)))
+                     (check-exception (Connection-open-stream! conn "/renewal/untrusted/v0")
+                                      (lambda (e) (and (AuthorizationFailure? e)
+                                                       (eqv? (AuthorizationFailure-reason e) reason-auth-failed))))
                      (ca.add-output-anchor! denied-parent)
                      (ca.add-output-anchor! sibling-parent)
                      (let* ((denied (Connection-open-stream! conn "/renewal/denied/v0" lease: 'connection))
@@ -875,7 +909,9 @@
                          (lambda ((network : Network) (other : Network) expected)
                            ;; Both direct grants are untrusted, and the root
                            ;; chains cannot cover this strict requirement.
-                           (check-exception (network.connect! (other.host) [] expire: (+ horizon 1)) Closed?)
+                           (check-exception (network.connect! (other.host) [] expire: (+ horizon 1))
+                                            (lambda (e) (and (AuthorizationFailure? e)
+                                                             (eqv? (AuthorizationFailure-reason e) reason-auth-failed))))
                            (check (Connection-expire conn) => before)
                            (check (Connection-expire peer) => before)
                            (check-eq? (network.connect! (other.host) []) expected)

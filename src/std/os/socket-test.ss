@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil contributors
-;;; Connect syscall classification and pending status regression
+;;; Socket syscall and connect error regressions
 (import :std/test
         :std/error
         :std/os/error
@@ -9,7 +9,7 @@
         :std/io
         :std/io/tempfile
         :std/time/timeout)
-(export socket-connect-test)
+(export socket-connect-test socket-io-test)
 
 (def socket-connect-test
   (test-suite "source connect errors"
@@ -46,3 +46,36 @@
                   => (fx- pending))
            (check calls => 2)))
        [EINPROGRESS EWOULDBLOCK EAGAIN]))))
+
+(def socket-io-test
+  (test-suite "socket syscall IO"
+    (test-case "UDP peer addresses do not depend on payload buffer size"
+      (let (server (udp-socket (InetAddress localhost4 0)))
+        (unwind-protect
+          (let (client (udp-socket (InetAddress localhost4 0)))
+            (unwind-protect
+              (begin
+                (Socket-set-input-timeout! server (IOTimeout 2))
+                (Socket-set-input-timeout! client (IOTimeout 2))
+                (for-each
+                 (lambda (size)
+                   (let ((input (make-u8vector (max 1 size) 42))
+                         (output (make-u8vector (max 1 size) 0))
+                         (peer (box #f)))
+                     (check (DatagramSocket-sendto client (Socket-address server)
+                              input 0 size)
+                            => size)
+                     (check (DatagramSocket-recvfrom server peer output 0 size) => size)
+                     (check (address->string (unbox peer))
+                            => (address->string (Socket-address client)))
+                     (when (> size 0)
+                       (check output => input))))
+                 [0 1 256])
+                (DatagramSocket-connect client (Socket-address server))
+                (DatagramSocket-connect server (Socket-address client))
+                (let (buffer (make-u8vector 3 0))
+                  (check (DatagramSocket-send client '#u8(99 42 99) 1 2) => 1)
+                  (check (DatagramSocket-recv server buffer 1 2) => 1)
+                  (check buffer => '#u8(0 42 0))))
+              (Socket-close client)))
+          (Socket-close server))))))

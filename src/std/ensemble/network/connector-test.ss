@@ -21,6 +21,7 @@
           :std/sync/threads
           :std/time/time
           :std/time/timeout
+          ../address
           ../keystore/interface
           ../keystore/memory
           ../ucan/interface
@@ -28,6 +29,7 @@
           ../ucan/ext
           ../ucan/util
           ./config
+          ./error
           ./connector
           ./handshake
           ./network
@@ -151,6 +153,7 @@
      (failures : List := [])
      (fail-at :? :symbol := #f)
      (attachment-error : :t := #f)
+     (fail-attachment? : :boolean := #f)
      (shutdown-upgraded? : :boolean := #f)
      (attachments : List := [])
      (registry :? NetworkOwner := #f)
@@ -234,7 +237,7 @@
       (when (and self.shutdown-upgraded? (is-TLS? socket))
         (network-shutdown! self.registry))
       (network-attach! self.registry self.reservation socket))
-    (when self.attachment-error
+    (when (or self.fail-attachment? self.attachment-error)
       (raise self.attachment-error)))
 
   (implement HandshakeMonitor
@@ -427,6 +430,72 @@
                  (check-exception
                    (Writer-write (StreamSocket-writer (car monitor.attachments)) #u8(0)) Closed?)))))))
 
+      (test-case "the same exception is classified at setup but not at an attachment callback"
+        (for-each
+         (lambda (error)
+           (with-connector-fixture
+            (lambda ((fixture : ConnectorFixture) client server host peer other tls dir)
+              (let* ((now (current-time-seconds))
+                     (address (FailingConnectorAddress error: error))
+                     (expected-attempts (if (Timeout? error) 1 2)))
+                (using ((owner (TestConnectorMonitor fixture: fixture) :- TestConnectorMonitor)
+                        (credentials (make-connector-credentials) :- ConnectorCredentials))
+                  (let (failure
+                        (with-catch identity
+                          (lambda ()
+                            (connector-connect! (ConnectorMonitor owner) client tls host peer
+                                                [address address] credentials now (+ now 10) (+ now 3600)))))
+                    (check failure ? EstablishmentError?)
+                    (check (EstablishmentError-code failure)
+                           => (cond ((Timeout? error) 'timeout)
+                                    ((SocketConnectError? error) 'connect)
+                                    ((ResolverError? error) 'resolve)
+                                    (else 'tls)))
+                    (check-eq? (EstablishmentError-cause failure) error)
+                    (check (Timeout? failure) => (Timeout? error))
+                    (check (length owner.attempts) => expected-attempts)
+                    (check (length owner.failures) => expected-attempts)
+                    (for-each (lambda (entry) (check-eq? (cadr entry) error)) owner.failures)
+                    (check credentials.closed? => #t))))
+              (let* ((now (current-time-seconds))
+                     (address (connector-test-listen fixture (UnixAddress (path-expand "provenance.sock" dir)))))
+                (using ((owner (TestConnectorMonitor fixture: fixture attachment-error: error) :- TestConnectorMonitor)
+                        (credentials (make-connector-credentials) :- ConnectorCredentials))
+                  (let (failure
+                        (with-catch identity
+                          (lambda ()
+                            (connector-connect! (ConnectorMonitor owner) client tls host peer
+                                                [address address] credentials now (+ now 10) (+ now 3600)))))
+                    (check-eq? failure error)
+                    (check (EstablishmentError? failure) => #f)
+                    (check (length owner.attempts) => 1)
+                    (check (length owner.failures) => 1)
+                    (check credentials.closed? => #t)
+                    (check-exception
+                     (Writer-write (StreamSocket-writer (car owner.attachments)) #u8(0)) Closed?)))))))
+         [(Timeout "injected timeout")
+          (with-catch identity (lambda () (raise-socket-connect-error provenance-test ECONNREFUSED)))
+          (ResolverError "injected resolution failure")
+          (SSLHandshakeError "injected negotiation failure")]))
+
+      (test-case "false callback failures are not establishment errors and still close setup"
+        (with-connector-fixture
+         (lambda ((fixture : ConnectorFixture) client server host peer other tls dir)
+           (let ((now (current-time-seconds))
+                 (address (connector-test-listen fixture (UnixAddress (path-expand "false-attach.sock" dir)))))
+             (using ((owner (TestConnectorMonitor fixture: fixture fail-attachment?: #t) :- TestConnectorMonitor)
+                     (credentials (make-connector-credentials) :- ConnectorCredentials))
+               (check
+                (with-catch (lambda (e) ['raised e])
+                  (lambda ()
+                    (connector-connect! (ConnectorMonitor owner) client tls host peer
+                                        [address address] credentials now (+ now 10) (+ now 3600))))
+                => '(raised #f))
+               (check (length owner.attempts) => 1)
+               (check credentials.closed? => #t)
+               (check-exception
+                (Writer-write (StreamSocket-writer (car owner.attachments)) #u8(0)) Closed?))))))
+
       (test-case "owner shutdown interrupts silent outgoing TLS before the deadline"
         (with-connector-fixture
          (lambda ((fixture : ConnectorFixture) client server host peer other tls dir)
@@ -460,7 +529,7 @@
                    (network-finish-outgoing! registry work)
                    (check (NetworkOwner-pending registry) => []))))))))
 
-      (test-case "typed setup policy and terminal reservation cleanup preserve exact exceptions"
+      (test-case "terminal setup failures retain causes without extending fallback"
         (with-connector-fixture
          (lambda (fixture client server host peer other tls dir)
            (for-each
@@ -475,7 +544,11 @@
                              (connector-connect! (ConnectorMonitor owner) client tls host peer
                                              [address address]
                                              credentials start (+ start 10) (+ start 3600)))))
-                     (check (eq? result error) => #t)
+                     (if (or (SocketConnectError? error) (Timeout? error))
+                       (begin
+                         (check result ? EstablishmentError?)
+                         (check-eq? (EstablishmentError-cause result) error))
+                       (check-eq? result error))
                      (check (connector-retry-setup? error) => #f)
                      (check (map car (reverse owner.events)) => '(connecting failed))
                      (check (eq? (cadar owner.failures) error) => #t)
@@ -491,7 +564,7 @@
                (Timeout "deadline")
                (Closed "cancelled")
                (with-catch values (lambda () (raise-allocation-error terminal-test)))
-               'unexpected-setup-error])))))
+               'unexpected-setup-error #f])))))
 
       (test-case "default credential is offered once before queued parents"
         (with-connector-fixture
@@ -891,7 +964,10 @@
                  (check-exception
                   (connector-connect! (ConnectorMonitor owner) client tls host peer [address missing]
                                   credentials start deadline (+ start 3600))
-                  SocketConnectError?)
+                  (lambda (e)
+                    (and (EstablishmentError? e)
+                         (eq? (EstablishmentError-code e) 'connect)
+                         (SocketConnectError? (EstablishmentError-cause e)))))
                  (thread-join!/error worker 5)
                  (check (map car (reverse owner.attempts))
                         => [missing address endpoint endpoint missing])
@@ -919,8 +995,10 @@
                            (connector-connect! (ConnectorMonitor owner) client tls host peer
                                            [tcp-a unix-a tcp-b unix-b] credentials
                                            start (+ start 10) (+ start 3600)))))
-                   (check result ? OSError?)
-                   (check (eq? result (cadar owner.failures)) => #t)
+                   (check result ? EstablishmentError?)
+                   (check (EstablishmentError-code result) => 'connect)
+                   (check (EstablishmentError-cause result) ? OSError?)
+                   (check-eq? (EstablishmentError-cause result) (cadar owner.failures))
                    (check (map car (reverse owner.attempts)) => [unix-a unix-b tcp-a tcp-b])
                    (check (map car (reverse owner.failures)) => [unix-a unix-b tcp-a tcp-b])
                    (check owner.candidates => [])
@@ -929,6 +1007,62 @@
                    (check credentials.closed? => #t)
                    (check-exception
                     (connector-next-credential! credentials start start start) Closed?))))))))
+
+      (test-case "scope selection precedes reservation, resolution and transport fallback"
+        (with-connector-fixture
+         (lambda ((fixture : ConnectorFixture) client server host peer other tls dir)
+           (let* ((now (current-time-seconds))
+                  (local (UnixAddress (path-expand "local" dir)))
+                  (public (UnixAddress (path-expand "public" dir)))
+                  (hidden (ScopedAddress "other.vyzo.internal" (DNSAddress "hidden.invalid" 80)))
+                  (vpn (ScopedAddress "vyzo.internal" local))
+                  (config (NetworkConfig scopes: ["VYZO.internal"])))
+             (using (owner (TestConnectorMonitor fixture: fixture) :- TestConnectorMonitor)
+               (check-exception
+                (connector-connect! (ConnectorMonitor owner) client tls host peer
+                                    [public hidden vpn local] (make-connector-credentials)
+                                    now (+ now 10) (+ now 3600) config: config)
+                EstablishmentError?)
+               (check (map car (reverse owner.attempts)) => [local public])
+               (check-exception
+                (connect-handshake client tls host peer hidden now (+ now 10) (+ now 3600)
+                                   config: config)
+                (lambda (e) (and (IOError? e) (not (EstablishmentError? e)))))
+               (check-exception
+                (connector-connect! (ConnectorMonitor owner) client tls host peer
+                                    [vpn] (make-connector-credentials)
+                                    now (+ now 10) (+ now 3600))
+                IOError?)
+               (check (length owner.attempts) => 2))))))
+
+      (test-case "scope chains order distinct endpoints and exclude descendants and siblings"
+        (with-connector-fixture
+         (lambda ((fixture : ConnectorFixture) client server host peer other tls dir)
+           (def root "vyzo.internal")
+           (def home "home.vyzo.internal")
+           (def office "office.home.vyzo.internal")
+           (def (socket name) (UnixAddress (path-expand name dir)))
+           (let* ((office-socket (socket "office"))
+                  (home-socket (socket "home"))
+                  (vpn-socket (socket "vpn"))
+                  (public (socket "public"))
+                  (office-route (ScopedAddress office office-socket))
+                  (routes [public (ScopedAddress root vpn-socket)
+                           (ScopedAddress "guest.home.vyzo.internal" (socket "guest"))
+                           (ScopedAddress home home-socket) office-route])
+                  (now (current-time-seconds)))
+             (def (check-attempts leaf addresses expected)
+               (using (owner (TestConnectorMonitor fixture: fixture) :- TestConnectorMonitor)
+                 (check-exception
+                  (connector-connect! (ConnectorMonitor owner) client tls host peer
+                                      addresses (make-connector-credentials)
+                                      now (+ now 10) (+ now 3600)
+                                      config: (NetworkConfig scopes: (scope-chain leaf root)))
+                  EstablishmentError?)
+                 (check (map car (reverse owner.attempts)) => expected)))
+             (check-attempts office routes [office-socket home-socket vpn-socket public])
+             (check-attempts home routes [home-socket vpn-socket public])
+             (check-attempts office [office-route] [office-socket])))))
 
       (test-case "setup monitor exceptions do not fall through to another address"
         (for-each
@@ -1245,7 +1379,8 @@
                                             (handshake-close! candidate))))
                  8)
                 (lambda (e)
-                  (and (IOError? e) (not (ssl-error? e)) (not (Timeout? e)))))
+                  (and (TLSPeerIdentityError? e) (AuthorizationFailure? e)
+                       (not (ssl-error? e)) (not (Timeout? e)))))
                (check (thread-join!/error worker 8) => #t))))))
 
       (test-case "expired establishment or authorization never queues a connection"
@@ -1274,7 +1409,8 @@
                   Timeout?))
                [(- now 1) (+ now 30)]
                [(+ now 3600) (- now 1)]
-               [Timeout? Closed?])))))
+               [Timeout? (lambda (e) (and (AuthorizationFailure? e)
+                                         (eqv? (AuthorizationFailure-reason e) reason-lifetime)))])))))
 
       (test-case "silent raw TCP peer consumes the supplied TLS deadline and observes EOF"
         (with-connector-fixture

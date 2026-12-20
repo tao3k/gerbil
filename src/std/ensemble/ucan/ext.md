@@ -13,22 +13,36 @@ for signing and verification semantics.
 
 | Method | Arguments after the context | Result |
 | --- | --- | --- |
-| `grant!` | type, issuer, audience, protocol, expiration, optional group | Signed root `Token` |
-| `delegate!` | parent, type, issuer, audience, protocol, optional expiration and group | Signed chained `Token` |
-| `invoke!` | parent, issuer, audience, protocol, optional expiration and group | Signed `INVOKE` token |
-| `broadcast!` | parent, issuer, audience, protocol, optional expiration and group | Signed `BROADCAST` token |
+| `grant!` | type, issuer, audience, protocol, expiration, optional `subject:` and `group:` | Signed root `Token` |
+| `delegate!` | parent, type, issuer, audience, protocol, optional `subject:`, `expire:` and `group:` | Signed chained `Token` |
+| `invoke!` | parent, issuer, audience, protocol, optional `expire:` and `group:` | Signed `INVOKE` token |
+| `broadcast!` | parent, issuer, audience, protocol, optional `expire:` and `group:` | Signed `BROADCAST` token |
 
 The generic type arguments accept `DELEGATE`, `INVOKE`, or `BROADCAST`.
 Issuer, audience, and protocol are strings; expiration is an integer Unix
-timestamp. `grant!` creates a token without a parent chain. Default token
+timestamp. A root grant defaults to subject `"*"`. A delegation inherits its
+parent’s subject and may narrow `"*"` to a canonical server DID. Every
+subsequent link retains that DID. An invocation must name that server as
+its audience. Broadcast requires a wildcard subject.
+
+For example, the operator can grant Fare access to one site. Fare can delegate
+to a laptop and inherit the same subject and expiration.
+
+```scheme
+(def grant (operator-ctx.grant! DELEGATE operator fare "/sys/inspect" expiry subject: site))
+(fare-ctx.delegate! grant DELEGATE fare laptop "/sys/inspect")
+```
+
+`grant!` creates a token without a parent chain. Default token
 arguments are empty, and the nonce and signature are populated by signing.
 
-`grant!` and `delegate!` normalize the new issuer and any non-wildcard audience
-through `ctx.normalize-did` before signing. Supported `did:key:z` aliases become
-canonical `did:key:u` strings; audience `"*"` remains literal and is never passed
-to normalization. Invalid DIDs raise. This applies to invocation, broadcast, and
-provide wrappers too. Low-level `sign-token!` and `ctx.sign!` instead preserve
-caller-chosen signed spellings, including valid aliases.
+`grant!`, `delegate!`, and `provide!` require a canonical Ed25519 issuer and
+canonical non-wildcard audience; audience `"*"` remains literal. They do not call
+`ctx.normalize-did`. This precondition also applies to invocation, broadcast, and
+provide wrappers. Normalize unsigned external inputs explicitly before calling
+them. Low-level `sign-token!` and `ctx.sign!` reject noncanonical identities rather
+than signing aliases or rewriting fields. Protocol and group strings are
+capabilities, not DIDs.
 
 `delegate!` requires a `DELEGATE` parent whose audience is the new issuer or
 `"*"`, and whose protocol/group capabilities include the requested ones.
@@ -36,11 +50,12 @@ Expiration defaults to the parent's expiration and is clamped to its maximum
 when explicitly supplied. Zero is an ordinary timestamp, not a "never expires"
 sentinel. Signing an expired leaf can succeed, but verification rejects it.
 
-Parent audience and child issuer are compared by canonical DID identity through
-the context, so mixed `z`/`u` encodings match only when they represent the same
-key. The parent's wildcard audience permits any issuer. The parent chain is
-borrowed unchanged, not normalized or copied; its original fields, signatures,
-and serialized bytes are preserved.
+Parent audience and child issuer are compared as exact canonical strings. The
+parent's wildcard audience permits any canonical issuer. Signing verifies the
+parent chain, including canonical identities at every node. The chain is borrowed
+unchanged, not normalized or copied; its original fields, signatures, and
+serialized bytes are preserved. Noncanonical signed parents must be reissued,
+not normalized in place.
 
 `invoke!` and `broadcast!` use the same delegation path rather than duplicating
 validation. The optional group defaults to `#f` for grant, delegate, and invoke.
@@ -56,52 +71,55 @@ methods do not save tokens automatically or establish trust at a recipient.
 
 ## Providing Output Tokens
 
-`provide!` takes type, issuer, audience, protocol, expiration, and an optional
-group (default `#f`). It returns a signed direct grant followed by signed
+`provide!` takes type, issuer, audience, protocol, and expiration. Its optional
+keywords are `group:` (default `#f`), `subject:`, and `min-expire:`. An invocation
+selects output anchors that cover the destination. A delegation selects anchors covering the requested
+subject. It returns a signed direct grant followed by signed
 delegations through matching output anchors.
 
 An output anchor must:
 
 - Be an unexpired `DELEGATE` token, as selected through `output-anchors`.
 - Address the requested issuer, or use the wildcard audience `"*"`.
-- Expire no earlier than the requested expiration; equality is allowed.
+- Expire at or after the minimum expiration, which defaults to the requested expiration.
 - Include the requested protocol and group capabilities.
 
-Output-anchor audience comparisons use `ctx.normalize-did`, with the requested
-issuer canonicalized before scanning anchors. The requested non-wildcard audience
-is also canonicalized once before constructing the alternatives. Selection never
-rewrites stored anchors. Unlike delegation eligibility, input-anchor trust
+Output-anchor audience comparisons use exact canonical identity strings; neither
+requested identities nor stored anchors are normalized during selection or
+construction. Unlike delegation eligibility, input-anchor trust
 matching treats `"*"` as matching only `"*"`; see [cap](cap.md).
 
-The direct grant is returned even when no output anchor matches. Anchor-backed
-tokens retain the requested expiration because selection already requires
-the anchor to cover that lifetime. `CapabilityContext` cryptographically validates
-both input and output anchors at insertion, including signatures, delegation
-chains, and expiration. Invalid anchors are rejected rather than stored.
+To accept shorter proofs, pass an earlier absolute Unix time as the minimum,
+or `0` to accept any live matching anchor. Each child expires at the earlier
+of the requested expiry and its parent’s expiry. The direct grant retains
+the requested expiry. A minimum above the requested expiry raises a
+`ContractViolation` before anchor lookup or signing. `CapabilityContext` cryptographically validates
+both input and output anchors at insertion, including canonical chain identities,
+signatures, delegation chains, and expiration. Invalid anchors are rejected
+rather than stored.
 Admission requires no existing root or input-anchor trust: trust is explicitly
 configured with `add-root!` or `add-input-anchor!`; adding an output anchor does
 not establish recipient-side trust.
 
-`provide!` returns the direct root grant followed by a delegation for each selected
-anchor in `output-anchors` order. It does not silently skip corrupt credentials
-or add a separate verification/cycle-filtering pass.
+`provide!` orders proofs by decreasing signed expiry. The direct grant comes
+first and equally long anchored proofs retain their `output-anchors` order.
 
 Exceptions from anchor retrieval, public-key lookup, crypto, and signing propagate
 unchanged, including `ContractViolation` from a custom context. In particular,
 failure to sign the direct grant is never suppressed. Decoder/key lookup exceptions
-are not reclassified as verification results. Tokens must not be mutated
-concurrently with construction; signing still performs its normal validation.
+are not reclassified as verification results. Treat admitted tokens, borrowed
+chains and identity strings as immutable; do not mutate them concurrently with
+construction. Signing still performs its normal validation.
 
 Convenience methods select the token type:
 
 | Method | Arguments after the context |
 | --- | --- |
-| `provide-delegate!` | issuer, audience, protocol, expiration, optional group |
-| `provide-invoke!` | issuer, audience, protocol, expiration, optional group |
-| `provide-broadcast!` | issuer, protocol, expiration, group |
+| `provide-delegate!` | issuer, audience, protocol, expiration, optional `subject:`, `group:` and `min-expire:` |
+| `provide-invoke!` | issuer, audience, protocol, expiration, optional `group:` and `min-expire:` |
+| `provide-broadcast!` | issuer, protocol, expiration, group, optional `min-expire:` |
 
-`provide-broadcast!` uses audience `"*"` and requires a string group. In all
-three wrappers, expiration precedes group in the argument order.
+`provide-broadcast!` uses audience `"*"` and requires a positional string group.
 
 ## Revocation
 

@@ -53,12 +53,17 @@ non-socket paths are never treated as stale sockets.
 
 `ListenerMonitor` has two methods, called without the listener mutex:
 
-- `accept!(listener, socket)` receives a newly accepted raw `StreamSocket` and
-  returns a boolean. True transfers ownership; false makes the listener close
-  that socket and continue accepting. The owner reserves pending capacity and
-  registers its worker before returning true. If it raises, the untransferred
-  socket is closed and the listener aborts. It must return promptly, not run a
-  handshake inline and stall acceptance.
+- `accept!(listener, socket, claim!)` receives a newly accepted raw `StreamSocket`
+  and returns a boolean. True transfers ownership; false without claiming makes
+  the listener close that socket and continue accepting. The internal, nonescaping
+  `claim!` callback takes no arguments and marks ownership transferred immediately,
+  including if `accept!` subsequently raises. Network calls it after reserving
+  capacity, before fallible job setup. A failed spawn closes the claimed socket
+  outside the Network mutex and retires capacity only after cleanup; the listener
+  must not close it again. An exception still aborts the listener and propagates
+  unchanged, including `#f`. Without an explicit claim, the listener closes the
+  socket on exception. Normal acceptance returns promptly after registering its
+  worker, never running the handshake inline.
 - `closed!(listener)` runs once after server-socket/Unix-path cleanup and lock
   release, before the accept worker exits. It lets the owner retire its listener registration.
   It runs even when acceptance or cleanup fails, and must return promptly.

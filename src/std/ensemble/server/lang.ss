@@ -1,0 +1,76 @@
+;;; -*- Gerbil -*-
+;;; © Gerbil contributors
+;;; Prelude for workstation-side server declarations.
+(import :gerbil/base
+        :std/net/address
+        :std/ensemble/address
+        ./definition)
+(export (import: :gerbil/base :std/net/address :std/ensemble/address)
+        defserver)
+
+(defsyntax (application-service stx)
+  (syntax-case stx (factory)
+    ((_ name (factory mod entry) clause ...)
+     (let ((options []) (seen []) (trees []) (external []))
+       (def (option! key value)
+         (when (memq key seen)
+           (raise-syntax-error 'service "duplicate service clause" stx key))
+         (set! seen (cons key seen))
+         (set! options (cons value (cons key options))))
+       (for-each
+        (lambda (clause)
+          (syntax-case clause (config requires content external-content)
+            ((config value) (option! config: #'value))
+            ((requires extra ...) (option! requires: #'(quote (extra ...))))
+            ((content source destination)
+             (set! trees (cons #'(list source destination) trees)))
+            ((external-content source destination)
+             (set! external (cons #'(list source destination) external)))
+            (_ (raise-syntax-error 'service "unknown service clause" stx clause))))
+        (syntax->list #'(clause ...)))
+       (with-syntax (((option ...) (reverse options)) ((tree ...) (reverse trees))
+                     ((external-tree ...) (reverse external)))
+         #'(ServiceDefinition name: name module: 'mod factory: entry
+                              content: (list tree ...) external-content: (list external-tree ...) option ...))))))
+
+(defsyntax (defserver stx)
+  (syntax-case stx ()
+    ((form name clause ...)
+     (let ((fields []) (services []) (system-configs []) (seen []))
+       (def (field! key expr)
+         (when (memq key seen) (raise-syntax-error 'defserver "duplicate server clause" stx key))
+         (set! seen (cons key seen))
+         (set! fields (cons expr (cons key fields))))
+       (for-each
+        (lambda (clause)
+          (syntax-case clause (hostname listen announce aliases host-config upstreams registries registry service system)
+            ((hostname name)
+             (field! listen: #'(list (InetAddress inaddr-any4 8443)))
+             (field! announce: #'(list (DNSAddress name 8443))))
+            ((listen value ...) (field! listen: #'(list value ...)))
+            ((announce value ...) (field! announce: #'(list value ...)))
+            ((aliases value ...) (field! aliases: #'(list value ...)))
+            ((host-config value) (field! host-config: #'value))
+            ((upstreams value ...) (field! upstreams: #'(list value ...)))
+            ((registries value ...) (field! registries: #'(list value ...)))
+            ((system name value) (set! system-configs (cons #'(list name value) system-configs)))
+            ((registry) (field! registry?: #'#t))
+            ((service args ...) (set! services (cons #'(application-service args ...) services)))
+            (_ (raise-syntax-error 'defserver "unknown server clause" stx clause))))
+        (syntax->list #'(clause ...)))
+       (with-syntax ((provider (stx-identifier #'form 'server-definition))
+                     (alias (if (identifier? #'name) (symbol->string (stx-e #'name)) #'name))
+                     ((field ...) (reverse fields))
+                     ((sys ...) (reverse system-configs))
+                     ((svc ...) (reverse services)))
+         (with-syntax
+             ((definition #'(ServerDefinition settings: (ServerSettings name: alias field ...)
+                                              system: (list sys ...) services: (list svc ...))))
+           (if (identifier? #'name)
+             #'(begin
+                 (export name provider)
+                 (def name definition)
+                 (def (provider) name))
+             #'(begin
+                 (export provider)
+                 (def (provider) definition)))))))))

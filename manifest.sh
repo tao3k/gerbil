@@ -10,9 +10,12 @@
 #
 # git grep MANIFEST will tell you which files care about the MANIFEST
 
-cat > MANIFEST <<EOF
+# Image builds can write the manifest into their staging directory and stamp
+# the submodule revision recorded by Gerbil, independently of its working tree.
+gambit_revision=${3:-HEAD}
+cat > "${2:-MANIFEST}" <<EOF
 gerbil_stamp_version=${1:-$(git describe --tags --always)}
-gambit_stamp_version=$(cd src/gambit ; git describe --tags --always)
-gambit_stamp_ymd=$(cd src/gambit ; TZ=UTC git show --quiet --date='format-local:%Y%m%d' --format=%cd)
-gambit_stamp_hms=$(cd src/gambit ; TZ=UTC git show --quiet --date='format-local:%H%M%S' --format=%cd)
+gambit_stamp_version=$(git -C src/gambit describe --tags --always "$gambit_revision")
+gambit_stamp_ymd=$(TZ=UTC git -C src/gambit show -s --date='format-local:%Y%m%d' --format=%cd "$gambit_revision")
+gambit_stamp_hms=$(TZ=UTC git -C src/gambit show -s --date='format-local:%H%M%S' --format=%cd "$gambit_revision")
 EOF

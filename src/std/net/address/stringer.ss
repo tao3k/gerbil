@@ -27,7 +27,7 @@
 (def (ip6-address->string (addr : IP6Address))
   => :string
   (let (ip6 addr.bytes)
-    (def (concat hexes)
+    (def (concat (hexes :- (List :string)))
       (let recur ((rest hexes) (have-zeros? #f) (have-prefix? #f))
         (match rest
           (["0" . rest]
@@ -36,6 +36,7 @@
            (if have-zeros?
              (string-append (if have-prefix? ":" "::") (concat2 rest))
              (match rest
+               ([hd] (:- hd :string))
                ([hd . rest]
                 (string-append hd ":" (recur rest #f #t)))
                (else "")))))))

@@ -29,15 +29,17 @@
         ucan-db-output-anchors)
 
 (def ucan-db-schema (include-text "db.sql"))
-(def ucan-db-schema-version 1)
+(def ucan-db-schema-version 2)
 (def ucan-db-default-cleanup-interval 3600)
 (def ucan-db-sql-version "PRAGMA user_version")
-(def ucan-db-sql-init-version "PRAGMA user_version = 1")
+(def ucan-db-sql-init-version "PRAGMA user_version = 2")
+(def ucan-db-sql-upgrade-v1
+  "ALTER TABLE ucan_tokens ADD COLUMN signing_version INTEGER NOT NULL DEFAULT 1")
 (def ucan-db-sql-load-roots "SELECT did FROM ucan_roots")
-(def ucan-db-sql-load-tokens "SELECT kind, token FROM ucan_tokens")
+(def ucan-db-sql-load-tokens "SELECT kind, token FROM ucan_tokens WHERE signing_version = 2")
 (def ucan-db-sql-add-root "INSERT INTO ucan_roots (did) VALUES (?)")
 (def ucan-db-sql-remove-root "DELETE FROM ucan_roots WHERE did = ?")
-(def ucan-db-sql-add-token "INSERT INTO ucan_tokens (kind, token, expire) VALUES (?, ?, ?)")
+(def ucan-db-sql-add-token "INSERT INTO ucan_tokens (kind, token, expire, signing_version) VALUES (?, ?, ?, 2)")
 (def ucan-db-sql-remove-token "DELETE FROM ucan_tokens WHERE kind = ? AND token = ?")
 (def ucan-db-sql-clear-expired "DELETE FROM ucan_tokens WHERE expire <= ?")
 
@@ -120,20 +122,23 @@
   (let (exists? (and (not (string=? path ":memory:")) (file-exists? path)))
     (let (db (new-db (sqlite-open path)))
       (try
-       (if exists?
-         (let (version (car (db.query ucan-db-sql-version [])))
-           (unless (eqv? version ucan-db-schema-version)
-             (raise-contract-violation open-ucan-db "unsupported capability database version"
-               version: version expected: ucan-db-schema-version)))
-         (begin
-           (db.begin!)
-           (try
-             (exec-schema! db ucan-db-schema)
-            (db.exec! ucan-db-sql-init-version [])
-            (db.commit!)
-            (catch (e)
-              (db.abort!)
-              (raise e)))))
+       (db.exec! "BEGIN IMMEDIATE" [])
+       (try
+        (let (version (car (db.query ucan-db-sql-version [])))
+          (cond
+           ((eqv? version ucan-db-schema-version) (void))
+           ((and (not exists?) (zero? version))
+            (exec-schema! db ucan-db-schema)
+            (db.exec! ucan-db-sql-init-version []))
+           ((eqv? version 1)
+            ;; Keep v1 rows until ordinary expiry. Their signatures do not bind a subject.
+            (db.exec! ucan-db-sql-upgrade-v1 [])
+            (db.exec! ucan-db-sql-init-version []))
+           (else
+            (raise-contract-violation open-ucan-db "unsupported capability database version"
+              version: version expected: ucan-db-schema-version))))
+        (db.commit!)
+        (catch (e) (db.abort!) (raise e)))
        (let (statements (StatementCache db))
          (try
            (let (self (ucan-db db statements (:> RootTable (make-hash-table-string))
@@ -142,7 +147,10 @@
                                (make-mutex 'ucan-db) #f #f))
             (ucan-db-clear-expired! self)
             (for-each
-             (lambda ((did : :string)) (self.root-cache.set! did #t))
+             (lambda ((did :- :string))
+               (unless (canonical-did? did)
+                 (raise-contract-violation open-ucan-db "noncanonical stored root" did))
+               (self.root-cache.set! did #t))
              (ucan-db-query self ucan-db-sql-load-roots []))
             (for-each
              (lambda ((row :- :vector))
@@ -150,8 +158,10 @@
                      (bytes (vector-ref row 1) : :u8vector))
                  (unless (memv kind ucan-db-kinds)
                    (raise-contract-violation open-ucan-db "invalid token category" kind))
-                 (let (cache (ucan-db-token-cache self kind))
-                   (cache.set! bytes (unmarshal-token bytes)))))
+                 (let ((token (unmarshal-token bytes))
+                       (cache (ucan-db-token-cache self kind)))
+                   (ucan-db-check-token-dids token)
+                   (cache.set! bytes token))))
              (ucan-db-query self ucan-db-sql-load-tokens []))
             (set! self.cleanup
               (spawn/name 'ucan-db-cleanup
@@ -210,6 +220,18 @@
               (report-errors (ucan-db-clear-expired! self)))))
         (loop)))))
 
+;; Check every node of an acyclic unmarshaled snapshot without changing signed
+;; fields or rechecking signatures. Storage admission is not a trust decision.
+(def (ucan-db-check-token-dids (token : Token))
+  => :void
+  (unless (and (canonical-did? token.issuer)
+               (or (equal? token.subject "*") (canonical-did? token.subject))
+               (or (equal? token.audience "*")
+                   (canonical-did? token.audience)))
+    (raise-contract-violation ucan-db-check-token-dids "noncanonical token DID"))
+  (when token.chain
+    (ucan-db-check-token-dids token.chain)))
+
 ;; Store by exact serialized content, independently of mutable object identity.
 ;; Update the cache only after SQLite accepts the write, so SQL failures leave
 ;; the cached state unchanged.
@@ -218,6 +240,7 @@
                          (token : Token))
   => :void
   (let* ((bytes (marshal-token token)) (copy (unmarshal-token bytes)))
+    (ucan-db-check-token-dids copy)
     (with-ucan-db ucan-db-put-token! self
       (let (cache (ucan-db-token-cache self kind))
         (unless (cache.ref bytes #f)

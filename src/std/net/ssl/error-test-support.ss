@@ -10,7 +10,8 @@
         ssl-test-push-error!
         ssl-test-first-error
         ssl-test-last-error
-        ssl-test-clear-errors!)
+        ssl-test-clear-errors!
+        ssl-test-disable-protocols!)
 
 (C-ffi-macrology)
 (C-include "<openssl/ssl.h>" "<openssl/err.h>")
@@ -32,3 +33,10 @@ END-C
 (def-C-lambda (ssl-test-first-error) => unsigned-long "ERR_peek_error")
 (def-C-lambda (ssl-test-last-error) => unsigned-long "ERR_peek_last_error")
 (def-C-lambda (ssl-test-clear-errors!) => void "ERR_clear_error")
+
+;; Exercise the public SSL_connect binding with a deterministic protocol error.
+(def-C-type/pointer SSL release: #f)
+(def-C-lambda (ssl-test-disable-protocols! (ssl : SSL*))
+  => bool
+  "___return(SSL_set_min_proto_version(___arg1, TLS1_3_VERSION) &&
+             SSL_set_max_proto_version(___arg1, TLS1_2_VERSION));")

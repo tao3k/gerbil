@@ -10,6 +10,7 @@
         :std/net/ssl
         :std/net/address
         :std/encoding/zlib
+        :std/string/misc
         :std/string/stringer
         ../common/ioutil
         ../common/chunked
@@ -17,6 +18,8 @@
         ./status)
 (export new-request
         new-response-handler
+        request-persistent?
+        response-persistent?
         validate-request-host!
         request-content-length
         (struct-out MalformedHost)
@@ -127,8 +130,7 @@
          (body-reader
           (cond
            (content-length
-            (open-buffered-reader
-             (delimit-reader reader content-length)))
+            (reader.delimit content-length))
            (chunked?
             (open-buffered-reader
              (open-chunked-reader reader)))
@@ -140,24 +142,78 @@
 
 (defstruct response-handler
   ((ctx              :- RequestContext)
-   (acted            :- :symbol)
+   (acted            :- (Maybe :symbol))
    (proto            :- :string)
    (request-headers  :- (AList :string :string))
-   (response-headers :- (AList :string :string))
-   (redirect         :- :procedure)
-   (chunked          :- Writer)
-   (compressed       :- Writer))
+   (persistent?      :- :boolean)
+   (head?            :- :boolean)
+   (redirect         :- (Fn (URL (AList :string :string)) :void))
+   (chunked          :- (Maybe Writer))
+   (compressed       :- (Maybe Writer)))
   final: #t)
 
 (def (new-response-handler (ctx      : RequestContext)
                            (url      : URL)
                            (headers  : (AList :string :string))
-                           (redirect : :procedure))
+                           (redirect : (Fn (URL (AList :string :string)) :void))
+                           (persistent? : :boolean := #f)
+                           (head? : :boolean := #f))
   => ResponseHandler
   (ResponseHandler
    (response-handler ctx #f "HTTP/1.1" headers
-                     [["Connection" . "close"]]
+                     persistent? head?
                      redirect #f #f)))
+
+;; Connection options may be repeated or comma-separated. Close takes precedence.
+(def (request-persistent? (proto   : :string)
+                          (headers : (AList :string :string)))
+  => :boolean
+  (let loop ((rest headers) (keep? (string=? proto "HTTP/1.1") :- :boolean)) => :boolean
+    (cond
+     ((memf (lambda (field) (equal? (car field) "Connection")) rest)
+      => (lambda (fields)
+           (let ((value (cdar fields)) (tail (cdr fields)))
+             (cond
+              ((string-ci=? value "close") #f)
+              ((string-ci=? value "keep-alive") (loop tail #t))
+              (else
+               (let (tokens (map (lambda (token) (string-downcase (string-trim token)))
+                                 (string-split value #\,)))
+                 (and (not (member "close" tokens))
+                      (loop tail (or keep? (and (member "keep-alive" tokens) #t))))))))))
+     (else keep?))))
+
+;; Used by the connection loop after the application handler returns.
+(interface ResponsePersistence
+  (persistent?) => :boolean)
+
+(implement ResponsePersistence response-handler
+  (persistent?
+   (lambda (self)
+     (and self.persistent? (memq self.acted '(write! begin!)) #t))))
+
+(defcall-interface-method ResponsePersistence persistent?
+  (response-persistent? response)
+  :- :boolean)
+
+;; Application response headers bypass the request parser's name normalization.
+(def (response-close-header? (field : (Pair :string :string)))
+  => :boolean
+  (let (name (car field))
+    (or (string-ci=? name "Content-Length")
+        (string-ci=? name "Transfer-Encoding")
+        (and (string-ci=? name "Connection")
+             (ormap (lambda (token)
+                      (string-ci=? (string-trim token) "close"))
+                    (string-split (cdr field) #\,))))))
+
+(def (write-connection! (self    : response-handler)
+                        (headers : (AList :string :string)))
+  (when (and self.persistent?
+             (ormap response-close-header? headers))
+    (set! self.persistent? #f))
+  (write-header! self.ctx.writer "Connection"
+                 (if self.persistent? "keep-alive" "close")))
 
 (def (response-handler-check-act! (self : response-handler) (how : :symbol))
   => :void
@@ -192,7 +248,10 @@
                      (else #f))))
               (else #f))))
        (write-status-line! self.ctx.writer self.proto status.code status.text)
-       (write-headers! self.ctx.writer self.response-headers)
+       (write-connection! self headers)
+       (when (and (fxzero? body-length) (fx>= status.code 200)
+                  (not (memv status.code '(204 304))))
+         (write-header! self.ctx.writer "Content-Length" "0"))
        (when (fx> body-length 0)
          (if compress-method
            (begin
@@ -211,10 +270,10 @@
                             "identity"))))
      (__write-headers! self.ctx.writer headers)
      (write-newline! self.ctx.writer)
-     (when (fx> body-length 0)
+     (when (and (not self.head?) (fx> body-length 0))
        (if compress-method
          (let* ((chunked
-                 (open-chunked-writer self.ctx.writer))
+                 (open-chunked-writer self.ctx.writer (not self.persistent?)))
                 (compressed
                  (if (equal? compress-method "gzip")
                    (open-deflate-gz-writer chunked)
@@ -225,7 +284,7 @@
                (Closer-close compressed)
                (Closer-close chunked))))
          (self.ctx.writer.write body)))
-     (self.ctx.writer.close))))
+     (if self.persistent? (self.ctx.writer.flush) (self.ctx.writer.close)))))
   (begin!
    (lambda (self status headers)
      (response-handler-act! self 'begin!)
@@ -240,7 +299,7 @@
                     "deflate")
                    (else #f)))))
        (write-status-line! self.ctx.writer self.proto status.code status.text)
-       (write-headers! self.ctx.writer self.response-headers)
+       (write-connection! self headers)
        (write-header! self.ctx.writer
                       "Transfer-Encoding"
                       "chunked")
@@ -255,7 +314,7 @@
        (write-newline! self.ctx.writer)
        (self.ctx.writer.flush)
        (let* ((chunked
-               (open-chunked-writer self.ctx.writer))
+               (open-chunked-writer self.ctx.writer (not self.persistent?)))
               (compressed
                (cond
                 ((equal? compress-method "gzip")
@@ -273,6 +332,7 @@
      (self.redirect url headers)))
   (upgrade!
    (lambda (self headers)
+     (set! self.persistent? #f)
      (response-handler-act! self 'upgrade!)
      (using (status Switching-Protocols : Status)
        (write-status-line! self.ctx.writer self.proto status.code status.text)
@@ -283,6 +343,7 @@
        self.ctx)))
   (proxy!
    (lambda (self)
+     (set! self.persistent? #f)
      self.ctx)))
 
 (implement Closer response-handler
@@ -292,4 +353,4 @@
        (self.compressed.close))
      (when self.chunked
        (self.chunked.close))
-     (self.ctx.writer.close))))
+     (unless self.persistent? (self.ctx.writer.close)))))

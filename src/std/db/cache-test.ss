@@ -6,6 +6,7 @@
  (config-have-sqlite
   (import :std/test
           :std/error
+          :std/interface
           :std/iter
           ./interface
           ./db
@@ -13,8 +14,36 @@
           ./cache)
   (export cache-test)
 
+  (defstruct counting-driver ((driver : Driver) (prepares :- :fixnum := 0)) final: #t)
+  (implement Driver counting-driver
+    (prepare
+     (lambda (self sql)
+       (set! self.prepares (fx1+ self.prepares))
+       (self.driver.prepare sql)))
+    (close
+     (lambda (self)
+       (self.driver.close))))
+
   (def cache-test
     (test-suite "statement cache"
+      (test-case "cached DB reuses statements, clears bindings and discards failures"
+        (let* ((driver (counting-driver driver: (sqlite-open ":memory:")))
+               (db (new-cached-db (Driver driver)))
+               (sql "SELECT ?"))
+          (using (db : DB)
+            (unwind-protect!
+              (begin
+                (check (db.query sql [42]) => [42])
+                (check (db.query sql []) => [#f])
+                (check (counting-driver-prepares driver) => 1)
+                (db.exec! "CREATE TABLE t (n INTEGER UNIQUE)" [])
+                (db.exec! "INSERT INTO t VALUES (?)" [1])
+                (db.exec! "INSERT INTO t VALUES (?)" [2])
+                (check (counting-driver-prepares driver) => 3)
+                (check-exception (db.exec! "INSERT INTO t VALUES (?)" [2]) SQLError?)
+                (db.exec! "INSERT INTO t VALUES (?)" [3])
+                (check (counting-driver-prepares driver) => 4))
+              (db.close)))))
       (test-case "put resets and clears; get exclusively borrows"
         (let* ((db (new-db (sqlite-open ":memory:")))
                (cache (StatementCache db))

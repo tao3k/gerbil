@@ -7,7 +7,8 @@
         ./buffer
         ./cache
         ./macros
-        ./input)
+        ./input
+        ./delimited)
 (export #t)
 (declare (not safe))
 
@@ -150,7 +151,7 @@
   (let loop ((shift 0 :- :fixnum) (x 0 :- :integer))
     => :integer
     (if (fx< shift max-bits)
-      (let* ((next (reader.read-u8))
+      (let* ((next (reader.read-u8!))
              (limb (fxand next #x7f))
              (x (bitwise-ior (arithmetic-shift limb shift) x)))
         (if (fx= (fxand next #x80) 0)
@@ -488,6 +489,40 @@
       (raise-premature-end-of-input read-char!)
       char)))
 
+;; Read exactly byte-count bytes, reusing the character decoder's replacement
+;; semantics. Allocate one string and shrink it to the decoded character count.
+;; An incomplete final character becomes a replacement; missing field bytes
+;; still raise. The private delimiter shares input and must not be closed.
+(defreader-ext (read-string-utf8-bytes reader
+                                      (byte-count :~ nonnegative-fixnum? :- :fixnum))
+  => :string
+  ;; Construct our own delimiter so its remaining count is available even for
+  ;; readers whose delimit method returns a different implementation.
+  (using (delim (make-delimited-input-buffer reader byte-count byte-count #f)
+               : delimited-input-buffer)
+    (using (input (BufferedReader delim) : BufferedReader)
+      (let ((str (make-string byte-count)) (chars 0))
+        (with-catch
+          (lambda (exn)
+            (if (and (premature-end-of-input-error? exn)
+                     (zero? delim.remaining))
+              (begin
+                (string-set! str chars #\xfffd)
+                (set! chars (fx+ chars 1)))
+              (raise exn)))
+          (lambda ()
+            (let loop ()
+              (let (next (input.read-char-utf8))
+                (if (eof-object? next)
+                  (unless (zero? delim.remaining)
+                    (raise-premature-end-of-input read-string-utf8-bytes))
+                  (begin
+                    (string-set! str chars next)
+                    (set! chars (fx+ chars 1))
+                    (loop)))))))
+        (string-shrink! str chars)
+        str))))
+
 (defrule (__bio-input-read-string input str start end need chars __read-char)
   (let (count (fx- end start))
     (let loop ((i    0    :- :fixnum)
@@ -505,7 +540,7 @@
               (raise-premature-end-of-input read-string)
               (return read))
             (begin
-              (string-set! str i next)
+              (string-set! str (fx+ start i) next)
               (loop (fx+ i 1) (fx- need 1) (fx+ read 1)))))
         (return read)))))
 

@@ -27,7 +27,7 @@
 
   ;; No keys or cryptographic validation are needed for a storage-only backend.
   (def (test-db-token (protocol : :string) (expire : :integer := (expt 2 40))) => Token
-    (Token type: DELEGATE issuer: "issuer" audience: "audience"
+    (Token type: DELEGATE issuer: (test-db-root 1) audience: (test-db-root 2)
            protocol: protocol expire: expire))
 
   (def (test-db-protocols (tokens : List)) => List
@@ -49,6 +49,46 @@
 
   (def db-test
     (test-suite "UCAN SQLite database"
+      (test-case "storage admission rejects noncanonical references in every chain node"
+        (let (db (open-ucan-db ":memory:"))
+          (unwind-protect
+            (for-each
+             (lambda (field)
+               (for-each
+                (lambda (parent?)
+                  (using ((parent (test-db-token "/") :- Token)
+                          (leaf (test-db-token "/svc") :- Token))
+                    (set! leaf.chain parent)
+                    (slot-set! (if parent? parent leaf) field (test-db-root-alias 1))
+                    (let (before (marshal-token leaf))
+                      (for-each
+                       (lambda (put!) (check-exception (put! db leaf) ContractViolation?))
+                       [ucan-db-save-token! ucan-db-add-input-anchor! ucan-db-add-output-anchor!])
+                      (check (marshal-token leaf) => before))
+                    (check (ucan-db-list-tokens db true) => [])
+                    (check (ucan-db-input-anchors db true) => [])
+                    (check (ucan-db-output-anchors db true) => [])))
+                [#f #t]))
+             '(issuer audience))
+            (close-ucan-db! db))))
+      (test-case "reopen rejects legacy noncanonical token snapshots without rewriting them"
+        (call-with-temporary-directory "ucan-canonical-"
+          (lambda (dir)
+            (let ((path (path-expand "legacy.db" dir))
+                  (legacy (test-db-token "/legacy")))
+              (set! (Token-audience legacy) (test-db-root-alias 2))
+              (let (bytes (marshal-token legacy))
+                ;; Model snapshots accepted by the old storage admission contract.
+                (using (db (open-ucan-db path) :- ucan-db)
+                  (unwind-protect
+                    (db.connection.exec! "INSERT INTO ucan_tokens (kind, token, expire) VALUES (?, ?, ?)"
+                                         [1 bytes (Token-expire legacy)])
+                    (close-ucan-db! db)))
+                (check-exception (open-ucan-db path) ContractViolation?)
+                (using (db (new-db (sqlite-open path)) :- DB)
+                  (unwind-protect
+                    (check (db.query "SELECT token FROM ucan_tokens" []) => [bytes])
+                    (db.close))))))))
       (test-case "persistence, categories, filters and idempotency"
         (call-with-temporary-directory "ucan-db-"
           (lambda (dir)
@@ -246,6 +286,27 @@
         (check-exception (open-ucan-db ":memory:" cleanup-interval: 0) ContractViolation?)
         (check-exception (open-ucan-db ":memory:" cleanup-interval: -1) ContractViolation?))
 
+      (test-case "v1 profiles retain roots and cannot exercise unscoped legacy anchors"
+        (call-with-temporary-directory "ucan-v1-"
+          (lambda (dir)
+            (let ((path (path-expand "capabilities.db" dir)) (root (test-db-root 1)))
+              (using (sql (new-db (sqlite-open path)) : DB)
+                (unwind-protect!
+                  (begin
+                    (sql.exec! "CREATE TABLE ucan_roots (did TEXT PRIMARY KEY)" [])
+                    (sql.exec! "CREATE TABLE ucan_tokens (kind INTEGER, token BLOB, expire INTEGER)" [])
+                    (sql.exec! "INSERT INTO ucan_roots VALUES (?)" [root])
+                    (sql.exec! "INSERT INTO ucan_tokens VALUES (1, ?, ?)" [#u8(1) (expt 2 40)])
+                    (sql.exec! "PRAGMA user_version = 1" []))
+                  (sql.close)))
+              (using (db (open-ucan-db path) : ucan-db)
+                (unwind-protect!
+                  (begin
+                    (check (ucan-db-roots db) => [root])
+                    (check (ucan-db-input-anchors db true) => [])
+                    (check (db.connection.query "SELECT signing_version FROM ucan_tokens" []) => [1]))
+                  (close-ucan-db! db)))))))
+
       (test-case "unsupported schema and malformed stored token"
         (call-with-temporary-directory "ucan-db-invalid-"
           (lambda (dir)
@@ -260,7 +321,7 @@
                        (check-exception (open-ucan-db path) ContractViolation?)
                        (check (sql.query "PRAGMA user_version" []) => [version]))
                      '(0 99))
-                    (sql.exec! "PRAGMA user_version = 1" [])
+                    (sql.exec! "PRAGMA user_version = 2" [])
                     (sql.exec! "INSERT INTO ucan_tokens (kind, token, expire) VALUES (?, ?, ?)"
                                [0 #u8() (expt 2 40)])
                     (check-exception (open-ucan-db path) Error?)

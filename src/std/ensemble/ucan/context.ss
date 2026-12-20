@@ -6,6 +6,8 @@
         :std/io/interface
         :std/crypto/pkey
         :std/struct/lru
+        :std/time/time
+        (only-in :std/list/list delete-duplicates/hash)
         :std/ensemble/keystore/interface
         ./interface
         ./did
@@ -20,10 +22,13 @@
 ;; The database is owned; the keystore is borrowed. Cached keys are shared,
 ;; immutable objects whose native storage is reclaimed when their last reference
 ;; disappears. Eviction and close must not invalidate keys held by callers.
+;; All DID arguments except normalize-did's input are canonical by contract.
 (defstruct capability-context
   ((database :- ucan-db)
    (keystore :- Keystore)
    (implicit-roots :- (List :string))
+   (inherited-anchors :- (List Token))
+   (trust-invocation? :- (Fn (:string :string :string) :t))
    (private-keys :- PrivateKeyTable)
    (public-keys :- PublicKeyCache)
    (normalized-dids :- NormalizedDIDCache)
@@ -49,17 +54,22 @@
 ;; already guarantees canonical DIDs.
 (def (open-capability-context (path : :string)
                               (keystore : Keystore)
+                              roots: (roots :~ (list-of? string?) :- :list := [])
+                              input-anchors: (anchors :~ (list-of? Token?) :- :list := [])
+                              trust-invocation?: (trust-invocation? : :procedure := false)
                               public-key-cache-size: (public-key-cache-size : :fixnum := 1024)
                               cleanup-interval: (cleanup-interval : :real := 3600))
   => CapabilityContext
   (let* ((public-keys (PublicKeyCache public-key-cache-size))
          (database (open-ucan-db path cleanup-interval: cleanup-interval)))
     (try
-     (let (self (capability-context database keystore (keystore.list-keys)
+     (let (self (capability-context database keystore (delete-duplicates/hash (append (keystore.list-keys) (map normalize-did roots)))
+                                    anchors trust-invocation?
                                     (:> PrivateKeyTable (make-hash-table-string))
                                     public-keys (NormalizedDIDCache public-key-cache-size)
                                     (make-mutex 'capability-context) #f #f))
        (set! self.this (CapabilityContext self))
+       (for-each (cut capability-context-check-anchor self <>) anchors)
        self.this)
      (catch (e)
        (close-ucan-db! database)
@@ -83,10 +93,10 @@
 
 ;; Fetch a private key once and retain it for the context's lifetime. Lookup and
 ;; insertion hold the context mutex; the keystore returns a fresh native key.
+;; DID arguments are canonical by contract; normalization is an explicit boundary.
 (def (capability-context-private-key (self : capability-context)
                                      (did : :string))
   => PrivKey
-  (set! did (capability-context-normalize-did self did))
   (with-capability-context capability-context-private-key self
     (or (self.private-keys.ref did #f)
         (let (key (self.keystore.get-private-key did))
@@ -117,6 +127,7 @@
 
 ;; Touch hits in the LRU and decode only on a miss. Eviction drops a reference,
 ;; not the native key itself: in-flight verification may still be using that key.
+;; Canonical keys need no normalization on the cache lookup path.
 (def (capability-context-public-key (self : capability-context)
                                     (did : :string))
   => PubKey
@@ -143,12 +154,14 @@
   (let* ((database (with-capability-context capability-context-verify self self.database))
          (result (verify-token token self.this)))
     (if (!VerificationOK? result)
-      (if (or (ormap (lambda (did) (token-rooted-at? token did self.this))
+      (if (or (and (fx= token.type INVOKE) (not token.chain)
+                   (self.trust-invocation? token.issuer token.audience token.protocol))
+              (ormap (lambda ((did :- :string)) (token-rooted-at? token did self.this))
                      self.implicit-roots)
               (ormap (lambda (did) (token-rooted-at? token did self.this))
                      (ucan-db-roots database))
-              (ormap (lambda (anchor) (token-anchored-at? token anchor self.this))
-                     (ucan-db-input-anchors database true)))
+              (ormap (lambda ((anchor :- Token)) (token-anchored-at? token anchor self.this))
+                     (capability-context-input-anchors self true)))
         !VerificationOK
         !AnchorVerificationError)
       result)))
@@ -219,14 +232,19 @@
    (with-capability-context capability-context-remove-input-anchor! self self.database)
    token))
 
-(def (capability-context-input-anchors (self   : capability-context)
+(def (capability-context-input-anchors (self : capability-context)
                                        (filter : (Fn (Token) :t)))
   => (List Token)
-  (ucan-db-input-anchors
-   (with-capability-context capability-context-input-anchors self self.database)
-   filter))
+  (let ((stored (ucan-db-input-anchors
+                 (with-capability-context capability-context-input-anchors self self.database)
+                 filter))
+        (now (current-time-seconds)))
+    (append (filter-map (lambda ((anchor :- Token))
+                          (and (> anchor.expire now) (filter anchor) anchor))
+                        self.inherited-anchors)
+            stored)))
 
-;; The shared database boundary validates and canonicalizes root identities.
+;; Canonical DID arguments are forwarded to the unsigned database admission API.
 (def (capability-context-add-root! (self : capability-context)
                                    (did : :string))
   => :void
@@ -241,10 +259,13 @@
    (with-capability-context capability-context-remove-root! self self.database)
    did))
 
-(def (capability-context-roots (self : capability-context))
+(def (capability-context-roots (self : capability-context)
+                              (implicit? : :boolean))
   => (List :string)
-  (ucan-db-roots
-   (with-capability-context capability-context-roots self self.database)))
+  (let (roots (ucan-db-roots (with-capability-context capability-context-roots self self.database)))
+    (if implicit?
+      (delete-duplicates/hash (append roots self.implicit-roots))
+      roots)))
 
 ;; Clear cache references, but do not release shared native keys still held by
 ;; callers. Close/join the owned database outside the context mutex. The borrowed

@@ -1,12 +1,12 @@
-(import :std/net/httpd
-        :std/format)
-(export handler-init! handle-request)
+(import :std/net/http/server)
+(export handler-init! request-handler)
 
-(def state "not initialized")
+(def message #f)
 
 (def (handler-init! cfg)
-  (set! state 'initialized))
+  (set! message (string->utf8 "hello from the initialized handler\n")))
 
-(def (handle-request req res)
-  (http-response-write res 200 '(("Content-Type" . "text/plain"))
-                       (format "hello! I am a dynamic handler and my state is ~a~n" state)))
+(def (request-handler)
+  (new-closure-handler
+   (lambda (req (res : ResponseHandler))
+     (res.write! OK [] message))))

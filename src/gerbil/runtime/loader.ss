@@ -36,7 +36,39 @@ namespace: #f
   (set! __load-path paths))
 
 (def (load-module (modpath : :string))
+  (__load-module-from-path modpath #f #f))
+
+;; Load an explicit artifact under its canonical runtime identity. The optional
+;; linker names the native entry point when the file has been renamed. This does
+;; not change the load path or the resolution of the module's dependencies.
+(def (load-module-from-file (modpath : :string)
+                            (path    : :string)
+                            linker: (linker :? :string := #f))
+  (__load-module-from-path modpath (path-expand path) linker))
+
+;; Replace a canonical module with an explicit artifact without changing the
+;; process load path. Wait for an in-progress load before claiming its slot.
+;; An already-loaded native artifact is retained; source files may be reloaded.
+;; Initialization is not transactional; failure remains in the canonical cache.
+(def (reload-module-from-file (modpath : :string)
+                              (path    : :string)
+                              linker: (linker :? :string := #f))
+  (__load-module-from-path modpath (path-normalize path) linker #t))
+
+;; All entry points share cache, waiter, failure, and load-order semantics.
+(def (__load-module-from-path modpath path linker (reload? #f))
   (mutex-lock! __load-mx)
+  (when reload?
+    (let (state (hash-get __modules modpath))
+      (cond
+       ((eq? state 'builtin)
+        (mutex-unlock! __load-mx)
+        (error "cannot reload builtin module" modpath))
+       ((and (not (eq? state 'loading))
+             (or (not (string? state))
+                 (equal? (path-extension state) ".scm")
+                 (not (equal? state path))))
+        (hash-remove! __modules modpath)))))
   (cond
    ((hash-get __modules modpath)
     => (lambda (state)
@@ -46,14 +78,14 @@ namespace: #f
            state)
           ((eq? 'loading state)
            (mutex-unlock! __load-mx __load-cv)
-           (load-module modpath))
+           (__load-module-from-path modpath path linker reload?))
           ((and (pair? state) (eq? (car state) 'error))
            (mutex-unlock! __load-mx)
            (raise (cadr state)))
           (else
            (mutex-unlock! __load-mx)
            (error "inernal error; unexpected loading state" state)))))
-   ((__find-library-module modpath)
+   ((or path (__find-library-module modpath))
     => (lambda (path)
          (hash-put! __modules modpath 'loading)
          (mutex-unlock! __load-mx)
@@ -65,7 +97,9 @@ namespace: #f
                (mutex-unlock! __load-mx)
                (raise exn))
            (lambda ()
-             (let (loaded-path (load-scheme path))
+             (let (loaded-path (if linker
+                                (##load path void #t #t linker #f)
+                                (load-scheme path)))
                (mutex-lock! __load-mx)
                (hash-put! __modules modpath loaded-path)
                (unless (hash-get __load-order modpath)

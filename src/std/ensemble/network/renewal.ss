@@ -5,6 +5,7 @@
         :std/number/misc
         ../ucan/interface
         ./config
+        ./error
         ./wire)
 (export (struct-out RenewalScope
                     RenewalRequest
@@ -126,7 +127,7 @@
   => :void
   (unless (and (>= limits.pending-control-frames 4)
                (>= limits.pending-control-bytes (renewal-protected-bytes limits)))
-    (raise-io-error renewal-check-capacity! "Insufficient protected renewal capacity")))
+    (raise-resource-limit-exceeded renewal-check-capacity! "Insufficient protected renewal capacity")))
 
 (def (renewal-connection-frame? (type : :fixnum))
   => :boolean

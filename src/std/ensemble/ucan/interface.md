@@ -1,5 +1,9 @@
 # UCAN Types And Context
 
+For the meaning of a grant, trust anchors, and attenuation across Hosts, see
+the [Ensemble UCAN model](../ucan.md).
+
+
 Import `:std/ensemble/ucan/interface` for the token model, capability-context
 interface, and verification results. This module defines contracts, not a
 concrete context implementation. See [context](context.md) for the implementation
@@ -7,7 +11,8 @@ combining a keystore, SQLite persistence, and cached keys.
 
 The model uses UCAN-style delegation chains. See the
 [UCAN specifications](https://github.com/ucan-wg/spec) for background. The
-serialization used here is Gerbil's token encoding, not a JWT or DAG-CBOR wire format.
+transport serialization remains serde. Signatures use the independent
+[versioned canonical binary input](signing.md), not serde, JWT, or DAG-CBOR bytes.
 
 ## Token
 
@@ -16,19 +21,21 @@ serialization used here is Gerbil's token encoding, not a JWT or DAG-CBOR wire f
 | Slot | Type | Meaning/default |
 | --- | --- | --- |
 | `type` | Fixnum | Token kind; see constants below |
-| `issuer` | String | Issuing principal's DID |
-| `audience` | String | Recipient DID, or `"*"` for any recipient |
+| `issuer` | String | Canonical issuing principal DID in admitted tokens |
+| `audience` | String | Canonical recipient DID in admitted tokens, or `"*"` for any recipient |
+| `subject` | String | Canonical terminal server DID or `"*"` for any server |
 | `protocol` | String | Granted protocol capability |
-| `group` | String or `#f` | Broadcast group capability; defaults to `#f` |
-| `args` | List | Keyword/value arguments reserved for future revocation; defaults to `[]` |
-| `expire` | Integer | Expiration in Unix seconds |
+| `group` | Nonempty string or `#f` | Broadcast group capability; defaults to `#f` |
+| `args` | List of strings | Ordered protocol-specific capability arguments; defaults to `[]` |
+| `expire` | Unsigned 64-bit integer | Expiration in Unix seconds |
 | `chain` | `Token` or `#f` | Immediate parent delegation; defaults to `#f` |
 | `nonce` | Bytevector or `#f` | Set when signing; defaults to `#f` |
 | `signature` | Bytevector or `#f` | Issuer's signature; defaults to `#f` |
 
 The kind constants are `DELEGATE = 0`, `INVOKE = 1`, `BROADCAST = 2`, and
 `REVOKE = 3`. `REVOKE` is reserved; revocation is not implemented.
-`token-type?` is the type-slot contract helper. `@Token` is the forward type alias
+`token-type?` and `token-group?` are the type/group slot contract helpers.
+`@Token` is the forward type alias
 used for recursive token fields.
 
 A chain points from a child toward its parent, not toward descendants. The
@@ -36,10 +43,17 @@ parent's audience authorizes the child's issuer, and each child must stay
 within its parent's capabilities and expiration. See [cap](cap.md) for the
 exact validation rules.
 
-Token fields are mutable, but changing signed fields or ancestors invalidates
-signatures that cover them. Callers must coordinate concurrent mutation.
-Deserialize boundary data through [unmarshal-token](util.md), which checks
-the token's field contracts and rejects cycles.
+Admitted tokens have a canonical Ed25519 issuer and canonical audience (or `"*"`)
+at every chain node. Protocol and group strings are capabilities, not DIDs.
+Token fields are mutable, but admitted graphs and identity strings must be treated
+as immutable. Changing signed fields or ancestors invalidates signatures that
+cover them; concurrent mutation during signing, verification or storage is forbidden.
+Deserialize boundary data through [unmarshal-token](util.md), which checks the
+token's field contracts and rejects cycles. Raw decoded or directly constructed
+tokens remain unadmitted until checked by verification or storage. Storage
+admission checks canonical identities but does not establish signature validity
+or trust. Signed noncanonical identities are rejected, never rewritten; such
+tokens must be reissued.
 
 ## CapabilityContext
 
@@ -47,6 +61,12 @@ the token's field contracts and rejects cycles.
 interface name as a prefix, for example `CapabilityContext-get-principal`;
 the context is their first argument. Typed interface values also support
 method-call notation.
+
+DID arguments are canonical preconditions throughout the interface, except for
+the explicit `normalize-did` utility. Normalize unsigned external input once
+before calling internal operations; key lookups and identity comparisons do not
+implicitly normalize aliases. Token signing, verification and storage enforce
+their own admission checks rather than trusting raw Token field types.
 
 ### Principals And Keys
 
@@ -64,8 +84,9 @@ The interface does not prescribe whether returned native key objects are
 shared or freshly allocated; callers must follow the implementation's
 ownership policy rather than release possibly cached keys themselves.
 
-`normalize-did(did: string) -> string` strictly validates an Ed25519 `did:key`
-and returns its canonical unpadded base64url (`u`) spelling. Valid base58btc
+`normalize-did(did: string) -> string` is an explicit unsigned-boundary utility.
+It strictly validates an Ed25519 `did:key` and returns its canonical unpadded
+base64url (`u`) spelling. Valid base58btc
 (`z`) aliases denote the same identity; malformed or unsupported DIDs raise a
 contract violation. The result is borrowed and read-only, and may be the input
 string or a shared cached string. Inputs retained by the context must also be
@@ -81,11 +102,15 @@ treated as immutable. Normalization never rewrites fields inside signed tokens.
 | `list-tokens` | Token predicate | List of saved, unexpired tokens |
 
 Signing requires the issuer's private key to be available in the context.
+The issuer and non-wildcard audience must be canonical, and any parent chain
+must verify before signing. Noncanonical identities cause rejection, not rewriting.
 Saving retains a token for future revocation support; it is distinct from signing
-and does not revoke tokens.
+and does not revoke tokens. The database checks canonical identities throughout
+the saved chain without verifying signatures or establishing trust.
 
-A context's `verify` policy must establish valid signatures, unexpired
-tokens, delegation narrowing, and trust through a root or input anchor.
+A context's `verify` policy must establish canonical identities and valid
+signatures at every node, unexpired tokens, delegation narrowing, and trust
+through a root or input anchor.
 The standalone [verify-token](cap.md) helper performs chain validation only;
 its success is not sufficient to establish authorization.
 
@@ -105,7 +130,7 @@ implicit roots. These are separate from explicit database roots; see
 | `input-anchors` | Token predicate | List of unexpired input anchors |
 | `add-root!` | DID string | Void |
 | `remove-root!` | DID string | Void |
-| `roots` | None | List of root DIDs |
+| `roots` | Optional `implicit?` boolean, default `#t` | All effective root DIDs. Pass `#f` for explicit roots only. |
 
 Output anchors are parent tokens used to authorize outgoing operations, such
 as sending a message or opening a stream. Input anchors confer partial trust
@@ -113,13 +138,15 @@ for particular audiences and capabilities. A root is fully trusted as an
 issuer anywhere in a valid chain, so roots should be reserved for entities
 such as the owner of the host or organization.
 
-The concrete context stores explicit roots canonically: adding either accepted
-spelling deduplicates the identity, and removing either spelling removes it.
-Root listings return borrowed, read-only canonical strings.
+Context callers supply canonical explicit roots. The underlying database's
+unsigned add/remove-root boundary retains normalization and alias deduplication;
+that does not relax the interface precondition. Root listings return borrowed,
+read-only canonical strings. Reopening rejects noncanonical stored roots and
+token references rather than rewriting them; no schema migration is introduced.
 
-Both anchor insertion methods require valid signatures, unexpired tokens and
-valid delegation chains. Reject invalid anchors before changing policy. This is
-credential verification, not a requirement for an already configured root/input
+Both anchor insertion methods require canonical chain identities, valid signatures,
+unexpired tokens and valid delegation chains. Reject invalid anchors before
+changing policy. This is credential verification, not a requirement for an already configured root/input
 trust path: installing an anchor is an explicit application policy decision.
 
 Inherited `close` releases implementation resources. Persistence, caching,
@@ -147,10 +174,13 @@ Implementations using that helper should return the shared success value.
 | `!CapabilityVerificationError` | Capability narrowing failed |
 | `!AnchorVerificationError` | Anchor verification failed |
 | `!TokenExpiredVerificationError` | Token expired |
-| `!MalformedTokenVerificationError` | Malformed token |
+| `!MalformedTokenVerificationError` | Missing nonce/signature or noncanonical issuer/non-wildcard audience |
 | `!MessageExpiredVerificationError` | Message expired |
 | `!MessageVerificationError` | Message verification failed |
 
 These shared results describe policy failures. Underlying key lookup,
 serialization, and cryptographic operations can also raise exceptions;
 the presence of a result type does not make verification exception-free.
+`verify-token-signature` checks canonical identities before that node's key lookup.
+Full-chain verification retains expired-first ordering, so an expired node is
+reported as expired before its identities or signature are checked.

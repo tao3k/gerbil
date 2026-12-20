@@ -11,6 +11,8 @@
                  &u8vector-uint-ref/be
                  &u8vector-uint-set!/be))
 (export derive-keystore-key
+        (struct-out named-passphrase)
+        wipe-keystore-entry!
         encrypt-keystore
         decrypt-keystore
         keystore-snapshot-salt
@@ -18,16 +20,25 @@
         wipe-keystore-bytes!)
 
 ;; Wire format (all integers unsigned big-endian):
-;; GKS1 | version:u8=1 | profile:u8=1 | salt:32 | IV:16 | length:u32
+;; GKS1 | version:u8=2 | profile:u8=1 | salt:32 | IV:16 | length:u32
 ;; ciphertext:length | HMAC-SHA256(header || ciphertext):32.
 ;; Profile 1: scrypt N=131072,r=8,p=1,64 bytes; AES-256-CTR with
-;; key[0:32], HMAC with key[32:64]. Plaintext: count:u32 | seed:32 ...
+;; key[0:32], HMAC with key[32:64]. Plaintext starts with a u32 seed count
+;; and that many 32-byte seeds. Remaining entries have two u32 lengths,
+;; followed by a UTF-8 name and the passphrase bytes.
 ;; Inputs are borrowed and must not be mutated concurrently with an operation.
 ;; Cleansing is best effort: moving GC, swap and crash dumps can retain copies.
-;; A four-byte count followed by at most 4096 32-byte seeds.
 (def keystore-max-ciphertext-size (fx+ 4 (fx* 4096 32)))
 (def keystore-max-file-size (fx+ 90 keystore-max-ciphertext-size))
-(def keystore-format-prefix '#u8(71 75 83 49 1 1))
+(def keystore-format-prefix '#u8(71 75 83 49 2 1))
+
+(defstruct named-passphrase ((name : :string) (bytes : :u8vector))
+  final: #t transparent: #f)
+
+(def (wipe-keystore-entry! entry)
+  => :void
+  (wipe-keystore-bytes!
+   (if (named-passphrase? entry) (named-passphrase-bytes entry) entry)))
 
 ;; Preserve the call-site context and diagnostics without retaining secret buffers.
 ;; Irritants should describe public metadata, lengths, or native status codes.
@@ -81,15 +92,13 @@
         (raise-keystore-crypto-error keystore-snapshot-length "unsupported keystore header"
           offset: i byte: (u8vector-ref snapshot i) expected: (u8vector-ref keystore-format-prefix i)))
       (loop (+ i 1))))
-  ;; A decoded uint32 can be a bignum until its range has been validated.
-  (let (n (&u8vector-uint-ref/be snapshot 54 4))
-    (unless (and (fixnum? n)
-                 (<= 4 n keystore-max-ciphertext-size)
-                 (= (modulo n 32) 4)
-                 (fx= (u8vector-length snapshot) (fx+ n 90)))
+  (let ((n (&u8vector-uint-ref/be snapshot 54 4))
+        (size (fx- (u8vector-length snapshot) 90)))
+    ;; The declared uint32 can be a bignum. The validated buffer size is a fixnum.
+    (unless (= n size)
       (raise-keystore-crypto-error keystore-snapshot-length "invalid ciphertext length or snapshot framing"
         ciphertext-length: n snapshot-length: (u8vector-length snapshot) seed-size: 32))
-    n))
+    size))
 
 ;; Return a fresh salt copy after structural validation. The salt is not yet
 ;; authenticated: callers must derive a key and verify the snapshot before use.
@@ -135,9 +144,9 @@
 ;; Use separate halves of the 64-byte derived key for CTR and HMAC, and a fresh
 ;; random IV. Authenticate the header as well as ciphertext. Temporary plaintext
 ;; and split keys are cleansed; caller-owned key, salt, and seeds are unchanged.
-(def (encrypt-keystore (key   : :u8vector)
-                       (salt  : :u8vector)
-                       (seeds : (List :u8vector)))
+(def (encrypt-keystore (key : :u8vector)
+                       (salt : :u8vector)
+                       (entries : :list))
   => :u8vector
   (unless (fx= (u8vector-length key) 64)
     (raise-keystore-crypto-error encrypt-keystore "invalid derived key length"
@@ -145,14 +154,16 @@
   (unless (fx= (u8vector-length salt) 32)
     (raise-keystore-crypto-error encrypt-keystore "invalid store salt length"
       length: (u8vector-length salt) expected: 32))
-  ;; The List contract rejects improper and cyclic lists.
-  (let (count (length seeds))
+  ;; The :list contract rejects improper and cyclic lists.
+  (let* ((secrets (filter named-passphrase? entries))
+         (seeds (filter (lambda (entry) (not (named-passphrase? entry))) entries))
+         (count (length seeds)))
     (when (fx> count 4096)
       (raise-keystore-crypto-error encrypt-keystore "seed list exceeds keystore capacity"
         count: count limit: 4096))
     (let (index 0)
       (for-each
-       (lambda (seed)
+       (lambda ((seed : :u8vector))
          (unless (fx= (u8vector-length seed) 32)
            (raise-keystore-crypto-error encrypt-keystore "invalid Ed25519 seed length"
              index: index length: (u8vector-length seed) expected: 32))
@@ -160,8 +171,16 @@
        seeds))
     (let ((plain #f) (enc-key #f) (mac-key #f) (iv #f) (tag #f))
       (unwind-protect!
-        (let* ((n (fx+ 4 (fx* count 32)))
-               (snapshot (make-u8vector (fx+ n 90) 0)))
+        (let* ((names (map (lambda ((entry :- named-passphrase)) (string->utf8 entry.name)) secrets))
+               (n (+ 4 (* count 32)
+                     (foldl + 0 (map (lambda (name (entry :- named-passphrase))
+                                       (+ 8 (u8vector-length name) (u8vector-length entry.bytes)))
+                                     names secrets))))
+               (snapshot
+                (begin
+                  (when (> (+ n 90) keystore-max-file-size)
+                    (raise-keystore-crypto-error encrypt-keystore "keystore snapshot exceeds size limit"))
+                  (make-u8vector (fx+ n 90) 0))))
           (set! plain (make-u8vector n 0))
           (set! enc-key (subu8vector key 0 32))
           (set! mac-key (subu8vector key 32 64))
@@ -174,6 +193,16 @@
               (subu8vector-move! (car rest) 0 32 plain offset)
               (loop (cdr rest) (fx+ offset 32))))
           (subu8vector-move! keystore-format-prefix 0 6 snapshot 0)
+          (let loop ((names names) (entries secrets) (offset (+ 4 (* count 32))))
+            (unless (null? names)
+              (using (entry (car entries) :- named-passphrase)
+                (let* ((name (car names)) (size (u8vector-length name))
+                       (length (u8vector-length entry.bytes)) (start (+ offset 8 size)))
+                  (&u8vector-uint-set!/be plain offset size 4)
+                  (&u8vector-uint-set!/be plain (+ offset 4) length 4)
+                  (subu8vector-move! name 0 size plain (+ offset 8))
+                  (subu8vector-move! entry.bytes 0 length plain start)
+                  (loop (cdr names) (cdr entries) (+ start length))))))
           (subu8vector-move! salt 0 32 snapshot 6)
           (subu8vector-move! iv 0 16 snapshot 38)
           (&u8vector-uint-set!/be snapshot 54 n 4)
@@ -193,7 +222,7 @@
 (def (decrypt-keystore (key      : :u8vector)
                        (salt     : :u8vector)
                        (snapshot : :u8vector))
-  => (List :u8vector)
+  => (List (U :u8vector named-passphrase))
   (unless (fx= (u8vector-length key) 64)
     (raise-keystore-crypto-error decrypt-keystore "invalid derived key length"
       length: (u8vector-length key) expected: 64))
@@ -223,17 +252,29 @@
         (keystore-ctr! enc-key iv snapshot 58 (fx+ 58 n) plain 0)
         (let (count (&u8vector-uint-ref/be plain 0 4))
           ;; Compare generically before using the untrusted count as a fixnum.
-          (unless (= count (fxquotient (fx- n 4) 32))
+          (unless (<= count (fxquotient (fx- n 4) 32))
             (raise-keystore-crypto-error decrypt-keystore "entry count does not match ciphertext length"
               entry-count: count ciphertext-length: n))
           (let loop ((i count))
             (unless (fxzero? i)
               (let (offset (fx+ 4 (fx* (fx1- i) 32)))
                 (set! seeds (cons (subu8vector plain offset (fx+ offset 32)) seeds)))
-              (loop (fx1- i)))))
+              (loop (fx1- i))))
+          (let loop ((offset (+ 4 (* count 32))))
+            (when (< offset n)
+              (unless (<= (+ offset 8) n)
+                (raise-keystore-crypto-error decrypt-keystore "truncated passphrase entry"))
+              (let* ((size (&u8vector-uint-ref/be plain offset 4))
+                     (length (&u8vector-uint-ref/be plain (+ offset 4) 4))
+                     (start (+ offset 8 size)) (end (+ start length)))
+                (unless (and (> size 0) (<= end n))
+                  (raise-keystore-crypto-error decrypt-keystore "invalid passphrase entry lengths"))
+                (let (name (utf8->string (subu8vector plain (+ offset 8) start)))
+                  (set! seeds (cons (named-passphrase name (subu8vector plain start end)) seeds)))
+                (loop end)))))
         (set! success? #t)
         seeds)
       (begin
         (for-each (lambda (x) (when x (wipe-keystore-bytes! x)))
                   [plain enc-key mac-key iv tag stored-salt stored-tag])
-        (unless success? (for-each wipe-keystore-bytes! seeds))))))
+        (unless success? (for-each wipe-keystore-entry! seeds))))))

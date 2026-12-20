@@ -2,10 +2,12 @@
 ;;; © vyzo
 ;;; HTTP io utilities
 (export #t)
-(import :std/error
+(import :std/cache
+        :std/error
         :std/io
         :std/iter
-        :std/net/url)
+        :std/net/url
+        :std/sync/spinlock)
 
 (def max-status-line-length 256)
 (def max-request-line-length 1024)
@@ -74,50 +76,96 @@
   (hash ("GET" #t) ("HEAD" #t) ("POST" #t) ("PUT" #t) ("DELETE" #t)
         ("CONNECT" #t) ("OPTIONS" #t) ("TRACE" #t) ("PATCH" #t)))
 
+;; One workspace serves the start line and every field. Only the returned
+;; strings escape the parser. Grow for an unusually long line or field.
+(defstruct head-buffer ((text :- :string))
+  final: #t)
+
+(defconst initial-head-buffer-size 256)
+(defconst max-cached-head-buffer-size 1024)
+
+(def (new-head-buffer) => head-buffer
+  (head-buffer (make-string initial-head-buffer-size)))
+
+;; Keep idle workspaces small after a connection with unusually long fields.
+(def head-buffer-cache
+  (ObjectCache '/net/http/head-buffer (SpinLock) [] 0 DEFAULT-OBJECT-CACHE-SIZE
+               new-head-buffer
+               (lambda ((buffer :- head-buffer))
+                 (when (fx> (string-length buffer.text) max-cached-head-buffer-size)
+                   (string-shrink! buffer.text max-cached-head-buffer-size)))))
+
+(global-cache-register! head-buffer-cache)
+
+(def (head-buffer-cache.get) => head-buffer
+  (:- (object-cache-get head-buffer-cache) head-buffer))
+
+(def (head-buffer-cache.put! (buffer : head-buffer)) => :void
+  (object-cache-put! head-buffer-cache buffer))
+
+(def (grow-head-buffer! (buffer : head-buffer))
+  => :void
+  (let* ((old buffer.text)
+         (size (string-length old))
+         (new (make-string (max 1 (* 2 size)))))
+    (substring-move! old 0 size new 0)
+    (set! buffer.text new)))
+
+(defrule (head-buffer-put! buffer index char)
+  (using (buf buffer :- head-buffer)
+    (when (fx= index (string-length buf.text))
+      (grow-head-buffer! buf))
+    (string-set! buf.text index char)))
+
+(def header-name-characters
+  (string->list "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&'*+-.^_`|~"))
+
+;; One table lookup both validates a token octet and folds its ASCII case.
+(def (header-name-table (fold-case : (Fn (:char) :char)))
+  => (Vector (Maybe :char))
+  (let (table (make-vector 256 #f))
+    (for (ch header-name-characters)
+      (vector-set! table (char->integer ch) (fold-case ch)))
+    table))
+
+(def header-uppercase (header-name-table char-upcase))
+(def header-lowercase (header-name-table char-downcase))
+
 ;; RFC 9112 section 3: token SP nonempty-target SP HTTP/DIGIT.DIGIT.
-;; Version support is decided by the server after syntactic validation.
 (def (read-request-line! (reader : BufferedReader)
-                         (count  : :box))
+                         (count  : (Box :fixnum))
+                         (buffer : head-buffer := (new-head-buffer)))
   => (Values :string :string :string)
-  (let (line (read-line! reader count))
-    (match (string-split line #\space)
-      ([method target proto]
-       ;; string-split supplies strings; retain that information across the match.
-       (using ((method :- :string)
-               (target :- :string)
-               (proto  :- :string))
-         (let ((method-length (string-length method))
-               (target-length (string-length target)))
-           (unless
-               (and ;; string-split drops an empty final field after a trailing SP.
-                    (not (char=? (string-ref line (fx1- (string-length line))) #\space))
-                    (fx> method-length 0)
-                    (or (hash-get standard-methods method)
-                        (let loop ((i 0 :- :fixnum))
-                          => :boolean
-                          (or (fx= i method-length)
-                              (let (char (string-ref method i))
-                                (and (or (char<=? #\A char #\Z)
-                                         (char<=? #\a char #\z)
-                                         (char<=? #\0 char #\9)
-                                         (string-index "!#$%&'*+-.^_`|~" char))
-                                     (loop (fx1+ i)))))))
-                    (fx> target-length 0)
-                    (let loop ((i 0 :- :fixnum))
-                      => :boolean
-                      (or (fx= i target-length)
-                          (let (byte (char->integer (string-ref target i)))
-                            (and (fx< 32 byte 127)
-                                 (loop (fx1+ i))))))
-                    (fx= (string-length proto) 8)
-                    (string-prefix? "HTTP/" proto)
-                    (char<=? #\0 (string-ref proto 5) #\9)
-                    (char=? (string-ref proto 6) #\.)
-                    (char<=? #\0 (string-ref proto 7) #\9))
-             (raise-malformed-request-line read-request-line! "invalid request line" line))
-           (values method target proto))))
-      (else
-       (raise-malformed-request-line read-request-line! "invalid request line" line)))))
+  (let* ((end (read-head-line! reader count buffer))
+         (line buffer.text)
+         (method-end (string-index line #\space 0 end))
+         (version-start (fx- end 8))
+         (target-end (fx1- version-start)))
+    (def (invalid!)
+      (raise-malformed-request-line read-request-line! "invalid request line"
+                                    (substring line 0 end)))
+    (unless (and method-end (fx> method-end 0)
+                 (fx< (fx1+ method-end) target-end)
+                 (char=? (string-ref line target-end) #\space))
+      (invalid!))
+    (let ((method (substring line 0 method-end))
+          (proto (substring line version-start end)))
+      (unless (and (let loop ((i 0 :- :fixnum))
+                     (or (fx= i method-end)
+                         (and (vector-ref header-lowercase (char->integer (string-ref line i)))
+                              (loop (fx1+ i)))))
+                   (let loop ((i (fx1+ method-end) :- :fixnum))
+                     (or (fx= i target-end)
+                         (and (fx< 32 (char->integer (string-ref line i)) 127)
+                              (loop (fx1+ i)))))
+                   (or (equal? proto "HTTP/1.1")
+                       (equal? proto "HTTP/1.0")
+                       (and (string-prefix? "HTTP/" proto)
+                            (char<=? #\0 (string-ref proto 5) #\9)
+                            (char=? (string-ref proto 6) #\.)
+                            (char<=? #\0 (string-ref proto 7) #\9))))
+        (invalid!))
+      (values method (substring line (fx1+ method-end) target-end) proto))))
 
 (def (write-status-line! (writer : BufferedWriter)
                          (proto  : :string)
@@ -131,7 +179,7 @@
   (write-newline! writer))
 
 (def (read-status-line! (reader : BufferedReader)
-                        (count  : :box))
+                        (count  : (Box :fixnum)))
   => (Values :number :string)
   (let* ((line   (read-line! reader count))
          (space1 (string-index line #\space))
@@ -160,10 +208,17 @@
       (raise-malformed-line-ending consume-line-feed! "expected LF after CR" next))))
 
 (def (read-line! (reader : BufferedReader)
-                 (count  : :box))
+                 (count  : (Box :fixnum)))
   => :string
-  (let loop ((chars [] :- (List :char)))
-    => :string
+  (using (buffer (new-head-buffer) :- head-buffer)
+    (let (end (read-head-line! reader count buffer))
+      (substring buffer.text 0 end))))
+
+(def (read-head-line! (reader : BufferedReader)
+                      (count  : (Box :fixnum))
+                      (buffer : head-buffer))
+  => :fixnum
+  (let loop ((i 0 :- :fixnum))
     (let (next (reader.read-u8))
       (cond
        ((eof-object? next)
@@ -172,21 +227,21 @@
         (raise-io-error read-line! "maximum length exceeded"))
        ((eq? next (@int #\return))
         (consume-line-feed! reader)
-        (list->string (reverse! chars)))
+        i)
        ((eq? next (@int #\newline))
         (raise-malformed-line-ending read-line! "LF without CR"))
        (else
-        (set! (box count)
-          (fx1- (unbox count)))
-        (loop (cons (integer->char next)
-                    chars)))))))
+        (set! (box count) (fx1- (unbox count)))
+        (head-buffer-put! buffer i (integer->char next))
+        (loop (fx1+ i)))))))
 
 ;; Only complete fields enter this fresh list. Reverse once to restore wire order.
 (def (read-headers! (reader : BufferedReader)
-                    (count  : :box))
+                    (count  : (Box :fixnum))
+                    (buffer : head-buffer := (new-head-buffer)))
   => (:- (AList :string :string))
   (let loop ((result [] :- (AList :string :string)))
-    (let (next (read-header! reader count))
+    (let (next (read-header! reader count buffer))
       (if next
         (loop (cons next result))
         (reverse! result)))))
@@ -204,10 +259,11 @@
 ;; Preserve field order and occurrences; canonicalize names for shared client/server lookup.
 ;; Only leading/trailing SP and HTAB are optional whitespace (RFC 9110 section 5.5).
 (def (read-header! (reader : BufferedReader)
-                   (count  : :box))
+                   (count  : (Box :fixnum))
+                   (buffer : head-buffer := (new-head-buffer)))
   => (:- (Maybe (Pair :string :string)))
-  (let loop ((chars [] :- (List :char))
-             (upcase? #t :- :boolean))
+  (def (read-value! (i : :fixnum) (end : :fixnum))
+    => :string
     (let (next (reader.read-u8))
       (cond
        ((eof-object? next)
@@ -215,72 +271,50 @@
        ((fx<= (unbox count) 0)
         (raise-io-error read-line! "maximum length exceeded"))
        ((eq? next (@int #\return))
-        (set! (box count)
-          (fx- (unbox count) 2))
-        (if (null? chars)
-          (begin
-            (consume-line-feed! reader)
-            #f)
-          (raise-malformed-header-name read-header! "incomplete header name")))
-       ((eq? next (@int #\:))
-        (set! (box count)
-          (fx- (unbox count) 1))
-        (if (null? chars)
-          (raise-malformed-header-name read-header! "empty header name")
-          (let* ((key (list->string (reverse! chars)))
-                 (val
-                  (let read-value ((chars   [] :- (List :char))
-                                   (content [] :- (List :char)))
-                    => :string
-                    (let (next (reader.read-u8))
-                      (cond
-                       ((eof-object? next)
-                        (raise-premature-end-of-input read-header!))
-                       ((fx<= (unbox count) 0)
-                        (raise-io-error read-line! "maximum length exceeded"))
-                       ((eq? next (@int #\return))
-                        (consume-line-feed! reader)
-                        (list->string (reverse! content)))
-                       ((eq? next (@int #\newline))
-                        (raise-malformed-line-ending read-header! "LF without CR"))
-                       (else
-                        (set! (box count) (fx1- (unbox count)))
-                        (cond
-                         ((or (eq? next (@int #\space)) (eq? next (@int #\tab)))
-                          ;; Skip leading whitespace; retain interior whitespace but
-                          ;; keep the final value rooted at its last non-whitespace byte.
-                          (read-value (if (null? chars) chars (cons (integer->char next) chars))
-                                      content))
-                         ((and (fx>= next 32) (not (fx= next 127)))
-                          (let (chars (cons (integer->char next) chars))
-                            (read-value chars chars)))
-                         (else
-                          (raise-malformed-header-value read-header! "invalid header value" next)))))))))
-            (cons key val))))
-       ((eq? next (@int #\-))
-        (set! (box count)
-          (fx- (unbox count) 1))
-        (let (char (##integer->char next))
-          (loop (cons char chars)
-                #t)))
+        (consume-line-feed! reader)
+        (substring buffer.text 0 end))
+       ((eq? next (@int #\newline))
+        (raise-malformed-line-ending read-header! "LF without CR"))
        (else
-        ;; RFC 9110 section 5.1: field-name is a nonempty ASCII token.
-        (unless (or (fx<= 65 next 90)
-                    (fx<= 97 next 122)
-                    (fx<= 48 next 57)
-                    (memv next '(33 35 36 37 38 39 42 43 46 94 95 96 124 126)))
-          (raise-malformed-header-name read-header! "invalid header name" next))
-        (set! (box count)
-          (fx- (unbox count) 1))
-        (let* ((char (##integer->char next))
-               (char (cond
-                      ((and upcase? (fx<= 97 next 122))
-                       (integer->char (fx- next 32)))
-                      ((and (not upcase?) (fx<= 65 next 90))
-                       (integer->char (fx+ next 32)))
-                      (else char))))
-          (loop (cons char chars)
-                #f)))))))
+        (set! (box count) (fx1- (unbox count)))
+        (cond
+         ((or (eq? next (@int #\space)) (eq? next (@int #\tab)))
+          (if (fxzero? i)
+            (read-value! 0 0)
+            (begin
+              (head-buffer-put! buffer i (integer->char next))
+              (read-value! (fx1+ i) end))))
+         ((and (fx>= next 32) (not (fx= next 127)))
+          (head-buffer-put! buffer i (integer->char next))
+          (read-value! (fx1+ i) (fx1+ i)))
+         (else
+          (raise-malformed-header-value read-header! "invalid header value" next)))))))
+  (let read-name ((i 0 :- :fixnum) (table header-uppercase :- (Vector (Maybe :char))))
+    (let (next (reader.read-u8))
+      (cond
+       ((eof-object? next)
+        (raise-premature-end-of-input read-header!))
+       ((fx<= (unbox count) 0)
+        (raise-io-error read-line! "maximum length exceeded"))
+       ((vector-ref table next)
+        => (lambda (ch)
+             (set! (box count) (fx1- (unbox count)))
+             (head-buffer-put! buffer i ch)
+             (read-name (fx1+ i) (if (eq? ch #\-) header-uppercase header-lowercase))))
+       ((eq? next (@int #\:))
+        (set! (box count) (fx1- (unbox count)))
+        (when (fxzero? i)
+          (raise-malformed-header-name read-header! "empty header name"))
+        (let (key (substring buffer.text 0 i))
+          (cons key (read-value! 0 0))))
+       ((eq? next (@int #\return))
+        (set! (box count) (fx- (unbox count) 2))
+        (unless (fxzero? i)
+          (raise-malformed-header-name read-header! "incomplete header name"))
+        (consume-line-feed! reader)
+        #f)
+       (else
+        (raise-malformed-header-name read-header! "invalid header name" next))))))
 
 (def (write-headers! (writer  : BufferedWriter)
                      (headers : (AList :string :string)))

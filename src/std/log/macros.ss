@@ -4,9 +4,18 @@
 (import :std/time/precise
         :std/list/walist
         :std/format
+        :std/error
         ./level
         ./interface)
 (export #t)
+
+;; Keep logf in operator position so disabled logging macros skip formatting.
+(defrule (log-errors logf body ...)
+  (with-catch
+   (lambda (e)
+     (logf "unhandled exception" exception: (exception->string e))
+     (void))
+   (lambda () body ...)))
 
 (defsyntax (deflogger-macros stx)
   (syntax-case stx ()

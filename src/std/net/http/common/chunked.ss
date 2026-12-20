@@ -20,16 +20,19 @@
 
 (defstruct chunked-writer
   ((writer :- BufferedWriter)
-   (last   :- :boolean))
+   (last   :- :boolean)
+   (close-output? :- :boolean))
   transparent: #f)
 
 (def (open-chunked-reader (reader : BufferedReader))
   => Reader
   (Reader (make-chunked-reader reader 0 #t #f)))
 
-(def (open-chunked-writer (writer : BufferedWriter))
+;; A persistent HTTP connection owns its writer across response boundaries.
+(def (open-chunked-writer (writer        : BufferedWriter)
+                          (close-output? : :boolean := #t))
   => Writer
-  (Writer (make-chunked-writer writer #f)))
+  (Writer (make-chunked-writer writer #f close-output?)))
 
 (def (chunked-reader-read (self   : chunked-reader)
                           (buffer : :u8vector)
@@ -104,7 +107,8 @@
   (unless self.last
     (let (writer self.writer)
       (chunked-writer-detach! self)
-      (BufferedWriter-close writer))))
+      (when self.close-output?
+        (BufferedWriter-close writer)))))
 
 (def (chunked-writer-detach! (self : chunked-writer))
   => :void

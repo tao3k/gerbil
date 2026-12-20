@@ -23,6 +23,7 @@
            ../ucan/interface
            ../ucan/context
            ./config
+           ./error
            ./handshake
            ./tls
            ./wire
@@ -675,9 +676,9 @@
                (check (Reader-read (StreamIO-reader io) (make-u8vector 1)) => 1)
                (transport-test-wait! (ConnectionParent-worker p) held)
                (check (with-catch identity (cut thread-join!/error reading 2)) ? Closed?))
-             (let (failure (with-catch identity (cut connection-parent-join! p 3)))
-               (check failure ? Closed?)
-               (check-eq? (ConnectionParent-error p) failure))
+              (let (failure (with-catch identity (cut connection-parent-join! p 3)))
+                (check failure ? ResourceLimitExceeded?)
+                (check-eq? (ConnectionParent-error p) failure))
              (check (StreamState-aborted? (StreamIO-state io)) => #t)
              (check (StreamState-aborted? (StreamIO-state other)) => #t)
              (check (ConnectionScheduler-control-frames (ConnectionParent-scheduler p)) => 0)
@@ -701,9 +702,9 @@
                (check-eq? (mutex-state mx) (ConnectionParent-worker p))
                (set! waiting (start (cut connection-parent-next! p)))
                (transport-test-wait! waiting mx))
-             (let (failure (with-catch identity (cut connection-parent-join! p 3)))
-               (check failure ? Closed?)
-               (check-eq? (with-catch identity (cut thread-join!/error waiting 3)) failure)
+              (let (failure (with-catch identity (cut connection-parent-join! p 3)))
+                (check failure ? ResourceLimitExceeded?)
+                (check-eq? (with-catch identity (cut thread-join!/error waiting 3)) failure)
                (check-eq? (ConnectionParent-error p) failure)
                (check-eq? (with-catch identity (cut connection-parent-next! p)) failure)
                (connection-parent-close! p (Error "Later explicit close"))

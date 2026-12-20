@@ -368,10 +368,9 @@
               [1 (ctx.grant! INVOKE root a "/" (+ now 100))
                  (ctx.grant! DELEGATE root b "/" (+ now 100))
                  (ctx.grant! DELEGATE root a "/other" (+ now 100))])
-            (def too-long (ctx.grant! DELEGATE root a "/" #x10000000000000000))
-            (check (map Token-expire
-                        (make-adaptive-auth-tokens ctx a b "/svc" 0 0 now 60 seed: too-long))
-                   => [(+ now 60)]))))
+            (check-exception
+             (ctx.grant! DELEGATE root a "/" #x10000000000000000)
+             ContractViolation?))))
 
       (test-case "adaptive context and signing exceptions propagate including raised false"
         (with-auth-context
@@ -447,10 +446,10 @@
             (def parent (ctx.grant! DELEGATE root a "/" (+ expiry 100)))
             (def short (ctx.grant! INVOKE a b "/svc" expiry))
             (def long (ctx.grant! INVOKE a b "/svc" (+ expiry 100)))
-            (def child (ctx.delegate! parent INVOKE a b "/svc" expiry))
+            (def child (ctx.delegate! parent INVOKE a b "/svc" expire: expiry))
             (def shared (make-string (fx* small-buffer-size 2) (integer->char #x3bb)))
             ;; Exercise shared DAG data, UTF-8 and the generic writer.write path.
-            (Token-args-set! long [first: shared second: shared number: 1.25])
+            (Token-args-set! long ["first" shared "second" shared "number" "1.25"])
             (ctx.sign! long)
             (def tokens [short long child short])
             (def expected (map marshal-token tokens))
@@ -665,14 +664,18 @@
            (def audience-alias (string-append "did:key:z"
                                   (base58-encode (u8vector-append DID-KEY-ED25519-code
                                                     (private-key->public-bytes (ctx.get-principal b))))))
-           (ctx.add-root! alias)
+            (ctx.add-root! (normalize-did alias))
            (check (AuthSelection-reason
-                    (select-auth-candidate ctx candidates alias audience-alias "/svc" expiry 0 now))
+                     (select-auth-candidate ctx candidates a b "/svc" expiry 0 now))
                   => reason-ok)
-           ;; grant! canonicalizes new fields; sign! preserves the signed spelling.
+            ;; Signing rejects aliases; deliberately sign raw bytes to exercise
+            ;; receiving rejection independently of that admission check.
            (def aliased (Token type: INVOKE issuer: alias audience: audience-alias
                                protocol: "/svc" expire: expiry))
-           (ctx.sign! aliased)
+            (check-exception (ctx.sign! aliased) ContractViolation?)
+            (set! (Token-nonce aliased) (make-u8vector 16))
+            (set! (Token-signature aliased)
+              (digest-sign! (ctx.get-principal a) (marshal-token aliased)))
            (let* ((bytes (marshal-token aliased))
                    (decoded (decode-auth-bundle [bytes])))
               (check (Token-issuer (AuthCandidate-token (car decoded))) => alias)
@@ -682,10 +685,9 @@
                   (using (selection (select-auth-candidate ctx decoded
                                                          (car identities) (cadr identities)
                                                          "/svc" expiry 0 now) :- AuthSelection)
-                    (check selection.reason => reason-ok)
-                    (check-eq? selection.candidate.bytes bytes)
-                    (check (marshal-token selection.candidate.token) => bytes)))
-                [[a b] [alias audience-alias]])
+                     (check selection.reason => reason-auth-failed)
+                     (check selection.candidate => #f)))
+                 [[a b]])
               (check (marshal-token aliased) => bytes))
            (check (marshal-token (AuthCandidate-token (car candidates))) => (marshal-token valid))
            (let (wildcard (ctx.grant! INVOKE a "*" "/svc" expiry))
@@ -693,8 +695,8 @@
                      (select-auth-candidate ctx (decode-auth-bundle [(marshal-token wildcard)])
                                             a b "/svc" expiry 0 now))
                     => reason-auth-failed))
-           ;; Adaptive output filtering compares projections, not signed audiences.
-           (def parent (Token type: DELEGATE issuer: root audience: alias
+            ;; Stored anchors already have canonical identities.
+            (def parent (Token type: DELEGATE issuer: root audience: a
                               protocol: "/" expire: expiry))
            (ctx.sign! parent)
            (def parent-bytes (marshal-token parent))
@@ -712,7 +714,7 @@
                        (select-auth-candidate ctx (decode-auth-bundle (encode-auth-bundle tokens 65536))
                                               a b "/svc" expiry 0 now))
                       => reason-ok))
-             [[a b] [alias audience-alias]])
+              [[a b]])
            (check (marshal-token parent) => parent-bytes)
            (for-each
             (lambda (fields)
@@ -728,9 +730,10 @@
              ;; Preserve a valid leaf signature so verification reaches the bad DID.
              (set! bad.signature #f)
              (set! bad.signature (digest-sign! (ctx.get-principal a) (marshal-token bad)))
-             (check-exception
-              (select-auth-candidate ctx (decode-auth-bundle [(marshal-token bad)])
-                                     a b "/svc" expiry 0 now) ContractViolation?))
+              (check (AuthSelection-reason
+                      (select-auth-candidate ctx (decode-auth-bundle [(marshal-token bad)])
+                                             a b "/svc" expiry 0 now))
+                     => reason-auth-failed))
            (check-exception (normalize-did "did:key:u!invalid") ContractViolation?)
            (for-each
             (lambda (failure)

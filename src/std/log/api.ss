@@ -17,6 +17,7 @@
                  ./console
                  ./rotate)
         add-system-sink!
+        remove-system-sink!
         set-system-log-level!
         set-source-log-level!
         set-sink-log-level!

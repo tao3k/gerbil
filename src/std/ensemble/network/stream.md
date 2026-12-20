@@ -313,7 +313,7 @@ Fixed streams never use installation. `io.expire` is the sole installed stream
 authority; the parent must not keep an opening's historical expiration as a second
 established clock. Once installation has occurred, later protocol/output failure
 may close the stream, but must not roll its reported installed expiration backward.
-See [renewal-plan.md](renewal-plan.md) for the parent-owned protocol integration.
+See [renewal.md](renewal.md) for the parent-owned protocol integration.
 
 ## Parent Integration
 

@@ -221,8 +221,8 @@
    (with-identifiers ((reader '$reader)
                       (reader.read-varuint
                        #'reader #'reader ".read-varuint")
-                      (reader.read-string-utf8
-                       #'reader #'reader ".read-string-utf8")
+                      (reader.read-string-utf8-bytes
+                       #'reader #'reader ".read-string-utf8-bytes")
                       (env    '$env)
                       (env.max-elements
                        #'env #'env ".max-elements")
@@ -237,10 +237,8 @@
              (runtime-contract-violation! "hunk too large"
                                           (<= size env.max-elements)
                                           size))
-           (let (str (make-string size))
-             (when (fx> size 0)
-               (reader.read-string-utf8 str 0 size))
-            (anchor.set! (wrap str env))))))))
+           ;; The wire length counts UTF-8 bytes, not Scheme characters.
+           (anchor.set! (wrap (reader.read-string-utf8-bytes size) env)))))))
 
 (defparse-vector parse-vector ##make-vector ##vector-set!)
 (defparse-vector parse-values ##make-values ##values-set!)
@@ -248,7 +246,7 @@
 (defparse-hvector parse-s8vector ##make-s8vector ##s8vector-set!
   read-s8)
 (defparse-hvector parse-u8vector ##make-u8vector ##u8vector-set!
-  read-u8)
+  read-u8!)
 (defparse-hvector parse-s16vector ##make-s16vector ##s16vector-set!
   read-s16)
 (defparse-hvector parse-u16vector ##make-u16vector ##u16vector-set!

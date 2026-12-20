@@ -12,6 +12,7 @@
         system-logger
         get-user-logger
         add-system-sink!
+        remove-system-sink!
         set-system-log-level!
         system-log-lovel
         set-source-log-level!
@@ -67,6 +68,8 @@
           (thread-send sys.thread (!UPDATE:add-source logger))
           logger))))))
 
+;; Reserve the name and queue startup. The logger starts the sink before dispatch
+;; can reach it; a preceding removal finishes stopping the old sink first.
 (def (add-system-sink! (sink : LogSink))
   (let (sys (system-logger))
     (do-with-lock sys.mx
@@ -74,6 +77,17 @@
         (unless (sys.sinks.ref name #f)
           (sys.sinks.set! name sink)
           (thread-send sys.thread (!UPDATE:add-sink sink)))))))
+
+;; Dispatch updates are ordered with records. The logger removes the sink before
+;; stopping it, so earlier records drain and later records cannot reach it.
+;; Returns after queuing removal; stopping belongs to the logger thread.
+(def (remove-system-sink! (name : :string))
+  => :void
+  (using (sys (system-logger) :- SystemLogger)
+    (do-with-lock sys.mx
+      (when (hash-key? sys.sinks name)
+        (hash-remove! sys.sinks name)
+        (thread-send sys.thread (!UPDATE:remove-sink name))))))
 
 ;; dynamic log options
 (def (set-system-log-level! (level : :fixnum))
@@ -133,6 +147,11 @@
     (let/cc exit
       (let (console (console-log-sink))
         (deflogger-macros console "/system/log")
+        (def (stop-sink! (sink :- LogSink))
+          (try (sink.stop!)
+               (catch (e)
+                 (console.error "failed to stop log sink"
+                                sink: (sink.name) exception: (exception->string e)))))
         (console.info "starting system logger")
         (while #t
           (let (msg (thread-receive))
@@ -152,19 +171,25 @@
                     (console.warn "unknown record source" source: msg.source))))))
              ((!STOP? msg)
               (console.info "stopping system logger")
-              (sinks.for-each
-               (lambda (name (sink :- LogSink))
-                 (try (sink.stop!)
-                      (catch (e)
-                        (console.error "failed to stop log sink"
-                                       sink: (sink.name) error: e)))))
+              (sinks.for-each (lambda (name (sink :- LogSink)) (stop-sink! sink)))
               (exit (!STOP-how msg)))
              ((!UPDATE? msg)
               (match msg
                 ((!UPDATE:add-sink sink)
-                 (do-with-lock sys.mx
-                   (using (sink :- LogSink)
-                     (sinks.set! (sink.name) sink))))
+                 (using (sink :- LogSink)
+                   (let (name (sink.name))
+                     (try
+                      (sink.start!)
+                      (sinks.set! name sink)
+                      (catch (e)
+                        (console.error "error starting log sink"
+                                       sink: name exception: (exception->string e)))))))
+                ((!UPDATE:remove-sink name)
+                 (cond
+                  ((sinks.ref name #f)
+                   => (lambda ((sink :- LogSink))
+                        (sinks.delete! name)
+                        (stop-sink! sink)))))
                 ((!UPDATE:add-source source)
                  (do-with-lock sys.mx
                    (using (source :- Logger)

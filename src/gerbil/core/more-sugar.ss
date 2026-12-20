@@ -212,6 +212,9 @@ package: gerbil/core
          (() ; no clauses, just a begin
           (cons 'begin (reverse body))))))))
 
+(defrule (spawn! expr rest ...)
+  (spawn (lambda () expr rest ...)))
+
 (defrule (hash (key val) ...)
   (~hash-table make-hash-table (key val) ...))
 

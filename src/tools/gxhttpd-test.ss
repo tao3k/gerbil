@@ -1,64 +1,67 @@
-(import :std/test
-        :std/sugar
-        :std/source
+;;; -*- Gerbil -*-
+;;; © Gerbil contributors
+(import (only-in :std/error Timeout?)
+        :std/io
+        :std/io/tempfile
         :std/misc/process
-        :std/misc/ports
-        :std/os/signal
-        :std/net/request
-        :gerbil/gambit)
-(export gxhttpd-server-test test-setup! test-cleanup!)
+        :std/net/http/client
+        (only-in :std/os/socket SocketConnectError?)
+        :std/os/process
+        :std/source
+        :std/test)
+(export gxhttpd-server-test)
 
-(def httpd-process #f)
-(def current-gerbil-path #f)
+(def fixtures (path-expand "gxhttpd-test" (this-source-directory)))
 
-(def test-directory
-  (let (this-directory (this-source-directory))
-    (path-expand "gxhttpd-test" this-directory)))
+(def (get-when-ready (worker : Process) url)
+  (let (deadline (+ (##current-time-point) 10))
+    (let retry ()
+      (try (http-get url)
+           (catch (SocketConnectError? e)
+             (when (try (worker.wait timeout: 0) (catch (Timeout? _) #f))
+               (error "gxhttpd exited during startup"
+                      (utf8->string (read-all-from-reader (worker.stdout)))))
+             (when (>= (##current-time-point) deadline) (raise e))
+             (thread-sleep! 0.05)
+             (retry))))))
 
-(def (test-setup!)
-  (set! current-gerbil-path (getenv "GERBIL_PATH" #f))
-  (setenv "GERBIL_PATH")
-  (invoke "gerbil" ["build"] directory: test-directory)
-  (invoke "gerbil" ["httpd" "config"
-                    "--root" "content"
-                    "--listen" (object->string '("127.0.0.1:8080"))
-                    "--handlers" (object->string '(("/handler" . :test/site/handler)))
-                    "--enable-servlets"]
-          directory: test-directory)
-  (set! httpd-process
-    (open-process [path: "gerbil" arguments: ["httpd" "server"]
-                         directory: test-directory]))
-  (thread-sleep! 1))
-
-(def (test-cleanup!)
-  (when httpd-process
-    (ignore-errors (kill (process-pid httpd-process) SIGTERM))
-    (process-status httpd-process)
-    (thread-sleep! 1))
-  (let (test-directory-dot-gerbil (path-expand ".gerbil" test-directory))
-    (delete-file-or-directory test-directory-dot-gerbil #t))
-  (when current-gerbil-path
-    (setenv "GERBIL_PATH" current-gerbil-path)))
+(def (check-page (req : Request) status body)
+  (let (content (Request-content req))
+    (check req.status => status)
+    (when body (check (utf8->string content) => body))))
 
 (def gxhttpd-server-test
-  (test-suite "httpd"
-    (test-case "/"
-      (let (req (http-get "http://127.0.0.1:8080/"))
-        (check (request-status req) => 200)
-        (check (request-text req) => (read-file-string (path-expand "content/index.html" test-directory)))))
-    (test-case "/index.html"
-      (let (req (http-get "http://127.0.0.1:8080/index.html"))
-        (check (request-status req) => 200)
-        (check (request-text req) => (read-file-string (path-expand "content/index.html" test-directory)))))
-    (test-case "/handler"
-      (let (req (http-get "http://127.0.0.1:8080/handler"))
-        (check (request-status req) => 200)
-        (check (request-text req) => "hello! I am a dynamic handler and my state is initialized\n")))
-    (test-case "/servlets/hello.ss"
-      (let (req (http-get "http://127.0.0.1:8080/servlets/hello.ss"))
-        (check (request-status req) => 200)
-        (check (request-text req) => "hello! I am a servlet and my state is initialized\n")))
-    (test-case "/does-not-exist"
-      (let (req (http-get "http://127.0.0.1:8080/does-not-exist"))
-        (check (request-status req) => 404)
-        (request-close req)))))
+  (test-suite "standalone gxhttpd"
+    (test-case "configured worker serves files, a compiled handler and an interpreted servlet"
+      (call-with-temporary-directory "gxhttpd-test-"
+        (lambda (dir)
+          (def lib (path-expand "lib" dir))
+          (def content (path-expand "content" fixtures))
+          (def config (path-expand "config" dir))
+          (def tool (path-expand "~~bin/gxhttpd"))
+          (create-directory lib)
+          (invoke (path-expand "~~bin/gxc") ["-d" lib (path-expand "site/handler.ss" fixtures)])
+          (let* ((reservation (open-tcp-server [server-address: "127.0.0.1:0"]))
+                 (port (socket-info-port-number (tcp-server-socket-info reservation)))
+                 (endpoint (string-append "127.0.0.1:" (number->string port)))
+                 (url (string-append "http://" endpoint)))
+            (unwind-protect!
+              (invoke tool ["config" "-c" config "--root" content
+                            "--listen" (object->string [(string-append "inet4:" endpoint)])
+                            "--log-dir" (path-expand "logs" dir)
+                            "--handlers" "((\"/handler\" . :test/site/handler))"
+                            "--enable-servlets"])
+              (close-port reservation))
+            (using (worker (start-process! tool [tool "-G" dir "server" "-c" config]
+                                          stderr-to-stdout: #t)
+                           : Process)
+              (unwind-protect!
+                (let (index (read-file-string (path-expand "index.html" content)))
+                  (check-page (get-when-ready worker (string-append url "/")) 200 index)
+                  (check-page (http-get (string-append url "/index.html")) 200 index)
+                  (check-page (http-get (string-append url "/handler"))
+                              200 "hello from the initialized handler\n")
+                  (check-page (http-get (string-append url "/servlets/hello.ss"))
+                              200 "hello from the initialized servlet\n")
+                  (check-page (http-get (string-append url "/does-not-exist")) 404 #f))
+                (worker.close)))))))))

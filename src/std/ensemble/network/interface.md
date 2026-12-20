@@ -8,7 +8,7 @@ requirements on implementations, not networking behavior implemented by this
 module. The concrete implementation available through the
 [network facade](../network.md) supports fixed leases, explicit connection renewal,
 opt-in renewable connections, and connection-linked stream reauthorization.
-[renewal-plan.md](renewal-plan.md) preserves the design handoff; see
+See [renewal.md](renewal.md) for the implemented lease protocol and
 [Implementation Status](#implementation-status) for the current verification scope.
 
 ## Ownership And Configuration
@@ -26,6 +26,22 @@ returned metadata objects are immutable by convention while in use; no defensive
 copying or live configuration update is promised. Per-call lease overrides do not
 mutate configuration.
 
+Throwing capacity failures use [`ResourceLimitExceeded`](error.md), an `IOError`
+subclass exported by the public network facade. This covers connection/stream
+admission, election history, local control/registry limits and renewal capacity.
+Peer `reason-limit` responses use the same type where translated into a local
+exception. Invalid arguments, authorization failures and closed state remain
+distinct; nonthrowing reservations and wire rejection contracts are unchanged.
+
+Credential/identity rejection uses [`AuthorizationFailure`](error.md#authorizationfailure);
+an explicit false admission result uses [`AdmissionRefused`](error.md#admissionrefused).
+Both are `IOError` subclasses exported with predicates and reason accessors. Structured
+peer rejections retain their wire code; callback-raised exceptions, including `#f`,
+propagate unchanged. The connector's existing per-address/credential retries remain
+unchanged, but public `connect!` now retains the final handshake rejection reason
+instead of flattening it to a generic error. See [error classification](error.md)
+for timeout, resource, protocol and closed-state distinctions.
+
 ## Network
 
 `Network` extends `Closer` and owns connections and listening addresses.
@@ -37,6 +53,7 @@ mutate configuration.
 | `listen!` | `Address` | Actual bound `Address` |
 | `peers` | None | List of connected host DIDs |
 | `connections` | None | List of open connections |
+| `streams` | None | List of active [StreamInfo](snapshot.md#streaminfo) metadata snapshots |
 | `listening` | None | List of listening addresses |
 
 `connect!` opens, reuses, or joins the one shared connection per canonical peer
@@ -105,10 +122,12 @@ and `expire:` together, and the positional `auth` order is unchanged.
 
 In fixed mode the implementation resolves the required expiration **once** at
 operation start: use non-`#f` `expire:` unchanged, otherwise start plus non-`#f`
-`ttl:`, otherwise the configured TTL for new establishment or stream opening. The connection and
-stream defaults are independently 3600 seconds. Negotiation, joining, and retries
-must not move this target; credentials must cover it in full, not silently shorten
-it. Resolved expiration range checks, overflow prevention before encoding, current
+`ttl:`. Both are hard requirements. For a new connection with neither
+override, the configured connection TTL supplies the fixed target. For a
+standalone stream with neither override, the configured stream TTL is the
+preferred lifetime. OPEN accepts a shorter grant if it covers the earlier
+of that target and the setup deadline. Both TTLs default to 3600 seconds.
+Negotiation and retries use the original targets. Resolved expiration range checks, overflow prevention before encoding, current
 time validity, and operation-budget/headroom checks belong to operation code.
 Accepting `expire: 0` at the argument boundary is not permission to establish an
 expired lease. The interface does not read the clock, select a precedence branch,
@@ -172,14 +191,16 @@ last installed value, not the close time.
 `open-stream!` requires opener-to-recipient protocol-specific invocation authority,
 using the supplied DELEGATE parent or context policy. No reciprocal stream token
 is required merely to send responses on the accepted bidirectional stream. The
-stream's accepted credential must cover its independent requested expiration even
-when that outlives the connection's current lease. Opening a stream **never renews
+stream's accepted credential must cover an explicitly requested expiration even
+when that outlives the connection's current lease. With the default lifetime,
+inspect `Stream.expire` for the expiry the peer accepted. Opening a stream **never renews
 the connection**. A higher-level caller can pass the same absolute `expire:` to
 `connect!` and `open-stream!` to coordinate both leases without relative-TTL drift.
 
 With `lease: 'connection`, OPEN instead captures the currently installed connection
-expiration as its initial strict requirement. Protocol authority must cover that
-value in full, though the selected grant may last longer. Linked streams are legal
+expiration as its preferred lifetime. The peer can accept a shorter proof covering
+the earlier of that expiration and the OPEN deadline. The opener automatically
+offers fresh authority before the shorter proof expires. Linked streams are legal
 on fixed connections, following successful explicit extensions without enabling
 automatic connection renewal. OPEN completion must recheck for a raced connection
 extension and schedule any needed stream reauthorization rather than freeze the
@@ -303,6 +324,15 @@ acceptance. False or an exception fails the new admission. Unchanged connection
 reuse and renewal invoke neither allow nor open callbacks; fresh establishment
 after closure is a new admission. Internal configured capacity bounds remain hard
 bounds independently of advisory monitor results.
+
+`NetworkLimits` supplies Network-owned total/inbound/outbound caps for connections
+and streams. These include pending and cleanup work, not just objects already
+reported by open callbacks. Shared outgoing establishment and live reuse do not
+consume additional connection slots; competing incoming candidates do. Stream
+direction is independent of its connection's direction. Close/cancel does not
+free capacity until owned cleanup and retirement finish. See
+[configuration](config.md#resource-limits); the monitor interface and its advisory
+semantics are unchanged.
 
 All callbacks run inline, outside network/connection locks, and must return
 promptly. They must not perform blocking I/O or wait for work requiring the invoking

@@ -11,7 +11,7 @@
 
 (export UUID uuid-length UUID::t make-UUID uuid
         UUID? uuid-hash
-        uuid->u8vector u8vector->uuid uuid->string string->uuid
+         uuid->u8vector u8vector->uuid uuid->string string->uuid uuid-string?
         uuid-nil uuid-max
         uuid-namespace-dns uuid-namespace-url uuid-namespace-oid uuid-namespace-x500
         uuid-version
@@ -216,6 +216,35 @@
 
 (def uuid-re-capture
   (pregexp "^([0-9a-fA-F]{8})-([0-9a-fA-F]{4})-([0-9a-fA-F]{4})-([0-9a-fA-F]{4})-([0-9a-fA-F]{12})$"))
+
+(def (uuid-hex-digit? (char : :char))
+  => :boolean
+  (or (char<=? #\0 char #\9)
+      (char<=? #\a char #\f)
+      (char<=? #\A char #\F)))
+
+(def (uuid-string-chars? (str   : :string)
+                         (index : :fixnum))
+  => :boolean
+  (cond
+   ((fx= index 36) #t)
+   ((or (fx= index 8) (fx= index 13)
+        (fx= index 18) (fx= index 23))
+    (and (char=? (string-ref str index) #\-)
+         (uuid-string-chars? str (fx1+ index))))
+   (else
+    (and (uuid-hex-digit? (string-ref str index))
+         (uuid-string-chars? str (fx1+ index))))))
+
+;; Recognize the canonical 8-4-4-4-12 UUID text shape without allocating.
+(def (uuid-string? value)
+  => :boolean
+  (cond
+   ((string? value)
+    (using (str value :- :string)
+      (and (fx= (string-length str) 36)
+           (uuid-string-chars? str 0))))
+   (else #f)))
 
 (def (u8vector->uuid (bytes : :u8vector))
   => UUID

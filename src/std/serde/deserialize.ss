@@ -59,9 +59,7 @@
         self.object)
        (else
         (set! self.resolved? #t)
-        (if (Anchor? self.object)
-          (set! self.object (Anchor-resolve! self.object ctx))
-          (__object-resolve! self.object ctx))
+        (set! self.object (resolve! self.object ctx))
         self.object)))))
   (TopAnchor
    (resolve!
@@ -75,7 +73,7 @@
         self.object)
        (else
 	(set! self.object (resolve! self.object ctx))
-	(untaint! self.object (hash-eq))
+	(untaint! self.object (or ctx.trusted (hash-eq)))
 	(set! self.resolved? #t)
 	self.object)))))
   (TempAnchor
@@ -444,6 +442,7 @@
 
 (defatomic-deserializers
   :atom
+  :char
   :number
   :symbolic
   :string
@@ -496,12 +495,14 @@
 
 ;; deserializer implementation should call these
 (def (resolve! obj (ctx : ReadContext))
-  (if (Anchor? obj)
+  (cond
+   ((and ctx.trusted (ctx.trusted.ref obj #f)) obj)
+   ((Anchor? obj)
     (using (anchor obj : Anchor)
-      (anchor.resolve! ctx))
-    (begin
-      (__object-resolve! obj ctx)
-      obj)))
+      (anchor.resolve! ctx)))
+   (else
+    (__object-resolve! obj ctx)
+    obj)))
 
 (def (untaint! obj (seen : HashTable))
   (unless (seen.ref obj #f)

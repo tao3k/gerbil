@@ -30,157 +30,51 @@
   => IP6Address
   (IP6Address (parse-ip6-address addr)))
 
-;; see RFC4291
+(def ip6-group-rx (pregexp "^[0-9a-fA-F]{1,4}$"))
+(def ip6-compression-rx (pregexp "::"))
+
+;; RFC 4291: eight 16-bit groups, with at most one run elided by "::".
+;; A final dotted quad occupies two groups.
 (def (parse-ip6-address (str : :string))
   => :u8vector
-  (def result (make-u8vector 16 0))
-
-  (defrule (fail! ctx what irritant ...)
-    (raise-bad-argument ctx (string-append "ip6 address string: " what) string irritant ...))
-
-  (def (parse-trailing rest leading)
-    (let loop ((rest rest) (byte 0) (octets 0) (bytes []) (have-colon? #t))
-      (def (consume rest octet-expr)
-        (let (octet octet-expr)
-          (case octets
-            ((0 2)
-             (loop rest octet (fx+ octets 1) bytes #f))
-            ((1 3)
-             (loop rest 0 (fx+ octets 1)
-                   (cons (fxior octet (fxarithmetic-shift-left byte 4))
-                         bytes)
-                   #f))
-            (else
-             (fail! string->ip6-address "too many bits in octet")))))
-
-      (def (finish!)
-        (let (bytes (if (fx= (fxand octets 1) 1) (cons byte bytes) bytes))
-          (let fini ((rest bytes) (i 15))
-            (match rest
-              ([byte . rest]
-               (u8vector-set! result i byte)
-               (fini rest (fx- i 1)))
-              (else result)))))
-
-      (let (len (length bytes))
-        (if (fx< len (fx- 16 leading))
-          (match rest
-            ([hd . rest]
-             (case hd
-               ((#\:)
-                (if have-colon?
-                  (fail! string->ip6-address "too many colons")
-                  (case octets
-                    ((1 2)
-                     (loop rest 0 0 (cons* byte 0 bytes) #t))
-                    ((3)
-                     (let* ((byte+1 (car bytes))
-                            (byte+0 (fxarithmetic-shift-right byte+1 4))
-                            (byte+1 (fxior (fxarithmetic-shift-left (fxand byte+1 #x0f) 4)
-                                           byte)))
-                       (loop rest 0 0 (cons* byte+1 byte+0 (cdr bytes)) #t)))
-                    ((4)
-                     (loop rest 0 0 bytes #t))
-                    (else
-                     (BUG string->ip6-address "unexpected number of octets" octets)))))
-               ((#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9)
-                (consume rest (fx- (char->integer hd) 48)))
-               ((#\A #\B #\C #\D #\E #\F)
-                (consume rest (fx+ 10 (fx- (char->integer hd) 65))))
-               ((#\a #\b #\c #\d #\e #\f)
-                (consume rest (fx+ 10 (fx- (char->integer hd) 97))))
-               (else
-                (fail! string->ip6-address "bad character" hd))))
-            (else
-             (finish!)))
-          (match rest
-            ([] (finish!))
-            (else
-             (fail! string->ip6-address "too many octets")))))))
-
-  (def (parse-leading rest)
-    (let loop ((rest rest) (i 0) (byte 0) (octets 0) (have-colon? #f))
-      (def (consume rest octet-expr)
-        (let (octet octet-expr)
-          (case octets
-            ((0 2)
-             (loop rest i octet (fx+ octets 1) #f))
-            ((1)
-             (let (byte (fxior octet (fxarithmetic-shift-left byte 4)))
-               (u8vector-set! result (fx+ i 1) byte)
-               (loop rest i 0 (fx+ octets 1) #f)))
-            ((3)
-             (let (byte (fxior octet (fxarithmetic-shift-left byte 4)))
-               (u8vector-set! result i (u8vector-ref result (fx+ i 1)))
-               (u8vector-set! result (fx+ i 1) byte)
-               (loop rest (fx+ i 2) 0 (fx+ octets 1) #f)))
-            (else
-             (fail! string->ip6-address "too many bits in octet")))))
-
-      (def (finish!)
-        (case octets
-          ((0 2 4)
-           (void))
-          ((1)
-           (u8vector-set! result (fx+ i 1) byte))
-          ((3)
-           (u8vector-set! result i (u8vector-ref result (fx+ i 1)))
-           (u8vector-set! result (fx+ i 1) byte))
-          (else
-           (BUG string->ip6-address "too many octets" octets str))))
-
-      (if (fx< i 16)
-        (match rest
-          ([hd . rest]
-           (case hd
-             ((#\:)
-              (cond
-               (have-colon?
-                (parse-trailing rest i))
-               ((fx= 0 i octets)
-                (match rest
-                  (['#\: . rest]
-                   (parse-trailing rest 0))
-                  (else
-                   (fail! string->ip6-address "bad starting colon"))))
-               (else
-                (case octets
-                  ((1)
-                   (u8vector-set! result (fx+ i 1) byte)
-                   (loop rest (fx+ i 2) 0 0 #t))
-                  ((2)
-                   (loop rest (fx+ i 2) 0 0 #t))
-                  ((3)
-                   (let* ((byte+1 (u8vector-ref result (fx+ i 1)))
-                          (byte+0 (fxarithmetic-shift-right byte+1 4))
-                          (byte+1 (fxior (fxarithmetic-shift-left (fxand byte+1 #x0f) 4)
-                                         byte)))
-                     (u8vector-set! result i byte+0)
-                     (u8vector-set! result (fx+ i 1) byte+1)
-                     (loop rest (fx+ i 2) 0 0 #t)))
-                  ((4)
-                   (loop rest i 0 0 #t))
-                  (else
-                   (BUG ip6->string "unexpected number of octets" octets str hd))))))
-             ((#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9)
-              (consume rest (fx- (char->integer hd) 48)))
-             ((#\A #\B #\C #\D #\E #\F)
-              (consume rest (fx+ 10 (fx- (char->integer hd) 65))))
-             ((#\a #\b #\c #\d #\e #\f)
-              (consume rest (fx+ 10 (fx- (char->integer hd) 97))))
-             (else
-              (fail! string->ip6-address "bad character" hd))))
-          (else
-           (finish!)
-           result))
-        (match rest
-          ([]
-           (finish!)
-           result)
-          (else
-           (fail! string->ip6-address "too many octets"))))))
-
-  (parse-leading (string->list str)))
+  (def (invalid)
+    (raise-bad-argument string->ip6-address "IPv6 address literal" str))
+  (def (words part)
+    (cond
+     ((string-empty? part) [])
+     ((or (string-prefix? ":" part) (string-suffix? ":" part)) (invalid))
+     (else
+      (map (lambda (word)
+             (unless (pregexp-match ip6-group-rx word) (invalid))
+             (string->number word 16))
+           (string-split part #\:)))))
+  (when (or (string-empty? str) (fx> (string-length str) 45)) (invalid))
+  (let* ((hex (if (string-index str #\.)
+                (let* ((colon (or (string-rindex str #\:) (invalid)))
+                       (start (fx1+ colon))
+                       (ip (parse-ip4-address (substring str start (string-length str)))))
+                  (def (pair-at i)
+                    (number->string (fx+ (fxarithmetic-shift-left (u8vector-ref ip i) 8)
+                                         (u8vector-ref ip (fx1+ i))) 16))
+                  (string-append (substring str 0 start) (pair-at 0) ":" (pair-at 2)))
+                str))
+         (split (alet (positions (pregexp-match-positions ip6-compression-rx hex))
+                  (caar positions)))
+         (left (words (if split (substring hex 0 split) hex)))
+         (right (if split (words (substring hex (fx+ split 2) (string-length hex))) []))
+         (gap (fx- 8 (length left) (length right))))
+    (unless (if split (fxpositive? gap) (fxzero? gap)) (invalid))
+    (let (bytes (make-u8vector 16 0))
+      (def (write-words! groups start)
+        (let loop ((rest groups) (i start))
+          (unless (null? rest)
+            (let (word (car rest))
+              (u8vector-set! bytes i (fxarithmetic-shift-right word 8))
+              (u8vector-set! bytes (fx1+ i) (fxand word 255)))
+            (loop (cdr rest) (fx+ i 2)))))
+      (write-words! left 0)
+      (write-words! right (fx- 16 (fx* 2 (length right))))
+      bytes)))
 
 (def (string->inet4-address (addr : :string))
   => InetAddress

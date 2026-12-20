@@ -158,6 +158,9 @@
 
        (declare (not interrupts-enabled))
 
+       ;; Settle allocation/GC before capturing or mutating FIFO links.
+       (##check-heap-limit)
+
        (let ((tail (macro-fifo-tail fifo)))
          (macro-fifo-next-set! tail x)
          (macro-fifo-tail-set! fifo x)

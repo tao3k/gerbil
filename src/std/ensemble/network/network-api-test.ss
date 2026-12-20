@@ -9,7 +9,9 @@
            :std/interface
            :std/io
            :std/crypto/pkey
-           :std/net/address
+            :std/net/address
+            (only-in :std/os/socket SocketConnectError? raise-socket-connect-error)
+            (only-in :std/os/error OSError-errno ECONNREFUSED ENOENT)
            :std/sync/threads
            :std/time/time
            :std/time/timeout
@@ -20,11 +22,15 @@
            ../ucan/context
            ../ucan/ext
            ../ucan/did
+           ./error
+           ./wire
            (only-in ./connection
                     NetworkConnection)
            (only-in ./connector
                     ConnectorCredentials)
-           ./handshake
+            ./handshake
+            ./capacity
+            ./listener
            ./thread)
    (export network-api-test
            (struct-out APIMonitor)
@@ -48,7 +54,7 @@
                        (network-session-finished! . finished)
                        (network-setup-complete! . confirmed)))
               (hook-count 0) (activations 0) (open-locks 0) (construction-locks 0)
-              (waits 0) (policies 0))
+              (waits 0) (policies 0) (incoming-closes 0))
           (def (absolute-import form)
             (cond
              ((pair? form) (map absolute-import form))
@@ -61,8 +67,20 @@
                   (string->symbol (string-append ":std/ensemble/network/" (substring text 2 (string-length text)))))
                  (else form))))
              (else form)))
-          (def (activate-hook form)
-            (cond
+           (def (activate-hook form)
+             (cond
+              ((and (pair? form) (eq? (car form) 'spawn-network-thread)
+                    (equal? (cadr form) '(quote network-job)))
+               `(begin ((current-network-spawn-hook)) ,form))
+              ((equal? form '(unwind-protect (socket.close)
+                              (network-retire! self.owner reservation)))
+               (set! incoming-closes (+ incoming-closes 1))
+               '(unwind-protect
+                  (begin
+                    ((current-incoming-close-hook) 'before socket)
+                    (socket.close)
+                    ((current-incoming-close-hook) 'after socket))
+                  (network-retire! self.owner reservation)))
              ((equal? form '(network-wait! self (seconds->time wait-deadline)))
               (set! waits (+ waits 1))
               `(begin ((current-network-wait-hook)) ,form))
@@ -123,16 +141,19 @@
                         (if (eof-object? form) (reverse result)
                             (loop (cons (instrument form) result))))))))
             (unless (and (= hook-count (length hooks)) (= activations 1)
-                         (= open-locks 1) (= construction-locks 1) (= waits 1) (= policies 2))
+                         (= open-locks 1) (= construction-locks 1) (= waits 1) (= policies 2)
+                         (= incoming-closes 1))
               (error "Owner source hook boundaries changed"
-                hook-count activations open-locks construction-locks waits policies))
+                hook-count activations open-locks construction-locks waits policies incoming-closes))
             (datum->syntax #'name
               `(module ,(stx-e #'name)
                  (export #t)
                  (def current-network-hook (make-parameter (lambda (stage setup candidate) (void))))
                  (def current-network-construction-hook (make-parameter (lambda (setup worker) (void))))
                  (def current-network-wait-hook (make-parameter void))
-                 (def current-network-policy-hook (make-parameter (lambda (conn seed) (void))))
+                  (def current-network-policy-hook (make-parameter (lambda (conn seed) (void))))
+                   (def current-network-spawn-hook (make-parameter void))
+                  (def current-incoming-close-hook (make-parameter (lambda (stage socket) (void))))
                  ,@forms)))))))
 
    (api-owner-fault-module api-owner-fault "network.ss")
@@ -420,6 +441,257 @@
 
    (def network-api-test
      (test-suite "Public ensemble networks, renewable leases and authorized streams"
+       (test-case "public connect preserves final setup origin and original OS details"
+         (call-with-api-networks 'unix
+           (lambda ((a : Network) (b : Network) ma mb address start)
+             (let* ((caller (start (lambda ()
+                                    (with-catch identity
+                                      (lambda () (a.connect! (b.host) [(address "absent")]))))))
+                    (failure (thread-join!/error caller 8 'stuck)))
+               (check failure ? EstablishmentError?)
+               (check (EstablishmentError-code failure) => 'connect)
+               (check (EstablishmentError-cause failure) ? SocketConnectError?)
+               (check (OSError-errno (EstablishmentError-cause failure)) => ENOENT)
+               (check (a.connections) => [])))))
+
+       (test-case "public connect and open preserve unclassified callback failure identity"
+         (for-each
+          (lambda (stage)
+            (for-each
+             (lambda (failure)
+               (call-with-api-networks 'unix
+                 (lambda ((a : Network) (b : Network) (ma : APIMonitor) mb address start)
+                   (let ((addr (b.listen! (address "callback-origin"))) (calls 0))
+                     (def (fail object)
+                       (set! calls (+ calls 1))
+                       (raise failure))
+                     (when (eq? stage 'connect) (set! ma.connection-hook fail))
+                     (let* ((conn (and (eq? stage 'open) (a.connect! (b.host) [addr])))
+                            (_ (when conn (set! ma.stream-hook fail)))
+                            (caller
+                             (start (lambda ()
+                                      (with-catch (lambda (e) ['raised e])
+                                        (lambda ()
+                                          (if conn
+                                            (Connection-open-stream! conn "/public/provenance/v0")
+                                            (a.connect! (b.host) [addr])))))))
+                            (result (thread-join!/error caller 8 'stuck)))
+                       (check (car result) => 'raised)
+                       (check-eq? (cadr result) failure)
+                       (check (EstablishmentError? (cadr result)) => #f)
+                       (check calls => 1))))))
+             [(Timeout "callback deadline")
+              (with-catch identity (lambda () (raise-socket-connect-error callback-test ECONNREFUSED)))
+              #f]))
+          '(connect open)))
+
+        (test-case "incoming spawn failure retains capacity through unlocked socket cleanup"
+          (for-each
+            (lambda (failure)
+              (call-with-api-networks 'unix
+                (lambda ((a : Network) (b : Network) ma mb address start)
+                  (using ((impl (interface-instance-object b) :- fault#EnsembleNetwork)
+                          (server (stream-listen (address "incoming-spawn-failure")) :- ServerSocket))
+                    (unwind-protect
+                      (using (client (stream-connect (server.address)) :- StreamSocket)
+                        (unwind-protect
+                          (using (socket (server.accept) :- StreamSocket)
+                            (let ((claimed? #f) (control (APIMonitor)) (closings []) (worker #f))
+                              (unwind-protect
+                                (begin
+                                  ;; Exercise accept!'s failure boundary with a real accepted
+                                  ;; socket, without making the fixture's listener worker fatal.
+                                  (set! worker
+                                    (start
+                                      (lambda ()
+                                        (parameterize
+                                          ((fault#current-network-spawn-hook (lambda () (raise failure)))
+                                           (fault#current-incoming-close-hook
+                                             (lambda (stage socket)
+                                               (set! closings (cons stage closings))
+                                               (api-record! control stage #t)
+                                               (api-await control
+                                                 (if (eq? stage 'before) 'close 'retire)
+                                                 (lambda (_) #t)))))
+                                          (with-catch
+                                            (lambda (e) (vector 'raised e))
+                                            (lambda ()
+                                              (fault#network-accept! impl
+                                                (Listener owner: impl.acceptor socket: server address: (server.address))
+                                                socket (lambda () (set! claimed? #t)))
+                                              (vector 'returned #f)))))))
+                                  (api-await control 'before (lambda (_) #t))
+                                  (check claimed? => #t)
+                                  (for-each
+                                    (lambda (stage)
+                                      (when (eq? stage 'after)
+                                        (api-record! control 'close #t)
+                                        (api-await control 'after (lambda (_) #t)))
+                                      ;; A bounded independent probe proves close is outside
+                                      ;; the Network mutex, not just that counters look right.
+                                      (check
+                                        (thread-join!/error
+                                          (start
+                                            (lambda ()
+                                              (do-with-lock impl.mutex
+                                                (do-with-lock impl.owner.mutex
+                                                  (check (length impl.owner.pending) => 1)
+                                                  (check (fault#NetworkReservation-socket (car impl.owner.pending)) => #f))
+                                                (do-with-lock impl.owner.connections.mutex
+                                                  [impl.owner.connections.total impl.owner.connections.inbound]))))
+                                          2)
+                                        => [1 1])
+                                      (check (fault#network-reserve! impl.owner #f 100) => #f))
+                                    '(before after))
+                                  (api-record! control 'retire #t)
+                                  (check (thread-join!/error worker 5) => (vector 'raised failure))
+                                  (check closings => '(after before))
+                                  (check impl.owner.pending => [])
+                                  (check impl.owner.connections.total => 0)
+                                  (check impl.owner.connections.inbound => 0)
+                                  (check (thread-join!/error
+                                           (start (lambda () (client.recv (make-u8vector 1)))) 2)
+                                         => 0)
+                                  (let (next (fault#network-reserve! impl.owner #f 100))
+                                    (check next ? fault#NetworkReservation?)
+                                    (fault#network-retire! impl.owner next)))
+                                (begin
+                                  (api-record! control 'close #t)
+                                  (api-record! control 'retire #t)
+                                  (when worker (thread-join!/error worker 5))
+                                  (unless claimed? (socket.close))))))
+                          (client.close)))
+                      (server.close))))
+                (lambda (host context monitor config: config limits: limits)
+                  (fault#new-network host context monitor config: config
+                    limits: (NetworkLimits total-connections: 1 inbound-connections: 1
+                                           connection-limits: (NetworkLimits-connection-limits limits))))))
+            [#f 'incoming-spawn-failure]))
+
+        (test-case "outgoing spawn failure and advisory rejection restore private capacity"
+          (call-with-api-networks 'unix
+            (lambda ((a : Network) (b : Network) ma mb address start)
+              (using (impl (interface-instance-object a) :- fault#EnsembleNetwork)
+                (let (addr (b.listen! (address "aggregate-failure")))
+                  (parameterize ((fault#current-network-spawn-hook (lambda () (raise #f))))
+                    (check-exception (a.connect! (b.host) [addr]) not))
+                  (check impl.owner.connections.total => 0)
+                  (check (impl.sessions.length) => 0)
+                  (APIMonitor-connection?-set! ma #f)
+                  (check-exception (a.connect! (b.host) [addr])
+                                   (lambda (e) (and (AdmissionRefused? e)
+                                                    (eqv? (AdmissionRefused-reason e) reason-refused))))
+                  (check impl.owner.connections.total => 0)
+                  (APIMonitor-connection?-set! ma #t)
+                  (APIMonitor-allow-hook-set! ma (lambda (peer direction) (raise #f)))
+                  (check-exception (a.connect! (b.host) [addr]) not)
+                  (check impl.owner.connections.total => 0)
+                  (APIMonitor-allow-hook-set! ma (lambda (peer direction) (void)))
+                  (let (short (impl.context.grant! DELEGATE (a.host) (a.host) proto:/network/connect
+                                                   (+ (current-time-seconds) 10)))
+                    (check-exception (a.connect! (b.host) [addr] short)
+                                     (lambda (e) (and (AuthorizationFailure? e)
+                                                      (eqv? (AuthorizationFailure-reason e) reason-no-credentials)))))
+                  (check impl.owner.connections.total => 0)
+                  (check (a.connect! (b.host) [addr]) ? Connection?)
+                  (api-close! a b)
+                  (check impl.owner.connections.total => 0))))
+            (lambda (host context monitor config: config limits: limits)
+              (fault#new-network host context monitor config: config
+                limits: (NetworkLimits total-connections: 1
+                                       connection-limits: (NetworkLimits-connection-limits limits))))))
+
+        (test-case "a default standalone stream accepts a shorter grant on both peers"
+          (call-with-api-networks 'unix
+            (lambda ((a : Network) (b : Network) ma mb address start)
+              (let* ((addr (b.listen! (address "short-stream")))
+                     (protocol "/stream/short")
+                     (expiry (+ (current-time-seconds) 14)))
+                (using ((conn (a.connect! (b.host) [addr]) : Connection)
+                        (ctx (slot-ref (interface-instance-object a) 'context) : CapabilityContext)
+                        (parent (ctx.grant! DELEGATE (b.host) (a.host) protocol expiry subject: (b.host)) : Token)
+                        (out (conn.open-stream! protocol parent) : Stream)
+                        (in (api-await mb 'stream-open (lambda ((s : Stream)) (= (s.id) (out.id)))) : Stream))
+                  (check (out.expire) => expiry)
+                  (check (in.expire) => expiry)
+                  (check-exception (conn.open-stream! protocol parent expire: (1+ expiry))
+                                   AuthorizationFailure?)
+                  (check-exception (conn.open-stream! protocol parent ttl: 60) AuthorizationFailure?)
+                  (using (linked (conn.open-stream! protocol parent lease: 'connection) : Stream)
+                    (check (>= (linked.expire) (conn.expire)) => #t)))))))
+
+        (test-case "aggregate charges survive pending work, reuse, publication and callback cleanup"
+          (call-with-api-networks 'unix
+            (lambda ((a : Network) (b : Network) ma mb address start)
+              (using ((impl (interface-instance-object a) :- fault#EnsembleNetwork)
+                      (remote (interface-instance-object b) :- fault#EnsembleNetwork))
+                (let ((control (APIMonitor)) (addr (b.listen! (address "aggregate"))))
+                  (APIMonitor-allow-hook-set! ma
+                    (lambda (peer direction)
+                      (api-record! control 'pending #t)
+                      (api-await control 'allow (lambda (_) #t))))
+                  (APIMonitor-stream-allow-hook-set! ma
+                    (lambda (peer protocol direction)
+                      (api-record! control 'stream-pending #t)
+                      (api-await control 'stream-allow (lambda (_) #t))))
+                  (APIMonitor-stream-close-hook-set! ma
+                    (lambda (stream)
+                      (api-record! control 'stream-closing #t)
+                      (api-await control 'stream-retire (lambda (_) #t))))
+                  (APIMonitor-close-hook-set! ma
+                    (lambda (conn)
+                      (api-record! control 'connection-closing #t)
+                      (api-await control 'connection-retire (lambda (_) #t))))
+                  (unwind-protect
+                    (let (caller (start (lambda () (a.connect! (b.host) [addr]))))
+                      (api-await control 'pending (lambda (_) #t))
+                      (do-with-lock impl.owner.connections.mutex
+                        (check impl.owner.connections.total => 1)
+                        (check impl.owner.connections.outbound => 1))
+                      (let (joiner (start (lambda () (a.connect! (b.host) [addr]))))
+                        (api-record! control 'allow #t)
+                        (using (conn (thread-join!/error caller 8) :- Connection)
+                          (check (eq? conn (thread-join!/error joiner 8)) => #t)
+                          (check (eq? conn (a.connect! (b.host) [])) => #t)
+                          (do-with-lock impl.owner.connections.mutex
+                            (check impl.owner.connections.total => 1))
+                          (do-with-lock remote.owner.connections.mutex
+                            (check remote.owner.connections.inbound => 1))
+                          (let (opening (start (lambda () (conn.open-stream! "/capacity/v0"))))
+                            (api-await control 'stream-pending (lambda (_) #t))
+                            (do-with-lock impl.owner.streams.mutex
+                              (check impl.owner.streams.outbound => 1))
+                             (check-exception (conn.open-stream! "/capacity/refused/v0") ResourceLimitExceeded?)
+                            (api-record! control 'stream-allow #t)
+                            (using (stream (thread-join!/error opening 8) :- Stream)
+                              (stream.close)
+                              (api-await control 'stream-closing (lambda (_) #t))
+                              (do-with-lock impl.owner.streams.mutex
+                                (check impl.owner.streams.total => 1))
+                               (check-exception (conn.open-stream! "/capacity/cleanup/v0") ResourceLimitExceeded?)
+                              (api-record! control 'stream-retire #t)))
+                          (conn.close)
+                          (api-await control 'connection-closing (lambda (_) #t))
+                          (do-with-lock impl.owner.connections.mutex
+                            (check impl.owner.connections.total => 1))
+                           (check-exception (a.connect! (b.host) [addr]) ResourceLimitExceeded?)
+                          (api-record! control 'connection-retire #t)
+                          (api-close! a b)
+                          (check impl.owner.connections.total => 0)
+                          (check remote.owner.connections.total => 0)
+                          (check impl.owner.streams.total => 0)
+                          (check remote.owner.streams.total => 0))))
+                    (begin
+                      (api-record! control 'allow #t)
+                      (api-record! control 'stream-allow #t)
+                      (api-record! control 'stream-retire #t)
+                      (api-record! control 'connection-retire #t))))))
+            (lambda (host context monitor config: config limits: limits)
+              (fault#new-network host context monitor config: config
+                limits: (NetworkLimits total-connections: 1 inbound-connections: 1 outbound-connections: 1
+                                       total-streams: 1 inbound-streams: 1 outbound-streams: 1
+                                       connection-limits: (NetworkLimits-connection-limits limits))))))
+
        (test-case "public connection capability protocol constants"
          (check proto:/network/connect/v0 => "/network/connect/v0")
          (check-eq? proto:/network/connect proto:/network/connect/v0))
@@ -664,7 +936,7 @@
            (lambda ((a : Network) (b : Network) ma mb address start)
              (using (impl (interface-instance-object a) :- fault#EnsembleNetwork)
                (let (addr (b.listen! (address "policy-capacity")))
-                 (check-exception (a.connect! (b.host) [addr] lease: 'renewable) IOError?)
+                  (check-exception (a.connect! (b.host) [addr] lease: 'renewable) ResourceLimitExceeded?)
                  (do-with-lock impl.mutex
                    (check (impl.sessions.ref (b.host) #f) => #f)
                    (check impl.jobs => [])
@@ -672,8 +944,8 @@
                      (check impl.owner.generation => 0)))
                  (let* ((conn (a.connect! (b.host) [addr]))
                         (before (Connection-expire conn)))
-                   (check-exception (a.connect! (b.host) [] lease: 'renewable) IOError?)
-                   (check-exception (a.connect! (b.host) [] expire: (+ before 1)) IOError?)
+                    (check-exception (a.connect! (b.host) [] lease: 'renewable) ResourceLimitExceeded?)
+                    (check-exception (a.connect! (b.host) [] expire: (+ before 1)) ResourceLimitExceeded?)
                    (check-eq? (a.connect! (b.host) []) conn)
                    (check (Connection-expire conn) => before)
                    (do-with-lock impl.mutex
@@ -778,12 +1050,21 @@
                (lambda ((a : Network) (b : Network) ma mb address start)
                  (let (addr (b.listen! (address "server")))
                    (APIMonitor-connection?-set! ma #f)
-                   (check-exception (a.connect! (b.host) [addr]) IOError?)
+                   (check-exception (a.connect! (b.host) [addr])
+                                    (lambda (e) (and (AdmissionRefused? e)
+                                                     (eqv? (AdmissionRefused-reason e) reason-refused))))
                    (check (APIMonitor-events ma) => [])
                    (APIMonitor-connection?-set! ma #t)
                    (let (conn (a.connect! (b.host) [addr]))
+                     (APIMonitor-stream?-set! ma #f)
+                     (check-exception (Connection-open-stream! conn "/public/local-refused/v0")
+                                      (lambda (e) (and (AdmissionRefused? e)
+                                                       (eqv? (AdmissionRefused-reason e) reason-refused))))
+                     (APIMonitor-stream?-set! ma #t)
                      (APIMonitor-stream?-set! mb #f)
-                     (check-exception (Connection-open-stream! conn "/public/refused/v0") IOError?)
+                     (check-exception (Connection-open-stream! conn "/public/refused/v0")
+                                      (lambda (e) (and (AdmissionRefused? e)
+                                                       (eqv? (AdmissionRefused-reason e) reason-refused))))
                      (APIMonitor-stream?-set! mb #t)
                      (APIMonitor-stream-hook-set! mb
                        (lambda (stream)
@@ -795,7 +1076,7 @@
                      (let (result (with-catch identity
                                               (lambda () (Connection-open-stream! conn "/public/rejected/v0"))))
                        (if (Stream? result)
-                         (check-exception (Reader-read (Stream-reader result) (make-u8vector 1) 0 1 1) Closed?)
+                         (check-exception (Reader-read (Stream-reader result) (make-u8vector 1) 0 1 1) AdmissionRefused?)
                          (check result ? IOError?)))
                      (api-await mb 'stream-rejected (lambda (s) #t))
                      (APIMonitor-stream-hook-set! mb void)
@@ -809,6 +1090,37 @@
                        (check buffer => #u8(42))))))))
            '(unix tls)))
 
+       (test-case "public connect retains the last authenticated wire rejection after credential exhaustion"
+         (for-each
+           (lambda (reason)
+             (call-with-api-networks 'unix
+               (lambda ((a : Network) (b : Network) ma mb address start)
+                 (using ((impl (interface-instance-object b) :- fault#EnsembleNetwork)
+                         (listener (stream-listen (address "reject")) :- ServerSocket))
+                   (unwind-protect
+                     (let (worker
+                           (start
+                            (lambda ()
+                              (using (socket (listener.accept) :- StreamSocket)
+                                (unwind-protect
+                                  (let (now (current-time-seconds))
+                                    (using (candidate (make-handshake socket impl.context (b.host) (a.host)
+                                                                      DIRECTION-IN now (+ now 8) 0) :- Handshake)
+                                      (check (handshake-identify! candidate) => #t)
+                                      (check (handshake-authenticate! candidate) => #t)
+                                      (check (handshake-reject! candidate reason) => #f)))
+                                  (socket.close))))))
+                       (check-exception (a.connect! (b.host) [(listener.address)])
+                                        (lambda (e) (and (AuthorizationFailure? e)
+                                                         (eqv? (AuthorizationFailure-reason e) reason)
+                                                         (equal? (Error-irritants e) [reason: reason (b.host)]))))
+                       (thread-join!/error worker 8)
+                       (check (a.peers) => [])
+                       (check (APIMonitor-events ma) => []))
+                     (listener.close))))
+               fault#new-network))
+           [reason-auth-failed reason-lifetime]))
+
        (test-case "local stream callback exception identity, including false, and callback-safe close"
          (call-with-api-networks 'unix
            (lambda ((a : Network) (b : Network) ma mb address start)
@@ -816,6 +1128,11 @@
                     (conn (a.connect! (b.host) [addr])))
                (for-each
                  (lambda (failure)
+                   (APIMonitor-stream-allow-hook-set! ma
+                     (lambda (peer protocol direction) (raise failure)))
+                   (check-exception (Connection-open-stream! conn "/public/advisory-callback/v0")
+                                    (lambda (e) (eq? e failure)))
+                   (APIMonitor-stream-allow-hook-set! ma (lambda (peer protocol direction) (void)))
                    (APIMonitor-stream-hook-set! ma
                      (lambda (stream) (Stream-close stream) (raise failure)))
                    (check-eq? (with-catch identity

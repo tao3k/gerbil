@@ -12,6 +12,15 @@
 
 (def did-test
   (test-suite "DID utilities"
+    (test-case "canonical admission predicate rejects aliases and malformed encodings"
+      (def did "did:key:u7QG0we2qQbcUezEnguPAkDNCNxlPEH-cLRXWVCYdokueLA")
+      (check (canonical-did? did) => #t)
+      (for-each
+       (lambda (value) (check (canonical-did? value) => #f))
+       [#f 42 "*" "" "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+        "did:key:u7QG0we2qQbcUezEnguPAkDNCNxlPEH-cLRXWVCYdokueLB"
+        (string-append did "=") (string-append did "!")
+        (string-append "did:key:u7QI" (substring did 12 55))]))
     (test-case "test vector"
       (def test-pubkey-hex
         "b4c1edaa41b7147b312782e3c090334237194f107f9c2d15d654261da24b9e2c")
@@ -100,7 +109,8 @@
        (for-each
         (lambda (byte)
           (def bytes (make-u8vector 32 byte))
-          (def canonical (public-key-bytes->did DID-KEY-ED25519-code bytes))
+           (def canonical (public-key-bytes->did DID-KEY-ED25519-code bytes))
+           (check (canonical-did? canonical) => #t)
           (check (eq? (normalize-did canonical) canonical) => #t)
           (check (normalize-did
                   (string-append "did:key:z"

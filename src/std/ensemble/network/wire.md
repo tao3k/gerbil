@@ -7,8 +7,7 @@ no socket I/O, token deserialization, clock access, or protocol state machine.
 The current transport uses HELLO version 1, including lease modes and dedicated
 stream reauthorization tags. The [handshake](handshake.ss) and
 [connection runtime](connection.ss) implement establishment and renewal; this module
-supplies their codecs. [renewal-plan.md](renewal-plan.md) preserves the design handoff,
-not the current implementation status.
+supplies their codecs. See [renewal.md](renewal.md) for the implemented protocol.
 
 ## Envelope API
 

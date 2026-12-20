@@ -1,10 +1,11 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; ensemble network interface
-(import :std/io/interface
+(import :std/io/interface/base
+        :std/io/interface/socket
         :std/number/misc
         :std/time/timeout
-        :std/net/address
+        :std/net/address/types
         (only-in :std/os/device
                  DIRECTION-IN
                  DIRECTION-OUT)
@@ -75,6 +76,11 @@
   ;; returns a list of open connections
   (connections)
   => (List @Connection)
+
+  ;; Active admitted streams as StreamInfo values from ./snapshot. Includes
+  ;; application and actor transport streams; no live Stream handles escape.
+  (streams)
+  => :list
 
   ;; current listening addresses
   ;; returns a list of addresses the network is listening to

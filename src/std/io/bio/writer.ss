@@ -31,14 +31,15 @@
 
 (def (bio-write-uint (bio : basic-output-buffer) (uint : :integer) (len : :fixnum))
   => :fixnum
-  (let* ((buf bio.buf)
-         (buflen (u8vector-length buf)))
-    (let again ()
-      => :fixnum
+  (let again ()
+    => :fixnum
+    ;; Draining a memory writer replaces its buffer and preserves its contents.
+    (let* ((buf bio.buf)
+           (buflen (u8vector-length buf)))
       (let* ((whi bio.whi)
              (whi+len (fx+ whi len)))
         (cond
-         ((fx< whi+len buflen)
+         ((fx<= whi+len buflen)
           (let loop ((whi whi :- :fixnum)
                      (shift (fx- (fxarithmetic-shift-left len 3) 8) :- :fixnum))
             => :fixnum
@@ -113,10 +114,10 @@
 
 (def (bio-write-varuint (bio : basic-output-buffer) (uint : :integer) (max-bits : :fixnum))
   => :fixnum
-  (let* ((buf bio.buf)
-         (buflen (u8vector-length buf)))
-    (let loop ((whi bio.whi :- :fixnum) (uint uint :- :integer) (wrote 0 :- :fixnum))
-      => :fixnum
+  (let loop ((whi bio.whi :- :fixnum) (uint uint :- :integer) (wrote 0 :- :fixnum))
+    => :fixnum
+    (let* ((buf bio.buf)
+           (buflen (u8vector-length buf)))
       (cond
        ((fx< whi buflen)
         (if (> uint #x7f)

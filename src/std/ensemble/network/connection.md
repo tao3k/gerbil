@@ -48,7 +48,8 @@ Its implementation fields are not public mutation or lifecycle controls.
 
 | Internal helper | Contract |
 | --- | --- |
-| `make-network-connection(network, monitor, candidate, config, limits)` | Capture socket addresses while usable and construct a parent with its service thread. Do not consume the candidate socket or start framed IO. Return the concrete implementation, not its interface view. |
+| `make-network-connection(network, monitor, candidate, config, limits, capacity = #f)` | Capture socket addresses while usable and construct a parent with its service thread. Do not consume the candidate socket or start framed IO. The optional private `NetworkCapacity` shares stream accounting across a Network; omission preserves standalone fixtures. Return the concrete implementation, not its interface view. |
+| `connection-streams(connection)` | Snapshot admitted live streams under parent → input → output locks. No live handles; pending/aborted/retired/expired entries are excluded. Network drops its registry lock before collecting. |
 | `connection-activate!(connection)` | Require the candidate's confirmed phase, protect renewal capacity for adaptive candidates, consume its final socket with the initial authenticated expiration, install connection IO policy, associate the public owner, and start framed workers with the physical role and zero initial OPEN marks. Preserve pre-activation policy/seed. |
 | `connection-shutdown!(connection)` | Close before joining parent, admission/notification and renewal workers outside locks. After the complete join barrier, retire released renewal owners/operations and completed openings, including owners that outlived service. Finish eligible stream-close notifications before Network emits connection-close; suppress only the exact retained parent-close failure and report distinct cleanup failures. Never self-join. |
 
@@ -95,7 +96,10 @@ capacity before token decoding/verification or callbacks. The reader validates a
 reads one bounded frame, then decodes its outer OPEN fields; cryptographic/context
 work runs on a named joinable admission worker. At incoming capacity it queues a
 mandatory OPEN-REJECT with `reason-limit` instead of waiting for capacity or starting
-another worker. Local capacity refusal fails only the new call.
+another worker. Local capacity refusal fails only the new call with
+[`ResourceLimitExceeded`](error.md), an `IOError` subclass. Peer `reason-limit`
+OPEN rejection, RESET and renewal failures use this type when translated to local
+exceptions; their wire codes and cleanup are unchanged.
 
 Each admitted opening has one marked `spawn-network-thread` worker. Its handle is published under
 the parent mutex before its initial gate permits external work. That same worker
@@ -103,11 +107,12 @@ performs admission, open notification, acceptance waits, terminal waiting and th
 eligible close notification. It can outlive the initiating call and remains owned
 after admission succeeds; no worker is created per callback or application IO.
 
-In fixed/default mode the required stream expiration is resolved once at local
-`open-stream!` entry:
-nonfalse `expire:` takes precedence over `ttl:`, otherwise use the independent
-`NetworkConfig.stream-ttl` default of 3600 seconds. Both overrides retain their
-argument contracts; the resolved target must be a future u64 Unix-second value.
+For a standalone stream, `open-stream!` captures the target at entry.
+Explicit `expire:` or `ttl:` requires full coverage, with `expire:` taking
+precedence. With neither override, `NetworkConfig.stream-ttl` (default 3600
+seconds) sets the preferred expiry. The minimum sent in OPEN is the earlier
+of that expiry and the setup deadline. The recipient chooses the longest
+trusted proof covering this minimum and both peers install its signed expiry.
 The stream-open deadline is independently captured from `stream-open-timeout`
 (default 10 seconds), at local call entry or incoming reservation. Preparation,
 queueing, acceptance and callbacks consume that one deadline; progress never
@@ -116,7 +121,7 @@ and stream authorization after waits/asynchronous results and at selection/dispa
 
 Stream authority is opener-to-recipient INVOKE authority for the protocol. A
 supplied `auth` is a DELEGATE parent; otherwise generation uses context policy.
-The recipient validates identity/capability/trust and full requested lifetime,
+The recipient validates identity, capability, trust, and the minimum on the wire,
 selecting longest-expiration-first with stable ties and replying with the
 **original bundle index**. Initial OPEN has no extra stream headroom requirement or
 reciprocal stream credential for response DATA. `Stream.expire` is the selected
@@ -125,8 +130,9 @@ either lease or connection closure. Opening a longer-lived stream never renews
 the connection.
 
 Linked OPEN instead captures the current installed connection expiration as its
-strict initial target, using adaptive finite protocol credentials and the version-1
-OPEN mode byte. It is legal on a fixed connection and does not enable automatic
+preferred grant expiry. It offers adaptive finite protocol credentials covering
+the earlier of that expiry and the OPEN deadline. The version-1 OPEN mode byte
+selects linked renewal. It is legal on a fixed connection and does not enable automatic
 connection renewal. A linked `RenewalScope` is created at accepted IO registration:
 validated ACCEPT receipt for the opener, **writer ACCEPT selection** for the callee.
 The callee can therefore handle renewal before ACCEPT output release and subsequent
@@ -714,7 +720,7 @@ limits. Neither form permits bypassing the public admission/ID lifecycle.
 A local capacity refusal returns `#f` without disturbing existing work. If
 `mandatory?` is true, inability to fit the payload ceiling or either aggregate
 budget closes a **raw standalone** scheduler, aborts registered streams, and raises
-`Closed`. A parent-owned scheduler instead marks closed and raises without that
+`ResourceLimitExceeded`. A parent-owned scheduler instead marks closed and raises without that
 synchronous cleanup, so parent close reaches the transport first. Invalid types, IDs or
 sizes raise `IOError`; they are not capacity refusals.
 
@@ -833,8 +839,8 @@ explicit work references. Stale-head removal happens only during selection.
 StreamIO to the bounded stream registry. The parent must establish acceptance wire
 ordering before registration: the public owner registers at validated ACCEPT receipt
 or incoming ACCEPT selection, before later output can overtake it. Registering a
-stream alone is not OPEN admission. Duplicate IDs or duplicate IO instances and a
-full `total-streams` registry raise `IOError`.
+stream alone is not OPEN admission. Duplicate IDs or duplicate IO instances raise
+`IOError`; a full `total-streams` registry raises `ResourceLimitExceeded`.
 
 `connection-scheduler-next!(scheduler)` returns a `ConnectionWork` or `#f`. Only one
 frame can be in flight across DATA and control traffic. Until it is released,

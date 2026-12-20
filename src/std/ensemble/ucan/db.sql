@@ -8,6 +8,7 @@ CREATE TABLE ucan_tokens (
   -- 0: saved token, 1: input anchor, 2: output anchor (ucan-db-kind-*).
   kind INTEGER NOT NULL CHECK (kind IN (0, 1, 2)),
   token BLOB NOT NULL,
+  signing_version INTEGER NOT NULL DEFAULT 2,
   expire INTEGER NOT NULL,
   PRIMARY KEY (kind, token)
 ) WITHOUT ROWID;

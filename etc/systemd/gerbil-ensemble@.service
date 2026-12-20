@@ -1,0 +1,17 @@
+[Unit]
+Description=Gerbil Ensemble Server %i
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/gerbil/ensemble/systemd/%i.env
+RuntimeDirectory=gerbil-ensemble-%i
+Delegate=yes
+ExecStart=/usr/bin/env gerbil ensemble server run-image --operator ${OPERATOR_DID} -- %i ${IMAGE} --cidfile=%t/gerbil-ensemble-%i/container.id --cgroups=split $PODMAN_OPTIONS
+ExecStop=podman stop --ignore --time 60 --cidfile=%t/gerbil-ensemble-%i/container.id
+KillMode=mixed
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

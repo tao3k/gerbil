@@ -22,18 +22,24 @@
    (reject-first? : :boolean := #f)
    (close-self? : :boolean := #f)
    (fail-accept? : :boolean := #f)
+   (claim-before-failure? : :boolean := #f)
+   (accept-error : :t := 'listener-owner-failed)
    (fail-closed? : :boolean := #f)
    (closed-count : :fixnum := 0))
   final: #t)
 
 (def (test-owner-accept! (self : TestListenerMonitor)
                          (listener : Listener)
-                         (socket : StreamSocket))
+                         (socket : StreamSocket)
+                         (claim! : :procedure))
   => :boolean
   (cond
    (self.fail-accept?
-    (when self.close-self? (listener-close! listener))
-     (raise 'listener-owner-failed))
+     (when self.claim-before-failure?
+       (claim!)
+       (set! self.accepted (cons socket self.accepted)))
+     (when self.close-self? (listener-close! listener))
+     (raise self.accept-error))
    (self.close-self?
     (listener-close! listener)
     (thread-send self.thread ['declined self listener])
@@ -408,6 +414,24 @@
                                  (lambda (e) (eq? e 'listener-owner-failed)))
                  (check (test-listener-close listener) => (void)))))))
        '(#f #t)))
+
+    (test-case "claimed admission failures leave socket cleanup exclusively with owner"
+      (for-each
+        (lambda (failure)
+          (test-listener-fixture
+            (lambda ((owner : TestListenerMonitor))
+              (set! owner.fail-accept? #t)
+              (set! owner.claim-before-failure? #t)
+              (set! owner.accept-error failure)
+              (using (listener (test-listener-open owner (InetAddress localhost4 0)) : Listener)
+                (using (client (test-listener-client owner listener) : StreamSocket)
+                  (test-listener-notified owner listener 1)
+                  (check-exception (network-thread-join! listener.worker 5)
+                                   (lambda (e) (eq? e failure)))
+                  (check (length owner.accepted) => 1)
+                  ;; Listener finalization must not close an explicitly claimed socket.
+                  (test-listener-bytes client (car owner.accepted)))))))
+        [#f 'listener-owner-failed]))
 
     (test-case "close ignores owner cleanup failure while explicit join preserves it"
       (test-listener-fixture

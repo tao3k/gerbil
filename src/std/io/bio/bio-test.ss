@@ -2,6 +2,7 @@
 ;;; © vyzo
 ;;; Buffered IO tests
 (import :std/test
+        :std/interface
         :std/error
         :std/iter
         :std/misc/ports
@@ -10,6 +11,7 @@
         ./types
         (only-in ./cache buffer-cache.get buffer-cache.put!)
         ./port
+        (only-in ./reader bio-read-string-utf8-generic)
         ./api)
 (export bio-input-test
         bio-output-test
@@ -26,6 +28,12 @@
 
 (def (open-string-buffered-reader input)
   (open-buffered-reader (string->utf8 input)))
+
+(defstruct FailingCloseSink (failure (closes : :fixnum := 0)))
+
+(implement Writer FailingCloseSink
+  (write (lambda (self input start end) (raise self.failure)))
+  (close (lambda (self) (set! self.closes (fx+ self.closes 1)))))
 
 (def bio-input-test
   (test-suite "buffered reader"
@@ -218,6 +226,64 @@
         (check (BufferedReader-read-u8 reader) => 42)
         (check (get-memory-output-u8vector writer) => #u8())))
 
+    (test-case "generic varuint rejects premature EOF"
+      ;; Memory buffers shorter than max-bits/8 select the generic reader.
+      (for-each
+       (lambda (bytes)
+         (let (brd (open-buffered-reader bytes))
+           (check-exception (BufferedReader-read-varuint brd) io-error?)))
+       (list #u8() #u8(128) #u8(128 128)))
+      (let (brd (open-buffered-reader #u8(128 1)))
+        (check (BufferedReader-read-varuint brd) => 128)))
+
+    (test-case "byte-counted UTF-8 input"
+      (for-each
+       (lambda (open-reader)
+         (for-each
+          (lambda (text)
+            (let* ((bytes (string->utf8 text))
+                   (brd (open-reader (u8vector-append bytes #u8(42)))))
+              (check (BufferedReader-read-string-utf8-bytes brd (u8vector-length bytes)) => text)
+              (check (BufferedReader-read-u8 brd) => 42)
+              (BufferedReader-close brd)))
+          (list "" "ascii" "café 中文 \U0001F600"))
+         (for-each
+          (lambda (sample)
+            (let* ((bytes (car sample))
+                   (brd (open-reader (u8vector-append bytes #u8(42)))))
+              (check (BufferedReader-read-string-utf8-bytes brd (u8vector-length bytes))
+                     => (cdr sample))
+              (check (BufferedReader-read-u8 brd) => 42)
+              (BufferedReader-close brd)))
+          (list (cons #u8(255) (string #\xfffd))
+                (cons #u8(194 65) (string #\xfffd #\A))
+                (cons #u8(226 130) (string #\xfffd))))
+         (for-each
+          (lambda (bytes)
+            (let (brd (open-reader bytes))
+              (check-exception
+               (BufferedReader-read-string-utf8-bytes brd (+ 1 (u8vector-length bytes)))
+               premature-end-of-input-error?)
+              (BufferedReader-close brd)))
+          (list #u8() #u8(65) #u8(226 130))))
+       (list open-buffered-reader
+             (lambda (bytes)
+               (open-buffered-reader (Reader (open-buffered-reader bytes)) 1))
+             (lambda (bytes)
+               (open-input-port-buffered-reader (open-input-u8vector bytes))))))
+
+    (test-case "string input preserves destination offset"
+      (for-each
+       (lambda (read-string)
+         (let ((brd (open-string-buffered-reader "é\U0001F600x"))
+               (buf (make-string 5 #\.))
+               (chars (box 0)))
+           (check (read-string brd buf 1 3 2 chars) => 2)
+           (check (unbox chars) => 2)
+           (check buf => ".é\U0001F600..")
+           (check (BufferedReader-read-char-utf8 brd) => #\x)))
+       (list BufferedReader-read-string-utf8 bio-read-string-utf8-generic)))
+
     (test-case "char input"
       (let* ((input "the quick brown fox jumped over the lazy dog")
              (brd (open-string-buffered-reader input)))
@@ -287,6 +353,19 @@
 
 (def bio-output-test
   (test-suite "buffered writer"
+    (test-case "close preserves drain failures including false"
+      (for-each
+       (lambda (failure)
+         (let* ((sink (FailingCloseSink failure: failure))
+                (writer (open-buffered-writer (Writer sink) 16)))
+           (BufferedWriter-write-u8 writer 42)
+           (check (with-catch (lambda (e) (list e))
+                    (lambda () (BufferedWriter-close writer) 'not-raised))
+                  => (list failure))
+           (check (FailingCloseSink-closes sink) => 1)
+           (BufferedWriter-close writer)
+           (check (FailingCloseSink-closes sink) => 1)))
+       (list #f 'drain-failed)))
     (test-case "u8vector output"
       (let* ((u8v (make-test-u8vector 1024))
              (bwr (open-buffered-writer #f 128)))

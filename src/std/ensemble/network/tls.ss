@@ -7,12 +7,13 @@
         :std/crypto/pkey
         :std/encoding/base32
         :std/ffi
-        ../ucan/did)
+        ../ucan/did
+        ./error)
 (export #t)
 
 ;; A remote certificate cannot establish an ensemble peer identity. Keep this
 ;; separate from caller contracts and cryptographic implementation failures.
-(deferror-class (TLSPeerIdentityError IOError) ())
+(deferror-class (TLSPeerIdentityError AuthorizationFailure) ())
 
 (defraise/context (raise-tls-peer-identity-error where message irritants ...)
   (TLSPeerIdentityError message irritants: [irritants ...]))

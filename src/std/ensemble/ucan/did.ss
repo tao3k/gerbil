@@ -13,6 +13,7 @@
         public-key->did
         public-key-bytes->did
         did->public-key
+        canonical-did?
         normalize-did)
 
 (def DID-KEY-ED25519 #xed)
@@ -62,16 +63,25 @@
                                              no-padding: #t urlsafe: #t)))
     (bytes->ed25519-public-key (subu8vector decoded 2 34))))
 
+;; Admission predicate, not a check to repeat on already-admitted identities.
+;; The codec ed 01 fixes the first two sextets and the high bits of the third;
+;; the Base64 validator also rejects nonzero unused bits and noncanonical padding.
+(def (canonical-did? (did : :t))
+  => :boolean
+  (and (string? did)
+       (fx= (string-length did) 55)
+       (string-prefix? "did:key:u7Q" did)
+       (char<=? #\E (string-ref did 11) #\H)
+       (base64-decoded-length did 9 55 padding: #f urlsafe: #t)
+       #t))
+
 ;; Canonical input needs only a lexical scan. The codec ed 01 fixes the first
 ;; two sextets to 7Q and the upper four bits of the third to 0001 (E through H).
 ;; Base58 conversion is bounded before allocating and never imports a native key.
 (def (normalize-did (did : :string))
   => :string
   (cond
-   ((and (fx= (string-length did) 55)
-         (string-prefix? "did:key:u7Q" did)
-         (char<=? #\E (string-ref did 11) #\H)
-         (base64-decoded-length did 9 55 padding: #f urlsafe: #t))
+   ((canonical-did? did)
     did)
    ((and (fx= (string-length did) 56)
          (string-prefix? "did:key:z" did)

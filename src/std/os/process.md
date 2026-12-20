@@ -21,6 +21,13 @@ Use `:std/os/process` to launch an executable, read its output, and wait for its
 | `start-process!` | [Construction](#start-process) |
 | `call-with-process-port` | [Redirected process port](#call-with-process-port) |
 
+On Linux, a monitored process with `cgroup: root delegate: #t` receives a
+scope with a `runtime/` leaf for its PID. `process.cgroup-root()` returns the
+absolute `executions/` directory for nested jobs. Other launches return
+`#f` from this method. The outer monitor owns removal of the entire scope
+on exit, including directories left behind by terminated nested monitors.
+
+
 ## Reference
 
 ### start-process!
@@ -40,6 +47,9 @@ Use `:std/os/process` to launch an executable, read its output, and wait for its
                      grace: (grace :~ process-grace? :- :real := 5)
                      gxexec: (gxexec? : :boolean := #f)
                      cgroup: (cgroup :? :string := #f)
+                     delegate: (delegate? : :boolean := #f)
+                     podman-create: (podman-create :? :list := #f)
+                     podman-inspect: (podman-inspect := #f)
                      helper: (helper : :string := "~~bin/gxexec"))
   => Process
   ...)
@@ -58,12 +68,27 @@ Use `:std/os/process` to launch an executable, read its output, and wait for its
 
 The caller receives a `Process` after successful exec. If the child cannot enter its directory or execute its program, `start-process!` raises a startup error. A program that starts and exits with status 127 returns that status through `(child.wait)`. Application-level readiness requires its own signal.
 
+`podman-create:` selects the Linux container monitor and requires `gxexec: #t`.
+Pass the Podman executable as `path`, `[path]` as `argv`, and the arguments
+following `podman create` as `podman-create:`. The monitor always selects the
+local engine. `environment:` configures the engine client. Container environment
+entries belong in the create arguments. After startup, use `container-id()` to
+identify the container. Both signal modes target its main process. On stop,
+Podman applies the image stop signal and escalates after the grace period.
+
+An optional `podman-inspect:` procedure receives the full ID during startup.
+The monitor keeps the container available until the procedure returns, even
+when the payload has already exited. Raising an exception aborts startup and
+the monitor removes the container.
+
 ### Process
 
 ```scheme
 (interface (Process Closer)
   (pid)
   => :fixnum
+  (cgroup-root) => (Maybe :string)
+  (container-id) => (Maybe :string)
   (stdin)
   => (Maybe Writer)
   (stdout)
@@ -83,6 +108,9 @@ The caller receives a `Process` after successful exec. If the child cannot enter
           (columns :~ (in-range-inclusive? 0 65535) :- :fixnum))
   => :void)
 ```
+
+- `pid()` returns the payload PID for native executions and the local attach client PID for containers.
+- `container-id()` returns the full Podman ID for a container execution, or false for a native execution.
 
 The following calls use the typed `child` binding in the opening example.
 

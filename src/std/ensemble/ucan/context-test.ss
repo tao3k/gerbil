@@ -18,6 +18,7 @@
           ./interface
           ./did
           ./util
+          ./signing
           ./ext
           ./context)
   (export context-test)
@@ -76,7 +77,13 @@
    (Closer (counting-keystore (close counting-close)))
    (Keystore (counting-keystore
               (get-private-key counting-get) (put-private-key! counting-put!)
-              (generate-key! counting-generate!) (list-keys counting-list))))
+              (generate-key! counting-generate!) (list-keys counting-list)
+              (get-passphrase (lambda (self name create?) #f))
+              (create-passphrase! (lambda (self name)
+                                    (raise-context-error counting-keystore "unexpected passphrase creation")))
+              (list-passphrases (lambda (self) []))
+              (put-passphrase! (lambda (self name bytes)
+                                 (raise-context-error counting-keystore "unexpected passphrase write"))))))
 
   (def (with-context (proc : :procedure) (path : :string := ":memory:")) => :void
     (let* ((backing (counting-keystore (:> TestSeedIndex (make-hash-table-string))
@@ -123,7 +130,8 @@
                 (set! ctx (open-capability-context ":memory:" store))
                 (using (ctx :- CapabilityContext)
                   (let (token (context-token did did))
-                    (check (ctx.roots) => [])
+                    (check (ctx.roots) => [did])
+                    (check (ctx.roots #f) => [])
                     (ctx.sign! token)
                     (check (ctx.verify token) => !VerificationOK)
                     (ctx.close)
@@ -151,9 +159,9 @@
              (check (eq? key (ctx.get-principal (string-copy a))) => #t)
              (for-each (lambda (n) (ctx.sign! (context-token a b))) '(1 2 3))
              (check backing.gets => 1)
-             (let (other (ctx.get-principal alias))
+              (let (other (ctx.get-principal (normalize-did alias)))
                 (check (eq? key other) => #t)
-               (check (eq? other (ctx.get-principal alias)) => #t))
+                (check (eq? other (ctx.get-principal (normalize-did alias))) => #t))
               (check backing.gets => 1)
              (check (ctx.principals) => (store.list-keys))))))
 
@@ -186,10 +194,10 @@
                (check (eq? nb (ctx.normalize-did zb)) => #f)
                (check (slot-ref cache 'size) => 2)
                (let ((pub (ctx.public-key a))
-                     (alias-pub (ctx.public-key za)))
-                 (check (eq? pub alias-pub) => #f)
+                      (alias-pub (ctx.public-key (normalize-did za))))
+                  (check (eq? pub alias-pub) => #t)
                  (check (public-key->bytes pub) => (public-key->bytes alias-pub))
-                 (check (eq? alias-pub (ctx.public-key za)) => #t))
+                  (check (eq? alias-pub (ctx.public-key (normalize-did za))) => #t))
                (ctx.close)
                (check (slot-ref cache 'size) => 0)
                (check na => a)
@@ -220,7 +228,7 @@
                  (mutex-unlock! mutex)
                  (when worker (thread-join!/error worker 5))))))))
 
-      (test-case "root aliases authorize both signed spellings without rewriting token bytes"
+      (test-case "normalize unsigned roots explicitly; noncanonical token references reject"
         (with-context
          (lambda ((ctx : CapabilityContext) store backing keys a b c)
            (let* ((alias (string-append "did:key:z"
@@ -229,24 +237,67 @@
                   (canonical-token (context-token a b))
                   (alias-token (context-token alias b)))
              (ctx.sign! canonical-token)
-             (ctx.sign! alias-token)
+              (check-exception (ctx.sign! alias-token) ContractViolation?)
              (let ((canonical-bytes (marshal-token canonical-token))
                    (alias-bytes (marshal-token alias-token)))
-               (ctx.add-root! alias)
+                (ctx.add-root! (normalize-did alias))
                (check (ctx.roots) => [a])
                (check (ctx.verify canonical-token) => !VerificationOK)
                (ctx.add-root! a)
                (check (ctx.roots) => [a])
-               (ctx.remove-root! alias)
+                (ctx.remove-root! (normalize-did alias))
                (ctx.add-root! a)
-               (check (ctx.verify alias-token) => !VerificationOK)
-               (ctx.save-token! alias-token)
-               (check (marshal-token (car (ctx.list-tokens true))) => alias-bytes)
+                (check (ctx.verify alias-token) => !MalformedTokenVerificationError)
+                (check-exception (ctx.save-token! alias-token) ContractViolation?)
+                (check (ctx.list-tokens true) => [])
                (check (marshal-token canonical-token) => canonical-bytes)
                (check (marshal-token alias-token) => alias-bytes)
-               (ctx.remove-root! alias)
+                (ctx.remove-root! (normalize-did alias))
                (check (ctx.roots) => [])
-               (check (ctx.verify alias-token) => !AnchorVerificationError))))))
+                (check (ctx.verify canonical-token) => !AnchorVerificationError))))))
+
+      (test-case "child inherits parent and input trust for one incarnation"
+        (call-with-temporary-directory "child-trust-"
+          (lambda (directory)
+            (with-context
+             (lambda ((issuer : CapabilityContext) parent-store backing keys a b c)
+               (using (child-keys (make-memory-keystore #u8(1 4)) : Keystore)
+                 (unwind-protect
+                   (let* ((child (child-keys.generate-key!))
+                          (anchor (issuer.grant! DELEGATE b child "/svc" (expt 2 40)))
+                          (token (issuer.grant! INVOKE b child "/svc/read" (expt 2 40)))
+                          (root-token (issuer.grant! INVOKE c child "/admin" (expt 2 40)))
+                          (parent-token (issuer.grant! INVOKE a child "/svc" (expt 2 40))))
+                     (issuer.add-root! a)
+                     (issuer.add-root! c)
+                     (using (ctx (open-capability-context (path-expand "cap.db" directory) child-keys
+                                  roots: (issuer.roots) input-anchors: [anchor])
+                                 : CapabilityContext)
+                       (unwind-protect
+                         (begin
+                           (check (ctx.principals) => [child])
+                           (check (ctx.verify parent-token) => !VerificationOK)
+                           (check (ctx.verify root-token) => !VerificationOK)
+                           (using (grandchild (open-capability-context ":memory:" child-keys
+                                               roots: (ctx.roots))
+                                              : CapabilityContext)
+                             (unwind-protect
+                               (check (grandchild.verify root-token) => !VerificationOK)
+                               (grandchild.close)))
+                           (check (ctx.verify token) => !VerificationOK)
+                           (check (ctx.input-anchors true) => [anchor])
+                           (check (ctx.output-anchors true) => []))
+                         (ctx.close)))
+                     (issuer.remove-root! c)
+                     (using (fresh (open-capability-context (path-expand "cap.db" directory) child-keys
+                                    roots: (issuer.roots))
+                                   : CapabilityContext)
+                       (unwind-protect
+                         (begin
+                           (check (fresh.verify root-token) => !AnchorVerificationError)
+                           (check (fresh.verify token) => !AnchorVerificationError))
+                         (fresh.close))))
+                   (child-keys.close))))))))
 
       (test-case "opening snapshots all principals as implicit roots without loading keys"
         (with-context
@@ -256,7 +307,8 @@
              (unwind-protect
                (begin
                  (check backing.gets => 0)
-                 (check (local.roots) => [])
+                 (check (list-sort string<? (local.roots)) => (list-sort string<? [a b c]))
+                 (check (local.roots #f) => [])
                  (for-each
                   (lambda (did)
                     (let (token (ctx.grant! INVOKE did b "/svc" (expt 2 40)))
@@ -268,7 +320,7 @@
                       (Token-signature-set! token (make-u8vector 64))
                       (check (local.verify token) => !SignatureVerificationError)))
                   [a b c])
-                 (check (local.roots) => [])
+                 (check (local.roots #f) => [])
                  (let* ((later (store.generate-key!))
                         (token (ctx.grant! INVOKE later b "/svc" (expt 2 40)))
                         (parent (ctx.grant! DELEGATE a later "/" (expt 2 40)))
@@ -374,7 +426,7 @@
                 (lambda ((t : Token))
                   (set! t.protocol "/other")
                   (set! t.signature #f)
-                  (set! t.signature (digest-sign! (ctx.get-principal b) (marshal-token t))))]))
+                  (set! t.signature (digest-sign! (ctx.get-principal b) (token-signing-bytes t))))]))
             [CapabilityContext-add-output-anchor! CapabilityContext-add-input-anchor!])
            (check (map marshal-token (ctx.output-anchors true)) => [(marshal-token valid)])
            (check (map marshal-token (ctx.input-anchors true)) => [(marshal-token valid)])
@@ -450,7 +502,7 @@
                    (using (again (open-capability-context path store) :- CapabilityContext)
                      (unwind-protect
                        (begin
-                         (check (again.roots) => [a])
+                         (check (again.roots #f) => [a])
                          (check (length (again.list-tokens true)) => 1)
                          (check (length (again.input-anchors true)) => 1)
                          (check (length (again.output-anchors true)) => 1)
@@ -460,7 +512,7 @@
                          (again.remove-root! a)
                          (check (again.input-anchors true) => [])
                          (check (again.output-anchors true) => [])
-                         (check (again.roots) => []))
+                         (check (again.roots #f) => []))
                        (again.close)))))
                 path)))))
 

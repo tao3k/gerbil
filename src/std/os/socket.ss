@@ -256,7 +256,7 @@
                            (count   :- :fixnum)
                            (flags   :- :fixnum)
                            (src     :- sockaddr))
-  "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG2); recvfrom(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, &len);})")
+  "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG6); recvfrom(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, &len);})")
 
 (def-C-syscall (__getpeername (fd      :- :fixnum)
                               (sa      :- sockaddr))

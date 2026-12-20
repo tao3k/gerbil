@@ -3,6 +3,14 @@
 ;;; base IO interfaces
 (export #t)
 
+;; Control-flow contract for all IO interfaces, including extensions:
+;; Method implementations complete by returning normally or raising an exception.
+;; They must not transfer control across the method boundary through continuation
+;; escape or later continuation reentry. This applies transitively to delegated
+;; methods and callbacks invoked by an implementation. Local escape continuations
+;; contained within a method, ordinary exception propagation, blocking and scheduler
+;; suspension are allowed; none relaxes the method-boundary contract.
+
 ;; closable io sources and sinks
 (interface Closer
   (close) => :void)
@@ -43,3 +51,9 @@
          (start :~ (in-range-inclusive? 0 (u8vector-length u8v))     :- :fixnum := 0)
          (end   :~ (in-range-inclusive? start (u8vector-length u8v)) :- :fixnum := (u8vector-length u8v)))
   => :fixnum)
+
+;; Independent mixin for bounded input views. This is the unread byte budget,
+;; not buffered availability or a promise that the underlying source has data.
+(interface Delimited
+  (remaining)
+  => :integer)

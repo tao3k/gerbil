@@ -39,7 +39,9 @@ first and a canonical DID derived from its actual public key second. It releases
 the temporary public-key reference after extraction. Missing public keys or common
 names raise errors; the supplied certificate remains owned by its existing holder.
 Missing common name or unsupported key type raises `TLSPeerIdentityError`, an
-IOError subclass. The handshake constructor uses the same type for missing peer
+[`AuthorizationFailure`](error.md#authorizationfailure) subclass (and therefore an
+`IOError`). Its reason accessor returns `#f` because no wire rejection code applies.
+The handshake constructor uses the same type for missing peer
 certificates and expected-DID mismatch. Native key extraction/allocation, crypto,
 and contract errors propagate without being relabeled as peer policy failures.
 

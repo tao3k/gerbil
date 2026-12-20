@@ -96,7 +96,7 @@ END-C
   "___return (*___arg1);")
 (def-C-lambda sqlite3_errstr (int) UTF-8-string
   "___return ((char*)sqlite3_errstr (___arg1));")
-(def-C-lambda sqlite3_open (sqlite3** char-string int) int
+(def-C-lambda sqlite3_open (sqlite3** UTF-8-string int) int
   "ffi_sqlite3_open")
 (def-C-lambda sqlite3_close (sqlite3*) int
   "sqlite3_close_v2")

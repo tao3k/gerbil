@@ -1,511 +1,452 @@
-# Web programming with the Gerbil http server
+# HTTP Server Tutorial
 
-In this tutorial we discuss the basics of web server programming with the gerbil httpd.
+Let’s build a journal for our greenhouse. We’ll write an HTTP handler that
+publishes an observation to PostgreSQL and reads back the latest entries.
+We’ll use that handler in an embedded server, develop a servlet with
+`gxhttpd`, then deploy the journal to a second machine. By the end we’ll
+be able to replace a web worker while the other three continue serving the
+same journal.
 
-Gerbil provides two options for web server programming:
-- You can use the implementation of the web server as a library as
-  an embedded httpd, within your applications. This option is good for
-  programming standalone binaries that provide a web ihterface.
-- You can use the standalone gerbil httpd, which you can run with
-  `gerbil httpd`. The standalone server is quite capable and fast, it
-  can utilize all cores in your system with an ensemble and provides
-  support for dynamic handlers and servlets. If you are building a web
-  site, this option provides a great framework to work on.
+## Part 1. Write an HTTP application
 
-## A Simple Embedded Web Server
+Our application has two URLs. A browser requests `/` for the page. The page
+reads `/posts` to display recent observations and posts the contents of a
+text box to the same URL. We can exercise the entire application with
+`curl` before opening a browser.
 
-The [embedded server](https://git.cons.io/mighty-gerbils/gerbil/blob/master/src/tutorial/httpd/simpled.ss) binds by default to localhost:8080
-and handles 3 request URLs:
-- `/` which greets the requestor
-- `/echo` which echoes back the body of the request
-- `/headers[?json]` which echoes back the request headers
-- `/self` which prints the source code of the program
+We copy the [example project](../../src/tutorial/httpd) into its own
+directory and work there throughout the tutorial. We use a Gerbil
+installation, rootless Podman with pasta networking, `setsid` (from util-linux), and curl. We keep the database and HTTP worker in separate
+terminals so we can see their output and stop either one.
 
-### Preliminaries
-
-The source code for the embedded web server tutorial is available at [src/tutorial/httpd](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/httpd).
-You can build the code using the [build script](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/httpd/build.ss):
-```
-$ cd gerbil/src/tutorial/httpd
-$ gerbil build
-...
-```
-### The main function
-
-The server `main` function uses getopt to parse arguments and then
-calls the `run` function. It starts an http server using the default
-handler multiplexer, and registers handlers using `http-register-handler`
-for the various paths we want to handle:
-```scheme
-(def (main . args)
-  (call-with-getopt simpled-main args
-    program: "simpled"
-    help: "A simple httpd server"
-    (option 'address "-a" "--address"
-      help: "server address"
-      default: "127.0.0.1:8080")))
-
-(def (simpled-main opt)
-  (run (hash-ref opt 'address)))
-
-(def (run address)
-  (let (httpd (start-http-server! address mux: (make-default-http-mux default-handler)))
-    (http-register-handler httpd "/" root-handler)
-    (http-register-handler httpd "/echo" echo-handler)
-    (http-register-handler httpd "/headers" headers-handler)
-    (http-register-handler httpd "/self" self-handler)
-    (thread-join! httpd)))
+```sh
+cp -R /path/to/gerbil/src/tutorial/httpd greenhouse
+cd greenhouse
+gerbil build
 ```
 
-### Request handlers
+### Give the journal somewhere to write
 
-Request handlers are functions that accept two arguments: a request
-and a response object. The request object bundles the request together,
-while the response object offers an interface to write the response.
-Request handlers are dispatched in a new thread.
+We keep database state outside the project. On the workstation we create
+a development cluster once, then start it in the foreground.
 
-#### The `/` handler
-
-The root handler simply prints a hello message:
-```scheme
-(def (root-handler req res)
-  (http-response-write res 200 '(("Content-Type" . "text/plain"))
-    (string-append "hello, " (inet-address->string (http-request-client req)) "\n")))
+```sh
+export JOURNAL_STATE="$HOME/greenhouse-dev"
+podman pull docker.io/library/postgres:17-alpine
+./deployment/init-db.ss "$JOURNAL_STATE"
+./deployment/run-db.ss "$JOURNAL_STATE"
 ```
 
-#### The `/echo` handler
+In another terminal, `podman exec journal-db-55432-postgres pg_isready`
+reports when PostgreSQL is accepting connections. We now have a database
+called `blog` on loopback port 55432. Initialization created a login with
+permission to read and insert posts. It wrote the password to
+`blog.password`, readable by our account, and recorded the cluster’s
+identifier. On subsequent runs we start the Gerbil launcher. It checks the
+identifier before starting PostgreSQL and forwards the database log to our
+terminal. Ctrl-C requests a fast PostgreSQL shutdown and removes the pod.
+We run the initializer only when we want a new journal. For everyday use
+we run the launcher against the existing directory.
+[Initializer](../../src/tutorial/httpd/deployment/init-db.ss) ·
+[Launcher](../../src/tutorial/httpd/deployment/run-db.ss)
 
-The echo handler echoes back the body of the request:
-```scheme
-(def (echo-handler req res)
-  (let* ((content-type
-          (assget "Content-Type" (http-request-headers req)))
-         (headers
-          (if content-type
-            [["Content-Type" . content-type]]
-            [])))
-    (http-response-write res 200 headers
-      (http-request-body req))))
-```
-
-#### The `/headers` handler
-
-The headers handler responds with the headers of the request,
-either in plain text or in json if requested so with a `?json`
-parameter. The plain text handler uses the chunked response
-interface.
+**Under the hood.** The initializer defines the table, login, and grants
+in one multiline SQL string. We send that schema to `psql` over stdin.
+The generated password stays out of the command line.
 
 ```scheme
-(def (headers-handler req res)
-  (let (headers (http-request-headers req))
-    (if (equal? (http-request-params req) "json")
-      (write-json-headers res headers)
-      (write-text-headers res headers))))
-
-(def (write-json-headers res headers)
-  (let (content
-        (json-object->string
-         (list->hash-table headers)))
-    (http-response-write res 200 '(("Content-Type" . "application/json"))
-      content)))
-
-(def (write-text-headers res headers)
-  (http-response-begin res 200 '(("Content-Type" . "text/plain")))
-  (for ([key . val] headers)
-    (http-response-chunk res (string-append key ": " val "\n")))
-  (http-response-end res))
-
+($ podman exec -i ,id psql -X -h /tmp -d blog -v ON_ERROR_STOP=1
+   :< (lambda (out) (write-template out blog-schema password: password)))
 ```
 
-#### The `/self` handler
+On each launch we read the cluster identifier through a read-only mount
+of the database. The comma supplies the container ID as one argument.
+`::` pipes the output of `pg_controldata` to `sed`, and `:> read-line`
+returns the identifier for comparison with the one we saved.
+[Command syntax](../../src/std/shell.md)
 
-The self handler responds by printing the server source code.
-The handler uses the `http-response-file` procedure, which sends
-a file as an http response using fast raw device I/O.
+### Write the handler
+
+A mux selects a `RequestHandler` for a URL. The handler receives a
+`Request`, which gives us the method, headers, URL and body reader, and a
+`ResponseHandler`, which we use to write the status, headers and body.
+Here’s the read side of our handler. A single-column query returns a list
+of values, so we can join the entries and encode them once when we write
+the response. `text-headers` sets `Content-Type` to
+`text/plain; charset=utf-8`.
 
 ```scheme
-(def (self-handler req res)
-  (http-response-file res '(("Content-Type" . "text/plain")) "simpled.ss"))
+(def (show-posts pool (res : ResponseHandler))
+  (let (posts (call-with-blog-db pool
+               (lambda ((db : DB))
+                 (db.query "SELECT body FROM posts ORDER BY id DESC LIMIT 20" []))))
+    (res.write! OK text-headers (string->utf8 (string-join posts "\n\n")))))
 ```
 
-#### The default handler
+On a POST we need to read bytes from the client. We require a
+`Content-Length` between 1 and 4096 before allocating the buffer. We read
+that many bytes, decode UTF-8, and bind the text to a SQL parameter. An
+apostrophe in a gardener’s observation is part of the value. We send
+`201 Created` after PostgreSQL has accepted the insert.
 
-The default handler is invoked when there is no matching handler.
-If no default handler is registered with the multiplexer, then the server
-simply responds with a 404.
-
-Here, we registered a slightly friendlier handler that uses the force to
-print an informative message:
 ```scheme
-(def (default-handler req res)
-  (http-response-write res 404 '(("Content-Type" . "text/plain"))
-    "these aren't the droids you are looking for.\n"))
+(call-with-blog-db pool
+ (lambda ((db : DB))
+   (db.exec! "INSERT INTO posts (body) VALUES ($1)" [post])))
+(res.write! Created text-headers (string->utf8 "Published\n"))
 ```
 
-### Examples
+The factory turns our two-argument procedure into the object the mux
+expects. The dynamic mux can route a whole URL subtree to one handler,
+so we check the exact path here. A request for `/posts/drafts` gets a
+404. A DELETE on `/posts` gets a 405 and the allowed methods.
 
-Here are some example interactions with the server using curl:
-```bash
-## in one terminal
-$ gerbil env simpled
-
-## in another terminal
-$ curl http://localhost:8080/
-hello, 127.0.0.1:39189
-
-$ curl --data-binary "hello gerbil" http://localhost:8080/echo
-hello gerbil
-
-$ curl http://localhost:8080/headers
-Host: localhost:8080
-User-Agent: curl/7.45.0
-Accept: */*
-
-$ curl http://localhost:8080/headers?json
-{"Accept":"*/*","Host":"localhost:8080","User-Agent":"curl/7.45.0"}
-
-$ curl -i http://localhost:8080/bogus
-HTTP/1.1 404 Not Found
-Date: Tue Aug 22 16:16:19 2017
-Content-Length: 45
-Content-Type: text/plain
-
-these aren't the droids you are looking for.
+```scheme
+(def (request-handler (pool : ConnectionPool := (new-blog-pool)))
+  => RequestHandler
+  (new-closure-handler
+   (lambda ((req : Request) (res : ResponseHandler))
+     (cond
+      ((not (equal? req.url.path "/posts")) (res.write! Not-Found [] #u8()))
+      (else
+       (case req.method
+         (("GET") (show-posts pool res))
+         (("POST") (add-post pool req res))
+         (else (res.write! Method-Not-Allowed '(("Allow" . "GET, POST")) #u8()))))))))
 ```
 
-### Deploying with nginx
+The handler closes over a pool. The first request opens a PostgreSQL
+connection. Once the query finishes, we return the connection to the pool
+before writing the HTTP response. Overlapping requests can open up to four
+connections per worker. At the limit, another request waits for a checkout.
+A failed database operation discards its connection. We let the caller see
+the error because a lost reply to an INSERT can mean the post was saved.
 
-A developed application can be deployed on a server, such as a VPS, using [nginx](https://nginx.org/en) as a reverse proxy. This tutorial assumes you're using a linux server with systemd. Steps involved include:
+**Under the hood.** Our pool factory wraps each PostgreSQL driver in
+`new-cached-db`. PostgreSQL prepares the SELECT and INSERT the first time
+each physical connection uses them. Later calls on that connection reuse
+the statement with fresh bindings. Four workers with four connections apiece can use up to sixteen PostgreSQL sessions. We can
+budget those alongside the connections used by other applications.
+[Connection pool](../../src/std/db/connpool.ss) ·
+[Statement cache](../../src/std/db/cache.ss)
 
-1. Compiling your server into a binary
-2. Installing necessary prerequisites
-3. Configuring nginx as a reverse proxy
-4. Using systemd (or similar) to run your binary as a service
+The browser displays returned posts as text so journal entries can
+contain literal markup.
+[Complete handler](../../src/tutorial/httpd/blog.ss) ·
+[Browser client](../../src/tutorial/httpd/www/index.html)
 
-#### Install and configure nginx
+### Embed the server
 
-Check out the [nginx installation documentation](https://nginx.org/en/docs/install.html) for detailed instructions on how to install engine x. Typically this can be done with your distribution's package manager.
+In our own program we can construct a mux directly. The first rule serves
+one file. The second installs the handler we just wrote. Our embedded
+server creates `pool` with `new-blog-pool` and closes it after stopping the
+listener.
 
-Once installed, create an nginx profile at /etc/nginx/sites-available. If you're only using one such profile, consider editing the default profile at /etc/nginx/sites-available/default to include the following:
-
-```
-server {
-    listen 80;
-    listen [::]:80;
-    server_name www.example.com;
-
-location / {
-        # Forward requests to Gerbil production port
-        proxy_pass http://localhost:8080;
-        proxy_buffering off; # Single page apps work faster with it
-        proxy_set_header X-Real-IP $remote_addr;
-    }
-}
-```
-
-Notes:
-
-- www.example.com should be replaced with your domain name or server IP address. Note that multiple values are supported, such as `server_name  domain1.com www.domain1.com;`
-- The line `proxy_pass http://localhost:8080;` should be set to the appropriate port as determined in your Gerbil `getopt` configuration. Replace *8080* with the port number that Gerbil's httpd will be listening on.
-
-If you have edited the file /etc/nginx/sites-available/default, you are ready to go. If you've created another profile, you will need to symlink to this file in /etc/nginx/sites-enabled.
-
-By default, nginx is typically set to start at boot. However, after changing this config file, you will need to restart the service:
-
-```bash
-sudo systemctl restart nginx
+```scheme
+(new-static-mux
+ file: "/" "www/index.html"
+ path: "/posts" (request-handler pool))
 ```
 
-#### Create systemd service
+We pass the mux, listen address and log sink to `ServerConfig`, construct
+the server with `new-http-server` and call `server.start!`. The rest of
+the program is ours. In this example we sleep until interrupted and call
+`server.stop!` on exit. An application with its own event loop could keep
+doing its work after `start!` returns.
+[Embedded server](../../src/tutorial/httpd/simpled.ss)
 
-The following assumes you have a project called *my-server*, with a Gerbil binary called *my-server*.
+In the second terminal, from the project directory, we run the compiled
+module. We export the project library path for `gerbil run`.
 
-Create a systemd service file at /etc/systemd/system/my-server for your application. A minimal working example is:
-
-```
-[Unit]
-Description=my-server website
-After=network.target
-StartLimitIntervalSec=0
-
-[Service]
-Type=simple
-Restart=always
-RestartSec=5
-WorkingDirectory=/srv/my-server
-ExecStart=/srv/my-server/my-server
-User=web
-Group=web
-
-[Install]
-WantedBy=multi-user.target
+```sh
+export GERBIL_PATH="$PWD/.gerbil"
+export BLOG_PASSWORD_FILE="$HOME/greenhouse-dev/blog.password"
+gerbil run tutorial/httpd/simpled
 ```
 
-In the above example:
+From another terminal we publish our first entry and read it back.
 
-- Replace `my-server website` with an appropriate description.
-- Replace `/srv/my-server` with an appropriate working directory, possibly the directory of your project on the server.
-- Replace `/srv/my-server/my-server` with the path to your compiled Gerbil binary.
-- Replace `web` with an existing user and group (as created with `useradd`). Systemd will run your server with the privileges of this user. Note that this user must have read and execute privileges for your binary and workingDirectory.
-
-This service can be manually started with `sudo systemctl start my-server`. Once running, you can view Gerbil's responses with `sudo journalctl -f -u my-server`.
-
-Once confirmed, set the Gerbil server to run automatically, including persistence after reboot:
-
-```
-sudo systemctl enable my-server
+```sh
+curl -i --data-binary "The first tomato flower opened." http://127.0.0.1:8080/posts
+curl --fail http://127.0.0.1:8080/posts
+curl -i -X DELETE http://127.0.0.1:8080/posts
 ```
 
+The responses are `201`, `200` with our observation, and `405` with
+`Allow: GET, POST`. We can also open `http://127.0.0.1:8080/` in a
+browser and post a second entry. The newest one appears first.
 
+## Part 2. Develop with gxhttpd
 
-## The standalone Gerbil httpd
+Now we let the standalone HTTP daemon own the listener and ask it to load
+our compiled handler. We stop the embedded server with Ctrl-C, leave
+PostgreSQL running, and use the same terminal and environment.
 
-The standalone gerbil httpd is part of the gerbil distribution and can
-be invoked with `gerbil httpd`.
-
-The httpd is designed to host sites, with static content served off the file system.
-For dynamic programming the server provides two options:
-- dynamic handlers, which are modules that export a `handle-request`
-  procedure, similar to the request handlers we discussed in the
-  embedded server tutorial above.
-- servlets, which are source modules that implement dynamic handlers
-  and live the root file system together with other content.
-
-### A simple site
-
-So let's create a simple site for the purposes of this tutorial; the code is in [src/tutorial/advanced-ensemble/site](https://git.cons.io/mighty-gerbils/gerbil/tree/master/src/tutorial/advanced-ensemble/site).
-
-So here is the site layout:
-```
-$ tree
-.
-├── project
-│   ├── build.ss
-│   ├── gerbil.pkg
-│   └── handler.ss
-└── www
-    ├── files
-    │   └── hello.txt
-    ├── index.html
-    ├── index.txt
-    └── servlets
-        └── hello.ss
+```sh
+cfg="$PWD/.gerbil/httpd-dev"
+gerbil httpd config -c "$cfg" --root "$PWD/www" \
+  --handlers '(("/posts" . :tutorial/httpd/blog))' \
+  --enable-servlets --log-dir "$PWD/.gerbil/request-log"
+gerbil httpd server -c "$cfg"
 ```
 
-The `project` directory contains the code for dynamic handlers in the
-site; this can be compiled with `gerbil build` like any other project.
-The `www` directory contains the site's content, including a servlet.
+A GET on `/posts` shows the entries from Part 1. Under `gxhttpd` the
+handler factory still produces precisely the same interface. The dynamic
+mux imports the configured module, calls its exported `request-handler`
+once at startup and uses that object for matching requests. We can also
+use this mux in an embedded application by importing
+`:std/net/http/server/mux/dynamic` explicitly. The static mux in Part 1
+has no dependency on the expander.
+[Dynamic mux](../../src/std/net/http/server/mux/dynamic.ss)
 
-We can build the handlers with `gerbil build` as usual:
-```
-$ pushd project
-$ gerbil build
-...
-$ popd
-```
+### Try a change without rebuilding
 
-### What's in a handler
+An interpreted servlet is convenient while we are sketching a new page.
+Our project includes a second handler factory in `www/about.ss`. The
+dynamic mux interprets that source when we request its URL.
 
-As we mentioned before, a handler is a module that exports a
-`handle-request` procedure.  In addition, it can also optionally
-export a `handler-init!` procedure that is invoked when the handler
-module is first loaded to initialize state.
+```scheme
+(import :std/net/http/server)
+(export request-handler)
 
-Here is the handler in our site:
-```
- cat project/handler.ss
-(import :std/net/httpd
-        :std/format
-        :std/actor)
-(export handle-request)
-
-(def (handle-request req res)
-  (http-response-write res 200 '(("Content-Type" . "text/plain"))
-    (format "hello! I am a dynamic handler and in ~a~n"
-            (if (current-actor-server)
-              (actor-server-identifier)
-              '(unknown)))))
+(def (request-handler)
+  (new-closure-handler
+   (lambda (req (res : ResponseHandler))
+     (res.write! OK '(("Content-Type" . "text/plain; charset=utf-8"))
+                 (string->utf8 "Notes from the greenhouse.\n")))))
 ```
 
-### What's in a servlet
-
-Servlets are just like dynamic handlers, with the only difference that
-they reside in the site's content directory structure and are
-interpreted.
-
-Here is the servlet in our site:
-```
-$ cat www/servlets/hello.ss
-(import :std/net/httpd
-        :std/format
-        :std/actor)
-(export handle-request)
-
-(def (handle-request req res)
-  (http-response-write res 200 '(("Content-Type" . "text/plain"))
-    (format "hello! I am a servlet in ~a~n"
-            (if (current-actor-server)
-              (actor-server-identifier)
-              '(unknown)))))
+```sh
+curl --fail http://127.0.0.1:8080/about.ss
+# Notes from the greenhouse.
 ```
 
-### Configuring and running the httpd
+We edit the greeting in `www/about.ss`, save it, and request the same URL
+again. The default mux caches a route for 120 seconds. After the entry
+expires, the next request checks the source timestamp and loads the edited
+servlet. Restarting the worker also gives us a fresh cache. Servlet files
+execute with the worker’s own permissions, so we keep the development
+document root under our control.
+[Servlet source](../../src/tutorial/httpd/www/about.ss)
 
-The server needs a tiny bit of configuration, which can be accomplished with the `gerbil httpd config` command.
-Here we configure the root of the site's content, enable servlets and specify our dynamic handler. The server by default liestens to port `8080`, without SSL:
-```
-$ gerbil httpd -G project/.gerbil config --root www --enable-servlets --handlers '(("/handler" . :demo/handler))'
+### Read the request log
 
-$ gerbil httpd -G project/.gerbil config --print
-config:
-httpd-v0
-root:
-"www"
-listen:
-("0.0.0.0:8080")
-handlers:
-(("/handler" . :demo/handler))
-enable-servlets:
-#t
+Each `gxhttpd server` process owns one rotating request log. After we
+request the about page we can see its method, target and HTTP version in that
+worker’s file.
+
+```sh
+tail -n 5 .gerbil/request-log/request.log
 ```
 
-And now we can start it in situ, and interact with it:
-```
-1$ gerbil httpd -G project/.gerbil server
-...
+## Part 3. Deploy the journal on Spark
 
-2$ curl http://localhost:8080/
-<html>
-  <head>
-    <title>hello</title>
-  </head>
-  <body>
-    hello, world!
-  </body>
+Spark is our second machine, an ARM64 Linux host reachable from the
+development workstation as `spark.lan`. We keep our source code, operator
+profile, and agent on the workstation. From there we provision an ensemble
+server named `journal` over SSH. Spark builds the release for its own
+architecture and runs it. On another LAN, use the deployment machine’s
+hostname in the commands below and in the `announce` address in
+[`journal.ss`](../../src/tutorial/httpd/journal.ss).
 
-2$ curl http://localhost:8080/servlets/hello.ss
-hello! I am a servlet in (unknown)
+We use the workstation profile and agent set up in the
+[Ensemble Tutorial](ensemble.md). It explains how to create an operator
+identity, authorize a console, and provision a server. If we followed
+that walkthrough, `journal` can run alongside the garden server on Spark.
 
-2$ curl http://localhost:8080/handler
-hello! I am a dynamic handler and in (unknown)
-```
+A browser connects to `spark.lan:18080`, where four HTTP workers serve
+the journal. The workers share one PostgreSQL database over Spark’s
+loopback interface. PostgreSQL runs in its own Podman pod and keeps its
+data when we replace the workers. Our console connects to the ensemble
+server at `spark.lan:18443` to inspect those workers and follow their logs.
 
-### Running an httpd ensemble
+The journal allows anyone who can reach its HTTP listener to post. We use
+a trusted internal network for this deployment. The capability checks on
+the Ensemble administration port protect operations such as inspecting
+workers and reading logs. A public journal would also need an HTTP
+authentication policy for authors.
 
-A single server is just that: one process, with one OS thread of control
-serving requests.  If we want to take advantage of multicore machines
-with process isolation, we can spawn more and multiplex on the socket
-using `SO_REUSEPORT` (the server does it by default).
+### Package the application
 
-We can do this very easily by constructing an ensemble, and by doing
-that we take advantage of supervision and the all the available
-tooling from `gerbil ensemble`.
+The deployment declaration names two things we can operate independently.
+Exec supervises one execution group, `journal-db`, that runs the database
+pod through the Gerbil launcher. Our application service, `/app/httpd/v0`, asks Exec
+for a second group, `journal-web`, with four replicas. Here is the factory
+call from the application, with the environment entries omitted for clarity.
 
-Here is how we can configure an httpd ensemble:
-- we configure the ensemble root directory
-- we configure the ensemble domain and worker domain
-- we configure the number of workers
-- and just pass the through the httpd config.
-
-```
-$ gerbil httpd -G project/.gerbil config --ensemble --ensemble-root root --ensemble-domain /test --worker-domain /test/www -n 2 --root www --enable-servlets --handlers '(("/handler" . :demo/handler))'
-
-$ gerbil httpd -G project/.gerbil config --ensemble --print
-config:
-ensemble-v0
-roles:
-((httpd server-config:
-        (config:
-         ensemble-server-v0
-         application:
-         ((httpd config:
-                 httpd-v0
-                 root:
-                 "www"
-                 listen:
-                 ("0.0.0.0:8080")
-                 handlers:
-                 (("/handler" . :demo/handler))
-                 enable-servlets:
-                 #t))
-         env:
-         #f)
-        exe:
-        "gerbil"
-        prefix:
-        ("httpd" "server")
-        policy:
-        restart))
-preload:
-(workers: ((/test/www prefix: httpd role: httpd servers: 2)))
-domain:
-/test
-root:
-"root"
+```scheme
+(new-httpd-worker-params
+ "/app/httpd/v0" "journal-web" "tutorial/httpd/application#journal-mux"
+ "inet4:0.0.0.0:18080" 4
+ dependencies: ["journal-db"])
 ```
 
-This configuration will preload and supervise, restarting as needed, 2 workers.
-The all we have to do is:
-```
-1$ gerbil httpd -G project/.gerbil ensemble
-...
-```
+The qualified name identifies a procedure in our release. Each worker calls
+`journal-mux`, which tests that it can query the journal and constructs the
+two routes from Part 1. The application supplies the PostgreSQL port and
+the path to its password file through the worker environment. The release
+contains code, the page, and the pod launcher. Database files and
+credentials stay on Spark. The deployed mux serves just the page and
+`/posts`. It never interprets the development servlet.
+[HTTP service API](../../src/std/ensemble/svc/app/httpd.md) ·
+[Application factory](../../src/tutorial/httpd/application.ss) ·
+[Server declaration](../../src/tutorial/httpd/journal.ss)
 
-So let's interact with our ensemble, and notice the multiplexing by
-the server identifier in the response:
-```
-2$ ps auxw | grep gerbil
-vyzo     1204789  2.0  0.4 225988 161600 pts/4   S+   20:30   0:00 gerbil httpd -G project/.gerbil ensemble
-vyzo     1204798  1.7  0.4 223904 158604 pts/4   S+   20:30   0:00 gerbil ensemble registry --supervised (registry . /test)
-vyzo     1204802  1.8  0.4 225476 159200 pts/4   S+   20:30   0:00 gerbil httpd server (httpd-0 . /test/www)
-vyzo     1204803  1.8  0.4 225488 159108 pts/4   S+   20:30   0:00 gerbil httpd server (httpd-1 . /test/www)
+**Under the hood.** Exec gives each replica a private directory and
+restarts failed processes. Each worker loads the active release, opens its
+own listener with `SO_REUSEPORT`, and records its readiness after binding.
+The HTTP service checks the readiness of all four processes. A successful
+request to the shared port, by itself, would tell us only that *one* of
+them was listening. The kernel distributes new connections across the
+listeners. All requests on an existing keep-alive connection stay with
+the worker that accepted it.
 
-2$ curl http://localhost:8080/
-<html>
-  <head>
-    <title>hello</title>
-  </head>
-  <body>
-    hello, world!
-  </body>
+### Provision Spark and publish
 
+Spark needs a matching Gerbil installation and rootless Podman with pasta
+networking. We create the database under the SSH user’s home, alongside
+the ensemble server home. We run this initialization once on Spark, even
+if we have already initialized a journal on the workstation.
 
-2$ curl http://localhost:8080/servlets/hello.ss
-hello! I am a servlet in (httpd-1 . /test/www)
-...
-2$ curl http://localhost:8080/servlets/hello.ss
-hello! I am a servlet in (httpd-0 . /test/www)
-
-2$ curl http://localhost:8080/handler
-hello! I am a dynamic handler and in (httpd-1 . /test/www)
-...
-2$ curl http://localhost:8080/handler
-hello! I am a dynamic handler and in (httpd-0 . /test/www)
+```sh
+ssh spark.lan 'podman pull docker.io/library/postgres:17-alpine'
+rsync -a deployment/init-db.ss spark.lan:greenhouse-admin/
+ssh spark.lan './greenhouse-admin/init-db.ss "$HOME/greenhouse-journal"'
 ```
 
-### Shipping to remote servers in production
+The initializer refuses to reuse an existing state directory. For the
+first deployment, in our copy of the example, we commit the sources that
+Spark will build. The Git repository contains no password or database
+files.
 
-So far we have demonstrated how to run an httpd (ensemble) in your
-local machine.  This of course is great for development, and you can
-just as easily run an httpd ensemble in production, perhaps supervised
-by systemd or in a docker container and what not.
-
-It doesn't end here however -- Gerbil provides admvanced machinery for
-building and managing actor ensembles. It is quite easy to run an
-ensemble with multiple servers, not just httpd instances but any other
-server you might want to include in your site. This is covered in the
-[Advanced Ensemble tutorial](advanced-ensemble.md).
-
-
-### SSL Termination
-
-The Gerbil httpd natively supports SSL. All you have to do is provide
-an SSL listen address in the list of addresses when configuring your
-httpd:
-
-```
-$ gerbil httpd ... config ... --listen '((ssl: "0.0.0.0:443" "/path/to/ssl/certificate" "/path/to/ssl/private-key"))'
+```sh
+git init
+printf '.gerbil/\n' >> .gitignore
+git add .gitignore gerbil.pkg build.ss *.ss www deployment
+git commit -m 'Deploy the greenhouse journal'
+gerbil ensemble server create --ssh spark.lan --home ensemble/journal journal.ss
 ```
 
-Note that if you are shipping to remote servers you should not forget
-to ship the certificate and private key.
+We approve the agent’s requests. The workstation sends the committed
+project over SSH and Spark compiles it for its own architecture. The
+server’s contact is saved as `journal`. Once provisioning returns, we
+check the group and then verify the application through its public HTTP
+listener.
+
+```sh
+gerbil ensemble client exec members journal journal-web
+curl --fail --data-binary "First entry on Spark." http://spark.lan:18080/posts
+curl --fail http://spark.lan:18080/posts
+```
+
+The group should show four running members with indices 0 through 3 and
+distinct PIDs. The GET should include “First entry on Spark.” These checks
+answer different questions. One verifies the number of workers, the other
+exercises the route, the application login and the database together.
+
+### Follow a worker across requests
+
+Each worker writes its request log directly to its own rotating file.
+The HTTP service registers those files with the ensemble Logger under
+stable names. We can follow slot 2 while opening new HTTP connections
+from another terminal.
+
+```sh
+gerbil ensemble client logs --sink /app/httpd/v0/worker/2 \
+  tail -f -n 5 journal request.log
+```
+
+```sh
+for n in $(seq 1 30); do
+  curl -fsS "http://spark.lan:18080/posts?sample=$n" >/dev/null
+done
+```
+
+We see the requests accepted by that slot. Ctrl-C closes the subscription.
+The Logger follows the active filename across rotation or worker
+replacement. A slow reader can slow its own transfer without holding up a
+worker’s request handler. For a finite snapshot, we omit `-f`. For a
+remote REPL session, the equivalent commands are
+`,(tail-log -f "request.log" 5 "/app/httpd/v0/worker/2")` and `,stop-logs`.
+
+### Publish a change and recover journal entries
+
+We change the page title in `www/index.html`, commit it and publish again.
+The saved contact supplies both the remote machine and its server home.
+
+```sh
+git add www/index.html
+git commit -m 'Update the journal title'
+gerbil ensemble server publish journal.ss
+curl --fail http://spark.lan:18080/
+curl --fail http://spark.lan:18080/posts
+```
+
+We should see the new title and the entry we posted before deployment.
+To exercise a database restart, we can ask Exec to restart its group.
+The web group declares the database as a dependency. When the workers
+return, the same read checks that they reconnected to the original
+cluster.
+
+```sh
+gerbil ensemble client exec restart-group journal journal-db
+gerbil ensemble client exec members journal journal-web
+curl --fail http://spark.lan:18080/posts
+```
+
+**Under the hood.** PostgreSQL is the sole writer of
+`~/greenhouse-journal/data`. On startup the pod checks the mounted
+cluster’s identifier against `~/greenhouse-journal/cluster-id`. An
+incorrect or missing mount fails startup before the workers can report
+ready. The deployment tool manages files in `~/ensemble/journal`. A
+release change can replace the pod launcher without touching the
+database.
+
+A persistent directory protects us across releases. To recover from disk
+loss we also take a backup. Here we copy the journal data to the
+workstation. The schema and grants are already in the project.
+
+```sh
+ssh spark.lan 'podman exec --user postgres journal-db-55432-postgres \
+  pg_dump -U postgres -d blog --data-only --no-owner' > journal-data.sql
+```
+
+We test the backup in a **new** local cluster. In one terminal we run the
+following commands from the project. We leave the recovered database
+running while we restore and query it from another terminal.
+
+```sh
+./deployment/init-db.ss "$HOME/greenhouse-recovery"
+./deployment/run-db.ss "$HOME/greenhouse-recovery" 55433
+```
+
+```sh
+podman exec -i --user postgres journal-db-55433-postgres \
+  psql -X -v ON_ERROR_STOP=1 -U postgres -d blog < journal-data.sql
+podman exec --user postgres journal-db-55433-postgres \
+  psql -U postgres -d blog -c 'SELECT id, body FROM posts ORDER BY id DESC LIMIT 5'
+```
+
+Seeing the Spark entry in the recovered cluster verifies the backup
+without changing the running site. Ctrl-C in the recovery pod’s terminal
+stops it. Its database remains in the recovery directory.
+
+## Where to go from here
+
+For a different URL layout, the static mux also supports directory and
+prefix rules. For larger responses, the response interface lets us write
+a body in chunks. The benchmark measures static-file throughput by file
+size and worker count, which gives us a way to distinguish HTTP serving
+costs from time spent in our database.
+[HTTP server interfaces](../../src/std/net/http/server/interface.ss) ·
+[Static mux](../../src/std/net/http/server/mux/static.ss) ·
+[HTTP throughput measurements](../../src/std/net/http/benchmarks/gxhttpd-throughput.md)
+
+For an HTTPS deployment we would also provision the certificate chain and
+private key, and arrange for workers to pick up renewed certificates. ACME
+issuance and renewal with Let’s Encrypt are a follow-up to this internal
+HTTP deployment.
+
+For deployment planning, access grants, persistent volumes and shared
+administration, see the [Ensemble tutorial](ensemble.md) and the
+[Ensemble cookbook](../../src/std/ensemble/cookbook.md).

@@ -1,0 +1,89 @@
+series,workers,file_bytes,requests_per_client,round,order,new,previous_hybrid,multiple,v18
+multiple-v18,1,1024,18000,1,new multiple v18,31471.7,,31307.2,41427.9
+multiple-v18,1,1024,18000,2,v18 multiple new,33082.2,,31846.0,41397.7
+multiple-v18,1,1024,18000,3,multiple new v18,31470.3,,31006.9,40763.3
+multiple-v18,1,1024,18000,4,v18 new multiple,31745.9,,31043.8,40851.9
+multiple-v18,1,1024,18000,5,new v18 multiple,32765.7,,31920.2,41501.4
+multiple-v18,1,1024,18000,6,multiple v18 new,31386.1,,30501.8,41755.5
+multiple-v18,1,65536,4000,1,new multiple v18,16261.5,,16038.3,12559.9
+multiple-v18,1,65536,4000,2,v18 multiple new,15206.3,,14371.2,12730.7
+multiple-v18,1,65536,4000,3,multiple new v18,15975.7,,15879.2,16349.7
+multiple-v18,1,65536,4000,4,v18 new multiple,16181.7,,16149.5,16314.9
+multiple-v18,1,65536,4000,5,new v18 multiple,14607.2,,14765.6,12446.0
+multiple-v18,1,65536,4000,6,multiple v18 new,16232.9,,15679.6,16203.0
+multiple-v18,1,1048576,600,1,new multiple v18,3046.2,,2990.6,1849.6
+multiple-v18,1,1048576,600,2,v18 multiple new,3043.0,,3142.0,2207.9
+multiple-v18,1,1048576,600,3,multiple new v18,3220.7,,3198.9,1791.4
+multiple-v18,1,1048576,600,4,v18 new multiple,3207.4,,3091.5,1565.4
+multiple-v18,1,1048576,600,5,new v18 multiple,3084.7,,3075.4,1900.5
+multiple-v18,1,1048576,600,6,multiple v18 new,3117.3,,3106.2,1507.6
+multiple-v18,4,1024,18000,1,new multiple v18,65348.4,,62925.3,59596.4
+multiple-v18,4,1024,18000,2,v18 multiple new,63646.2,,65255.0,57025.2
+multiple-v18,4,1024,18000,3,multiple new v18,67926.9,,64937.0,67652.8
+multiple-v18,4,1024,18000,4,v18 new multiple,59357.9,,62951.7,48185.2
+multiple-v18,4,1024,18000,5,new v18 multiple,72236.8,,69943.5,66099.7
+multiple-v18,4,1024,18000,6,multiple v18 new,61595.6,,60313.1,47329.7
+multiple-v18,4,65536,4000,1,new multiple v18,40546.4,,46458.1,27228.3
+multiple-v18,4,65536,4000,2,v18 multiple new,43513.1,,46554.3,36607.6
+multiple-v18,4,65536,4000,3,multiple new v18,39938.9,,43186.5,25528.7
+multiple-v18,4,65536,4000,4,v18 new multiple,42724.1,,41224.8,30933.4
+multiple-v18,4,65536,4000,5,new v18 multiple,43631.8,,42230.0,26521.5
+multiple-v18,4,65536,4000,6,multiple v18 new,44069.1,,40480.8,38876.0
+multiple-v18,4,1048576,600,1,new multiple v18,12651.1,,12987.9,7456.6
+multiple-v18,4,1048576,600,2,v18 multiple new,13429.6,,12679.8,7651.7
+multiple-v18,4,1048576,600,3,multiple new v18,12253.9,,11458.6,6223.5
+multiple-v18,4,1048576,600,4,v18 new multiple,8939.2,,8338.9,8544.5
+multiple-v18,4,1048576,600,5,new v18 multiple,13168.3,,13113.0,8388.1
+multiple-v18,4,1048576,600,6,multiple v18 new,13892.1,,13664.6,6533.9
+multiple-v18,4,1048576,6000,1,new multiple,12671.9,,12168.6,
+multiple-v18,4,1048576,6000,2,multiple new,12664.9,,12147.2,
+multiple-v18,4,1048576,6000,3,new multiple,12329.8,,12031.3,
+multiple-v18,4,1048576,6000,4,multiple new,12456.1,,12184.9,
+multiple-v18,4,1048576,6000,5,new multiple,12445.5,,12055.2,
+multiple-v18,4,1048576,6000,6,multiple new,12727.7,,12242.9,
+multiple-v18,4,1048576,6000,7,new multiple,11647.3,,11361.1,
+multiple-v18,4,1048576,6000,8,multiple new,12125.6,,11513.0,
+previous-hybrid,1,1024,18000,1,new previous_hybrid,31859.5,30988.8,,
+previous-hybrid,1,1024,18000,2,previous_hybrid new,31423.4,33024.0,,
+previous-hybrid,1,1024,18000,3,new previous_hybrid,31109.0,30528.4,,
+previous-hybrid,1,1024,18000,4,previous_hybrid new,31127.9,31362.3,,
+previous-hybrid,1,1024,18000,5,new previous_hybrid,32254.5,32057.3,,
+previous-hybrid,1,1024,18000,6,previous_hybrid new,31100.2,31479.2,,
+previous-hybrid,1,65536,4000,1,new previous_hybrid,16205.2,16421.7,,
+previous-hybrid,1,65536,4000,2,previous_hybrid new,14834.8,14942.5,,
+previous-hybrid,1,65536,4000,3,new previous_hybrid,15805.7,15117.1,,
+previous-hybrid,1,65536,4000,4,previous_hybrid new,16065.4,16554.4,,
+previous-hybrid,1,65536,4000,5,new previous_hybrid,15050.6,15092.8,,
+previous-hybrid,1,65536,4000,6,previous_hybrid new,16428.0,16047.6,,
+previous-hybrid,1,1048576,600,1,new previous_hybrid,3040.4,3028.6,,
+previous-hybrid,1,1048576,600,2,previous_hybrid new,3085.6,3083.3,,
+previous-hybrid,1,1048576,600,3,new previous_hybrid,3289.0,3300.7,,
+previous-hybrid,1,1048576,600,4,previous_hybrid new,3307.5,3302.7,,
+previous-hybrid,1,1048576,600,5,new previous_hybrid,3106.8,3182.6,,
+previous-hybrid,1,1048576,600,6,previous_hybrid new,3169.1,3177.8,,
+previous-hybrid,4,1024,18000,1,new previous_hybrid,60193.9,65790.1,,
+previous-hybrid,4,1024,18000,2,previous_hybrid new,65120.8,66393.1,,
+previous-hybrid,4,1024,18000,3,new previous_hybrid,69192.0,66290.3,,
+previous-hybrid,4,1024,18000,4,previous_hybrid new,55692.7,57704.6,,
+previous-hybrid,4,1024,18000,5,new previous_hybrid,67474.3,67982.8,,
+previous-hybrid,4,1024,18000,6,previous_hybrid new,60370.2,60276.0,,
+previous-hybrid,4,65536,4000,1,new previous_hybrid,45663.0,44554.0,,
+previous-hybrid,4,65536,4000,2,previous_hybrid new,43978.8,44304.4,,
+previous-hybrid,4,65536,4000,3,new previous_hybrid,46436.5,46593.8,,
+previous-hybrid,4,65536,4000,4,previous_hybrid new,42628.2,46089.3,,
+previous-hybrid,4,65536,4000,5,new previous_hybrid,40349.5,41708.5,,
+previous-hybrid,4,65536,4000,6,previous_hybrid new,38848.3,42171.3,,
+previous-hybrid,4,1048576,600,1,new previous_hybrid,13236.0,13711.9,,
+previous-hybrid,4,1048576,600,2,previous_hybrid new,13135.4,13170.6,,
+previous-hybrid,4,1048576,600,3,new previous_hybrid,12560.1,13449.2,,
+previous-hybrid,4,1048576,600,4,previous_hybrid new,8864.2,8616.9,,
+previous-hybrid,4,1048576,600,5,new previous_hybrid,13703.6,13528.8,,
+previous-hybrid,4,1048576,600,6,previous_hybrid new,13703.0,13154.2,,
+previous-hybrid,4,1048576,6000,1,new previous_hybrid,12273.0,12239.4,,
+previous-hybrid,4,1048576,6000,2,previous_hybrid new,12263.2,12552.3,,
+previous-hybrid,4,1048576,6000,3,new previous_hybrid,12412.6,12811.5,,
+previous-hybrid,4,1048576,6000,4,previous_hybrid new,12455.8,12202.2,,
+previous-hybrid,4,1048576,6000,5,new previous_hybrid,12380.9,12439.3,,
+previous-hybrid,4,1048576,6000,6,previous_hybrid new,12189.7,12320.5,,
+previous-hybrid,4,1048576,6000,7,new previous_hybrid,11225.5,11449.7,,
+previous-hybrid,4,1048576,6000,8,previous_hybrid new,11894.3,11635.3,,

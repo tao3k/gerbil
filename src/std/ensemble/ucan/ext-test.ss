@@ -44,9 +44,9 @@
              (check parent.group => #f)
              (check parent.args => [])
              (check (verify-token parent ctx) => !VerificationOK)
-             (using ((delegated (ctx.delegate! parent DELEGATE b a "/svc" (+ expiry 10)) :- Token)
+             (using ((delegated (ctx.delegate! parent DELEGATE b a "/svc" expire: (+ expiry 10)) :- Token)
                      (invoked (ctx.invoke! parent b a "/svc/read") :- Token)
-                     (expired (ctx.invoke! parent b a "/svc" 0) :- Token))
+                     (expired (ctx.invoke! parent b a "/svc" expire: 0) :- Token))
                (check delegated.expire => expiry)
                (check (eq? delegated.chain parent) => #t)
                (check (verify-token delegated ctx) => !VerificationOK)
@@ -58,75 +58,70 @@
                (check (verify-token-signature expired ctx) => !VerificationOK)
                (check (verify-token expired ctx) => !TokenExpiredVerificationError))))))
 
-      (test-case "fresh grants canonicalize aliases without rewriting borrowed chains"
+      (test-case "fresh grants require canonical identities and never rewrite parents"
         (with-extension-context
          (lambda ((ctx : CapabilityContext) a b expiry)
            (let ((az (extension-did-alias a)) (bz (extension-did-alias b)))
-             (using ((grant (ctx.grant! DELEGATE az bz "/" expiry) :- Token)
+              (check-exception (ctx.grant! DELEGATE az b "/" expiry) ContractViolation?)
+              (check-exception (ctx.grant! DELEGATE a bz "/" expiry) ContractViolation?)
+              (using ((grant (ctx.grant! DELEGATE a b "/" expiry) :- Token)
                      (parent (Token type: DELEGATE issuer: az audience: bz
                                     protocol: "/" expire: expiry) :- Token))
                (check grant.issuer => a)
                (check grant.audience => b)
                (check (verify-token grant ctx) => !VerificationOK)
-               ;; Low-level signing preserves aliases already chosen by the caller.
-               (ctx.sign! parent)
+                (check-exception (ctx.sign! parent) ContractViolation?)
                (check parent.issuer => az)
                (check parent.audience => bz)
                (let (before (marshal-token parent))
-                 (for-each
-                  (lambda (issuer)
-                    (using (child (ctx.delegate! parent INVOKE issuer az "/svc") :- Token)
-                      (check child.issuer => b)
-                      (check child.audience => a)
-                      (check (eq? child.chain parent) => #t)
-                      (let (child-before (marshal-token child))
-                        (check (verify-token child ctx) => !VerificationOK)
-                        (check (marshal-token child) => child-before))))
-                  [b bz])
-                 (using (child (ctx.invoke! grant bz az "/svc") :- Token)
+                  (check-exception (ctx.delegate! parent INVOKE b a "/svc") ContractViolation?)
+                  (check-exception (ctx.invoke! grant bz a "/svc") ContractViolation?)
+                  (check-exception (ctx.invoke! grant b az "/svc") ContractViolation?)
+                  (using (child (ctx.invoke! grant b a "/svc") :- Token)
                    (check child.issuer => b)
                    (check child.audience => a)
                    (check (verify-token child ctx) => !VerificationOK))
                  (check-exception (ctx.invoke! parent az b "/svc") ContractViolation?)
                  (check (marshal-token parent) => before)))))))
 
-      (test-case "provide selects mixed-encoding and wildcard anchors, not distinct keys"
+      (test-case "provide selects canonical and wildcard anchors, not aliases or distinct keys"
         (with-extension-context
          (lambda ((ctx : CapabilityContext) a b expiry)
            (let ((az (extension-did-alias a)) (bz (extension-did-alias b)))
              (using ((alias (Token type: DELEGATE issuer: az audience: bz
                                    protocol: "/" expire: expiry) :- Token)
                      (canonical (ctx.grant! DELEGATE a b "/" expiry) :- Token)
-                     (wildcard (ctx.grant! DELEGATE az "*" "/" expiry) :- Token)
-                     (distinct (ctx.grant! DELEGATE az az "/" expiry) :- Token))
-               (ctx.sign! alias)
+                      (wildcard (ctx.grant! DELEGATE a "*" "/" expiry) :- Token)
+                      (distinct (ctx.grant! DELEGATE a a "/" expiry) :- Token))
+                (check-exception (ctx.sign! alias) ContractViolation?)
+                (check-exception (ctx.add-output-anchor! alias) ContractViolation?)
                (check wildcard.issuer => a)
                (check wildcard.audience => "*")
                (for-each (lambda (anchor) (ctx.add-output-anchor! anchor))
-                         [alias canonical wildcard distinct])
-               (let ((before (map marshal-token [alias canonical wildcard distinct]))
+                          [canonical wildcard distinct])
+                (let ((before (map marshal-token [canonical wildcard distinct]))
                      (stored-before (map marshal-token (ctx.output-anchors true))))
                  (for-each
                   (lambda (issuer)
-                    (let (tokens (ctx.provide-invoke! issuer az "/svc" expiry))
-                      (check (length tokens) => 4)
-                      (check (map Token-issuer tokens) => [b b b b])
-                      (check (map Token-audience tokens) => [a a a a])
+                    (let (tokens (ctx.provide-invoke! issuer a "/svc" expiry))
+                      (check (length tokens) => 3)
+                      (check (map Token-issuer tokens) => [b b b])
+                      (check (map Token-audience tokens) => [a a a])
                       (check (Token-chain (car tokens)) => #f)
                       (check (map (lambda (t) (marshal-token (Token-chain t))) (cdr tokens))
                              => (map marshal-token
                                      (ctx.output-anchors
                                       (lambda ((t : Token))
                                         (or (equal? t.audience "*")
-                                            (equal? (ctx.normalize-did t.audience) b))))))
+                                            (equal? t.audience b))))))
                       (for-each
                        (lambda (token)
                          (let (snapshot (marshal-token token))
                            (check (verify-token token ctx) => !VerificationOK)
                            (check (marshal-token token) => snapshot)))
                        tokens)))
-                  [b bz])
-                 (check (map marshal-token [alias canonical wildcard distinct]) => before)
+                  [b])
+                (check (map marshal-token [canonical wildcard distinct]) => before)
                  (check (map marshal-token (ctx.output-anchors true)) => stored-before)))))))
 
       (test-case "delegation rejects invalid parent permissions"
@@ -137,15 +132,15 @@
              (check-exception (ctx.delegate! invocation DELEGATE b a "/svc") ContractViolation?)
              (check-exception (ctx.invoke! parent a b "/svc") ContractViolation?)
              (check-exception (ctx.invoke! parent b a "/svcx") ContractViolation?)
-             (check-exception (ctx.invoke! parent b a "/svc" expiry "/team") ContractViolation?)))))
+             (check-exception (ctx.invoke! parent b a "/svc" expire: expiry group: "/team") ContractViolation?)))))
 
       (test-case "broadcast inherits or narrows a present group"
         (with-extension-context
          (lambda ((ctx : CapabilityContext) a b expiry)
-           (let ((parent (ctx.grant! DELEGATE a b "/" expiry "/team"))
+           (let ((parent (ctx.grant! DELEGATE a b "/" expiry group: "/team"))
                  (ungrouped (ctx.grant! DELEGATE a b "/" expiry)))
              (using ((broadcast (ctx.broadcast! parent b "*" "/svc") :- Token)
-                     (narrow (ctx.broadcast! parent b "*" "/svc" (- expiry 1) "/team/red") :- Token))
+                     (narrow (ctx.broadcast! parent b "*" "/svc" expire: (- expiry 1) group: "/team/red") :- Token))
                (check broadcast.type => BROADCAST)
                (check broadcast.group => "/team")
                (check broadcast.expire => expiry)
@@ -153,8 +148,8 @@
                (check narrow.group => "/team/red")
                (check narrow.expire => (- expiry 1))
                (check (verify-token narrow ctx) => !VerificationOK))
-             (check-exception (ctx.broadcast! ungrouped b "*" "/svc" expiry "/team") ContractViolation?)
-             (check-exception (ctx.broadcast! parent b "*" "/svc" expiry "/teams") ContractViolation?)))))
+             (check-exception (ctx.broadcast! ungrouped b "*" "/svc" expire: expiry group: "/team") ContractViolation?)
+             (check-exception (ctx.broadcast! parent b "*" "/svc" expire: expiry group: "/teams") ContractViolation?)))))
 
       (test-case "output anchor rejection retains prior and future provide alternatives"
         (with-extension-context
@@ -175,6 +170,32 @@
                (check (map (lambda (t) (marshal-token (Token-chain t))) (cdr tokens))
                       => (map marshal-token expected))
                (for-each (lambda (t) (check (verify-token t ctx) => !VerificationOK)) tokens))))))
+
+      (test-case "provide uses shorter live anchors down to the minimum and orders by signed expiry"
+        (with-extension-context
+         (lambda ((ctx : CapabilityContext) a b expiry)
+           (let* ((long (+ expiry 60))
+                  (medium (- expiry 60))
+                  (short (- expiry 120))
+                  (later (ctx.grant! DELEGATE a b "/svc" long subject: a))
+                  (earlier (ctx.grant! DELEGATE a b "/svc" short subject: a))
+                  (middle (ctx.grant! DELEGATE a b "/svc" medium subject: a))
+                  (other (ctx.grant! DELEGATE a b "/svc" long subject: b)))
+             (for-each (lambda (parent) (ctx.add-output-anchor! parent)) [earlier other later middle])
+             (def (provide floor)
+               (ctx.provide! DELEGATE b a "/svc/read" expiry subject: a min-expire: floor))
+             (let (tokens (provide 0))
+               (check (map Token-expire tokens) => [expiry expiry medium short])
+               (check (Token-chain (car tokens)) => #f)
+               (check (map (lambda (t) (marshal-token (Token-chain t))) (cdr tokens))
+                      => (map marshal-token [later middle earlier]))
+               (for-each (lambda (token) (check (verify-token token ctx) => !VerificationOK)) tokens))
+             (check (map Token-expire (provide medium)) => [expiry expiry medium])
+             (check-exception (provide (1+ expiry)) ContractViolation?)
+             (check-exception (ctx.provide-delegate! b a "/svc/read" expiry subject: a min-expire: (1+ expiry))
+                              ContractViolation?)
+             (check (map Token-expire (ctx.provide-delegate! b a "/svc/read" expiry subject: a))
+                    => [expiry expiry])))))
 
       (test-case "provide propagates direct, delegated signing and context exceptions"
         (with-extension-context
@@ -214,7 +235,7 @@
         (with-extension-context
          (lambda ((ctx : CapabilityContext) a b expiry)
            (let* ((parent (ctx.grant! DELEGATE a b "/svc" expiry))
-                  (grouped (ctx.grant! DELEGATE a b "/svc" expiry "/team"))
+                  (grouped (ctx.grant! DELEGATE a b "/svc" expiry group: "/team"))
                   (anchors
                    [parent grouped
                     (ctx.grant! INVOKE a b "/svc" expiry)

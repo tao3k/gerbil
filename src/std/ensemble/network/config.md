@@ -13,6 +13,10 @@ network constructor is implemented by this module.
 
 ## Defaults
 
+All four configuration and limit classes have `defobject-untaint` methods,
+validating slot contracts recursively when read through format/serde. The module
+also imports [`:std/time/serde`](../../time/serde.md) for nested timeout values.
+
 `NetworkConfig` separates authorization lifetimes, operation budgets, and I/O:
 
 | Keyword | Default | Contract |
@@ -26,6 +30,31 @@ network constructor is implemented by this module.
 | `connection-output-timeout:` | `!NoTimeout` | `IOTimeout` |
 | `stream-input-timeout:` | `!NoTimeout` | `IOTimeout` |
 | `stream-output-timeout:` | `!NoTimeout` | `IOTimeout` |
+| `scopes:` | `["public"]` | Ordered list of DNS-style routing scope names |
+
+For example, a client with `scopes: ["oak.vyzo.internal" "vyzo.internal"]`
+tries addresses on its host first, then the VPN, then public routes. Names
+match case-insensitively and must match in full. Each independent node or
+network chooses its own name. DNS resolution applies only to an endpoint
+whose address domain is `dns`.
+
+For nested networks, use `(NetworkConfig scopes: (scope-chain leaf root))`.
+The leaf and its ancestors through the specified root each get a turn, most
+specific first. Each turn selects only addresses advertised in that scope.
+See [scope-chain](../address.md#scope-chain) for the office, home, and VPN example.
+
+Import `:std/ensemble/address` to construct a `ScopedAddress`. The module
+registers the `scope` domain with `:std/net/address`. For example,
+`(address->string (ScopedAddress "oak.vyzo.internal" (UnixAddress "/run/web!v0")))`
+produces `"scope:oak.vyzo.internal!unix:/run/web!v0"`. Pass that string to
+`string->address` to recover the route. The endpoint may be Unix, DNS, IPv4
+with a port, or IPv6 with a port.
+
+The connector skips scopes outside its configured list before resolving or
+opening an endpoint. Bare addresses and routes labeled `public` are eligible
+everywhere. The list may place `public` explicitly, otherwise it comes last.
+Within each scope, Unix sockets have priority and the remaining addresses
+keep their order. The peer still has to authenticate as the requested DID.
 
 Import `:std/time/timeout` to construct I/O overrides, such as `(IOTimeout 30)`.
 The wrapper uses the existing timeout semantics; bare numbers and `#f` are not
@@ -42,6 +71,12 @@ before encoding.
 | --- | --- | --- | --- |
 | `NetworkLimits` | `pending-connections:` | 32 | Nonnegative fixnum |
 | `NetworkLimits` | `election-history:` | 256 | Nonnegative fixnum |
+| `NetworkLimits` | `total-connections:` | `(##greatest-fixnum)` | Nonnegative fixnum |
+| `NetworkLimits` | `inbound-connections:` | `(##greatest-fixnum)` | Nonnegative fixnum |
+| `NetworkLimits` | `outbound-connections:` | `(##greatest-fixnum)` | Nonnegative fixnum |
+| `NetworkLimits` | `total-streams:` | `(##greatest-fixnum)` | Nonnegative fixnum |
+| `NetworkLimits` | `inbound-streams:` | `(##greatest-fixnum)` | Nonnegative fixnum |
+| `NetworkLimits` | `outbound-streams:` | `(##greatest-fixnum)` | Nonnegative fixnum |
 | `NetworkLimits` | `connection-limits:` | `(ConnectionLimits)` | `ConnectionLimits` |
 | `ConnectionLimits` | `total-streams:` | 128 | Nonnegative fixnum |
 | `ConnectionLimits` | `pending-streams:` | 16 | Nonnegative fixnum |
@@ -92,14 +127,42 @@ elected connection installs actual protection before activation. Later attachmen
 check that parent's available capacity. Once enabled, protection lasts until
 connection close. Ordinary and stream-renewal staging, queued frames, and in-flight
 work use only the unprotected remainder. Capacity waiting does not consume an
-automatic attempt or start credential encoding. See [renewal-plan.md](renewal-plan.md)
-for the preserved design handoff.
+automatic attempt or start credential encoding. See [renewal.md](renewal.md)
+for the implemented renewal protocol and protected-capacity contract.
 
 `pending-connections` bounds physical setup/handshake reservations.
+The six aggregate caps apply across the whole Network, independently of physical
+pending and per-connection caps. In each resource pool, pending plus live plus
+not-yet-retired work never exceeds its total cap or the corresponding directional
+cap. Zero disables that admission direction or pool. Defaults preserve standalone
+behavior; counters check ceilings before incrementing, including greatest-fixnum.
+
+Network alone owns the private counters. Host can supply a private `NetworkLimits`
+copy whose six caps are the minimum of normalized Host limits and user Network
+limits; no Host or monitor reservation participates in admission. Monitor callbacks
+remain advisory and cannot reserve or release these slots.
+
+Outgoing logical connection work reserves before session/job allocation and keeps
+one charge through sequential retries and retry gaps. Joining that work or reusing
+a connection adds no charge. Every incoming physical candidate reserves separately
+before transport handoff. Successful publication transfers the winning charge to
+connection lifetime without a release/reacquire gap. Failure and cancellation do
+not release charges while cleanup is outstanding. Connection shutdown, stream
+worker joins and paired close notification finish before lifetime release.
+
+Stream caps are shared by all connections of the Network and count stream direction,
+not the carrying connection's direction. Both local and incoming OPEN reserve before
+opening allocation/spawn. Openings retain their charge until worker/notification,
+protocol-control, renewal and IO ownership have actually retired. Failed spawns
+release immediately because no worker took ownership. Local exhaustion raises
+[`ResourceLimitExceeded`](error.md), an `IOError` subclass; incoming exhaustion
+rejects admission without spawning a worker. Throwing aggregate and pending
+connection admission failures use the same type.
+
 `election-history` independently bounds retained commit records, including active
 committed entries and completed peers still protected against delayed unidentified
 reservations. Zero disables new history reservations, not physical reservations.
-History exhaustion raises `IOError` without evicting existing protection; resolving
+History exhaustion raises `ResourceLimitExceeded` without evicting existing protection; resolving
 or retiring the old cohort releases history capacity. Neither limit constrains the
 other's configured value. See [network.md](network.md) for transition timing.
 

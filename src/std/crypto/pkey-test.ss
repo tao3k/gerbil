@@ -3,6 +3,7 @@
 ;;; :std/crypto/pkey unit-tests
 
 (import :std/test
+        :std/error
         :std/encoding/hex
         ./libcrypto
         ./pkey)
@@ -40,6 +41,33 @@
               (check (EVP_PKEY_get_raw_public_key key output) => 32)
               (check output => (private-key->public-bytes priv))))
           (foreign-release! key))))
+    (test-case "range signatures preserve data and output capacity"
+      (let* ((priv (bytes->ed25519-private-key (make-u8vector 32 7)))
+             (pub (bytes->ed25519-public-key (private-key->public-bytes priv)))
+             (data #u8(99 1 2 3 88))
+             (signature (make-u8vector 128 42)))
+        (unwind-protect
+          (begin
+            (check (digest-sign-range! priv data 1 4 signature) => 64)
+            (check (u8vector-length signature) => 128)
+            (check (subu8vector signature 0 64) => (digest-sign! priv #u8(1 2 3)))
+            (check (subu8vector signature 64 128) => (make-u8vector 64 42))
+            (check data => #u8(99 1 2 3 88))
+            (check (digest-verify-range! pub data 1 4 signature 0 64) => #t)
+            (check (digest-verify-range! pub data 0 4 signature 0 64) => #f)
+            (check (digest-verify-range! pub data 1 4 signature 0 65) => #f)
+            (let (offset-signature (make-u8vector 66 0))
+              (subu8vector-move! signature 0 64 offset-signature 1)
+              (check (digest-verify-range! pub data 1 4 offset-signature 1 65) => #t))
+            (check (digest-sign-range! priv data 5 5 signature) => 64)
+            (check (digest-verify-range! pub data 5 5 signature 0 64) => #t)
+            (check-exception (digest-sign-range! priv data -1 4 signature) ContractViolation?)
+            (check-exception (digest-sign-range! priv data 4 3 signature) ContractViolation?)
+            (check-exception (digest-sign-range! priv data 0 6 signature) ContractViolation?)
+            (check-exception (digest-verify-range! pub data 0 5 signature 0 129) ContractViolation?)
+            (check-exception (digest-sign-range! priv data 0 5 (make-u8vector 63)) (lambda (_) #t))
+            (check (digest-sign-range! priv data 1 4 signature) => 64))
+          (begin (foreign-release! (PubKey-key pub)) (foreign-release! (PrivKey-key priv))))))
     (test-case "test signature vectors"
       (test-signature-type
        EVP_PKEY_ED25519

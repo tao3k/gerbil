@@ -7,6 +7,9 @@
         :std/sync/threads
         ../ucan/did
         ./config
+        ./error
+        ./capacity
+        ./interface
         ./network)
 (export network-owner-test)
 
@@ -21,6 +24,72 @@
 
 (def network-owner-test
   (test-suite "Internal network owner"
+    (test-case "aggregate pending work shares retries but retains cleanup charges"
+      (with-owner-identities
+       (lambda (a b)
+         (using (owner (make-network-owner a (NetworkLimits total-connections: 2
+                                                            inbound-connections: 1
+                                                            outbound-connections: 1)) :- NetworkOwner)
+           (let* ((work (network-outgoing! owner b 100 200))
+                  (incoming (network-reserve! owner #f 100)))
+             (check owner.connections.total => 2)
+             (check (eq? work (network-outgoing! owner b 999 999)) => #t)
+             (check (network-reserve! owner #f 100) => #f)
+             (let (first (network-reserve! owner work 100))
+               (check owner.connections.total => 2)
+               (network-retire! owner first)
+               (check owner.connections.total => 2))
+             (let (retry (network-reserve! owner work 100))
+               (network-finish-outgoing! owner work)
+               (check owner.connections.total => 2)
+                (check-exception (network-outgoing! owner b 100 200) ResourceLimitExceeded?)
+               (network-retire! owner retry)
+               (network-retire! owner retry)
+               (check owner.connections.total => 1))
+             (network-retire! owner incoming)
+             (check owner.connections.total => 0)
+             (let (fresh (network-outgoing! owner b 100 200))
+               (network-finish-outgoing! owner fresh)
+               (network-finish-outgoing! owner fresh)
+               (check owner.connections.total => 0)))))))
+
+    (test-case "directional headroom and shutdown retain incoming reservations"
+      (with-owner-identities
+       (lambda (a b)
+         (using (owner (make-network-owner a (NetworkLimits total-connections: 3
+                                                            inbound-connections: 1
+                                                            outbound-connections: 0)) :- NetworkOwner)
+            (check-exception (network-outgoing! owner b 100 200) ResourceLimitExceeded?)
+           (check (owner.peers.length) => 0)
+           (let (incoming (network-reserve! owner #f 100))
+             (check (network-reserve! owner #f 100) => #f)
+             (check owner.connections.total => 1)
+             (network-shutdown! owner)
+             (check owner.connections.inbound => 1)
+             (network-retire! owner incoming)
+             (check owner.connections.total => 0))))))
+
+    (test-case "aggregate ceiling and greatest-fixnum arithmetic"
+      (using (capacity (NetworkCapacity limit: 2 inbound-limit: 1 outbound-limit: 2) :- NetworkCapacity)
+        (check (network-capacity-reserve! capacity DIRECTION-IN) => #t)
+        (check (network-capacity-reserve! capacity DIRECTION-IN) => #f)
+        (check (network-capacity-reserve! capacity DIRECTION-OUT) => #t)
+        (check (network-capacity-reserve! capacity DIRECTION-OUT) => #f)
+        (network-capacity-release! capacity DIRECTION-IN)
+        (check (network-capacity-reserve! capacity DIRECTION-OUT) => #t)
+        (network-capacity-release! capacity DIRECTION-OUT)
+        (network-capacity-release! capacity DIRECTION-OUT)
+        (check capacity.total => 0))
+      (let (maximum (##greatest-fixnum))
+        (using (capacity (NetworkCapacity limit: maximum inbound-limit: maximum outbound-limit: maximum
+                                          total: (fx1- maximum) outbound: (fx1- maximum)) :- NetworkCapacity)
+          (check (network-capacity-reserve! capacity DIRECTION-OUT) => #t)
+          (check capacity.total => maximum)
+          (check (network-capacity-reserve! capacity DIRECTION-IN) => #f)
+          (check (network-capacity-reserve! capacity DIRECTION-OUT) => #f)
+          (network-capacity-release! capacity DIRECTION-OUT)
+          (check capacity.total => (fx1- maximum)))))
+
     (test-case "delayed incoming identity cannot retarget a retired committed candidate"
       (with-owner-identities
        (lambda (a b)
@@ -97,7 +166,7 @@
                             (check (NetworkOwner-commits owner) => (fx+ count 1))
                             (loop (cdr peers) (fx+ count 1)))
                           (begin
-                            (check-exception (network-commit! owner selected 1) IOError?)
+                             (check-exception (network-commit! owner selected 1) ResourceLimitExceeded?)
                             (check (NetworkOwner-commits owner) => cap)
                             (check (length (NetworkOwner-pending owner)) => 2)
                             (network-retire! owner unknown)
@@ -125,8 +194,8 @@
               (if (string<? (car dids) (cadr dids))
                 (begin
                   (check (network-claim-opening! owner selected 1) => 'opening)
-                  (check-exception (network-commit! owner selected 1) IOError?))
-                (check-exception (network-claim-opening! owner selected 1) IOError?))
+                   (check-exception (network-commit! owner selected 1) ResourceLimitExceeded?))
+                 (check-exception (network-claim-opening! owner selected 1) ResourceLimitExceeded?))
               (check (NetworkOwner-commits owner) => 0)
               (network-retire! owner selected)
               (check (hash-length (NetworkOwner-peers owner)) => 0)))
@@ -205,13 +274,23 @@
            (network-ready! owner out 200)
            (network-identify! owner in a)
            (network-ready! owner in 200)
-           ;; The remote coordinator chose IN, notwithstanding OUT's readiness.
-           (check (network-claim-opening! owner in 1) => 'opening)
-           (check (network-claim-opening! owner out 1) => 'duplicate)
-           (network-retire! owner in)
-           (check (network-claim-opening! owner out 2) => 'duplicate)
-           (network-retire! owner out)
-           (network-finish-outgoing! owner work)))))
+            ;; The remote coordinator chose IN, notwithstanding OUT's readiness.
+            (check (network-claim-opening! owner in 1) => 'opening)
+            (check (network-claim-opening! owner out 1) => 'duplicate)
+            (check [(NetworkCapacity-total (NetworkOwner-connections owner))
+                    (NetworkCapacity-inbound (NetworkOwner-connections owner))
+                    (NetworkCapacity-outbound (NetworkOwner-connections owner))]
+                   => [2 1 1])
+            (network-retire! owner in)
+            (check (NetworkCapacity-total (NetworkOwner-connections owner)) => 1)
+            (check (NetworkCapacity-inbound (NetworkOwner-connections owner)) => 0)
+            (check (NetworkCapacity-outbound (NetworkOwner-connections owner)) => 1)
+            (check (network-claim-opening! owner out 2) => 'duplicate)
+            (network-retire! owner out)
+            ;; Physical retirement of the loser does not release its retry driver.
+            (check (NetworkCapacity-total (NetworkOwner-connections owner)) => 1)
+            (network-finish-outgoing! owner work)
+            (check (NetworkCapacity-total (NetworkOwner-connections owner)) => 0)))))
 
     (test-case "commit cannot be preempted even after selected transport retirement"
       (with-owner-identities

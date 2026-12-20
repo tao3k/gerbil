@@ -14,8 +14,16 @@
         ./writer
         ./format
         ./reader
+        ./pretty
 	(for-syntax ./format-string))
 (export #t
+        pretty-object
+        FormatOpt
+        current-format-opt
+        format-options
+        ReaderOpt
+        ReaderEnv
+        reader-environment
         (import: :std/io/bio/api)
         (import: :std/io/interface/bio)
         (import: ./ioutil)

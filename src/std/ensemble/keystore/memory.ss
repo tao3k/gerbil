@@ -10,9 +10,12 @@
         ./store)
 (export make-memory-keystore)
 
+(definstance RecordTable (Table :string :u8vector))
+
 ;; The backend retains only its current ciphertext; the base owns the derived key.
 (defstruct (memory-keystore-impl keystore)
-  ((snapshot :? :u8vector := #f))
+  ((snapshot :? :u8vector := #f)
+   (records :- RecordTable := (:> RecordTable (make-hash-table-string))))
   final: #t transparent: #f)
 
 ;; Create an empty store with a random salt and a passphrase-derived encryption key.
@@ -63,9 +66,17 @@
 
 ;; Discard retained ciphertext after the base has cleansed its derived material.
 (def (memory-keystore-close-storage! (self : memory-keystore-impl)) => :void
-  (set! self.snapshot #f))
+  (set! self.snapshot #f)
+  (hash-clear! self.records))
 
 (implement KeystoreBackend memory-keystore-impl
+  (record-ids (lambda ((self :- memory-keystore-impl)) (hash-keys self.records)))
+  (load-record
+    (lambda ((self :- memory-keystore-impl) id)
+      (hash-get self.records id)))
+  (save-record!
+    (lambda ((self :- memory-keystore-impl) id bytes)
+      (hash-put! self.records id bytes)))
   (load-snapshot __memory-keystore-load-snapshot)
   (save-snapshot! __memory-keystore-save-snapshot!)
   (lock! __memory-keystore-lock!)

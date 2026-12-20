@@ -137,7 +137,6 @@
       esc-char)
    (with-identifiers ((writer '$writer)
                       (writer.write-u8         #'writer #'writer ".write-u8")
-                      (writer.write-fixnum-hex #'writer #'writer ".write-fixnum-hex")
                       (writer.write-backslash  #'writer #'writer ".write-backslash"))
      #'(using ((writer output-writer :- BufferedWriter)
                (aint                 :- :fixnum))
@@ -153,7 +152,8 @@
                 (do-write (wr 0)
                   (writer.write-backslash)
                   (writer.write-u8 (@char->int #\x))
-                  (writer.write-fixnum-hex aint)
+                  (write-integer writer aint base: 16 min-digits: 2)
+                  (writer.write-u8 (@char->int #\;))
                   wr))))))))
 
 (def (__string-escape (writer :- BufferedWriter) (aint :- :fixnum)) => (Maybe :fixnum)

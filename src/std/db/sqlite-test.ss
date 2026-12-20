@@ -6,6 +6,7 @@
   (config-have-sqlite
    (import :std/test
            :std/iter
+           :std/io/tempfile
            ./interface
            ./db
            ./sqlite)
@@ -22,6 +23,21 @@
 
    (def sqlite-test
      (test-suite ":std/db/sqlite"
+       (test-case "UTF-8 filenames survive close and reopen"
+         (call-with-temporary-directory "sqlite-utf8-"
+           (lambda (dir)
+             (let (path (path-expand
+                         (string-append "book-" (string #\x00e9 #\x4e66) ".db") dir))
+               (using (database (new-db (sqlite-open path)) : DB)
+                 (unwind-protect
+                   (database.exec! "PRAGMA user_version = 17" [])
+                   (database.close)))
+               (check (file-exists? path) => #t)
+               (using (database (new-db (sqlite-open path)) : DB)
+                 (unwind-protect
+                   (check (database.query "PRAGMA user_version" []) => [17])
+                   (database.close)))))))
+
        (test-case "prepare table"
          (using (stmt (DB-prepare db "CREATE TABLE Users (FirstName VARCHAR, LastName VARCHAR, Secret VARCHAR)")
                       : Statement)
@@ -35,6 +51,22 @@
            (stmt.bind! '("Marc" "Smith" "oh so secret"))
            (check (stmt.exec!) => #!void)
            (stmt.close)))
+
+       (test-case "binding native errors are reported"
+         (using (stmt (DB-prepare db "SELECT ?") : Statement)
+           (unwind-protect
+             (for-each
+              (lambda ((value : :t))
+                (stmt.bind! [value])
+                (using (query (stmt.query) : Query)
+                  (unwind-protect
+                    (begin
+                      (query.fetch!)
+                      ;; SQLite rejects rebinding while a row is active.
+                      (check-exception (stmt.bind! [value]) SQLError?))
+                    (query.close))))
+              [#f 1 4294967296 1.5 "text" #u8(1 2)])
+             (stmt.close))))
 
        (test-case "read and modify table"
          (using (stmt (DB-prepare db "SELECT * FROM Users")

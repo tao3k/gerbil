@@ -21,7 +21,9 @@ expiration. `adaptive?:` is a boolean keyword, default `#f`; an adaptive initiat
 must pass required expiration zero. The recipient always passes zero required
 expiration and may pass `#f` for an unknown peer. Its local adaptive flag begins
 false regardless of the constructor option and adopts only the decoded initiator
-HELLO mode. Host/expected peer DIDs are normalized, and self-connections are rejected.
+HELLO mode. Host/expected peer DIDs are already canonical by the internal caller's
+contract; self-connections are rejected. Incoming HELLO identities are validated
+with `canonical-did?` before admission rather than normalized after receipt.
 
 `start`, `deadline`, and `min-auth-expire` are integer Unix seconds. The owner captures
 start/deadline at reservation, before dialing/TLS; fallback must not restart them.

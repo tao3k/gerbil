@@ -9,7 +9,9 @@
                     new-instance)
            :std/error
            :std/interface
-           :std/io
+            :std/io
+            (only-in :std/os/socket raise-socket-connect-error)
+            (only-in :std/os/error ECONNREFUSED)
            (only-in :std/os/sockopt
                     SOL_SOCKET.SO_SNDBUF
                     SOL_SOCKET.SO_RCVBUF)
@@ -18,12 +20,16 @@
            :std/time/time
            :std/time/timeout
            ../network
+           (only-in ../auth AuthorizationRequired? AuthorizationError-target
+                    AuthorizationError-protocol AuthorizationError-expire)
            (only-in ../ucan/interface
                     Token
                     INVOKE
                     Token-expire-set!)
-           ./connection
+            ./connection
+            ./capacity
            ./handshake
+           ./error
            ./stream
            ./wire
            ./thread
@@ -49,9 +55,13 @@
      (syntax-case stx ()
        ((_ name path)
         (let ((names '(connection-open-stream!
-                       connection-opening-capacity?
+                        connection-opening-capacity?
+                        connection-reserve-opening!
+                        connection-release-opening!
                        connection-opening-expiration
-                       connection-opening-check!
+                        connection-opening-check!
+                        connection-opening-timeout
+                        connection-service-openings!
                        connection-opening-control!
                        connection-opening-select!
                        connection-opening-register!
@@ -64,7 +74,7 @@
                        connection-scheduler-find
                        connection-protect-renewal-locked!
                        connection-parent-check-live!))
-              (loaded []) (hooks 0) (callback-hooks 0))
+              (loaded []) (hooks 0) (callback-hooks 0) (credential-hooks 0))
           (def (absolute-import form)
             (cond
              ((pair? form) (map absolute-import form))
@@ -80,9 +90,14 @@
           (def (instrument form)
             (cond
              ((equal? form '(current-time-seconds)) '((current-unit-clock)))
-             ((equal? form '(set! entry.notified? #t))
+             ((and (pair? form) (eq? (car form) 'spawn-network-thread))
+              `(begin ((current-spawn-hook)) ,form))
+              ((equal? form '(set! entry.notified? #t))
               (set! callback-hooks (+ callback-hooks 1))
-              `(begin ,form ((current-callback-return-hook) entry)))
+               `(begin ,form ((current-callback-return-hook) entry)))
+              ((and (pair? form) (eq? (car form) 'make-adaptive-auth-tokens))
+               (set! credential-hooks (+ credential-hooks 1))
+               `(begin ((current-credential-hook)) ,form))
              ((equal? form '(encode-auth-bundle tokens (fx- entry.control.size (fx- base 4))))
               (set! hooks (+ hooks 1))
               `(begin
@@ -106,25 +121,34 @@
                           (set! loaded (cons (caadr form) loaded))
                           (loop (cons (instrument form) result)))
                          (else (loop result))))))))
-            (unless (and (= hooks 1) (= callback-hooks 1) (= (length loaded) (length names))
+            (unless (and (= hooks 1) (= callback-hooks 1) (= credential-hooks 1)
+                         (= (length loaded) (length names))
                          (andmap (lambda (name) (memq name loaded)) names))
-              (error "OPEN source fixture boundaries changed" loaded hooks callback-hooks))
+              (error "OPEN source fixture boundaries changed" loaded hooks callback-hooks credential-hooks))
             (datum->syntax #'name
               `(module ,(stx-e #'name)
                  (import :std/time/time
                          (except-in :std/ensemble/network/connection
                                     connection-dispatch-opening!))
-                 (export connection-open-stream!
+                  (export connection-open-stream!
+                          connection-reserve-opening!
+                          connection-release-opening!
+                          connection-reap-openings!
                          connection-opening-expiration
-                         connection-opening-check!
+                          connection-opening-check!
+                          connection-service-openings!
                          connection-opening-control!
                          connection-opening-select!
                          connection-dispatch-opening!
-                         current-unit-clock
-                         current-encoding-hook
+                          current-unit-clock
+                          current-spawn-hook
+                          current-encoding-hook
+                          current-credential-hook
                          current-callback-return-hook)
-                 (def current-unit-clock (make-parameter current-time-seconds))
-                 (def current-encoding-hook (make-parameter (lambda (stage entry) (void))))
+                  (def current-unit-clock (make-parameter current-time-seconds))
+                  (def current-spawn-hook (make-parameter void))
+                  (def current-encoding-hook (make-parameter (lambda (stage entry) (void))))
+                  (def current-credential-hook (make-parameter void))
                  (def current-callback-return-hook (make-parameter (lambda (entry) (void))))
                  ,@forms)))))))
 
@@ -187,6 +211,7 @@
                                 (proc    : :procedure))
      => :void
      (using ((owner (new-instance NetworkConnection::t) :- NetworkConnection)
+             (candidate (new-instance Handshake::t) :- Handshake)
              (p (ConnectionParent scheduler: (make-connection-scheduler (ConnectionLimits) 8 4096)) :- ConnectionParent))
        (check p.mx ? mutex?)
        (check p.wake ? StreamWake?)
@@ -194,6 +219,8 @@
                         p.connection p.socket p.expire p.closed? p.error]
               => [#f #f #f #f #f #f #f #f #f #f])
        (check [p.local-open-id p.peer-open-id] => [0 0])
+       (set! candidate.peer "unit-peer")
+       (set! owner.candidate candidate)
        (set! owner.parent p)
        (set! owner.config opening-test-config)
        (using (entry (ConnectionOpening owner: owner direction: DIRECTION-OUT deadline: 150
@@ -230,6 +257,154 @@
 
    (def connection-opening-test
      (test-suite "Real connections: public OPEN and deterministic ownership boundaries"
+       (test-case "local opening deadlines retain provenance through every waiter path"
+         (for-each
+          (lambda (stage)
+            (let (now 100)
+              (parameterize ((source#current-unit-clock (lambda () now)))
+                (call-with-opening-unit #t
+                  (lambda ((entry : ConnectionOpening))
+                    (set! entry.owner.parent.expire 200)
+                    (when (eq? stage 'dispatch)
+                      (check (source#connection-opening-select! entry.control) => #t))
+                    (set! now 150)
+                    (let (failure
+                          (if (eq? stage 'check)
+                            (with-catch identity (lambda () (source#connection-opening-check! entry)))
+                            (begin
+                              (case stage
+                                ((select) (check (source#connection-opening-select! entry.control) => #f))
+                                ((service) (source#connection-service-openings! entry.owner #f))
+                                ((dispatch)
+                                 (source#connection-dispatch-opening! entry.owner
+                                   (FrameHeader type: frame-open-accept stream-id: entry.id payload-length: 8)
+                                   (encode-frame-payload frame-open-accept [0 8]))))
+                              (check entry.cancelled? => #t)
+                              (check-eq? (with-catch identity
+                                           (lambda () (source#connection-opening-check! entry)))
+                                         entry.error)
+                              entry.error)))
+                      (check failure ? EstablishmentTimeout?)
+                      (check failure ? Timeout?)
+                      (check (EstablishmentError-code failure) => 'timeout)
+                      (check (EstablishmentError-cause failure) => #f)
+                      (check entry.owner.parent.closed? => #f)))))))
+          '(check select service dispatch)))
+
+       (test-case "credential preparation exceptions are not setup timeouts or transport retries"
+         (for-each
+          (lambda (failure)
+            (let (calls 0)
+              (parameterize ((source#current-credential-hook
+                              (lambda () (set! calls (+ calls 1)) (raise failure))))
+                (call-with-api-networks 'unix
+                  (lambda ((a : Network) (b : Network) ma mb address start)
+                    (let* ((addr (b.listen! (address "credential-origin")))
+                           (conn (a.connect! (b.host) [addr]))
+                           (caller
+                            (start (lambda ()
+                                     (with-catch (lambda (e) ['raised e])
+                                       (lambda ()
+                                         (source#connection-open-stream! (interface-instance-object conn)
+                                                                        "/opening/provenance/v0"
+                                                                        lease: 'connection)))))))
+                      (let (result (thread-join!/error caller 8 'stuck))
+                        (check (car result) => 'raised)
+                        (check-eq? (cadr result) failure)
+                        (check (EstablishmentError? (cadr result)) => #f)
+                        (check calls => 1))))))))
+          [(Timeout "credential context")
+           (with-catch identity (lambda () (raise-socket-connect-error credential-test ECONNREFUSED)))
+           #f]))
+
+        (test-case "OPEN rejection and RESET retain policy and authorization wire reasons"
+          (for-each
+            (lambda (type)
+              (for-each
+                (lambda (reason predicate reason-ref)
+                  (parameterize ((source#current-unit-clock (lambda () 100)))
+                    (call-with-opening-unit #f
+                      (lambda ((entry : ConnectionOpening))
+                        (check (source#connection-opening-select! entry.control) => #t)
+                        (let (payload (encode-frame-payload type [reason]))
+                          (check (source#connection-dispatch-opening! entry.owner
+                                   (FrameHeader type: type stream-id: entry.id
+                                                payload-length: (u8vector-length payload)) payload) => #t))
+                        (check entry.cancelled? => #t)
+                        (check entry.error ? predicate)
+                        (check (reason-ref entry.error) => reason)
+                        (check (Error-irritants entry.error)
+                               => (if (fx= type frame-open-reject) [reason: reason "unit-peer"] [reason: reason]))
+                        (let (required? (and (fx= type frame-open-reject)
+                                              (or (fx= reason reason-auth-failed) (fx= reason reason-lifetime))))
+                          (check (AuthorizationRequired? entry.error) => required?)
+                          (when required?
+                            (check (AuthorizationError-target entry.error) => "unit-peer")
+                            (check (AuthorizationError-protocol entry.error) => entry.protocol)
+                            (check (AuthorizationError-expire entry.error) => entry.required)))
+                        (check entry.owner.parent.closed? => #f)))))
+                [reason-refused reason-auth-failed reason-lifetime reason-no-credentials]
+                [AdmissionRefused? AuthorizationFailure? AuthorizationFailure? AuthorizationFailure?]
+                [AdmissionRefused-reason AuthorizationFailure-reason AuthorizationFailure-reason AuthorizationFailure-reason]))
+            [frame-open-reject frame-reset]))
+
+       (test-case "shared stream capacity retains cancelled and unreaped openings"
+         (using ((left (new-instance NetworkConnection::t) :- NetworkConnection)
+                 (right (new-instance NetworkConnection::t) :- NetworkConnection)
+                 (capacity (NetworkCapacity limit: 2 inbound-limit: 1 outbound-limit: 1) :- NetworkCapacity))
+           (for-each
+             (lambda ((owner : NetworkConnection))
+               (set! owner.parent (ConnectionParent scheduler: (make-connection-scheduler (ConnectionLimits) 8 4096)))
+               (set! owner.openings [])
+               (set! owner.capacity capacity))
+             [left right])
+           (let* ((out (with-stream-io-lock left.parent.mx
+                         (source#connection-reserve-opening! left DIRECTION-OUT 100)))
+                  (in (with-stream-io-lock right.parent.mx
+                        (source#connection-reserve-opening! right DIRECTION-IN 100))))
+             (check capacity.total => 2)
+             (with-stream-io-lock right.parent.mx
+               (check (source#connection-reserve-opening! right DIRECTION-OUT 100) => #f)
+               (connection-opening-cancel! in #f reason-refused #f))
+             (source#connection-reap-openings! right)
+             (check capacity.total => 2)
+             (with-stream-io-lock right.parent.mx (set! (ConnectionOpening-done? in) #t))
+             (source#connection-reap-openings! right)
+             (source#connection-reap-openings! right)
+             (check capacity.total => 1)
+             (check capacity.inbound => 0)
+             (with-stream-io-lock left.parent.mx (set! (ConnectionOpening-done? out) #t))
+             (source#connection-reap-openings! left)
+             (check capacity.total => 0))))
+
+       (test-case "local and inbound spawn failure restore aggregate slots including raised false"
+         (for-each
+           (lambda (failure)
+             (using ((owner (new-instance NetworkConnection::t) :- NetworkConnection)
+                     (capacity (NetworkCapacity limit: 1 inbound-limit: 1 outbound-limit: 1) :- NetworkCapacity))
+               (set! owner.parent (ConnectionParent scheduler: (make-connection-scheduler (ConnectionLimits) 8 4096)))
+               (set! owner.config opening-test-config)
+               (set! owner.openings [])
+               (set! owner.capacity capacity)
+               (set! owner.ready? #t)
+               (set! owner.parent.expire 200)
+               (set! owner.parent.initiator? #t)
+               (parameterize ((source#current-unit-clock (lambda () 100))
+                              (source#current-spawn-hook (lambda () (raise failure))))
+                 (check-exception (source#connection-open-stream! owner "/capacity/v0")
+                                  (lambda (e) (eq? e failure)))
+                 (check owner.openings => [])
+                 (check capacity.total => 0)
+                 (with-stream-io-lock owner.parent.mx
+                   (let (payload (encode-frame-payload frame-open ["/capacity/v0" 190 8 [] lease-mode-fixed]))
+                     (check-exception
+                       (source#connection-dispatch-opening! owner
+                         (FrameHeader type: frame-open stream-id: 2 payload-length: (u8vector-length payload)) payload)
+                       (lambda (e) (eq? e failure)))))
+                 (check owner.openings => [])
+                 (check capacity.total => 0))))
+           [#f 'spawn-failure]))
+
        (test-case "linked OPEN crosses its captured expiry before selection or ACCEPT; fixed OPEN times out"
          (for-each
            (lambda (linked?)
@@ -276,7 +451,8 @@
                                (check-eq? entry.io.wake p.wake)
                                (check (source#connection-opening-expiration entry) => grant.expire))
                              (begin
-                               (check entry.error ? Timeout?)
+                                (check entry.error ? Timeout?)
+                                (check (EstablishmentError? entry.error) => #f)
                                (check entry.io => #f)))
                            (check p.expire => 200)
                            (check p.closed? => #f)
@@ -307,8 +483,9 @@
                            (check-exception (accept) IOError?)
                            (begin
                              (check (accept) => #t)
-                             (check entry.cancelled? => #t)
-                             (check entry.error ? Timeout?))))
+                              (check entry.cancelled? => #t)
+                              (check entry.error ? Timeout?)
+                              (check (EstablishmentError? entry.error) => #f))))
                        (check entry.accepted? => #f)
                        (check entry.registered? => #f)
                        (check (queue-length p.scheduler.streams) => 0)
@@ -506,7 +683,9 @@
                                (set! io.expire expired))
                              (set! entry.deadline (- (current-time-seconds) 1))))
                          (let (result (with-catch identity (cut thread-join!/error caller 3)))
-                           (check result ? Closed?)
+                           (check result
+                                  ? (lambda (e) (or (Timeout? e) (and credential? (AdmissionRefused? e)))))
+                           (check (Error-irritants result) => [reason: entry.cancel-reason (b.host)])
                            (check-eq? result outgoing.error))
                          (check (network-thread-join! entry.worker 3) => (void))
                          (check entry.cancelled? => #t)
@@ -1011,7 +1190,7 @@
                              (check p.scheduler.control-frames => 2)
                              (check p.scheduler.control-bytes => (* 2 (+ frame-header-size 4096))))
                            (let (refused (start (lambda () (source#connection-open-stream! impl "/opening/staging-refused/v0"))))
-                             (check (with-catch identity (cut thread-join!/error refused 3)) ? IOError?))
+                              (check (with-catch identity (cut thread-join!/error refused 3)) ? ResourceLimitExceeded?))
                            (check (map car (APIMonitor-events control)) => '(after before before))
                            (opening-test-wait! first e1.cv)
                            (let (failure (Closed "Cancelled staged OPEN"))
@@ -1158,7 +1337,7 @@
                              ;; Both incoming on-open callbacks are exposed but not
                              ;; yet returned. They consume the same pending limit as
                              ;; a local outgoing call on this real public Connection.
-                             (check-exception (Connection-open-stream! reverse "/opening/callback-full/v0") IOError?)
+                              (check-exception (Connection-open-stream! reverse "/opening/callback-full/v0") ResourceLimitExceeded?)
                              (opening-test-wait! first e1.cv)
                              (let (failure (Closed "Cancelled pending OPEN"))
                                (with-stream-io-lock p.mx
@@ -1172,7 +1351,7 @@
                                  (check pending.pending? => #t)
                                  (check pending.done? => #f)
                                  (check (length (filter ConnectionOpening-pending? peer.openings)) => 2))
-                               (check-exception (Connection-open-stream! reverse "/opening/cancelled-still-full/v0") IOError?)
+                                (check-exception (Connection-open-stream! reverse "/opening/cancelled-still-full/v0") ResourceLimitExceeded?)
                                (api-record! control 'release (Stream-id s1))
                                (opening-test-join! pending.worker))
                              (opening-test-join! e1.worker)

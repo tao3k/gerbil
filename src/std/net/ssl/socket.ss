@@ -16,8 +16,10 @@
         ./interface)
 
 (defstruct (ssl-socket stream-socket)
-  ((ssl       :- :foreign)  ; SSL*
-   (peer-cert :- :foreign)) ; Maybe X509*
+  ((ssl         :- :foreign) ; SSL*
+   (peer-cert   :- :foreign) ; Maybe X509*
+   (diagnostic  :- :s64vector)
+   (native-lock :- :mutex))
   final: #t)
 
 (defstruct ssl-socket-reader
@@ -46,6 +48,8 @@
   (using (sslsock (new-instance ssl-socket::t) :- ssl-socket)
     (__copy-struct! sock sslsock)
     (set! sslsock.ssl ssl)
+    (set! sslsock.diagnostic (make-ssl-diagnostic-buffer))
+    (set! sslsock.native-lock (make-mutex 'ssl-io))
     sslsock))
 
 (def (__ssl-socket-from-server-socket (sock :-  basic-server-socket)
@@ -75,7 +79,7 @@
     (unless (fx= self.dev.dir 0)
       (try
        (let loop ()
-         (let (result (SSL_shutdown self.ssl))
+         (let (result (SSL_shutdown self.ssl self.diagnostic))
            (cond
             ((and (fixnum? result) (fx> result 0)) (void))
             ((eqv? result SSL_ERROR_WANT_READ)
@@ -91,6 +95,13 @@
   (with-ssl-socket-close self
     (device-close self.dev DIRECTION-INOUT)))
 
+;; SSL_read and SSL_write both mutate SSL*. On SMP serialize one nonblocking
+;; native step, then release the mutex before either direction waits for I/O.
+(defrule (with-ssl-io socket expr)
+  (cond-expand
+    (gerbil-smp (do-with-lock (&ssl-socket-native-lock socket) expr))
+    (else expr)))
+
 (def (ssl-socket-recv (self         : ssl-socket)
                       (output       : :u8vector)
                       (output-start : :fixnum)
@@ -100,7 +111,8 @@
   (do-with-read-lock self.lock
     (let loop ()
       (do-check-device-input ssl-socket-recv self.dev
-        (let (result (SSL_read self.ssl output output-start output-end))
+        (let (result (with-ssl-io self
+                      (SSL_read self.ssl output output-start output-end self.diagnostic)))
           (cond
            ((and (fixnum? result) (fx>= result 0)) result)
            ((eq? result SSL_ERROR_WANT_READ)
@@ -123,7 +135,8 @@
   (do-with-read-lock self.lock
     (let loop ()
       (do-check-device-output ssl-socket-send self.dev
-        (let (result (SSL_write self.ssl input input-start input-end))
+        (let (result (with-ssl-io self
+                      (SSL_write self.ssl input input-start input-end self.diagnostic)))
           (cond
            ((and (fixnum? result) (fx> result 0)) result)
            ((eq? result SSL_ERROR_WANT_READ)

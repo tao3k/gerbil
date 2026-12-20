@@ -65,7 +65,11 @@
 	 (do-serialize! obj ctx.scan do-object do-anchor do-reference)))))
 
 (defwriter-ext (serialize writer obj (ctx : WriteContext))
-  (__object-write obj writer ctx))
+  ;; FIXME: class-of currently reports unknown for NUL. Use the primitive predicate
+  ;; before class dispatch so every character reaches the character writer.
+  (if (char? obj)
+    (ctx.methods.write-char writer obj ctx)
+    (__object-write obj writer ctx)))
 
 ;; standard classes
 (defwriter-ext (write-object-type writer (klass : :class) (ctx : WriteContext))
@@ -77,7 +81,7 @@
 (defobject-writer :class (write-class writer klass ctx)
   (@serialize! writer klass ctx
     (do-write (wr 0)
-      (ctx.methods.write-object-begin writer ctx)
+      (ctx.methods.write-object-begin writer klass ctx)
       (writer.write-object-type (class-type klass) ctx)
       (writer.write-field 'id (##type-id klass) ctx)
       (ctx.methods.write-object-end writer ctx)
@@ -138,7 +142,7 @@
 
 (defwriter-ext (write-object-raw writer obj (klass : :class) (ctx : WriteContext))
   (do-write (wr 0)
-    (ctx.methods.write-object-begin writer ctx)
+    (ctx.methods.write-object-begin writer obj ctx)
     (writer.write-object-type klass ctx)
     (writer.write-object-slots obj klass ctx)
     (ctx.methods.write-object-end writer ctx)
@@ -151,7 +155,7 @@
 
 (defwriter-ext (write-interface-instance-raw writer (inst : interface-instance) (ctx : WriteContext))
   (do-write (wr 0)
-    (ctx.methods.write-object-begin writer ctx)
+    (ctx.methods.write-object-begin writer inst ctx)
     (writer.write-object-type (object-class inst) ctx)
     (writer.write-field 'object inst.object ctx)
     (ctx.methods.write-object-end writer ctx)
@@ -172,7 +176,7 @@
   (let (klass (class-of obj))
     (@serialize! writer obj ctx
       (do-write (wr 0)
-	(ctx.methods.write-object-begin writer ctx)
+	(ctx.methods.write-object-begin writer obj ctx)
 	(writer.write-object-type klass ctx)
 	(ctx.methods.write-object-end writer ctx)
 	wr))))
@@ -459,7 +463,7 @@
 (defobject-writer :procedure (write-procedure writer proc ctx)
   (@serialize! writer proc ctx
     (do-write (wr 0)
-      (ctx.methods.write-object-begin writer ctx)
+      (ctx.methods.write-object-begin writer proc ctx)
       (writer.write-object-type procedure::t ctx)
       (let (name (##procedure-name proc))
 	(if name
@@ -468,10 +472,19 @@
       (ctx.methods.write-object-end writer ctx)
       wr)))
 
+(defobject-writer :thread (write-thread writer thread ctx)
+  (@serialize! writer thread ctx
+    (do-write (wr 0)
+      (ctx.methods.write-object-begin writer thread ctx)
+      (writer.write-object-type thread::t ctx)
+      (writer.write-field 'name (thread-name thread) ctx)
+      (ctx.methods.write-object-end writer ctx)
+      wr)))
+
 (defobject-writer :foreign (write-foreign writer obj ctx)
   (@serialize! writer obj ctx
     (do-write (wr 0)
-      (ctx.methods.write-object-begin writer ctx)
+      (ctx.methods.write-object-begin writer obj ctx)
       (writer.write-object-type foreign::t ctx)
       (ctx.methods.write-delimiter writer ctx)
       (writer.serialize (##foreign-tags obj) ctx)

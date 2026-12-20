@@ -123,7 +123,7 @@ Gerbil offers a couple of different options for this:
    running program in your development workstation or laptop.
    You can just use `telnet` to connect, but you have to
    manually start the repl server inside your program.
- - Servers in an [Actor Ensemble](/tutorials/ensemble.md) automatically have
+ - Servers in an [v0.18 Actor Ensemble](https://git.cons.io/mighty-gerbils/gerbil/src/tag/v0.18.2/doc/tutorials/ensemble.md) automatically have
    network repl capabilities for debugging and loading code.
    You can interact with them using the `gxensemble` tool.
 

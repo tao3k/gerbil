@@ -28,7 +28,8 @@ schema only for a missing database, deletes expired token rows, and then loads
 the remaining records into memory. `cleanup-interval:` is a positive number
 of seconds, defaulting to 3600; fractional values permit short test intervals.
 Use a dedicated SQLite file, or `":memory:"` for a transient database. An
-unsupported schema version or malformed stored token causes opening to fail
+unsupported schema version, noncanonical stored root, or malformed stored token
+(including noncanonical identities anywhere in its chain) causes opening to fail
 and releases the connection. Closing wakes and joins the cleanup worker,
 releases the statement cache and connection, and is idempotent. Subsequent
 operations raise `Closed` through `raise-io-closed`.
@@ -40,9 +41,10 @@ operations raise `Closed` through `raise-io-closed`.
 semicolons, remove full-line `--` comments, and execute each nonempty statement
 separately within the initialization transaction. Schema
 comments must not contain semicolons. `PRAGMA user_version` records schema
-version 1. Existing databases
-must have that exact version, including rejection of version 0; they are never
-initialized or migrated implicitly. `":memory:"` always creates a fresh schema.
+version 2. Opening a version 1 database preserves root DIDs and marks its
+existing token rows as v1 in the same transaction. They remain on disk until
+expiry and are excluded from saved tokens and active anchors. Reissue any
+required delegations. Other existing schema versions are rejected. `":memory:"` always creates a fresh schema.
 
 `ucan_roots` stores canonical Ed25519 DID strings as primary keys. Both
 `ucan-db-add-root!(database, did: string)` and
@@ -53,9 +55,11 @@ DIDs therefore deduplicate and remove the same identity. Invalid roots raise a
 contract violation before SQL or cache mutation. Listings return sorted canonical
 strings. Root strings are borrowed/read-only and must not be mutated.
 
-This is the initial, unreleased schema policy: no migration or opening-time repair
-of previously noncanonical roots is provided. Writes through this boundary ensure
-that reopened databases retain canonical roots.
+This is the initial, unreleased schema policy: no schema bump, identity projection
+tables, migration, or opening-time repair is provided. Opening rejects
+noncanonical stored roots rather than normalizing or rewriting them. Context
+methods still require canonical DID arguments; this lower-level unsigned root
+API deliberately retains its normalization boundary.
 
 `ucan_tokens` uses a composite primary key of category and serialized token.
 Category 0 stores saved tokens, 1 input anchors, and 2 output anchors. The same
@@ -64,17 +68,26 @@ column stores the token's expiration in Unix seconds, allowing SQLite to
 delete expired entries without decoding their payloads.
 
 Tokens are serialized through `marshal-token` and loaded through
-`unmarshal-token`, preserving the token graph and rejecting cycles. Equality
-for insertion/removal is exact serialized content, not Scheme object identity.
-DID normalization applies to root identities, never to serialized token fields;
-tokens containing signed alias spellings retain their exact bytes.
+`unmarshal-token`, preserving the token graph and rejecting cycles. Before any
+insertion, the database checks the entire acyclic unmarshaled snapshot: every
+issuer must be canonical and every audience must be canonical or `"*"`. A
+noncanonical reference raises `ContractViolation` before SQL or cache insertion,
+whether it occurs in the leaf or an ancestor, in any token category. The same
+check applies to every token record loaded after opening-time expiration cleanup.
+
+Equality for insertion/removal is exact serialized content, not Scheme object
+identity. DID normalization applies only to unsigned root admission, never to
+serialized token fields. Noncanonical signed tokens are rejected, not rewritten;
+they must be reissued. There is no automatic migration or recovery mechanism.
 Duplicate insertions and removal of missing roots or anchors are no-ops.
 Expiration is retained in the serialized token and copied to the SQLite
 integer column. Stored expiration values must fit SQLite's signed 64-bit range.
 
 The database is not encrypted. Place it in an appropriately protected directory.
 It contains no private keys, but can contain sensitive capability tokens and
-trust policy. Signature and authorization checks remain the context's responsibility.
+trust policy. Canonical-identity storage admission is not signature verification
+or authorization; those checks remain the context's responsibility. Raw decoded
+tokens have not passed storage admission merely because decoding succeeded.
 
 ## Caching And Concurrency
 
@@ -107,7 +120,8 @@ worker retains its database object while running.
 
 The cache owns serialized/decoded token snapshots rather than the caller's
 mutable token. Listings return those cached tokens directly, without decoding
-them again. Callers and predicates must treat the returned tokens as read-only.
+them again. Callers and predicates must treat the returned token graphs and their
+identity strings as immutable, despite their mutable runtime representations.
 Predicates run outside the mutex, so they can call back into the module without
 deadlocking. Mutating the original input token does not alter the stored snapshot.
 To remove an anchor, supply a token with the same serialized contents as that snapshot.

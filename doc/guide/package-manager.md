@@ -12,8 +12,8 @@ Run these commands in the directory containing `gerbil.pkg`.
 
 ```sh
 gerbil deps
-gerbil deps -a git.cons.io/mighty-gerbils/gerbil-utils
-gerbil deps -i
+gerbil deps add git.cons.io/mighty-gerbils/gerbil-utils
+gerbil deps install
 gerbil build
 ```
 
@@ -29,9 +29,9 @@ For the greeting project it might now read
 
 Append `@tag` to a repository name to select a particular Git tag.
 Commit the package file with your code. After checking out the project
-on another machine, run `gerbil deps -i` followed by `gerbil build`.
+on another machine, run `gerbil deps install` followed by `gerbil build`.
 
-`gerbil deps -u` updates dependencies. `gerbil deps -r name` removes
+`gerbil deps update` updates dependencies. `gerbil deps remove name` removes
 a declaration. Uninstalling an installed package is a separate operation.
 
 ## Work on a dependency
@@ -75,7 +75,7 @@ Both the build script and macro expansion can execute code.
 `gerbil pkg search keyword ...` searches the
 [Mighty Gerbils directory](https://git.cons.io/mighty-gerbils/gerbil-directory)
 and any directories you've configured. All the keywords must match.
-Use `gerbil pkg dir` to list directories and `gerbil pkg dir -a URL` to
+Use `gerbil pkg dir list` to list directories and `gerbil pkg dir add URL` to
 add a repository containing a `package-list` file or a direct URL to
 the list. It's an association list from package names to property lists
 with a `description:` entry.

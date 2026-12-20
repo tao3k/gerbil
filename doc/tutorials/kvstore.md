@@ -272,7 +272,7 @@ and interacts with the kvstore server using the methods defined in [proto.ss](ht
 ## Example interaction
 
 Here we use `gxensemble` to run our service; see the
-[ensemble](ensemble.md) tutorial for more information about working
+[v0.18 ensemble](https://git.cons.io/mighty-gerbils/gerbil/src/tag/v0.18.2/doc/tutorials/ensemble.md) tutorial for more information about working
 with actor ensembles.
 
 First let's ensure our ensemble has a cookie and start the actor ensemble:

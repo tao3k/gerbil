@@ -3,6 +3,7 @@
 ;;; SSL errors
 (export #t)
 (import :std/error
+        (only-in :std/ffi raise-allocation-error)
         :std/os/error
         :std/crypto/libcrypto
         ./libssl)
@@ -29,12 +30,15 @@
 (def (ssl-local-error? (result : :t))
   => :boolean
   (match result
+    ;; Recognize the allocation-failure sentinel from older native bindings.
+    (#f #t)
     ([_ code last] (SSL_error_is_local code last))
     (else #f)))
 
 (defrule (raise-ssl-error where result)
   (let (errstr
         (match result
+          (#f (raise-allocation-error where 'SSL-error-result))
           ((? fixnum? result)
            (ERR_error_string result))
           ([_ _ last]

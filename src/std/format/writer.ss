@@ -145,7 +145,7 @@
        (writer.write-sharp)
        wr)))
   (write-object-begin
-   (lambda (self writer ctx)
+   (lambda (self writer object ctx)
      (do-write (wr 0)
        (writer.write-sharp)
        (writer.write-lbrace)

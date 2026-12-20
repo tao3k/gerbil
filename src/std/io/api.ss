@@ -3,6 +3,7 @@
 ;;; stdio api
 (import ./interface
         ./bio/api
+        ./msg/api
         ./socket/api
         ./dummy
         ./counter
@@ -13,8 +14,9 @@
         ./tempfile)
 (export
   (import: ./interface
-           ./bio/api
-           ./socket/api
+            ./bio/api
+            ./msg/api
+            ./socket/api
            ./dummy
            ./counter
            ./delimited

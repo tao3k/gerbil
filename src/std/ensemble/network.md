@@ -9,6 +9,25 @@ The generated interface bindings (including the `@Connection` and `@Stream` forw
 aliases) and configuration constructors/accessors are included; internal renewal
 records and grant-installation helpers are not.
 
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`StreamInfo`](network/snapshot.md#streaminfo) | Readable stream metadata without IO handles. |
+| [`new-network`](#network-instance) | Construct a Network from a DID, context and monitor. |
+| [`Network`](network/interface.md#network) | Owning connection/listener interface. |
+| [`Connection`, `@Connection`](network/interface.md#connection) | Multiplexed peer connection. |
+| [`Stream`, `@Stream`](network/interface.md#stream) | Independently owned logical stream. |
+| [`NetworkMonitor`](network/interface.md#networkmonitor) | Advisory admission and lifecycle callbacks. |
+| [`DIRECTION-IN`, `DIRECTION-OUT`](network/interface.md) | Connection and stream direction constants. |
+| [`NetworkConfig`, `NetworkLimits`, `ConnectionLimits`, `StreamLimits`](network/config.md) | Timing and resource configuration classes. |
+| [`ResourceLimitExceeded`, `ResourceLimitExceeded?`](network/error.md#resourcelimitexceeded) | Resource exhaustion, a subclass of `IOError`. |
+| [`AuthorizationFailure`, `AuthorizationFailure?`, `AuthorizationFailure-reason`](network/error.md#authorizationfailure) | Credential/identity rejection with a retained reason. |
+| [`AdmissionRefused`, `AdmissionRefused?`, `AdmissionRefused-reason`](network/error.md#admissionrefused) | Explicit local or peer admission-policy refusal. |
+| [`EstablishmentError`, `EstablishmentError?`, `EstablishmentError-code`, `EstablishmentError-cause`](network/error.md#establishmenterror) | Setup failure origin and original cause, not a universal retry flag. |
+| [`EstablishmentTimeout`, `EstablishmentTimeout?`](network/error.md#establishmenttimeout) | Local setup timeout; also matches `Timeout?`. |
+| [`proto:/network/connect`, `proto:/network/connect/v0`](#connection-capability) | Connection capability protocol names. |
+
 ## Interaction Guide
 
 New to the design? Start with the [sequence diagrams](network/interactions.md):
@@ -48,11 +67,33 @@ are immutable by convention; lease getters report the latest locally installed
 finite authority. The network owns its TLS context, listeners, physical
 connections, streams and network workers.
 
+`NetworkLimits` can bound aggregate and inbound/outbound connections and streams.
+Accounting includes pending work and retains charges through actual cleanup;
+connection reuse does not consume another slot. These limits are enforced by
+Network, not inferred from advisory monitor callbacks. Standalone defaults retain
+the existing practical unbounded aggregate behavior; Host supplies finite caps.
+
+Throwing capacity failures use `ResourceLimitExceeded`, which remains catchable as
+`IOError`. `AuthorizationFailure` and `AdmissionRefused` are separate `IOError`
+subclasses for credential rejection and policy refusal; both retain a machine-readable
+reason. Local callback exceptions propagate unchanged. Operations on already-aborted
+IO still raise `Closed`; wire-level rejection codes are unchanged. See
+[Network errors](network/error.md) for the complete classification and accessor contract.
+
+Known final connector transport failures now carry an `EstablishmentError` code
+and original cause; actual local setup timeouts use `EstablishmentTimeout`.
+Context/callback failures and peer-reported timeouts are not inferred to be local
+setup failures. This verified prerequisite preserves method signatures and
+Network's fallback policy; see the [Host verification record](host/implementation-notes.md#checkpoint-4-focused-verification-passed).
+See
+[establishment provenance](network/error.md#establishment-provenance) for the
+intentional change from catching a raw transport exception to inspecting its cause.
+
 ## Public Methods
 
 | Interface | Operations |
 | --- | --- |
-| `Network` | `host`, `listen!(address)`, `connect!(peer, addresses, [auth], ttl:, expire:, lease:)`, `peers`, `connections`, `listening`, `close` |
+| `Network` | `host`, `listen!(address)`, `connect!(peer, addresses, [auth], ttl:, expire:, lease:)`, `peers`, `connections`, `streams`, `listening`, `close` |
 | `Connection` | `network`, `peer`, `address`, `peer-address`, `direction`, `expire`, `open-stream!(protocol, [auth], ttl:, expire:, lease:)`, IO timeout setters, `close` |
 | `Stream` | `connection`, `id`, `direction`, `protocol`, `expire`, `reader`, `writer`, IO timeout setters, `close` |
 | `NetworkMonitor` | Connection/stream admission predicates and paired open/close notifications |
@@ -133,8 +174,7 @@ renewal. Fixed streams do not gain renewal behavior. No IO timeout is reset by r
 The revised transport uses HELLO version 1, with no version-0 fallback. Its
 connection capability protocol remains `/network/connect/v0`. See the
 [renewal runtime](network/renewal.md#current-implementation) for protocol, timing,
-bounded resource ownership and precommit/postcommit failure rules; the
-[renewal handoff](network/renewal-plan.md) preserves the design baseline.
+bounded resource ownership and precommit/postcommit failure rules.
 
 ## Integration Status
 

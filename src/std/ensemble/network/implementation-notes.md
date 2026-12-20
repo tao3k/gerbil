@@ -22,6 +22,148 @@ implementation notes behind while committing the work they describe.
 
 ## Current Checkpoint
 
+### Establishment Error Provenance: Verified
+
+The prerequisite and Host recovery integration are committed in `f529f5a8`. The
+eight-core incremental stdlib build and 275 focused tests across 15 Host/Network
+modules passed, including error constructors, connector/handshake provenance,
+opening deadlines and callback-failure preservation. See the
+[Host verification record](../host/implementation-notes.md#checkpoint-4-focused-verification-passed)
+for the command, repairs and limits. The broader regression run was interrupted
+and is not counted. Standalone handoff/review documents are retired; the dated
+entries below preserve history, not outstanding launch instructions.
+
+### Establishment Error Provenance: Source Review Only
+
+Historical source submission, superseded by the verified checkpoint above.
+
+Authorized as a narrow prerequisite for Host Checkpoint 4. At vyzo's direction,
+kept the Network and Connection interfaces unchanged: no failure-report argument,
+result object, dynamic reporting parameter or global exception-history table.
+
+- Added `EstablishmentError` with symbol `code` and original `cause` slots, and
+  `EstablishmentTimeout` inheriting it and `Timeout`. The public facade exports
+  types/predicates/accessors; only the error module exports the raisers.
+- Both raisers use `defraise/context` directly, with message-first constructors.
+  Constructors extract named fields using `pgetq` after the contextual-symbol
+  prefix; direct stored-error constructions follow the same convention. No new
+  custom raising macro or raising procedure.
+- Connector setup retains original exception identity for endpoint fallback and
+  `failed!`; its private result additionally carries failure origin. Only final
+  outward connect/resolve/TLS failures are wrapped. Callback exceptions, identity
+  authorization errors and unknown/false failures are not relabeled. No fallback,
+  credential selection, election, capacity, renewal, wire or interface change.
+- Explicit local connect/open deadlines and handshake IO timeouts have a distinct
+  subtype. Opening selection/dispatch/service distinguish elapsed setup deadlines
+  from lease expiration or aborted IO. Remote timeout reasons remain ordinary
+  `Timeout`, as do unrelated context/callback timeouts.
+- Classified outward transport exception identity intentionally changes; its
+  cause retains the exact original object and errno. Standard `Timeout?` still
+  catches setup timeouts; the new timeout subtype also satisfies `IOError?`.
+
+Authored **10 new cases**, not executed: three error constructor/raiser and
+negative-classification cases; two connector provenance/false-callback cases;
+two deterministic OPEN deadline/context-preparation cases; two public Network
+transport/callback cases; and one actual handshake context-verification failure
+case. Strengthened existing fallback-exhaustion, authorization-expiration and
+handshake-deadline checks. Setup and callback tests inject the same exception
+objects, assert exact causes, unchanged endpoint counts and cleanup. OPEN tests
+use the existing isolated clock and exact-count source hooks. No additional
+sleep-based deadline fixture was introduced.
+
+Static evidence:
+
+- Passing baseline and immediate post-edit MCP balance checks for all 11 changed
+  Scheme files; actual full source-module expansion after edits.
+- MCP initially resolved stale compiled error exports. Checkout-local expansion
+  succeeded with a temporary source shadow at
+  `/tmp/opencode/establishment-source`, ahead of `build/lib`. `run.sh` overwrites
+  the incoming load path, so the override is applied via `./run.sh env ... gxi`.
+  The final pass expanded all 11 modules with all modified production dependencies
+  on that source path, using `import-module` with reload true and evaluation false.
+  SQLite-enabled test bodies and their exact-count source hooks were included.
+- A temporary raiser constructor-adapter syntax failure was repaired and rechecked;
+  the final source uses plain `defraise/context` constructors, no `cut` adapters.
+- Changed-source security scan: 11 files, six low-severity unused-security-parameter
+  heuristics in unchanged bodies; parameters are used. No medium-or-higher finding.
+- Assertion audits: error tests clean; six multiline warnings across the other four
+  files were inspected and all contain actual `=>` operators.
+- `git diff --check` passed. The Network/Connection interface source is unchanged.
+
+Compilation, builds, runtime tests, commit and push remain prohibited pending
+separate authorization. These checks do not prove dispatch, cleanup scheduling,
+native builds, platform/SMP behavior or runtime test success. Host recovery,
+cooldown retention and idle retirement are still not implemented.
+
+Proposed later verification, after review and authorization/core-count selection:
+one serial incremental `GERBIL_BUILD_CORES=<authorized-count> make stdlib`, then
+`./build.sh test -v 5 std/ensemble/network/error-test.ss std/ensemble/network/connector-test.ss std/ensemble/network/handshake-test.ss std/ensemble/network/network-api-test.ss std/ensemble/network/connection-opening-test.ss std/ensemble/network/network-test.ss std/ensemble/host/...`.
+No full/core/clean build or artifact deletion is proposed.
+
+### Authorization And Admission Failure Classification (2026-09-19)
+
+- Added `AuthorizationFailure` and `AdmissionRefused` as distinct `IOError`
+  subclasses, with nullable fixnum `reason` fields and public read accessors.
+  The facade exports the types/predicates/accessors, not the internal classifier.
+- Public connect retains the final rejected candidate's reason through cleanup
+  and connector credential exhaustion. Explicit policy refusal, OPEN/RESET and
+  renewal RESULT/ABORT use the shared reason classifier. Missing credentials and
+  insufficient credential lifetime become authorization failures.
+- `TLSPeerIdentityError` retains its specific identity and existing address-fallback
+  policy while inheriting `AuthorizationFailure`. Unix proof failure is classified
+  too. Native transport errors and application callback exceptions, including
+  raised `#f`, remain unchanged; no wire code or connector retry contract changed.
+- The two new exceptions inherit `IOError`; `Timeout` still inherits `Error`
+  independently. Closed/expired live-object guards remain `Closed`. The complete
+  wire-reason mapping is documented in [error.md](error.md).
+
+Direct MCP editing checks passed after restoring a temporarily unresponsive
+connection. Sequential eight-core stdlib and tools builds passed. The focused
+error/public-network/OPEN run passed, then all 28 Network/Host/actor modules passed:
+
+```sh
+./build.sh test -v 5 std/ensemble/network/error-test.ss std/ensemble/network/network-api-test.ss std/ensemble/network/connection-opening-test.ss
+./build.sh test std/ensemble/network/... std/ensemble/host/... std/actor/...
+```
+
+Static review found no concrete production defect. Security scans of TLS, Network
+orchestration and connection code, the error assertion audit and whitespace checks
+passed. Verification is on 64-bit Linux, not a new cross-platform claim. Host
+retry/activity policy and remote actor transport remain unimplemented. This checkpoint
+is committed with the Network classification increment, separately from Actor/Host
+contract and design changes. Verification above is the prior completed run; the
+commit preparation did not rerun builds or tests. No push was requested.
+
+### Host Capacity Integration And Resource Errors (2026-09-19)
+
+- Added Network-owned total/inbound/outbound connection and stream capacities to
+  `NetworkLimits`, defaulting to greatest-fixnum for standalone callers. Host
+  supplies finite limits. Charges include pending work and persist through actual
+  retirement; shared outgoing retries/reuse do not allocate duplicate charges.
+- Winning connection publication transfers accounting without a gap. Stream
+  charges remain until openings, callbacks, control ownership and IO are retired.
+- Listener ownership uses an explicit internal claim boundary so failed incoming
+  job startup closes the socket before releasing capacity, without closing under
+  the Network mutex or causing listener double-close.
+- Added `ResourceLimitExceeded` as an `IOError` subclass, exported with its predicate
+  by the public facade. Capacity/ID-exhaustion exceptions and existing local
+  translations of peer `reason-limit` use it. Nonthrowing admission, wire codes,
+  advisory monitor semantics and closed-state errors remain unchanged.
+- Sequential `GERBIL_BUILD_CORES=8 make stdlib` and `make tools` passed. The final
+  combined Network/Host/context/address-book regression passed all 27 modules:
+
+```sh
+./build.sh test std/ensemble/network/... std/ensemble/host/... std/ensemble/ucan/context-test.ss std/ensemble/addrbook/db-test.ss
+```
+
+The full Network portion comprises 23 modules, including the new exception tests.
+The first full run identified two tests that should still expect `Closed` after
+stream abort and one missing source-fixture error import; the corrected run passed.
+Network production security scans and whitespace checks passed. Tests exercise
+pending capacity, directional headroom, ownership transfer, spawn failure and
+raised-`#f` cleanup. Verification is Linux-only; these results do not claim new
+native-platform or SMP stress coverage. No commit was made in this increment.
+
 ### PR 1493 Broad Verification And Revocation Removal (2026-09-18)
 
 - Removed the unimplemented `revoke!` extension and its TODO-expectation assertion;
@@ -1004,7 +1146,7 @@ After main's serialized `GERBIL_BUILD_CORES=8 make stdlib`, the focused command 
 
 ### Renewal Implementation Draft (2026-09-13, Uncommitted)
 
-- Implemented the authorized increment from renewal-plan.md over design commit
+- Implemented the authorized increment from the now-retired renewal handoff over design commit
   `0495e95d`, with pushed `837e1622` as its working implementation baseline.
   Changes remain uncommitted and unpushed for full-model review. Unrelated
   `src/std/ensemble/addrbook/` and `host/` work was not modified or staged.
@@ -1144,7 +1286,7 @@ After main's serialized `GERBIL_BUILD_CORES=8 make stdlib`, the focused command 
   ONLY at vyzo's explicit request: prepare the fast model's implementation plan,
   then return for full-model review and finishing touches. No source, build-spec,
   public interface, wire codec or tests changed; no build/runtime test was run.
-- Read [renewal-plan.md](renewal-plan.md) in full before implementing. It separates
+- The now-retired renewal handoff separated
   the newly agreed API behavior from technical decisions made in this reconciliation,
   specifies the wire/state/authorization/resource rules, and lists staged work and
   acceptance tests. The final design-notes.md entry links the new decision and
@@ -5196,31 +5338,9 @@ failover. Add a bad-anchor-between-good-alternatives regression after the decisi
 - As stages progress, record exact commands, outcomes, failures, and any limits
   of verification here. Do not equate static inspection with runtime testing.
 
-## Resume Here
+## Current Reference
 
-1. Read this document, the relevant design sections, and `src/std/AGENTS.md`.
-2. Check `git status`, current sources, and active builds. Preserve the approved
-   `interface.ss` comment and any unrelated edits.
-3. Config and interface foundations are complete and verified. The interface
-   checkpoint includes its source, docs, contract tests, and this handoff. Preserve
-   the included monitor shutdown warning.
-4. Establishment foundations through reviewed `fcfddcd4` include retry driving,
-   transport attachment, and internal owner reservations/election. Bounded cached
-   stream state is committed in `4ec678fb`. The actual blocking StreamIO core is
-   implemented, reviewed, verified and committed in `6299d5f5`, with separate input/
-   output mutexes and CVs. The core :condvar fix is committed in `5cedbfb3`.
-   Follow the latest checkpoint at the top for pending files and next work;
-   do not resume from superseded buffer-only checkpoints. The private fixed-control/
-   DATA scheduler is implemented, reviewed and verified in this checkpoint; production parent
-   wake/idle-expiry and FIN/credit integration have not been implemented.
-   Public Network/Connection, publication/callback pairing, stream multiplexing,
-   worker shutdown completion, and renewal remain unimplemented. Both transport
-   entry points must use stream-listen/stream-connect, which resolve endpoints
-   internally, and high-level std/io socket operations.
-   Preserve integer-second timing,
-   direct UTF-8 conversions, and exception propagation for abort. Invalid anchors
-   are rejected at context insertion, not skipped or repaired when used/opened.
-   Preserve opaque tokens, exact received proof bytes, the deferred cache benchmark
-   plan, and unchanged decoder-budget policy.
-5. Ask vyzo about meaningful uncertainties or design departures. Do not restart
-   already-settled discussions merely because older chronological notes say open.
+Network establishment, multiplexing, worker shutdown and renewal are implemented.
+Use the [public API](../network.md), [renewal contract](renewal.md) and current
+checkpoint above. The superseded resume checklist and execution handoffs have
+been removed; their original text remains in Git history.

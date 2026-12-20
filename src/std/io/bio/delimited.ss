@@ -48,7 +48,8 @@
   (let (remaining delim.remaining)
     (if (> remaining 0)
       (let (u8 (__bio-input-buffer-read-u8 delim.input))
-        (set! delim.remaining (- remaining 1))
+        (unless (eof-object? u8)
+          (set! delim.remaining (- remaining 1)))
         u8)
       '#!eof)))
 
@@ -100,7 +101,7 @@
   (unless delim.closed?
     (set! delim.closed? #t)
     (set! delim.remaining 0)
-    (__bio-input-buffer-close delim.input)))
+    (Closer-close delim.input)))
 
 (def (bio-delimited-detach! (delim : delimited-input-buffer))
   (unless delim.closed?
@@ -129,7 +130,10 @@
     (delimit   __bio-delimited-delimit-input)))
   (DetachableBuffer
    (delimited-input-buffer
-    (detach! __bio-delimited-detach!))))
+    (detach! __bio-delimited-detach!)))
+  (Delimited
+   (delimited-input-buffer
+    (remaining (lambda (self) self.remaining)))))
 
 (def (bio-delimit-input (bio : basic-input-buffer)
                         (limit :~ nonnegative-integer? :- :integer))

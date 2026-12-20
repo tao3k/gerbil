@@ -54,7 +54,7 @@
        (writer.write-varuint id)
        wr)))
   (write-object-begin
-   (lambda (self writer ctx)
+   (lambda (self writer object ctx)
      (writer.write-u8 object-begin-tag)))
   (write-object-end
    (lambda (self writer ctx)
@@ -76,7 +76,9 @@
        wr)))
   (write-slot
    (lambda (self writer slot ctx)
-     (writer.serialize (symbol->string slot) ctx)))
+     ;; Field anchors are keyed by the slot symbol, shared with ordinary values.
+     ;; Preserve that type so a later symbol reference cannot resolve to a string.
+     (ctx.methods.write-symbol writer slot ctx)))
   (write-char
    (lambda (self writer char ctx)
      (do-write (wr 0)
@@ -225,7 +227,7 @@
      (if (HashTable? ht)
        (write-entries)
        (do-write (wr 0)
-         (ctx.methods.write-object-begin writer ctx)
+         (ctx.methods.write-object-begin writer ht ctx)
          (writer.write-object-type (object-class ht) ctx)
          (ctx.methods.write-slot writer 'object ctx)
          (write-entries)

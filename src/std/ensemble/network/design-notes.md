@@ -2440,7 +2440,10 @@ Build and run relevant tests incrementally at each stage with the repository's
 stdlib workflow. Do not commit or push without a separate request. No code beyond
 the approved monitor comment has been changed during design.
 
-## Resume Here
+## Historical Design Snapshot
+
+This snapshot predates the implementation and is not a resume checklist. Current
+behavior and verification are recorded in [implementation-notes.md](implementation-notes.md).
 
 The design phase has added this notes file and the explicitly requested comment-only
 NetworkMonitor shutdown warning in interface.ss. No network implementation code or
@@ -2805,13 +2808,13 @@ contract remain binding.
 
 vyzo then requested **design reconciliation and a detailed implementation handoff
 for the fast model**, followed by full-model review/finishing touches, rather than
-implementation in this pass. [renewal-plan.md](renewal-plan.md) contains the concrete
+implementation in this pass. The now-retired renewal handoff recorded the concrete
 reconciliation: sticky local connection policy, finite adaptive issuance, linked
 stream target/seed behavior, HELLO v1 layouts, independent stream transactions,
 commit/ACK/ABORT ordering, mutable authorization versus fixed IO deadlines,
 protected connection-renewal capacity and staged implementation/acceptance tests.
 
 The requirements above were explicitly agreed in conversation. Detailed wire,
-scheduling and resource choices in the linked plan were selected in this design
+scheduling and resource choices in that plan were selected in this design
 pass; they are not assertions that the historical discussion already specified
 them. No renewal code or runtime verification is claimed by this checkpoint.

@@ -16,6 +16,10 @@
 (defscanner :builtin (self ctx path)
   #!void)
 
+;; Threads are opaque; only their printed name participates in graph traversal.
+(defscanner :thread (self ctx path)
+  (scan-object! (thread-name self) ctx path))
+
 (def (scan-object-slots klass obj
                         (ctx  :  ScanContext)
                         (path :^ List))

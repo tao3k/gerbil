@@ -99,11 +99,6 @@
   => :boolean
   (and (uint64? expire) (>= expire min-auth-expire) (>= expire headroom) (> expire now)))
 
-;; list-sort is stable; do not mutate the caller's parent/bundle list.
-(def (order-auth-tokens (tokens : (List Token)))
-  => (List Token)
-  (list-sort (lambda (a b) (> a.expire b.expire)) tokens))
-
 ;; Issue INVOKE tokens without encoding the outgoing bundle. Empty means
 ;; this local credential choice cannot cover the required lifetime.
 ;; Construction and key errors propagate for the owner to abort.
@@ -115,19 +110,15 @@
                        (expire   :~ uint64? :- :integer)
                        (headroom :~ uint64? :- :integer)
                        (now      :~ uint64? :- :integer)
-                       (parent   :? Token := #f))
+                       (parent   :? Token := #f)
+                       (minimum  :~ uint64? :- :integer := expire))
   => (List Token)
-  (let ((issuer (ctx.normalize-did issuer))
-        (audience (ctx.normalize-did audience)))
-    (if (and (auth-lifetime? expire expire headroom now)
-             (or (not parent)
-                 (auth-lifetime? parent.expire expire headroom now)))
-      (let (tokens
-            (if parent
-              [(ctx.delegate! parent INVOKE issuer audience protocol expire)]
-              (ctx.provide! INVOKE issuer audience protocol expire)))
-        (order-auth-tokens tokens))
-      [])))
+  (let (floor (max minimum headroom (1+ now)))
+    (cond
+     ((< expire floor) [])
+     ((not parent) (ctx.provide-invoke! issuer audience protocol expire min-expire: floor))
+     ((>= parent.expire floor) [(ctx.delegate! parent INVOKE issuer audience protocol expire: expire)])
+     (else []))))
 
 ;; Preserve the handshake API; bounded control owners must reserve before encoding.
 (def (make-auth-bundle (ctx      :  CapabilityContext)
@@ -156,14 +147,13 @@
                                 (headroom   :~ uint64? :- :integer)
                                 (now        :~ uint64? :- :integer)
                                 (window     :~ positive-integer? :- :integer)
-                                seed: (seed :? Token := #f))
+                                seed: (seed :? Token := #f)
+                                preferred: (preferred :~ uint64? :- :integer := required))
   => (List Token)
-  (let* ((issuer (ctx.normalize-did issuer))
-         (audience (ctx.normalize-did audience))
-         (window-expire (+ now window)))
+  (let (window-expire (+ now window))
     (unless (uint64? window-expire)
       (raise-io-error make-adaptive-auth-tokens "Issuance window exceeds Unix-second range"))
-    (let (direct-expire (max window-expire required))
+    (let (direct-expire (max window-expire required preferred))
       (if (auth-lifetime? direct-expire required headroom now)
         (let ((tokens [(ctx.grant! INVOKE issuer audience protocol direct-expire)])
               (seen (:> TokenSet (make-hash-table))))
@@ -186,14 +176,15 @@
                 (seen.set! parent #t)
                 (when (auth-lifetime? expire required headroom now)
                   (set! tokens
-                    (cons (ctx.delegate! parent INVOKE issuer audience protocol expire) tokens))))))
+                    (cons (ctx.delegate! parent INVOKE issuer audience protocol expire: expire) tokens))))))
           (when seed (add-parent! seed))
           (for-each add-parent!
                     (ctx.output-anchors
                      (lambda ((parent :- Token))
                        (and (fx= parent.type DELEGATE)
                             (or (equal? parent.audience "*")
-                                 (equal? (ctx.normalize-did parent.audience) issuer))
+                                 (equal? parent.audience issuer))
+                            (subject-includes? parent.subject audience)
                             (capability-includes? parent.protocol protocol)
                             (group-capability-includes? parent.group #f)))))
           (order-auth-tokens (reverse! tokens)))
@@ -225,15 +216,21 @@
     (begin0 (self.output.write input start end)
       (set! self.remaining (fx- self.remaining size)))))
 
-(implement BufferedWriter auth-token-writer
-  (write-u8 __auth-token-write-u8)
-  (write __auth-token-write)
-  (flush
-   (lambda ((self :- auth-token-writer))
-     (self.output.flush)))
-  (close
-   (lambda ((self :- auth-token-writer))
-     (self.output.close))))
+(implement
+ (Closer
+  (auth-token-writer
+   (close
+    (lambda ((self :- auth-token-writer))
+      (self.output.close)))))
+ (Writer
+  (auth-token-writer
+   (write __auth-token-write)))
+ (BufferedWriter
+  (auth-token-writer
+   (write-u8 __auth-token-write-u8)
+   (flush
+    (lambda ((self :- auth-token-writer))
+      (self.output.flush))))))
 
 ;; Limit counts the bundle count and each blob's length prefix, not just token
 ;; bytes. Each fresh DAG context preserves marshal-token's independent encoding.
@@ -286,25 +283,22 @@
                             (headroom        :~ uint64? :- :integer)
                             (now             :~ uint64? :- :integer))
   => AuthSelection
-  (let ((issuer (ctx.normalize-did issuer))
-        (audience (ctx.normalize-did audience)))
-    (let loop ((rest candidates) (reason reason-auth-failed))
-      (if (null? rest)
-        (AuthSelection reason: reason)
-        (let* ((candidate (car rest) : AuthCandidate)
-               (token candidate.token))
-          (if (and (fx= token.type INVOKE)
-                    (equal? (ctx.normalize-did token.issuer) issuer)
-                    (not (equal? token.audience "*"))
-                    (equal? (ctx.normalize-did token.audience) audience)
-                   (equal? token.protocol protocol)
-                   (uint64? token.expire)
-                   (> token.expire now)
-                   (!VerificationOK? (ctx.verify token)))
-            (if (auth-lifetime? token.expire min-auth-expire headroom now)
-              (AuthSelection candidate: candidate reason: reason-ok)
-              (loop (cdr rest) reason-lifetime))
-            (loop (cdr rest) reason)))))))
+  (let loop ((rest candidates) (reason reason-auth-failed))
+    (if (null? rest)
+      (AuthSelection reason: reason)
+      (using ((candidate (car rest) : AuthCandidate)
+              (token candidate.token :- Token))
+        (if (and (fx= token.type INVOKE)
+                 (equal? token.issuer issuer)
+                 (equal? token.audience audience)
+                 (equal? token.protocol protocol)
+                 (uint64? token.expire)
+                 (> token.expire now)
+                 (!VerificationOK? (ctx.verify token)))
+          (if (auth-lifetime? token.expire min-auth-expire headroom now)
+            (AuthSelection candidate: candidate reason: reason-ok)
+            (loop (cdr rest) reason-lifetime))
+          (loop (cdr rest) reason))))))
 
 ;; HELLO payloads (including fixed 32-byte challenges) and the bundle must already
 ;; be validated by wire/owner code. They are the EXACT received/sent encodings,

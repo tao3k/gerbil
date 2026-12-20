@@ -1869,6 +1869,7 @@ package: gerbil/core
     add-load-path!
     set-load-path!
     load-module
+    load-module-from-file
     reload-module!
     list-modules
     module-load-order

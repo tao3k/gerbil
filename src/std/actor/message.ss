@@ -8,13 +8,16 @@
 ;; base class for all actor peers
 (defstruct Peer ())
 
+;; Marks peers that can originate messages, independently of destination routing.
+(defclass Source ())
+
 ;; local thread peers
-(defstruct (LocalActor Peer)
+(defstruct (LocalActor Source Peer)
   ((thread : :thread))               ; the peer actor thread
   final: #t)
 
 ;; ensemble-wide actor handles
-(defstruct (Handle Peer)
+(defstruct (Handle Source Peer)
   ((host  : :string)                 ; the actor host; if empty, implies the local actor host
    (actor : :string))                ; the actor name
   final: #t)
@@ -25,39 +28,33 @@
   final: #t)
 
 ;; actor messages
-;; message reply thread parameters
-(defclass ReplyOption
-  ((seqno    : :integer)  ; the thread sequence number
-   (auth     : :t := #f)) ; reply authorization anchor for cross host interactions
+;; Advertise a reply protocol, not authority to invoke the request's protocol.
+;; The Host supplies reply grants; actor helpers carry them as opaque auth hints.
+(defclass Continue
+  ((protocol : :string)
+   (auth     : :t := #f))
   final: #t)
 
-;; message authorization parameters for cross host interactions
-(defclass AuthOption
-  ((auth       : :t            := #f)   ; authorization token(s)
-   (nonce      :? :u8vector    := #f)   ; authorization nonce
-   (signature  :? :u8vector    := #f))  ; message signature
-  final: #t)
-
-;; message envelope options
-(defclass Options
-  ((expire   :? :integer    := #f)  ; interaction expiration (unix seconds)
-   (continue :? ReplyOption := #f)  ; expected reply threading
-   (auth     :? AuthOption  := #f)) ; authorization for cross host interactions
+;; Caller-side auth is an anchor/hint; the Host fills and verifies credentials
+;; at cross-host boundaries. Direct in-process delivery does not require Auth.
+(defclass Auth
+  ((auth      :  :t            := #f)   ; hint or completed authorization token(s)
+   (nonce     :? :u8vector    := #f))  ; authorization nonce; signature is transport-detached
   final: #t)
 
 ;; actor message envelope
 (defclass Envelope
-  ((source      : Peer)               ; the source of the message
-   (dest        : Peer)               ; the destination of the message
-   (message     : :t)                 ; the message
-   (protocol    : :string)            ; the protocol of the message
-   (continue    :? :integer := #f)    ; the interaction thread seqno
-   (options     :? Options  := #f))   ; message options
+  ((source   :~ (? (and Source? Peer?)) :- Peer) ; a peer that can originate messages
+   (dest     :  Peer)              ; the destination of the message
+   (message  :  :t)                ; the message
+   (protocol :  :string)           ; dispatch and authorization protocol
+   (continue :? Continue := #f)     ; optional reply protocol and grant
+   (expire   :? :integer := #f)     ; interaction expiration (unix seconds)
+   (auth     :? Auth := #f))        ; optional locally, required across hosts
   final: #t)
 
 (def (envelope-expired? (e : Envelope)
                         (now #f :? :integer))
   => :boolean
-  (and e.options
-       e.options.expire
-       (<= e.options.expire (or now (current-time-seconds)))))
+  (and e.expire
+       (<= e.expire (or now (current-time-seconds)))))

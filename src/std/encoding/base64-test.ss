@@ -43,6 +43,19 @@
         ;; still rejects truly invalid input
         error? !<= "Z"))   ; 1-char group is always invalid
 
+    (test-case "chunk FIFO growth preserves byte order"
+      ;; Exercise repeated 64-element chunk insertion in both codec directions.
+      ;; This is behavioral coverage, not a deterministic GC-timing reproducer.
+      (for-each
+       (lambda (size)
+         (let (bytes (make-u8vector size))
+           (let loop ((i 0))
+             (when (< i size)
+               (u8vector-set! bytes i (modulo i 256))
+               (loop (+ i 1))))
+           (check (base64-decode (base64-encode bytes)) => bytes)))
+       '(47 48 49 63 64 65 127 128 129 4096)))
+
     (test-case "binary data round-trip via hex"
       (def (hex->b64 h)  (base64-encode (hex-decode h)))
       (def (b64->hex s)  (hex-encode (base64-decode s)))

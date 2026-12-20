@@ -16,14 +16,12 @@ namespace: #f
 (current-expander-eval          ##eval)
 (core-bind-root-syntax! ':<root> (make-prelude-context #f) #t)
 
-(def __expander-loaded #f)
+(def __load-expander-promise (delay-atomic (__load-gxi)))
 
 (def (gerbil-load-expander!)
   (unless __runtime-initialized
     (error "runtime has not been initialized"))
-  (unless __expander-loaded
-    (__load-gxi)
-    (set! __expander-loaded #t)))
+  (force __load-expander-promise))
 
 (def (__load-gxi)
   (def +readtable+ __*readtable*)

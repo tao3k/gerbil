@@ -1,11 +1,14 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil contributors
 ;;; acyclic token serialization utilities
-(import :std/serde/marshal
+(import :std/encoding/base64
+        :std/serde/marshal
         :std/serde/unmarshal
         ./interface)
 (export marshal-token
-        unmarshal-token)
+        unmarshal-token
+        token->base64
+        base64->token)
 
 ;; Serialize a token with a fresh DAG context, rejecting cyclic object graphs.
 ;; Use this at transport boundaries; shared acyclic subobjects remain supported.
@@ -18,3 +21,11 @@
 (def (unmarshal-token (bytes : :u8vector))
   => Token
   (: (unmarshal bytes (unmarshal-environment dag: #t)) Token))
+
+(def (token->base64 (token : Token))
+  => :string
+  (base64-encode (marshal-token token)))
+
+(def (base64->token (text : :string))
+  => Token
+  (unmarshal-token (base64-decode text)))

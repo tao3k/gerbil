@@ -18,9 +18,6 @@
 
 (deflogger log name: "/os/signal")
 
-(def system-signal-handler
-  (delay-atomic (make-signal-handler)))
-
 (def (check-signal-number (where : :procedure) (signo : :fixnum))
   => :void
   (cond-expand
@@ -494,6 +491,9 @@ END-C
    (def (signal-handler-remove! (sh : :t) (signo : :fixnum))
      => :void
      (error "Signal handler not implemented in this system"))))
+
+(def system-signal-handler
+  (delay-atomic (make-signal-handler)))
 
 (def (signal-handler-dispatch (handler : :procedure))
   => :void

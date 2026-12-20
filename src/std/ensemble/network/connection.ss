@@ -13,10 +13,13 @@
         :std/vector/u8vector
         ../ucan/interface
         ./interface
+        ./snapshot
         ./auth
         ./handshake
         ./log
         ./config
+        ./error
+        ./capacity
         ./wire
         ./renewal
         ./thread
@@ -53,6 +56,7 @@
         connection-opening-cancel!
         connection-dispatch-opening!
         make-network-connection
+        connection-streams
         connection-activate!
         connection-shutdown!
         connection-expiration
@@ -179,7 +183,7 @@
                     (if protected? 4 (fx- self.limits.pending-control-frames (if self.protected? 4 0))))
               (> cost (connection-control-available self protected?)))
         (if mandatory?
-          (let (failure (Closed "Mandatory control capacity exhausted" where: 'connection-control-reserve!))
+          (let (failure (ResourceLimitExceeded "Mandatory control capacity exhausted" where: 'connection-control-reserve!))
             (if self.parent-owned?
               (begin
                 (set! self.error failure)
@@ -201,7 +205,7 @@
 ;; Available header-inclusive bytes in one partition, without preallocating it.
 (def (connection-control-available (self       : ConnectionScheduler)
                                    (protected? : :boolean))
-  => :integer
+  => (:- :integer)
   (if protected?
     (- (renewal-protected-bytes self.limits) self.renewal-bytes)
     (- self.limits.pending-control-bytes
@@ -264,11 +268,10 @@
   (unless (<= 1 id #xffffffffffffffff)
     (raise-io-error connection-scheduler-register! "Invalid stream ID" id))
   (when (fx>= self.streams.length self.limits.total-streams)
-    (raise-io-error connection-scheduler-register! "Stream registry full"))
-  (for (entry (in-queue self.streams))
-       (using (entry :- ConnectionStream)
-         (when (or (= entry.id id) (eq? entry.io stream))
-           (raise-io-error connection-scheduler-register! "Duplicate stream" id))))
+    (raise-resource-limit-exceeded connection-scheduler-register! "Stream registry full"))
+  (for (entry (in-queue self.streams) :- ConnectionStream)
+    (when (or (= entry.id id) (eq? entry.io stream))
+      (raise-io-error connection-scheduler-register! "Duplicate stream" id)))
   (enqueue! self.streams (ConnectionStream id: id io: stream)))
 
 ;; Only explicit progress hooks search by ID; selection rotates the registry and
@@ -277,9 +280,8 @@
                                 (id   : :integer))
   => (Maybe ConnectionStream)
   (let/cc return
-    (for (entry (in-queue self.streams))
-      (using (entry :- ConnectionStream)
-        (when (= entry.id id) (return entry))))
+    (for (entry (in-queue self.streams) :- ConnectionStream)
+      (when (= entry.id id) (return entry)))
     #f))
 
 ;; The parent calls after Reader progress or Writer.close/DATA release. Reserve
@@ -592,9 +594,8 @@
     (unless (queue-empty? self.controls)
       (connection-control-cancel! (queue-peek self.controls))
       (loop)))
-  (for (entry (in-queue self.streams))
-    (using (entry :- ConnectionStream)
-      (stream-io-abort! entry.io))))
+  (for (entry (in-queue self.streams) :- ConnectionStream)
+    (stream-io-abort! entry.io)))
 
 ;;; Accepted-stream parent and fixed transport lifetime
 
@@ -734,18 +735,17 @@
             (when self.connection
               (set! next (connection-service-openings! self.connection next))
               (set! next (connection-renewal-service! self.connection next)))
-            (for (entry (in-queue self.scheduler.streams))
-              (using (entry :- ConnectionStream)
-                (let-values (((aborted? active) (stream-io-status entry.io)))
-                  (connection-parent-check-live! self)
-                  (if aborted?
-                    (unless entry.reset?
-                      (connection-stream-reset! self.scheduler entry reason-closed #t))
-                    (begin
-                      (connection-stream-control! self.scheduler entry #t)
-                      (connection-stream-control! self.scheduler entry #f)))
-                  (when (and active (or (not next) (< (time->seconds active) (time->seconds next))))
-                    (set! next active)))))
+            (for (entry (in-queue self.scheduler.streams) :- ConnectionStream)
+              (let-values (((aborted? active) (stream-io-status entry.io)))
+                (connection-parent-check-live! self)
+                (if aborted?
+                  (unless entry.reset?
+                    (connection-stream-reset! self.scheduler entry reason-closed #t))
+                  (begin
+                    (connection-stream-control! self.scheduler entry #t)
+                    (connection-stream-control! self.scheduler entry #f)))
+                (when (and active (or (not next) (< (time->seconds active) (time->seconds next))))
+                  (set! next active))))
             (connection-parent-check-live! self)
             ;; Output may have consumed its own wake before these admissions.
             (stream-wake-signal! self.wake #f)))
@@ -976,10 +976,9 @@
                      (or (zero? peer-open-id) (not (eq? (odd? peer-open-id) initiator?))))
           (raise-io-error connection-parent-start! "Invalid OPEN high-water marks"
                           local-open-id peer-open-id))
-        (for (entry (in-queue self.scheduler.streams))
-          (using (entry :- ConnectionStream)
-            (when (> entry.id (if (eq? (odd? entry.id) initiator?) local-open-id peer-open-id))
-              (raise-io-error connection-parent-start! "Accepted stream exceeds OPEN high-water mark" entry.id))))
+        (for (entry (in-queue self.scheduler.streams) :- ConnectionStream)
+          (when (> entry.id (if (eq? (odd? entry.id) initiator?) local-open-id peer-open-id))
+            (raise-io-error connection-parent-start! "Accepted stream exceeds OPEN high-water mark" entry.id)))
         (set! self.initiator? initiator?)
         (set! self.local-open-id local-open-id)
         (set! self.peer-open-id peer-open-id)
@@ -1080,7 +1079,7 @@
                              (set! entry.reset? #t)
                              (set! reset? #t)
                              (stream-io-abort-locked!
-                              io (Closed "Peer reset stream" where: 'connection-parent-dispatch! irritants: [id reason]))))
+                              io (network-rejection-error 'connection-parent-dispatch! "Peer reset stream" reason [id]))))
                           (else
                            (raise-io-error connection-parent-dispatch! "Unexpected accepted-stream frame" type id)))
                         (condition-variable-broadcast! io.input-cv)
@@ -1158,6 +1157,7 @@
    (monitor        : NetworkMonitor)
    (candidate      : Handshake)
    (config         : NetworkConfig)
+   (capacity       :? NetworkCapacity)
    (parent         : ConnectionParent)
    (address        : Address)
    (peer-address   : Address)
@@ -1177,11 +1177,13 @@
            (monitor   : NetworkMonitor)
            (candidate : Handshake)
            (config    : NetworkConfig)
-           (limits    : ConnectionLimits))
+           (limits    : ConnectionLimits)
+           (capacity  :? NetworkCapacity := #f))
     (set! self.network network)
     (set! self.monitor monitor)
     (set! self.candidate candidate)
     (set! self.config config)
+    (set! self.capacity capacity)
     (set! self.address (candidate.socket.address))
     (set! self.peer-address (candidate.socket.peer-address))
     (set! self.openings [])
@@ -1202,7 +1204,8 @@
    (direction     :  :fixnum)
    (deadline      :  :integer)
    (protocol      :  :string := "")
-   (required      :  :integer := 0)
+   (preferred     :  :integer := 0) ; outgoing proof expiry
+   (required      :  :integer := 0) ; minimum on the wire
    (expire        :  :integer := 0)
    (peer-window   :  :integer := 0)
    (id            :  :integer := 0)
@@ -1228,16 +1231,40 @@
    (terminal      :? ConnectionWork := #f)
    (worker        :? :thread := #f)
    (done?         :  :boolean := #f)
+   (charged?      :  :boolean := #f)
    (cv            :  :condvar := (make-condition-variable 'stream-admission)))
   final: #t)
+
+;; Observe admission and IO retirement under the normal parent -> input -> output
+;; lock order. Pending opens, cancelled entries, and retired IO are not active.
+(def (connection-streams (self : NetworkConnection))
+  => :list
+  (with-stream-io-lock self.parent.mx
+    (let (now (current-time-seconds))
+      (if (and self.ready? (not self.parent.closed?) (> self.parent.expire now))
+        (filter-map
+         (lambda ((entry :- ConnectionOpening))
+           (and entry.success? (not entry.cancelled?) (not entry.done?)
+                (with-stream-io-lock entry.io.input-mx
+                  (with-stream-io-lock entry.io.output-mx
+                    (and (not entry.io.state.aborted?)
+                         (not (stream-retirable? entry.io.state))
+                         (> entry.io.expire now)
+                         (StreamInfo peer: self.candidate.peer
+                                     address: self.address peer-address: self.peer-address
+                                     id: entry.id protocol: entry.protocol
+                                     direction: entry.direction expire: entry.io.expire))))))
+         self.openings)
+        []))))
 
 (def (make-network-connection (network   : Network)
                               (monitor   : NetworkMonitor)
                               (candidate : Handshake)
                               (config    : NetworkConfig)
-                              (limits    : ConnectionLimits))
+                              (limits    : ConnectionLimits)
+                              (capacity  :? NetworkCapacity := #f))
   => NetworkConnection
-  (NetworkConnection network monitor candidate config limits))
+  (NetworkConnection network monitor candidate config limits capacity))
 
 ;; Consume the final socket only after all handshake IO and ownership has ended.
 ;; Timeout serialization is separate from parent/stream locks and never used by IO.
@@ -1333,6 +1360,32 @@
                      (if entry.pending? (fx1+ n) n)) 0 self.openings)
             self.parent.scheduler.limits.pending-streams)))
 
+;; Parent mutex precedes the shared capacity mutex. Reserve before allocating an
+;; opening or spawning a worker; refusal has no retained state or callback work.
+(def (connection-reserve-opening! (self      : NetworkConnection)
+                                   (direction : :fixnum)
+                                   (deadline  : :integer))
+  => (Maybe ConnectionOpening)
+  (and (connection-opening-capacity? self)
+       (or (not self.capacity) (network-capacity-reserve! self.capacity direction))
+       (try
+         (let (entry (ConnectionOpening owner: self direction: direction deadline: deadline
+                                         charged?: (not (not self.capacity))))
+           (set! self.openings (cons entry self.openings))
+           entry)
+         (catch (e)
+           (when self.capacity (network-capacity-release! self.capacity direction))
+           (raise e)))))
+
+;; Parent mutex held, after actual reaping or a failed spawn with no worker.
+(def (connection-release-opening! (entry : ConnectionOpening))
+  => :void
+  (using (self entry.owner :- NetworkConnection)
+    (set! self.openings (remq1 entry self.openings))
+    (when entry.charged?
+      (set! entry.charged? #f)
+      (network-capacity-release! self.capacity entry.direction))))
+
 (def (connection-open-stream! (self           :  NetworkConnection)
                               (protocol       :  :string)
                               (auth           :? Token := #f)
@@ -1344,59 +1397,74 @@
     (raise-bad-argument connection-open-stream! "Lease policy excludes ttl/expire overrides"))
   (when lease (connection-protect-renewal! self))
   (let* ((now (current-time-seconds))
-         (required (if lease (connection-expiration self)
-                       (resolve-auth-expiration now self.config.stream-ttl ttl: ttl expire: expire)))
-         (deadline (operation-deadline now self.config.stream-open-timeout)))
-    (let (entry (ConnectionOpening owner: self direction: DIRECTION-OUT deadline: deadline
-                                   protocol: protocol required: required auth: auth))
-      (set! entry.linked? (not (not lease)))
+         (preferred (if lease (connection-expiration self)
+                        (resolve-auth-expiration now self.config.stream-ttl ttl: ttl expire: expire)))
+         (deadline (operation-deadline now self.config.stream-open-timeout))
+         (required (if (or ttl expire) preferred (min preferred deadline))))
+    (using (entry #f :? ConnectionOpening)
       (try
         (connection-reap-openings! self)
-        (with-stream-io-lock self.parent.mx
-          (connection-parent-check-live! self.parent)
-          (unless self.ready?
-            (raise-io-closed connection-open-stream! "Connection is not established"))
-          (unless (connection-opening-capacity? self)
-            (raise-io-error connection-open-stream! "Stream admission capacity exhausted"))
-          (set! self.openings (cons entry self.openings))
-          (try
-            (set! entry.worker (spawn-network-thread 'connection-opening (cut connection-opening-thread entry)))
-            (catch (failure)
-              (set! self.openings (remq1 entry self.openings))
-              (raise failure))))
-        (with-stream-io-lock self.parent.mx
-          (let loop ()
-            (connection-opening-check! entry)
-            (if entry.success?
-              ;; Successful admission has installed the public stream view.
-              (:- entry.stream Stream)
-              (begin
-                (mutex-unlock! self.parent.mx entry.cv
-                               (seconds->time (min deadline (connection-opening-expiration entry) self.parent.expire)))
-                (mutex-lock! self.parent.mx)
-                (loop)))))
+        (set! entry
+            (with-stream-io-lock self.parent.mx
+              (connection-parent-check-live! self.parent)
+              (unless self.ready?
+                (raise-io-closed connection-open-stream! "Connection is not established"))
+              (let (entry (connection-reserve-opening! self DIRECTION-OUT deadline))
+                (unless entry
+                  (raise-resource-limit-exceeded connection-open-stream! "Stream admission capacity exhausted"))
+                (using (entry :- ConnectionOpening)
+                  (try
+                    (set! entry.protocol protocol)
+                    (set! entry.preferred preferred)
+                    (set! entry.required required)
+                    (set! entry.auth auth)
+                    (set! entry.linked? (not (not lease)))
+                    (set! entry.worker (spawn-network-thread 'connection-opening (cut connection-opening-thread entry)))
+                    entry
+                    (catch (failure)
+                      (connection-release-opening! entry)
+                      (raise failure)))))))
+        (using (entry :- ConnectionOpening)
+          (with-stream-io-lock self.parent.mx
+            (let loop ()
+              (connection-opening-check! entry)
+              (if entry.success?
+                ;; Successful admission has installed the public stream view.
+                (:- entry.stream Stream)
+                (begin
+                  (mutex-unlock! self.parent.mx entry.cv
+                                 (seconds->time (min deadline (connection-opening-expiration entry) self.parent.expire)))
+                  (mutex-lock! self.parent.mx)
+                  (loop))))))
         (catch (failure)
           (if (with-stream-io-lock self.parent.mx (or self.parent.closed? self.parent.scheduler.closed?))
             (connection-parent-close! self.parent failure)
-            (try
-              (with-stream-io-lock self.parent.mx
-                (connection-opening-cancel! entry failure reason-cancelled #t))
-              (catch (cleanup)
-                (connection-parent-close! self.parent cleanup)
-                (raise cleanup))))
+            (when entry
+              (try
+                (with-stream-io-lock self.parent.mx
+                  (connection-opening-cancel! entry failure reason-cancelled #t))
+                (catch (cleanup)
+                  (connection-parent-close! self.parent cleanup)
+                  (raise cleanup)))))
           (raise failure))))))
 
-(implement Connection NetworkConnection
-  (network __network-connection-network)
-  (address __network-connection-address)
-  (peer-address __network-connection-peer-address)
-  (peer __network-connection-peer)
-  (direction __network-connection-direction)
-  (expire __network-connection-expire)
-  (close __network-connection-close)
-  (set-input-timeout! __network-connection-set-input-timeout!)
-  (set-output-timeout! __network-connection-set-output-timeout!)
-  (open-stream! __connection-open-stream!))
+(implement
+ (Closer
+  (NetworkConnection
+   (close __network-connection-close)))
+ (NetworkTimeout
+  (NetworkConnection
+   (set-input-timeout! __network-connection-set-input-timeout!)
+   (set-output-timeout! __network-connection-set-output-timeout!)))
+ (Connection
+  (NetworkConnection
+   (network __network-connection-network)
+   (address __network-connection-address)
+   (peer-address __network-connection-peer-address)
+   (peer __network-connection-peer)
+   (direction __network-connection-direction)
+   (expire __network-connection-expire)
+   (open-stream! __connection-open-stream!))))
 
 ;; Caller holds parent mx. Before credential selection a linked OPEN's captured
 ;; target is only a coverage requirement, not the renewed parent's liveness bound.
@@ -1417,9 +1485,20 @@
   (connection-parent-check-live! entry.owner.parent)
   (let (now (current-time-seconds))
     (when (and entry.pending? (>= now entry.deadline))
-      (raise-timeout connection-opening-check! "Stream opening timed out" entry.protocol))
+      (raise-establishment-timeout connection-opening-check! #f))
     (when (>= now (connection-opening-expiration entry))
       (raise-io-closed connection-opening-check! "Stream authorization expired"))))
+
+;; These errors are stored for the opening's waiter, not raised in the service
+;; or frame dispatcher. Some callers also observe authorization/IO retirement;
+;; only an elapsed operation deadline earns establishment-timeout provenance.
+(def (connection-opening-timeout (entry   : ConnectionOpening)
+                                (where   : :symbol)
+                                (message : :string))
+  => Timeout
+  (if (>= (current-time-seconds) entry.deadline)
+    (EstablishmentTimeout message where: where irritants: [where])
+    (Timeout message where: where irritants: [where])))
 
 ;; Reserve before serializing. OPEN carries id=0 until selection commits the next
 ;; ID in actual writer order. All other controls already have a wire-observed ID.
@@ -1433,7 +1512,7 @@
            (work (connection-control-reserve! p.scheduler type
                                               (if (fx= type frame-open) 0 entry.id) size mandatory?)))
       (unless work
-        (raise-io-error connection-opening-control! "Stream control capacity exhausted"))
+        (raise-resource-limit-exceeded connection-opening-control! "Stream control capacity exhausted"))
       (using (work :- ConnectionWork)
         (set! work.opening entry)
         (connection-control-fill! work fields)
@@ -1496,7 +1575,10 @@
                      (when (and entry.linked? (not entry.renewal))
                        (set! entry.renewal
                          (RenewalScope id: entry.id coordinator?: (fx= entry.direction DIRECTION-OUT)
-                                       automatic?: #t seed: entry.auth desired: p.expire)))
+                                       automatic?: #t seed: entry.auth desired: p.expire
+                                       ;; OPEN already offered credentials for this horizon.
+                                       ;; A shorter selection gets its own renewal timer.
+                                       attempted-target: (if (< io.expire entry.preferred) entry.preferred 0))))
                      (connection-scheduler-register! p.scheduler entry.id io)
                      (set! io.wake p.wake)
                      (set! entry.registered? #t)
@@ -1515,7 +1597,7 @@
         (when (and (not entry.cancelled?)
                    (or (>= (current-time-seconds) entry.deadline)
                        (>= (current-time-seconds) (connection-opening-expiration entry))))
-          (connection-opening-cancel! entry (Timeout "Stream opening timed out" where: 'connection-opening-select!)
+          (connection-opening-cancel! entry (connection-opening-timeout entry 'connection-opening-select! "Stream opening timed out")
                                       reason-timeout #t))
         (and (not entry.cancelled?)
              (cond
@@ -1523,7 +1605,7 @@
                (let (id (if (zero? p.local-open-id) (if p.initiator? 1 2) (+ p.local-open-id 2)))
                  (if (> id #xffffffffffffffff)
                    (begin
-                     (connection-opening-cancel! entry (Closed "Stream IDs exhausted" where: 'connection-opening-select!)
+                     (connection-opening-cancel! entry (ResourceLimitExceeded "Stream IDs exhausted" where: 'connection-opening-select!)
                                                  reason-limit #f)
                      #f)
                    (begin
@@ -1540,8 +1622,8 @@
                  (begin (set! entry.phase 'accept-sent) #t)
                  (begin
                    (connection-opening-cancel! entry
-                                               (Timeout "Stream admission expired before acceptance"
-                                                        where: 'connection-opening-select!)
+                                               (connection-opening-timeout entry 'connection-opening-select!
+                                                                           "Stream admission expired before acceptance")
                                                reason-timeout #t)
                    #f)))
               (else #t)))))))
@@ -1570,28 +1652,31 @@
                  (linked? (fx= (##vector-ref fields 4) lease-mode-adaptive)))
             (unless (> (##vector-ref fields 1) 0)
               (raise-io-error connection-dispatch-opening! "Invalid OPEN expiration"))
-            (if (and (connection-opening-capacity? self)
-                     (or (not linked?) (connection-protect-renewal-locked! self)))
-              (using (entry (ConnectionOpening owner: self direction: DIRECTION-IN
-                                               deadline: (operation-deadline (current-time-seconds) self.config.stream-open-timeout)
-                                               id: id)
-                            :- ConnectionOpening)
-                ;; Reserve before decoding tokens. The wire codec only checks
-                ;; bounded fields here; crypto/context work is on the worker.
-                (set! self.openings (cons entry self.openings))
+            (let (entry (and (connection-opening-capacity? self)
+                            (or (not linked?) (connection-protect-renewal-locked! self))
+                            (connection-reserve-opening! self DIRECTION-IN
+                              (operation-deadline (current-time-seconds) self.config.stream-open-timeout))))
+              (if entry
+                (using (entry :- ConnectionOpening)
+                  ;; Reserve before decoding tokens. The wire codec only checks
+                  ;; bounded fields here; crypto/context work is on the worker.
+                  (try
+                    (set! entry.id id)
+                    (set! entry.linked? linked?)
+                    (set! entry.protocol (##vector-ref fields 0))
+                    (set! entry.required (##vector-ref fields 1))
+                    (set! entry.peer-window (##vector-ref fields 2))
+                    (set! entry.blobs (##vector-ref fields 3))
+                    (set! entry.worker (spawn-network-thread 'connection-admission (cut connection-opening-thread entry)))
+                    (catch (failure)
+                      (connection-release-opening! entry)
+                      (raise failure))))
                 (begin
-                  (set! entry.linked? linked?)
-                  (set! entry.protocol (##vector-ref fields 0))
-                  (set! entry.required (##vector-ref fields 1))
-                  (set! entry.peer-window (##vector-ref fields 2))
-                  (set! entry.blobs (##vector-ref fields 3)))
-                (set! entry.worker (spawn-network-thread 'connection-admission (cut connection-opening-thread entry))))
-              (begin
-                ;; Capacity refusal skips token deserialization/authorization, not
-                ;; mandatory outer field validation of a fresh OPEN.
-                (decode-frame-payload type payload limits: p.scheduler.limits)
-                (using (work (connection-control-reserve! p.scheduler frame-open-reject id 2 #t) :- ConnectionWork)
-                  (connection-control-fill! work [reason-limit])))))
+                  ;; Capacity refusal skips token deserialization/authorization, not
+                  ;; mandatory outer field validation of a fresh OPEN.
+                  (decode-frame-payload type payload limits: p.scheduler.limits)
+                  (using (work (connection-control-reserve! p.scheduler frame-open-reject id 2 #t) :- ConnectionWork)
+                    (connection-control-fill! work [reason-limit]))))))
           (stream-wake-signal! p.wake)
           #t)
         (let (entry (find (lambda (entry) (= entry.id id)) self.openings))
@@ -1603,7 +1688,7 @@
                             (or (>= (current-time-seconds) entry.deadline)
                                 (>= (current-time-seconds) (connection-opening-expiration entry))))
                    (connection-opening-cancel! entry
-                                               (Timeout "Stream opening expired" where: 'connection-dispatch-opening!)
+                                               (connection-opening-timeout entry 'connection-dispatch-opening! "Stream opening expired")
                                                reason-timeout #t))
                  (cond
                   (entry.cancelled? #t)
@@ -1611,7 +1696,7 @@
                   ((fx= type frame-reset)
                    (let (reason (##vector-ref (decode-frame-payload type payload limits: p.scheduler.limits) 0))
                      (connection-opening-cancel! entry
-                                                 (Closed "Peer reset stream" where: 'connection-dispatch-opening! irritants: [reason])
+                                                  (network-rejection-error 'connection-dispatch-opening! "Peer reset stream" reason)
                                                  reason #f))
                    #t)
                   ((or (fx= type frame-open-accept) (fx= type frame-open-reject))
@@ -1620,8 +1705,10 @@
                    (let (fields (decode-frame-payload type payload limits: p.scheduler.limits))
                      (if (fx= type frame-open-reject)
                        (connection-opening-cancel! entry
-                                                   (Closed "Stream open rejected" where: 'connection-dispatch-opening!
-                                                           irritants: [(##vector-ref fields 0)]) reason-refused #f)
+                                                    (peer-authorization-error 'connection-dispatch-opening! "Stream open rejected"
+                                                                              (##vector-ref fields 0) self.candidate.peer
+                                                                              entry.protocol entry.required)
+                                                    reason-refused #f)
                        (let (index (##vector-ref fields 0))
                          (unless (< index (vector-length entry.tokens))
                            (raise-io-error connection-dispatch-opening! "Invalid selected stream credential" index))
@@ -1642,8 +1729,8 @@
                                (set! entry.accepted? #t)
                                (condition-variable-broadcast! entry.cv))
                              (connection-opening-cancel! entry
-                                                         (Timeout "Stream admission expired before acceptance"
-                                                                  where: 'connection-dispatch-opening!)
+                                                         (connection-opening-timeout entry 'connection-dispatch-opening!
+                                                                                     "Stream admission expired before acceptance")
                                                          reason-timeout #t))))))
                    #t)
                   ((not entry.registered?)
@@ -1678,24 +1765,24 @@
     (let* ((tokens (if entry.linked?
                      (make-adaptive-auth-tokens self.candidate.context self.candidate.host self.candidate.peer
                                                 entry.protocol entry.required 0 (current-time-seconds)
-                                                self.config.stream-ttl seed: entry.auth)
+                                                self.config.stream-ttl seed: entry.auth preferred: entry.preferred)
                      (make-auth-tokens self.candidate.context self.candidate.host self.candidate.peer
-                                       entry.protocol entry.required 0 (current-time-seconds) entry.auth)))
+                                       entry.protocol entry.preferred 0 (current-time-seconds) entry.auth entry.required)))
            (mode (if entry.linked? lease-mode-adaptive lease-mode-fixed))
            (base (frame-payload-size frame-open
                                      [entry.protocol entry.required p.scheduler.limits.stream-limits.recv-window [] mode]
                                      p.scheduler.limits)))
       (when (null? tokens)
-        (raise-io-closed connection-prepare-open! "No stream credentials"))
+        (raise (network-rejection-error 'connection-prepare-open! "No stream credentials" reason-no-credentials)))
       (with-stream-io-lock p.mx
         (connection-opening-check! entry)
         (let (allowance (min p.scheduler.control-limit
                              (- (connection-control-available p.scheduler #f) frame-header-size)))
           (when (< allowance base)
-            (raise-io-error connection-prepare-open! "Stream control capacity exhausted"))
+            (raise-resource-limit-exceeded connection-prepare-open! "Stream control capacity exhausted"))
           (let (work (connection-control-reserve! p.scheduler frame-open 0 allowance #f #f))
             (unless work
-              (raise-io-error connection-prepare-open! "Stream control capacity exhausted"))
+              (raise-resource-limit-exceeded connection-prepare-open! "Stream control capacity exhausted"))
             (using (work :- ConnectionWork) (set! work.opening entry))
             (set! entry.control work)
             (set! entry.staging? #t))))
@@ -1752,10 +1839,12 @@
     (try
       ;; Initial gate publishes the worker handle before any external callback.
       (with-stream-io-lock p.mx (connection-opening-check! entry))
+      (log.debug "Stream opening" host: self.candidate.host peer: self.candidate.peer
+                 protocol: entry.protocol direction: entry.direction stream: entry.id)
       (if (fx= entry.direction DIRECTION-OUT)
         (begin
           (unless (connection-allow-stream? entry)
-            (raise-io-closed connection-opening-thread "Outgoing stream admission refused"))
+            (raise (network-rejection-error 'connection-opening-thread "Outgoing stream admission refused" reason-refused)))
           (connection-prepare-open! entry)
           (connection-opening-await! entry #f))
         (let (selection (select-auth-candidate self.candidate.context (decode-auth-bundle entry.blobs)
@@ -1764,11 +1853,11 @@
           (unless selection.candidate
             (with-stream-io-lock p.mx
               (connection-opening-cancel! entry
-                                          (Closed "Stream authorization refused" where: 'connection-opening-thread)
+                                          (network-rejection-error 'connection-opening-thread "Stream authorization refused" selection.reason)
                                           selection.reason #t))
             (raise entry.error))
           (unless (connection-allow-stream? entry)
-            (raise-io-closed connection-opening-thread "Incoming stream admission refused"))
+            (raise (network-rejection-error 'connection-opening-thread "Incoming stream admission refused" reason-refused)))
           (with-stream-io-lock p.mx
             (connection-opening-check! entry)
             (set! entry.expire selection.candidate.token.expire)
@@ -1788,6 +1877,8 @@
       ;; Only this worker consumes notification eligibility. Publish normal return
       ;; before its next interruptible acquisition, even if the callback closed IO.
       (set! entry.notified? #t)
+      (log.debug "Stream admitted" host: self.candidate.host peer: self.candidate.peer
+                 protocol: entry.protocol direction: entry.direction stream: entry.id)
       (with-stream-io-lock p.mx
         (connection-opening-check! entry)
         (when (StreamState-aborted? entry.io.state)
@@ -1805,10 +1896,17 @@
         (set! entry.tokens #())
         (when entry.renewal (set! entry.renewal.desired p.expire))
         (set! entry.auth #f)
-        (condition-variable-broadcast! entry.cv)
-        (stream-wake-signal! p.wake))
+         (condition-variable-broadcast! entry.cv)
+         (stream-wake-signal! p.wake))
+      (log.debug "Stream opened" host: self.candidate.host peer: self.candidate.peer
+                 protocol: entry.protocol direction: entry.direction stream: entry.id
+                 expire: entry.expire)
       (connection-opening-await! entry #t)
       (catch (failure)
+        (log.debug "Stream operation failed" host: self.candidate.host peer: self.candidate.peer
+                   protocol: entry.protocol direction: entry.direction stream: entry.id
+                   phase: (if entry.success? 'open 'opening)
+                   exception: (exception->string failure))
         (let (close?
               (try
                 (cancel-operation! failure)
@@ -1819,8 +1917,10 @@
           (when close? (connection-parent-close! p failure))))
       (finally
         (try
-          (when entry.notified?
-            (try
+           (when entry.notified?
+             (log.debug "Stream closed" host: self.candidate.host peer: self.candidate.peer
+                        protocol: entry.protocol direction: entry.direction stream: entry.id)
+             (try
               (self.monitor.on-close-stream entry.stream)
               (catch (failure)
                 (log.error "Stream close callback failed" exception: (exception->string failure)))))
@@ -1860,7 +1960,7 @@
                                        [registered.credit registered.fin registered.reset])
                                (or (not (StreamState-aborted? entry.io.state)) registered.reset? self.parent.closed?))))
                 (when registered (connection-scheduler-remove! self.parent.scheduler entry.id))
-                (set! self.openings (remq1 entry self.openings)))))))
+                (connection-release-opening! entry))))))
       done)))
 
 (def (connection-service-openings! (self     :  NetworkConnection)
@@ -1871,7 +1971,7 @@
       (lambda (entry)
         (unless entry.cancelled?
           (when (and entry.pending? (>= (current-time-seconds) entry.deadline))
-            (connection-opening-cancel! entry (Timeout "Stream opening timed out" where: 'connection-service-openings!)
+            (connection-opening-cancel! entry (connection-opening-timeout entry 'connection-service-openings! "Stream opening timed out")
                                         reason-timeout #t))
           (when (and entry.pending? (not entry.cancelled?)
                      (or (not next) (< entry.deadline (time->seconds next))))
@@ -1955,7 +2055,7 @@
     (with-stream-io-lock self.parent.mx
       (connection-parent-check-live! self.parent)
       (unless (connection-protect-renewal-locked! self)
-        (raise-io-error connection-protect-renewal! "Renewal protection capacity unavailable")))
+        (raise-resource-limit-exceeded connection-protect-renewal! "Renewal protection capacity unavailable")))
     (catch (failure)
       (when (with-stream-io-lock self.parent.mx self.parent.closed?)
         (connection-parent-close! self.parent failure))
@@ -1968,7 +2068,7 @@
     (with-stream-io-lock self.parent.mx
       (connection-parent-check-live! self.parent)
       (unless (connection-protect-renewal-locked! self)
-        (raise-io-error connection-enable-renewable! "Renewal protection capacity unavailable"))
+        (raise-resource-limit-exceeded connection-enable-renewable! "Renewal protection capacity unavailable"))
       (set! self.renewal.automatic? #t)
       (when seed (set! self.renewal.seed seed))
       (stream-wake-signal! self.parent.wake))
@@ -1992,7 +2092,7 @@
           (raise-io-closed connection-request-renewal! "Connection is not established"))
         (when (> required self.parent.expire)
           (unless (connection-protect-renewal-locked! self)
-            (raise-io-error connection-request-renewal! "Renewal protection capacity unavailable"))
+            (raise-resource-limit-exceeded connection-request-renewal! "Renewal protection capacity unavailable"))
           (set! self.renewal.request-order (+ self.renewal.request-order 1))
           (set! request.order self.renewal.request-order)
           (set! self.renewal.requests (cons request self.renewal.requests))
@@ -2088,7 +2188,7 @@
            (protected? (and (renewal-connection-frame? type) scheduler.protected?))
            (work (connection-control-reserve! scheduler type id size mandatory? #t protected?)))
       (unless work
-        (raise-io-error connection-renewal-send! "Renewal control capacity unavailable"))
+        (raise-resource-limit-exceeded connection-renewal-send! "Renewal control capacity unavailable"))
       (using (work :- ConnectionWork)
         ;; Reservation precedes owner-list allocation; retain local cleanup until
         ;; publication completes so a failed attachment cannot strand a FIFO head.
@@ -2320,7 +2420,7 @@
                              (- (connection-control-available scheduler protected?) frame-header-size)))
              (work (connection-control-reserve! scheduler type round.scope.id allowance #f #f protected?)))
         (unless work
-          (raise-io-error connection-renewal-start! "Renewal staging admission failed"))
+          (raise-resource-limit-exceeded connection-renewal-start! "Renewal staging admission failed"))
         (using (work :- ConnectionWork) (set! work.renewal round))
         (set! round.staging-work work)
         (set! round.controls (cons work round.controls))))
@@ -2357,7 +2457,7 @@
         (connection-renewal-fail! self round (Timeout "Expired renewal offer" where: 'connection-renewal-new-offer!)
                                   reason-timeout))
        ((or (< old round.headroom) (< self.parent.expire round.headroom))
-        (connection-renewal-fail! self round (Closed "Insufficient renewal headroom" where: 'connection-renewal-new-offer!)
+        (connection-renewal-fail! self round (network-rejection-error 'connection-renewal-new-offer! "Insufficient renewal headroom" reason-headroom)
                                   reason-headroom))
        ((and scope.active (eq? scope.active.phase 'ack-sent))
         (set! round.phase 'deferred)
@@ -2365,7 +2465,7 @@
        (scope.active
         (raise-io-error connection-renewal-new-offer! "Overlapping renewal offers"))
        ((or (not (connection-protect-renewal-locked! self)) (not (connection-renewal-slot? self scope)))
-        (connection-renewal-fail! self round (Closed "Renewal capacity unavailable" where: 'connection-renewal-new-offer!)
+        (connection-renewal-fail! self round (ResourceLimitExceeded "Renewal capacity unavailable" where: 'connection-renewal-new-offer!)
                                   reason-limit))
        (else
         (set! round.operation
@@ -2460,7 +2560,7 @@
                     (set! scope.wire-request.state (if (fxzero? status) 'succeeded 'failed))
                     (unless (fxzero? status)
                       (set! scope.wire-request.error
-                        (Closed "Peer declined renewal request" where: 'connection-renewal-dispatch! irritants: [status])))))))
+                        (network-rejection-error 'connection-renewal-dispatch! "Peer declined renewal request" status)))))))
              ((renewal-offer? type)
               (when scope.coordinator?
                 (raise-io-error connection-renewal-dispatch! "Renewal OFFER from wrong role"))
@@ -2477,7 +2577,8 @@
                       (fields (decode-frame-payload type payload limits: p.scheduler.limits)))
                   (set! scope.deferred #f)
                   (connection-renewal-fail! self deferred
-                                            (Closed "Deferred renewal abandoned" where: 'connection-renewal-dispatch!)
+                                            (network-rejection-error 'connection-renewal-dispatch! "Deferred renewal abandoned"
+                                                                     (##vector-ref fields 1))
                                             (##vector-ref fields 1) #f))
                 (raise-io-error connection-renewal-dispatch! "Message before deferred OFFER admission" type)))
              ((and scope.active (= id scope.active.id))
@@ -2487,8 +2588,8 @@
                    ((renewal-abort? type)
                     (set! round.peer-failure? #t)
                     (connection-renewal-fail! self round
-                                              (Closed "Peer aborted renewal" where: 'connection-renewal-dispatch!
-                                                      irritants: [(##vector-ref fields 1)])
+                                              (network-rejection-error 'connection-renewal-dispatch! "Peer aborted renewal"
+                                                                       (##vector-ref fields 1))
                                               (##vector-ref fields 1) #f))
                    ((or (fx= type frame-renew-auth) (fx= type frame-stream-renew-auth))
                     (unless (and round.coordinator? (eq? round.phase 'offered))
@@ -2553,7 +2654,8 @@
                                                    (ConnectionOpening-protocol (connection-renewal-entry self round.scope)))
                                                round.target round.headroom (current-time-seconds)
                                                (if (zero? round.scope.id) self.config.connection-ttl self.config.stream-ttl)
-                                               seed: (or round.parent round.scope.seed))
+                                               seed: (or round.parent round.scope.seed)
+                                               preferred: (if (zero? round.scope.id) round.target (connection-expiration self)))
                     (make-auth-tokens self.candidate.context self.candidate.host self.candidate.peer
                                       proto:/network/connect round.target round.headroom (current-time-seconds) round.parent)))
               (if (pair? tokens) tokens
@@ -2566,7 +2668,7 @@
                       (begin
                         (with-stream-io-lock p.mx
                           (connection-renewal-fail! self round
-                                                    (Closed "No eligible renewal credentials" where: 'connection-renewal-encode!)
+                                                    (network-rejection-error 'connection-renewal-encode! "No eligible renewal credentials" reason-no-credentials)
                                                     reason-no-credentials))
                         (raise round.error))))))))
       (let* ((base (frame-payload-size type (append prefix [[]] suffix) p.scheduler.limits))
@@ -2644,7 +2746,7 @@
                   (set! round.selected-index selection.candidate.index)
                   (set! round.expire (min round.selected.expire round.peer-token.expire)))
                 (connection-renewal-fail! self round
-                                          (Closed "Peer renewal authorization refused" where: 'connection-renewal-thread)
+                                          (network-rejection-error 'connection-renewal-thread "Peer renewal authorization refused" selection.reason)
                                           selection.reason))))
           (with-stream-io-lock self.parent.mx
             (connection-renewal-check! self round)
@@ -2654,7 +2756,7 @@
           (unless (and (>= round.expire round.target) (>= round.expire round.headroom)
                        (> round.expire round.old-expire) (> round.expire (current-time-seconds)))
             (connection-renewal-fail! self round
-                                      (Closed "Selected renewal credential no longer covers target" where: 'connection-renewal-thread)
+                                      (network-rejection-error 'connection-renewal-thread "Selected renewal credential no longer covers target" reason-lifetime)
                                       reason-lifetime))
           (connection-renewal-check! self round)
           (connection-renewal-send! self round #f
@@ -2677,7 +2779,7 @@
               (set! round.selected-index selection.candidate.index)
               (set! round.expire selection.candidate.token.expire))
             (connection-renewal-fail! self round
-                                      (Closed "Renewal authorization refused" where: 'connection-renewal-thread)
+                                      (network-rejection-error 'connection-renewal-thread "Renewal authorization refused" selection.reason)
                                       selection.reason)))
         (if (zero? round.scope.id)
           (begin
@@ -2686,7 +2788,7 @@
               (let-values (((available? parent)
                             (renewal-next-parent! round.operation round.target round.headroom (current-time-seconds))))
                 (unless available?
-                  (raise-io-closed connection-renewal-thread "No renewal credential choices"))
+                  (raise (network-rejection-error 'connection-renewal-thread "No renewal credential choices" reason-no-credentials)))
                 (set! round.parent parent)))
             (connection-renewal-encode! self round frame-renew-auth [round.id round.selected-index] []))
           (with-stream-io-lock self.parent.mx
@@ -2723,13 +2825,13 @@
      ((or (>= now operation.deadline) (< old headroom) (< self.parent.expire headroom))
       (set! operation.finished? #t)
       (set! operation.reason (if (>= now operation.deadline) reason-timeout reason-headroom))
-      (set! operation.error (Closed "Renewal no longer has operation headroom" where: 'connection-renewal-launch!)))
+      (set! operation.error (network-rejection-error 'connection-renewal-launch! "Renewal no longer has operation headroom" operation.reason)))
      ((or scope.exhausted? (= scope.last-id #xffffffffffffffff))
       (set! scope.exhausted? #t)
       (set! operation.finished? #t)
       (set! operation.retry? #f)
       (set! operation.reason reason-limit)
-      (set! operation.error (Closed "Renewal IDs exhausted" where: 'connection-renewal-launch!)))
+      (set! operation.error (ResourceLimitExceeded "Renewal IDs exhausted" where: 'connection-renewal-launch!)))
      ((connection-renewal-slot? self scope)
       (let-values (((available? parent) (renewal-next-parent! operation operation.target headroom now)))
         (cond
@@ -2737,7 +2839,7 @@
           (set! operation.finished? #t)
           (when (fxzero? operation.reason)
             (set! operation.reason reason-no-credentials)
-            (set! operation.error (Closed "No remaining renewal credential choices" where: 'connection-renewal-launch!))))
+            (set! operation.error (network-rejection-error 'connection-renewal-launch! "No remaining renewal credential choices" reason-no-credentials))))
          (else
           (let (id (+ scope.last-id 1))
             (set! scope.last-id id)
@@ -2755,7 +2857,8 @@
     (set! status reason-timeout))
   (set! request.state (if (fxzero? status) 'succeeded 'failed))
   (set! request.result status)
-  (connection-renewal-send! self #f request frame-renew-result 0 [request.id status]))
+  (connection-renewal-send! self #f request frame-renew-result 0 [request.id status])
+  (void))
 
 (def (connection-renewal-settle! (self  : NetworkConnection)
                                  (scope : RenewalScope))
@@ -2820,7 +2923,7 @@
             (set! scope.operation.finished? #t)
             (set! scope.operation.retry? #f)
             (set! scope.operation.reason reason-limit)
-            (set! scope.operation.error (Closed "Renewal namespace exhausted" where: 'connection-renewal-settle!))
+            (set! scope.operation.error (ResourceLimitExceeded "Renewal namespace exhausted" where: 'connection-renewal-settle!))
             (set! scope.operation #f)))
         (let (exhausted? (and scope.exhausted? (not scope.active) (not scope.deferred)
                               (not scope.operation) (not wire-pending?)))
@@ -2832,7 +2935,7 @@
                   (set! request.state 'succeeded))
                  (exhausted?
                   (set! request.state 'failed)
-                  (set! request.error (Closed "Renewal namespace exhausted" where: 'connection-renewal-settle!))))))
+                  (set! request.error (ResourceLimitExceeded "Renewal namespace exhausted" where: 'connection-renewal-settle!))))))
             scope.requests)
           (when (and scope.remote-request (eq? scope.remote-request.state 'pending))
             (cond
@@ -2853,11 +2956,14 @@
                           (if (and entry.linked? (not entry.done?) (not entry.cancelled?)) (fx1+ n) n)) 0 self.openings))
          (limit self.parent.scheduler.limits.renewing-streams)
          (waves (quotient (+ linked limit -1) limit))
-         (trigger (if (zero? scope.id) (max 0 (- expire (+ (* (+ 2 waves) timeout) 1))) 0)))
+         (trigger (max 0 (- expire (* (if (zero? scope.id) (+ 2 waves) waves) timeout) 1))))
     (if (= scope.trigger-expire expire)
       (set! scope.trigger (min scope.trigger trigger))
       (begin (set! scope.trigger-expire expire) (set! scope.trigger trigger)))
-    (max scope.trigger (+ scope.last-auto-start timeout))))
+    ;; A parent extension schedules uncovered streams immediately. Otherwise a
+    ;; shorter grant renews near its own expiry, leaving time for the queued waves.
+    (max (if (and (> scope.id 0) (not (= scope.desired scope.attempted-target))) 0 scope.trigger)
+         (+ scope.last-auto-start timeout))))
 
 (def (connection-renewal-request-wire! (self    : NetworkConnection)
                                        (scope   : RenewalScope)
@@ -2867,7 +2973,7 @@
     (begin
       (set! scope.exhausted? #t)
       (set! request.state 'failed)
-      (set! request.error (Closed "Renewal request IDs exhausted" where: 'connection-renewal-request-wire!)))
+      (set! request.error (ResourceLimitExceeded "Renewal request IDs exhausted" where: 'connection-renewal-request-wire!)))
     (let (id (+ scope.request-id 1))
       (set! scope.request-id id)
       (let (wire (RenewalRequest target: request.target deadline: request.deadline
@@ -2912,9 +3018,9 @@
                     (if (and (>= expire round.headroom) (>= self.parent.expire round.headroom))
                       (connection-renewal-start! self round)
                       (connection-renewal-fail! self round
-                                                (Closed "Deferred renewal lacks headroom" where: 'connection-renewal-service!) reason-headroom)))
+                                                (network-rejection-error 'connection-renewal-service! "Deferred renewal lacks headroom" reason-headroom) reason-headroom)))
                   (connection-renewal-fail! self round
-                                            (Closed "Deferred renewal lacks capacity" where: 'connection-renewal-service!) reason-limit))))
+                                            (ResourceLimitExceeded "Deferred renewal lacks capacity" where: 'connection-renewal-service!) reason-limit))))
              (else (wake-at scope.deferred.deadline))))
           (connection-renewal-settle! self scope)
           (for-each (lambda (request)
@@ -2963,7 +3069,7 @@
                         (set! scope.attempted expire)
                         (set! scope.attempted-target scope.desired)
                         (set! scope.last-auto-start now)
-                        (let (request (RenewalRequest target: (if (zero? scope.id) (+ expire 1) scope.desired)
+                        (let (request (RenewalRequest target: (+ expire 1)
                                                       deadline: (operation-deadline now self.config.renewal-timeout)
                                                       adaptive?: #t auth: scope.seed scope: scope))
                           (if scope.coordinator?

@@ -3,6 +3,7 @@
 ;;; Persistent keystore — durability, concurrency and hostile storage regressions
 (import :std/test
         :std/error
+        :std/iter
         :std/io/interface
         :std/io/tempfile
         :std/os/device
@@ -51,6 +52,76 @@
 
 (def persistent-test
   (test-suite "persistent keystore"
+    (test-case "named passphrases survive reopening and update independently"
+      (call-with-temporary-directory "keystore-passphrases-"
+        (lambda (root)
+          (let ((path (path-expand "keys" root)) (pass #u8(2 5)) (first #f) (did #f))
+            (using (store (create-persistent-keystore path pass) : Keystore)
+              (unwind-protect
+                (begin
+                  (check (store.get-passphrase "child") => #f)
+                  (set! first (store.get-passphrase "child" #t))
+                  (check (u8vector-length first) => 32)
+                  (set! did (store.generate-key!))
+                  (store.put-passphrase! "given" #u8(5 7 9))
+                  (check (store.list-keys) => [did]))
+                (store.close)))
+            (using (store (open-persistent-keystore path pass) : Keystore)
+              (unwind-protect
+                (begin
+                  (check (store.get-passphrase "child" #t) => first)
+                  (u8vector-fill! first 0)
+                  (check (equal? (store.get-passphrase "child") first) => #f)
+                  (check (store.get-passphrase "given") => #u8(5 7 9))
+                  (store.put-passphrase! "given" #u8(0 6))
+                  (check (store.get-passphrase "given") => #u8(0 6))
+                  (check (store.list-keys) => [did]))
+                (store.close)))))))
+    (test-case "legacy passphrases migrate and swapped records fail authentication"
+      (call-with-temporary-directory "keystore-migrate-"
+        (lambda (root)
+          (let* ((home (path-expand "vault" root))
+                 (snapshot (path-expand "keys" home))
+                 (pass #u8(8))
+                 (a "server/prod/web") (b "server/prod/db"))
+            (Closer-close (create-persistent-keystore home pass))
+            (let* ((salt (keystore-snapshot-salt (test-read-snapshot snapshot)))
+                   (key (derive-keystore-key pass salt)))
+              (unwind-protect!
+                (test-write-snapshot snapshot
+                  (encrypt-keystore key salt [(named-passphrase a #u8(1)) (named-passphrase b #u8(2))]))
+                (wipe-keystore-bytes! key)))
+            (using (store (open-persistent-keystore home pass) : Keystore)
+              (unwind-protect!
+                (begin
+                  (check (store.get-passphrase a) => #u8(1))
+                  (check (store.get-passphrase b) => #u8(2))
+                  (let* ((files (filter (cut string-prefix? "pass-" <>) (directory-files home)))
+                         (first (path-expand (car files) home))
+                         (second (path-expand (cadr files) home)))
+                    (check (length files) => 2)
+                    (test-write-snapshot second (test-read-snapshot first))
+                    (check-exception (begin (store.get-passphrase a) (store.get-passphrase b))
+                                     ContractViolation?)))
+                (store.close)))))))
+    (test-case "named passphrase count is independent of snapshot capacity"
+      (call-with-temporary-directory "keystore-fleet-"
+        (lambda (root)
+          (let* ((home (path-expand "vault" root))
+                 (snapshot (path-expand "keys" home))
+                 (name (lambda (i) (string-append "server/prod/web-" (number->string i)))))
+            (using (store (create-persistent-keystore home #u8(16)) : Keystore)
+              (unwind-protect!
+                (let (initial (test-read-snapshot snapshot))
+                  (for (i (in-range 5000))
+                    (store.put-passphrase! (name i) (make-u8vector 32 (modulo i 251))))
+                  (check (test-read-snapshot snapshot) => initial))
+                (store.close)))
+            (using (store (open-persistent-keystore home #u8(16)) : Keystore)
+              (unwind-protect!
+                (for (i '(0 2047 4096 4999))
+                  (check (store.get-passphrase (name i)) => (make-u8vector 32 (modulo i 251))))
+                (store.close)))))))
     (test-case "shared readers and exclusive writers"
       (call-with-temporary-directory "gerbil-keystore-lock-"
         (lambda (root)

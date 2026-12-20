@@ -11,6 +11,20 @@ transactions. See the [facade integration status](../network.md#integration-stat
 and [main-owned current checkpoint](implementation-notes.md#current-checkpoint) for
 current verification; the source-only checkpoints below are historical.
 
+## Diagnostics
+
+The shared `/ensemble/network` logger emits debug listener open/close, connection
+attempt/admission/readiness/close, and stream opening/admission/open/close records.
+Lifecycle records identify the local Host and, when known, the peer and direction;
+stream records also identify the stream and protocol. Ready/open records include the
+expiration. Admission means the open callback returned normally, not that later
+publication succeeded. Close records follow notification eligibility.
+
+Failure records include the operation phase where available and an `exception:` string
+formatted inside the logging macro. These diagnostics do not add retries, change
+notification ownership or acknowledge application delivery. Source-level filtering
+avoids evaluating disabled log arguments.
+
 ## Constructor
 
 `new-network(host, context, monitor, limits: (NetworkLimits), config: (NetworkConfig))`
@@ -236,12 +250,28 @@ and credential retries. `NetworkReservation` represents one physical setup or
 handshake. Only physical reservations consume `pending-connections`; an incoming
 transport consumes capacity even before its identity can be registered.
 
+The owner also holds separate aggregate connection and shared stream pools. A
+logical outgoing attempt takes one outbound connection charge, retained across
+retries; each incoming reservation takes an inbound charge. Publication transfers
+the winner's charge to `NetworkSetup` lifetime, while retiring only its physical
+pending slot. `network-setup-cleanup!` releases lifetime capacity after connection
+and stream cleanup and the eligible close callback. A losing outgoing driver's
+finish cannot release its charge while any physical reservation still owns cleanup.
+See [capacity.md](capacity.md) for innermost-lock ordering and counter contracts.
+
+Incoming admission explicitly claims listener socket ownership after reserving
+capacity and before job construction/spawn. If setup fails before the worker takes
+over, Network detaches the reservation's socket pointer under its locks so shutdown
+cannot also close it. It then closes the socket outside the public mutex and retires
+the reservation after cleanup. The listener's claim marker prevents a second close
+when the original failure, including `#f`, propagates out of `accept!`.
+
 ## Transitions
 
 | Procedure | Contract |
 | --- | --- |
-| `network-outgoing!(owner, peer, deadline, min-auth-expire)` | Return existing logical work unchanged, or create it. Return `#f` if an opening/committed election already exists without outgoing work; the eventual caller joins that election instead of dialing. |
-| `network-reserve!(owner, work-or-false, deadline)` | Reserve physical capacity, returning a reservation or `#f` at capacity. Outgoing reservations inherit the work's original deadline and expected DID; false work means unidentified incoming setup. |
+| `network-outgoing!(owner, peer, deadline, min-auth-expire)` | Return existing logical work unchanged, or reserve aggregate outbound capacity and create it. Exhaustion raises [`ResourceLimitExceeded`](error.md) without retaining new work. Return `#f` if an opening/committed election already exists without outgoing work; the eventual caller joins that election instead of dialing. |
+| `network-reserve!(owner, work-or-false, deadline)` | Reserve physical capacity, returning a reservation or `#f` at capacity. Outgoing reservations inherit the work's charge, original deadline and expected DID; false work additionally reserves aggregate inbound capacity for unidentified incoming setup. |
 | `network-identify!(owner, reservation, peer)` | Register identity after TLS or Unix proof, rejecting self/mismatched identity. This is not credential verification. |
 | `network-attach!(owner, reservation, socket)` | Atomically attach raw/upgraded transport or reject shutdown/retirement. Rejected sockets close outside the mutex and the call raises `Closed`. |
 | `network-ready!(owner, reservation, expire)` | Mark an identified, authorized/admitted candidate ready, retaining its verified lease expiration. No election wait or exclusive claim occurs here. |
@@ -312,7 +342,7 @@ Cutoffs alone do not bound history: one stalled unknown could otherwise pin
 arbitrarily many different completed peers. Retained commit records, including
 active committed entries, therefore have a separate configurable
 `NetworkLimits.election-history` cap (default 256, nonnegative fixnum). Zero disables
-new history reservations. Exhausting it raises `IOError` before recording another
+new history reservations. Exhausting it raises `ResourceLimitExceeded` before recording another
 commit (and before claiming the larger endpoint's opening). Existing protection
 is never evicted. Physical reservations retain their original independent capacity
 accounting under `pending-connections` (default 32). Neither limit is derived from
@@ -331,7 +361,7 @@ and `candidate` fields, plus these internal helpers:
 
 | Helper | Network's expectation |
 | --- | --- |
-| `make-network-connection(network, monitor, candidate, config, limits)` | Prepare a dormant concrete parent and capture metadata; do not consume/close the candidate socket before CONFIRM. Pre-activation close marks the parent closed; stream opening is not allowed. |
+| `make-network-connection(network, monitor, candidate, config, limits, capacity = #f)` | Prepare a dormant concrete parent and capture metadata; do not consume/close the candidate socket before CONFIRM. Network supplies its private shared stream capacity. Pre-activation close marks the parent closed; stream opening is not allowed. |
 | `connection-activate!(impl)` | Consume the confirmed socket, install the initial finite lease and connection IO defaults, protect renewal capacity for adaptive candidates even without local automatic interest, and start real framed admission. Preserve pre-activation policy/seed. |
 | `connection-shutdown!(impl)` | Close before joining all parent/admission/notification workers, finish eligible stream-close callbacks, and suppress only the exact stored parent-close failure. |
 | `connection-expiration(impl) -> integer` | Return synchronized installed parent expiration, or candidate expiration before attachment. Called without the parent mutex. |

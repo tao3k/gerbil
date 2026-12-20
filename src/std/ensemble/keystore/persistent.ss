@@ -113,17 +113,20 @@
 ;; Validate metadata and bound allocation before reading, then reject size changes.
 ;; Close the reader on every exit; authentication is the base store's responsibility.
 (def (persistent-keystore-load-snapshot (self : persistent-keystore-impl)) => :u8vector
-  (let (size (file-info-size (keystore-check-path self.keys 'regular #o600 self.owner)))
+  (read-encrypted-file self self.keys))
+
+(def (read-encrypted-file (self : persistent-keystore-impl) path)
+  (let (size (file-info-size (keystore-check-path path 'regular #o600 self.owner)))
     (unless (<= size keystore-max-file-size)
       (raise-io-error persistent-keystore "keystore snapshot exceeds size limit"))
     (let (bytes (make-u8vector size))
-      (using (reader (open-file-reader self.keys flags: O_NOFOLLOW) : Reader)
+      (using (reader (open-file-reader path flags: O_NOFOLLOW) : Reader)
         (unwind-protect!
           (when (fx> size 0)
             (unless (fx= (reader.read bytes 0 size size) size)
               (raise-io-error persistent-keystore "truncated keystore snapshot")))
           (reader.close)))
-      (unless (= size (file-info-size (file-info self.keys #f)))
+      (unless (= size (file-info-size (file-info path #f)))
         (raise-io-error persistent-keystore "keystore snapshot changed during read"))
       bytes)))
 
@@ -135,9 +138,12 @@
                                          (snapshot : :u8vector)
                                          (initial? : :boolean := #f))
   => :void
+  (write-encrypted-file! self self.keys snapshot initial?))
+
+(def (write-encrypted-file! (self : persistent-keystore-impl) path snapshot initial?)
   (unless (fx<= (u8vector-length snapshot) keystore-max-file-size)
     (raise-io-error persistent-keystore "keystore snapshot exceeds size limit"))
-  (unless initial? (keystore-check-path self.keys 'regular #o600 self.owner))
+  (unless initial? (keystore-check-path path 'regular #o600 self.owner))
   (let ((tmp (make-temporary-file-name (path-expand ".keys-" self.path)))
         (io #f) (published? #f))
     (unwind-protect!
@@ -148,7 +154,7 @@
         (file-device-sync (FileIO-dev io))
         (device-close (FileIO-dev io))
         ;; Initial publication must not replace an existing snapshot.
-        (rename-file tmp self.keys (not initial?))
+        (rename-file tmp path (not initial?))
         (set! published? #t)
         (with-catch
           (lambda (e)
@@ -161,7 +167,28 @@
           (unless published? (delete-file tmp))))))
   (void))
 
+;; Only keyed fixed-width hexadecimal locators become filenames.
+(def (record-path (self : persistent-keystore-impl) id)
+  (path-expand (string-append "pass-" id) self.path))
+
+(def (persistent-load-record (self : persistent-keystore-impl) (id : :string))
+  => (Maybe :u8vector)
+  (let (path (record-path self id))
+    (and (file-exists? path #f) (read-encrypted-file self path))))
+
+(def (persistent-save-record! (self : persistent-keystore-impl) (id : :string) (bytes : :u8vector))
+  => :void
+  (let (path (record-path self id))
+    (write-encrypted-file! self path bytes (not (file-exists? path #f)))))
+
 (implement KeystoreBackend persistent-keystore-impl
+  (record-ids
+    (lambda ((self :- persistent-keystore-impl))
+      (filter-map (lambda (name)
+                    (and (string-prefix? "pass-" name) (substring name 5 (string-length name))))
+                  (directory-files self.path))))
+  (load-record __persistent-load-record)
+  (save-record! __persistent-save-record!)
   (load-snapshot __persistent-keystore-load-snapshot)
   (save-snapshot! (lambda (self snapshot)
                     (__persistent-keystore-save-snapshot! self snapshot #f)))

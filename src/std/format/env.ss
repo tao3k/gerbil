@@ -46,8 +46,12 @@
    (max-elements     :- :fixnum)
    ;; char ascii name set
    (char-ascii-names :- :fixnum)
+   ;; pretty object presentation; defaults retain the readable representation
+   (class-names      :- :boolean)
+   (serials          :- :boolean)
    ;; allow class serialization?
-   (allow-class?     :- :procedure))
+   (allow-class?     :- :procedure)
+   (vertical-slots   :- :boolean))
   constructor: :init!
   transparent: #t
   final: #t)
@@ -62,12 +66,18 @@
            compress:         (compress         :~ (format-compression?)     := FORMAT-NO-COMPRESSION)
            max-elements:     (max-elements     :- :t                        := #f)
            char-ascii-names: (char-ascii-names :~ (format-char-ascii-names?) := FORMAT-CHAR-SCHEME-NAMES)
+           class-names:      (class-names      :  :boolean                  := #f)
+           serials:          (serials          :  :boolean                  := #f)
+           vertical-slots:   (vertical-slots   :  :boolean                  := #f)
 	   allow-class?:      (allow-class?     :  :procedure              := (lambda (klass) #t)))
     (set! self.style style)
     (set! self.cycles cycles)
     (set! self.compress compress)
     (set! self.max-elements max-elements)
     (set! self.char-ascii-names char-ascii-names)
+    (set! self.class-names class-names)
+    (set! self.serials serials)
+    (set! self.vertical-slots vertical-slots)
     (set! self.allow-class? allow-class?)))
 
 (module integer-conversions
@@ -216,6 +226,9 @@
 
 
 ;; reader environment
+(defrule (reader-serial-number? value)
+  (or (boolean? value) (symbol? value)))
+
 (defclass ReaderOpt
   ((bracket    :- :symbol)		; macro symbol for [] or #f
    (brace      :- :symbol)		; macro symbol for {} or #f
@@ -227,6 +240,7 @@
    (quasisyntax :- :symbol)		; macro symbol for #` or #f
    (unsyntax    :- :symbol)		; macro symbol for #, or #f
    (unsyntax-splicing :- :symbol)		; macro symbol for #,@ or #f
+   (serial-number :~ reader-serial-number? := #f) ; reject, resolve locally, or wrap
    )
   final: #t)
 

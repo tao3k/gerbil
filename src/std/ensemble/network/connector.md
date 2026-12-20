@@ -10,11 +10,19 @@ actual connection publication belong to [network.ss](network.md).
 
 `connector-connect!(monitor, context, tls-context, host, peer, addresses, credentials,
 start, deadline, min-auth-expire, adaptive?: #f, config:, limits:)` returns a confirmed Handshake,
-returns false for ordinary terminal rejection/credential exhaustion, or propagates
-the original failure. It always closes the credential queue when finished.
+returns false for ordinary terminal rejection/credential exhaustion, or raises a
+failure. It always closes the credential queue when finished. Known final setup
+failures carry [establishment provenance](error.md#establishment-provenance) and
+retain their original exception in the cause slot; unclassified failures propagate
+unchanged. This classification passed the focused
+[Host/Network verification](../host/implementation-notes.md#checkpoint-4-focused-verification-passed).
 
-Addresses are stably ordered Unix-first. Setup fallback preserves the current
-credential. An eligible precommit credential rejection selects another credential
+The driver selects eligible addresses in [configured scope order](config.md)
+before the monitor reserves a connection or the socket layer resolves a name.
+Within each scope, Unix sockets come first. A scoped route list tries each
+concrete endpoint once per pass, even if several scopes advertise it.
+A list containing only bare addresses keeps explicitly repeated attempts. Setup fallback preserves
+the current credential. An eligible precommit credential rejection selects another credential
 and starts at the rejecting concrete endpoint, replacing its DNS entry in the
 current complete ordered sequence. Repeated retries do not reintroduce that DNS
 entry; other addresses, including earlier failed endpoints, remain available.
@@ -66,6 +74,16 @@ Setup fallback accepts only these source-level failures:
 
 Timeout, Closed, broad IOError/SSLError, arbitrary exceptions, and all exceptions
 after setup terminate. No messages or irritants are inspected by the retry driver.
+
+The internal setup result now also carries an origin tag. Endpoint fallback still
+uses the original exception and the predicate above, and `failed!` receives that
+same original object. Only after the final endpoint failure does the driver raise
+`EstablishmentError` with code `connect`, `resolve` or `tls`, or
+`EstablishmentTimeout` for setup IO timeout. Local deadline checks already raise
+`EstablishmentTimeout`. This subtype remains a `Timeout`, so it still terminates
+the existing endpoint driver; it does not add a new Network retry. Attachment
+callback failures receive no origin tag even if they raise one of the raw setup
+exception types. `TLSPeerIdentityError` remains an authorization failure.
 
 ## Credential Choices
 
@@ -133,16 +151,18 @@ constructor checks completion and reinstalls that deadline after TLS clears it.
 Unix or TCP. The returned socket's domain selects plaintext Unix versus mandatory
 TLS. TLS uses the expected peer DID's hostname, and `make-handshake` additionally
 checks the actual peer certificate key against that DID. A hostname match alone
-is insufficient. Local identities are normalized and self-connections rejected
-before dialing.
+is insufficient. Local and expected-peer identities are canonical by the internal
+caller contract; self-connections are rejected before dialing. Normalization belongs
+to the public Network construction/connect boundary, not each candidate attempt.
 
 Success transfers the socket to the returned candidate in phase `new`. TCP peer
 identity is already proven; Unix identity still requires the signed HELLO/AUTH
 exchange. No application-handshake frames or application callbacks are emitted here.
 The caller drives the staged handshake and eventual publication.
 
-Any exception after dialing closes the current raw/TLS socket and propagates the
-original exception. There is no exception-content inspection or silent fallback.
+Any exception after dialing closes the current raw/TLS socket. A known setup
+transport failure is classified at the return boundary with its original cause;
+other exceptions propagate unchanged. There is no message inspection or silent fallback.
 The owner must retain its pending reservation until the call and cleanup finish.
 The raw attachment allows shutdown to interrupt blocked TLS. A late completed
 upgrade must attach again and can be rejected. Raw/upgraded views share a device

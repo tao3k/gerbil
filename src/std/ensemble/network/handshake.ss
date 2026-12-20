@@ -6,6 +6,7 @@
         :std/io
         :std/net/ssl
         :std/number/misc
+        :std/os/error
         :std/crypto/random
         :std/sync/threads
         :std/time/time
@@ -21,6 +22,7 @@
         ../ucan/util
         ./auth
         ./config
+        ./error
         ./tls
         ./thread
         ./wire)
@@ -149,9 +151,7 @@
   (try
     (unless (or (fx= direction DIRECTION-IN) (fx= direction DIRECTION-OUT))
       (raise-bad-argument make-handshake "Invalid connection direction" direction))
-    (let* ((host (normalize-did host))
-           (peer (and peer (normalize-did peer)))
-           (initiator? (fx= direction DIRECTION-OUT))
+    (let* ((initiator? (fx= direction DIRECTION-OUT))
            (unix? (fx= (socket.domain) AF_UNIX))
            (timeo (IOTimeout (seconds->time deadline))))
       (when (equal? host peer)
@@ -197,7 +197,7 @@
     (raise-io-closed handshake-check-live! "Candidate closed"))
   (let (now (current-time-seconds))
     (when (operation-expired? self.deadline now)
-      (raise-timeout handshake-check-live! "Establishment deadline expired"))
+      (raise-establishment-timeout handshake-check-live! #f))
     (when (or (and (> self.min-auth-expire 0) (>= now self.min-auth-expire))
               (and (> self.expire 0) (>= now self.expire)))
       (raise-io-closed handshake-check-live! "Candidate authorization expired"))))
@@ -233,56 +233,105 @@
       (do-with-lock self.mutex
         (handshake-check-live! self)
         (set! self.committed? #t)))
-    (self.writer.write header)
-    (unless (fxzero? (u8vector-length payload))
-      (self.writer.write payload))))
+    (try
+      (self.writer.write header)
+      (unless (fxzero? (u8vector-length payload))
+        (self.writer.write payload))
+      (catch (Timeout? e)
+        (raise-establishment-timeout handshake-write! e)))))
 
 ;; Validate the envelope and phase before allocating the payload. A well-formed
 ;; REJECT is a result, not an exception; identity-proven? tells the owner whether
 ;; its reason can be attributed to the expected peer.
-(def (handshake-read! (self     : Handshake)
-                      (expected : :fixnum))
-  => (Maybe :u8vector)
+(def (handshake-read-frame (self : Handshake) (expected : :fixnum))
+  => :values
   (handshake-check-live! self)
   (let (bytes (make-u8vector frame-header-size))
-    (self.reader.read bytes 0 frame-header-size frame-header-size)
+    (try
+      (self.reader.read bytes 0 frame-header-size frame-header-size)
+      (catch (Timeout? e)
+        (raise-establishment-timeout handshake-read! e)))
     (let (header (decode-frame-header bytes limits: self.limits))
       (unless (or (fx= header.type expected) (fx= header.type frame-reject))
         (raise-io-error handshake-read! "Unexpected handshake frame" header.type expected))
       (let* ((size header.payload-length)
              (payload (make-u8vector size)))
         (unless (zero? size)
-          (self.reader.read payload 0 size size))
+          (try
+            (self.reader.read payload 0 size size)
+            (catch (Timeout? e)
+              (raise-establishment-timeout handshake-read! e))))
         (handshake-check-live! self)
-        (if (fx= header.type frame-reject)
-          (begin
-            (set! self.reason (##vector-ref (decode-frame-payload frame-reject payload limits: self.limits) 0))
-            (set! self.peer-rejected? #t)
-            (handshake-close! self)
-            #f)
-          payload)))))
+        (values header.type payload)))))
+
+(def (handshake-read! (self : Handshake) (expected : :fixnum))
+  => (Maybe :u8vector)
+  (let-values (((type payload) (handshake-read-frame self expected)))
+    (if (fx= type frame-reject)
+      (begin
+        (set! self.reason (##vector-ref (decode-frame-payload frame-reject payload limits: self.limits) 0))
+        (set! self.peer-rejected? #t)
+        (handshake-close! self)
+        #f)
+      payload)))
+
+;; The peer has closed. What it sent before that can still be there to read.
+(def (peer-disconnected? (error : :t))
+  => :boolean
+  (or (SSLError? error)
+      (and (OSError? error)
+           (let (errno (OSError-errno error))
+             (or (eqv? errno EPIPE) (eqv? errno ECONNRESET))))))
+
+;; A peer can refuse and close before it reads our frame, so that writing it
+;; fails. Then look for the REJECT: a refusal is a result, as in handshake-read!.
+(def (handshake-send! (self    : Handshake)
+                      (type    : :fixnum)
+                      (payload : :u8vector)
+                      commit?: (commit? : :boolean := #f))
+  => :boolean
+  (try
+    (handshake-write! self type payload commit?: commit?)
+    #t
+    (catch (peer-disconnected? e)
+      (try
+        (handshake-read! self frame-reject)
+        (catch (_) (void)))
+      (unless self.peer-rejected?
+        (raise e))
+      #f)))
 
 ;; HELLO and AUTH must permit reading while writing. Always join the temporary
 ;; output worker before returning, closing first on failure to interrupt its I/O.
+;; If the peer has disconnected then the read ends by itself, after any REJECT.
 (def (handshake-exchange! (self    : Handshake)
                           (type    : :fixnum)
                           (payload : :u8vector))
   => (Maybe :u8vector)
-  (let (worker
-        (spawn-network-thread 'network-handshake-write
-         (lambda ()
-           (try
-             (handshake-write! self type payload)
-             (catch (e)
-               (self.socket.close)
-               (raise e))))))
+  (let* ((worker
+          (spawn-network-thread 'network-handshake-write
+           (lambda ()
+             (try
+               (handshake-write! self type payload)
+               (catch (e)
+                 (unless (peer-disconnected? e)
+                   (self.socket.close))
+                 (raise e))))))
+         (response
+          (try
+            (handshake-read! self type)
+            (catch (e)
+              (self.socket.close)
+              ;; The failure of the writer comes first, if there is one.
+              (network-thread-join! worker)
+              (raise e)))))
     (try
-      (handshake-read! self type)
+      (network-thread-join! worker)
       (catch (e)
-        (self.socket.close)
-        (raise e))
-      (finally
-        (network-thread-join! worker)))))
+        (unless self.peer-rejected?
+          (self.socket.close)
+          (raise e))))
+    response))
 
 ;; Explicit local refusal, called by the driver for credential/admission/election
 ;; rejection. Output is best-effort in the sense that failure still closes; its
@@ -292,8 +341,14 @@
   => :boolean
   (set! self.reason reason)
   (unwind-protect
-    (handshake-write! self frame-reject
-                      (encode-frame-payload frame-reject [reason] limits: self.output-limits))
+    (begin
+      (handshake-write! self frame-reject
+                        (encode-frame-payload frame-reject [reason] limits: self.output-limits))
+      ;; The larger DID can already be writing ACCEPT. Closing TCP with its
+      ;; frame unread can reset the connection and discard our signed-peer
+      ;; rejection. Drain that one bounded frame under the handshake deadline.
+      (when (and (not self.unix?) self.smaller? (eq? self.phase 'identified))
+        (ignore-errors (handshake-read-frame self frame-accept))))
     (handshake-close! self))
   #f)
 
@@ -320,7 +375,7 @@
                   (peer (##vector-ref fields 1))
                   (min-auth-expire (##vector-ref fields 3))
                   (mode (##vector-ref fields 6)))
-             (unless (and (equal? peer (normalize-did peer))
+             (unless (and (canonical-did? peer)
                           (not (equal? peer self.host))
                           (or (not self.expected-peer) (equal? peer self.expected-peer))
                           (or self.unix? (equal? peer self.peer)))
@@ -374,7 +429,7 @@
                             (unless (verify-unix-auth (self.context.public-key peer)
                                                       initiator responder (if self.initiator? 1 0)
                                                       (subu8vector auth 0 (fx- (u8vector-length auth) 64)) (##vector-ref fields 1))
-                              (raise-io-error handshake-identify! "Invalid Unix identity proof" peer))
+                              (raise (network-rejection-error 'handshake-identify! "Invalid Unix identity proof" reason-auth-failed [peer])))
                             (set! self.identity-proven? #t))
                           (set! self.peer-bundle (##vector-ref fields 0))
                           #t))))))))))
@@ -403,7 +458,7 @@
       (raise-io-error handshake-accept! "Invalid selected token index" index))
     (using (token (##vector-ref self.local-tokens index) :- Token)
       (unless (auth-lifetime? token.expire self.min-auth-expire self.headroom (current-time-seconds))
-        (raise-io-error handshake-accept! "Selected credential has insufficient lifetime"))
+        (raise (network-rejection-error 'handshake-accept! "Selected credential has insufficient lifetime" reason-lifetime)))
       (set! self.local-selection token)
       (set! self.expire (min token.expire self.selection.token.expire)))))
 
@@ -415,10 +470,8 @@
     (if self.smaller?
       (let (payload (handshake-read! self frame-accept))
         (and payload (begin (handshake-accept! self payload) #t)))
-      (begin
-        (handshake-write! self frame-accept
-                          (encode-frame-payload frame-accept [self.selection.index] limits: self.output-limits))
-        #t))))
+      (handshake-send! self frame-accept
+                       (encode-frame-payload frame-accept [self.selection.index] limits: self.output-limits)))))
 
 ;; The smaller DID's owner elects the candidate and finishes its open callback
 ;; BEFORE this call. The larger DID receives commitment here and then performs
@@ -427,11 +480,9 @@
   => :boolean
   (with-handshake-step self 'ready 'committed
     (if self.smaller?
-      (begin
-        (handshake-write! self frame-accept
-                          (encode-frame-payload frame-accept [self.selection.index] limits: self.output-limits)
-                          commit?: #t)
-        #t)
+      (handshake-send! self frame-accept
+                       (encode-frame-payload frame-accept [self.selection.index] limits: self.output-limits)
+                       commit?: #t)
       (let (payload (handshake-read! self frame-accept))
         (and payload
              (begin

@@ -11,7 +11,15 @@ install() {
     local prefix="${1}"
     mkdir -p "${prefix}" || die
     cp -av build/* "${prefix}" || die
+    if [ -f build/.alpine-image/gerbil.id ]; then
+        local image_dir="${prefix}/share/images/alpine"
+        mkdir -p "$image_dir" || die
+        command install -m 644 build/.alpine-image/gerbil.tar build/.alpine-image/gerbil.id "$image_dir/" || die
+    fi
     install_src "${prefix}" || die
+    mkdir -p "${prefix}/share/ensemble/systemd" || die
+    command install -m 644 etc/systemd/gerbil-ensemble@.service etc/systemd/gerbil-ensemble-native@.service \
+        "${prefix}/share/ensemble/systemd/" || die
     mkdir -p "${prefix}/share/emacs/site-lisp" || die
     cp -v etc/gerbil-mode.el "${prefix}/share/emacs/site-lisp" || die
     cp -v src/gambit/misc/gambit.el "${prefix}/share/emacs/site-lisp" || die

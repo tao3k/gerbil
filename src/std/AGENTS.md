@@ -88,6 +88,14 @@ ruled out. Retain validation for external data and real resource failures.
   `network-thread-join!` to rethrow the original failure, including `#f`.
   The actor/root abortive safety remains underneath. Only `Network.close`
   checks the marker, before locks, state changes or joins.
+- Ensemble Host-owned workers also use actor threads: the private `spawn-host-thread`
+  helper calls `spawn-actor` with a debug-logging exception wrapper. This keeps thread
+  locals in actor slots rather than the global plain-thread locals table. Keep workers
+  joinable, publish ownership before they access Host state, and retain reader failure
+  records/cleanup before the outer logger. Actor-thread allocation does not register
+  an application actor. Entry markers remain non-inherited thread locals. Use the same
+  helper for Host shadows, readers and future senders; do not restore plain-thread
+  spawning or add recoverable spawn-failure machinery there.
 - Give persisted category values descriptive named constants. Use those constants
   for validation and iteration rather than magic numeric values or category counts.
 
@@ -200,14 +208,24 @@ ruled out. Retain validation for external data and real resource failures.
   `std/sync/threads-test` intentional-termination suite. Main reports no `Interrupt`
   references in `src/**/*.ss` and no export in `build/lib` introspection; static review
   found no normal-cleanup regressions or missed asynchronous-only overhead. See the
-  main-owned network implementation handoff for authoritative commands/revision scope.
-  Any final formatting-only rebuild is a separate checkpoint for main to document.
+   network implementation notes for the historical commands/revision scope.
 - Document interfaces, their methods, and all nontrivial procedures. Explain
   contracts, ownership, locking, cleanup, and failure behavior rather than
   narrating obvious assignments. Record non-obvious algorithmic reasoning,
   such as why CTR encryption and decryption use the same operation.
 - For v0.19, place documentation beside the source it documents, for example
   `src/std/ensemble/keystore.md`, rather than adding it under `doc/reference/std`.
+- After a module document's description, make its first section an exports table
+  linking each source-level exported symbol to its reference entry. Use local
+  anchors for definitions in that module and links to the owning documentation
+  for re-exports. Group generated interface/class/struct bindings with their type,
+  rather than documenting each generated constituent separately.
+- End module documentation with a reference section containing one subsection per
+  defined export, or per whole interface/class/struct. Keep conceptual discussion
+  and examples between the exports table and the reference section. Compiler-generated
+  procedure wrappers are documented with their source procedure, not as separate APIs.
+- Gambit extern bindings are outside module documentation scope; omit them from
+  export indexes and reference sections.
 - Credit generated source and test files with `;;; © Gerbil contributors`.
   Never assign copyright to gerbil-mcp. Preserve existing authorship in files
   that are merely being modified.

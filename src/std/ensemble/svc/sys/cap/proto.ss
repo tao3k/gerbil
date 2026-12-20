@@ -1,0 +1,58 @@
+;;; -*- Gerbil -*-
+;;; © Gerbil contributors
+;;; Capability requests; lifecycle and status use actor control
+(import :std/ensemble/ucan/interface
+        (only-in :std/number/misc uint64?)
+        :std/serde/interface
+        :std/serde/deserialize)
+(export #t)
+
+(defstruct !Request ())
+
+(defclass (!Principals !Request) () final: #t)
+(defclass (!Roots !Request) ((implicit : :boolean := #t)) final: #t)
+(defclass (!AddRoot !Request)
+  ((did : :string))
+  final: #t)
+(defclass (!RemoveRoot !Request)
+  ((did : :string))
+  final: #t)
+(defclass (!InputAnchors !Request) () final: #t)
+(defclass (!OutputAnchors !Request) () final: #t)
+(defclass (!AddInputAnchor !Request)
+  ((token : Token))
+  final: #t)
+(defclass (!RemoveInputAnchor !Request)
+  ((token : Token))
+  final: #t)
+(defclass (!AddOutputAnchor !Request)
+  ((token : Token))
+  final: #t)
+(defclass (!RemoveOutputAnchor !Request)
+  ((token : Token))
+  final: #t)
+(defclass (!ListTokens !Request) () final: #t)
+(defclass (!Grant !Request)
+  ((type     :~ (one-of ,DELEGATE ,INVOKE ,BROADCAST) :- :fixnum)
+   (audience :  :string)
+   (protocol :  :string)
+   (expire   :~ uint64? :- :integer)
+   (group    :? :string)
+   (subject  :  :string))
+  final: #t)
+(defclass (!Delegate !Request)
+  ((parent   :  Token)
+   (type     :~ (one-of ,DELEGATE ,INVOKE ,BROADCAST) :- :fixnum)
+   (audience :  :string)
+   (protocol :  :string)
+   (expire   :~ uint64? :- :integer)
+   (group    :? :string)
+   (subject  :  :string))
+  final: #t)
+(defclass (!Verify !Request)
+  ((token : Token))
+  final: #t)
+
+(defobject-untaint !Principals !Roots !AddRoot !RemoveRoot !InputAnchors !OutputAnchors
+                  !AddInputAnchor !RemoveInputAnchor !AddOutputAnchor !RemoveOutputAnchor
+                  !ListTokens !Grant !Delegate !Verify)

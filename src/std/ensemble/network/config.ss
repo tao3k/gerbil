@@ -2,7 +2,11 @@
 ;;; © Gerbil contributors
 ;;; Ensemble network configuration and resource limits
 (import :std/number/misc
-        :std/time/timeout)
+        :std/serde/interface
+        :std/serde/deserialize
+        :std/time/serde
+        :std/time/timeout
+        ../address)
 (export (struct-out NetworkConfig NetworkLimits ConnectionLimits StreamLimits))
 
 ;; Payload lengths and receive windows must fit their unsigned wire fields.
@@ -18,6 +22,10 @@
 (defrule (positive-capacity-power-of-2? x)
   (and (positive-capacity? x) (power-of-2? x)))
 
+;; Older serialized NetworkConfig objects have no scopes slot and read as #f.
+(defrule (network-scopes? x)
+  (or (not x) ((list-of? scope-name?) x)))
+
 ;; TTLs and operation budgets use positive integer seconds, separate from IOTimeout.
 ;; Defaults and nested limits are immutable by convention while in use.
 (defclass NetworkConfig
@@ -29,7 +37,8 @@
    (connection-input-timeout  :  IOTimeout                      := !NoTimeout)
    (connection-output-timeout :  IOTimeout                      := !NoTimeout)
    (stream-input-timeout      :  IOTimeout                      := !NoTimeout)
-   (stream-output-timeout     :  IOTimeout                      := !NoTimeout))
+   (stream-output-timeout     :  IOTimeout                      := !NoTimeout)
+   (scopes                    :~ network-scopes?                 := ["public"]))
   final: #t)
 
 ;; Exact power-of-two cache capacities; outbound buffering is local only.
@@ -56,8 +65,17 @@
   final: #t)
 
 ;; Physical reservations and retained commit records have independent admission caps.
+;; Aggregate caps include pending, live and not-yet-retired work in each direction.
 (defclass NetworkLimits
-  ((pending-connections :~ nonnegative-fixnum? :- :fixnum := 32)
-   (election-history    :~ nonnegative-fixnum? :- :fixnum := 256)
-   (connection-limits   :  ConnectionLimits              := (ConnectionLimits)))
+  ((pending-connections  :~ nonnegative-fixnum? :- :fixnum := 32)
+   (election-history     :~ nonnegative-fixnum? :- :fixnum := 256)
+   (total-connections    :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (inbound-connections  :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (outbound-connections :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (total-streams        :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (inbound-streams      :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (outbound-streams     :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (connection-limits    :  ConnectionLimits              := (ConnectionLimits)))
   final: #t)
+
+(defobject-untaint NetworkConfig StreamLimits ConnectionLimits NetworkLimits)

@@ -28,12 +28,15 @@
   final: #t)
 
 ;; Internal owner boundary. accept! runs promptly without listener locks and
-;; returns true only after taking ownership of the socket (including registering
-;; pending work). False rejects at capacity/shutdown without starting a handshake.
+;; returns true after taking ownership of the socket. An owner that must take
+;; ownership before fallible setup calls claim! first; even on an exception the
+;; listener then leaves socket cleanup to that owner. False without claiming
+;; rejects at capacity/shutdown without starting a handshake.
 ;; closed! runs once, after socket/path cleanup, before the accept worker exits.
 (interface ListenerMonitor
   (accept! (listener : @Listener)
-           (socket   : StreamSocket))
+            (socket   : StreamSocket)
+            (claim!   : :procedure))
   => :boolean
   (closed! (listener : @Listener))
   => :void)
@@ -131,7 +134,8 @@
                (let (transferred? #f)
                  (unwind-protect
                    (unless (listener-closed? self)
-                     (set! transferred? (self.owner.accept! self socket)))
+                      (when (self.owner.accept! self socket (lambda () (set! transferred? #t)))
+                        (set! transferred? #t)))
                    (unless transferred? (socket.close)))))))
          (loop)))
       (begin

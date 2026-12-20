@@ -43,7 +43,25 @@
       (check-marshal-unmarshal 'foo)
       (check-marshal-unmarshal foo:))
     (test-case "strings"
-      (check-marshal-unmarshal "the quick brown fox jumped over the fence"))
+      (check-marshal-unmarshal "the quick brown fox jumped over the fence")
+      (check-marshal-unmarshal "")
+      (check-marshal-unmarshal "café 中文 \U0001F600")
+      ;; Following fields must not be consumed as extra UTF-8 characters.
+      (check-marshal-unmarshal
+       (list "café 中文 \U0001F600" 42
+             (string->symbol "élan") 43
+             (string->keyword "中文") 44 "")))
+    (test-case "truncated bytevectors and text"
+      (for-each
+       (lambda (obj)
+         (let* ((bytes (marshal obj))
+                (size (u8vector-length bytes)))
+           (let loop ((end 0))
+             (when (< end size)
+               (check-exception (unmarshal (subu8vector bytes 0 end)) io-error?)
+               (loop (+ end 1))))))
+       (list #u8(1 2 255) "ascii" "café 中文 \U0001F600"
+             (string->symbol "élan") (string->keyword "中文"))))
     (test-case "lists"
       (check-marshal-unmarshal [])
       (check-marshal-unmarshal '(1 . 2))
@@ -96,6 +114,14 @@
                (y (vector-ref v 2)))
           (check (eq? (vector-ref v 0) (vector-ref v 1)) => #f)
           (check (eq? (vector-ref y 0) y) => #t))))
+    (test-case "nested dotted lists consume their closing marker"
+      (check-marshal-unmarshal '(("/app/*" . 3) ("/app/db" . 1)))
+      (check-marshal-unmarshal '#((a . b) following (c . (d . e))))
+      (let* ((bytes (marshal '(a . b)))
+             (size (u8vector-length bytes)))
+        (check-exception (unmarshal (subu8vector bytes 0 (- size 1))) io-error?)
+        (u8vector-set! bytes (- size 1) 0)
+        (check-exception (unmarshal bytes) io-error?)))
     (test-case "cyclic lists"
       (let (x [1 . #f])
         (check-marshal-unmarshal x)
@@ -111,6 +137,25 @@
 	(set-cdr! y y)
 	(set-car! y x)
 	(check-marshal-unmarshal x)))
+    (test-case "shared list tails preserve identity"
+      (let* ((tail (list 'a 'b))
+             (input (list (cons 'x tail) (cons 'y tail)))
+             (output (unmarshal (marshal input))))
+        (check output => input)
+        (check (eq? (cdar output) (cdr (cadr output))) => #t)))
+    (test-case "mixed pair and vector cycles preserve shared references"
+      (let ((pair (cons 'cycle #f)) (vec (vector #f #f)))
+        (set-cdr! pair vec)
+        (vector-set! vec 0 pair)
+        (vector-set! vec 1 vec)
+        (let* ((output (unmarshal (marshal (list pair vec pair))))
+               (pair (car output))
+               (vec (cadr output)))
+          (check (car pair) => 'cycle)
+          (check (eq? (cdr pair) vec) => #t)
+          (check (eq? (vector-ref vec 0) pair) => #t)
+          (check (eq? (vector-ref vec 1) vec) => #t)
+          (check (eq? (caddr output) pair) => #t))))
     (test-case "vectors"
       (check-marshal-unmarshal '#(1 2 3))
       (let (x (vector 1 2 3))
@@ -135,6 +180,16 @@
 	  (check obj ? A?)
 	  (check (A-b obj) ? B?)
 	  (check (B-x (A-b obj)) => 2))))
+    (test-case "slot-name anchors preserve symbolic values"
+      (check (A-b (unmarshal (marshal (A b: 'b)))) => 'b)
+      (let (result (unmarshal (marshal (list (A b: 'b) 'b "b" (A b: "b")))))
+        (check (A-b (car result)) => 'b)
+        (check (cadr result) => 'b)
+        (check (caddr result) => "b")
+        (check (A-b (cadddr result)) => "b"))
+      (let (result (unmarshal (marshal (list 'b (A b: 'b)))))
+        (check (car result) => 'b)
+        (check (A-b (cadr result)) => 'b)))
     (test-case "cyclic objects"
       (let ()
 	(def c (A b: #f))
@@ -148,11 +203,17 @@
 	(check obj ? C?)
 	(check (C-foo! obj) => 1)))
     (test-case "hashes"
-      (let (obj (unmarshal (marshal (hash (a 1) (b 2)))))
-	(check obj ? HashTable?)
-	(check (hash-length obj) => 2)
-	(check (hash-ref obj 'a) => 1)
-	(check (hash-ref obj 'b) => 2)))
+      (for-each
+       (lambda (make-table)
+         (let (table (make-table))
+           (hash-put! table 'a 1)
+           (hash-put! table 'b 2)
+           (let (obj (unmarshal (marshal table)))
+             (check obj ? HashTable?)
+             (check (hash-length obj) => 2)
+             (check (hash-ref obj 'a) => 1)
+             (check (hash-ref obj 'b) => 2))))
+       [make-hash-table make-hash-table-eq]))
     (test-case "table interfaces and storage classes"
       (def (check-table ht key)
         (hash-put! ht key 42)

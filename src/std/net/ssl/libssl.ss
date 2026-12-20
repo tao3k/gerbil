@@ -1,7 +1,9 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; libssl FFI
-(export (except-out #t EVP_PKEY?))
+(export (except-out #t EVP_PKEY? def-ssl-call
+                    __ssl-connect __ssl-accept __ssl-read __ssl-write
+                    __ssl-shutdown __ssl-set-host __ssl-set-fd))
 (import :std/ffi
         (runtime: :std/crypto/libcrypto))
 
@@ -17,7 +19,8 @@
 
 
 (C-ffi-macrology)
-(C-include "<openssl/ssl.h>"
+(C-include "<arpa/inet.h>"
+           "<openssl/ssl.h>"
            "<openssl/conf.h>"
            "<openssl/err.h>"
            "<openssl/bio.h>"
@@ -65,7 +68,7 @@ static ___SCMOBJ ffi_release_X509 (void *ptr)
  return ___FIX (___NO_ERR);
 }
 
-static ___SCMOBJ ffi_ssl_error(SSL *ssl, int r)
+static ___SCMOBJ ffi_ssl_error(SSL *ssl, int r, ___SCMOBJ detail)
 {
  int err = SSL_get_error(ssl, r);
  unsigned long last = ERR_peek_last_error();
@@ -76,16 +79,13 @@ static ___SCMOBJ ffi_ssl_error(SSL *ssl, int r)
    return ___CHR(119);
   case SSL_ERROR_ZERO_RETURN:
    return ___FIX(0);
-   default: {
-   ___processor_state ___ps = ___GET_PSTATE();
-   ___SCMOBJ result = ___EXT(___make_pair)(___ps, ___FIX(last), ___NUL);
-   ___EXT(___release_scmobj)(result);
-   result = ___EXT(___make_pair)(___ps, ___FIX(err), result);
-   ___EXT(___release_scmobj)(result);
-   result = ___EXT(___make_pair)(___ps, ___FIX(r), result);
-   ___EXT(___release_scmobj)(result);
-   return result;
-   }
+  default: {
+   ___S64 *fields = ___CAST(___S64*, ___BODY_AS(detail, ___tS64VECTOR));
+   fields[0] = r;
+   fields[1] = err;
+   fields[2] = last;
+   return ___FAL;
+  }
  }
 }
 
@@ -106,7 +106,7 @@ static SSL* ffi_ssl_new(SSL_CTX *ctx)
 
 /* Scheme threads share the OS thread's error queue. Clear it before each I/O
  * operation, keeping the operation and its error capture in the same C call. */
-static ___SCMOBJ ffi_ssl_connect(SSL *ssl)
+static ___SCMOBJ ffi_ssl_connect(SSL *ssl, ___SCMOBJ detail)
 {
  ERR_clear_error();
  int r = SSL_connect(ssl);
@@ -114,10 +114,10 @@ static ___SCMOBJ ffi_ssl_connect(SSL *ssl)
   return ___FIX(r);
  }
 
- return ffi_ssl_error(ssl, r);
+ return ffi_ssl_error(ssl, r, detail);
 }
 
-static ___SCMOBJ ffi_ssl_accept(SSL *ssl)
+static ___SCMOBJ ffi_ssl_accept(SSL *ssl, ___SCMOBJ detail)
 {
  ERR_clear_error();
  int r = SSL_accept(ssl);
@@ -125,10 +125,10 @@ static ___SCMOBJ ffi_ssl_accept(SSL *ssl)
   return ___FIX(r);
  }
 
- return ffi_ssl_error(ssl, r);
+ return ffi_ssl_error(ssl, r, detail);
 }
 
-static ___SCMOBJ ffi_ssl_read(SSL *ssl, ___SCMOBJ buf, int start, int end)
+static ___SCMOBJ ffi_ssl_read(SSL *ssl, ___SCMOBJ buf, int start, int end, ___SCMOBJ detail)
 {
  ERR_clear_error();
  int r = SSL_read(ssl, U8_DATA (buf) + start, end - start);
@@ -136,10 +136,10 @@ static ___SCMOBJ ffi_ssl_read(SSL *ssl, ___SCMOBJ buf, int start, int end)
   return ___FIX(r);
  }
 
- return ffi_ssl_error(ssl, r);
+ return ffi_ssl_error(ssl, r, detail);
 }
 
-static ___SCMOBJ ffi_ssl_write(SSL *ssl, ___SCMOBJ buf, int start, int end)
+static ___SCMOBJ ffi_ssl_write(SSL *ssl, ___SCMOBJ buf, int start, int end, ___SCMOBJ detail)
 {
  ERR_clear_error();
  int r = SSL_write(ssl, U8_DATA (buf) + start, end - start);
@@ -147,10 +147,10 @@ static ___SCMOBJ ffi_ssl_write(SSL *ssl, ___SCMOBJ buf, int start, int end)
   return ___FIX(r);
  }
 
- return ffi_ssl_error(ssl, r);
+ return ffi_ssl_error(ssl, r, detail);
 }
 
-static ___SCMOBJ ffi_ssl_shutdown(SSL *ssl)
+static ___SCMOBJ ffi_ssl_shutdown(SSL *ssl, ___SCMOBJ detail)
 {
  ERR_clear_error();
  int r = SSL_shutdown(ssl);
@@ -158,32 +158,40 @@ static ___SCMOBJ ffi_ssl_shutdown(SSL *ssl)
   return ___FIX(r);
  }
 
- return ffi_ssl_error(ssl, r);
+ return ffi_ssl_error(ssl, r, detail);
 }
 
-static ___SCMOBJ ffi_ssl_set_host(SSL *ssl, char* hostname)
+static ___SCMOBJ ffi_ssl_set_host(SSL *ssl, char* hostname, ___SCMOBJ detail)
 {
- int r = SSL_set1_host(ssl, hostname);
- if (r <= 0) {
-  return ffi_ssl_error(ssl, r);
+ unsigned char ip[sizeof(struct in6_addr)];
+ size_t iplen = 0;
+ if (hostname && inet_pton(AF_INET, hostname, ip) == 1) {
+  iplen = sizeof(struct in_addr);
+ } else if (hostname && inet_pton(AF_INET6, hostname, ip) == 1) {
+  iplen = sizeof(struct in6_addr);
  }
 
- r = SSL_set_tlsext_host_name(ssl, hostname);
+ /* Replace both reference identifiers. Only DNS names are sent as SNI. */
+ const char *dns = iplen ? NULL : hostname;
+ X509_VERIFY_PARAM *param = SSL_get0_param(ssl);
+ int r = X509_VERIFY_PARAM_set1_ip(param, iplen ? ip : NULL, iplen)
+      && X509_VERIFY_PARAM_set1_host(param, dns, 0)
+      && SSL_set_tlsext_host_name(ssl, dns);
  if (r <= 0) {
-  return ffi_ssl_error(ssl, r);
+  return ffi_ssl_error(ssl, r, detail);
  }
 
  return ___FIX(r);
 }
 
-static ___SCMOBJ ffi_ssl_set_fd(SSL *ssl, int fd)
+static ___SCMOBJ ffi_ssl_set_fd(SSL *ssl, int fd, ___SCMOBJ detail)
 {
  int r = SSL_set_fd(ssl, fd);
  if (r > 0) {
   return ___FIX(r);
  }
 
- return ffi_ssl_error(ssl, r);
+ return ffi_ssl_error(ssl, r, detail);
  }
 
 static SSL_CTX *ffi_client_ssl_ctx(int min_protocol_version)
@@ -275,48 +283,52 @@ static int ffi_ssl_verify_actor(int preverify, X509_STORE_CTX *ctx)
 __thread char openssl_x509_name_buf[16384];
 static char *ffi_X509_get_common_name(X509 *cert)
 {
- X509_NAME *name = X509_get_subject_name(cert);
- if (!name) {
+ const X509_NAME *name = X509_get_subject_name(cert);
+ int index = name ? X509_NAME_get_index_by_NID(name, NID_commonName, -1) : -1;
+ if (index < 0) {
   return NULL;
  }
 
- int r = X509_NAME_get_text_by_NID(name, NID_commonName, openssl_x509_name_buf, sizeof(openssl_x509_name_buf));
- if (r <= 0) {
-  return NULL;
+ const X509_NAME_ENTRY *entry = X509_NAME_get_entry(name, index);
+ unsigned char *utf8 = NULL;
+ int len = ASN1_STRING_to_UTF8(&utf8, X509_NAME_ENTRY_get_data(entry));
+ char *result = NULL;
+ if (len > 0 && (size_t)len < sizeof(openssl_x509_name_buf) && !memchr(utf8, 0, len)) {
+  memcpy(openssl_x509_name_buf, utf8, len);
+  openssl_x509_name_buf[len] = 0;
+  result = openssl_x509_name_buf;
  }
-
- return openssl_x509_name_buf;
+ OPENSSL_free(utf8);
+ return result;
 }
 
 static char *ffi_X509_get_san_uris(X509 *cert)
 {
- int cursor = 0;
-
- STACK_OF(GENERAL_NAME) *san_names = X509_get_ext_d2i(cert, NID_subject_alt_name, NULL, NULL);
- if (san_names == NULL) {
+ size_t cursor = 0;
+ GENERAL_NAMES *san_names = X509_get_ext_d2i(cert, NID_subject_alt_name, NULL, NULL);
+ if (!san_names) {
   return NULL;
  }
 
  int count = ffi_sk_GENERAL_NAME_num(san_names);
- for (int i = 0;
-          i < count;
-          i++) {
+ for (int i = 0; i < count; i++) {
   const GENERAL_NAME *name = ffi_sk_GENERAL_NAME_value(san_names, i);
   if (name->type == GEN_URI) {
-   int len = ASN1_STRING_length(name->d.uniformResourceIdentifier);
-   if (cursor + len < sizeof(openssl_x509_name_buf) - 2) {
-    const char *uri = ASN1_STRING_get0_data(name->d.uniformResourceIdentifier);
-    memcpy(openssl_x509_name_buf + cursor, uri, len);
-    cursor += len;
-    openssl_x509_name_buf[cursor] = ',';
-    cursor++;
-   } else {
-    openssl_x509_name_buf[cursor] = 0;
-    return  openssl_x509_name_buf;
+   const ASN1_IA5STRING *uri = name->d.uniformResourceIdentifier;
+#if OPENSSL_VERSION_NUMBER >= 0x40100000L
+   size_t len = ASN1_STRING_get_length(uri);
+#else
+   size_t len = ASN1_STRING_length(uri);
+#endif
+   if (len > sizeof(openssl_x509_name_buf) - cursor - 2) {
+    break;
    }
+   memcpy(openssl_x509_name_buf + cursor, ASN1_STRING_get0_data(uri), len);
+   cursor += len;
+   openssl_x509_name_buf[cursor++] = ',';
   }
  }
-
+ GENERAL_NAMES_free(san_names);
  if (!cursor) {
   return NULL;
  }
@@ -443,7 +455,7 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
 {
  int r;
  X509 *x509 = NULL;
- X509_NAME *name;
+ X509_NAME *name = NULL;
  GENERAL_NAMES *names = NULL;
  GENERAL_NAME *dns = NULL;
 
@@ -482,7 +494,7 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
   goto error;
  }
 
- name = X509_get_subject_name(x509);
+ name = X509_NAME_new();
  if (!name ||
      X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
                                (unsigned char *)hostname, -1, -1, 0) != 1 ||
@@ -492,6 +504,7 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
                                (unsigned char *)"Mighty Gerbils", -1, -1, 0) != 1 ||
      X509_NAME_add_entry_by_txt(name, "L", MBSTRING_ASC,
                                (unsigned char *)"Internet", -1, -1, 0) != 1 ||
+     X509_set_subject_name(x509, name) != 1 ||
      X509_set_issuer_name(x509, name) != 1 ||
      X509_sign(x509, pkey, NULL) <= 0) {
   goto error;
@@ -504,12 +517,14 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
 
  SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT|0, ffi_ssl_verify_self_signed);
 
+ X509_NAME_free(name);
  GENERAL_NAMES_free(names);
  X509_free(x509);
  return ctx;
 
 error:
  GENERAL_NAME_free(dns);
+ X509_NAME_free(name);
  GENERAL_NAMES_free(names);
  ERR_print_errors_fp(stderr);
  SSL_CTX_free(ctx);
@@ -548,14 +563,35 @@ END-C
 (def-C-type/pointer X509    release: "ffi_release_X509")
 
 (def-C-lambda SSL_new (SSL_CTX*) SSL* "ffi_ssl_new")
-(def-C-lambda SSL_connect (SSL*) scheme-object "ffi_ssl_connect")
-(def-C-lambda SSL_accept (SSL*) scheme-object "ffi_ssl_accept")
-(def-C-lambda SSL_read (SSL* scheme-object int int) scheme-object "ffi_ssl_read")
-(def-C-lambda SSL_write (SSL* scheme-object int int) scheme-object "ffi_ssl_write")
-(def-C-lambda SSL_shutdown (SSL*) scheme-object "ffi_ssl_shutdown")
 
-(def-C-lambda SSL_set_host (SSL* char-string) scheme-object "ffi_ssl_set_host")
-(def-C-lambda SSL_set_fd (SSL* int) scheme-object "ffi_ssl_set_fd")
+(def (make-ssl-diagnostic-buffer)
+  => :s64vector
+  (make-s64vector 3 0))
+
+;; The socket owns a three-word diagnostic buffer. Snapshot a failure before
+;; the next TLS operation can overwrite it; successful I/O allocates nothing here.
+(defrule (def-ssl-call (name (arg type) ...) raw impl)
+  (begin
+    (def-C-lambda raw (type ... scheme-object) scheme-object impl)
+    (def (name arg ... (detail :- :s64vector))
+      (declare (not interrupts-enabled))
+      (or (raw arg ... detail)
+          [(s64vector-ref detail 0) (s64vector-ref detail 1) (s64vector-ref detail 2)]))))
+
+(def-ssl-call (SSL_connect (ssl SSL*))
+  __ssl-connect "ffi_ssl_connect")
+(def-ssl-call (SSL_accept (ssl SSL*))
+  __ssl-accept "ffi_ssl_accept")
+(def-ssl-call (SSL_read (ssl SSL*) (buf scheme-object) (start int) (end int))
+  __ssl-read "ffi_ssl_read")
+(def-ssl-call (SSL_write (ssl SSL*) (buf scheme-object) (start int) (end int))
+  __ssl-write "ffi_ssl_write")
+(def-ssl-call (SSL_shutdown (ssl SSL*))
+  __ssl-shutdown "ffi_ssl_shutdown")
+(def-ssl-call (SSL_set_host (ssl SSL*) (host char-string))
+  __ssl-set-host "ffi_ssl_set_host")
+(def-ssl-call (SSL_set_fd (ssl SSL*) (fd int))
+  __ssl-set-fd "ffi_ssl_set_fd")
 (def-C-lambda SSL_get_peer_certificate (SSL*) X509*)
 
 (def-C-lambda make-client-ssl-context/v (int) SSL_CTX* "ffi_client_ssl_ctx")
@@ -569,6 +605,6 @@ END-C
 (def-C-lambda make-self-signed-tls-context (EVP_PKEY* char-string) SSL_CTX* "ffi_self_signed_tls_ctx")
 
 (def-C-lambda X509_get_pubkey (X509*) EVP_PKEY*)
-(def-C-lambda X509_get_common_name (X509*) char-string "ffi_X509_get_common_name")
+(def-C-lambda X509_get_common_name (X509*) UTF-8-string "ffi_X509_get_common_name")
 (def-C-lambda X509_get_san_uris (X509*) char-string "ffi_X509_get_san_uris")
 (def-C-lambda X509_read (char-string) X509* "ffi_X509_read")

@@ -38,7 +38,7 @@ module.exports = {
           '/tutorials/': [
               {
                   title: 'Tutorials',
-                  children: ['', 'languages', 'kvstore', 'proxy', 'httpd', 'ensemble', 'advanced-ensemble']
+                  children: ['', 'languages', 'kvstore', 'proxy', 'httpd', 'ensemble']
               }
           ], '/reference/gerbil/runtime/': [
 	          { title: "Gerbil Runtime",

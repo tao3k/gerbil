@@ -5,6 +5,7 @@
 (cond-expand
   (config-have-sqlite
    (import :std/test
+           (only-in :gerbil/runtime/mop new-instance)
            :std/error
            :std/interface
            :std/io
@@ -16,6 +17,7 @@
            ../ucan/interface
            ./auth
            ./connection
+           ./error
            ./handshake
            ./renewal
            ./stream
@@ -342,7 +344,7 @@
                          (check round.retired? => #f)
                          (check scope.owned => [round])
                          (check next.phase => 'deferred)
-                         (check next.target => next-target)
+                         (check next.target => (+ target 1))
                          (check next.worker => #f)
                          (check next.controls => [])
                          (check (< (current-time-seconds) (min round.deadline next.deadline)) => #t))
@@ -766,8 +768,8 @@
                              (check recipient.committed? => #f)
                              (check recipient.installed? => #f)
                              (check recipient.id => coordinator.id)
-                             (check recipient.target => target)
-                             (check recipient.peer-token ? Token?)
+                             (check recipient.target => (+ (Stream-expire victim-in) 1))
+                             (check (Token-expire recipient.peer-token) => target)
                              (check (protocol-owned-streams remote) => 2)
                              (check remote.parent.scheduler.renewal-frames => 0)
                              (check (connection-control-available remote.parent.scheduler #f) => 0))
@@ -831,7 +833,7 @@
                                    ;; before cleanup. Do not acquire parent/stream
                                    ;; locks backwards while retaining the wake leaf.
                                    (check remote.parent.closed? => #t)
-                                   (check remote.parent.error ? Closed?)
+                                    (check remote.parent.error ? ResourceLimitExceeded?)
                                    (check (Error-message remote.parent.error) => "Mandatory control capacity exhausted")
                                    (check recipient.committed? => #t)
                                    (check recipient.installed? => #f)
@@ -1106,7 +1108,7 @@
                                    ;; No backwards parent/stream acquisition while
                                    ;; holding wake.mx; the stopped workers fix this snapshot.
                                    (check local.parent.closed? => #t)
-                                   (check local.parent.error ? Closed?)
+                                    (check local.parent.error ? ResourceLimitExceeded?)
                                    (check (Error-message local.parent.error) => "Mandatory control capacity exhausted")
                                    (check first-io.state.aborted? => #f)
                                    (check local.parent.scheduler.control-frames => 4)
@@ -1179,9 +1181,9 @@
                                      (if fatal?
                                        (check-eq? (cadr outcome) remote.parent.error)
                                        (begin
-                                         (check (cadr outcome) ? Closed?)
+                                          (check (cadr outcome) ? ResourceLimitExceeded?)
                                          (check (Error-message (cadr outcome)) => "Peer declined renewal request")
-                                         (check (Error-irritants (cadr outcome)) => [reason-limit])
+                                         (check (Error-irritants (cadr outcome)) => [reason: reason-limit])
                                          (check wire.result => reason-limit)))))
                                  (when reader (check (car (thread-join!/error reader 1)) => 'failed))
                                  (check (< (current-time-seconds) deadline) => #t)
@@ -2196,7 +2198,7 @@
                                                 (eq? (thread-state-waiting-for state) wake.mx))))
                               (+ (##current-time-point) 2))
                              (check remote.parent.closed? => #t)
-                             (check remote.parent.error ? Closed?)
+                              (check remote.parent.error ? ResourceLimitExceeded?)
                              (check (Error-message remote.parent.error) => "Mandatory control capacity exhausted")
                              ;; Stopped workers fix this snapshot; do not acquire
                              ;; parent/stream locks backwards while holding wake.mx.
@@ -2246,6 +2248,50 @@
 
    (def renewal-protocol-test
       (test-suite "Renewal protocol boundaries and retained ownership"
+         (test-case "RESULT and active or deferred ABORT classify explicit wire reasons"
+           ;; Isolate rejection dispatch without a socket, worker, or installed lease mutation.
+           (for-each
+             (lambda (phase)
+               (for-each
+                 (lambda (reason predicate)
+                   (let* ((now (current-time-seconds)) (expire (+ now 120))
+                          (type (if (eq? phase 'result) frame-renew-result frame-renew-abort))
+                          (payload (encode-frame-payload type [1 reason])))
+                     (using ((owner (new-instance NetworkConnection::t) :- NetworkConnection)
+                             (parent (ConnectionParent scheduler: (make-connection-scheduler (ConnectionLimits) 8 4096)) :- ConnectionParent)
+                             (scope (RenewalScope request-id: 1 last-id: 1) :- RenewalScope)
+                             (request (RenewalRequest id: 1 state: 'sent target: (+ expire 10)
+                                                       deadline: (+ now 30)) :- RenewalRequest)
+                             (round (RenewalRound scope: scope id: 1 target: (+ expire 10)
+                                                  deadline: (+ now 30) headroom: (+ now 10)
+                                                  old-expire: expire adaptive?: #f coordinator?: #f) :- RenewalRound))
+                       (set! owner.parent parent)
+                       (set! owner.openings [])
+                       (set! owner.renewal scope)
+                       (set! owner.renewal-cv (make-condition-variable 'rejection-test))
+                       (set! parent.expire expire)
+                       (case phase
+                         ((result) (set! scope.wire-request request))
+                         ((active) (set! scope.active round))
+                         ((deferred) (set! scope.deferred round)))
+                       (with-stream-io-lock parent.mx
+                         (connection-renewal-dispatch! owner
+                           (FrameHeader type: type stream-id: 0 payload-length: (u8vector-length payload)) payload)
+                         (let (failure (if (eq? phase 'result) request.error round.error))
+                           (check failure ? predicate)
+                           (check (Error-irritants failure) => [reason: reason])
+                           (cond
+                            ((AuthorizationFailure? failure) (check (AuthorizationFailure-reason failure) => reason))
+                            ((AdmissionRefused? failure) (check (AdmissionRefused-reason failure) => reason))))
+                         (if (eq? phase 'result)
+                           (begin (check request.state => 'failed) (check request.result => reason))
+                           (begin (check round.retired? => #t) (check round.reason => reason)))
+                         (check parent.closed? => #f)
+                         (check parent.expire => expire)))))
+                 [reason-auth-failed reason-lifetime reason-refused reason-limit reason-timeout reason-cancelled]
+                 [AuthorizationFailure? AuthorizationFailure? AdmissionRefused? ResourceLimitExceeded? Timeout? Closed?]))
+             '(result active deferred)))
+
         (test-case "independent caller cutoffs precede operation, wire, general and remote settlement"
           (check-settlement-cutoffs))
         (test-case "ACK installation across the caller lock cutoff cannot turn timeout into success"

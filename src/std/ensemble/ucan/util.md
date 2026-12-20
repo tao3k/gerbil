@@ -12,12 +12,12 @@ Import `:std/ensemble/ucan/util` for the serialization boundary used by
 
 Serializes the complete token with `:std/serde/marshal`, creating a fresh
 marshal context with `dag: #t` for each call. Cyclic object graphs are
-rejected, including cycles through `chain` or `args`. Shared subobjects
+rejected, including cycles through `chain`. Argument lists contain only strings. Shared subobjects
 without cycles are allowed.
 
 The result includes the nonce and signature as stored on the supplied token.
 This procedure does not sign, verify, clear fields, or change the token.
-The signing helpers explicitly construct unsigned copies before calling it.
+Signing uses [canonical signature bytes](signing.md), independently of this serde encoding.
 
 Callers must not mutate the object graph while it is being serialized.
 Fresh per-call contexts prevent references or scan state from leaking
@@ -31,7 +31,7 @@ token's field contracts. A final checked cast requires the decoded root to
 be a `Token`.
 
 Cycles and non-token roots are rejected. Shared DAG references are preserved,
-including references to the same parent token from multiple fields. Malformed
+without making object identity part of the signature input. Malformed
 data and contract failures propagate from the underlying deserializer.
 
 Use this procedure at network boundaries before passing received tokens to

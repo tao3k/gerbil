@@ -17,27 +17,22 @@ are unchanged. Treat these strings as immutable.
 
 [`normalize-did(did)`](../ucan/did.md#normalize-did), exported by
 `:std/ensemble/ucan/did`, produces the canonical Base64url Ed25519 DID without
-allocating a native public key. Context-backed
-issuance, parent filtering, and selection use `CapabilityContext.normalize-did`
-for canonical comparison projections. Equivalent `did:key:z` and `did:key:u`
-spellings identify the same key, including roots configured with `z` spellings.
-Signed token issuer, audience, and ancestor fields are never rewritten by these
-comparisons; signatures and marshaled bytes retain their original spelling.
-New tokens issued through `grant!` or `delegate!` have canonical fields, whereas
-low-level `sign!` preserves the supplied fields. The handshake owner must
+allocating a native public key. It is an unsigned external-input boundary utility,
+not part of internal issuance, parent filtering or selection. Those helpers require
+canonical endpoint DIDs and compare identity strings directly. Signed token issuer,
+audience and ancestor fields must already be canonical; verification rejects alias
+spellings and never rewrites signatures or token bytes. `grant!`, `delegate!` and
+low-level `sign!` all require canonical signed identities. The handshake owner must
 reject noncanonical HELLO identities, bind them to the authenticated key, and
 reject self-connections before proceeding.
 
-`make-auth-tokens(ctx, issuer, audience, protocol, expire, headroom, now, [parent])`
+`make-auth-tokens(ctx, issuer, audience, protocol, expire, headroom, now, [parent, minimum])`
 returns a fresh list of newly issued Token objects in stable descending expiration
-order, without marshaling the outgoing credentials. It has the same positional
-arguments and contracts as `make-auth-bundle`: a `CapabilityContext`, three strings,
-three u64 integers (`expire`, `headroom`, `now`), and an optional Token parent
-defaulting to `#f`. It returns `(List Token)`. With no parent it uses
-`CapabilityContext.provide!`; with a supplied parent it uses `delegate!` to create
-a singleton INVOKE list. The requested expiration must cover the fixed headroom
-and remain live. A supplied parent must cover that entire expiration, so delegation
-clamping never silently shortens a successful request. The UCAN extension/signing
+order. The optional `minimum` defaults to `expire`. A shorter minimum
+allows proof selection down to that time, subject to headroom and liveness.
+With no parent, `provide-invoke!` supplies the candidates. With an explicit
+parent, the result contains only its delegated INVOKE if it qualifies.
+The direct proof expires at `expire` and anchored proofs are capped by their parents. The UCAN extension/signing
 checks validate delegation authority; this module does not duplicate capability inclusion checks.
 Issuance neither saves tokens nor implies recipient trust.
 
@@ -49,13 +44,15 @@ serialization internally; `make-auth-tokens` only separates issuance from retain
 outgoing blob construction.
 
 `make-adaptive-auth-tokens(ctx, issuer, audience, protocol, required, headroom, now,
-window, seed: #f) -> (List Token)` is a separate internal issuance path. Context and
+window, seed: #f, preferred: required) -> (List Token)` is a separate internal issuance path. Context and
 identity/protocol types match the fixed helper; `required`, `headroom`, and `now`
 are u64 integers, `window` is a positive exact integer number of seconds, and
 `seed:` is a nullable Token. Zero `required` means no explicit lower bound, not
 infinite authority. It does not change either fixed helper's behavior.
 
-The direct INVOKE grant expires at `max(now + window, required)`. The window sum
+The direct INVOKE grant expires at `max(now + window, required, preferred)`.
+Linked streams use the parent lease as their preference while allowing a
+shorter delegated credential that covers the required minimum. The window sum
 must fit u64 before issuance; overflow raises `IOError`. If that finite expiration
 cannot cover headroom and current validity, the result is empty, without issuing
 any tokens or silently extending the window to headroom. An explicit required
@@ -65,9 +62,9 @@ anchors: the recipient alone decides whether to trust it.
 
 After the direct grant, issuance considers the explicit seed and freshly queried
 applicable output parents, in that order. Context applicability uses DELEGATE type,
-an audience whose canonical projection matches the issuer or is the literal
-wildcard `"*"`, and protocol/group inclusion, as `provide!` does. Normalizing a
-parent's audience for comparison does not mutate the parent or its signed bytes.
+an audience equal to the canonical issuer or the literal wildcard `"*"`, and
+protocol/group inclusion, as `provide!` does. Stored anchors already have canonical
+identities; applicability checks do not normalize or mutate signed fields.
 Each delegated target is the minimum expiration over its **entire parent chain**,
 not just the supplied leaf, and must be a live u64 covering required/headroom.
 Exhausted parents, including an expired seed or one with an expired ancestor, are
@@ -149,10 +146,9 @@ are valid. `AuthCandidate` contains:
 
 Pass this sorted list unchanged to
 `select-auth-candidate(ctx, candidates, issuer, audience, protocol, min-auth-expire, headroom, now)`.
-The expected endpoint identities and signed issuer/audience comparison projections
-are normalized through the context. Selection accepts equivalent `z`/`u` spellings
-in either direction without modifying signed fields or retained wire bytes. It
-requires an INVOKE leaf, matching canonical issuer/audience projections, exact
+The expected endpoint identities are canonical by contract. Selection compares
+token issuer/audience directly; noncanonical signed references are rejected rather
+than projected to aliases. It requires an INVOKE leaf, matching issuer/audience, exact
 protocol, u64 expiration, current
 validity, full requested lifetime, and the fixed headroom. It invokes
 `CapabilityContext.verify`, which checks signatures, delegation, and implicit-root,
@@ -178,7 +174,9 @@ bundle, not the sorted candidate position, and recheck timing before publication
 
 ## Failure Boundary
 
-Encoding, decoding, normalization, and context exceptions propagate unchanged.
+Encoding, decoding and context exceptions propagate unchanged. Noncanonical token
+issuer/audience references yield a failed verification result, not a normalization
+exception from key lookup. Canonicality is checked at every verified chain node.
 Do not inspect exception messages or irritants to infer a recoverable cause, or
 turn exceptions into rejected candidates. Data must be well formed; an exception
 requires the owner to abort the operation. The existing token codec enforces DAG
@@ -217,8 +215,8 @@ locally and on the wire. Fractional and inexact timestamps/durations are rejecte
 there is no scaling, real-number conversion, or quantization machinery. The
 separate `IOTimeout` API is unchanged.
 
-Both fixed and connection-linked initial OPEN pass zero extra headroom, while
-requiring full coverage of their captured expiration. Renewal owners supply their
+Initial OPEN passes zero extra headroom and requires coverage of the minimum
+advertised in OPEN. Explicit stream lifetimes require full coverage. Renewal owners supply their
 captured required expiration and operation headroom; adaptive initial connections
 pass required zero with fixed handshake headroom.
 Renewal owners check `auth-lifetime?` on the old lease before starting a round and
@@ -279,7 +277,7 @@ enabled, it also checks fresh token issuance and bounded encoding against
 original order, shared DAG data, UTF-8, and bulk writes. It uses the real capability context
 and encrypted memory keystore for output/input/root trust, delegation, malformed
 blobs, cycles, every proper token truncation, stable ties and wire indices,
-mixed signed/API DID spellings in both directions, roots configured with aliases,
+rejection of noncanonical signed DID spellings, explicitly normalized external roots,
 unchanged signed bytes, wildcard-leaf rejection, lifetime rejection, missing keys,
 and invalid signatures.
 Small deliberately failing contexts test unexpected-error propagation. None of
@@ -287,7 +285,7 @@ these tests open a network socket or claim completed transport authentication.
 
 Adaptive cases add finite direct windows without implicit trust, accepted shorter
 alternatives, explicit-target extension, full-chain horizons, expired-seed context
-refresh, signed alias-audience output parents without rewriting parent bytes,
+refresh, canonical output parents without rewriting parent bytes,
 structural deduplication before signing, stable ties/original indices,
 bounded encoding, numeric contracts, and unchanged exception identity. These cases
 are included in the integrated network regression; see the

@@ -12,6 +12,7 @@ a DID from a private key does not disclose its private bytes.
 | [`public-key->did`](#public-key-did) | `PubKey` | Canonical DID string |
 | [`public-key-bytes->did`](#public-key-bytes-did) | Codec bytevector, public-key bytevector | Canonical DID string |
 | [`did->public-key`](#did-public-key) | DID string | Newly imported `PubKey` |
+| [`canonical-did?`](#canonical-did) | Any value | Strict boolean canonical-DID check |
 | [`normalize-did`](#normalize-did) | DID string | Validated canonical DID string |
 | [`DID-KEY-ED25519`](#did-key-ed25519) | Constant | Ed25519 multicodec number |
 | [`DID-KEY-ED25519-code`](#did-key-ed25519-code) | Constant | Canonical codec bytes |
@@ -57,13 +58,21 @@ allocating a substring, decoded bytevector or native key. It checks the codec fr
 the leading sextets. Base58 input is length-bounded before conversion, decoded once,
 validated and re-encoded as `u`, without importing a native public key.
 
-The [capability helpers](cap.md) compare canonical identity projections through
-the [capability context](context.md), which caches valid Base58 aliases. Root
-storage and newly constructed grants use canonical DIDs. Identifiers inside an
-already signed token are not rewritten, since they are covered by its signature.
+`canonical-did?` recognizes only the canonical 55-character `did:key:u` form.
+It is a lexical admission check, including the codec, alphabet, length and zero
+unused Base64 bits; it neither decodes nor imports a key. It returns exactly
+`#t` or `#f` for arbitrary values, including nonstrings.
 
-Unsupported DID methods, codecs, and incorrect lengths raise contract
-violations, as do malformed encodings. The returned
+`normalize-did` and generic `did->public-key` remain explicit utilities for
+unsigned external input, including Base58 aliases. Normalize such input once
+before passing identities to the [capability context](context.md). Internal
+identity comparisons use exact canonical strings, not normalized projections.
+Signed tokens with noncanonical issuer or audience references are rejected, not
+rewritten; old alias-bearing signed tokens must be reissued. The wildcard token
+audience `"*"` is not a DID and is handled separately.
+
+For `normalize-did` and `did->public-key`, unsupported DID methods, codecs,
+incorrect lengths and malformed encodings raise contract violations. The returned
 `PubKey` is a new native key object; callers may retain or cache it according
 to their ownership policy.
 
@@ -86,15 +95,28 @@ their `did:key:u` encoding. Does not establish possession of the private key.
 ### did->public-key
 
 Validates a strict Ed25519 DID and imports a new native public key. The caller owns
-the returned key. Invalid DID encodings raise a contract violation.
+the returned key. This generic unsigned-boundary utility accepts canonical
+Base64url DIDs and valid Base58 aliases. Invalid DID encodings raise a contract
+violation. Alias support here does not admit aliases in signed tokens or internal
+context arguments.
+
+### canonical-did?
+
+Returns `#t` only for a canonical 55-character unpadded Base64url Ed25519
+`did:key:u` string; returns `#f` for all other values. Checks the exact prefix,
+Ed25519 codec, payload length, URL-safe alphabet and zero unused pad bits without
+allocating a decoded key or importing a native key. Base58 aliases, padding,
+whitespace and unsupported codecs are not canonical. This is a lexical predicate,
+not proof of possession or token verification.
 
 ### normalize-did
 
 Returns the canonical `did:key:u` spelling of a valid Ed25519 DID. Canonical input
 is returned as the same string object and is borrowed, not defensively copied.
 Malformed representations raise a contract violation rather than being repaired.
-Do not replace signed token fields with the result; normalization for identity
-comparison must preserve the signed representation.
+Use it only at an explicit unsigned external boundary. Do not replace signed
+token fields with the result or use it to make a noncanonical signed token
+acceptable. Treat input and returned identity strings as immutable while retained.
 
 ### DID-KEY-ED25519
 

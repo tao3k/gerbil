@@ -929,7 +929,61 @@ also needs an actor host, a transport and a serialization agreement.
 
 ### Distributed actors with ensembles
 
-TODO
+Suppose the log lives on another machine. We can send a request to an
+actor there and bring back just the byte count. Try this with the
+`dev` server from the [Ensemble tutorial](../tutorials/ensemble.md)
+and its operator agent running.
+
+Open `gerbil ensemble console` and enter `(repl "dev")`. At the
+`dev>` prompt, import the actor library with `,(import :std/actor)`.
+Give the protocol a name we'll also use in the workstation console:
+
+```scheme
+(def proto:/example/tally "/example/tally/v1")
+```
+
+The actor starts with 200 bytes already counted. Each new hit adds its
+byte count to the running total.
+
+```scheme
+(let (total 200)
+  (register-actor! "/example/tally")
+  (displayln "tally ready")
+  (force-output)
+  (let/cc stop
+    (while #t
+      (<- protocol: proto:/example/tally
+          (['total] (--> total))
+          (['hit bytes]
+           (set! total (+ total bytes))
+           (--> total))
+          (['stop] (--> 'stopped) (stop (void)))))))
+```
+
+Once `tally ready` appears, open `gerbil ensemble console --ephemeral`
+in a second terminal. This prompt runs on the workstation, so evaluate
+the same protocol definition here. Resolve `dev` to its host identity
+and address the actor by its registered name:
+
+```scheme
+(import :std/actor (only-in :std/ensemble/client/interface service-request))
+
+(def tally (Handle (console-peer (current-ensemble-client) "dev")
+                   "/example/tally"))
+(service-request tally ['total] proto:/example/tally)  ; 200
+(service-request tally ['hit 64] proto:/example/tally) ; 264
+(service-request tally ['total] proto:/example/tally)  ; 264
+```
+
+Approve the console's requests for connection, actor transport and
+`/example/tally/v1` authority when the agent prompts. The last query
+returns 264 because the same actor on `dev` handled all three messages.
+When you're finished, stop it from the workstation. The first terminal
+then returns to the `dev>` prompt.
+
+```scheme
+(service-request tally ['stop] proto:/example/tally) ; stopped
+```
 
 ### Working with SQL databases
 
@@ -1002,6 +1056,8 @@ the server would outlive many requests.
 
 The server's `log:` option takes a log sink. Here `stderr-log-sink`
 from `:std/log` directs the server's log messages to standard error.
+See the [httpd tutorial](../tutorials/httpd.md) for a more in-depth example
+of building a small blog and deploying it with multiple workers.
 
 ### Data and services
 

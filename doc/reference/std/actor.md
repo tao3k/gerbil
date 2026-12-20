@@ -806,7 +806,7 @@ Options:
 ## Primitive Ensemble Control
 
 This is programmatic functionality for operations normally performed
-using the `gxensemble` tool; see the [ensemble tutorial](/tutorials/ensemble.md)
+using the `gxensemble` tool; see the [v0.18 ensemble tutorial](https://git.cons.io/mighty-gerbils/gerbil/src/tag/v0.18.2/doc/tutorials/ensemble.md)
 for more information.
 
 ### stop-actor!
@@ -972,7 +972,7 @@ The default path for the encrypted ensemble admin private key; defaults to `$GER
 
 ## Ensemble Supervisory Operations
 
-This is the programmatic functionality for operations normally performed using the `gxensemble` tool; see the [advanced ensemble tutorial](/tutorials/advanced-ensemble.md)
+This is the programmatic functionality for operations normally performed using the `gxensemble` tool; see the [v0.18 advanced ensemble tutorial](https://git.cons.io/mighty-gerbils/gerbil/src/tag/v0.18.2/doc/tutorials/advanced-ensemble.md)
 for more information.
 
 ### Ensemble Configuration

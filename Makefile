@@ -5,6 +5,14 @@ BUILD=GERBIL_BUILD_FLAGS="$(MAKEFLAGS)" ./build.sh
 build:
 	$(BUILD)
 
+docker ?= docker
+alpine_base ?= docker.io/library/alpine:3.23
+alpine_image ?= localhost/gerbil/alpine-build:$(shell git rev-parse --short HEAD)
+alpine_jobs = $(or $(GERBIL_BUILD_CORES),$(patsubst -j%,%,$(filter -j%,$(MAKEFLAGS))),1)
+
+alpine-image:
+	sh dist/docker/build-alpine.sh "$(docker)" "$(alpine_base)" "$(alpine_image)" "$(alpine_jobs)"
+
 install:
 	DESTDIR="$(DESTDIR)" ./install.sh
 
@@ -69,4 +77,4 @@ real-clean:
 	rm -rf bootstrap
 	cd src/gambit && make real-clean
 
-.PHONY: all build install boot stage0 stage1 stdlib tools rebootstrap repl bash check stdlib-clean tools-clean mostly-clean boot-clean clean real-clean
+.PHONY: all build alpine-image install boot stage0 stage1 stdlib tools rebootstrap repl bash check stdlib-clean tools-clean mostly-clean boot-clean clean real-clean

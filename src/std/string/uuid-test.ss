@@ -30,6 +30,17 @@
         "550e8400-e29b-41d4-a716"                     =>! ContractViolation?
         "550e8400-e29b-41d4-a716-4466554400000"       =>! ContractViolation?))
 
+    (test-case "uuid-string?"
+      (check-function uuid-string?
+        +test-str+                                    => #t
+        "550E8400-E29B-41D4-A716-446655440000"        => #t
+        "00000000-0000-0000-0000-000000000000"        => #t
+        "550e8400-e29b-41d4-a716-44665544000g"        => #f
+        "550e8400_e29b-41d4-a716-446655440000"        => #f
+        "550e8400-e29b-41d4-a716-4466554400000"       => #f
+        ""                                            => #f
+        42                                            => #f))
+
     (test-case "u8vector->uuid / uuid->u8vector"
       (def (rt bytes) (uuid->u8vector (u8vector->uuid bytes)))
       (check-function rt

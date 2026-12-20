@@ -316,12 +316,39 @@ build_tools () {
   (cd tools && gxi ./build.ss) || die
   ${CC:-cc} -std=c11 -O2 -Wall -Wextra tools/gxexec.c -o "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" || die
   mv -f "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" "${GERBIL_BUILD_PREFIX}/bin/gxexec" || die
+  link_tools
+}
+
+link_tools () {
   for tool in tools/gx*.ss; do
       # Test modules are run by gxtest, not installed as commands.
       case "${tool}" in *-test.ss) continue ;; esac
       toolname=$(basename "${tool}" .ss)
       (cd "${GERBIL_BUILD_PREFIX}/bin" && ln -sf gerbil "${toolname}")
   done
+}
+
+build_container_core () {
+  local lib="${GERBIL_BUILD_PREFIX}/lib"
+  # Use the expanded core itself to bootstrap BACH. The tools have their
+  # own build spec; the remaining gerbil/ modules use Gambit's sharp forms.
+  find "$lib/gerbil" -path "$lib/gerbil/tools" -prune -o -name '*.scm' -print0 > "$GERBIL_STAGE0/core-modules"
+  xargs -0 -n 1 -P "${GERBIL_BUILD_CORES:-1}" "$GERBIL_GSC" \
+    -e '(include "~~lib/_gambit#.scm")' < "$GERBIL_STAGE0/core-modules" || die
+  gsi ./build/build-version.scm || die
+  env GERBIL_STAGE0="$GERBIL_BUILD_PREFIX" GERBIL_HOME="$GERBIL_BUILD_PREFIX" \
+    gsi gerbil/boot/gerbil-boot.scm ./build/build-bach.ss || die
+  finalize_stage1 "$lib" "$GERBIL_BUILD_PREFIX/bin"
+}
+
+build_container_modules () {
+  # Bootstrap the build script's stdlib imports from source while its
+  # loadable modules are still being compiled.
+  ln -sf "$GERBIL_SOURCE/std" "$GERBIL_STAGE0/std"
+  gxi -e '(add-load-path! (getenv "GERBIL_STAGE0"))' \
+      -e '(eval (quote (begin-foreign (include "~~lib/_gambit#.scm"))))' \
+      ./build/build-container.ss || die
+  link_tools
 }
 
 build_tags () {
@@ -361,6 +388,12 @@ else
   case "$1" in
       "prepare")
          build_prepare || die
+         ;;
+      "container-core")
+         build_container_core || die
+         ;;
+      "container-modules")
+         build_container_modules || die
          ;;
       "gambit")
          build_gambit || die

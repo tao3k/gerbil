@@ -29,6 +29,10 @@
 (interface (Process Closer)
   (pid)
   => :fixnum
+  (cgroup-root)
+  => (Maybe :string)
+  (container-id)
+  => (Maybe :string)
   (stdin)
   => (Maybe Writer)
   (stdout)
@@ -51,6 +55,8 @@
 (defclass native-process
   ((pid        :  :fixnum := 0)
    (terminal?  :  :boolean := #f)
+   (cgroup-root :? :string := #f)
+   (container-id :? :string := #f)
    (control    :? Writer := #f)
    (events     :? Reader := #f)
    (input      :? Writer := #f)
@@ -110,8 +116,14 @@
                      (buffer : :u8vector))
   => :values
   (reader.read buffer 0 8 8)
-  (values (u8vector-s32-native-ref buffer 0)
-          (u8vector-s32-native-ref buffer 4)))
+  (let ((kind (u8vector-s32-native-ref buffer 0))
+        (value (u8vector-s32-native-ref buffer 4)))
+    (when (fx= kind 5)
+      (unless (fx<= 1 value 2048) (raise-io-error start-process! "invalid monitor diagnostic length" value))
+      (let (message (make-u8vector value))
+        (reader.read message 0 value value)
+        (raise-io-error start-process! "container runtime failed" (utf8->string message))))
+    (values kind value)))
 
 (def (process-exit (value : :fixnum))
   => ProcessExit
@@ -161,6 +173,11 @@
 ;; gxexec: #t requires a working helper; failure to launch it raises OSError.
 ;; On Linux, cgroup: selects a delegated cgroup v2 root. gxexec creates a
 ;; leaf per launch and waits for it to empty before reporting the payload exit.
+;; With delegate: #t the payload may run nested jobs beneath (process.cgroup-root).
+;; Closing the outer process covers that entire subtree. On Linux, podman-create:
+;; passes create options to the Podman executable at path using the private setup
+;; pipe. Its monitor owns the container by ID until observed removal; pid is
+;; the local attach client. environment: configures the trusted Podman CLI.
 (def (start-process! (path : :string)
                      (argv : (List :string))
                      environment: (environment : (List :string) :=
@@ -175,10 +192,23 @@
                      grace: (grace :~ process-grace? :- :real := 5)
                      gxexec: (gxexec? : :boolean := #f)
                      cgroup: (cgroup :? :string := #f)
+                     delegate: (delegate? : :boolean := #f)
+                     podman-create: (create :~ (maybe (list-of? string?)) := #f)
+                     podman-inspect: (inspect :? :procedure := #f)
                      helper: (helper : :string := "~~bin/gxexec"))
   => Process
   (when (null? argv)
     (raise-bad-argument start-process! "nonempty argv including argv[0]" argv))
+  (when (and delegate? (not cgroup))
+    (raise-bad-argument start-process! "delegation requires a cgroup root"))
+  (when (and inspect (not create))
+    (raise-bad-argument start-process! "Podman inspection requires a container"))
+  (when create
+    (cond-expand
+      (linux
+       (unless (and gxexec? (not cgroup))
+         (raise-bad-argument start-process! "Podman requires gxexec and owns its container scope")))
+      (else (raise-context-error start-process! "Podman execution requires Linux"))))
   (when cgroup
     (cond-expand
       (linux
@@ -212,7 +242,8 @@
             (if gxexec?
               (let (monitor (path-expand helper))
                 (native-spawn-monitor! fds monitor
-                  (append [monitor (if cgroup "2" "1") (if terminal? "pty" "pipe")
+                  (append [monitor (cond (inspect "5") (create "4") (delegate? "3") (cgroup "2") (else "1"))
+                                   (if terminal? "pty" "pipe")
                                    (number->string (inexact->exact (floor (* grace 1000))))
                                    cwd]
                           (if cgroup [(path-expand cgroup)] [])
@@ -228,6 +259,26 @@
                               'process-exit process-thread-group)))
             (begin
               (process-send-environment! self.control environment buffer)
+              (when create
+                (process-send-environment! self.control (cons path (cons "create" create)) buffer)
+                (let-values (((kind size) (process-event self.events buffer)))
+                  (when (fx= kind 3) (raise-os-error start-process! size path: path))
+                  (unless (and (fx= kind 6) (fx= size 64))
+                    (raise-io-error start-process! "expected Podman container ID" kind size))
+                  (let (bytes (make-u8vector size))
+                    (self.events.read bytes 0 size size)
+                    (set! self.container-id (utf8->string bytes))
+                    (when inspect
+                      (inspect self.container-id)
+                      (self.control.write #u8(1))))))
+              (when delegate?
+                (let-values (((kind value) (process-event self.events buffer)))
+                  (case kind
+                    ((4) (set! self.cgroup-root
+                           (path-expand (string-append "gxexec-" (number->string value) "/executions")
+                                        (path-expand cgroup))))
+                    ((3) (raise-os-error start-process! value path: path))
+                    (else (raise-io-error start-process! "expected delegated cgroup" kind)))))
               (let-values (((kind value) (process-event self.events buffer)))
                 (case kind
                   ((1) (set! self.pid value))
@@ -319,6 +370,12 @@
 (implement Closer native-process
   (close __native-process-close))
 (implement Process native-process
+  (container-id
+   (lambda (self)
+     self.container-id))
+  (cgroup-root
+   (lambda (self)
+     self.cgroup-root))
   (pid
    (lambda (self)
      self.pid))

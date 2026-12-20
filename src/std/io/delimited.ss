@@ -9,8 +9,12 @@
         ./bio/buffer
         ./bio/cache)
 (export delimit-reader
-        delimit-buffered-reader)
+        delimit-buffered-reader
+        delimited-remaining)
 (declare (not safe))
+
+(defcall-interface-method Delimited remaining
+  (delimited-remaining obj))
 
 (defstruct delimited-reader ((reader    :- Reader)
                              (remaining :- :integer))
@@ -66,3 +70,6 @@
 (@implement Closer delimited-reader)
 (@implement Reader delimited-reader)
 (@implement DetachableBuffer delimited-reader)
+
+(implement Delimited delimited-reader
+  (remaining (lambda (self) self.remaining)))

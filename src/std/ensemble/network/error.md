@@ -1,0 +1,205 @@
+# Network Errors
+
+Import `:std/ensemble/network/error` for Network error types and internal
+classification helpers. The public `:std/ensemble/network` facade exports the
+exception classes, predicates and reason/code/cause accessors, not the implementation helpers.
+
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`ResourceLimitExceeded`, `ResourceLimitExceeded?`](#resourcelimitexceeded) | Typed `IOError` subclass for exhausted network resources. |
+| [`AuthorizationFailure`, `AuthorizationFailure?`, `AuthorizationFailure-reason`](#authorizationfailure) | Credential or identity authorization failure with an optional reason code. |
+| [`AdmissionRefused`, `AdmissionRefused?`, `AdmissionRefused-reason`](#admissionrefused) | Explicit policy refusal, distinct from failed authorization. |
+| [`EstablishmentError`, `EstablishmentError?`, `EstablishmentError-code`, `EstablishmentError-cause`](#establishmenterror) | Source-classified setup failure with the original cause. |
+| [`EstablishmentTimeout`, `EstablishmentTimeout?`](#establishmenttimeout) | Setup deadline failure, also a `Timeout` and `EstablishmentError`. |
+| [`raise-resource-limit-exceeded`](#raise-resource-limit-exceeded) | Contextual raising macro for implementation modules. |
+| [`raise-establishment-error`](#raise-establishment-error) | Contextual setup-error raiser. |
+| [`raise-establishment-timeout`](#raise-establishment-timeout) | Contextual setup-timeout raiser. |
+| [`network-rejection-error`](#network-rejection-error) | Convert an explicit protocol rejection into an exception value. |
+
+`AuthorizationFailure` also derives from the common Ensemble
+`AuthorizationError`. On an authenticated peer's refusal of an outgoing
+credential offer during connection or stream admission, the exception also
+satisfies `AuthorizationRequired?` and carries the target DID, protocol and
+minimum expiry. Certificate failures, local verification failures, resets and
+renewal failures stay outside that retry path. [Ensemble authorization](../auth.md)
+
+## Failure Contracts
+
+Throwing capacity boundaries use this exception for aggregate and pending
+connections, election history, local stream admission and registry slots, control
+queues, protected renewal capacity, and exhausted stream/renewal ID namespaces.
+Existing local translations of peer `reason-limit` OPEN rejection, RESET, renewal
+RESULT/ABORT, and incoming handshake rejection use the same type. The reason codes
+and peer protocol are unchanged.
+
+Nonthrowing reservations still return `#f`; incoming admission can still reject on
+the wire without raising. In particular, connector handshake rejection retains its
+boolean contract and credential/address retry rules. The Network owner retains the
+last handshake reason before cleanup so public `connect!` does not erase the cause
+when the connector returns false. Exhaustion before any candidate uses the
+no-credentials reason. Local callback exceptions, including raised `#f`, propagate
+unchanged; only a callback's explicit false admission result becomes `AdmissionRefused`.
+
+Protocol rejections are classified as follows. Codes are the existing wire constants
+from `:std/ensemble/network/wire`; this change adds no wire values or negotiation.
+
+| Reason | Code | Exception |
+| --- | --- | --- |
+| `reason-refused` | 2 | `AdmissionRefused` |
+| `reason-auth-failed` | 3 | `AuthorizationFailure` |
+| `reason-lifetime` | 4 | `AuthorizationFailure` |
+| `reason-no-credentials` | 12 | `AuthorizationFailure` |
+| `reason-headroom` | 13 | `AuthorizationFailure` |
+| `reason-limit` | 5 | `ResourceLimitExceeded` |
+| `reason-timeout` | 6 | `Timeout` (an `Error`, not an `IOError`) |
+| `reason-closed`, `reason-cancelled`, `reason-duplicate` | 1, 7, 8 | `Closed` |
+| Version, protocol, internal or unclassified rejection | Other | `IOError` |
+
+This mapping covers OPEN rejection, RESET, renewal RESULT/ABORT and public handshake
+rejections. Local missing credentials, failed Unix identity proof and insufficient
+credential lifetime use authorization failures too. `TLSPeerIdentityError` retains
+its more specific identity while becoming an `AuthorizationFailure` subclass;
+its connector per-address fallback behavior is unchanged. Malformed wire input and
+invalid caller arguments are not automatically relabeled as authorization failures.
+Operations on already closed or expired live objects retain their lifecycle `Closed`
+contract rather than pretending that a fresh admission decision was made.
+
+These types provide evidence for caller retry policy, not a universal retry flag.
+For example, missing credentials may become available after an explicit refresh,
+whereas retrying an unchanged invalid proof is usually pointless. A peer's reported
+reason is a claim from that peer, not independent proof of its internal state.
+
+The exception does not imply that its object has closed. Ordinary local admission
+failure preserves existing work. Mandatory control overflow still closes the
+scheduler/connection with its original socket-first cleanup and retained ownership;
+its stored failure is now `ResourceLimitExceeded`. Arbitrary failures, including
+raised `#f`, retain their existing propagation and cleanup contracts.
+
+## Establishment Provenance
+
+The source now distinguishes known establishment failures without changing
+`Network.connect!` or `Connection.open-stream!` signatures. This prerequisite is
+verified by the focused [Host/Network test run](../host/implementation-notes.md#checkpoint-4-focused-verification-passed).
+
+| Code | Origin | Cause |
+| --- | --- | --- |
+| `connect` | Final `SocketConnectError` from connector transport setup. | Original exception, including positive errno. |
+| `resolve` | Final `ResolverError` from connector transport setup. | Original resolver exception. |
+| `tls` | Final `SSLHandshakeError` from connector transport setup. | Original negotiation exception. |
+| `timeout` | Local connection/opening deadline, timed-out connector setup or handshake read/write. | Original `Timeout` for caught IO failures; `#f` for an explicit local deadline check. |
+
+Codes describe origin, **not automatic retry permission**. In particular, a connect
+error can indicate resource exhaustion, invalid arguments or path permissions.
+Callers must apply their bounded retry policy to the code and original errno/type.
+Resolver/negotiation failure is not proof of transience. TLS identity failures remain
+`AuthorizationFailure` subclasses, not `EstablishmentError`.
+
+The connector makes the same address/credential fallback decisions as before,
+using original exceptions. Its `failed!` monitor sees the original setup exception;
+only the final outward transport failure is wrapped. An attachment/other callback
+raising a transport-error type is not classified. Context/callback exceptions,
+unknown exceptions, arbitrary `IOError`, unrelated `Closed` and raised `#f` still
+propagate unchanged. Cleanup can still supersede a failure under the existing
+ownership contract; it does not acquire setup provenance merely because it raised
+`Timeout`.
+
+Opening selection, ACK dispatch and service cancellation distinguish a locally
+elapsed opening deadline from authorization expiration or retired IO. The latter
+retain their existing unclassified `Timeout`/`Closed` outcomes. Peer-reported
+`reason-timeout` remains an ordinary `Timeout`: the wire carries no proof of the
+peer's internal failure origin. Renewal and established-stream IO are unchanged.
+
+The outward object for a classified transport error is new. Its cause is the exact
+original object, not reconstructed text. Existing callers matching raw
+`SocketConnectError`, `ResolverError` or `SSLHandshakeError` from connect/setup must
+inspect `EstablishmentError-cause` instead. `Timeout?` continues matching setup
+timeouts. Generic `IOError?` also matches the new timeout subtype; this does not
+change the unrelated standard `Timeout` hierarchy or wire-rejection mapping.
+
+## Reference
+
+### ResourceLimitExceeded
+
+`(ResourceLimitExceeded message where: context irritants: details)` constructs a
+transparent subclass of `IOError` using the standard `Error` constructor. It is
+recognized by `ResourceLimitExceeded?`, `IOError?` and `Error?`, but not `Closed?`.
+The standard message, context and irritant accessors apply. Existing `IOError?`
+handlers continue to catch resource failures.
+
+### raise-resource-limit-exceeded
+
+`(raise-resource-limit-exceeded where message irritant ...)` raises the exception
+with source context and the symbolic `where` followed by diagnostic irritants.
+The `where` argument is required, just as with `raise-io-error`. This helper is
+exported only by the internal error module, not the public network facade.
+
+### AuthorizationFailure
+
+`(AuthorizationFailure message reason: code where: context irritants: details)`
+
+An `IOError` subclass recognized by `AuthorizationFailure?`, but not by `Closed?`,
+`AdmissionRefused?` or `ResourceLimitExceeded?`. `AuthorizationFailure-reason` returns
+the retained reason as a fixnum, or `#f` when no wire reason applies (for example,
+TLS identity verification). The reason defaults to `#f`. Standard Error accessors
+retain the diagnostic message, context and irritants.
+
+### AdmissionRefused
+
+`(AdmissionRefused message reason: code where: context irritants: details)`
+
+An `IOError` subclass recognized by `AdmissionRefused?`, distinct from authorization
+and capacity failures. `AdmissionRefused-reason` returns a fixnum or `#f`, defaulting
+to `#f` for manually constructed errors. Network's explicit local false-admission
+results and peer refusals carry `reason-refused` (2). An application callback that
+raises its own exception is not converted into this type.
+
+### network-rejection-error
+
+`(network-rejection-error where message reason [irritants]) => Error`
+
+Internal typed procedure accepting a context value, string message, fixnum wire
+reason and optional irritant list. Constructs, but does not raise, the exception
+selected by the table above. All resulting exceptions retain `reason:` and the
+numeric reason at the front of `Error-irritants`, followed by supplied irritants.
+Authorization/refusal errors also expose the dedicated reason accessor. Unknown
+reasons remain generic `IOError`. Never use this helper to replace a caught
+application exception; it is only for explicit rejection/status paths.
+
+### EstablishmentError
+
+`(EstablishmentError message where: context irritants: details)` constructs an
+`IOError` with symbol `code` and arbitrary `cause` slots. The message is required.
+When nonempty, `details` begins with the contextual symbol, followed by named
+`code:` and `cause:` entries. The constructor uses `pgetq` on the remaining
+irritants; it neither parses exception messages nor searches a global error
+registry. Omitting `irritants:` or supplying `irritants: []` is valid. Missing code
+defaults to the symbol `unknown`, preserving the symbol slot contract; missing
+cause defaults to `#f`. These defaults do not imply transience.
+The public accessors are `EstablishmentError-code` and `EstablishmentError-cause`.
+
+### EstablishmentTimeout
+
+`(EstablishmentTimeout message where: context irritants: details)` uses the same
+message-first, contextual-irritant convention. It inherits both `EstablishmentError`
+and `Timeout`, fixes its code to `timeout`, and extracts optional `cause:` with
+`pgetq`. Omitting `irritants:` or supplying `irritants: []` is valid and retains
+code `timeout` with cause `#f`. Direct constructions used for stored opening
+failures include the context symbol just like constructions through a raiser.
+A false cause is not an indication that the operation succeeded.
+
+### raise-establishment-error
+
+`(raise-establishment-error where code cause)` is defined with `defraise/context`.
+It supplies the bounded message `Network establishment failed`, source context,
+the contextual symbol, and named code/cause irritants. It does not decide retry
+policy. Exported by the error module, not the public facade.
+
+### raise-establishment-timeout
+
+`(raise-establishment-timeout where cause)` is defined with `defraise/context`.
+It supplies `Network establishment timed out`, source context and named cause
+irritants. Use it only at an actual setup deadline or setup-IO timeout boundary,
+not in a catch around arbitrary context/callback work. Exported by the error
+module, not the public facade.

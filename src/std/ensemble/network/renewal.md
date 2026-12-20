@@ -4,12 +4,16 @@ The current public engine in [connection.ss](connection.ss) implements version-1
 explicit connection renewal, opt-in renewable connection policy, and connection-linked
 stream reauthorization. [renewal.ss](renewal.ss) supplies the four state records and
 capacity helpers; it is not a standalone transport or public grant-installation API.
-See [connection.md](connection.md#renewal-scope) for integration helper contracts and
-[renewal-plan.md](renewal-plan.md) for the design baseline. That plan's design-only
-status and earlier original-lease checkpoints are historical, not the current
-implementation status. Runtime evidence and remaining coverage are separated below.
+See [connection.md](connection.md#renewal-scope) for integration helper contracts.
+Runtime evidence and remaining coverage are separated below; the superseded
+implementation handoff is retained in Git history, not as current instructions.
 
 ## Current Implementation
+
+Throwing protected-capacity and control/staging admission failures use
+`ResourceLimitExceeded`, an `IOError` subclass. Peer `reason-limit` RESULT/ABORT
+failures are translated to this type without changing the protocol. Resource
+failure does not replace authorization, headroom, timeout or closed-state errors.
 
 ### Requests And Policy
 
@@ -38,7 +42,8 @@ Accepted policy survives caller detachment, not physical connection closure. Ser
 a peer's renewal admits protection but does not enable local automatic interest.
 
 `Connection.open-stream!` with `lease: 'connection` captures the installed connection
-expiration as the initial strict protocol-authority target. It does not renew the
+expiration as the preferred protocol grant expiry. A shorter proof can be used
+if it covers the earlier of the connection expiry and the OPEN deadline. Opening does not renew the
 connection or enable its automatic policy. The original optional parent becomes the
 stream's seed. Linked scope creation occurs at accepted IO registration: validated
 ACCEPT receipt for the opener, writer ACCEPT selection for the recipient. Thus the
@@ -50,6 +55,13 @@ Registration, connection installation and successful OPEN completion refresh the
 desired connection target. An already-covering stream needs no exchange; otherwise
 the original opener schedules reauthorization, coalescing newer desired targets
 without changing an active round.
+
+When OPEN selects a shorter proof, the opener schedules renewal from the
+stream's own expiry. It checks the seed and current output anchors and asks
+the peer to select a proof that extends the installed grant by at least one
+second. A fresh grant can extend the stream even if it still expires before
+the connection. An uncovered parent extension brings the attempt forward.
+An ordinary refusal leaves the installed proof usable until its signed expiry.
 
 The parent-serialized `connection-opening-expiration` helper uses the installed
 StreamIO lease when IO exists, otherwise the selected positive opening expiration,
@@ -118,7 +130,7 @@ ordinary lifecycle expiry is handled before live-payload interpretation.
 
 Namespace exhaustion is independent of available worker/control slots. After the
 last permitted active/deferred exchange and any pending wire result settle, new
-uncovered interests fail with `Closed` (remote requests receive `reason-limit`)
+uncovered interests fail with [`ResourceLimitExceeded`](error.md) (remote requests receive `reason-limit`)
 without waiting for their operation cutoffs. Retired workers and terminal wire
 controls may remain owned; failure of new work cannot release them. Service settles
 newly exhausted scopes in the same pass. Covered callers and installed authority

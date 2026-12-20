@@ -5,11 +5,13 @@
         :std/interface
         :std/io/interface
         :std/iter
-        ./interface)
-(export new-db)
+        ./interface
+        ./cache)
+(export new-db new-cached-db)
 
 (defclass database
   ((driver :- Driver)
+   (cache  :? StatementCache := #f)
    (begin  :- Statement)
    (commit :- Statement)
    (abort  :- Statement))
@@ -20,8 +22,20 @@
   => DB
   (DB (database driver: driver)))
 
+;; Cache the statements used by query and exec! for this physical connection.
+;; Explicit prepare still hands ownership of a fresh statement to the caller.
+(def (new-cached-db (driver : Driver))
+  => DB
+  (using (self (database driver: driver) : database)
+    (let (db (DB self))
+      (set! self.cache (StatementCache db))
+      db)))
+
 (def (db-close (self : database))
   (when self.driver
+    (when self.cache
+      (report-errors (statement-cache-close self.cache))
+      (set! self.cache #f))
     (when self.begin
       (ignore-errors (self.begin.close))
       (set! self.begin #f))
@@ -44,32 +58,38 @@
   (check! db-prepare self)
   (self.driver.prepare sql))
 
+;; A failed bind or execution discards the borrowed statement. Only a
+;; successfully reset statement with cleared bindings can go back in the cache.
+(defrule (with-db-statement (stmt self sql args) body)
+  (let* ((cache (database-cache self))
+         (stmt (if cache
+                 (statement-cache-get cache sql)
+                 (Driver-prepare (database-driver self) sql)))
+         (returned? #f))
+    (unwind-protect
+      (begin
+        (unless (null? args) (Statement-bind! stmt args))
+        (begin0 body
+          (when cache
+            (statement-cache-put cache sql stmt)
+            (set! returned? #t))))
+      (unless returned? (ignore-errors (Statement-close stmt))))))
+
 (def (db-exec! (self : database)
                (sql  : :string)
                (args : List))
   => :void
   (check! db-exec! self)
-  (let (stmt (self.driver.prepare sql))
-    (try
-     (unless (null? args)
-       (Statement-bind! stmt args))
-     (Statement-exec! stmt)
-     (finally
-      (ignore-errors (Statement-close stmt))))))
+  (with-db-statement (stmt self sql args)
+    (Statement-exec! stmt)))
 
 (def (db-query (self : database)
                (sql  : :string)
                (args : List))
   => List
   (check! db-query self)
-  (let (stmt (self.driver.prepare sql))
-    (try
-     (unless (null? args)
-       (Statement-bind! stmt args))
-     (for/collect (row (Statement-query stmt))
-       row)
-     (finally
-      (ignore-errors (Statement-close stmt))))))
+  (with-db-statement (stmt self sql args)
+    (for/collect (row (Statement-query stmt)) row)))
 
 (defrule (db-txn-do self sql getf)
   (cond

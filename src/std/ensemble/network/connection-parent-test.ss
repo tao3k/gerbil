@@ -9,6 +9,7 @@
         :std/time/time
         :std/time/timeout
         ./config
+        ./error
         ./wire
         ./stream
         ./connection
@@ -372,7 +373,7 @@
           (connection-parent-register! p 1 owned)
           (check-exception (connection-parent-register! q 1 owned) IOError?)
           (check-eq? (StreamIO-wake owned) (ConnectionParent-wake p))
-          (check-exception (connection-parent-register! p 3 fresh) IOError?)
+           (check-exception (connection-parent-register! p 3 fresh) ResourceLimitExceeded?)
           (check (StreamIO-wake fresh) => #f)
           (check (parent-test-aborted? fresh) => #f)
           (connection-parent-close! p)
@@ -482,8 +483,8 @@
         (connection-parent-register! p 3 other)
         (stream-io-receive! io #u8(1))
         (Reader-read (StreamIO-reader io) (make-u8vector 1))
-        (let (failure (with-catch identity (cut connection-parent-join! p 2)))
-          (check failure ? Closed?)
+         (let (failure (with-catch identity (cut connection-parent-join! p 2)))
+           (check failure ? ResourceLimitExceeded?)
           (check-eq? (with-catch identity (cut connection-parent-next! p)) failure)
           (check (parent-test-aborted? io) => #t)
           (check (parent-test-aborted? other) => #t)

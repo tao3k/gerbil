@@ -97,6 +97,16 @@
     (with-libcrypto-error cipher-init!
       (EVP-init (cipher-context cipher) (Cipher-type cipher) key iv))))
 
+;; Reject undersized output before OpenSSL can write through a raw pointer.
+;; Required sizes use generic arithmetic so validation cannot overflow.
+(def (check-cipher-output! (out : :u8vector)
+                           (start : :fixnum)
+                           (required : :integer))
+  => :void
+  (unless (<= required (- (u8vector-length out) start))
+    (raise-bad-argument check-cipher-output! "insufficient cipher output capacity"
+                        required: required available: (- (u8vector-length out) start))))
+
 (defrule (cipher-update! cipher
                          out out-start
                          in in-start in-end
@@ -109,7 +119,8 @@
      :fixnum))
 
 (defrule (cipher-final! cipher out out-start EVP-final)
-  (: (let* ((ctx (cipher-context cipher))
+  (: (let* ((_ (check-cipher-output! out out-start (cipher-block-size cipher)))
+            (ctx (cipher-context cipher))
             (result
              (with-libcrypto-error cipher-final!
                (EVP-final ctx out out-start)
@@ -136,6 +147,9 @@
                       (in-end     :~ (in-range-inclusive? in-start (u8vector-length in))
                                   :- :fixnum := (u8vector-length in)))
   => :fixnum
+  ;; EVP encryption needs input length + block size - 1 bytes.
+  (check-cipher-output! out out-start
+                        (+ (- in-end in-start) (- (cipher-block-size cipher) 1)))
   (cipher-update! cipher out out-start in in-start in-end
                   EVP_EncryptUpdate))
 
@@ -164,6 +178,10 @@
                       (in-end     :~ (in-range-inclusive? in-start (u8vector-length in))
                                   :- :fixnum := (u8vector-length in)))
   => :fixnum
+  ;; Decryption may also emit a buffered block; stream ciphers need only n.
+  (let (block-size (cipher-block-size cipher))
+    (check-cipher-output! out out-start
+                          (+ (- in-end in-start) (if (fx= block-size 1) 0 block-size))))
   (cipher-update! cipher out out-start in in-start in-end
                   EVP_DecryptUpdate))
 

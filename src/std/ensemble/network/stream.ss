@@ -407,13 +407,21 @@
    (this :? Writer := #f))
   final: #t)
 
-(implement Reader StreamReader
-  (read __stream-reader-read)
-  (close __stream-reader-close))
+(implement
+ (Closer
+  (StreamReader
+   (close __stream-reader-close)))
+ (Reader
+  (StreamReader
+   (read __stream-reader-read))))
 
-(implement Writer StreamWriter
-  (write __stream-writer-write)
-  (close __stream-writer-close))
+(implement
+ (Closer
+  (StreamWriter
+   (close __stream-writer-close)))
+ (Writer
+  (StreamWriter
+   (write __stream-writer-write))))
 
 ;; Only construct after OPEN acceptance and authorization. The parent retains the
 ;; slot until transport release AND its own control/notification work is retired.
@@ -798,17 +806,23 @@
   => :void
   (stream-io-set-output-timeout! self.io timeout))
 
-(implement Stream NetworkStream
-  (connection __network-stream-connection)
-  (id __network-stream-id)
-  (direction __network-stream-direction)
-  (protocol __network-stream-protocol)
-  (expire __network-stream-expire)
-  (reader __network-stream-reader)
-  (writer __network-stream-writer)
-  (close __network-stream-close)
-  (set-input-timeout! __network-stream-set-input-timeout!)
-  (set-output-timeout! __network-stream-set-output-timeout!))
+(implement
+ (Closer
+  (NetworkStream
+   (close __network-stream-close)))
+ (NetworkTimeout
+  (NetworkStream
+   (set-input-timeout! __network-stream-set-input-timeout!)
+   (set-output-timeout! __network-stream-set-output-timeout!)))
+ (Stream
+  (NetworkStream
+   (connection __network-stream-connection)
+   (id __network-stream-id)
+   (direction __network-stream-direction)
+   (protocol __network-stream-protocol)
+   (expire __network-stream-expire)
+   (reader __network-stream-reader)
+   (writer __network-stream-writer))))
 
 ;;; Parent dispatch and transport ownership boundaries
 

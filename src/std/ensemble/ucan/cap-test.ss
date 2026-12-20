@@ -10,6 +10,7 @@
         ./cap
         ./did
         ./interface
+        ./signing
         ./util)
 (export cap-test)
 
@@ -24,19 +25,19 @@
     did))
 
 (def (test-get (self : test-key-context) (did : :string)) => PrivKey
-  (self.private.ref (normalize-did did) #f))
+  (self.private.ref did #f))
 
 (def (test-normalize (self : test-key-context) (did : :string)) => :string
-  (normalize-did did))
+  (error "internal capability path must not normalize DIDs" did))
 
 (def (test-list (self : test-key-context)) => List
   (hash-keys self.private))
 
 (def (test-pub (self : test-key-context) (did : :string)) => PubKey
-  (def canonical (normalize-did did))
-  (or (self.public.ref canonical #f)
-      (let (key (did->public-key canonical))
-        (self.public.set! canonical key)
+  (unless (canonical-did? did) (error "noncanonical key lookup" did))
+  (or (self.public.ref did #f)
+      (let (key (did->public-key did))
+        (self.public.set! did key)
         key)))
 
 ;; Only normalization/key methods are installed; signing, verification, trust
@@ -73,7 +74,7 @@
   (set! token.nonce (make-u8vector nonce-length 7))
   (set! token.signature #f)
   (set! token.signature
-    (digest-sign! (ctx.get-principal token.issuer) (marshal-token token))))
+    (digest-sign! (ctx.get-principal (normalize-did token.issuer)) (token-signing-bytes token))))
 
 (def (test-did-alias (did : :string)) => :string
   (string-append did-key-prefix
@@ -82,6 +83,50 @@
 
 (def cap-test
   (test-suite "UCAN capabilities"
+    (test-case "legacy serde signatures are rejected and canonical re-signing succeeds"
+      (with-test-keys
+       (lambda ((ctx : CapabilityContext) a b c expiry)
+         (using (token (test-token a b expiry) : Token)
+           (set! token.nonce (make-u8vector nonce-length 7))
+           (set! token.signature (digest-sign! (ctx.get-principal a) (marshal-token token)))
+           (check (verify-token-signature token ctx) => !SignatureVerificationError)
+           (sign-token! token ctx)
+           (check (verify-token token ctx) => !VerificationOK)))))
+
+    (test-case "a server-bound grant survives redelegation and cannot widen"
+      (with-test-keys
+       (lambda ((ctx : CapabilityContext) root fare device expiry)
+         (let ((site root) (dev device))
+           (using ((parent (test-token root fare expiry) : Token)
+                   (child (test-token fare device expiry DELEGATE "/svc" "/team" parent) : Token)
+                   (invoke (test-token device site expiry INVOKE "/svc" "/team" child) : Token))
+             (sign-token! parent ctx)
+             (set! child.subject site)
+             (sign-token! child ctx)
+             (set! invoke.subject site)
+             (sign-token! invoke ctx)
+             (check (verify-token invoke ctx) => !VerificationOK)
+             (check (token-rooted-at? invoke root ctx) => #t)
+             (set! invoke.audience dev)
+             (check-exception (sign-token! invoke ctx) ContractViolation?)
+             (raw-sign! invoke ctx)
+             (check (verify-token invoke ctx) => !MalformedTokenVerificationError)
+             (for-each
+              (lambda (subject)
+                (set! invoke.subject subject)
+                (raw-sign! invoke ctx)
+                (check (verify-token invoke ctx) => !CapabilityVerificationError))
+              ["*" dev])
+             (set! invoke.type BROADCAST)
+             (set! invoke.subject site)
+             (raw-sign! invoke ctx)
+             (check (verify-token invoke ctx) => !MalformedTokenVerificationError)
+             (set! parent.subject site)
+             (sign-token! parent ctx)
+             (set! child.subject "*")
+             (raw-sign! child ctx)
+             (check (verify-token child ctx) => !CapabilityVerificationError))))))
+
     (test-case "segment boundaries and optional groups"
       (for-each
        (lambda (row)
@@ -204,14 +249,13 @@
            (check (verify-token-signature leaf ctx) => !VerificationOK)
            (check (verify-token leaf ctx) => !MalformedTokenVerificationError)))))
 
-    (test-case "marshal failures preserve caller signature and nonce"
+    (test-case "cyclic token failures preserve caller signature and nonce"
       (with-test-keys
        (lambda (ctx a b c expiry)
-         (using (token (test-token a b expiry) :- Token)
+         (using (token (test-token a a expiry) :- Token)
            (sign-token! token ctx)
            (let ((nonce token.nonce) (signature token.signature))
-             ;; A cycle in args exercises marshal failure without edge validation.
-             (set! token.args (list token))
+             (set! token.chain token)
              (check-exception (verify-token-signature token ctx) ContractViolation?)
              (check (eq? token.signature signature) => #t)
              (check-exception (sign-token! token ctx) ContractViolation?)
@@ -232,6 +276,9 @@
            (check (token-rooted-at? leaf c ctx) => #f)
            ;; Anchor type is irrelevant; only the leaf's expiration is bounded.
            (check (token-anchored-at? leaf anchor ctx) => #t)
+           (set! anchor.subject a)
+           (check (token-anchored-at? leaf anchor ctx) => #f)
+           (set! anchor.subject "*")
            (set! anchor.expire (- expiry 101))
            (check (token-anchored-at? leaf anchor ctx) => #f)
            (set! anchor.expire expiry)
@@ -245,45 +292,37 @@
            (check (token-anchored-at? leaf anchor ctx) => #f)
            (check (token-anchored-at? leaf leaf ctx) => #t)))))
 
-    (test-case "mixed DID encodings preserve signed fields and match trust"
+    (test-case "noncanonical signed identities reject at every chain position without rewriting"
       (with-test-keys
        (lambda (ctx a b c expiry)
-         (let ((az (test-did-alias a)) (bz (test-did-alias b)) (cz (test-did-alias c)))
-           (for-each
-            (lambda (row)
-              (using ((parent (test-token (car row) (cadr row) expiry) :- Token)
-                      (leaf (test-token (caddr row) (list-ref row 3) expiry INVOKE
-                                        "/svc/read" "/team/red" parent) :- Token))
-                (sign-token! parent ctx)
-                (let (parent-bytes (marshal-token parent))
-                  (sign-token! leaf ctx)
-                  (check (marshal-token parent) => parent-bytes)
-                  (check parent.issuer => (car row))
-                  (check parent.audience => (cadr row))
-                  (check leaf.issuer => (caddr row))
-                  (check leaf.audience => (list-ref row 3))
-                  (let (leaf-bytes (marshal-token leaf))
-                    (check (verify-token leaf ctx) => !VerificationOK)
-                    (for-each (lambda (did) (check (token-rooted-at? leaf did ctx) => #t))
-                              [a az b bz])
-                    (for-each (lambda (did) (check (token-rooted-at? leaf did ctx) => #f))
-                              [c cz])
-                    (check (token-anchored-at? leaf (test-token a b expiry) ctx) => #t)
-                    (check (token-anchored-at? leaf (test-token az bz expiry) ctx) => #t)
-                    (check (token-anchored-at? leaf (test-token bz cz expiry) ctx) => #t)
-                    (check (token-anchored-at? leaf (test-token az cz expiry) ctx) => #f)
-                    (check (token-anchored-at? leaf (test-token cz bz expiry) ctx) => #f)
-                    (check (marshal-token leaf) => leaf-bytes)
-                    (check (marshal-token parent) => parent-bytes)
-                    (using (decoded (unmarshal-token leaf-bytes) :- Token)
-                      (check (verify-token decoded ctx) => !VerificationOK)
-                      (check (marshal-token decoded) => leaf-bytes))))))
-            [[az bz b c] [a b bz cz]])))))
+         (for-each
+          (lambda (field)
+            (for-each
+             (lambda (position)
+               (using ((root (test-token a b expiry DELEGATE "/" #f) :- Token)
+                       (middle (test-token b c expiry DELEGATE "/svc" #f root) :- Token)
+                       (leaf (test-token c a expiry INVOKE "/svc/read" #f middle) :- Token))
+                 (let (selected (list-ref [root middle leaf] position))
+                   (slot-set! selected field (test-did-alias (slot-ref selected field))))
+                 ;; Bypass signing admission to give verification genuinely signed
+                 ;; noncanonical fields, not merely broken signatures.
+                 (for-each (lambda (token) (raw-sign! token ctx)) [root middle leaf])
+                 (let (before (marshal-token leaf))
+                   (check (verify-token leaf ctx) => !MalformedTokenVerificationError)
+                   (check-exception (sign-token! leaf ctx) ContractViolation?)
+                   (check (marshal-token leaf) => before))))
+             '(0 1 2))
+            (using (token (test-token a b expiry INVOKE) :- Token)
+              (slot-set! token field (test-did-alias (slot-ref token field)))
+              (raw-sign! token ctx)
+              (check (verify-token-signature token ctx) => !MalformedTokenVerificationError)
+              (check (verify-token token ctx) => !MalformedTokenVerificationError)))
+          '(issuer audience)))))
 
     (test-case "anchor wildcards match only wildcards, delegation remains open"
       (with-test-keys
        (lambda (ctx a b c expiry)
-         (let (az (test-did-alias a))
+         (let (az a)
            (using ((parent (test-token az "*" expiry) :- Token)
                    (leaf (test-token b c expiry INVOKE "/svc" "/team" parent) :- Token)
                    (specific (test-token a b expiry) :- Token)
@@ -299,11 +338,11 @@
                (check (marshal-token leaf) => before)
                (check (marshal-token specific) => specific-before)))))))
 
-    (test-case "different keys remain invalid across DID encodings"
+    (test-case "different canonical keys remain invalid"
       (with-test-keys
        (lambda (ctx a b c expiry)
-         (using ((parent (test-token (test-did-alias a) (test-did-alias c) expiry) :- Token)
-                 (leaf (test-token (test-did-alias b) a expiry INVOKE "/svc" "/team" parent) :- Token))
+         (using ((parent (test-token a c expiry) :- Token)
+                 (leaf (test-token b a expiry INVOKE "/svc" "/team" parent) :- Token))
            (sign-token! parent ctx)
            (raw-sign! leaf ctx)
            (let (before (marshal-token leaf))
@@ -312,17 +351,16 @@
              (check-exception (sign-token! leaf ctx) ContractViolation?)
              (check (marshal-token leaf) => before))))))
 
-    (test-case "DAG roundtrip preserves sharing and signatures"
+    (test-case "serde roundtrip preserves string arguments and canonical signatures"
       (with-test-keys
        (lambda (ctx a b c expiry)
          (using ((parent (test-token a b expiry) :- Token)
                  (leaf (test-token b c expiry INVOKE "/svc/read" "/team/red" parent) :- Token))
            (sign-token! parent ctx)
-           (set! leaf.args (list proof: parent again: parent))
+           (set! leaf.args ["read" "file name" "λ"])
            (sign-token! leaf ctx)
            (using (decoded (unmarshal-token (marshal-token leaf)) :- Token)
-             (check (eq? decoded.chain (cadr decoded.args)) => #t)
-             (check (eq? decoded.chain (list-ref decoded.args 3)) => #t)
+             (check decoded.args => leaf.args)
              (check decoded.signature => leaf.signature)
              (check (marshal-token decoded) => (marshal-token leaf))
              (check (verify-token decoded ctx) => !VerificationOK))))))
@@ -336,6 +374,8 @@
         (let (bytes (marshal token))
           (check-exception (unmarshal-token bytes) ContractViolation?))
         (set! token.chain #f)
+        ;; Deliberately bypass field contracts through the unchecked view to
+        ;; exercise rejection of malformed graphs at the serde boundary.
         (set! token.args (list token))
         (check-exception (marshal-token token) ContractViolation?)
         (let (bytes (marshal token))

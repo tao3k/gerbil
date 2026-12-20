@@ -58,6 +58,9 @@
   (void))
 
 (implement KeystoreBackend test-keystore
+  (record-ids (lambda (_) []))
+  (load-record (lambda (_ id) (error "unexpected named record read" id)))
+  (save-record! (lambda (_ id bytes) (error "unexpected named record write" id)))
   (load-snapshot test-keystore-load-snapshot)
   (save-snapshot! test-keystore-save-snapshot!)
   (lock! test-keystore-lock!)
