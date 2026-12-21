@@ -632,6 +632,9 @@
     "text/markup/md/inline"
     "text/markup/md/block"
     "text/markup/md"
+    "text/markup/txi/ast"
+    "text/markup/txi/parse"
+    "text/markup/txi"
 
     "net/s3/interface"
     "net/s3/sigv4"

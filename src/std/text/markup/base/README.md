@@ -8,6 +8,7 @@ beside it:
 |---|---|---|
 | [`../djot`](../djot.md) | [Djot](https://djot.net) | `:std/text/markup/djot` |
 | `../md` | Markdown, in its dialects | `:std/text/markup/md` |
+| [`../txi`](../txi.md) | [Texinfo](https://www.gnu.org/software/texinfo/) | `:std/text/markup/txi` |
 | `../org` | Org mode (to come) | `:std/text/markup/org` |
 
 Each language parses its own syntax, makes nodes of its own classes, and renders with
