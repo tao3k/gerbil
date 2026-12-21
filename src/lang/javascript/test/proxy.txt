@@ -1,0 +1,27 @@
+[ 'a', 'c' ] get a|set c|has a|delete b|ownKeys|gopd a|gopd c
+1 { c: 3, z: 1 } {"a":1,"c":3,"z":1} true
+true
+3 1 3 [ 2, 4, 6 ] [ 1, 2, 3 ] true
+30 { made: [ 1, 2 ] } function add 2 70
+1 dflt other
+TypeError
+TypeError
+TypeError
+true [ '1', 'b', Symbol(Symbol.iterator) ] 2 0 true false false
+B true
+5 true true { value: 1, writable: true, enumerable: true, configurable: true }
+a%20b%26c%2F%C3%A9%E2%82%AC%F0%9F%98%80' http://x.y/a%20b?q=%C3%A9&r#h € 😀 %2Fa b%23
+URIError true
+URIError true
+URIError true
+URIError true
+URIError true
+URIError true
+true true { x: [ 1 ] } true Set(1) { 1 } /x/gi [ 1, 2, 3 ] Uint8Array(2) [ 1, 2 ] 1970-01-01T00:00:00.000Z null
+DataCloneError
+true function true true
+4 number
+AggregateError many 1 true URIError true
+[ 'aa', 'bb', 'cc' ] [ 'a', 'b' ] 1+
+{ '0': 'q', '1': 'r', length: 2 }
+[ 2, 3 ] 3

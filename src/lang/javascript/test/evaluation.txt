@@ -1,0 +1,25 @@
+order a,b,c
+key once 5,3
+sub1 1
+sub2 1
+sub3 threw TypeError
+sub4 1
+cmp false,false,true,true
+symbol toPrim obj threw TypeError
+close on throw next,ret,e5
+close target err ret,e7
+close rest next,ret,e7
+for-of dstr ret,e7
+return not object threw TypeError
+let default err ret,e7
+priv in threw TypeError
+null computed k,TypeError
+null assign k,v,TypeError
+lexopen a
+static await 3
+order2 a,b,c4
+typeof undefinedundefined
+typeof2 number
+{ value: 0, done: false } { value: 1, done: false } { value: 't', done: false } { value: 'r', done: true } a,b,c,next b,throw c,return d
+42
+9 true false

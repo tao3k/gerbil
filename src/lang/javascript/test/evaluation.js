@@ -1,0 +1,36 @@
+#lang :javascript
+const log=[]; const l=(x,v)=>{log.push(x);return v};
+const T=(n,f)=>{try{console.log(n,f())}catch(e){console.log(n,'threw',e&&e.constructor&&e.constructor.name)}};
+const o={};
+T('order',()=>{l('a',o)[l('b','x')]=l('c',1);return log.join()});
+T('key once',()=>{let n=0;const k={toString(){n++;return 'x'}};const p={x:1};p[k]+=1;p[k]++;p[k]??=3;return n+','+p.x});
+T('sub1',()=>String({valueOf(){return 2n}}-1n));
+T('sub2',()=>String(3n-{[Symbol.toPrimitive](){return 2n}}));
+T('sub3',()=>String({valueOf(){return null},toString(){return 2n}}-1n));
+T('sub4',()=>String({valueOf(){return {}},toString(){return 2n}}-1n));
+T('cmp',()=>[1n>"0.",1n>"1e1",0n=="",1n<"0x10"].join());
+T('symbol toPrim obj',()=>({[Symbol.toPrimitive](){return {}}})+1);
+const it=(r)=>({[Symbol.iterator](){return this},next(){l('next');return{value:1,done:false}},return(){l('ret');return r}});
+T('close on throw',()=>{log.length=0;try{[{set x(v){throw 5}}.x]=it({})}catch(e){log.push('e'+e)}return log.join()});
+const bad=()=>{throw 7};
+T('close target err',()=>{log.length=0;try{[bad().x]=it({})}catch(e){log.push('e'+e)}return log.join()});
+T('close rest',()=>{log.length=0;try{[o.z,...bad().x]=it({})}catch(e){log.push('e'+e)}return log.join()});
+T('for-of dstr',()=>{log.length=0;try{for([bad().x] of [it({})]){}}catch(e){log.push('e'+e)}return log.join()});
+T('return not object',()=>{let a;[a]=it(null);return a});
+T('let default err',()=>{log.length=0;try{const [x=bad()]={[Symbol.iterator](){return{next(){return{value:undefined,done:false}},return(){l('ret');return{}}}}}}catch(e){log.push('e'+e)}return log.join()});
+T('priv in',()=>{class C{#x;static t(v){return #x in v}};return C.t(null)});
+T('null computed',()=>{log.length=0;try{null[l('k',{toString(){l('ts');return 'x'}})]}catch(e){log.push(e.constructor.name)}return log.join()});
+T('null assign',()=>{log.length=0;try{null[l('k')]=l('v')}catch(e){log.push(e.constructor.name)}return log.join()});
+T('lexopen',()=>{let f;for(let x in {a:1}){f=()=>x;}return f()});
+T('static await',()=>{const await_=1;return {get await(){return 3}}.await});
+(async()=>{
+ const g=(async function*(){const r=yield* {[Symbol.asyncIterator](){return{i:0,get next(){l('get next');return function(v){l('next '+v);return{value:this.i,done:this.i++>1}}},throw(e){l('throw '+e);return{value:'t',done:false}},return(v){l('return '+v);return{value:'r',done:true}}}}}})();
+ log.length=0;
+ console.log(await g.next('a'),await g.next('b'),await g.throw('c'),await g.return('d'),log.join());
+ const p={then(r){r(42)}};console.log(await p);
+ class E extends Promise{static get [Symbol.species](){return Promise}};
+ const q=new E(r=>r(9));console.log(await q, q instanceof E, q.then(()=>1) instanceof E);
+})();
+;
+T('order2',()=>{log.length=0;const r=(l('a',o)[l('b','y')]=l('c',4));return log.join()+r});
+T('typeof',()=>typeof nothingHere+typeof later);var later=1;T('typeof2',()=>typeof later);

@@ -1,0 +1,62 @@
+[
+  'false,false,false',
+  'undefined,undefined,undefined',
+  'null,null,null',
+  '0,0,0',
+  'undefined,undefined,undefined'
+]
+A1undefined,A1undefined,A1undefined A1undefined,A1undefined,A1undefined CA1undefined,CA1undefined,CA1undefined
+A1undefined B1 CB1
+A1undefined A1undefined CA1undefined
+new1 new1 Cnew1
+own new1
+new1
+1,1,1
+2
+3
+,,
+now
+undefined
+all all all all all
+undefined
+5,5,5 5,5,5 get,get,get,set7,get,set7,get,set7,get
+g 3 base2 0
+TypeError 4
+TypeError TypeError 3
+TypeError 2 9
+TypeError 1
+[
+  ',',
+  ',0',
+  'proxy x,proxy length',
+  ',2',
+  ',0',
+  'proxy x,proxy length'
+]
+trap 8
+2 named 1 1 9 4 2 TypeError TypeError
+undefined f f object
+1 f f object
+undefined f f undefined
+static1 static1 static1
+changed
+45150
+big,big,big 2 99
+old1 old2
+other true
+3 0 true true TypeError TypeError TypeError r
+{"n":0}
+{"next":{"n":0},"n":1,"f0":0}
+{"next":{"next":{"n":0},"n":1,"f0":0},"n":2,"f0":0,"f1":1}
+1 w w true
+true true
+3,5,7 3 700 300 false 7 TypeError TypeError TypeError
+5 w5 w5
+[{"x":false,"y":false},{"x":false,"y":false}]
+a,b,c d,f,e,z,k0,h again 0 again 2
+a,b,c d,f,e,z,k1,h again 1 again 5
+a,b,c d,f,e,z,k2,h again 2 again 8
+1 2 undefined true f true
+((((((((((((1,2))))))))))))
+o,1,2,3,p,4,5 9 late
+or 7 8 or undefined late

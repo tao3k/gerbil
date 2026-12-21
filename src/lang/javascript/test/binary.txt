@@ -1,0 +1,27 @@
+Uint8Array 1,2,44,255,1,7,0 7 7 44 undefined false true
+Uint8Array 255,255,255,254,52,18,0,0 Uint16Array 65279,4660 -2 4294967294 52 13330 4660
+3.141592653589793 3.207375630676366e-192 2.1426990032196045
+1.100000023841858
+-5n 18446744073709551611n -5
+Uint8ClampedArray 255,0,2,2,0,0,255 Int8Array -56,-128,127 Int16Array -25536 Uint32Array 4294967295 Int32Array -2147483648,5 Float32Array 1.100000023841858,Infinity,-0 Float64Array 1.1,NaN BigInt64Array -9223372036854775808,-1 BigUint64Array 18446744073709551615
+Float64Array -Infinity,-0,0,1,3,NaN Float64Array 3,1,-0,0,-Infinity,NaN Float64Array NaN,3,1,0,-0,-Infinity Float64Array 9,-0,0,1,3,NaN
+Uint8Array 2,4,88,254,2,14,0 Uint8Array 2,44,255,7 Uint8Array 2,44 Uint8Array 2,44 1 true 1-2-44-255-1-7-0 310 1,2,44,255,1,7,0 7 1,2,44,255,1,7,0
+99 2 true Uint8Array 5,5,5 Uint8Array 1,2,5,5,5,7,0
+Uint8Array 0,8,7,0,8,7,1 Uint8Array 0,8,7,0,8,7,1 Uint8Array 0,8,7,0,8,7,1
+Uint8Array 1,2,3 Uint8Array 0,1,4 Uint16Array 1,2 1 Uint8Array 0,0,0 Uint8Array 1,2 Uint8Array 5,0
+RangeError
+RangeError
+RangeError
+RangeError
+TypeError
+RangeError
+TypeError
+RangeError
+[object Uint8Array] true true false 2 0,1 {"0":0,"1":0} TypedArray
+Uint8Array 0,8,7,0,8,7,1 undefined 0,5,1,6
+4 0 true 0
+104,195,169,108,108,111,32,226,130,172,240,159,152,128 hé😀
+6 2
+0 4
+1 5
+3 0 0 false

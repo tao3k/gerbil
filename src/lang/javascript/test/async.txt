@@ -1,0 +1,40 @@
+1
+2
+3
+micro 1
+queue
+after await
+micro 2
+timeout
+slept
+[ 1, 2, 3 ] fast [
+  { status: 'rejected', reason: 1 },
+  { status: 'fulfilled', value: 2 }
+] any
+caught no
+fin
+fin
+ok f:err
+10
+thenable
+catch 1
+finally
+a
+b
+0,1,1,2,3,5,8,13,21,34
+got hello
+in gen boom
+gen finally
+{ value: 1, done: false } { value: 2, done: false } { value: 3, done: false } { value: 4, done: true } { value: undefined, done: true }
+got undefined
+gen finally
+{ value: 'early', done: true } { value: undefined, done: true }
+r ret
+[ 'i' ]
+3
+Promise { 1 } Promise { <pending> } { value: 1, done: false }
+8 [ 8 ]
+wr
+[ 6, 2, 4 ]
+rejected x
+end

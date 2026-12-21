@@ -1,0 +1,52 @@
+6
+[ 1, 1 ]
+finally runs
+try
+override
+i 1
+f 1
+f 2
+f 3
+end
+inner
+outer
+1
+cleanup
+a
+closed
+closed
+3 4
+undefined
+2
+function hoisted
+ReferenceError
+block
+[ 0, 1, 2 ]
+[ 3, 3, 3 ]
+5
+default
+through
+neg zero pos
+sw 1
+sw 3
+in
+after
+x 1
+y def
+olléh
+[ 1, 0, 0 ] 2
+3 [ 'a', 1, 2 ]
+6 7
+3 undefined true 12 -3 -6 undefined function symbol bigint
+z
+1267650600228229401496703205376n 2n -422550200076076467165567735125n true true 3n
+3 2 1-2-3
+120
+[ 1, 2, undefined, 2, [] ] [ 1, 2, 3, 2, [ 4, 5 ] ]
+undefined { a: 1 }
+2
+1
+2 6 4
+true
+true
+now

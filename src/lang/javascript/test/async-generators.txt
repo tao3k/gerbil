@@ -1,0 +1,28 @@
+0
+1
+2
+got hi
+{ value: 0, done: false } { value: 1, done: false } { value: 'end', done: true } { value: undefined, done: true }
+{ value: 'stop', done: true } { value: undefined, done: true }
+in
+o 0
+o 1
+r end
+o 10
+o 20
+cleanup
+first 0
+cleanup
+[
+  { value: 0, done: false },
+  { value: 1, done: false },
+  { value: 2, done: false },
+  { value: 'end', done: true }
+]
+[ 'a', 'b', 5 ]
+1
+TypeError
+[object AsyncGenerator] function
+inner closed
+inner closed
+t

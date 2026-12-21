@@ -1,0 +1,11 @@
+3 5 5 true
+10
+13
+2 1 xy (0 1 2)
+a 1
+b 2
+0
+1
+2
+3
+gerbil says no true Error: gerbil says no

@@ -1,0 +1,18 @@
+5 50 5 6 true false yes
+B(7) 2 3 B! B B { computed1: 3, y: 7 }
+true true function
+true TypeError
+ReferenceError
+MyError: bad 42 true true bad
+3 3 true true
+hi 1!
+old 3 old 4 true
+C 9
+9
+Inner Inner true
+1
+constructor,x,secret computed1,y
+[ 1, 2, 3 ] 3
+A,B
+20C 21 40 true
+async 5
