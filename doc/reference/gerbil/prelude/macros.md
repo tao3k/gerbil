@@ -1174,14 +1174,14 @@ Imports a group of common prefix library modules.
 
 Examples:
 ```
-(import (group-in :std/misc queue rbtree))
-= (import :std/misc/queue :std/misc/rbtree)
+(import (group-in :std/struct queue rbtree))
+= (import :std/struct/queue :std/struct/rbtree)
 
-(import (group-in :std (misc queue rbtree) (net bio)))
-= (import :std/misc/queue :std/misc/rbtree :std/net/bio)
+(import (group-in :std (struct queue rbtree) (list alist walist)))
+= (import :std/struct/queue :std/struct/rbtree :std/list/alist :std/list/walist)
 
-(import (group-in :std sugar (srfi 1 113 133)))
-= (import :std/sugar :std/srfi/1 :std/srfi/113 :std/srfi/133)
+(import (group-in :std iter (encoding json csv)))
+= (import :std/iter :std/encoding/json :std/encoding/csv)
 ```
 
 ## Special Evaluation Forms

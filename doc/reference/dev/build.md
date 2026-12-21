@@ -194,7 +194,6 @@ Next, we add the code for the scrapper:
  cat scraper/lib.ss
 ;;; -*- Gerbil -*-
 (import :std/error
-        :std/sugar
         :std/net/request
         :clan/xml/libxml)
 (export #t)
@@ -211,7 +210,6 @@ Next, we add the code for the scrapper:
 $ cat scraper/main.ss
 ;;; -*- Gerbil -*-
 (import :std/error
-        :std/sugar
         :std/cli/getopt
         :gerbil/gambit
         ./lib)
@@ -493,7 +491,6 @@ Here, we add a `-v/--version` flag to print the version and exit:
 $ cat scraper/main.ss
 ;;; -*- Gerbil -*-
 (import :std/error
-        :std/sugar
         :std/cli/getopt
         :gerbil/gambit
         ./lib)

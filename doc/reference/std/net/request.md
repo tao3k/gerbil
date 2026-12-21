@@ -223,26 +223,23 @@ Returns the contents of given HTTP request object *req* as an string.
   req := an HTTP request object
 ```
 
+::: warning
+In v0.19 `request-json` is not implemented yet: it signals a TODO error.
+Read the body with `request-text` and parse it with `string->json`.
+:::
+
 Returns the request contents of *req* as an JSON object. Signals an error
 if request contents isn't valid JSON data.
 
 ::: tip Examples
 ``` scheme
-> (import :std/net/request)
-> (import :std/text/json)
-> (http-get "https://jsonplaceholder.typicode.com/todos/1")
-#<request #8>
-> (json-object->string (request-json #8))
-"{\"completed\":false,\"userId\":1,\"title\":\"delectus aut autem\",\"id\":1}"
-```
-
-``` scheme
-> (import :std/net/request)
-> (import :std/text/json)
-> (request-json (http-get "https://www.google.com/"))
-*** ERROR IN (console)@10.1 -- read-json: [io-error] Invalid JSON token
---- irritants: #<input-port #11 (string)> <
-1>
+> (import :std/net/request :std/encoding/json)
+> (def r (http-get "https://jsonplaceholder.typicode.com/todos/1"))
+> (json->string (string->json (request-text r)))
+"{\"userId\":1,\"id\":1,\"title\":\"delectus aut autem\",\"completed\":false}"
+> (request-json r)
+*** ERROR IN "net/request.ss"@36.9-36.21 [TODO]: TODO: request-json
+--- irritants: request-json
 ```
 :::
 

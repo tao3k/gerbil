@@ -73,11 +73,11 @@ string.
 
 > (let ((s  "uber")
         (us "über"))
-    (printf "s length: ~a\n" (string-length s))
-    (printf "u length: ~a\n" (string-length us))
+    (printf "s length: %a\n" (string-length s))
+    (printf "u length: %a\n" (string-length us))
     (newline)
-    (printf "s utf8-length: ~a\n" (string-utf8-length s))
-    (printf "u utf8-length: ~a\n" (string-utf8-length us)))
+    (printf "s utf8-length: %a\n" (string-utf8-length s))
+    (printf "u utf8-length: %a\n" (string-utf8-length us)))
 s length: 4
 u length: 5
 

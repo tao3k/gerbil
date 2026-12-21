@@ -16,7 +16,7 @@
              [stdout-redirection: #t]
              [stderr-redirection: #f]
              [pseudo-terminal: #f]
-             [show-console: ...]) -> any | error
+             [show-console: #f]) -> any | error
 
   cmd                := list of strings, [path . arguments]
   coprocess          := procedure interacting with process
@@ -42,10 +42,11 @@ The following keyword settings are available:
   `stderr-redirection` is true, otherwise to `void`.
 - *check-status*: Declares how to handle the exit status of the process upon
   termination. If a procedure is provided, then it will be called with the
-  process' exit status and a list of process creation arguments. If
-  *check-status* is `#t`, the default, then the exit status is checked and an
-  error is raised in case it differs from `0`. Lastly, the exit status is simply
-  ignored, when *check-status* is `#f`.
+  process' exit status (as returned by `process-status`, e.g. `256` for exit
+  code 1) and the list of settings passed to `open-process`. If
+  *check-status* is `#t`, the default, then `check-process-success` checks the
+  status and raises a `process-error?` exception in case it differs from `0`.
+  Lastly, the exit status is simply ignored, when *check-status* is `#f`.
 - *environment*: Indicates the set of environment variable bindings that the
   process receives. Each element of the list is a string of the form
   `VAR=VALUE`, where *VAR* is the name of the variable and *VALUE* is its
@@ -75,21 +76,20 @@ The following keyword settings are available:
   will use a pair of pipes. The difference is important for programs which
   behave differently when they are used interactively, for example shells.
 - *show-console*: Applies to *Microsoft Windows*. It controls whether the
-  process’ console window will be hidden or visible. The default value of this
-  setting is true if any of the port redirection option is false.
+  process’ console window will be hidden or visible. Unlike in Gambit, the
+  default is `#f`.
 
 More information can be found in section `17.7.2 Process devices` of the Gambit
 manual.
 
 ::: tip Examples:
 ``` scheme
-> (run-process ["date" "--utc"] coprocess: read-line)
-"Tue 21 May 2019 12:22:20 PM UTC"
+> (run-process ["date" "--utc" "-d" "@0"] coprocess: read-line)
+"Thu 01 Jan 1970 12:00:00 AM UTC"
 
 > (run-process ["/usr/bin/ls"])
 "desktop\ndev\ndocuments\ndownloads\nmusic\nnotes\npictures\nvideos\n"
 
-> (import :std/misc/ports)
 > (run-process ["ls" "-l"] coprocess: read-all-as-lines)
 ("drwxr-xr-x.  2 user user  4096 Mar 26 13:26 desktop"
  "drwxr-xr-x.  8 user user  4096 May 13 14:28 dev"
@@ -110,19 +110,29 @@ manual.
 lines: 5
 words: 5
 chars: 10
+
+> (run-process ["false"])
+*** ERROR IN "misc/process.ss"@26.35-26.46 [ProcessError]: process exited with non-zero status
+--- irritants: "false" 256 (path: "false" arguments: () ...)
+> (run-process ["false"] check-status: #f)
+""
 ```
 :::
 
 ## run-process/batch
 ``` scheme
-(run-process/batch cmd) -> void
+(run-process/batch cmd
+                   [check-status: #t]
+                   [environment: #f]
+                   [directory: #f]
+                   [show-console: #f]) -> void
 
   cmd := list of strings, [path . arguments]
 ```
 
 Runs a batch process with *stdin* closed, and both *stdout* and *stderr* on the
 current console. Same as `(run-process cmd coprocess: close-output-port
-stdout-redirection: #f)`.
+stdout-redirection: #f)`, with the other keyword arguments passed along.
 
 ::: tip Examples:
 ``` scheme
@@ -145,7 +155,7 @@ adding: file3.txt (stored 0%)
    [check-status: #t]
    [environment: #f]
    [directory: #f]
-   [show-console: ...]
+   [show-console: #f]) -> any | error
 ```
 
 Invoke a `program` with arguments `args`, in a way very similar to `run-process` above,
@@ -154,15 +164,17 @@ and the defaults for standard port redirections are different.
 
 ::: tip Examples:
 ``` scheme
-> (invoke "date" ["--utc"] stdout-redirection: #t coprocess: read-line)
+> (invoke "date" ["--utc" "-d" "@0"] stdout-redirection: #t coprocess: read-line)
+"Thu 01 Jan 1970 12:00:00 AM UTC"
+> (invoke "true" [])
 ```
 :::
 
-## filter-process
+## filter-with-process
 ``` scheme
 (filter-with-process command writer reader
    [directory: #f]
-   [environment: #f])
+   [environment: #f]) -> any | error
 ```
 
 Invoke a Unix `command` to filter some data, wherein
@@ -170,12 +182,44 @@ the `writer` procedure takes an output port as argument and writes pre-filtered 
 the `command` then filters the data, reading it from its standard input,
 processing it and writing the filtered result to its standard output,
 and the `reader` procedure takes an input port as argument and reads the filtered data from it.
+The writer runs in its own thread, and the output side of the process is
+closed when it returns. The result is that of `reader`.
 The optional keyword arguments `directory:` and `environment:` are passed to `run-process`.
 
 ::: tip Examples:
 ``` scheme
-> (check (filter-with-process ["sh" "-c" "echo BEGIN ; cat ; echo END"]
-           (lambda (proc) (display "ab\ncd\nef\n" proc))
-           read-all-as-lines)
+> (import :std/misc/ports)
+> (filter-with-process ["sh" "-c" "echo BEGIN ; cat ; echo END"]
+    (lambda (proc) (display "ab\ncd\nef\n" proc))
+    read-all-as-lines)
 ("BEGIN" "ab" "cd" "ef" "END")
+> (filter-with-process ["tr" "a-z" "A-Z"] (cut display "hello" <>) read-all-as-string)
+"HELLO"
 ```
+:::
+
+## check-process-success
+``` scheme
+(check-process-success exit-status settings) -> void | error
+
+  exit-status := the process status, as returned by process-status
+  settings    := the open-process settings, for the error message
+```
+
+Raise a process error unless *exit-status* is `0`. This is what
+`check-status: #t` does in `run-process`.
+
+## process-error?
+``` scheme
+(process-error? obj) -> boolean
+```
+
+Recognizes the exception raised by `check-process-success`, and so by
+`run-process` when a process exits with a non-zero status.
+
+::: tip Examples:
+``` scheme
+> (process-error? (with-catch values (lambda () (run-process ["false"]))))
+#t
+```
+:::

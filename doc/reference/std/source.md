@@ -64,7 +64,7 @@ so you can play with it at runtime.
 ::: tip Examples:
 ```scheme
 #!/usr/bin/env gxi
-(import :std/source :std/misc/path :std/misc/ports)
+(import :std/source :std/string/path :std/misc/ports)
 (def $this-dir (this-source-directory))
 (def data (read-all-as-lines (subpath $this-dir "data.txt")))
 ```

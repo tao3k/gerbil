@@ -426,7 +426,6 @@ produces an AST. The reader is straightforward:
 ```scheme
 (import :gerbil/core
         (phi: +1
-              :std/sugar
               :std/parser/base
               :tutorial/lang/scuby-grammar))
 

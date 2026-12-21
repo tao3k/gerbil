@@ -84,12 +84,12 @@ For example, **PostgreSQL** has a **JSON** type.
     ;; => (("typname" "oid") #("json" "114") #("jsonb" "3802") #("jsonpath" "4072")
     ;;      #("_json" "199") #("_jsonb" "3807") #("_jsonpath" "4073"))
 
-And, **Gerbil** does as well! Actually, the `:std/test/json` just turns it into a hash table.
+And, **Gerbil** does as well! Actually, `:std/encoding/json` just turns it into a walist.
 
 First we see the `oid`’s for postgres’ json types. Select them as JSON to see
 that as well.
 
-    (import :std/text/json)
+    (import :std/encoding/json :std/list/walist)
 
     (def res
       (let (stmt
@@ -104,9 +104,9 @@ that as well.
 
     (def json-res (map (cut call-with-input-string <> read-json) (cdr res)))
 
-    (map table->list json-res)
-    ;; => (((json . "114")) ((jsonb . "3802")) ((jsonpath . "4072"))
-    ;;    ((_json . "199")) ((_jsonb . "3807")) ((_jsonpath . "4073")))
+    (map walist->list json-res)
+    ;; => ((("json" . "114")) (("jsonb" . "3802")) (("jsonpath" . "4072"))
+    ;;    (("_json" . "199")) (("_jsonb" . "3807")) (("_jsonpath" . "4073")))
 
 All we need is to (de)serialize them…
 

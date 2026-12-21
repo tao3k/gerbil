@@ -24,7 +24,7 @@ Formats an identifier, using `fmt` as the format string and `ctx` as the syntact
 (import (for-syntax :std/stxutil))
 (defsyntax (make-pred stx)
   (syntax-case stx ()
-    ((_ id) (format-id #'id "~a?" #'id))))
+    ((_ id) (format-id #'id "%a?" #'id))))
 
 > (make-pred pair)
 => #<procedure #8 pair?>

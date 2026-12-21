@@ -26,7 +26,6 @@ If multiple args provided, `(ref obj n1 n2 ... n)` expands to
 > (ref lst 1 0)
 40
 
-> (import :std/sugar)
 > (def lst [(hash (a 10) (b 20))])
 > (ref lst 0 'b)
 20

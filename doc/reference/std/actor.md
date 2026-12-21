@@ -379,7 +379,7 @@ You can use this in reaction context (`<-`) with the gnostic
 ```scheme
 (defrule (@unexpected logf)
   (unexpected
-   (logf "unexpected message from ~a: ~a" @source @message)
+   (logf "unexpected message from %a: %a" @source @message)
    (-->? (!error "unexpected message"))))
 ```
 

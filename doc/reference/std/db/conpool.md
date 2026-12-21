@@ -76,8 +76,6 @@ Because of that we need to close and reset the conpool for now using
 
 When we&rsquo;re done with a connection that&rsquo;s still working we need to put it back.
 
-    (import :std/sugar)
-
     (def (my-sql-e sql-fn . args)
       (def con (conpool-get pgpool 5))
       (try
@@ -127,8 +125,6 @@ To get around that, [conpool-release](#conpoolRelease) does exactly what we want
 In the case of an error the easy way is to release the connection. This
 basically says to the pool maintenance guy that there&rsquo;s been some usage and we
 need to refill it a little bit.
-
-    (import :std/sugar)
 
     (def (my-sql-ee sql-fn . args)
       (def err #f)

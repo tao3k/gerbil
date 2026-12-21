@@ -70,10 +70,10 @@ For each connection, it logs it and spawns a thread to proxy it:
       (try
        (let (cli (socket-accept sock caddr))
          (when cli
-           (debugf "Accepted connection from ~a" (socket-address->string caddr))
+           (debugf "Accepted connection from %a" (socket-address->string caddr))
            (spawn proxy cli raddr)))
        (catch (e)
-         (errorf "Error accepting connection ~a" e))))))
+         (errorf "Error accepting connection %a" e))))))
 ```
 
 ### Connection proxying
@@ -93,11 +93,11 @@ mode.
        (wait (fd-io-out srvsock)))
      (let (r (or rcon (socket-getsockopt srvsock SOL_SOCKET SO_ERROR)))
        (unless (fxzero? r)
-         (error (format "Connection error: ~a" (strerror r))))
+         (error (format "Connection error: %a" (strerror r))))
        (spawn proxy-io clisock srvsock)
        (spawn proxy-io srvsock clisock)))
    (catch (e)
-     (errorf "Error creating proxy ~a" e))))
+     (errorf "Error creating proxy %a" e))))
 
 (def (proxy-io! isock osock)
   (def buf (make-u8vector 4096))
@@ -127,7 +127,7 @@ mode.
                    (lp2 (fx+ start wr)))))
                (lp))))))))
    (catch (e)
-     (errorf "Error proxying connection ~a" e)
+     (errorf "Error proxying connection %a" e)
      (close-input-port isock)
      (close-output-port osock))))
 ```
@@ -188,10 +188,10 @@ Things are simpler, as we use `tcp-listen` and the `ServerSocket` interface:
       (try
        (let (cli (ServerSocket-accept sock))
          (when cli
-           (debugf "Accepted connection from ~a" (StreamSocket-peer-address cli))
+           (debugf "Accepted connection from %a" (StreamSocket-peer-address cli))
            (spawn proxy cli raddr)))
        (catch (e)
-         (errorf "Error accepting connection: ~a" e))))))
+         (errorf "Error accepting connection: %a" e))))))
 ```
 
 ### Connection Proxying
@@ -206,7 +206,7 @@ We use the `Reader`/`Writer` interfaces and the `io-copy!` `stdio` utility funct
      (spawn proxy-io! (StreamSocket-reader client) (StreamSocket-writer remote))
      (spawn proxy-io! (StreamSocket-reader remote) (StreamSocket-writer client)))
    (catch (e)
-     (errorf "Error proxying connection: ~a" e)
+     (errorf "Error proxying connection: %a" e)
      (StreamSocket-close client))))
 
 (def (proxy-io! reader writer)
@@ -257,10 +257,10 @@ Here, we notice the `using` declarations and the dots:
     (while #t
       (try
        (using (cli (sock.accept) : StreamSocket)
-         (debugf "Accepted connection from ~a" (cli.peer-address))
+         (debugf "Accepted connection from %a" (cli.peer-address))
          (spawn proxy cli raddr))
        (catch (e)
-         (errorf "Error accepting connection: ~a" e)))))))
+         (errorf "Error accepting connection: %a" e)))))))
 ```
 
 ### Connection Proxying
@@ -274,7 +274,7 @@ No more `ComicallyLongName-to-do-an-interface-call` here:
        (spawn proxy-io! (client.reader) (remote.writer))
        (spawn proxy-io! (remote.reader) (client.writer)))
      (catch (e)
-       (errorf "Error proxying connection: ~a" e)
+       (errorf "Error proxying connection: %a" e)
        (client.close)))))
 ```
 

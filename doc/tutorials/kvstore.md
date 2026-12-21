@@ -82,7 +82,7 @@ Here is the code:
          (!ok val))
        (catch (e)
          (lmdb-txn-abort txn)
-         (warnf "error getting ~a: ~a" key e)
+         (warnf "error getting %a: %a" key e)
          (!error (error-message e))))))
 
   (def (put! key bytes)
@@ -95,7 +95,7 @@ Here is the code:
          (!ok (u8vector-length bytes))
          (catch (e)
            (lmdb-txn-abort txn)
-           (warnf "error putting ~a: ~a" key e)
+           (warnf "error putting %a: %a" key e)
            (!error (error-message e)))))
       (!error "bad value; expected u8vector")))
 
@@ -107,7 +107,7 @@ Here is the code:
        (!ok (void))
        (catch (e)
          (lmdb-txn-abort txn)
-         (warnf "error removing ~a: ~a" key e)
+         (warnf "error removing %a: %a" key e)
          (raise e)))))
 
   (register-actor! 'kvstore)

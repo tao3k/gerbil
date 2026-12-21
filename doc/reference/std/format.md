@@ -1,61 +1,33 @@
 # Formatting
 
-The `:std/format` library implements string formatting as specified
-in [SRFI 48](https://srfi.schemers.org/srfi-48/srfi-48.html).
+`:std/format` formats values to strings and ports, with directives that start with `%`, as in C's
+`printf`. They are not the `~` of SRFI 48 any more: `(format "%a" 1)` is `"1"`, and `(format "~a" 1)`
+is an error.
+
+The reference is [src/std/format.md](https://git.cons.io/mighty-gerbils/gerbil/src/branch/master/src/std/format.md),
+beside the source.
 
 ::: tip To use bindings from this module
 (import :std/format)
 :::
 
-## format
-```scheme
-(format fmt . args)
-  fmt   := string
-  args  := mixed values
-
--> string
-```
-
-Formats the arguments to a string using the supplied format specifier.
-
-::: warning Differences with SRFI 48
-- lower-case synonyms for all format specifiers (~a and ~A are equivalent)
-- ~u/~U for unicode hex char print (for #\uXXXX)
-- ~f/~F means "float" and does non-exp fp (C-style %f more or less)
-- ~r/~R means "repr" and works with `:std/misc/repr` and the `:pr` method
-- ~w{spec} does generic fixed width
-- ~! does force-output (inspired by OCaml)
-- not implemented: ~& ~H wtfs
-:::
-
-## fprintf
+## format printf eprintf fprintf
 
 ```scheme
-(fprintf port fmt . args)
-  port  := output-port
-  fmt   := string
-  args  := mixed values
+(format fmt arg ...)        -> string
+(printf fmt arg ...)        ; to (current-output-port)
+(eprintf fmt arg ...)       ; to (current-error-port)
+(fprintf port fmt arg ...)
 ```
 
-Same as [format](#format-2) but outputs to a specific output port.
+| | Writes |
+|---|---|
+| `%a` | as `display` does |
+| `%s` | as `write` does |
+| `%q` | the debug form |
+| `%d` `%x` `%X` `%o` `%b` | an integer, in decimal, hexadecimal, octal or binary |
+| `%f` `%e` `%g` | a real, in fixed point, with an exponent, or the shorter |
+| `%%` | `%` |
 
-## printf
-
-```scheme
-(printf fmt . args)
-  fmt   := string
-  args  := mixed values
-```
-
-
-Same as [fprintf](#fprintf) but with the output port defaulted to `(current-output-port)`
-
-## eprintf
-
-```scheme
-(eprintf fmt . args)
-  fmt   := string
-  args  := mixed values
-```
-
-Same as [fprintf](#fprintf) but with the output port defaulted to `(current-error-port)`
+Flags `- 0 + #` and space, a width and a `.precision` go between the `%` and the letter:
+`(format "%05.1f" 3.14159)` is `"003.1"`. For a new line, write `\n` in the string.

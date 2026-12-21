@@ -36,7 +36,7 @@ Issue a client request to a JSON RPC server at `server-url`,
 calling the JSON-RPC `method` (a string),
 optionally with the given `params` as parameters.
 When transformed by `param-encoder`, the parameters must be transformable by
-[`json-object->string`](../text/json) into a valid JSON array or object or null.
+[`json->string`](../text/json) into a valid JSON array or object or null.
 The given `http-method` is used (`POST` is recommended,
 though `GET` is supported for debugging purposes mainly),
 and the `auth`, `headers`, `cookies` and `ssl-context` are passed to the

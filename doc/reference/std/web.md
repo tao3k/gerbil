@@ -44,7 +44,7 @@ starts rack server listening on *address* and uses *handler* to process requests
   (let (server (start-rack-fastcgi-server! address respond))
     (! server
        (let (value (with-catch values (cut thread-join! server)))
-         (eprintf "fastcgi-server exited: ~a~n" value)
+         (eprintf "fastcgi-server exited: %a\n" value)
          (when (exception? value)
            (display-exception value (current-error-port)))))))
 
@@ -55,7 +55,7 @@ starts rack server listening on *address* and uses *handler* to process requests
   (lambda ()
     (yield "<pre>\n")
     (for ((values key val) env)
-      (yield (format "~a: ~a\n" key val)))
+      (yield (format "%a: %a\n" key val)))
     (yield "</pre>\n")))
 
 (def (main . args)

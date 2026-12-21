@@ -1,4 +1,3 @@
-
 # Port utilities
 ::: tip To use the bindings from this module:
 ```scheme
@@ -6,39 +5,12 @@
 ```
 :::
 
-## copy-port
-```scheme
-(copy-port in out) -> void | error
-
-  in  := input port to read from
-  out := output port to write to
-```
-
-Copy all data from port *in* to port *out*. Signals an error when *in* and *out*
-aren't satisfying `input-port?` and `output-port?`, respectively.
-
-::: tip Examples:
-```scheme
-> (def nums (string-join (map number->string [1 2 3 4 5]) "\n" 'suffix))
-> (call-with-output-file "~/testing/nums.txt"
-    (lambda (out)
-      (call-with-input-string nums
-        (lambda (in) (copy-port in out)))))
-
-$ cat ~/testing/nums.txt    ; unix-like command-line
-1
-2
-3
-4
-5
-
-> (copy-port (current-input-port) (current-output-port))
-hello,
-hello,       ; duplicates what you type at the REPL
-everyone!
-everyone!    ; quit with Ctrl-D
-```
-:::
+In v0.19 `copy-port`, `read-file-string`, `read-file-u8vector` and
+`write-file-string` are no longer exported by this module.
+`read-file-string`, `read-file-u8vector` and `write-file-string` are Gambit
+primitives, available in the prelude without an import; `write-file-string`
+no longer appends a newline. `copy-port` is gone; `io-copy!` in `:std/io`
+copies from a `Reader` to a `Writer`.
 
 ## read-all-as-string
 ```scheme
@@ -48,15 +20,12 @@ everyone!    ; quit with Ctrl-D
 ```
 
 Reads all the contents of port *in*, returning a single string including all
-newline characters. Signals an error when *in* can't be read.
+newline characters, or `""` at end of file. Signals an error when *in* can't be read.
 
 ::: tip Examples:
 ```scheme
-> (import :std/srfi/13)
-> (with-input-from-file "~/dev/gerbil/CHANGELOG.md"
-    (lambda ()
-      (string-take (read-all-as-string (current-input-port)) 80)))
-"### 2-9-2019: Gerbil-v0.15.1\n\nPatch release to support Gambit v4.9.3\n\nDetails:\n-"
+> (call-with-input-string "line one\nline two\n" read-all-as-string)
+"line one\nline two\n"
 ```
 :::
 
@@ -76,12 +45,8 @@ to include these separator characters in the line strings. Signals an error when
 
 ::: tip Examples:
 ```scheme
-> (import :std/srfi/1)
-> (take (call-with-input-file "~/dev/gerbil/README.md" read-all-as-lines) 4)
-("# Gerbil Scheme"
- ""
- "Gerbil is an opinionated dialect of Scheme designed for Systems Programming,"
- "with a state of the art macro and module system on top of the Gambit runtime.")
+> (call-with-input-string "a\nb\n" read-all-as-lines)
+("a" "b")
 
 > (with-input-from-string "aa:bb:cc:dd::ff"
     (lambda () (read-all-as-lines (current-input-port) separator: #\:)))
@@ -89,48 +54,17 @@ to include these separator characters in the line strings. Signals an error when
 ```
 :::
 
-## read-file-string
-```scheme
-(read-file-string path) -> string | error
-
-  path := path to file to read contents from
-```
-
-Reads contents of the file at *path*, returning a single string including all
-newline characters. Signals an error when *path* can't be read.
-
-Note: There is another optional *settings* keyword parameter not shown above,
-but it's not terribly interesting for this file reading procedure. Check section
-`17.7.1 Filesystem devices` of the Gambit Manual if you want to know more.
-
-::: tip Examples:
-```scheme
-$ cat ~/testing/nums.txt    ; unix-like command-line
-1
-2
-3
-4
-5
-
-(map string->number
-     (string-split (read-file-string "~/testing/nums.txt") #\newline))
-(1 2 3 4 5)
-```
-:::
-
 ## read-file-lines
 ```scheme
-(read-file-lines path) -> list | error
+(read-file-lines path-or-settings) -> list | error
 
-  path := path to file to read contents from
+  path-or-settings := path to file to read contents from, or a list of
+                      Gambit port settings
 ```
 
 Reads all lines of the file at *path* as a list of strings. Signals an error
-when *path* can't be read.
-
-Note: There is another optional *settings* keyword parameter not shown above,
-but it's not terribly interesting for this file reading procedure. Check section
-`17.7.1 Filesystem devices` of the Gambit Manual if you want to know more.
+when *path* can't be read. This is Gambit's `read-file-string-list`; see
+section `17.7.1 Filesystem devices` of the Gambit Manual for the settings.
 
 ::: tip Examples:
 ```scheme
@@ -143,6 +77,8 @@ $ cat ~/testing/nums.txt    ; unix-like command-line
 
 > (read-file-lines "~/testing/nums.txt")
 ("1" "2" "3" "4" "5")
+> (map string->number (read-file-lines "~/testing/nums.txt"))
+(1 2 3 4 5)
 
 ;; Advent of code 2018, problem 01a: Sum a file of around 1000 exact integer values.
 $ head -n5 ~/dev/aoc18/01/input.txt
@@ -170,80 +106,25 @@ an error when *in* can't be read.
 
 ::: tip Examples:
 ```scheme
-> (def u8 (call-with-input-file "/path/to/file" read-all-as-u8vector))
-> (u8vector-length u8)
-98526
-```
-:::
-
-## read-file-u8vector
-```scheme
-(read-file-u8vector path settings: [] bufsize: 8192) -> u8vector | error
-
-  path     := path to file to read contents from
-  settings := port settings, defaults to the empty list
-  bufsize  := buffer size, defaults to 8192 bytes
-```
-
-Reads contents of the file at *path*, returning a single u8vector. Signals
-an error when *path* can't be read.
-
-Check section `17.7.1 Filesystem devices` of the Gambit Manual if you want
-to know more about the *settings* parameter.
-
-::: tip Examples:
-```scheme
-> (def u8 (read-file-u8vector "/path/to/file" bufsize: 1024))
-> (u8vector-length u8)
-98526
-```
-:::
-
-## write-file-string
-```scheme
-(write-file-string file string settings: [] newline-ending: #t) -> void | error
-
-  file           := the file to be written to
-  string         := the string to write
-  settings       := Gambit path-settings (default [])
-  newline-ending := append newline if last character is not a newline (default #t)
-```
-
-Write string to file using the `display` procedure. Check section
-[17.7.1 Filesystem devices](http://www.iro.umontreal.ca/~gambit/doc/gambit.html#Filesystem-devices)
-of the Gambit Manual if you want to know more about the `settings` parameter.
-
-::: tip Examples:
-```scheme
-;; write "Hello, world!\n" to /tmp/foo.txt (may overwrite an existing file)
-(write-file-string "/tmp/foo.txt" "Hello, world!")  ; \n is appended automatically
-
-;; by using a path-setting we can append a string to an existing file
-(write-file-string "/tmp/foo.txt" "hi" settings: [append: #t])
-
-;; the file content is now: "Hello, world!\nhi\n"
-
-;; let's append another string without auto-enforcement of a newline ending
-(write-file-string "/tmp/foo.txt" "ho" settings: [append: #t] newline-ending: #f)
-
-;; the final file content is: "Hello, world!\nhi\nho"  ; no trail newline character
+> (call-with-input-u8vector #u8(1 2 3) read-all-as-u8vector)
+#u8(1 2 3)
+> (u8vector-length (call-with-input-file "~/testing/nums.txt" read-all-as-u8vector))
+10
 ```
 :::
 
 ## write-file-lines
 ```scheme
-(write-file-lines file list settings: [] newline-ending: #t) -> void | error
+(write-file-lines path-or-settings list) -> void | error
 
-  file           := the file to be written to
-  list           := list of strings to write
-  settings       := Gambit path-settings (default [])
-  newline-ending := append newline if last character is not a newline (default #t)
+  path-or-settings := the file to be written to, or a list of Gambit port settings
+  list             := list of strings to write
 ```
 
-Write every entry of the list as newline separated line to file using
-the `display`procedure. Check section
+Write every entry of the list to the file, each followed by a newline.
+This is Gambit's `write-file-string-list`; see section
 [17.7.1 Filesystem devices](http://www.iro.umontreal.ca/~gambit/doc/gambit.html#Filesystem-devices)
-of the Gambit Manual if you want to know more about the `settings` parameter.
+of the Gambit Manual for the settings.
 
 ::: tip Examples:
 ```scheme
@@ -252,6 +133,9 @@ of the Gambit Manual if you want to know more about the `settings` parameter.
 $ cat /tmp/foo.txt    ; unix-like command-line
 foo
 bar
+
+;; append with port settings
+(write-file-lines [path: "/tmp/foo.txt" append: #t] ["baz"])
 ```
 :::
 
@@ -275,12 +159,12 @@ Useful before you drop to a REPL, debugger or interactive prompt, or before you 
 ```
 
 Display a string representation of the Scheme `object` as per `write`, then display a line ending as
-per `newline`, using the optional `port` which defaults to `(current-output-port)`.
+per `newline`, using the optional `port` which defaults to `(current-output-port)`, then force the output.
 
 ::: tip Examples:
 ```scheme
 > (writeln ['a 1 "foo"]) ;; response is written, return value is (void), unwritten
-(a 1 \"foo\")
+(a 1 "foo")
 > (with-output (o #f) (writeln '(a 1 "foo") o))
 "(a 1 \"foo\")\n"
 ```
@@ -295,8 +179,9 @@ per `newline`, using the optional `port` which defaults to `(current-output-port
 ```
 
 Write the contents into the port: If it's a string, `display` it;
-if it's a byte array, use `write-u8vector`; if it's a procedure, call it with the port as argument;
-otherwise, throw an error.
+if it's a u8vector, use `write-u8vector`; if it's a procedure, call it with the port as argument;
+otherwise, throw an error. A u8vector needs a byte port, such as a file port:
+writing one to a string port fails.
 
 `output-contents` is notably useful as a helper within a function that
 makes a port available to a consumer, e.g. by creating a port, using it once or several times
@@ -305,7 +190,10 @@ by calling output-contents, then closing it, such as `call-with-output`.
 ::: tip Examples:
 ```scheme
 (def (create-foo contents)
-  (call-with-output-file ["/tmp/foo"] (cut output-contents foo <>)))
+  (call-with-output-file "/tmp/foo" (cut output-contents contents <>)))
+
+> (call-with-output #f (cut output-contents "hi" <>))
+"hi"
 ```
 :::
 
@@ -323,10 +211,11 @@ The `output-spec` is interpreted as follows:
   and the result returned is the final string content of the port;
 - the true value `#t` designates the `(current-output-port)`;
 - a string designates a pathname to be open using `call-with-output-file`;
-- a list designates a list of settings to pass to `call-with-output-file`;
+- a list designates a list of settings to pass to `call-with-output-file`,
+  such as `[path: "/tmp/foo" append: #t]`;
 - other values are invalid (a future version of Gerbil might accept additional values).
 
-The content is handled as per `output-content`: a string is displayed, a byte array is written,
+The content is handled as per `output-contents`: a string is displayed, a byte array is written,
 a procedure is called with the port as argument.
 
 The result returned depends on the specified output:
@@ -344,15 +233,22 @@ text content, and whose output is as often used standalone or transcluded as par
 
 ::: tip Examples:
 ```scheme
-;; pretty printer for a datastructure ms of type my-struct, with optional output-spec o
-(def (pp-my-struct ms (o #f))
+;; printer for a pair p, with optional output-spec o
+(def (pp-pair p (o #f))
   (call-with-output o
     (lambda (port)
-      (display "my-struct { a: " port)
-      (pp-a (my-struct-a ms) port)
-      (display " b: " port)
-      (pp-a (my-struct-b ms) port)
-      (display " }" port))))
+      (display "(" port)
+      (write (car p) port)
+      (display " . " port)
+      (write (cdr p) port)
+      (display ")" port))))
+
+> (pp-pair '(1 . "two"))
+"(1 . \"two\")"
+> (pp-pair '(1 . "two") #t)
+(1 . "two")
+> (call-with-output #f "hello")
+"hello"
 ```
 :::
 
@@ -371,13 +267,16 @@ allowing for seamless resolution of an `output-spec` designator around the inner
 ::: tip Examples:
 ```scheme
 ;; same example as above using with-output
-(def (pp-my-struct ms (o #f))
+(def (pp-pair p (o #f))
   (with-output (o)
-    (display "my-struct { a: " o)
-    (pp-a (my-struct-a ms) o)
-    (display " b: " o)
-    (pp-a (my-struct-b ms) o)
-    (display " }" o)))
+    (display "(" o)
+    (write (car p) o)
+    (display " . " o)
+    (write (cdr p) o)
+    (display ")" o)))
+
+> (with-output (o #f) (writeln '(a 1 "foo") o))
+"(a 1 \"foo\")\n"
 ```
 :::
 
@@ -398,6 +297,15 @@ The `input-spec` is interpreted as follows:
 - other values are invalid (a future version of Gerbil might accept additional values).
 
 The result returned is that of the call to function `f`.
+
+::: tip Examples:
+```scheme
+> (call-with-input "1 2" read)
+1
+> (call-with-input #u8(104 105) read-line)
+"hi"
+```
+:::
 
 `call-with-input` is a good helper for higher-order functions that themselves consume or wrap
 the consumption of a character stream, and whose input is as a complete string or file as it is
@@ -435,6 +343,9 @@ allowing for seamless resolution of an `input-spec` designator around the inner 
     (let* ((a (parse-a-field i))
            (b (parse-b-field i)))
       (make-my-struct a b))))
+
+> (with-input (i "(a b) c") (read i))
+(a b)
 ```
 :::
 
@@ -456,47 +367,20 @@ returns `#t` if that port is at the end of file, or else `#f`.
 ```
 :::
 
-## Port Destructor
+## read-password
 ```scheme
-(defmethod {destroy <port>} close-port)
+(read-password [input (current-input-port)] [output (current-output-port)]
+               prompt: (prompt "Password: ")) -> string
 ```
 
-The module also defines a `destroy` method for ports, so that they can be used
-in `with-destroy` forms and other primitives that use the destroy idiom,
-ensuring that ports will be closed even if an error is signaled somewhere within
-the body.
+Display *prompt* (unless it is `#f`) on *output*, then read a line from the
+terminal *input* without echoing it, showing `*` for each character typed.
+When `TERM` is `dumb` (as in Emacs), the line is read with echo turned off
+instead.
 
 ::: tip Examples:
 ```scheme
-> (define (for-each-dir-entry dir proc)
-    (let ((dir-port (open-directory dir)))
-      (let loop ()
-        (let ((file (read dir-port)))
-          (if (eof-object? file)
-              (close-port dir-port)
-              (begin
-                (proc file)
-                (loop)))))))
-
-;; could also be written like this utilizing with-destroy:
-> (import :std/sugar)
-> (define (for-each-dir-entry dir proc)
-    (let ((dir-port (open-directory dir)))
-      (with-destroy dir-port
-        ;; dir-port will be closed upon exiting this scope
-        (let loop ((file (read dir-port)))
-          (unless (eof-object? file)
-            (proc file)
-            (loop (read dir-port)))))))
-
-> (for-each-dir-entry "/home/username" displayln)
-dev
-downloads
-videos
-documents
-desktop
-pictures
-music
-testing
+> (def pass (read-password))
+Password: ******
 ```
 :::

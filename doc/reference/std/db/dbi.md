@@ -357,8 +357,6 @@ To start with, no catcher.
 
 Now a better `try`.
 
-    (import :std/sugar)
-
     (try
      (sql-txn-begin db)
      (sql-eval-query db "SELECT 1")
