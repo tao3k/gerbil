@@ -134,4 +134,23 @@
                                  (= count 2) (= (cdr p) 1))
                       (error "invalid component write" p count)))))))
           (run-process ["gxi" "-e" (object->string `(add-load-path! ,dir))
-                        "-e" "(import :example)" "-e" "(test)"]))))))
+                        "-e" "(import :example)" "-e" "(test)"]))))
+
+    (test-case "definitions with types and an empty begin work at a nested prompt"
+      ;; the typed definition ends in an empty begin when it is expanded
+      (def output
+        (run-process ["gxi"]
+          coprocess: (lambda (process)
+                       (for-each (lambda (form) (write form process) (newline process))
+                         '((car 1)
+                           (def (f (x : :fixnum)) (fx1+ x))
+                           (begin)
+                           (display (list 'result (f 41)))))
+                       (close-output-port process)
+                       (read-line process #f))
+          stderr-redirection: #t
+          check-status: #f))
+      ;; the first error opens the nested prompt
+      (check (and (string-contains output "1> ") #t) => #t)
+      (check (string-contains output "Ill-formed") => #f)
+      (check (and (string-contains output "(result 42)") #t) => #t))))

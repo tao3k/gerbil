@@ -131,6 +131,8 @@ namespace: #f
 
 (def (__compile-begin% stx)
   (core-ast-case stx ()
+    ;; Gambit rejects an empty begin at a nested prompt, where it isn't at the top level
+    ((_) (__compile-ignore% stx))
     ((_ . body)
      (__SRC (cons 'begin (map __compile body)) stx))))
 
