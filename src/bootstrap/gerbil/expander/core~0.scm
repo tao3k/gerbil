@@ -12,7 +12,16 @@
   (define gx#current-expander-module-prelude (make-parameter '#f))
   (define gx#current-expander-allow-rebind? (make-parameter '#f))
   (define gx#current-expander-compiling? (make-parameter '#f))
-  (define gx#current-compilation-target (make-parameter '#f))
+  (define gx#current-compilation-target (make-parameter 'C))
+  (define gx#current-portable-fixnums? (make-parameter '#f))
+  (define gx#portable-fixnum?
+    (lambda (_%x237520%_)
+      (if (fixnum? _%x237520%_)
+          (let ((_%max237522%_ (macro-max-fixnum32)))
+            (if (##fx>= _%x237520%_ (fxnot _%max237522%_))
+                (fx<= _%x237520%_ _%max237522%_)
+                '#f))
+          '#f)))
   (define gx#expander-context::t
     (##fast-call
      make-class-type
@@ -25,8 +34,8 @@
   (define gx#expander-context?
     (##fast-call __make-class-predicate gx#expander-context::t))
   (define gx#make-expander-context
-    (lambda _%$args236754%_
-      (##apply make-instance gx#expander-context::t _%$args236754%_)))
+    (lambda _%$args237517%_
+      (##apply make-instance gx#expander-context::t _%$args237517%_)))
   (define gx#expander-context-id
     (##fast-call __make-class-slot-accessor gx#expander-context::t 'id))
   (define gx#expander-context-table
@@ -67,8 +76,8 @@
   (define gx#root-context?
     (##fast-call __make-class-predicate gx#root-context::t))
   (define gx#make-root-context
-    (lambda _%$args236751%_
-      (##apply make-instance gx#root-context::t _%$args236751%_)))
+    (lambda _%$args237514%_
+      (##apply make-instance gx#root-context::t _%$args237514%_)))
   (define gx#root-context-id
     (##fast-call __make-class-slot-accessor gx#root-context::t 'id))
   (define gx#root-context-table
@@ -103,8 +112,8 @@
   (define gx#phi-context?
     (##fast-call __make-class-predicate gx#phi-context::t))
   (define gx#make-phi-context
-    (lambda _%$args236748%_
-      (##apply make-instance gx#phi-context::t _%$args236748%_)))
+    (lambda _%$args237511%_
+      (##apply make-instance gx#phi-context::t _%$args237511%_)))
   (define gx#phi-context-super
     (##fast-call __make-class-slot-accessor gx#phi-context::t 'super))
   (define gx#phi-context-up
@@ -163,8 +172,8 @@
   (define gx#top-context?
     (##fast-call __make-class-predicate gx#top-context::t))
   (define gx#make-top-context
-    (lambda _%$args236745%_
-      (##apply make-instance gx#top-context::t _%$args236745%_)))
+    (lambda _%$args237508%_
+      (##apply make-instance gx#top-context::t _%$args237508%_)))
   (define gx#top-context-id
     (##fast-call __make-class-slot-accessor gx#top-context::t 'id))
   (define gx#top-context-table
@@ -223,8 +232,8 @@
   (define gx#module-context?
     (##fast-call __make-class-predicate gx#module-context::t))
   (define gx#make-module-context
-    (lambda _%$args236742%_
-      (##apply make-instance gx#module-context::t _%$args236742%_)))
+    (lambda _%$args237505%_
+      (##apply make-instance gx#module-context::t _%$args237505%_)))
   (define gx#module-context-ns
     (##fast-call __make-class-slot-accessor gx#module-context::t 'ns))
   (define gx#module-context-path
@@ -390,8 +399,8 @@
   (define gx#prelude-context?
     (##fast-call __make-class-predicate gx#prelude-context::t))
   (define gx#make-prelude-context
-    (lambda _%$args236739%_
-      (##apply make-instance gx#prelude-context::t _%$args236739%_)))
+    (lambda _%$args237502%_
+      (##apply make-instance gx#prelude-context::t _%$args237502%_)))
   (define gx#prelude-context-path
     (##fast-call __make-class-slot-accessor gx#prelude-context::t 'path))
   (define gx#prelude-context-import
@@ -513,8 +522,8 @@
   (define gx#local-context?
     (##fast-call __make-class-predicate gx#local-context::t))
   (define gx#make-local-context
-    (lambda _%$args236736%_
-      (##apply make-instance gx#local-context::t _%$args236736%_)))
+    (lambda _%$args237499%_
+      (##apply make-instance gx#local-context::t _%$args237499%_)))
   (define gx#local-context-id
     (##fast-call __make-class-slot-accessor gx#local-context::t 'id))
   (define gx#local-context-table
@@ -574,69 +583,69 @@
      gx#local-context::t
      'down))
   (define gx#phi-context:::init!__%
-    (lambda (_%self236687%_ _%id236688%_ _%super236689%_ _%view236690%_)
-      (let ((_%self236700%_ _%self236687%_))
-        (if (##fx< '3 (##structure-length _%self236700%_))
+    (lambda (_%self237450%_ _%id237451%_ _%super237452%_ _%view237453%_)
+      (let ((_%self237463%_ _%self237450%_))
+        (if (##fx< '3 (##structure-length _%self237463%_))
             (begin
               (##unchecked-structure-set!
-               _%self236700%_
-               _%id236688%_
+               _%self237463%_
+               _%id237451%_
                '1
                '#f
                '#f)
               (##unchecked-structure-set!
-               _%self236700%_
-               (let ((_%$e236712%_ _%view236690%_))
-                 (if _%$e236712%_
-                     _%$e236712%_
+               _%self237463%_
+               (let ((_%$e237475%_ _%view237453%_))
+                 (if _%$e237475%_
+                     _%$e237475%_
                      (##fast-call make-symbolic-table__% '#f '0)))
                '2
                '#f
                '#f)
               (##unchecked-structure-set!
-               _%self236700%_
-               _%super236689%_
+               _%self237463%_
+               _%super237452%_
                '3
                '#f
                '#f)
               '#!void)
             (error '"struct-instance-init!: too many arguments for struct"
-                   _%self236700%_
+                   _%self237463%_
                    '3
-                   (##structure-length _%self236700%_))))))
+                   (##structure-length _%self237463%_))))))
   (define gx#phi-context:::init!__0
-    (lambda (_%self236718%_ _%id236719%_)
-      (let* ((_%super236721%_ (gx#current-expander-context))
-             (_%view236723%_ '#f))
+    (lambda (_%self237481%_ _%id237482%_)
+      (let* ((_%super237484%_ (gx#current-expander-context))
+             (_%view237486%_ '#f))
         (gx#phi-context:::init!__%
-         _%self236718%_
-         _%id236719%_
-         _%super236721%_
-         _%view236723%_))))
+         _%self237481%_
+         _%id237482%_
+         _%super237484%_
+         _%view237486%_))))
   (define gx#phi-context:::init!__1
-    (lambda (_%self236725%_ _%id236726%_ _%super236727%_)
-      (let ((_%view236729%_ '#f))
+    (lambda (_%self237488%_ _%id237489%_ _%super237490%_)
+      (let ((_%view237492%_ '#f))
         (gx#phi-context:::init!__%
-         _%self236725%_
-         _%id236726%_
-         _%super236727%_
-         _%view236729%_))))
+         _%self237488%_
+         _%id237489%_
+         _%super237490%_
+         _%view237492%_))))
   (define gx#phi-context:::init!
-    (lambda (_g236796_
-             _g236797_
+    (lambda (_g237565_
+             _g237566_
              #!optional
-             (_g236798_ '#!missing-argument)
-             (_g236799_ '#!missing-argument))
-      (cond ((##eq? _g236798_ '#!missing-argument)
-             (gx#phi-context:::init!__0 _g236796_ _g236797_))
-            ((##eq? _g236799_ '#!missing-argument)
-             (gx#phi-context:::init!__1 _g236796_ _g236797_ _g236798_))
+             (_g237567_ '#!missing-argument)
+             (_g237568_ '#!missing-argument))
+      (cond ((##eq? _g237567_ '#!missing-argument)
+             (gx#phi-context:::init!__0 _g237565_ _g237566_))
+            ((##eq? _g237568_ '#!missing-argument)
+             (gx#phi-context:::init!__1 _g237565_ _g237566_ _g237567_))
             (else
              (gx#phi-context:::init!__%
-              _g236796_
-              _g236797_
-              _g236798_
-              _g236799_)))))
+              _g237565_
+              _g237566_
+              _g237567_
+              _g237568_)))))
   (##fast-call
    bind-method!__%
    gx#phi-context::t
@@ -644,51 +653,51 @@
    gx#phi-context:::init!
    '#f)
   (define gx#local-context:::init!__%
-    (lambda (_%self236526%_ _%super236527%_)
-      (let* ((_%self236537%_ _%self236526%_)
-             (_%id236549%_ (##gensym 'L))
-             (_%table236551%_
-              (if _%super236527%_
+    (lambda (_%self237289%_ _%super237290%_)
+      (let* ((_%self237300%_ _%self237289%_)
+             (_%id237312%_ (##gensym 'L))
+             (_%table237314%_
+              (if _%super237290%_
                   (##fast-call
                    gx#make-local-view__0
-                   _%id236549%_
-                   (##unchecked-structure-ref _%super236527%_ '2 '#f '#f)
-                   _%super236527%_)
+                   _%id237312%_
+                   (##unchecked-structure-ref _%super237290%_ '2 '#f '#f)
+                   _%super237290%_)
                   (##fast-call make-symbolic-table__% '#f '0))))
-        (if (##fx< '3 (##structure-length _%self236537%_))
+        (if (##fx< '3 (##structure-length _%self237300%_))
             (begin
               (##unchecked-structure-set!
-               _%self236537%_
-               _%id236549%_
+               _%self237300%_
+               _%id237312%_
                '1
                '#f
                '#f)
               (##unchecked-structure-set!
-               _%self236537%_
-               _%table236551%_
+               _%self237300%_
+               _%table237314%_
                '2
                '#f
                '#f)
               (##unchecked-structure-set!
-               _%self236537%_
-               _%super236527%_
+               _%self237300%_
+               _%super237290%_
                '3
                '#f
                '#f)
               '#!void)
             (error '"struct-instance-init!: too many arguments for struct"
-                   _%self236537%_
+                   _%self237300%_
                    '3
-                   (##structure-length _%self236537%_))))))
+                   (##structure-length _%self237300%_))))))
   (define gx#local-context:::init!__0
-    (lambda (_%self236557%_)
-      (let ((_%super236559%_ (gx#current-expander-context)))
-        (gx#local-context:::init!__% _%self236557%_ _%super236559%_))))
+    (lambda (_%self237320%_)
+      (let ((_%super237322%_ (gx#current-expander-context)))
+        (gx#local-context:::init!__% _%self237320%_ _%super237322%_))))
   (define gx#local-context:::init!
-    (lambda (_g236800_ #!optional (_g236801_ '#!missing-argument))
-      (cond ((##eq? _g236801_ '#!missing-argument)
-             (gx#local-context:::init!__0 _g236800_))
-            (else (gx#local-context:::init!__% _g236800_ _g236801_)))))
+    (lambda (_g237569_ #!optional (_g237570_ '#!missing-argument))
+      (cond ((##eq? _g237570_ '#!missing-argument)
+             (gx#local-context:::init!__0 _g237569_))
+            (else (gx#local-context:::init!__% _g237569_ _g237570_)))))
   (##fast-call
    bind-method!__%
    gx#local-context::t
@@ -706,8 +715,8 @@
      ':init!))
   (define gx#binding? (##fast-call __make-class-predicate gx#binding::t))
   (define gx#make-binding
-    (lambda _%$args236400%_
-      (##apply make-instance gx#binding::t _%$args236400%_)))
+    (lambda _%$args237163%_
+      (##apply make-instance gx#binding::t _%$args237163%_)))
   (define gx#binding-id
     (##fast-call __make-class-slot-accessor gx#binding::t 'id))
   (define gx#binding-key
@@ -747,11 +756,11 @@
      gx#binding::t
      'properties))
   (define gx#binding:::init!
-    (lambda (_%self236374%_ _%id236375%_ _%key236376%_ _%phi236377%_)
-      (let ((_%self236387%_ _%self236374%_))
-        (##unchecked-structure-set! _%self236387%_ _%id236375%_ '1 '#f '#f)
-        (##unchecked-structure-set! _%self236387%_ _%key236376%_ '2 '#f '#f)
-        (##unchecked-structure-set! _%self236387%_ _%phi236377%_ '3 '#f '#f))))
+    (lambda (_%self237137%_ _%id237138%_ _%key237139%_ _%phi237140%_)
+      (let ((_%self237150%_ _%self237137%_))
+        (##unchecked-structure-set! _%self237150%_ _%id237138%_ '1 '#f '#f)
+        (##unchecked-structure-set! _%self237150%_ _%key237139%_ '2 '#f '#f)
+        (##unchecked-structure-set! _%self237150%_ _%phi237140%_ '3 '#f '#f))))
   (##fast-call bind-method!__% gx#binding::t ':init! gx#binding:::init! '#f)
   (define gx#runtime-binding::t
     (##fast-call
@@ -765,8 +774,8 @@
   (define gx#runtime-binding?
     (##fast-call __make-class-predicate gx#runtime-binding::t))
   (define gx#make-runtime-binding
-    (lambda _%$args236249%_
-      (##apply make-instance gx#runtime-binding::t _%$args236249%_)))
+    (lambda _%$args237012%_
+      (##apply make-instance gx#runtime-binding::t _%$args237012%_)))
   (define gx#runtime-binding-type
     (##fast-call __make-class-slot-accessor gx#runtime-binding::t 'type))
   (define gx#runtime-binding-macro
@@ -877,8 +886,8 @@
   (define gx#local-binding?
     (##fast-call __make-class-predicate gx#local-binding::t))
   (define gx#make-local-binding
-    (lambda _%$args236246%_
-      (##apply make-instance gx#local-binding::t _%$args236246%_)))
+    (lambda _%$args237009%_
+      (##apply make-instance gx#local-binding::t _%$args237009%_)))
   (define gx#local-binding-id
     (##fast-call __make-class-slot-accessor gx#local-binding::t 'id))
   (define gx#local-binding-key
@@ -977,8 +986,8 @@
   (define gx#top-binding?
     (##fast-call __make-class-predicate gx#top-binding::t))
   (define gx#make-top-binding
-    (lambda _%$args236243%_
-      (##apply make-instance gx#top-binding::t _%$args236243%_)))
+    (lambda _%$args237006%_
+      (##apply make-instance gx#top-binding::t _%$args237006%_)))
   (define gx#top-binding-id
     (##fast-call __make-class-slot-accessor gx#top-binding::t 'id))
   (define gx#top-binding-key
@@ -1062,8 +1071,8 @@
   (define gx#module-binding?
     (##fast-call __make-class-predicate gx#module-binding::t))
   (define gx#make-module-binding
-    (lambda _%$args236240%_
-      (##apply make-instance gx#module-binding::t _%$args236240%_)))
+    (lambda _%$args237003%_
+      (##apply make-instance gx#module-binding::t _%$args237003%_)))
   (define gx#module-binding-context
     (##fast-call __make-class-slot-accessor gx#module-binding::t 'context))
   (define gx#module-binding-id
@@ -1185,8 +1194,8 @@
   (define gx#extern-binding?
     (##fast-call __make-class-predicate gx#extern-binding::t))
   (define gx#make-extern-binding
-    (lambda _%$args236237%_
-      (##apply make-instance gx#extern-binding::t _%$args236237%_)))
+    (lambda _%$args237000%_
+      (##apply make-instance gx#extern-binding::t _%$args237000%_)))
   (define gx#extern-binding-id
     (##fast-call __make-class-slot-accessor gx#extern-binding::t 'id))
   (define gx#extern-binding-key
@@ -1304,18 +1313,18 @@
    gx#top-binding:::init!
    '#f)
   (define gx#module-binding:::init!
-    (lambda (_%self235844%_
-             _%id235845%_
-             _%key235846%_
-             _%phi235847%_
-             _%ctx235848%_)
-      (let ((_%self235858%_ _%self235844%_))
+    (lambda (_%self236607%_
+             _%id236608%_
+             _%key236609%_
+             _%phi236610%_
+             _%ctx236611%_)
+      (let ((_%self236621%_ _%self236607%_))
         (gx#binding:::init!
-         _%self235858%_
-         _%id235845%_
-         _%key235846%_
-         _%phi235847%_)
-        (##unchecked-structure-set! _%self235858%_ _%ctx235848%_ '8 '#f '#f))))
+         _%self236621%_
+         _%id236608%_
+         _%key236609%_
+         _%phi236610%_)
+        (##unchecked-structure-set! _%self236621%_ _%ctx236611%_ '8 '#f '#f))))
   (##fast-call
    bind-method!__%
    gx#module-binding::t
@@ -1341,8 +1350,8 @@
   (define gx#syntax-binding?
     (##fast-call __make-class-predicate gx#syntax-binding::t))
   (define gx#make-syntax-binding
-    (lambda _%$args235597%_
-      (##apply make-instance gx#syntax-binding::t _%$args235597%_)))
+    (lambda _%$args236360%_
+      (##apply make-instance gx#syntax-binding::t _%$args236360%_)))
   (define gx#syntax-binding-e
     (##fast-call __make-class-slot-accessor gx#syntax-binding::t 'e))
   (define gx#syntax-binding-id
@@ -1416,8 +1425,8 @@
   (define gx#import-binding?
     (##fast-call __make-class-predicate gx#import-binding::t))
   (define gx#make-import-binding
-    (lambda _%$args235594%_
-      (##apply make-instance gx#import-binding::t _%$args235594%_)))
+    (lambda _%$args236357%_
+      (##apply make-instance gx#import-binding::t _%$args236357%_)))
   (define gx#import-binding-e
     (##fast-call __make-class-slot-accessor gx#import-binding::t 'e))
   (define gx#import-binding-context
@@ -1519,8 +1528,8 @@
   (define gx#alias-binding?
     (##fast-call __make-class-predicate gx#alias-binding::t))
   (define gx#make-alias-binding
-    (lambda _%$args235591%_
-      (##apply make-instance gx#alias-binding::t _%$args235591%_)))
+    (lambda _%$args236354%_
+      (##apply make-instance gx#alias-binding::t _%$args236354%_)))
   (define gx#alias-binding-e
     (##fast-call __make-class-slot-accessor gx#alias-binding::t 'e))
   (define gx#alias-binding-id
@@ -1574,18 +1583,18 @@
      gx#alias-binding::t
      'properties))
   (define gx#syntax-binding:::init!
-    (lambda (_%self235564%_
-             _%id235565%_
-             _%key235566%_
-             _%phi235567%_
-             _%e235568%_)
-      (let ((_%self235578%_ _%self235564%_))
+    (lambda (_%self236327%_
+             _%id236328%_
+             _%key236329%_
+             _%phi236330%_
+             _%e236331%_)
+      (let ((_%self236341%_ _%self236327%_))
         (gx#binding:::init!
-         _%self235578%_
-         _%id235565%_
-         _%key235566%_
-         _%phi235567%_)
-        (##unchecked-structure-set! _%self235578%_ _%e235568%_ '5 '#f '#f))))
+         _%self236341%_
+         _%id236328%_
+         _%key236329%_
+         _%phi236330%_)
+        (##unchecked-structure-set! _%self236341%_ _%e236331%_ '5 '#f '#f))))
   (##fast-call
    bind-method!__%
    gx#syntax-binding::t
@@ -1593,24 +1602,24 @@
    gx#syntax-binding:::init!
    '#f)
   (define gx#import-binding:::init!
-    (lambda (_%self235413%_
-             _%id235414%_
-             _%key235415%_
-             _%phi235416%_
-             _%e235417%_
-             _%ctx235418%_
-             _%weak?235419%_)
-      (let ((_%self235429%_ _%self235413%_))
+    (lambda (_%self236176%_
+             _%id236177%_
+             _%key236178%_
+             _%phi236179%_
+             _%e236180%_
+             _%ctx236181%_
+             _%weak?236182%_)
+      (let ((_%self236192%_ _%self236176%_))
         (gx#binding:::init!
-         _%self235429%_
-         _%id235414%_
-         _%key235415%_
-         _%phi235416%_)
-        (##unchecked-structure-set! _%self235429%_ _%e235417%_ '5 '#f '#f)
-        (##unchecked-structure-set! _%self235429%_ _%ctx235418%_ '6 '#f '#f)
+         _%self236192%_
+         _%id236177%_
+         _%key236178%_
+         _%phi236179%_)
+        (##unchecked-structure-set! _%self236192%_ _%e236180%_ '5 '#f '#f)
+        (##unchecked-structure-set! _%self236192%_ _%ctx236181%_ '6 '#f '#f)
         (##unchecked-structure-set!
-         _%self235429%_
-         _%weak?235419%_
+         _%self236192%_
+         _%weak?236182%_
          '7
          '#f
          '#f))))
@@ -1621,18 +1630,18 @@
    gx#import-binding:::init!
    '#f)
   (define gx#alias-binding:::init!
-    (lambda (_%self235264%_
-             _%id235265%_
-             _%key235266%_
-             _%phi235267%_
-             _%e235268%_)
-      (let ((_%self235278%_ _%self235264%_))
+    (lambda (_%self236027%_
+             _%id236028%_
+             _%key236029%_
+             _%phi236030%_
+             _%e236031%_)
+      (let ((_%self236041%_ _%self236027%_))
         (gx#binding:::init!
-         _%self235278%_
-         _%id235265%_
-         _%key235266%_
-         _%phi235267%_)
-        (##unchecked-structure-set! _%self235278%_ _%e235268%_ '5 '#f '#f))))
+         _%self236041%_
+         _%id236028%_
+         _%key236029%_
+         _%phi236030%_)
+        (##unchecked-structure-set! _%self236041%_ _%e236031%_ '5 '#f '#f))))
   (##fast-call
    bind-method!__%
    gx#alias-binding::t
@@ -1650,8 +1659,8 @@
      '#f))
   (define gx#expander? (##fast-call __make-class-predicate gx#expander::t))
   (define gx#make-expander
-    (lambda _%$args235139%_
-      (##apply make-instance gx#expander::t _%$args235139%_)))
+    (lambda _%$args235902%_
+      (##apply make-instance gx#expander::t _%$args235902%_)))
   (define gx#expander-e
     (##fast-call __make-class-slot-accessor gx#expander::t 'e))
   (define gx#expander-e-set!
@@ -1672,8 +1681,8 @@
   (define gx#core-expander?
     (##fast-call __make-class-predicate gx#core-expander::t))
   (define gx#make-core-expander
-    (lambda _%$args235136%_
-      (##apply make-instance gx#core-expander::t _%$args235136%_)))
+    (lambda _%$args235899%_
+      (##apply make-instance gx#core-expander::t _%$args235899%_)))
   (define gx#core-expander-id
     (##fast-call __make-class-slot-accessor gx#core-expander::t 'id))
   (define gx#core-expander-compile-top
@@ -1716,8 +1725,8 @@
   (define gx#expression-form?
     (##fast-call __make-class-predicate gx#expression-form::t))
   (define gx#make-expression-form
-    (lambda _%$args235133%_
-      (##apply make-instance gx#expression-form::t _%$args235133%_)))
+    (lambda _%$args235896%_
+      (##apply make-instance gx#expression-form::t _%$args235896%_)))
   (define gx#expression-form-e
     (##fast-call __make-class-slot-accessor gx#expression-form::t 'e))
   (define gx#expression-form-id
@@ -1772,8 +1781,8 @@
   (define gx#special-form?
     (##fast-call __make-class-predicate gx#special-form::t))
   (define gx#make-special-form
-    (lambda _%$args235130%_
-      (##apply make-instance gx#special-form::t _%$args235130%_)))
+    (lambda _%$args235893%_
+      (##apply make-instance gx#special-form::t _%$args235893%_)))
   (define gx#special-form-e
     (##fast-call __make-class-slot-accessor gx#special-form::t 'e))
   (define gx#special-form-id
@@ -1816,8 +1825,8 @@
   (define gx#definition-form?
     (##fast-call __make-class-predicate gx#definition-form::t))
   (define gx#make-definition-form
-    (lambda _%$args235127%_
-      (##apply make-instance gx#definition-form::t _%$args235127%_)))
+    (lambda _%$args235890%_
+      (##apply make-instance gx#definition-form::t _%$args235890%_)))
   (define gx#definition-form-e
     (##fast-call __make-class-slot-accessor gx#definition-form::t 'e))
   (define gx#definition-form-id
@@ -1872,8 +1881,8 @@
   (define gx#top-special-form?
     (##fast-call __make-class-predicate gx#top-special-form::t))
   (define gx#make-top-special-form
-    (lambda _%$args235124%_
-      (##apply make-instance gx#top-special-form::t _%$args235124%_)))
+    (lambda _%$args235887%_
+      (##apply make-instance gx#top-special-form::t _%$args235887%_)))
   (define gx#top-special-form-e
     (##fast-call __make-class-slot-accessor gx#top-special-form::t 'e))
   (define gx#top-special-form-id
@@ -1934,8 +1943,8 @@
   (define gx#module-special-form?
     (##fast-call __make-class-predicate gx#module-special-form::t))
   (define gx#make-module-special-form
-    (lambda _%$args235121%_
-      (##apply make-instance gx#module-special-form::t _%$args235121%_)))
+    (lambda _%$args235884%_
+      (##apply make-instance gx#module-special-form::t _%$args235884%_)))
   (define gx#module-special-form-e
     (##fast-call __make-class-slot-accessor gx#module-special-form::t 'e))
   (define gx#module-special-form-id
@@ -1996,8 +2005,8 @@
   (define gx#feature-expander?
     (##fast-call __make-class-predicate gx#feature-expander::t))
   (define gx#make-feature-expander
-    (lambda _%$args235118%_
-      (##apply make-instance gx#feature-expander::t _%$args235118%_)))
+    (lambda _%$args235881%_
+      (##apply make-instance gx#feature-expander::t _%$args235881%_)))
   (define gx#feature-expander-e
     (##fast-call __make-class-slot-accessor gx#feature-expander::t 'e))
   (define gx#feature-expander-e-set!
@@ -2024,8 +2033,8 @@
   (define gx#private-feature-expander?
     (##fast-call __make-class-predicate gx#private-feature-expander::t))
   (define gx#make-private-feature-expander
-    (lambda _%$args235115%_
-      (##apply make-instance gx#private-feature-expander::t _%$args235115%_)))
+    (lambda _%$args235878%_
+      (##apply make-instance gx#private-feature-expander::t _%$args235878%_)))
   (define gx#private-feature-expander-e
     (##fast-call __make-class-slot-accessor gx#private-feature-expander::t 'e))
   (define gx#private-feature-expander-e-set!
@@ -2052,8 +2061,8 @@
   (define gx#reserved-expander?
     (##fast-call __make-class-predicate gx#reserved-expander::t))
   (define gx#make-reserved-expander
-    (lambda _%$args235112%_
-      (##apply make-instance gx#reserved-expander::t _%$args235112%_)))
+    (lambda _%$args235875%_
+      (##apply make-instance gx#reserved-expander::t _%$args235875%_)))
   (define gx#reserved-expander-e
     (##fast-call __make-class-slot-accessor gx#reserved-expander::t 'e))
   (define gx#reserved-expander-e-set!
@@ -2080,8 +2089,8 @@
   (define gx#macro-expander?
     (##fast-call __make-class-predicate gx#macro-expander::t))
   (define gx#make-macro-expander
-    (lambda _%$args235109%_
-      (##apply make-instance gx#macro-expander::t _%$args235109%_)))
+    (lambda _%$args235872%_
+      (##apply make-instance gx#macro-expander::t _%$args235872%_)))
   (define gx#macro-expander-e
     (##fast-call __make-class-slot-accessor gx#macro-expander::t 'e))
   (define gx#macro-expander-e-set!
@@ -2102,8 +2111,8 @@
   (define gx#rename-macro-expander?
     (##fast-call __make-class-predicate gx#rename-macro-expander::t))
   (define gx#make-rename-macro-expander
-    (lambda _%$args235106%_
-      (##apply make-instance gx#rename-macro-expander::t _%$args235106%_)))
+    (lambda _%$args235869%_
+      (##apply make-instance gx#rename-macro-expander::t _%$args235869%_)))
   (define gx#rename-macro-expander-e
     (##fast-call __make-class-slot-accessor gx#rename-macro-expander::t 'e))
   (define gx#rename-macro-expander-e-set!
@@ -2130,8 +2139,8 @@
   (define gx#user-expander?
     (##fast-call __make-class-predicate gx#user-expander::t))
   (define gx#make-user-expander
-    (lambda _%$args235103%_
-      (##apply make-instance gx#user-expander::t _%$args235103%_)))
+    (lambda _%$args235866%_
+      (##apply make-instance gx#user-expander::t _%$args235866%_)))
   (define gx#user-expander-context
     (##fast-call __make-class-slot-accessor gx#user-expander::t 'context))
   (define gx#user-expander-phi
@@ -2177,8 +2186,8 @@
   (define gx#expander-mark?
     (##fast-call __make-class-predicate gx#expander-mark::t))
   (define gx#make-expander-mark
-    (lambda _%$args235100%_
-      (##apply make-instance gx#expander-mark::t _%$args235100%_)))
+    (lambda _%$args235863%_
+      (##apply make-instance gx#expander-mark::t _%$args235863%_)))
   (define gx#expander-mark-subst
     (##fast-call __make-class-slot-accessor gx#expander-mark::t 'subst))
   (define gx#expander-mark-context
@@ -2233,17 +2242,17 @@
      gx#expander-mark::t
      'trace))
   (define gx#raise-syntax-error
-    (lambda (_%ctx235084%_ _%message235085%_ _%stx235086%_ . _%details235087%_)
-      (let ((_%ctx235098%_
-             (let ((_%$e235089%_ _%ctx235084%_))
-               (if _%$e235089%_
-                   _%$e235089%_
-                   (let ((_%$e235092%_ (gx#core-context-top__0)))
-                     (if _%$e235092%_
-                         (let ((_%ctx235095%_ _%$e235092%_))
+    (lambda (_%ctx235847%_ _%message235848%_ _%stx235849%_ . _%details235850%_)
+      (let ((_%ctx235861%_
+             (let ((_%$e235852%_ _%ctx235847%_))
+               (if _%$e235852%_
+                   _%$e235852%_
+                   (let ((_%$e235855%_ (gx#core-context-top__0)))
+                     (if _%$e235855%_
+                         (let ((_%ctx235858%_ _%$e235855%_))
                            (list 'expand
                                  (##structure-ref
-                                  _%ctx235095%_
+                                  _%ctx235858%_
                                   '1
                                   gx#expander-context::t
                                   '#f)))
@@ -2252,861 +2261,861 @@
          raise
          (##fast-call
           make-syntax-error
-          _%message235085%_
-          (cons _%stx235086%_ _%details235087%_)
-          _%ctx235098%_
+          _%message235848%_
+          (cons _%stx235849%_ _%details235850%_)
+          _%ctx235861%_
           (gx#current-expander-context)
           (gx#current-expander-marks)
           (gx#current-expander-phi))))))
   (define gx#eval-syntax__%
-    (lambda (_%stx235071%_ _%expression?235072%_)
+    (lambda (_%stx235834%_ _%expression?235835%_)
       (gx#eval-syntax*
-       (gx#core-expand__% _%stx235071%_ _%expression?235072%_))))
+       (gx#core-expand__% _%stx235834%_ _%expression?235835%_))))
   (define gx#eval-syntax__0
-    (lambda (_%stx235077%_)
-      (let ((_%expression?235079%_ '#f))
-        (gx#eval-syntax__% _%stx235077%_ _%expression?235079%_))))
+    (lambda (_%stx235840%_)
+      (let ((_%expression?235842%_ '#f))
+        (gx#eval-syntax__% _%stx235840%_ _%expression?235842%_))))
   (define gx#eval-syntax
-    (lambda (_g236802_ #!optional (_g236803_ '#!missing-argument))
-      (cond ((##eq? _g236803_ '#!missing-argument)
-             (gx#eval-syntax__0 _g236802_))
-            (else (gx#eval-syntax__% _g236802_ _g236803_)))))
+    (lambda (_g237571_ #!optional (_g237572_ '#!missing-argument))
+      (cond ((##eq? _g237572_ '#!missing-argument)
+             (gx#eval-syntax__0 _g237571_))
+            (else (gx#eval-syntax__% _g237571_ _g237572_)))))
   (define gx#eval-syntax+1__%
-    (lambda (_%stx235056%_ _%expression?235057%_)
+    (lambda (_%stx235819%_ _%expression?235820%_)
       (##fast-call
        call-with-parameters__1
-       (lambda () (gx#eval-syntax__% _%stx235056%_ _%expression?235057%_))
+       (lambda () (gx#eval-syntax__% _%stx235819%_ _%expression?235820%_))
        gx#current-expander-phi
        (fx+ (gx#current-expander-phi) '1))))
   (define gx#eval-syntax+1__0
-    (lambda (_%stx235063%_)
-      (let ((_%expression?235065%_ '#f))
-        (gx#eval-syntax+1__% _%stx235063%_ _%expression?235065%_))))
+    (lambda (_%stx235826%_)
+      (let ((_%expression?235828%_ '#f))
+        (gx#eval-syntax+1__% _%stx235826%_ _%expression?235828%_))))
   (define gx#eval-syntax+1
-    (lambda (_g236804_ #!optional (_g236805_ '#!missing-argument))
-      (cond ((##eq? _g236805_ '#!missing-argument)
-             (gx#eval-syntax+1__0 _g236804_))
-            (else (gx#eval-syntax+1__% _g236804_ _g236805_)))))
+    (lambda (_g237573_ #!optional (_g237574_ '#!missing-argument))
+      (cond ((##eq? _g237574_ '#!missing-argument)
+             (gx#eval-syntax+1__0 _g237573_))
+            (else (gx#eval-syntax+1__% _g237573_ _g237574_)))))
   (define gx#eval-expression+1
-    (lambda (_%stx235053%_) (gx#eval-syntax+1__% _%stx235053%_ '#t)))
+    (lambda (_%stx235816%_) (gx#eval-syntax+1__% _%stx235816%_ '#t)))
   (define gx#eval-syntax*
-    (lambda (_%stx235051%_)
+    (lambda (_%stx235814%_)
       ((gx#current-expander-eval)
-       ((gx#current-expander-compile) _%stx235051%_))))
+       ((gx#current-expander-compile) _%stx235814%_))))
   (define gx#core-expand__%
-    (lambda (_%stx235034%_ _%expression?235035%_)
-      (letrec ((_%expand235037%_
+    (lambda (_%stx235797%_ _%expression?235798%_)
+      (letrec ((_%expand235800%_
                 (lambda ()
-                  (if _%expression?235035%_
-                      (gx#core-expand-expression _%stx235034%_)
-                      (gx#core-expand-top _%stx235034%_)))))
+                  (if _%expression?235798%_
+                      (gx#core-expand-expression _%stx235797%_)
+                      (gx#core-expand-top _%stx235797%_)))))
         (if (gx#current-local-index)
-            (_%expand235037%_)
+            (_%expand235800%_)
             (##fast-call
              call-with-parameters__1
-             (lambda () (_%expand235037%_))
+             (lambda () (_%expand235800%_))
              gx#current-local-index
              (##fast-call gx#make-local-index))))))
   (define gx#core-expand__0
-    (lambda (_%stx235044%_)
-      (let ((_%expression?235046%_ '#f))
-        (gx#core-expand__% _%stx235044%_ _%expression?235046%_))))
+    (lambda (_%stx235807%_)
+      (let ((_%expression?235809%_ '#f))
+        (gx#core-expand__% _%stx235807%_ _%expression?235809%_))))
   (define gx#core-expand
-    (lambda (_g236806_ #!optional (_g236807_ '#!missing-argument))
-      (cond ((##eq? _g236807_ '#!missing-argument)
-             (gx#core-expand__0 _g236806_))
-            (else (gx#core-expand__% _g236806_ _g236807_)))))
+    (lambda (_g237575_ #!optional (_g237576_ '#!missing-argument))
+      (cond ((##eq? _g237576_ '#!missing-argument)
+             (gx#core-expand__0 _g237575_))
+            (else (gx#core-expand__% _g237575_ _g237576_)))))
   (define gx#core-expand-top
-    (lambda (_%stx235001%_)
-      (let* ((_%stx235003%_ (gx#core-expand*__0 _%stx235001%_))
-             (_%$%e235004235011%_ _%stx235003%_)
-             (_%$%E235006235015%_
-              (lambda () (gx#core-expand-expression _%stx235003%_)))
-             (_%$%E235005235029%_
+    (lambda (_%stx235764%_)
+      (let* ((_%stx235766%_ (gx#core-expand*__0 _%stx235764%_))
+             (_%$%e235767235774%_ _%stx235766%_)
+             (_%$%E235769235778%_
+              (lambda () (gx#core-expand-expression _%stx235766%_)))
+             (_%$%E235768235792%_
               (lambda ()
-                (if (##fast-call gx#stx-pair? _%$%e235004235011%_)
-                    (let ((_%$%e235007235019%_
-                           (##fast-call gx#syntax-e _%$%e235004235011%_)))
-                      (let ((_%$%hd235008235022%_ (##car _%$%e235007235019%_))
-                            (_%$%tl235009235024%_ (##cdr _%$%e235007235019%_)))
-                        (let ((_%form235027%_ _%$%hd235008235022%_))
-                          (if (gx#core-bound-identifier?__0 _%form235027%_)
-                              _%stx235003%_
-                              (_%$%E235006235015%_)))))
-                    (_%$%E235006235015%_)))))
-        (_%$%E235005235029%_))))
+                (if (##fast-call gx#stx-pair? _%$%e235767235774%_)
+                    (let ((_%$%e235770235782%_
+                           (##fast-call gx#syntax-e _%$%e235767235774%_)))
+                      (let ((_%$%hd235771235785%_ (##car _%$%e235770235782%_))
+                            (_%$%tl235772235787%_ (##cdr _%$%e235770235782%_)))
+                        (let ((_%form235790%_ _%$%hd235771235785%_))
+                          (if (gx#core-bound-identifier?__0 _%form235790%_)
+                              _%stx235766%_
+                              (_%$%E235769235778%_)))))
+                    (_%$%E235769235778%_)))))
+        (_%$%E235768235792%_))))
   (define gx#core-expand-expression
-    (lambda (_%stx234931%_)
-      (letrec ((_%sealed-expression?234933%_
-                (lambda (_%hd234971%_)
-                  (if (##fast-call gx#sealed-syntax? _%hd234971%_)
-                      (let* ((_%$%e234972234979%_ _%hd234971%_)
-                             (_%$%E234974234983%_ (lambda () '#f))
-                             (_%$%E234973234997%_
+    (lambda (_%stx235694%_)
+      (letrec ((_%sealed-expression?235696%_
+                (lambda (_%hd235734%_)
+                  (if (##fast-call gx#sealed-syntax? _%hd235734%_)
+                      (let* ((_%$%e235735235742%_ _%hd235734%_)
+                             (_%$%E235737235746%_ (lambda () '#f))
+                             (_%$%E235736235760%_
                               (lambda ()
                                 (if (##fast-call
                                      gx#stx-pair?
-                                     _%$%e234972234979%_)
-                                    (let ((_%$%e234975234987%_
+                                     _%$%e235735235742%_)
+                                    (let ((_%$%e235738235750%_
                                            (##fast-call
                                             gx#syntax-e
-                                            _%$%e234972234979%_)))
-                                      (let ((_%$%hd234976234990%_
-                                             (##car _%$%e234975234987%_))
-                                            (_%$%tl234977234992%_
-                                             (##cdr _%$%e234975234987%_)))
-                                        (let ((_%form234995%_
-                                               _%$%hd234976234990%_))
+                                            _%$%e235735235742%_)))
+                                      (let ((_%$%hd235739235753%_
+                                             (##car _%$%e235738235750%_))
+                                            (_%$%tl235740235755%_
+                                             (##cdr _%$%e235738235750%_)))
+                                        (let ((_%form235758%_
+                                               _%$%hd235739235753%_))
                                           (gx#core-bound-identifier?__%
-                                           _%form234995%_
+                                           _%form235758%_
                                            gx#expression-form-binding?))))
-                                    (_%$%E234974234983%_)))))
-                        (_%$%E234973234997%_))
+                                    (_%$%E235737235746%_)))))
+                        (_%$%E235736235760%_))
                       '#f)))
-               (_%illegal-expression234934%_
-                (lambda (_%hd234968%_ . _%_234969%_)
+               (_%illegal-expression235697%_
+                (lambda (_%hd235731%_ . _%_235732%_)
                   (gx#raise-syntax-error
                    '#f
                    '"Bad syntax; illegal expression"
-                   _%stx234931%_
-                   _%hd234968%_)))
-               (_%expand-e234937%_
-                (lambda (_%form234960%_ _%hd234961%_)
-                  (let ((_%bind234963%_
+                   _%stx235694%_
+                   _%hd235731%_)))
+               (_%expand-e235700%_
+                (lambda (_%form235723%_ _%hd235724%_)
+                  (let ((_%bind235726%_
                          (if (##structure-instance-of?
-                              _%form234960%_
+                              _%form235723%_
                               'gx#binding::t)
-                             _%form234960%_
-                             (gx#resolve-identifier__0 _%form234960%_))))
-                    (if (gx#core-expander-binding? _%bind234963%_)
+                             _%form235723%_
+                             (gx#resolve-identifier__0 _%form235723%_))))
+                    (if (gx#core-expander-binding? _%bind235726%_)
                         (gx#core-apply-expander__0
-                         (##unchecked-structure-ref _%bind234963%_ '5 '#f '#f)
+                         (##unchecked-structure-ref _%bind235726%_ '5 '#f '#f)
                          (##fast-call
                           gx#stx-wrap-source
-                          _%hd234961%_
-                          (##fast-call gx#stx-source _%stx234931%_)))
+                          _%hd235724%_
+                          (##fast-call gx#stx-source _%stx235694%_)))
                         (if (##structure-direct-instance-of?
-                             _%bind234963%_
+                             _%bind235726%_
                              'gx#syntax-binding::t)
                             (gx#core-expand-expression
                              (gx#core-apply-expander__0
                               (##unchecked-structure-ref
-                               _%bind234963%_
+                               _%bind235726%_
                                '5
                                '#f
                                '#f)
                               (##fast-call
                                gx#stx-wrap-source
-                               _%hd234961%_
-                               (##fast-call gx#stx-source _%stx234931%_))))
+                               _%hd235724%_
+                               (##fast-call gx#stx-source _%stx235694%_))))
                             (gx#raise-syntax-error
                              '#f
                              '"Bad syntax; missing expander"
-                             _%stx234931%_
-                             _%form234960%_)))))))
-        (let ((_%hd234939%_ (gx#core-expand-head _%stx234931%_)))
-          (if (_%sealed-expression?234933%_ _%hd234939%_)
-              _%hd234939%_
-              (if (##fast-call gx#stx-pair? _%hd234939%_)
-                  (let* ((_%form234943%_ (##fast-call gx#stx-car _%hd234939%_))
-                         (_%bind234945%_
-                          (if (##fast-call gx#identifier? _%form234943%_)
-                              (gx#resolve-identifier__0 _%form234943%_)
+                             _%stx235694%_
+                             _%form235723%_)))))))
+        (let ((_%hd235702%_ (gx#core-expand-head _%stx235694%_)))
+          (if (_%sealed-expression?235696%_ _%hd235702%_)
+              _%hd235702%_
+              (if (##fast-call gx#stx-pair? _%hd235702%_)
+                  (let* ((_%form235706%_ (##fast-call gx#stx-car _%hd235702%_))
+                         (_%bind235708%_
+                          (if (##fast-call gx#identifier? _%form235706%_)
+                              (gx#resolve-identifier__0 _%form235706%_)
                               '#f)))
-                    (if (or (not _%bind234945%_)
-                            (not (gx#core-expander-binding? _%bind234945%_)))
-                        (_%expand-e234937%_ '%%app (cons '%%app _%hd234939%_))
+                    (if (or (not _%bind235708%_)
+                            (not (gx#core-expander-binding? _%bind235708%_)))
+                        (_%expand-e235700%_ '%%app (cons '%%app _%hd235702%_))
                         (if (eq? (##unchecked-structure-ref
-                                  _%bind234945%_
+                                  _%bind235708%_
                                   '1
                                   '#f
                                   '#f)
                                  '%#begin)
                             (gx#core-expand-block*
-                             _%hd234939%_
-                             _%illegal-expression234934%_)
-                            (if (gx#expression-form-binding? _%bind234945%_)
-                                (_%expand-e234937%_
-                                 _%bind234945%_
-                                 _%hd234939%_)
+                             _%hd235702%_
+                             _%illegal-expression235697%_)
+                            (if (gx#expression-form-binding? _%bind235708%_)
+                                (_%expand-e235700%_
+                                 _%bind235708%_
+                                 _%hd235702%_)
                                 (if (gx#direct-special-form-binding?
-                                     _%bind234945%_)
+                                     _%bind235708%_)
                                     (gx#core-expand-expression
-                                     (_%expand-e234937%_
-                                      _%bind234945%_
-                                      _%hd234939%_))
-                                    (_%illegal-expression234934%_
-                                     _%hd234939%_))))))
-                  (if (gx#core-bound-identifier?__0 _%hd234939%_)
-                      (_%illegal-expression234934%_ _%hd234939%_)
-                      (if (##fast-call gx#identifier? _%hd234939%_)
-                          (_%expand-e234937%_
+                                     (_%expand-e235700%_
+                                      _%bind235708%_
+                                      _%hd235702%_))
+                                    (_%illegal-expression235697%_
+                                     _%hd235702%_))))))
+                  (if (gx#core-bound-identifier?__0 _%hd235702%_)
+                      (_%illegal-expression235697%_ _%hd235702%_)
+                      (if (##fast-call gx#identifier? _%hd235702%_)
+                          (_%expand-e235700%_
                            '%%ref
-                           (cons '%%ref (cons _%hd234939%_ '())))
-                          (if (##fast-call gx#stx-datum? _%hd234939%_)
-                              (_%expand-e234937%_
+                           (cons '%%ref (cons _%hd235702%_ '())))
+                          (if (##fast-call gx#stx-datum? _%hd235702%_)
+                              (_%expand-e235700%_
                                '%#quote
-                               (cons '%#quote (cons _%hd234939%_ '())))
-                              (_%illegal-expression234934%_
-                               _%hd234939%_))))))))))
+                               (cons '%#quote (cons _%hd235702%_ '())))
+                              (_%illegal-expression235697%_
+                               _%hd235702%_))))))))))
   (define gx#core-expand-expression+1
-    (lambda (_%stx234926%_)
+    (lambda (_%stx235689%_)
       (##fast-call
        call-with-parameters__1
        (lambda ()
-         (let ((_%stx234929%_ (gx#core-expand-expression _%stx234926%_)))
-           (values _%stx234929%_ (gx#eval-syntax* _%stx234929%_))))
+         (let ((_%stx235692%_ (gx#core-expand-expression _%stx235689%_)))
+           (values _%stx235692%_ (gx#eval-syntax* _%stx235692%_))))
        gx#current-expander-phi
        (fx+ (gx#current-expander-phi) '1))))
   (define gx#core-expand*__%
-    (lambda (_%stx234907%_ _%stop?234908%_)
-      (let _%lp234910%_ ((_%stx234912%_ _%stx234907%_))
-        (if (_%stop?234908%_ _%stx234912%_)
-            _%stx234912%_
-            (let ((_%rstx234914%_ (gx#core-expand1 _%stx234912%_)))
-              (if (eq? _%stx234912%_ _%rstx234914%_)
-                  _%stx234912%_
-                  (_%lp234910%_ _%rstx234914%_)))))))
+    (lambda (_%stx235670%_ _%stop?235671%_)
+      (let _%lp235673%_ ((_%stx235675%_ _%stx235670%_))
+        (if (_%stop?235671%_ _%stx235675%_)
+            _%stx235675%_
+            (let ((_%rstx235677%_ (gx#core-expand1 _%stx235675%_)))
+              (if (eq? _%stx235675%_ _%rstx235677%_)
+                  _%stx235675%_
+                  (_%lp235673%_ _%rstx235677%_)))))))
   (define gx#core-expand*__0
-    (lambda (_%stx234919%_)
-      (let ((_%stop?234921%_ false))
-        (gx#core-expand*__% _%stx234919%_ _%stop?234921%_))))
+    (lambda (_%stx235682%_)
+      (let ((_%stop?235684%_ false))
+        (gx#core-expand*__% _%stx235682%_ _%stop?235684%_))))
   (define gx#core-expand*
-    (lambda (_g236808_ #!optional (_g236809_ '#!missing-argument))
-      (cond ((##eq? _g236809_ '#!missing-argument)
-             (gx#core-expand*__0 _g236808_))
-            (else (gx#core-expand*__% _g236808_ _g236809_)))))
+    (lambda (_g237577_ #!optional (_g237578_ '#!missing-argument))
+      (cond ((##eq? _g237578_ '#!missing-argument)
+             (gx#core-expand*__0 _g237577_))
+            (else (gx#core-expand*__% _g237577_ _g237578_)))))
   (define gx#core-expand1
-    (lambda (_%stx234859%_)
-      (letrec ((_%step234861%_
-                (lambda (_%hd234898%_)
-                  (let ((_%bind234900%_
-                         (gx#resolve-identifier__0 _%hd234898%_)))
+    (lambda (_%stx235622%_)
+      (letrec ((_%step235624%_
+                (lambda (_%hd235661%_)
+                  (let ((_%bind235663%_
+                         (gx#resolve-identifier__0 _%hd235661%_)))
                     (if (##structure-instance-of?
-                         _%bind234900%_
+                         _%bind235663%_
                          'gx#runtime-binding::t)
-                        _%stx234859%_
+                        _%stx235622%_
                         (if (##structure-direct-instance-of?
-                             _%bind234900%_
+                             _%bind235663%_
                              'gx#syntax-binding::t)
                             (gx#core-apply-expander__0
                              (##unchecked-structure-ref
-                              _%bind234900%_
+                              _%bind235663%_
                               '5
                               '#f
                               '#f)
-                             _%stx234859%_)
-                            (if _%bind234900%_
+                             _%stx235622%_)
+                            (if _%bind235663%_
                                 (gx#raise-syntax-error
                                  '#f
                                  '"Bad syntax; no binding for head"
-                                 _%stx234859%_)
-                                _%stx234859%_)))))))
-        (let* ((_%$%e234862234870%_ _%stx234859%_)
-               (_%$%E234868234874%_ (lambda () _%stx234859%_))
-               (_%$%E234864234880%_
+                                 _%stx235622%_)
+                                _%stx235622%_)))))))
+        (let* ((_%$%e235625235633%_ _%stx235622%_)
+               (_%$%E235631235637%_ (lambda () _%stx235622%_))
+               (_%$%E235627235643%_
                 (lambda ()
-                  (let ((_%hd234878%_ _%$%e234862234870%_))
-                    (if (##fast-call gx#identifier? _%hd234878%_)
-                        (_%step234861%_ _%hd234878%_)
-                        (_%$%E234868234874%_)))))
-               (_%$%E234863234894%_
+                  (let ((_%hd235641%_ _%$%e235625235633%_))
+                    (if (##fast-call gx#identifier? _%hd235641%_)
+                        (_%step235624%_ _%hd235641%_)
+                        (_%$%E235631235637%_)))))
+               (_%$%E235626235657%_
                 (lambda ()
-                  (if (##fast-call gx#stx-pair? _%$%e234862234870%_)
-                      (let ((_%$%e234865234884%_
-                             (##fast-call gx#syntax-e _%$%e234862234870%_)))
-                        (let ((_%$%hd234866234887%_
-                               (##car _%$%e234865234884%_))
-                              (_%$%tl234867234889%_
-                               (##cdr _%$%e234865234884%_)))
-                          (let ((_%hd234892%_ _%$%hd234866234887%_))
-                            (if (##fast-call gx#identifier? _%hd234892%_)
-                                (_%step234861%_ _%hd234892%_)
-                                (_%$%E234864234880%_)))))
-                      (_%$%E234864234880%_)))))
-          (_%$%E234863234894%_)))))
+                  (if (##fast-call gx#stx-pair? _%$%e235625235633%_)
+                      (let ((_%$%e235628235647%_
+                             (##fast-call gx#syntax-e _%$%e235625235633%_)))
+                        (let ((_%$%hd235629235650%_
+                               (##car _%$%e235628235647%_))
+                              (_%$%tl235630235652%_
+                               (##cdr _%$%e235628235647%_)))
+                          (let ((_%hd235655%_ _%$%hd235629235650%_))
+                            (if (##fast-call gx#identifier? _%hd235655%_)
+                                (_%step235624%_ _%hd235655%_)
+                                (_%$%E235627235643%_)))))
+                      (_%$%E235627235643%_)))))
+          (_%$%E235626235657%_)))))
   (define gx#core-expand-head
-    (lambda (_%stx234825%_)
-      (letrec ((_%stop?234827%_
-                (lambda (_%stx234829%_)
-                  (let* ((_%$%e234830234837%_ _%stx234829%_)
-                         (_%$%E234832234841%_ (lambda () '#f))
-                         (_%$%E234831234855%_
+    (lambda (_%stx235588%_)
+      (letrec ((_%stop?235590%_
+                (lambda (_%stx235592%_)
+                  (let* ((_%$%e235593235600%_ _%stx235592%_)
+                         (_%$%E235595235604%_ (lambda () '#f))
+                         (_%$%E235594235618%_
                           (lambda ()
-                            (if (##fast-call gx#stx-pair? _%$%e234830234837%_)
-                                (let ((_%$%e234833234845%_
+                            (if (##fast-call gx#stx-pair? _%$%e235593235600%_)
+                                (let ((_%$%e235596235608%_
                                        (##fast-call
                                         gx#syntax-e
-                                        _%$%e234830234837%_)))
-                                  (let ((_%$%hd234834234848%_
-                                         (##car _%$%e234833234845%_))
-                                        (_%$%tl234835234850%_
-                                         (##cdr _%$%e234833234845%_)))
-                                    (let ((_%hd234853%_ _%$%hd234834234848%_))
+                                        _%$%e235593235600%_)))
+                                  (let ((_%$%hd235597235611%_
+                                         (##car _%$%e235596235608%_))
+                                        (_%$%tl235598235613%_
+                                         (##cdr _%$%e235596235608%_)))
+                                    (let ((_%hd235616%_ _%$%hd235597235611%_))
                                       (gx#core-bound-identifier?__0
-                                       _%hd234853%_))))
-                                (_%$%E234832234841%_)))))
-                    (_%$%E234831234855%_)))))
-        (gx#core-expand*__% _%stx234825%_ _%stop?234827%_))))
+                                       _%hd235616%_))))
+                                (_%$%E235595235604%_)))))
+                    (_%$%E235594235618%_)))))
+        (gx#core-expand*__% _%stx235588%_ _%stop?235590%_))))
   (define gx#core-expand-block__%
-    (lambda (_%stx234631%_
-             _%expand-special234632%_
-             _%begin-form234633%_
-             _%expand-e234634%_)
-      (letrec ((_%expand-splice234636%_
-                (lambda (_%hd234799%_
-                         _%body234800%_
-                         _%rest234801%_
-                         _%r234802%_)
-                  (if (##fast-call gx#stx-list? _%body234800%_)
-                      (_%K234640%_
+    (lambda (_%stx235394%_
+             _%expand-special235395%_
+             _%begin-form235396%_
+             _%expand-e235397%_)
+      (letrec ((_%expand-splice235399%_
+                (lambda (_%hd235562%_
+                         _%body235563%_
+                         _%rest235564%_
+                         _%r235565%_)
+                  (if (##fast-call gx#stx-list? _%body235563%_)
+                      (_%K235403%_
                        (##fast-call
                         gx#stx-foldr
                         cons
-                        _%rest234801%_
-                        _%body234800%_)
-                       _%r234802%_)
+                        _%rest235564%_
+                        _%body235563%_)
+                       _%r235565%_)
                       (gx#raise-syntax-error
                        '#f
                        '"Bad syntax; splice body isn't a list"
-                       _%stx234631%_
-                       _%hd234799%_))))
-               (_%expand-cond-expand234637%_
-                (lambda (_%hd234795%_ _%rest234796%_ _%r234797%_)
-                  (_%K234640%_
-                   (cons (gx#core-expand-cond-expand% _%hd234795%_)
-                         _%rest234796%_)
-                   _%r234797%_)))
-               (_%expand-include234638%_
-                (lambda (_%hd234744%_ _%rest234745%_ _%r234746%_)
-                  (let* ((_%$%e234747234757%_ _%hd234744%_)
-                         (_%$%E234749234761%_
+                       _%stx235394%_
+                       _%hd235562%_))))
+               (_%expand-cond-expand235400%_
+                (lambda (_%hd235558%_ _%rest235559%_ _%r235560%_)
+                  (_%K235403%_
+                   (cons (gx#core-expand-cond-expand% _%hd235558%_)
+                         _%rest235559%_)
+                   _%r235560%_)))
+               (_%expand-include235401%_
+                (lambda (_%hd235507%_ _%rest235508%_ _%r235509%_)
+                  (let* ((_%$%e235510235520%_ _%hd235507%_)
+                         (_%$%E235512235524%_
                           (lambda ()
                             (gx#raise-syntax-error
                              '#f
                              '"Bad syntax; invalid syntax-case clause"
-                             _%$%e234747234757%_)))
-                         (_%$%E234748234791%_
+                             _%$%e235510235520%_)))
+                         (_%$%E235511235554%_
                           (lambda ()
-                            (if (##fast-call gx#stx-pair? _%$%e234747234757%_)
-                                (let ((_%$%e234750234765%_
+                            (if (##fast-call gx#stx-pair? _%$%e235510235520%_)
+                                (let ((_%$%e235513235528%_
                                        (##fast-call
                                         gx#syntax-e
-                                        _%$%e234747234757%_)))
-                                  (let ((_%$%hd234751234768%_
-                                         (##car _%$%e234750234765%_))
-                                        (_%$%tl234752234770%_
-                                         (##cdr _%$%e234750234765%_)))
+                                        _%$%e235510235520%_)))
+                                  (let ((_%$%hd235514235531%_
+                                         (##car _%$%e235513235528%_))
+                                        (_%$%tl235515235533%_
+                                         (##cdr _%$%e235513235528%_)))
                                     (if (##fast-call
                                          gx#stx-pair?
-                                         _%$%tl234752234770%_)
-                                        (let ((_%$%e234753234773%_
+                                         _%$%tl235515235533%_)
+                                        (let ((_%$%e235516235536%_
                                                (##fast-call
                                                 gx#syntax-e
-                                                _%$%tl234752234770%_)))
-                                          (let ((_%$%hd234754234776%_
-                                                 (##car _%$%e234753234773%_))
-                                                (_%$%tl234755234778%_
-                                                 (##cdr _%$%e234753234773%_)))
-                                            (let ((_%path234781%_
-                                                   _%$%hd234754234776%_))
+                                                _%$%tl235515235533%_)))
+                                          (let ((_%$%hd235517235539%_
+                                                 (##car _%$%e235516235536%_))
+                                                (_%$%tl235518235541%_
+                                                 (##cdr _%$%e235516235536%_)))
+                                            (let ((_%path235544%_
+                                                   _%$%hd235517235539%_))
                                               (if (##fast-call
                                                    gx#stx-null?
-                                                   _%$%tl234755234778%_)
+                                                   _%$%tl235518235541%_)
                                                   (if (##fast-call
                                                        gx#stx-string?
-                                                       _%path234781%_)
-                                                      (let* ((_%rpath234783%_
+                                                       _%path235544%_)
+                                                      (let* ((_%rpath235546%_
                                                               (gx#core-resolve-path__%
-                                                               _%path234781%_
+                                                               _%path235544%_
                                                                (##fast-call
                                                                 gx#stx-source
-                                                                _%hd234744%_)))
-                                                             (_%block234785%_
+                                                                _%hd235507%_)))
+                                                             (_%block235548%_
                                                               (gx#core-expand-include%__%
-                                                               _%hd234744%_
-                                                               _%rpath234783%_))
-                                                             (_%rbody234788%_
+                                                               _%hd235507%_
+                                                               _%rpath235546%_))
+                                                             (_%rbody235551%_
                                                               (##fast-call
                                                                call-with-parameters__1
                                                                (lambda ()
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                          (gx#core-expand-block__%
-                          _%block234785%_
-                          _%expand-special234632%_
+                          _%block235548%_
+                          _%expand-special235395%_
                           '#f
-                          _%expand-e234634%_))
+                          _%expand-e235397%_))
                        gx#current-expander-path
-                       (cons _%rpath234783%_ (gx#current-expander-path)))))
-                (_%K234640%_
-                 _%rest234745%_
-                 (append _%rbody234788%_ _%r234746%_)))
-              (_%$%E234749234761%_))
+                       (cons _%rpath235546%_ (gx#current-expander-path)))))
+                (_%K235403%_
+                 _%rest235508%_
+                 (append _%rbody235551%_ _%r235509%_)))
+              (_%$%E235512235524%_))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                                  (_%$%E234749234761%_)))))
-                                        (_%$%E234749234761%_))))
-                                (_%$%E234749234761%_)))))
-                    (_%$%E234748234791%_))))
-               (_%expand-expression234639%_
-                (lambda (_%hd234740%_ _%rest234741%_ _%r234742%_)
-                  (_%K234640%_
-                   _%rest234741%_
-                   (cons (_%expand-e234634%_ _%hd234740%_) _%r234742%_))))
-               (_%K234640%_
-                (lambda (_%rest234670%_ _%r234671%_)
-                  (let* ((_%$%e234672234679%_ _%rest234670%_)
-                         (_%$%E234674234683%_
+                                                  (_%$%E235512235524%_)))))
+                                        (_%$%E235512235524%_))))
+                                (_%$%E235512235524%_)))))
+                    (_%$%E235511235554%_))))
+               (_%expand-expression235402%_
+                (lambda (_%hd235503%_ _%rest235504%_ _%r235505%_)
+                  (_%K235403%_
+                   _%rest235504%_
+                   (cons (_%expand-e235397%_ _%hd235503%_) _%r235505%_))))
+               (_%K235403%_
+                (lambda (_%rest235433%_ _%r235434%_)
+                  (let* ((_%$%e235435235442%_ _%rest235433%_)
+                         (_%$%E235437235446%_
                           (lambda ()
-                            (if _%begin-form234633%_
+                            (if _%begin-form235396%_
                                 (gx#core-quote-syntax__1
                                  (gx#core-cons
-                                  _%begin-form234633%_
-                                  (reverse _%r234671%_))
-                                 (##fast-call gx#stx-source _%stx234631%_))
-                                _%r234671%_)))
-                         (_%$%E234673234736%_
+                                  _%begin-form235396%_
+                                  (reverse _%r235434%_))
+                                 (##fast-call gx#stx-source _%stx235394%_))
+                                _%r235434%_)))
+                         (_%$%E235436235499%_
                           (lambda ()
-                            (if (##fast-call gx#stx-pair? _%$%e234672234679%_)
-                                (let ((_%$%e234675234687%_
+                            (if (##fast-call gx#stx-pair? _%$%e235435235442%_)
+                                (let ((_%$%e235438235450%_
                                        (##fast-call
                                         gx#syntax-e
-                                        _%$%e234672234679%_)))
-                                  (let ((_%$%hd234676234690%_
-                                         (##car _%$%e234675234687%_))
-                                        (_%$%tl234677234692%_
-                                         (##cdr _%$%e234675234687%_)))
-                                    (let* ((_%hd234695%_ _%$%hd234676234690%_)
-                                           (_%rest234697%_
-                                            _%$%tl234677234692%_)
-                                           (_%hd234699%_
-                                            (gx#core-expand-head _%hd234695%_))
-                                           (_%$%e234700234707%_ _%hd234699%_)
-                                           (_%$%E234702234711%_
+                                        _%$%e235435235442%_)))
+                                  (let ((_%$%hd235439235453%_
+                                         (##car _%$%e235438235450%_))
+                                        (_%$%tl235440235455%_
+                                         (##cdr _%$%e235438235450%_)))
+                                    (let* ((_%hd235458%_ _%$%hd235439235453%_)
+                                           (_%rest235460%_
+                                            _%$%tl235440235455%_)
+                                           (_%hd235462%_
+                                            (gx#core-expand-head _%hd235458%_))
+                                           (_%$%e235463235470%_ _%hd235462%_)
+                                           (_%$%E235465235474%_
                                             (lambda ()
-                                              (_%expand-expression234639%_
-                                               _%hd234699%_
-                                               _%rest234697%_
-                                               _%r234671%_)))
-                                           (_%$%E234701234732%_
+                                              (_%expand-expression235402%_
+                                               _%hd235462%_
+                                               _%rest235460%_
+                                               _%r235434%_)))
+                                           (_%$%E235464235495%_
                                             (lambda ()
                                               (if (##fast-call
                                                    gx#stx-pair?
-                                                   _%$%e234700234707%_)
-                                                  (let ((_%$%e234703234715%_
+                                                   _%$%e235463235470%_)
+                                                  (let ((_%$%e235466235478%_
                                                          (##fast-call
                                                           gx#syntax-e
-                                                          _%$%e234700234707%_)))
-                                                    (let ((_%$%hd234704234718%_
-                                                           (##car _%$%e234703234715%_))
-                                                          (_%$%tl234705234720%_
-                                                           (##cdr _%$%e234703234715%_)))
-                                                      (let* ((_%form234723%_
-                                                              _%$%hd234704234718%_)
-                                                             (_%body234725%_
-                                                              _%$%tl234705234720%_)
-                                                             (_%bind234727%_
+                                                          _%$%e235463235470%_)))
+                                                    (let ((_%$%hd235467235481%_
+                                                           (##car _%$%e235466235478%_))
+                                                          (_%$%tl235468235483%_
+                                                           (##cdr _%$%e235466235478%_)))
+                                                      (let* ((_%form235486%_
+                                                              _%$%hd235467235481%_)
+                                                             (_%body235488%_
+                                                              _%$%tl235468235483%_)
+                                                             (_%bind235490%_
                                                               (if (##fast-call
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                            gx#identifier?
-                           _%form234723%_)
-                          (gx#resolve-identifier__0 _%form234723%_)
+                           _%form235486%_)
+                          (gx#resolve-identifier__0 _%form235486%_)
                           '#f)))
-                (if (gx#special-form-binding? _%bind234727%_)
-                    (let ((_%$e234729%_
+                (if (gx#special-form-binding? _%bind235490%_)
+                    (let ((_%$e235492%_
                            (##unchecked-structure-ref
-                            _%bind234727%_
+                            _%bind235490%_
                             '1
                             '#f
                             '#f)))
-                      (if (eq? '%#begin _%$e234729%_)
-                          (_%expand-splice234636%_
-                           _%hd234699%_
-                           _%body234725%_
-                           _%rest234697%_
-                           _%r234671%_)
-                          (if (eq? '%#cond-expand _%$e234729%_)
-                              (_%expand-cond-expand234637%_
-                               _%hd234699%_
-                               _%rest234697%_
-                               _%r234671%_)
-                              (if (eq? '%#include _%$e234729%_)
-                                  (_%expand-include234638%_
-                                   _%hd234699%_
-                                   _%rest234697%_
-                                   _%r234671%_)
-                                  (_%expand-special234632%_
-                                   _%hd234699%_
-                                   _%K234640%_
-                                   _%rest234697%_
-                                   _%r234671%_)))))
-                    (_%expand-expression234639%_
-                     _%hd234699%_
-                     _%rest234697%_
-                     _%r234671%_)))))
+                      (if (eq? '%#begin _%$e235492%_)
+                          (_%expand-splice235399%_
+                           _%hd235462%_
+                           _%body235488%_
+                           _%rest235460%_
+                           _%r235434%_)
+                          (if (eq? '%#cond-expand _%$e235492%_)
+                              (_%expand-cond-expand235400%_
+                               _%hd235462%_
+                               _%rest235460%_
+                               _%r235434%_)
+                              (if (eq? '%#include _%$e235492%_)
+                                  (_%expand-include235401%_
+                                   _%hd235462%_
+                                   _%rest235460%_
+                                   _%r235434%_)
+                                  (_%expand-special235395%_
+                                   _%hd235462%_
+                                   _%K235403%_
+                                   _%rest235460%_
+                                   _%r235434%_)))))
+                    (_%expand-expression235402%_
+                     _%hd235462%_
+                     _%rest235460%_
+                     _%r235434%_)))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                                  (_%$%E234702234711%_)))))
-                                      (_%$%E234701234732%_))))
-                                (_%$%E234674234683%_)))))
-                    (_%$%E234673234736%_)))))
-        (let* ((_%$%e234641234648%_ _%stx234631%_)
-               (_%$%E234643234652%_
+                                                  (_%$%E235465235474%_)))))
+                                      (_%$%E235464235495%_))))
+                                (_%$%E235437235446%_)))))
+                    (_%$%E235436235499%_)))))
+        (let* ((_%$%e235404235411%_ _%stx235394%_)
+               (_%$%E235406235415%_
                 (lambda ()
                   (gx#raise-syntax-error
                    '#f
                    '"Bad syntax; invalid syntax-case clause"
-                   _%$%e234641234648%_)))
-               (_%$%E234642234666%_
+                   _%$%e235404235411%_)))
+               (_%$%E235405235429%_
                 (lambda ()
-                  (if (##fast-call gx#stx-pair? _%$%e234641234648%_)
-                      (let ((_%$%e234644234656%_
-                             (##fast-call gx#syntax-e _%$%e234641234648%_)))
-                        (let ((_%$%hd234645234659%_
-                               (##car _%$%e234644234656%_))
-                              (_%$%tl234646234661%_
-                               (##cdr _%$%e234644234656%_)))
-                          (let ((_%body234664%_ _%$%tl234646234661%_))
-                            (if (##fast-call gx#stx-list? _%body234664%_)
-                                (_%K234640%_ _%body234664%_ '())
-                                (_%$%E234643234652%_)))))
-                      (_%$%E234643234652%_)))))
-          (_%$%E234642234666%_)))))
+                  (if (##fast-call gx#stx-pair? _%$%e235404235411%_)
+                      (let ((_%$%e235407235419%_
+                             (##fast-call gx#syntax-e _%$%e235404235411%_)))
+                        (let ((_%$%hd235408235422%_
+                               (##car _%$%e235407235419%_))
+                              (_%$%tl235409235424%_
+                               (##cdr _%$%e235407235419%_)))
+                          (let ((_%body235427%_ _%$%tl235409235424%_))
+                            (if (##fast-call gx#stx-list? _%body235427%_)
+                                (_%K235403%_ _%body235427%_ '())
+                                (_%$%E235406235415%_)))))
+                      (_%$%E235406235415%_)))))
+          (_%$%E235405235429%_)))))
   (define gx#core-expand-block__0
-    (lambda (_%stx234807%_ _%expand-special234808%_)
-      (let* ((_%begin-form234810%_ '%#begin)
-             (_%expand-e234812%_ gx#core-expand-expression))
+    (lambda (_%stx235570%_ _%expand-special235571%_)
+      (let* ((_%begin-form235573%_ '%#begin)
+             (_%expand-e235575%_ gx#core-expand-expression))
         (gx#core-expand-block__%
-         _%stx234807%_
-         _%expand-special234808%_
-         _%begin-form234810%_
-         _%expand-e234812%_))))
+         _%stx235570%_
+         _%expand-special235571%_
+         _%begin-form235573%_
+         _%expand-e235575%_))))
   (define gx#core-expand-block__1
-    (lambda (_%stx234814%_ _%expand-special234815%_ _%begin-form234816%_)
-      (let ((_%expand-e234818%_ gx#core-expand-expression))
+    (lambda (_%stx235577%_ _%expand-special235578%_ _%begin-form235579%_)
+      (let ((_%expand-e235581%_ gx#core-expand-expression))
         (gx#core-expand-block__%
-         _%stx234814%_
-         _%expand-special234815%_
-         _%begin-form234816%_
-         _%expand-e234818%_))))
+         _%stx235577%_
+         _%expand-special235578%_
+         _%begin-form235579%_
+         _%expand-e235581%_))))
   (define gx#core-expand-block
-    (lambda (_g236810_
-             _g236811_
+    (lambda (_g237579_
+             _g237580_
              #!optional
-             (_g236812_ '#!missing-argument)
-             (_g236813_ '#!missing-argument))
-      (cond ((##eq? _g236812_ '#!missing-argument)
-             (gx#core-expand-block__0 _g236810_ _g236811_))
-            ((##eq? _g236813_ '#!missing-argument)
-             (gx#core-expand-block__1 _g236810_ _g236811_ _g236812_))
+             (_g237581_ '#!missing-argument)
+             (_g237582_ '#!missing-argument))
+      (cond ((##eq? _g237581_ '#!missing-argument)
+             (gx#core-expand-block__0 _g237579_ _g237580_))
+            ((##eq? _g237582_ '#!missing-argument)
+             (gx#core-expand-block__1 _g237579_ _g237580_ _g237581_))
             (else
              (gx#core-expand-block__%
-              _g236810_
-              _g236811_
-              _g236812_
-              _g236813_)))))
+              _g237579_
+              _g237580_
+              _g237581_
+              _g237582_)))))
   (define gx#core-expand-block*
-    (lambda (_%stx234579%_ _%expand-special234580%_)
-      (let* ((_%$%g234581234592%_
+    (lambda (_%stx235342%_ _%expand-special235343%_)
+      (let* ((_%$%g235344235355%_
               (gx#core-expand-block__1
-               _%stx234579%_
-               _%expand-special234580%_
+               _%stx235342%_
+               _%expand-special235343%_
                '#f))
-             (_%$%E234585234596%_
+             (_%$%E235348235359%_
               (lambda ()
                 (error '"No clause matching"
-                       _%$%g234581234592%_
+                       _%$%g235344235355%_
                        '([])
                        '([expr])
                        '(body))
                 '#!void)))
-        (let ((_%$%K234590234627%_
+        (let ((_%$%K235353235390%_
                (lambda ()
                  (gx#raise-syntax-error
                   '#f
                   '"Bad syntax; empty block"
-                  _%stx234579%_)))
-              (_%$%K234587234613%_ (lambda (_%expr234611%_) _%expr234611%_))
-              (_%$%K234586234602%_
-               (lambda (_%body234600%_)
+                  _%stx235342%_)))
+              (_%$%K235350235376%_ (lambda (_%expr235374%_) _%expr235374%_))
+              (_%$%K235349235365%_
+               (lambda (_%body235363%_)
                  (gx#core-quote-syntax__1
-                  (gx#core-cons '%#begin (reverse _%body234600%_))
-                  (##fast-call gx#stx-source _%stx234579%_)))))
-          (let ((_%$%try-match234583234623%_
+                  (gx#core-cons '%#begin (reverse _%body235363%_))
+                  (##fast-call gx#stx-source _%stx235342%_)))))
+          (let ((_%$%try-match235346235386%_
                  (lambda ()
-                   (if (pair? _%$%g234581234592%_)
-                       (let ((_%$%tl234589234618%_ (##cdr _%$%g234581234592%_))
-                             (_%$%hd234588234616%_
-                              (##car _%$%g234581234592%_)))
-                         (if (null? _%$%tl234589234618%_)
-                             (let ((_%expr234621%_ _%$%hd234588234616%_))
-                               (_%$%K234587234613%_ _%expr234621%_))
-                             (let ((_%body234605%_ _%$%g234581234592%_))
-                               (_%$%K234586234602%_ _%body234605%_))))
-                       (let ((_%body234605%_ _%$%g234581234592%_))
-                         (_%$%K234586234602%_ _%body234605%_))))))
-            (if (null? _%$%g234581234592%_)
-                (_%$%K234590234627%_)
-                (_%$%try-match234583234623%_)))))))
+                   (if (pair? _%$%g235344235355%_)
+                       (let ((_%$%tl235352235381%_ (##cdr _%$%g235344235355%_))
+                             (_%$%hd235351235379%_
+                              (##car _%$%g235344235355%_)))
+                         (if (null? _%$%tl235352235381%_)
+                             (let ((_%expr235384%_ _%$%hd235351235379%_))
+                               (_%$%K235350235376%_ _%expr235384%_))
+                             (let ((_%body235368%_ _%$%g235344235355%_))
+                               (_%$%K235349235365%_ _%body235368%_))))
+                       (let ((_%body235368%_ _%$%g235344235355%_))
+                         (_%$%K235349235365%_ _%body235368%_))))))
+            (if (null? _%$%g235344235355%_)
+                (_%$%K235353235390%_)
+                (_%$%try-match235346235386%_)))))))
   (define gx#core-expand-cond-expand%
-    (lambda (_%stx234405%_)
-      (letrec ((_%satisfied?234407%_
-                (lambda (_%condition234508%_)
-                  (let* ((_%$%e234509234524%_ _%condition234508%_)
-                         (_%$%E234519234528%_
+    (lambda (_%stx235168%_)
+      (letrec ((_%satisfied?235170%_
+                (lambda (_%condition235271%_)
+                  (let* ((_%$%e235272235287%_ _%condition235271%_)
+                         (_%$%E235282235291%_
                           (lambda ()
                             (gx#raise-syntax-error
                              '#f
                              '"Bad syntax; invalid syntax-case clause"
-                             _%$%e234509234524%_)))
-                         (_%$%E234512234547%_
+                             _%$%e235272235287%_)))
+                         (_%$%E235275235310%_
                           (lambda ()
-                            (if (##fast-call gx#stx-pair? _%$%e234509234524%_)
-                                (let ((_%$%e234520234532%_
+                            (if (##fast-call gx#stx-pair? _%$%e235272235287%_)
+                                (let ((_%$%e235283235295%_
                                        (##fast-call
                                         gx#syntax-e
-                                        _%$%e234509234524%_)))
-                                  (let ((_%$%hd234521234535%_
-                                         (##car _%$%e234520234532%_))
-                                        (_%$%tl234522234537%_
-                                         (##cdr _%$%e234520234532%_)))
-                                    (let* ((_%combinator234540%_
-                                            _%$%hd234521234535%_)
-                                           (_%body234542%_
-                                            _%$%tl234522234537%_))
+                                        _%$%e235272235287%_)))
+                                  (let ((_%$%hd235284235298%_
+                                         (##car _%$%e235283235295%_))
+                                        (_%$%tl235285235300%_
+                                         (##cdr _%$%e235283235295%_)))
+                                    (let* ((_%combinator235303%_
+                                            _%$%hd235284235298%_)
+                                           (_%body235305%_
+                                            _%$%tl235285235300%_))
                                       (if (##fast-call
                                            gx#stx-list?
-                                           _%body234542%_)
-                                          (let ((_%$e234544%_
+                                           _%body235305%_)
+                                          (let ((_%$e235307%_
                                                  (##fast-call
                                                   gx#stx-e
-                                                  _%combinator234540%_)))
-                                            (if (eq? 'not _%$e234544%_)
+                                                  _%combinator235303%_)))
+                                            (if (eq? 'not _%$e235307%_)
                                                 (not (##fast-call
                                                       gx#stx-ormap
-                                                      _%satisfied?234407%_
-                                                      _%body234542%_))
-                                                (if (eq? 'and _%$e234544%_)
+                                                      _%satisfied?235170%_
+                                                      _%body235305%_))
+                                                (if (eq? 'and _%$e235307%_)
                                                     (##fast-call
                                                      gx#stx-andmap
-                                                     _%satisfied?234407%_
-                                                     _%body234542%_)
-                                                    (if (eq? 'or _%$e234544%_)
+                                                     _%satisfied?235170%_
+                                                     _%body235305%_)
+                                                    (if (eq? 'or _%$e235307%_)
                                                         (##fast-call
                                                          gx#stx-ormap
-                                                         _%satisfied?234407%_
-                                                         _%body234542%_)
+                                                         _%satisfied?235170%_
+                                                         _%body235305%_)
                                                         (if (eq? 'defined
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         _%$e234544%_)
+                         _%$e235307%_)
                     (##fast-call
                      gx#stx-andmap
                      gx#core-resolve-identifier
-                     _%body234542%_)
+                     _%body235305%_)
                     (gx#raise-syntax-error
                      '#f
                      '"Bad syntax; bad cond-expannd combinator"
-                     _%stx234405%_
-                     _%combinator234540%_))))))
+                     _%stx235168%_
+                     _%combinator235303%_))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (_%$%E234519234528%_)))))
-                                (_%$%E234519234528%_))))
-                         (_%$%E234511234569%_
+                                          (_%$%E235282235291%_)))))
+                                (_%$%E235282235291%_))))
+                         (_%$%E235274235332%_
                           (lambda ()
-                            (if (##fast-call gx#stx-pair? _%$%e234509234524%_)
-                                (let ((_%$%e234513234551%_
+                            (if (##fast-call gx#stx-pair? _%$%e235272235287%_)
+                                (let ((_%$%e235276235314%_
                                        (##fast-call
                                         gx#syntax-e
-                                        _%$%e234509234524%_)))
-                                  (let ((_%$%hd234514234554%_
-                                         (##car _%$%e234513234551%_))
-                                        (_%$%tl234515234556%_
-                                         (##cdr _%$%e234513234551%_)))
+                                        _%$%e235272235287%_)))
+                                  (let ((_%$%hd235277235317%_
+                                         (##car _%$%e235276235314%_))
+                                        (_%$%tl235278235319%_
+                                         (##cdr _%$%e235276235314%_)))
                                     (if (and (##fast-call
                                               gx#identifier?
-                                              _%$%hd234514234554%_)
+                                              _%$%hd235277235317%_)
                                              (gx#core-identifier=?
-                                              _%$%hd234514234554%_
+                                              _%$%hd235277235317%_
                                               'unquote))
                                         (if (##fast-call
                                              gx#stx-pair?
-                                             _%$%tl234515234556%_)
-                                            (let ((_%$%e234516234559%_
+                                             _%$%tl235278235319%_)
+                                            (let ((_%$%e235279235322%_
                                                    (##fast-call
                                                     gx#syntax-e
-                                                    _%$%tl234515234556%_)))
-                                              (let ((_%$%hd234517234562%_
-                                                     (##car _%$%e234516234559%_))
-                                                    (_%$%tl234518234564%_
-                                                     (##cdr _%$%e234516234559%_)))
-                                                (let ((_%expr234567%_
-                                                       _%$%hd234517234562%_))
+                                                    _%$%tl235278235319%_)))
+                                              (let ((_%$%hd235280235325%_
+                                                     (##car _%$%e235279235322%_))
+                                                    (_%$%tl235281235327%_
+                                                     (##cdr _%$%e235279235322%_)))
+                                                (let ((_%expr235330%_
+                                                       _%$%hd235280235325%_))
                                                   (if (##fast-call
                                                        gx#stx-null?
-                                                       _%$%tl234518234564%_)
+                                                       _%$%tl235281235327%_)
                                                       (gx#eval-syntax+1__0
-                                                       _%expr234567%_)
-                                                      (_%$%E234512234547%_)))))
-                                            (_%$%E234512234547%_))
-                                        (_%$%E234512234547%_))))
-                                (_%$%E234512234547%_))))
-                         (_%$%E234510234575%_
+                                                       _%expr235330%_)
+                                                      (_%$%E235275235310%_)))))
+                                            (_%$%E235275235310%_))
+                                        (_%$%E235275235310%_))))
+                                (_%$%E235275235310%_))))
+                         (_%$%E235273235338%_
                           (lambda ()
-                            (let ((_%id234573%_ _%$%e234509234524%_))
-                              (if (##fast-call gx#identifier? _%id234573%_)
+                            (let ((_%id235336%_ _%$%e235272235287%_))
+                              (if (##fast-call gx#identifier? _%id235336%_)
                                   (gx#core-bound-identifier?__%
-                                   _%id234573%_
+                                   _%id235336%_
                                    gx#feature-binding?)
-                                  (_%$%E234511234569%_))))))
-                    (_%$%E234510234575%_))))
-               (_%loop234408%_
-                (lambda (_%rest234438%_)
-                  (let* ((_%$%e234439234447%_ _%rest234438%_)
-                         (_%$%E234445234451%_
+                                  (_%$%E235274235332%_))))))
+                    (_%$%E235273235338%_))))
+               (_%loop235171%_
+                (lambda (_%rest235201%_)
+                  (let* ((_%$%e235202235210%_ _%rest235201%_)
+                         (_%$%E235208235214%_
                           (lambda ()
                             (gx#raise-syntax-error
                              '#f
                              '"Bad syntax; invalid syntax-case clause"
-                             _%$%e234439234447%_)))
-                         (_%$%E234441234455%_
+                             _%$%e235202235210%_)))
+                         (_%$%E235204235218%_
                           (lambda ()
-                            (if (##fast-call gx#stx-null? _%$%e234439234447%_)
+                            (if (##fast-call gx#stx-null? _%$%e235202235210%_)
                                 '()
-                                (_%$%E234445234451%_))))
-                         (_%$%E234440234504%_
+                                (_%$%E235208235214%_))))
+                         (_%$%E235203235267%_
                           (lambda ()
-                            (if (##fast-call gx#stx-pair? _%$%e234439234447%_)
-                                (let ((_%$%e234442234459%_
+                            (if (##fast-call gx#stx-pair? _%$%e235202235210%_)
+                                (let ((_%$%e235205235222%_
                                        (##fast-call
                                         gx#syntax-e
-                                        _%$%e234439234447%_)))
-                                  (let ((_%$%hd234443234462%_
-                                         (##car _%$%e234442234459%_))
-                                        (_%$%tl234444234464%_
-                                         (##cdr _%$%e234442234459%_)))
-                                    (let* ((_%hd234467%_ _%$%hd234443234462%_)
-                                           (_%rest234469%_
-                                            _%$%tl234444234464%_)
-                                           (_%$%e234470234477%_ _%hd234467%_)
-                                           (_%$%E234472234481%_
+                                        _%$%e235202235210%_)))
+                                  (let ((_%$%hd235206235225%_
+                                         (##car _%$%e235205235222%_))
+                                        (_%$%tl235207235227%_
+                                         (##cdr _%$%e235205235222%_)))
+                                    (let* ((_%hd235230%_ _%$%hd235206235225%_)
+                                           (_%rest235232%_
+                                            _%$%tl235207235227%_)
+                                           (_%$%e235233235240%_ _%hd235230%_)
+                                           (_%$%E235235235244%_
                                             (lambda ()
                                               (gx#raise-syntax-error
                                                '#f
                                                '"Bad syntax; invalid syntax-case clause"
-                                               _%$%e234470234477%_)))
-                                           (_%$%E234471234500%_
+                                               _%$%e235233235240%_)))
+                                           (_%$%E235234235263%_
                                             (lambda ()
                                               (if (##fast-call
                                                    gx#stx-pair?
-                                                   _%$%e234470234477%_)
-                                                  (let ((_%$%e234473234485%_
+                                                   _%$%e235233235240%_)
+                                                  (let ((_%$%e235236235248%_
                                                          (##fast-call
                                                           gx#syntax-e
-                                                          _%$%e234470234477%_)))
-                                                    (let ((_%$%hd234474234488%_
-                                                           (##car _%$%e234473234485%_))
-                                                          (_%$%tl234475234490%_
-                                                           (##cdr _%$%e234473234485%_)))
-                                                      (let* ((_%condition234493%_
-                                                              _%$%hd234474234488%_)
-                                                             (_%body234495%_
-                                                              _%$%tl234475234490%_))
+                                                          _%$%e235233235240%_)))
+                                                    (let ((_%$%hd235237235251%_
+                                                           (##car _%$%e235236235248%_))
+                                                          (_%$%tl235238235253%_
+                                                           (##cdr _%$%e235236235248%_)))
+                                                      (let* ((_%condition235256%_
+                                                              _%$%hd235237235251%_)
+                                                             (_%body235258%_
+                                                              _%$%tl235238235253%_))
                                                         (if (##fast-call
                                                              gx#stx-eq?
-                                                             _%condition234493%_
+                                                             _%condition235256%_
                                                              'else)
                                                             (if (##fast-call
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                          gx#stx-null?
-                         _%rest234469%_)
-                        _%body234495%_
+                         _%rest235232%_)
+                        _%body235258%_
                         (gx#raise-syntax-error
                          '#f
                          '"Bad syntax; clauses after else"
-                         _%stx234405%_
-                         _%hd234467%_))
-                    (if (_%satisfied?234407%_ _%condition234493%_)
-                        _%body234495%_
-                        (_%loop234408%_ _%rest234469%_))))))
+                         _%stx235168%_
+                         _%hd235230%_))
+                    (if (_%satisfied?235170%_ _%condition235256%_)
+                        _%body235258%_
+                        (_%loop235171%_ _%rest235232%_))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                                  (_%$%E234472234481%_)))))
-                                      (_%$%E234471234500%_))))
-                                (_%$%E234441234455%_)))))
-                    (_%$%E234440234504%_)))))
-        (let* ((_%$%e234409234416%_ _%stx234405%_)
-               (_%$%E234411234420%_
+                                                  (_%$%E235235235244%_)))))
+                                      (_%$%E235234235263%_))))
+                                (_%$%E235204235218%_)))))
+                    (_%$%E235203235267%_)))))
+        (let* ((_%$%e235172235179%_ _%stx235168%_)
+               (_%$%E235174235183%_
                 (lambda ()
                   (gx#raise-syntax-error
                    '#f
                    '"Bad syntax; invalid syntax-case clause"
-                   _%$%e234409234416%_)))
-               (_%$%E234410234434%_
+                   _%$%e235172235179%_)))
+               (_%$%E235173235197%_
                 (lambda ()
-                  (if (##fast-call gx#stx-pair? _%$%e234409234416%_)
-                      (let ((_%$%e234412234424%_
-                             (##fast-call gx#syntax-e _%$%e234409234416%_)))
-                        (let ((_%$%hd234413234427%_
-                               (##car _%$%e234412234424%_))
-                              (_%$%tl234414234429%_
-                               (##cdr _%$%e234412234424%_)))
-                          (let ((_%clauses234432%_ _%$%tl234414234429%_))
-                            (if (##fast-call gx#stx-list? _%clauses234432%_)
+                  (if (##fast-call gx#stx-pair? _%$%e235172235179%_)
+                      (let ((_%$%e235175235187%_
+                             (##fast-call gx#syntax-e _%$%e235172235179%_)))
+                        (let ((_%$%hd235176235190%_
+                               (##car _%$%e235175235187%_))
+                              (_%$%tl235177235192%_
+                               (##cdr _%$%e235175235187%_)))
+                          (let ((_%clauses235195%_ _%$%tl235177235192%_))
+                            (if (##fast-call gx#stx-list? _%clauses235195%_)
                                 (gx#core-cons
                                  'begin
-                                 (_%loop234408%_ _%clauses234432%_))
-                                (_%$%E234411234420%_)))))
-                      (_%$%E234411234420%_)))))
-          (_%$%E234410234434%_)))))
+                                 (_%loop235171%_ _%clauses235195%_))
+                                (_%$%E235174235183%_)))))
+                      (_%$%E235174235183%_)))))
+          (_%$%E235173235197%_)))))
   (define gx#core-expand-include%__%
-    (lambda (_%stx234348%_ _%rpath234349%_)
-      (let* ((_%$%e234350234360%_ _%stx234348%_)
-             (_%$%E234352234364%_
+    (lambda (_%stx235111%_ _%rpath235112%_)
+      (let* ((_%$%e235113235123%_ _%stx235111%_)
+             (_%$%E235115235127%_
               (lambda ()
                 (gx#raise-syntax-error
                  '#f
                  '"Bad syntax; invalid syntax-case clause"
-                 _%$%e234350234360%_)))
-             (_%$%E234351234391%_
+                 _%$%e235113235123%_)))
+             (_%$%E235114235154%_
               (lambda ()
-                (if (##fast-call gx#stx-pair? _%$%e234350234360%_)
-                    (let ((_%$%e234353234368%_
-                           (##fast-call gx#syntax-e _%$%e234350234360%_)))
-                      (let ((_%$%hd234354234371%_ (##car _%$%e234353234368%_))
-                            (_%$%tl234355234373%_ (##cdr _%$%e234353234368%_)))
-                        (if (##fast-call gx#stx-pair? _%$%tl234355234373%_)
-                            (let ((_%$%e234356234376%_
+                (if (##fast-call gx#stx-pair? _%$%e235113235123%_)
+                    (let ((_%$%e235116235131%_
+                           (##fast-call gx#syntax-e _%$%e235113235123%_)))
+                      (let ((_%$%hd235117235134%_ (##car _%$%e235116235131%_))
+                            (_%$%tl235118235136%_ (##cdr _%$%e235116235131%_)))
+                        (if (##fast-call gx#stx-pair? _%$%tl235118235136%_)
+                            (let ((_%$%e235119235139%_
                                    (##fast-call
                                     gx#syntax-e
-                                    _%$%tl234355234373%_)))
-                              (let ((_%$%hd234357234379%_
-                                     (##car _%$%e234356234376%_))
-                                    (_%$%tl234358234381%_
-                                     (##cdr _%$%e234356234376%_)))
-                                (let ((_%path234384%_ _%$%hd234357234379%_))
+                                    _%$%tl235118235136%_)))
+                              (let ((_%$%hd235120235142%_
+                                     (##car _%$%e235119235139%_))
+                                    (_%$%tl235121235144%_
+                                     (##cdr _%$%e235119235139%_)))
+                                (let ((_%path235147%_ _%$%hd235120235142%_))
                                   (if (##fast-call
                                        gx#stx-null?
-                                       _%$%tl234358234381%_)
+                                       _%$%tl235121235144%_)
                                       (if (##fast-call
                                            gx#stx-string?
-                                           _%path234384%_)
-                                          (let ((_%rpath234389%_
-                                                 (let ((_%$e234386%_
-                                                        _%rpath234349%_))
-                                                   (if _%$e234386%_
-                                                       _%$e234386%_
+                                           _%path235147%_)
+                                          (let ((_%rpath235152%_
+                                                 (let ((_%$e235149%_
+                                                        _%rpath235112%_))
+                                                   (if _%$e235149%_
+                                                       _%$e235149%_
                                                        (gx#core-resolve-path__%
-                                                        _%path234384%_
+                                                        _%path235147%_
                                                         (##fast-call
                                                          gx#stx-source
-                                                         _%stx234348%_))))))
-                                            (if (member _%rpath234389%_
+                                                         _%stx235111%_))))))
+                                            (if (member _%rpath235152%_
                                                         (gx#current-expander-path))
                                                 (gx#raise-syntax-error
                                                  '#f
                                                  '"Bad syntax; cyclic expansion"
-                                                 _%stx234348%_
-                                                 (append (member _%rpath234389%_
+                                                 _%stx235111%_
+                                                 (append (member _%rpath235152%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                          (reverse (gx#current-expander-path)))
-                 (cons _%rpath234389%_ '())))
+                 (cons _%rpath235152%_ '())))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (gx#syntax-local-rewrap
                                                  (##fast-call
@@ -3115,65 +3124,65 @@
                                                    'begin
                                                    (##fast-call
                                                     read-syntax-from-file
-                                                    _%rpath234389%_))
+                                                    _%rpath235152%_))
                                                   (##fast-call
                                                    gx#stx-source
-                                                   _%stx234348%_)))))
-                                          (_%$%E234352234364%_))
-                                      (_%$%E234352234364%_)))))
-                            (_%$%E234352234364%_))))
-                    (_%$%E234352234364%_)))))
-        (_%$%E234351234391%_))))
+                                                   _%stx235111%_)))))
+                                          (_%$%E235115235127%_))
+                                      (_%$%E235115235127%_)))))
+                            (_%$%E235115235127%_))))
+                    (_%$%E235115235127%_)))))
+        (_%$%E235114235154%_))))
   (define gx#core-expand-include%__0
-    (lambda (_%stx234398%_)
-      (let ((_%rpath234400%_ '#f))
-        (gx#core-expand-include%__% _%stx234398%_ _%rpath234400%_))))
+    (lambda (_%stx235161%_)
+      (let ((_%rpath235163%_ '#f))
+        (gx#core-expand-include%__% _%stx235161%_ _%rpath235163%_))))
   (define gx#core-expand-include%
-    (lambda (_g236814_ #!optional (_g236815_ '#!missing-argument))
-      (cond ((##eq? _g236815_ '#!missing-argument)
-             (gx#core-expand-include%__0 _g236814_))
-            (else (gx#core-expand-include%__% _g236814_ _g236815_)))))
+    (lambda (_g237583_ #!optional (_g237584_ '#!missing-argument))
+      (cond ((##eq? _g237584_ '#!missing-argument)
+             (gx#core-expand-include%__0 _g237583_))
+            (else (gx#core-expand-include%__% _g237583_ _g237584_)))))
   (define gx#core-apply-expander__%
-    (lambda (_%K234314%_ _%stx234315%_ _%method234316%_)
-      (if (procedure? _%K234314%_)
-          (let ((_%$e234319%_ (##fast-call gx#stx-source _%stx234315%_)))
-            (if _%$e234319%_
+    (lambda (_%K235077%_ _%stx235078%_ _%method235079%_)
+      (if (procedure? _%K235077%_)
+          (let ((_%$e235082%_ (##fast-call gx#stx-source _%stx235078%_)))
+            (if _%$e235082%_
                 (##fast-call
                  gx#stx-wrap-source
-                 (_%K234314%_ _%stx234315%_)
-                 _%$e234319%_)
-                (_%K234314%_ _%stx234315%_)))
-          (let ((_%$e234327%_
-                 (##fast-call bound-method-ref _%K234314%_ _%method234316%_)))
-            (if _%$e234327%_
+                 (_%K235077%_ _%stx235078%_)
+                 _%$e235082%_)
+                (_%K235077%_ _%stx235078%_)))
+          (let ((_%$e235090%_
+                 (##fast-call bound-method-ref _%K235077%_ _%method235079%_)))
+            (if _%$e235090%_
                 (gx#core-apply-expander__%
-                 _%$e234327%_
-                 _%stx234315%_
-                 _%method234316%_)
+                 _%$e235090%_
+                 _%stx235078%_
+                 _%method235079%_)
                 (gx#raise-syntax-error
                  '#f
                  '"Bad syntax; no expander method"
-                 _%stx234315%_
-                 _%method234316%_))))))
+                 _%stx235078%_
+                 _%method235079%_))))))
   (define gx#core-apply-expander__0
-    (lambda (_%K234338%_ _%stx234339%_)
-      (let ((_%method234341%_ 'apply-macro-expander))
+    (lambda (_%K235101%_ _%stx235102%_)
+      (let ((_%method235104%_ 'apply-macro-expander))
         (gx#core-apply-expander__%
-         _%K234338%_
-         _%stx234339%_
-         _%method234341%_))))
+         _%K235101%_
+         _%stx235102%_
+         _%method235104%_))))
   (define gx#core-apply-expander
-    (lambda (_g236816_ _g236817_ #!optional (_g236818_ '#!missing-argument))
-      (cond ((##eq? _g236818_ '#!missing-argument)
-             (gx#core-apply-expander__0 _g236816_ _g236817_))
-            (else (gx#core-apply-expander__% _g236816_ _g236817_ _g236818_)))))
+    (lambda (_g237585_ _g237586_ #!optional (_g237587_ '#!missing-argument))
+      (cond ((##eq? _g237587_ '#!missing-argument)
+             (gx#core-apply-expander__0 _g237585_ _g237586_))
+            (else (gx#core-apply-expander__% _g237585_ _g237586_ _g237587_)))))
   (define gx#expander::apply-macro-expander
-    (lambda (_%self234290%_ _%stx234291%_)
-      (let ((_%self234301%_ _%self234290%_))
+    (lambda (_%self235053%_ _%stx235054%_)
+      (let ((_%self235064%_ _%self235053%_))
         (gx#raise-syntax-error
          '#f
          '"Bad syntax; no applicable expander"
-         _%stx234291%_))))
+         _%stx235054%_))))
   (##fast-call
    bind-method!__%
    gx#expander::t
@@ -3181,22 +3190,22 @@
    gx#expander::apply-macro-expander
    '#f)
   (define gx#macro-expander::apply-macro-expander
-    (lambda (_%self234124%_ _%stx234125%_)
-      (let* ((_%self234135%_ _%self234124%_)
-             (_%$%self234146234152%_ _%self234135%_)
-             (_%$%E234148234155%_
+    (lambda (_%self234887%_ _%stx234888%_)
+      (let* ((_%self234898%_ _%self234887%_)
+             (_%$%self234909234915%_ _%self234898%_)
+             (_%$%E234911234918%_
               (lambda ()
                 (error '"No clause matching"
-                       _%$%self234146234152%_
+                       _%$%self234909234915%_
                        '((macro-expander K)))
                 '#!void))
-             (_%$%K234149234160%_
-              (lambda (_%K234158%_)
-                (gx#core-apply-expander__0 _%K234158%_ _%stx234125%_)))
-             (_%$%e234150234163%_
-              (##unchecked-structure-ref _%$%self234146234152%_ '1 '#f '#f))
-             (_%K234166%_ _%$%e234150234163%_))
-        (_%$%K234149234160%_ _%K234166%_))))
+             (_%$%K234912234923%_
+              (lambda (_%K234921%_)
+                (gx#core-apply-expander__0 _%K234921%_ _%stx234888%_)))
+             (_%$%e234913234926%_
+              (##unchecked-structure-ref _%$%self234909234915%_ '1 '#f '#f))
+             (_%K234929%_ _%$%e234913234926%_))
+        (_%$%K234912234923%_ _%K234929%_))))
   (##fast-call
    bind-method!__%
    gx#macro-expander::t
@@ -3204,28 +3213,28 @@
    gx#macro-expander::apply-macro-expander
    '#f)
   (define gx#core-expander::apply-macro-expander
-    (lambda (_%self233958%_ _%stx233959%_)
-      (let ((_%self233969%_ _%self233958%_))
-        (if (##fast-call gx#sealed-syntax? _%stx233959%_)
-            _%stx233959%_
-            (let* ((_%$%self233980233986%_ _%self233969%_)
-                   (_%$%E233982233989%_
+    (lambda (_%self234721%_ _%stx234722%_)
+      (let ((_%self234732%_ _%self234721%_))
+        (if (##fast-call gx#sealed-syntax? _%stx234722%_)
+            _%stx234722%_
+            (let* ((_%$%self234743234749%_ _%self234732%_)
+                   (_%$%E234745234752%_
                     (lambda ()
                       (error '"No clause matching"
-                             _%$%self233980233986%_
+                             _%$%self234743234749%_
                              '((core-expander K)))
                       '#!void))
-                   (_%$%K233983233994%_
-                    (lambda (_%K233992%_)
-                      (gx#core-apply-expander__0 _%K233992%_ _%stx233959%_)))
-                   (_%$%e233984233997%_
+                   (_%$%K234746234757%_
+                    (lambda (_%K234755%_)
+                      (gx#core-apply-expander__0 _%K234755%_ _%stx234722%_)))
+                   (_%$%e234747234760%_
                     (##unchecked-structure-ref
-                     _%$%self233980233986%_
+                     _%$%self234743234749%_
                      '1
                      '#f
                      '#f))
-                   (_%K234000%_ _%$%e233984233997%_))
-              (_%$%K233983233994%_ _%K234000%_))))))
+                   (_%K234763%_ _%$%e234747234760%_))
+              (_%$%K234746234757%_ _%K234763%_))))))
   (##fast-call
    bind-method!__%
    gx#core-expander::t
@@ -3233,41 +3242,41 @@
    gx#core-expander::apply-macro-expander
    '#f)
   (define gx#top-special-form::apply-macro-expander__%
-    (lambda (_%self233799%_ _%stx233800%_ _%top?233801%_)
-      (let ((_%self233811%_ _%self233799%_))
+    (lambda (_%self234562%_ _%stx234563%_ _%top?234564%_)
+      (let ((_%self234574%_ _%self234562%_))
         (if (and gx#__DEBUG-EXPANDER gx#__DEBUG-VERBOSE)
             (begin
               (displayln
                '"@expand "
-               (##fast-call gx#syntax->datum _%stx233800%_))
+               (##fast-call gx#syntax->datum _%stx234563%_))
               (force-output))
             '#!void)
-        (if (_%top?233801%_ (gx#current-expander-context))
+        (if (_%top?234564%_ (gx#current-expander-context))
             (gx#core-expander::apply-macro-expander
-             _%self233811%_
-             _%stx233800%_)
+             _%self234574%_
+             _%stx234563%_)
             (gx#raise-syntax-error
              '#f
              '"Bad syntax; illegal context"
-             _%stx233800%_)))))
+             _%stx234563%_)))))
   (define gx#top-special-form::apply-macro-expander__0
-    (lambda (_%self233827%_ _%stx233828%_)
-      (let ((_%top?233830%_ gx#top-context?))
+    (lambda (_%self234590%_ _%stx234591%_)
+      (let ((_%top?234593%_ gx#top-context?))
         (gx#top-special-form::apply-macro-expander__%
-         _%self233827%_
-         _%stx233828%_
-         _%top?233830%_))))
+         _%self234590%_
+         _%stx234591%_
+         _%top?234593%_))))
   (define gx#top-special-form::apply-macro-expander
-    (lambda (_g236819_ _g236820_ #!optional (_g236821_ '#!missing-argument))
-      (cond ((##eq? _g236821_ '#!missing-argument)
+    (lambda (_g237588_ _g237589_ #!optional (_g237590_ '#!missing-argument))
+      (cond ((##eq? _g237590_ '#!missing-argument)
              (gx#top-special-form::apply-macro-expander__0
-              _g236819_
-              _g236820_))
+              _g237588_
+              _g237589_))
             (else
              (gx#top-special-form::apply-macro-expander__%
-              _g236819_
-              _g236820_
-              _g236821_)))))
+              _g237588_
+              _g237589_
+              _g237590_)))))
   (##fast-call
    bind-method!__%
    gx#top-special-form::t
@@ -3275,11 +3284,11 @@
    gx#top-special-form::apply-macro-expander
    '#f)
   (define gx#module-special-form::apply-macro-expander
-    (lambda (_%self233653%_ _%stx233654%_)
-      (let ((_%self233664%_ _%self233653%_))
+    (lambda (_%self234416%_ _%stx234417%_)
+      (let ((_%self234427%_ _%self234416%_))
         (gx#top-special-form::apply-macro-expander__%
-         _%self233664%_
-         _%stx233654%_
+         _%self234427%_
+         _%stx234417%_
          gx#module-context?))))
   (##fast-call
    bind-method!__%
@@ -3288,45 +3297,45 @@
    gx#module-special-form::apply-macro-expander
    '#f)
   (define gx#rename-macro-expander::apply-macro-expander
-    (lambda (_%self233459%_ _%stx233460%_)
-      (let* ((_%self233470%_ _%self233459%_)
-             (_%$%self233481233487%_ _%self233470%_)
-             (_%$%E233483233490%_
+    (lambda (_%self234222%_ _%stx234223%_)
+      (let* ((_%self234233%_ _%self234222%_)
+             (_%$%self234244234250%_ _%self234233%_)
+             (_%$%E234246234253%_
               (lambda ()
                 (error '"No clause matching"
-                       _%$%self233481233487%_
+                       _%$%self234244234250%_
                        '((rename-macro-expander id)))
                 '#!void))
-             (_%$%K233484233523%_
-              (lambda (_%id233493%_)
-                (let* ((_%$%e233494233501%_ _%stx233460%_)
-                       (_%$%E233496233505%_
+             (_%$%K234247234286%_
+              (lambda (_%id234256%_)
+                (let* ((_%$%e234257234264%_ _%stx234223%_)
+                       (_%$%E234259234268%_
                         (lambda ()
                           (gx#raise-syntax-error
                            '#f
                            '"Bad syntax; invalid syntax-case clause"
-                           _%$%e233494233501%_)))
-                       (_%$%E233495233519%_
+                           _%$%e234257234264%_)))
+                       (_%$%E234258234282%_
                         (lambda ()
-                          (if (##fast-call gx#stx-pair? _%$%e233494233501%_)
-                              (let ((_%$%e233497233509%_
+                          (if (##fast-call gx#stx-pair? _%$%e234257234264%_)
+                              (let ((_%$%e234260234272%_
                                      (##fast-call
                                       gx#syntax-e
-                                      _%$%e233494233501%_)))
-                                (let ((_%$%hd233498233512%_
-                                       (##car _%$%e233497233509%_))
-                                      (_%$%tl233499233514%_
-                                       (##cdr _%$%e233497233509%_)))
-                                  (let ((_%body233517%_ _%$%tl233499233514%_))
+                                      _%$%e234257234264%_)))
+                                (let ((_%$%hd234261234275%_
+                                       (##car _%$%e234260234272%_))
+                                      (_%$%tl234262234277%_
+                                       (##cdr _%$%e234260234272%_)))
+                                  (let ((_%body234280%_ _%$%tl234262234277%_))
                                     (gx#core-cons
-                                     _%id233493%_
-                                     _%body233517%_))))
-                              (_%$%E233496233505%_)))))
-                  (_%$%E233495233519%_))))
-             (_%$%e233485233526%_
-              (##unchecked-structure-ref _%$%self233481233487%_ '1 '#f '#f))
-             (_%id233529%_ _%$%e233485233526%_))
-        (_%$%K233484233523%_ _%id233529%_))))
+                                     _%id234256%_
+                                     _%body234280%_))))
+                              (_%$%E234259234268%_)))))
+                  (_%$%E234258234282%_))))
+             (_%$%e234248234289%_
+              (##unchecked-structure-ref _%$%self234244234250%_ '1 '#f '#f))
+             (_%id234292%_ _%$%e234248234289%_))
+        (_%$%K234247234286%_ _%id234292%_))))
   (##fast-call
    bind-method!__%
    gx#rename-macro-expander::t
@@ -3334,93 +3343,93 @@
    gx#rename-macro-expander::apply-macro-expander
    '#f)
   (define gx#core-apply-user-expander__%
-    (lambda (_%self233286%_ _%stx233287%_ _%method233288%_)
+    (lambda (_%self234049%_ _%stx234050%_ _%method234051%_)
       (if gx#__DEBUG-EXPANDER
           (begin
             (displayln
              '"@expand "
-             (##fast-call gx#syntax->datum _%stx233287%_))
+             (##fast-call gx#syntax->datum _%stx234050%_))
             (force-output))
           '#!void)
-      (let* ((_%$%self233289233297%_ _%self233286%_)
-             (_%$%E233291233300%_
+      (let* ((_%$%self234052234060%_ _%self234049%_)
+             (_%$%E234054234063%_
               (lambda ()
                 (error '"No clause matching"
-                       _%$%self233289233297%_
+                       _%$%self234052234060%_
                        '((user-expander K ctx phi)))
                 '#!void))
-             (_%$%K233292233307%_
-              (lambda (_%phi233303%_ _%ctx233304%_ _%K233305%_)
+             (_%$%K234055234070%_
+              (lambda (_%phi234066%_ _%ctx234067%_ _%K234068%_)
                 (gx#core-apply-user-macro
-                 _%K233305%_
-                 _%stx233287%_
-                 _%ctx233304%_
-                 _%phi233303%_
-                 _%method233288%_))))
+                 _%K234068%_
+                 _%stx234050%_
+                 _%ctx234067%_
+                 _%phi234066%_
+                 _%method234051%_))))
         (if (##structure-instance-of?
-             _%$%self233289233297%_
+             _%$%self234052234060%_
              'gx#user-expander::t)
-            (let* ((_%$%e233293233310%_
+            (let* ((_%$%e234056234073%_
                     (##unchecked-structure-ref
-                     _%$%self233289233297%_
+                     _%$%self234052234060%_
                      '1
                      '#f
                      '#f))
-                   (_%K233313%_ _%$%e233293233310%_)
-                   (_%$%e233294233315%_
+                   (_%K234076%_ _%$%e234056234073%_)
+                   (_%$%e234057234078%_
                     (##unchecked-structure-ref
-                     _%$%self233289233297%_
+                     _%$%self234052234060%_
                      '2
                      '#f
                      '#f))
-                   (_%ctx233318%_ _%$%e233294233315%_)
-                   (_%$%e233295233320%_
+                   (_%ctx234081%_ _%$%e234057234078%_)
+                   (_%$%e234058234083%_
                     (##unchecked-structure-ref
-                     _%$%self233289233297%_
+                     _%$%self234052234060%_
                      '3
                      '#f
                      '#f))
-                   (_%phi233323%_ _%$%e233295233320%_))
-              (_%$%K233292233307%_ _%phi233323%_ _%ctx233318%_ _%K233313%_))
-            (_%$%E233291233300%_)))))
+                   (_%phi234086%_ _%$%e234058234083%_))
+              (_%$%K234055234070%_ _%phi234086%_ _%ctx234081%_ _%K234076%_))
+            (_%$%E234054234063%_)))))
   (define gx#core-apply-user-expander__0
-    (lambda (_%self233328%_ _%stx233329%_)
-      (let ((_%method233331%_ 'apply-macro-expander))
+    (lambda (_%self234091%_ _%stx234092%_)
+      (let ((_%method234094%_ 'apply-macro-expander))
         (gx#core-apply-user-expander__%
-         _%self233328%_
-         _%stx233329%_
-         _%method233331%_))))
+         _%self234091%_
+         _%stx234092%_
+         _%method234094%_))))
   (define gx#core-apply-user-expander
-    (lambda (_g236822_ _g236823_ #!optional (_g236824_ '#!missing-argument))
-      (cond ((##eq? _g236824_ '#!missing-argument)
-             (gx#core-apply-user-expander__0 _g236822_ _g236823_))
+    (lambda (_g237591_ _g237592_ #!optional (_g237593_ '#!missing-argument))
+      (cond ((##eq? _g237593_ '#!missing-argument)
+             (gx#core-apply-user-expander__0 _g237591_ _g237592_))
             (else
-             (gx#core-apply-user-expander__% _g236822_ _g236823_ _g236824_)))))
+             (gx#core-apply-user-expander__% _g237591_ _g237592_ _g237593_)))))
   (define gx#core-apply-user-macro
-    (lambda (_%K233274%_
-             _%stx233275%_
-             _%ctx233276%_
-             _%phi233277%_
-             _%method233278%_)
-      (let ((_%mark233280%_
+    (lambda (_%K234037%_
+             _%stx234038%_
+             _%ctx234039%_
+             _%phi234040%_
+             _%method234041%_)
+      (let ((_%mark234043%_
              (##structure
               gx#expander-mark::t
               '#f
-              _%ctx233276%_
-              _%phi233277%_
-              _%stx233275%_)))
+              _%ctx234039%_
+              _%phi234040%_
+              _%stx234038%_)))
         (##fast-call
          call-with-parameters__1
          (lambda ()
            (##fast-call
             gx#stx-apply-mark
             (gx#core-apply-expander__%
-             _%K233274%_
-             (##fast-call gx#stx-apply-mark _%stx233275%_ _%mark233280%_)
-             _%method233278%_)
-            _%mark233280%_))
+             _%K234037%_
+             (##fast-call gx#stx-apply-mark _%stx234038%_ _%mark234043%_)
+             _%method234041%_)
+            _%mark234043%_))
          gx#current-expander-marks
-         (cons _%mark233280%_ (gx#current-expander-marks))))))
+         (cons _%mark234043%_ (gx#current-expander-marks))))))
   (define gx#user-expander::apply-macro-expander gx#core-apply-user-expander)
   (##fast-call
    bind-method!__%
@@ -3429,17 +3438,17 @@
    gx#user-expander::apply-macro-expander
    '#f)
   (define gx#user-expander::apply-type-expander
-    (lambda (_%self233128%_ _%stx233129%_)
-      (let ((_%self233139%_ _%self233128%_))
-        (if (procedure? (##unchecked-structure-ref _%self233139%_ '1 '#f '#f))
+    (lambda (_%self233891%_ _%stx233892%_)
+      (let ((_%self233902%_ _%self233891%_))
+        (if (procedure? (##unchecked-structure-ref _%self233902%_ '1 '#f '#f))
             (gx#raise-syntax-error
              '#f
              '"Expected a type macro in type position"
-             _%stx233129%_)
+             _%stx233892%_)
             '#!void)
         (gx#core-apply-user-expander__%
-         _%self233139%_
-         _%stx233129%_
+         _%self233902%_
+         _%stx233892%_
          'apply-type-expander))))
   (##fast-call
    bind-method!__%
@@ -3448,383 +3457,383 @@
    gx#user-expander::apply-type-expander
    '#f)
   (define gx#core-terminal-binding
-    (lambda (_%qid233000%_ _%phi233001%_)
-      (let ((_%slot233003%_
-             (##unchecked-structure-ref _%qid233000%_ '5 '#f '#f)))
-        (if (pair? _%slot233003%_)
-            (if (fx= _%phi233001%_ (##car _%slot233003%_))
-                (##cdr _%slot233003%_)
+    (lambda (_%qid233763%_ _%phi233764%_)
+      (let ((_%slot233766%_
+             (##unchecked-structure-ref _%qid233763%_ '5 '#f '#f)))
+        (if (pair? _%slot233766%_)
+            (if (fx= _%phi233764%_ (##car _%slot233766%_))
+                (##cdr _%slot233766%_)
                 '#f)
-            (if (fxzero? _%phi233001%_) _%slot233003%_ '#f)))))
+            (if (fxzero? _%phi233764%_) _%slot233766%_ '#f)))))
   (define gx#resolve-identifier__%
-    (lambda (_%stx232963%_ _%phi232964%_ _%ctx232965%_)
-      (let ((_%$e232972%_
-             (let ((_%$%qid232966232968%_
-                    (##fast-call gx#sealed-syntax-unwrap _%stx232963%_)))
-               (if _%$%qid232966232968%_
-                   (let ((_%qid232970%_ _%$%qid232966232968%_))
-                     (gx#core-terminal-binding _%qid232970%_ _%phi232964%_))
+    (lambda (_%stx233726%_ _%phi233727%_ _%ctx233728%_)
+      (let ((_%$e233735%_
+             (let ((_%$%qid233729233731%_
+                    (##fast-call gx#sealed-syntax-unwrap _%stx233726%_)))
+               (if _%$%qid233729233731%_
+                   (let ((_%qid233733%_ _%$%qid233729233731%_))
+                     (gx#core-terminal-binding _%qid233733%_ _%phi233727%_))
                    '#f))))
-        (if _%$e232972%_
-            _%$e232972%_
-            (let _%lp232975%_ ((_%bind232977%_
+        (if _%$e233735%_
+            _%$e233735%_
+            (let _%lp233738%_ ((_%bind233740%_
                                 (gx#core-resolve-identifier__%
-                                 _%stx232963%_
-                                 _%phi232964%_
-                                 _%ctx232965%_)))
+                                 _%stx233726%_
+                                 _%phi233727%_
+                                 _%ctx233728%_)))
               (if (##structure-direct-instance-of?
-                   _%bind232977%_
+                   _%bind233740%_
                    'gx#import-binding::t)
-                  (_%lp232975%_
-                   (##unchecked-structure-ref _%bind232977%_ '5 '#f '#f))
+                  (_%lp233738%_
+                   (##unchecked-structure-ref _%bind233740%_ '5 '#f '#f))
                   (if (##structure-direct-instance-of?
-                       _%bind232977%_
+                       _%bind233740%_
                        'gx#alias-binding::t)
-                      (_%lp232975%_
+                      (_%lp233738%_
                        (gx#core-resolve-identifier__%
-                        (##unchecked-structure-ref _%bind232977%_ '5 '#f '#f)
-                        _%phi232964%_
-                        _%ctx232965%_))
-                      _%bind232977%_)))))))
+                        (##unchecked-structure-ref _%bind233740%_ '5 '#f '#f)
+                        _%phi233727%_
+                        _%ctx233728%_))
+                      _%bind233740%_)))))))
   (define gx#resolve-identifier__0
-    (lambda (_%stx232985%_)
-      (let* ((_%phi232987%_ (gx#current-expander-phi))
-             (_%ctx232989%_ (gx#current-expander-context)))
-        (gx#resolve-identifier__% _%stx232985%_ _%phi232987%_ _%ctx232989%_))))
+    (lambda (_%stx233748%_)
+      (let* ((_%phi233750%_ (gx#current-expander-phi))
+             (_%ctx233752%_ (gx#current-expander-context)))
+        (gx#resolve-identifier__% _%stx233748%_ _%phi233750%_ _%ctx233752%_))))
   (define gx#resolve-identifier__1
-    (lambda (_%stx232991%_ _%phi232992%_)
-      (let ((_%ctx232994%_ (gx#current-expander-context)))
-        (gx#resolve-identifier__% _%stx232991%_ _%phi232992%_ _%ctx232994%_))))
+    (lambda (_%stx233754%_ _%phi233755%_)
+      (let ((_%ctx233757%_ (gx#current-expander-context)))
+        (gx#resolve-identifier__% _%stx233754%_ _%phi233755%_ _%ctx233757%_))))
   (define gx#resolve-identifier
-    (lambda (_g236825_
+    (lambda (_g237594_
              #!optional
-             (_g236826_ '#!missing-argument)
-             (_g236827_ '#!missing-argument))
-      (cond ((##eq? _g236826_ '#!missing-argument)
-             (gx#resolve-identifier__0 _g236825_))
-            ((##eq? _g236827_ '#!missing-argument)
-             (gx#resolve-identifier__1 _g236825_ _g236826_))
-            (else (gx#resolve-identifier__% _g236825_ _g236826_ _g236827_)))))
+             (_g237595_ '#!missing-argument)
+             (_g237596_ '#!missing-argument))
+      (cond ((##eq? _g237595_ '#!missing-argument)
+             (gx#resolve-identifier__0 _g237594_))
+            ((##eq? _g237596_ '#!missing-argument)
+             (gx#resolve-identifier__1 _g237594_ _g237595_))
+            (else (gx#resolve-identifier__% _g237594_ _g237595_ _g237596_)))))
   (define gx#bind-identifier!__%
-    (lambda (_%stx232918%_
-             _%val232919%_
-             _%rebind?232920%_
-             _%phi232921%_
-             _%ctx232922%_)
-      (let ((_%rebind?232927%_
-             (if _%rebind?232920%_
-                 (if (procedure? _%rebind?232920%_) _%rebind?232920%_ true)
+    (lambda (_%stx233681%_
+             _%val233682%_
+             _%rebind?233683%_
+             _%phi233684%_
+             _%ctx233685%_)
+      (let ((_%rebind?233690%_
+             (if _%rebind?233683%_
+                 (if (procedure? _%rebind?233683%_) _%rebind?233683%_ true)
                  gx#core-context-rebind?)))
         (gx#core-bind!__%
-         (gx#core-identifier-key _%stx232918%_)
-         _%val232919%_
-         _%rebind?232927%_
-         _%phi232921%_
-         _%ctx232922%_))))
+         (gx#core-identifier-key _%stx233681%_)
+         _%val233682%_
+         _%rebind?233690%_
+         _%phi233684%_
+         _%ctx233685%_))))
   (define gx#bind-identifier!__0
-    (lambda (_%stx232932%_ _%val232933%_)
-      (let* ((_%rebind?232935%_ '#f)
-             (_%phi232937%_ (gx#current-expander-phi))
-             (_%ctx232939%_ (gx#current-expander-context)))
+    (lambda (_%stx233695%_ _%val233696%_)
+      (let* ((_%rebind?233698%_ '#f)
+             (_%phi233700%_ (gx#current-expander-phi))
+             (_%ctx233702%_ (gx#current-expander-context)))
         (gx#bind-identifier!__%
-         _%stx232932%_
-         _%val232933%_
-         _%rebind?232935%_
-         _%phi232937%_
-         _%ctx232939%_))))
+         _%stx233695%_
+         _%val233696%_
+         _%rebind?233698%_
+         _%phi233700%_
+         _%ctx233702%_))))
   (define gx#bind-identifier!__1
-    (lambda (_%stx232941%_ _%val232942%_ _%rebind?232943%_)
-      (let* ((_%phi232945%_ (gx#current-expander-phi))
-             (_%ctx232947%_ (gx#current-expander-context)))
+    (lambda (_%stx233704%_ _%val233705%_ _%rebind?233706%_)
+      (let* ((_%phi233708%_ (gx#current-expander-phi))
+             (_%ctx233710%_ (gx#current-expander-context)))
         (gx#bind-identifier!__%
-         _%stx232941%_
-         _%val232942%_
-         _%rebind?232943%_
-         _%phi232945%_
-         _%ctx232947%_))))
+         _%stx233704%_
+         _%val233705%_
+         _%rebind?233706%_
+         _%phi233708%_
+         _%ctx233710%_))))
   (define gx#bind-identifier!__2
-    (lambda (_%stx232949%_ _%val232950%_ _%rebind?232951%_ _%phi232952%_)
-      (let ((_%ctx232954%_ (gx#current-expander-context)))
+    (lambda (_%stx233712%_ _%val233713%_ _%rebind?233714%_ _%phi233715%_)
+      (let ((_%ctx233717%_ (gx#current-expander-context)))
         (gx#bind-identifier!__%
-         _%stx232949%_
-         _%val232950%_
-         _%rebind?232951%_
-         _%phi232952%_
-         _%ctx232954%_))))
+         _%stx233712%_
+         _%val233713%_
+         _%rebind?233714%_
+         _%phi233715%_
+         _%ctx233717%_))))
   (define gx#bind-identifier!
-    (lambda (_g236828_
-             _g236829_
+    (lambda (_g237597_
+             _g237598_
              #!optional
-             (_g236830_ '#!missing-argument)
-             (_g236831_ '#!missing-argument)
-             (_g236832_ '#!missing-argument))
-      (cond ((##eq? _g236830_ '#!missing-argument)
-             (gx#bind-identifier!__0 _g236828_ _g236829_))
-            ((##eq? _g236831_ '#!missing-argument)
-             (gx#bind-identifier!__1 _g236828_ _g236829_ _g236830_))
-            ((##eq? _g236832_ '#!missing-argument)
-             (gx#bind-identifier!__2 _g236828_ _g236829_ _g236830_ _g236831_))
+             (_g237599_ '#!missing-argument)
+             (_g237600_ '#!missing-argument)
+             (_g237601_ '#!missing-argument))
+      (cond ((##eq? _g237599_ '#!missing-argument)
+             (gx#bind-identifier!__0 _g237597_ _g237598_))
+            ((##eq? _g237600_ '#!missing-argument)
+             (gx#bind-identifier!__1 _g237597_ _g237598_ _g237599_))
+            ((##eq? _g237601_ '#!missing-argument)
+             (gx#bind-identifier!__2 _g237597_ _g237598_ _g237599_ _g237600_))
             (else
              (gx#bind-identifier!__%
-              _g236828_
-              _g236829_
-              _g236830_
-              _g236831_
-              _g236832_)))))
+              _g237597_
+              _g237598_
+              _g237599_
+              _g237600_
+              _g237601_)))))
   (define gx#core-resolve-identifier__%
-    (lambda (_%stx232884%_ _%phi232885%_ _%ctx232886%_)
-      (let _%lp232888%_ ((_%e232890%_ _%stx232884%_)
-                         (_%marks232891%_ (gx#current-expander-marks)))
-        (if (symbol? _%e232890%_)
+    (lambda (_%stx233647%_ _%phi233648%_ _%ctx233649%_)
+      (let _%lp233651%_ ((_%e233653%_ _%stx233647%_)
+                         (_%marks233654%_ (gx#current-expander-marks)))
+        (if (symbol? _%e233653%_)
             (gx#core-resolve-binding
-             _%e232890%_
-             _%phi232885%_
-             _%phi232885%_
-             _%ctx232886%_
-             (reverse _%marks232891%_))
-            (if (##fast-call gx#identifier-quote? _%e232890%_)
+             _%e233653%_
+             _%phi233648%_
+             _%phi233648%_
+             _%ctx233649%_
+             (reverse _%marks233654%_))
+            (if (##fast-call gx#identifier-quote? _%e233653%_)
                 (gx#core-resolve-binding
-                 (##unchecked-structure-ref _%e232890%_ '1 '#f '#f)
-                 _%phi232885%_
+                 (##unchecked-structure-ref _%e233653%_ '1 '#f '#f)
+                 _%phi233648%_
                  '0
-                 (##unchecked-structure-ref _%e232890%_ '3 '#f '#f)
-                 (##unchecked-structure-ref _%e232890%_ '4 '#f '#f))
+                 (##unchecked-structure-ref _%e233653%_ '3 '#f '#f)
+                 (##unchecked-structure-ref _%e233653%_ '4 '#f '#f))
                 (if (##structure-direct-instance-of?
-                     _%e232890%_
+                     _%e233653%_
                      'gx#identifier-wrap::t)
                     (gx#core-resolve-binding
-                     (##unchecked-structure-ref _%e232890%_ '1 '#f '#f)
-                     _%phi232885%_
-                     _%phi232885%_
-                     _%ctx232886%_
+                     (##unchecked-structure-ref _%e233653%_ '1 '#f '#f)
+                     _%phi233648%_
+                     _%phi233648%_
+                     _%ctx233649%_
                      (##fast-call
                       foldl__0
                       gx#apply-mark
-                      (##unchecked-structure-ref _%e232890%_ '3 '#f '#f)
-                      _%marks232891%_))
+                      (##unchecked-structure-ref _%e233653%_ '3 '#f '#f)
+                      _%marks233654%_))
                     (if (##structure-direct-instance-of?
-                         _%e232890%_
+                         _%e233653%_
                          'gx#syntax-wrap::t)
-                        (_%lp232888%_
-                         (##unchecked-structure-ref _%e232890%_ '1 '#f '#f)
+                        (_%lp233651%_
+                         (##unchecked-structure-ref _%e233653%_ '1 '#f '#f)
                          (##fast-call
                           gx#apply-mark
-                          (##unchecked-structure-ref _%e232890%_ '3 '#f '#f)
-                          _%marks232891%_))
-                        (if (##structure-instance-of? _%e232890%_ 'AST::t)
-                            (_%lp232888%_
-                             (##unchecked-structure-ref _%e232890%_ '1 '#f '#f)
-                             _%marks232891%_)
+                          (##unchecked-structure-ref _%e233653%_ '3 '#f '#f)
+                          _%marks233654%_))
+                        (if (##structure-instance-of? _%e233653%_ 'AST::t)
+                            (_%lp233651%_
+                             (##unchecked-structure-ref _%e233653%_ '1 '#f '#f)
+                             _%marks233654%_)
                             (gx#raise-syntax-error
                              '#f
                              '"Bad identifier"
-                             _%stx232884%_)))))))))
+                             _%stx233647%_)))))))))
   (define gx#core-resolve-identifier__0
-    (lambda (_%stx232902%_)
-      (let* ((_%phi232904%_ (gx#current-expander-phi))
-             (_%ctx232906%_ (gx#current-expander-context)))
+    (lambda (_%stx233665%_)
+      (let* ((_%phi233667%_ (gx#current-expander-phi))
+             (_%ctx233669%_ (gx#current-expander-context)))
         (gx#core-resolve-identifier__%
-         _%stx232902%_
-         _%phi232904%_
-         _%ctx232906%_))))
+         _%stx233665%_
+         _%phi233667%_
+         _%ctx233669%_))))
   (define gx#core-resolve-identifier__1
-    (lambda (_%stx232908%_ _%phi232909%_)
-      (let ((_%ctx232911%_ (gx#current-expander-context)))
+    (lambda (_%stx233671%_ _%phi233672%_)
+      (let ((_%ctx233674%_ (gx#current-expander-context)))
         (gx#core-resolve-identifier__%
-         _%stx232908%_
-         _%phi232909%_
-         _%ctx232911%_))))
+         _%stx233671%_
+         _%phi233672%_
+         _%ctx233674%_))))
   (define gx#core-resolve-identifier
-    (lambda (_g236833_
+    (lambda (_g237602_
              #!optional
-             (_g236834_ '#!missing-argument)
-             (_g236835_ '#!missing-argument))
-      (cond ((##eq? _g236834_ '#!missing-argument)
-             (gx#core-resolve-identifier__0 _g236833_))
-            ((##eq? _g236835_ '#!missing-argument)
-             (gx#core-resolve-identifier__1 _g236833_ _g236834_))
+             (_g237603_ '#!missing-argument)
+             (_g237604_ '#!missing-argument))
+      (cond ((##eq? _g237603_ '#!missing-argument)
+             (gx#core-resolve-identifier__0 _g237602_))
+            ((##eq? _g237604_ '#!missing-argument)
+             (gx#core-resolve-identifier__1 _g237602_ _g237603_))
             (else
-             (gx#core-resolve-identifier__% _g236833_ _g236834_ _g236835_)))))
+             (gx#core-resolve-identifier__% _g237602_ _g237603_ _g237604_)))))
   (define gx#core-resolve-binding
-    (lambda (_%id232795%_
-             _%phi232796%_
-             _%src-phi232797%_
-             _%ctx232798%_
-             _%marks232799%_)
-      (letrec ((_%resolve232801%_
-                (lambda (_%ctx232868%_ _%src-phi232869%_ _%key232870%_)
-                  (let _%lp232872%_ ((_%ctx232874%_
+    (lambda (_%id233558%_
+             _%phi233559%_
+             _%src-phi233560%_
+             _%ctx233561%_
+             _%marks233562%_)
+      (letrec ((_%resolve233564%_
+                (lambda (_%ctx233631%_ _%src-phi233632%_ _%key233633%_)
+                  (let _%lp233635%_ ((_%ctx233637%_
                                       (gx#core-context-shift
-                                       _%ctx232868%_
-                                       _%phi232796%_))
-                                     (_%dphi232875%_
-                                      (fx- _%phi232796%_ _%src-phi232869%_)))
-                    (let ((_%$e232877%_
+                                       _%ctx233631%_
+                                       _%phi233559%_))
+                                     (_%dphi233638%_
+                                      (fx- _%phi233559%_ _%src-phi233632%_)))
+                    (let ((_%$e233640%_
                            (gx#core-context-resolve
-                            _%ctx232874%_
-                            _%key232870%_)))
-                      (if _%$e232877%_
-                          _%$e232877%_
-                          (if (##fxzero? _%dphi232875%_)
+                            _%ctx233637%_
+                            _%key233633%_)))
+                      (if _%$e233640%_
+                          _%$e233640%_
+                          (if (##fxzero? _%dphi233638%_)
                               '#f
-                              (if (##fxpositive? _%dphi232875%_)
-                                  (_%lp232872%_
-                                   (gx#core-context-shift _%ctx232874%_ '-1)
-                                   (fx- _%dphi232875%_ '1))
-                                  (_%lp232872%_
-                                   (gx#core-context-shift _%ctx232874%_ '1)
-                                   (fx+ _%dphi232875%_ '1))))))))))
-        (let _%lp232803%_ ((_%ctx232805%_ _%ctx232798%_)
-                           (_%src-phi232806%_ _%src-phi232797%_)
-                           (_%rest232807%_ _%marks232799%_))
-          (let* ((_%$%rest232808232816%_ _%rest232807%_)
-                 (_%$%else232810232824%_
+                              (if (##fxpositive? _%dphi233638%_)
+                                  (_%lp233635%_
+                                   (gx#core-context-shift _%ctx233637%_ '-1)
+                                   (fx- _%dphi233638%_ '1))
+                                  (_%lp233635%_
+                                   (gx#core-context-shift _%ctx233637%_ '1)
+                                   (fx+ _%dphi233638%_ '1))))))))))
+        (let _%lp233566%_ ((_%ctx233568%_ _%ctx233561%_)
+                           (_%src-phi233569%_ _%src-phi233560%_)
+                           (_%rest233570%_ _%marks233562%_))
+          (let* ((_%$%rest233571233579%_ _%rest233570%_)
+                 (_%$%else233573233587%_
                   (lambda ()
-                    (_%resolve232801%_
-                     _%ctx232805%_
-                     _%src-phi232806%_
-                     _%id232795%_)))
-                 (_%$%K232812232856%_
-                  (lambda (_%rest232827%_ _%hd232828%_)
-                    (let* ((_%$%hd232829232835%_ _%hd232828%_)
-                           (_%$%E232831232838%_
+                    (_%resolve233564%_
+                     _%ctx233568%_
+                     _%src-phi233569%_
+                     _%id233558%_)))
+                 (_%$%K233575233619%_
+                  (lambda (_%rest233590%_ _%hd233591%_)
+                    (let* ((_%$%hd233592233598%_ _%hd233591%_)
+                           (_%$%E233594233601%_
                             (lambda ()
                               (error '"No clause matching"
-                                     _%$%hd232829232835%_
+                                     _%$%hd233592233598%_
                                      '((expander-mark subst)))
                               '#!void))
-                           (_%$%K232832232848%_
-                            (lambda (_%subst232841%_)
-                              (let ((_%$e232845%_
-                                     (let ((_%key232843%_
-                                            (if _%subst232841%_
+                           (_%$%K233595233611%_
+                            (lambda (_%subst233604%_)
+                              (let ((_%$e233608%_
+                                     (let ((_%key233606%_
+                                            (if _%subst233604%_
                                                 (##fast-call
                                                  hash-get
-                                                 _%subst232841%_
-                                                 _%id232795%_)
+                                                 _%subst233604%_
+                                                 _%id233558%_)
                                                 '#f)))
-                                       (if _%key232843%_
-                                           (_%resolve232801%_
-                                            _%ctx232805%_
-                                            _%src-phi232806%_
-                                            _%key232843%_)
+                                       (if _%key233606%_
+                                           (_%resolve233564%_
+                                            _%ctx233568%_
+                                            _%src-phi233569%_
+                                            _%key233606%_)
                                            '#f))))
-                                (if _%$e232845%_
-                                    _%$e232845%_
-                                    (_%lp232803%_
+                                (if _%$e233608%_
+                                    _%$e233608%_
+                                    (_%lp233566%_
                                      (##unchecked-structure-ref
-                                      _%hd232828%_
+                                      _%hd233591%_
                                       '2
                                       '#f
                                       '#f)
                                      (##unchecked-structure-ref
-                                      _%hd232828%_
+                                      _%hd233591%_
                                       '3
                                       '#f
                                       '#f)
-                                     _%rest232827%_))))))
+                                     _%rest233590%_))))))
                       (if (##structure-instance-of?
-                           _%$%hd232829232835%_
+                           _%$%hd233592233598%_
                            'gx#expander-mark::t)
-                          (let* ((_%$%e232833232851%_
+                          (let* ((_%$%e233596233614%_
                                   (##unchecked-structure-ref
-                                   _%$%hd232829232835%_
+                                   _%$%hd233592233598%_
                                    '1
                                    '#f
                                    '#f))
-                                 (_%subst232854%_ _%$%e232833232851%_))
-                            (_%$%K232832232848%_ _%subst232854%_))
-                          (_%$%E232831232838%_))))))
-            (if (pair? _%$%rest232808232816%_)
-                (let ((_%$%hd232813232859%_ (##car _%$%rest232808232816%_))
-                      (_%$%tl232814232861%_ (##cdr _%$%rest232808232816%_)))
-                  (let* ((_%hd232864%_ _%$%hd232813232859%_)
-                         (_%rest232866%_ _%$%tl232814232861%_))
-                    (_%$%K232812232856%_ _%rest232866%_ _%hd232864%_)))
-                (_%$%else232810232824%_)))))))
+                                 (_%subst233617%_ _%$%e233596233614%_))
+                            (_%$%K233595233611%_ _%subst233617%_))
+                          (_%$%E233594233601%_))))))
+            (if (pair? _%$%rest233571233579%_)
+                (let ((_%$%hd233576233622%_ (##car _%$%rest233571233579%_))
+                      (_%$%tl233577233624%_ (##cdr _%$%rest233571233579%_)))
+                  (let* ((_%hd233627%_ _%$%hd233576233622%_)
+                         (_%rest233629%_ _%$%tl233577233624%_))
+                    (_%$%K233575233619%_ _%rest233629%_ _%hd233627%_)))
+                (_%$%else233573233587%_)))))))
   (define gx#core-bind!__%
-    (lambda (_%key232666%_
-             _%val232667%_
-             _%rebind?232668%_
-             _%phi232669%_
-             _%ctx232670%_)
-      (letrec ((_%update-binding232672%_
-                (lambda (_%xval232744%_)
-                  (if (or (_%rebind?232668%_
-                           _%ctx232670%_
-                           _%xval232744%_
-                           _%val232667%_)
+    (lambda (_%key233429%_
+             _%val233430%_
+             _%rebind?233431%_
+             _%phi233432%_
+             _%ctx233433%_)
+      (letrec ((_%update-binding233435%_
+                (lambda (_%xval233507%_)
+                  (if (or (_%rebind?233431%_
+                           _%ctx233433%_
+                           _%xval233507%_
+                           _%val233430%_)
                           (and (##structure-direct-instance-of?
-                                _%xval232744%_
+                                _%xval233507%_
                                 'gx#import-binding::t)
                                (or (##unchecked-structure-ref
-                                    _%xval232744%_
+                                    _%xval233507%_
                                     '7
                                     '#f
                                     '#f)
                                    (and (##structure-instance-of?
-                                         _%val232667%_
+                                         _%val233430%_
                                          'gx#binding::t)
                                         (not (##structure-direct-instance-of?
-                                              _%val232667%_
+                                              _%val233430%_
                                               'gx#import-binding::t)))))
                           (and (##structure-instance-of?
-                                _%xval232744%_
+                                _%xval233507%_
                                 'gx#extern-binding::t)
                                (##structure-instance-of?
-                                _%val232667%_
+                                _%val233430%_
                                 'gx#runtime-binding::t)
                                (eq? (##unchecked-structure-ref
-                                     _%val232667%_
+                                     _%val233430%_
                                      '1
                                      '#f
                                      '#f)
                                     (##unchecked-structure-ref
-                                     _%xval232744%_
+                                     _%xval233507%_
                                      '1
                                      '#f
                                      '#f))))
-                      _%val232667%_
+                      _%val233430%_
                       (if (and (##structure-direct-instance-of?
-                                _%val232667%_
+                                _%val233430%_
                                 'gx#import-binding::t)
                                (or (##unchecked-structure-ref
-                                    _%val232667%_
+                                    _%val233430%_
                                     '7
                                     '#f
                                     '#f)
                                    (and (##structure-instance-of?
-                                         _%xval232744%_
+                                         _%xval233507%_
                                          'gx#binding::t)
                                         (eq? (##unchecked-structure-ref
-                                              _%val232667%_
+                                              _%val233430%_
                                               '1
                                               '#f
                                               '#f)
                                              (##unchecked-structure-ref
-                                              _%xval232744%_
+                                              _%xval233507%_
                                               '1
                                               '#f
                                               '#f)))))
-                          _%xval232744%_
+                          _%xval233507%_
                           (if (and (##structure-direct-instance-of?
-                                    _%val232667%_
+                                    _%val233430%_
                                     'gx#import-binding::t)
                                    (##structure-instance-of?
-                                    _%xval232744%_
+                                    _%xval233507%_
                                     'gx#binding::t))
                               (gx#raise-syntax-error
                                '#f
                                '"Bad binding; import conflict"
-                               _%key232666%_
+                               _%key233429%_
                                (cons (##unchecked-structure-ref
-                                      _%val232667%_
+                                      _%val233430%_
                                       '1
                                       '#f
                                       '#f)
                                      (cons (##structure-ref
                                             (##unchecked-structure-ref
-                                             _%val232667%_
+                                             _%val233430%_
                                              '6
                                              '#f
                                              '#f)
@@ -3833,196 +3842,196 @@
                                             '#f)
                                            '()))
                                (cons (##unchecked-structure-ref
-                                      _%xval232744%_
+                                      _%xval233507%_
                                       '1
                                       '#f
                                       '#f)
                                      (cons (if (##structure-direct-instance-of?
-                                                _%xval232744%_
+                                                _%xval233507%_
                                                 'gx#import-binding::t)
                                                (##structure-ref
                                                 (##unchecked-structure-ref
-                                                 _%xval232744%_
+                                                 _%xval233507%_
                                                  '6
                                                  '#f
                                                  '#f)
                                                 '1
                                                 gx#expander-context::t
                                                 '#f)
-                                               _%xval232744%_)
+                                               _%xval233507%_)
                                            '())))
                               (gx#raise-syntax-error
                                '#f
                                '"Bad binding; rebind conflict"
-                               _%key232666%_
-                               _%val232667%_
-                               _%xval232744%_))))))
-               (_%gensubst232673%_
-                (lambda (_%subst232739%_ _%id232740%_)
-                  (let ((_%eid232742%_
-                         (gensym (if (uninterned-symbol? _%id232740%_)
+                               _%key233429%_
+                               _%val233430%_
+                               _%xval233507%_))))))
+               (_%gensubst233436%_
+                (lambda (_%subst233502%_ _%id233503%_)
+                  (let ((_%eid233505%_
+                         (gensym (if (uninterned-symbol? _%id233503%_)
                                      '%
-                                     _%id232740%_))))
+                                     _%id233503%_))))
                     (##fast-call
                      hash-put!
-                     _%subst232739%_
-                     _%id232740%_
-                     _%eid232742%_)
-                    _%eid232742%_)))
-               (_%subst!232674%_
-                (lambda (_%key232676%_)
-                  (let* ((_%$%key232677232685%_ _%key232676%_)
-                         (_%$%else232679232693%_ (lambda () _%key232676%_))
-                         (_%$%K232681232727%_
-                          (lambda (_%mark232696%_ _%id232697%_)
-                            (let* ((_%$%mark232698232704%_ _%mark232696%_)
-                                   (_%$%E232700232707%_
+                     _%subst233502%_
+                     _%id233503%_
+                     _%eid233505%_)
+                    _%eid233505%_)))
+               (_%subst!233437%_
+                (lambda (_%key233439%_)
+                  (let* ((_%$%key233440233448%_ _%key233439%_)
+                         (_%$%else233442233456%_ (lambda () _%key233439%_))
+                         (_%$%K233444233490%_
+                          (lambda (_%mark233459%_ _%id233460%_)
+                            (let* ((_%$%mark233461233467%_ _%mark233459%_)
+                                   (_%$%E233463233470%_
                                     (lambda ()
                                       (error '"No clause matching"
-                                             _%$%mark232698232704%_
+                                             _%$%mark233461233467%_
                                              '((expander-mark subst)))
                                       '#!void))
-                                   (_%$%K232701232719%_
-                                    (lambda (_%subst232710%_)
-                                      (if _%subst232710%_
-                                          (let ((_%$e232715%_
+                                   (_%$%K233464233482%_
+                                    (lambda (_%subst233473%_)
+                                      (if _%subst233473%_
+                                          (let ((_%$e233478%_
                                                  (##fast-call
                                                   hash-get
-                                                  _%subst232710%_
-                                                  _%id232697%_)))
-                                            (if _%$e232715%_
-                                                _%$e232715%_
-                                                (_%gensubst232673%_
-                                                 _%subst232710%_
-                                                 _%id232697%_)))
-                                          (let ((_%subst232713%_
+                                                  _%subst233473%_
+                                                  _%id233460%_)))
+                                            (if _%$e233478%_
+                                                _%$e233478%_
+                                                (_%gensubst233436%_
+                                                 _%subst233473%_
+                                                 _%id233460%_)))
+                                          (let ((_%subst233476%_
                                                  (make-hash-table-eq)))
                                             (##unchecked-structure-set!
-                                             _%mark232696%_
-                                             _%subst232713%_
+                                             _%mark233459%_
+                                             _%subst233476%_
                                              '1
                                              '#f
                                              '#f)
-                                            (_%gensubst232673%_
-                                             _%subst232713%_
-                                             _%id232697%_))))))
+                                            (_%gensubst233436%_
+                                             _%subst233476%_
+                                             _%id233460%_))))))
                               (if (##structure-instance-of?
-                                   _%$%mark232698232704%_
+                                   _%$%mark233461233467%_
                                    'gx#expander-mark::t)
-                                  (let* ((_%$%e232702232722%_
+                                  (let* ((_%$%e233465233485%_
                                           (##unchecked-structure-ref
-                                           _%$%mark232698232704%_
+                                           _%$%mark233461233467%_
                                            '1
                                            '#f
                                            '#f))
-                                         (_%subst232725%_ _%$%e232702232722%_))
-                                    (_%$%K232701232719%_ _%subst232725%_))
-                                  (_%$%E232700232707%_))))))
-                    (if (pair? _%$%key232677232685%_)
-                        (let ((_%$%hd232682232730%_
-                               (##car _%$%key232677232685%_))
-                              (_%$%tl232683232732%_
-                               (##cdr _%$%key232677232685%_)))
-                          (let* ((_%id232735%_ _%$%hd232682232730%_)
-                                 (_%mark232737%_ _%$%tl232683232732%_))
-                            (_%$%K232681232727%_ _%mark232737%_ _%id232735%_)))
-                        (_%$%else232679232693%_))))))
+                                         (_%subst233488%_ _%$%e233465233485%_))
+                                    (_%$%K233464233482%_ _%subst233488%_))
+                                  (_%$%E233463233470%_))))))
+                    (if (pair? _%$%key233440233448%_)
+                        (let ((_%$%hd233445233493%_
+                               (##car _%$%key233440233448%_))
+                              (_%$%tl233446233495%_
+                               (##cdr _%$%key233440233448%_)))
+                          (let* ((_%id233498%_ _%$%hd233445233493%_)
+                                 (_%mark233500%_ _%$%tl233446233495%_))
+                            (_%$%K233444233490%_ _%mark233500%_ _%id233498%_)))
+                        (_%$%else233442233456%_))))))
         (if (and gx#__DEBUG-EXPANDER gx#__DEBUG-VERBOSE)
-            (begin (displayln '"@bind " _%key232666%_) (force-output))
+            (begin (displayln '"@bind " _%key233429%_) (force-output))
             '#!void)
         (gx#core-context-bind!
-         (gx#core-context-shift _%ctx232670%_ _%phi232669%_)
-         (_%subst!232674%_ _%key232666%_)
-         _%val232667%_
-         _%update-binding232672%_))))
+         (gx#core-context-shift _%ctx233433%_ _%phi233432%_)
+         (_%subst!233437%_ _%key233429%_)
+         _%val233430%_
+         _%update-binding233435%_))))
   (define gx#core-bind!__0
-    (lambda (_%key232765%_ _%val232766%_)
-      (let* ((_%rebind?232768%_ false)
-             (_%phi232770%_ (gx#current-expander-phi))
-             (_%ctx232772%_ (gx#current-expander-context)))
+    (lambda (_%key233528%_ _%val233529%_)
+      (let* ((_%rebind?233531%_ false)
+             (_%phi233533%_ (gx#current-expander-phi))
+             (_%ctx233535%_ (gx#current-expander-context)))
         (gx#core-bind!__%
-         _%key232765%_
-         _%val232766%_
-         _%rebind?232768%_
-         _%phi232770%_
-         _%ctx232772%_))))
+         _%key233528%_
+         _%val233529%_
+         _%rebind?233531%_
+         _%phi233533%_
+         _%ctx233535%_))))
   (define gx#core-bind!__1
-    (lambda (_%key232774%_ _%val232775%_ _%rebind?232776%_)
-      (let* ((_%phi232778%_ (gx#current-expander-phi))
-             (_%ctx232780%_ (gx#current-expander-context)))
+    (lambda (_%key233537%_ _%val233538%_ _%rebind?233539%_)
+      (let* ((_%phi233541%_ (gx#current-expander-phi))
+             (_%ctx233543%_ (gx#current-expander-context)))
         (gx#core-bind!__%
-         _%key232774%_
-         _%val232775%_
-         _%rebind?232776%_
-         _%phi232778%_
-         _%ctx232780%_))))
+         _%key233537%_
+         _%val233538%_
+         _%rebind?233539%_
+         _%phi233541%_
+         _%ctx233543%_))))
   (define gx#core-bind!__2
-    (lambda (_%key232782%_ _%val232783%_ _%rebind?232784%_ _%phi232785%_)
-      (let ((_%ctx232787%_ (gx#current-expander-context)))
+    (lambda (_%key233545%_ _%val233546%_ _%rebind?233547%_ _%phi233548%_)
+      (let ((_%ctx233550%_ (gx#current-expander-context)))
         (gx#core-bind!__%
-         _%key232782%_
-         _%val232783%_
-         _%rebind?232784%_
-         _%phi232785%_
-         _%ctx232787%_))))
+         _%key233545%_
+         _%val233546%_
+         _%rebind?233547%_
+         _%phi233548%_
+         _%ctx233550%_))))
   (define gx#core-bind!
-    (lambda (_g236836_
-             _g236837_
+    (lambda (_g237605_
+             _g237606_
              #!optional
-             (_g236838_ '#!missing-argument)
-             (_g236839_ '#!missing-argument)
-             (_g236840_ '#!missing-argument))
-      (cond ((##eq? _g236838_ '#!missing-argument)
-             (gx#core-bind!__0 _g236836_ _g236837_))
-            ((##eq? _g236839_ '#!missing-argument)
-             (gx#core-bind!__1 _g236836_ _g236837_ _g236838_))
-            ((##eq? _g236840_ '#!missing-argument)
-             (gx#core-bind!__2 _g236836_ _g236837_ _g236838_ _g236839_))
+             (_g237607_ '#!missing-argument)
+             (_g237608_ '#!missing-argument)
+             (_g237609_ '#!missing-argument))
+      (cond ((##eq? _g237607_ '#!missing-argument)
+             (gx#core-bind!__0 _g237605_ _g237606_))
+            ((##eq? _g237608_ '#!missing-argument)
+             (gx#core-bind!__1 _g237605_ _g237606_ _g237607_))
+            ((##eq? _g237609_ '#!missing-argument)
+             (gx#core-bind!__2 _g237605_ _g237606_ _g237607_ _g237608_))
             (else
              (gx#core-bind!__%
-              _g236836_
-              _g236837_
-              _g236838_
-              _g236839_
-              _g236840_)))))
+              _g237605_
+              _g237606_
+              _g237607_
+              _g237608_
+              _g237609_)))))
   (define gx#core-identifier-key
-    (lambda (_%stx232597%_)
-      (if (symbol? _%stx232597%_)
-          (let* ((_%$%g232599232607%_ (gx#current-expander-marks))
-                 (_%$%else232601232615%_ (lambda () _%stx232597%_))
-                 (_%$%K232603232620%_
-                  (lambda (_%hd232618%_) (cons _%stx232597%_ _%hd232618%_))))
-            (if (pair? _%$%g232599232607%_)
-                (let* ((_%$%hd232604232623%_ (##car _%$%g232599232607%_))
-                       (_%hd232626%_ _%$%hd232604232623%_))
-                  (_%$%K232603232620%_ _%hd232626%_))
-                (_%$%else232601232615%_)))
-          (if (##fast-call gx#identifier? _%stx232597%_)
-              (let* ((_%id232629%_ (gx#syntax-local-unwrap _%stx232597%_))
-                     (_%eid232631%_ (##fast-call gx#stx-e _%id232629%_))
-                     (_%marks232633%_
-                      (##fast-call gx#stx-identifier-marks* _%id232629%_))
-                     (_%$%marks232635232643%_ _%marks232633%_)
-                     (_%$%else232637232651%_ (lambda () _%eid232631%_))
-                     (_%$%K232639232656%_
-                      (lambda (_%hd232654%_)
-                        (cons _%eid232631%_ _%hd232654%_))))
-                (if (pair? _%$%marks232635232643%_)
-                    (let* ((_%$%hd232640232659%_
-                            (##car _%$%marks232635232643%_))
-                           (_%hd232662%_ _%$%hd232640232659%_))
-                      (_%$%K232639232656%_ _%hd232662%_))
-                    (_%$%else232637232651%_)))
-              (gx#raise-syntax-error '#f '"Bad identifier" _%stx232597%_)))))
+    (lambda (_%stx233360%_)
+      (if (symbol? _%stx233360%_)
+          (let* ((_%$%g233362233370%_ (gx#current-expander-marks))
+                 (_%$%else233364233378%_ (lambda () _%stx233360%_))
+                 (_%$%K233366233383%_
+                  (lambda (_%hd233381%_) (cons _%stx233360%_ _%hd233381%_))))
+            (if (pair? _%$%g233362233370%_)
+                (let* ((_%$%hd233367233386%_ (##car _%$%g233362233370%_))
+                       (_%hd233389%_ _%$%hd233367233386%_))
+                  (_%$%K233366233383%_ _%hd233389%_))
+                (_%$%else233364233378%_)))
+          (if (##fast-call gx#identifier? _%stx233360%_)
+              (let* ((_%id233392%_ (gx#syntax-local-unwrap _%stx233360%_))
+                     (_%eid233394%_ (##fast-call gx#stx-e _%id233392%_))
+                     (_%marks233396%_
+                      (##fast-call gx#stx-identifier-marks* _%id233392%_))
+                     (_%$%marks233398233406%_ _%marks233396%_)
+                     (_%$%else233400233414%_ (lambda () _%eid233394%_))
+                     (_%$%K233402233419%_
+                      (lambda (_%hd233417%_)
+                        (cons _%eid233394%_ _%hd233417%_))))
+                (if (pair? _%$%marks233398233406%_)
+                    (let* ((_%$%hd233403233422%_
+                            (##car _%$%marks233398233406%_))
+                           (_%hd233425%_ _%$%hd233403233422%_))
+                      (_%$%K233402233419%_ _%hd233425%_))
+                    (_%$%else233400233414%_)))
+              (gx#raise-syntax-error '#f '"Bad identifier" _%stx233360%_)))))
   (define gx#&phi-context? gx#phi-context?)
   (define gx#core-context-shift
-    (lambda (_%ctx232532%_ _%phi232533%_)
-      (letrec ((_%make-phi232535%_
-                (lambda (_%ctx232591%_ _%super232592%_)
-                  (let ((_%id232594%_ (##gensym 'phi))
-                        (_%table232595%_
-                         (##unchecked-structure-ref _%ctx232591%_ '2 '#f '#f)))
-                    (let ((__obj236795
+    (lambda (_%ctx233295%_ _%phi233296%_)
+      (letrec ((_%make-phi233298%_
+                (lambda (_%ctx233354%_ _%super233355%_)
+                  (let ((_%id233357%_ (##gensym 'phi))
+                        (_%table233358%_
+                         (##unchecked-structure-ref _%ctx233354%_ '2 '#f '#f)))
+                    (let ((__obj237564
                            (##structure
                             gx#phi-context::t
                             '#f
@@ -4031,639 +4040,639 @@
                             '#f
                             '#f)))
                       (gx#phi-context:::init!__%
-                       __obj236795
-                       _%id232594%_
-                       _%super232592%_
+                       __obj237564
+                       _%id233357%_
+                       _%super233355%_
                        (if (##structure-direct-instance-of?
-                            _%table232595%_
+                            _%table233358%_
                             'gx#local-table-view::t)
                            (##fast-call
                             gx#make-local-view__%
-                            _%id232594%_
+                            _%id233357%_
                             (##unchecked-structure-ref
-                             _%super232592%_
+                             _%super233355%_
                              '2
                              '#f
                              '#f)
-                            _%super232592%_
-                            _%table232595%_)
+                            _%super233355%_
+                            _%table233358%_)
                            '#f))
-                      __obj236795))))
-               (_%make-phi/up232536%_
-                (lambda (_%ctx232586%_ _%super232587%_)
-                  (let ((_%ctx+1232589%_
-                         (_%make-phi232535%_ _%ctx232586%_ _%super232587%_)))
+                      __obj237564))))
+               (_%make-phi/up233299%_
+                (lambda (_%ctx233349%_ _%super233350%_)
+                  (let ((_%ctx+1233352%_
+                         (_%make-phi233298%_ _%ctx233349%_ _%super233350%_)))
                     (##unchecked-structure-set!
-                     _%ctx232586%_
-                     _%ctx+1232589%_
+                     _%ctx233349%_
+                     _%ctx+1233352%_
                      '4
                      '#f
                      '#f)
                     (##unchecked-structure-set!
-                     _%ctx+1232589%_
-                     _%ctx232586%_
+                     _%ctx+1233352%_
+                     _%ctx233349%_
                      '5
                      '#f
                      '#f)
-                    _%ctx+1232589%_)))
-               (_%make-phi/down232537%_
-                (lambda (_%ctx232581%_ _%super232582%_)
-                  (let ((_%ctx-1232584%_
-                         (_%make-phi232535%_ _%ctx232581%_ _%super232582%_)))
+                    _%ctx+1233352%_)))
+               (_%make-phi/down233300%_
+                (lambda (_%ctx233344%_ _%super233345%_)
+                  (let ((_%ctx-1233347%_
+                         (_%make-phi233298%_ _%ctx233344%_ _%super233345%_)))
                     (##unchecked-structure-set!
-                     _%ctx-1232584%_
-                     _%ctx232581%_
+                     _%ctx-1233347%_
+                     _%ctx233344%_
                      '4
                      '#f
                      '#f)
                     (##unchecked-structure-set!
-                     _%ctx232581%_
-                     _%ctx-1232584%_
+                     _%ctx233344%_
+                     _%ctx-1233347%_
                      '5
                      '#f
                      '#f)
-                    _%ctx-1232584%_)))
-               (_%shift232538%_
-                (lambda (_%ctx232564%_
-                         _%delta232565%_
-                         _%make-delta-context232566%_
-                         _%phi232567%_
-                         _%K232568%_)
-                  (let ((_%$e232570%_
-                         (##unchecked-structure-ref _%ctx232564%_ '3 '#f '#f)))
-                    (if _%$e232570%_
-                        (let* ((_%super232573%_ _%$e232570%_)
-                               (_%super232575%_
-                                (_%K232568%_ _%super232573%_ _%delta232565%_))
-                               (_%ctx+d232577%_
-                                (_%make-delta-context232566%_
-                                 _%ctx232564%_
-                                 _%super232575%_)))
-                          (_%K232568%_
-                           _%ctx+d232577%_
-                           (fx- _%phi232567%_ _%delta232565%_)))
-                        (error '"Bad context" _%ctx232564%_))))))
-        (let _%K232540%_ ((_%ctx232542%_ _%ctx232532%_)
-                          (_%phi232543%_ _%phi232533%_))
-          (if (fxzero? _%phi232543%_)
-              _%ctx232542%_
-              (if (##structure-instance-of? _%ctx232542%_ 'gx#phi-context::t)
-                  (if (fxpositive? _%phi232543%_)
-                      (let ((_%$e232547%_
+                    _%ctx-1233347%_)))
+               (_%shift233301%_
+                (lambda (_%ctx233327%_
+                         _%delta233328%_
+                         _%make-delta-context233329%_
+                         _%phi233330%_
+                         _%K233331%_)
+                  (let ((_%$e233333%_
+                         (##unchecked-structure-ref _%ctx233327%_ '3 '#f '#f)))
+                    (if _%$e233333%_
+                        (let* ((_%super233336%_ _%$e233333%_)
+                               (_%super233338%_
+                                (_%K233331%_ _%super233336%_ _%delta233328%_))
+                               (_%ctx+d233340%_
+                                (_%make-delta-context233329%_
+                                 _%ctx233327%_
+                                 _%super233338%_)))
+                          (_%K233331%_
+                           _%ctx+d233340%_
+                           (fx- _%phi233330%_ _%delta233328%_)))
+                        (error '"Bad context" _%ctx233327%_))))))
+        (let _%K233303%_ ((_%ctx233305%_ _%ctx233295%_)
+                          (_%phi233306%_ _%phi233296%_))
+          (if (fxzero? _%phi233306%_)
+              _%ctx233305%_
+              (if (##structure-instance-of? _%ctx233305%_ 'gx#phi-context::t)
+                  (if (fxpositive? _%phi233306%_)
+                      (let ((_%$e233310%_
                              (##unchecked-structure-ref
-                              _%ctx232542%_
+                              _%ctx233305%_
                               '4
                               '#f
                               '#f)))
-                        (if _%$e232547%_
-                            (_%K232540%_ _%$e232547%_ (fx- _%phi232543%_ '1))
-                            (_%shift232538%_
-                             _%ctx232542%_
+                        (if _%$e233310%_
+                            (_%K233303%_ _%$e233310%_ (fx- _%phi233306%_ '1))
+                            (_%shift233301%_
+                             _%ctx233305%_
                              '1
-                             _%make-phi/up232536%_
-                             _%phi232543%_
-                             _%K232540%_)))
-                      (let ((_%$e232555%_
+                             _%make-phi/up233299%_
+                             _%phi233306%_
+                             _%K233303%_)))
+                      (let ((_%$e233318%_
                              (##unchecked-structure-ref
-                              _%ctx232542%_
+                              _%ctx233305%_
                               '5
                               '#f
                               '#f)))
-                        (if _%$e232555%_
-                            (_%K232540%_ _%$e232555%_ (fx+ _%phi232543%_ '1))
-                            (_%shift232538%_
-                             _%ctx232542%_
+                        (if _%$e233318%_
+                            (_%K233303%_ _%$e233318%_ (fx+ _%phi233306%_ '1))
+                            (_%shift233301%_
+                             _%ctx233305%_
                              '-1
-                             _%make-phi/down232537%_
-                             _%phi232543%_
-                             _%K232540%_))))
-                  _%ctx232542%_))))))
+                             _%make-phi/down233300%_
+                             _%phi233306%_
+                             _%K233303%_))))
+                  _%ctx233305%_))))))
   (define gx#core-context-get
-    (lambda (_%ctx232527%_ _%key232528%_)
-      (let ((_%table232530%_
-             (##unchecked-structure-ref _%ctx232527%_ '2 '#f '#f)))
+    (lambda (_%ctx233290%_ _%key233291%_)
+      (let ((_%table233293%_
+             (##unchecked-structure-ref _%ctx233290%_ '2 '#f '#f)))
         (if (##structure-direct-instance-of?
-             _%table232530%_
+             _%table233293%_
              'gx#local-table-view::t)
-            (##fast-call gx#local-table-ref _%table232530%_ _%key232528%_ '#f)
+            (##fast-call gx#local-table-ref _%table233293%_ _%key233291%_ '#f)
             (##fast-call
              symbolic-table-ref
-             _%table232530%_
-             _%key232528%_
+             _%table233293%_
+             _%key233291%_
              '#f)))))
   (define gx#core-context-put!
-    (lambda (_%ctx232521%_ _%key232522%_ _%val232523%_)
-      (let ((_%table232525%_
-             (##unchecked-structure-ref _%ctx232521%_ '2 '#f '#f)))
+    (lambda (_%ctx233284%_ _%key233285%_ _%val233286%_)
+      (let ((_%table233288%_
+             (##unchecked-structure-ref _%ctx233284%_ '2 '#f '#f)))
         (if (##structure-direct-instance-of?
-             _%table232525%_
+             _%table233288%_
              'gx#local-table-view::t)
             (##fast-call
              gx#local-table-set!
-             _%table232525%_
-             _%key232522%_
-             _%val232523%_)
+             _%table233288%_
+             _%key233285%_
+             _%val233286%_)
             (##fast-call
              symbolic-table-set!
-             _%table232525%_
-             _%key232522%_
-             _%val232523%_)))
-      _%val232523%_))
+             _%table233288%_
+             _%key233285%_
+             _%val233286%_)))
+      _%val233286%_))
   (define gx#core-context-resolve
-    (lambda (_%ctx232494%_ _%key232495%_)
-      (let _%walk232497%_ ((_%ctx232499%_ _%ctx232494%_))
-        (let ((_%table232501%_
-               (##unchecked-structure-ref _%ctx232499%_ '2 '#f '#f)))
+    (lambda (_%ctx233257%_ _%key233258%_)
+      (let _%walk233260%_ ((_%ctx233262%_ _%ctx233257%_))
+        (let ((_%table233264%_
+               (##unchecked-structure-ref _%ctx233262%_ '2 '#f '#f)))
           (if (##structure-direct-instance-of?
-               _%table232501%_
+               _%table233264%_
                'gx#local-table-view::t)
-              (let ((_%index232503%_
-                     (##unchecked-structure-ref _%table232501%_ '1 '#f '#f))
-                    (_%boundary232504%_
-                     (##unchecked-structure-ref _%table232501%_ '3 '#f '#f)))
-                (let ((_%$e232515%_
+              (let ((_%index233266%_
+                     (##unchecked-structure-ref _%table233264%_ '1 '#f '#f))
+                    (_%boundary233267%_
+                     (##unchecked-structure-ref _%table233264%_ '3 '#f '#f)))
+                (let ((_%$e233278%_
                        (if (##fast-call
                             gx#local-name-present?
-                            _%index232503%_
-                            _%key232495%_)
-                           (let _%local232506%_ ((_%ctx232508%_ _%ctx232499%_))
-                             (let ((_%$e232510%_
+                            _%index233266%_
+                            _%key233258%_)
+                           (let _%local233269%_ ((_%ctx233271%_ _%ctx233262%_))
+                             (let ((_%$e233273%_
                                     (##fast-call
                                      gx#probe-local-binding
-                                     _%index232503%_
+                                     _%index233266%_
                                      (##unchecked-structure-ref
-                                      _%ctx232508%_
+                                      _%ctx233271%_
                                       '1
                                       '#f
                                       '#f)
-                                     _%key232495%_
+                                     _%key233258%_
                                      '#f)))
-                               (if _%$e232510%_
-                                   _%$e232510%_
-                                   (let ((_%parent232513%_
+                               (if _%$e233273%_
+                                   _%$e233273%_
+                                   (let ((_%parent233276%_
                                           (##unchecked-structure-ref
-                                           _%ctx232508%_
+                                           _%ctx233271%_
                                            '3
                                            '#f
                                            '#f)))
-                                     (if (eq? _%parent232513%_
-                                              _%boundary232504%_)
+                                     (if (eq? _%parent233276%_
+                                              _%boundary233267%_)
                                          '#f
-                                         (_%local232506%_
-                                          _%parent232513%_))))))
+                                         (_%local233269%_
+                                          _%parent233276%_))))))
                            '#f)))
-                  (if _%$e232515%_
-                      _%$e232515%_
-                      (_%walk232497%_ _%boundary232504%_))))
-              (let ((_%$e232518%_
+                  (if _%$e233278%_
+                      _%$e233278%_
+                      (_%walk233260%_ _%boundary233267%_))))
+              (let ((_%$e233281%_
                      (##fast-call
                       symbolic-table-ref
-                      _%table232501%_
-                      _%key232495%_
+                      _%table233264%_
+                      _%key233258%_
                       '#f)))
-                (if _%$e232518%_
-                    _%$e232518%_
+                (if _%$e233281%_
+                    _%$e233281%_
                     (if (##structure-instance-of?
-                         _%ctx232499%_
+                         _%ctx233262%_
                          'gx#phi-context::t)
                         (if (##unchecked-structure-ref
-                             _%ctx232499%_
+                             _%ctx233262%_
                              '3
                              '#f
                              '#f)
-                            (_%walk232497%_
+                            (_%walk233260%_
                              (##unchecked-structure-ref
-                              _%ctx232499%_
+                              _%ctx233262%_
                               '3
                               '#f
                               '#f))
                             '#f)
                         '#f))))))))
   (define gx#core-context-bind!
-    (lambda (_%ctx232483%_ _%key232484%_ _%val232485%_ _%rebind232486%_)
-      (let ((_%$e232488%_ (gx#core-context-get _%ctx232483%_ _%key232484%_)))
-        (if _%$e232488%_
-            (let ((_%xval232491%_ _%$e232488%_))
+    (lambda (_%ctx233246%_ _%key233247%_ _%val233248%_ _%rebind233249%_)
+      (let ((_%$e233251%_ (gx#core-context-get _%ctx233246%_ _%key233247%_)))
+        (if _%$e233251%_
+            (let ((_%xval233254%_ _%$e233251%_))
               (gx#core-context-put!
-               _%ctx232483%_
-               _%key232484%_
-               (_%rebind232486%_ _%xval232491%_)))
+               _%ctx233246%_
+               _%key233247%_
+               (_%rebind233249%_ _%xval233254%_)))
             (gx#core-context-put!
-             _%ctx232483%_
-             _%key232484%_
-             _%val232485%_)))))
+             _%ctx233246%_
+             _%key233247%_
+             _%val233248%_)))))
   (define gx#core-context-top__%
-    (lambda (_%ctx232458%_ _%stop?232459%_)
-      (let _%lp232461%_ ((_%ctx232463%_ _%ctx232458%_))
-        (if (_%stop?232459%_ _%ctx232463%_)
-            _%ctx232463%_
-            (if (##structure-instance-of? _%ctx232463%_ 'gx#phi-context::t)
-                (_%lp232461%_
-                 (##unchecked-structure-ref _%ctx232463%_ '3 '#f '#f))
+    (lambda (_%ctx233221%_ _%stop?233222%_)
+      (let _%lp233224%_ ((_%ctx233226%_ _%ctx233221%_))
+        (if (_%stop?233222%_ _%ctx233226%_)
+            _%ctx233226%_
+            (if (##structure-instance-of? _%ctx233226%_ 'gx#phi-context::t)
+                (_%lp233224%_
+                 (##unchecked-structure-ref _%ctx233226%_ '3 '#f '#f))
                 '#f)))))
   (define gx#core-context-top__0
     (lambda ()
-      (let* ((_%ctx232472%_ (gx#current-expander-context))
-             (_%stop?232474%_ gx#top-context?))
-        (gx#core-context-top__% _%ctx232472%_ _%stop?232474%_))))
+      (let* ((_%ctx233235%_ (gx#current-expander-context))
+             (_%stop?233237%_ gx#top-context?))
+        (gx#core-context-top__% _%ctx233235%_ _%stop?233237%_))))
   (define gx#core-context-top__1
-    (lambda (_%ctx232476%_)
-      (let ((_%stop?232478%_ gx#top-context?))
-        (gx#core-context-top__% _%ctx232476%_ _%stop?232478%_))))
+    (lambda (_%ctx233239%_)
+      (let ((_%stop?233241%_ gx#top-context?))
+        (gx#core-context-top__% _%ctx233239%_ _%stop?233241%_))))
   (define gx#core-context-top
     (lambda (#!optional
-             (_g236841_ '#!missing-argument)
-             (_g236842_ '#!missing-argument))
-      (cond ((##eq? _g236841_ '#!missing-argument) (gx#core-context-top__0))
-            ((##eq? _g236842_ '#!missing-argument)
-             (gx#core-context-top__1 _g236841_))
-            (else (gx#core-context-top__% _g236841_ _g236842_)))))
+             (_g237610_ '#!missing-argument)
+             (_g237611_ '#!missing-argument))
+      (cond ((##eq? _g237610_ '#!missing-argument) (gx#core-context-top__0))
+            ((##eq? _g237611_ '#!missing-argument)
+             (gx#core-context-top__1 _g237610_))
+            (else (gx#core-context-top__% _g237610_ _g237611_)))))
   (define gx#core-context-root__%
-    (lambda (_%ctx232443%_)
-      (let _%lp232445%_ ((_%ctx232447%_ _%ctx232443%_))
-        (if (##structure-instance-of? _%ctx232447%_ 'gx#phi-context::t)
-            (_%lp232445%_ (##unchecked-structure-ref _%ctx232447%_ '3 '#f '#f))
-            _%ctx232447%_))))
+    (lambda (_%ctx233206%_)
+      (let _%lp233208%_ ((_%ctx233210%_ _%ctx233206%_))
+        (if (##structure-instance-of? _%ctx233210%_ 'gx#phi-context::t)
+            (_%lp233208%_ (##unchecked-structure-ref _%ctx233210%_ '3 '#f '#f))
+            _%ctx233210%_))))
   (define gx#core-context-root__0
     (lambda ()
-      (let ((_%ctx232453%_ (gx#current-expander-context)))
-        (gx#core-context-root__% _%ctx232453%_))))
+      (let ((_%ctx233216%_ (gx#current-expander-context)))
+        (gx#core-context-root__% _%ctx233216%_))))
   (define gx#core-context-root
-    (lambda (#!optional (_g236843_ '#!missing-argument))
-      (cond ((##eq? _g236843_ '#!missing-argument) (gx#core-context-root__0))
-            (else (gx#core-context-root__% _g236843_)))))
+    (lambda (#!optional (_g237612_ '#!missing-argument))
+      (cond ((##eq? _g237612_ '#!missing-argument) (gx#core-context-root__0))
+            (else (gx#core-context-root__% _g237612_)))))
   (define gx#core-context-rebind?__%
-    (lambda (_%ctx232425%_ . _%ignore232426%_)
-      (let ((_%$e232428%_ (gx#current-expander-allow-rebind?)))
-        (if _%$e232428%_
-            _%$e232428%_
-            (if (##structure-instance-of? _%ctx232425%_ 'gx#top-context::t)
+    (lambda (_%ctx233188%_ . _%ignore233189%_)
+      (let ((_%$e233191%_ (gx#current-expander-allow-rebind?)))
+        (if _%$e233191%_
+            _%$e233191%_
+            (if (##structure-instance-of? _%ctx233188%_ 'gx#top-context::t)
                 (if (##structure-instance-of?
-                     _%ctx232425%_
+                     _%ctx233188%_
                      'gx#module-context::t)
                     '#f
                     (not (##structure-instance-of?
-                          _%ctx232425%_
+                          _%ctx233188%_
                           'gx#prelude-context::t)))
                 '#f)))))
   (define gx#core-context-rebind?__0
     (lambda ()
-      (let ((_%ctx232435%_ (gx#current-expander-context)))
-        (gx#core-context-rebind?__% _%ctx232435%_))))
+      (let ((_%ctx233198%_ (gx#current-expander-context)))
+        (gx#core-context-rebind?__% _%ctx233198%_))))
   (define gx#core-context-rebind?
-    (lambda (#!optional (_g236844_ '#!missing-argument) #!rest _g236845_)
-      (cond ((##eq? _g236844_ '#!missing-argument)
+    (lambda (#!optional (_g237613_ '#!missing-argument) #!rest _g237614_)
+      (cond ((##eq? _g237613_ '#!missing-argument)
              (gx#core-context-rebind?__0))
-            ((##null? _g236845_) (gx#core-context-rebind?__% _g236844_))
+            ((##null? _g237614_) (gx#core-context-rebind?__% _g237613_))
             (else
-             ((lambda (_%ctx232439%_ _%ignore232440%_)
+             ((lambda (_%ctx233202%_ _%ignore233203%_)
                 (##apply gx#core-context-rebind?__%
-                         _%ctx232439%_
-                         _%ignore232440%_))
-              _g236844_
-              _g236845_)))))
+                         _%ctx233202%_
+                         _%ignore233203%_))
+              _g237613_
+              _g237614_)))))
   (define gx#core-context-namespace__%
-    (lambda (_%ctx232408%_)
-      (let ((_%$e232410%_ (gx#core-context-top__1 _%ctx232408%_)))
-        (if _%$e232410%_
-            (let ((_%ctx232413%_ _%$e232410%_))
+    (lambda (_%ctx233171%_)
+      (let ((_%$e233173%_ (gx#core-context-top__1 _%ctx233171%_)))
+        (if _%$e233173%_
+            (let ((_%ctx233176%_ _%$e233173%_))
               (if (##structure-instance-of?
-                   _%ctx232413%_
+                   _%ctx233176%_
                    'gx#module-context::t)
-                  (##unchecked-structure-ref _%ctx232413%_ '6 '#f '#f)
+                  (##unchecked-structure-ref _%ctx233176%_ '6 '#f '#f)
                   '#f))
             '#f))))
   (define gx#core-context-namespace__0
     (lambda ()
-      (let ((_%ctx232420%_ (gx#current-expander-context)))
-        (gx#core-context-namespace__% _%ctx232420%_))))
+      (let ((_%ctx233183%_ (gx#current-expander-context)))
+        (gx#core-context-namespace__% _%ctx233183%_))))
   (define gx#core-context-namespace
-    (lambda (#!optional (_g236846_ '#!missing-argument))
-      (cond ((##eq? _g236846_ '#!missing-argument)
+    (lambda (#!optional (_g237615_ '#!missing-argument))
+      (cond ((##eq? _g237615_ '#!missing-argument)
              (gx#core-context-namespace__0))
-            (else (gx#core-context-namespace__% _g236846_)))))
+            (else (gx#core-context-namespace__% _g237615_)))))
   (define gx#expander-binding?__%
-    (lambda (_%bind232394%_ _%is?232395%_)
+    (lambda (_%bind233157%_ _%is?233158%_)
       (if (##structure-direct-instance-of?
-           _%bind232394%_
+           _%bind233157%_
            'gx#syntax-binding::t)
-          (_%is?232395%_ (##unchecked-structure-ref _%bind232394%_ '5 '#f '#f))
+          (_%is?233158%_ (##unchecked-structure-ref _%bind233157%_ '5 '#f '#f))
           '#f)))
   (define gx#expander-binding?__0
-    (lambda (_%bind232400%_)
-      (let ((_%is?232402%_ gx#expander?))
-        (gx#expander-binding?__% _%bind232400%_ _%is?232402%_))))
+    (lambda (_%bind233163%_)
+      (let ((_%is?233165%_ gx#expander?))
+        (gx#expander-binding?__% _%bind233163%_ _%is?233165%_))))
   (define gx#expander-binding?
-    (lambda (_g236847_ #!optional (_g236848_ '#!missing-argument))
-      (cond ((##eq? _g236848_ '#!missing-argument)
-             (gx#expander-binding?__0 _g236847_))
-            (else (gx#expander-binding?__% _g236847_ _g236848_)))))
+    (lambda (_g237616_ #!optional (_g237617_ '#!missing-argument))
+      (cond ((##eq? _g237617_ '#!missing-argument)
+             (gx#expander-binding?__0 _g237616_))
+            (else (gx#expander-binding?__% _g237616_ _g237617_)))))
   (define gx#core-expander-binding?
-    (lambda (_%bind232391%_)
-      (gx#expander-binding?__% _%bind232391%_ gx#core-expander?)))
+    (lambda (_%bind233154%_)
+      (gx#expander-binding?__% _%bind233154%_ gx#core-expander?)))
   (define gx#expression-form-binding?
-    (lambda (_%bind232389%_)
-      (gx#expander-binding?__% _%bind232389%_ gx#expression-form?)))
+    (lambda (_%bind233152%_)
+      (gx#expander-binding?__% _%bind233152%_ gx#expression-form?)))
   (define gx#direct-special-form-binding?
-    (lambda (_%bind232383%_)
-      (letrec ((_%direct-special-form?232385%_
-                (lambda (_%obj232387%_)
+    (lambda (_%bind233146%_)
+      (letrec ((_%direct-special-form?233148%_
+                (lambda (_%obj233150%_)
                   (##structure-direct-instance-of?
-                   _%obj232387%_
+                   _%obj233150%_
                    (##type-id gx#special-form::t)))))
         (gx#expander-binding?__%
-         _%bind232383%_
-         _%direct-special-form?232385%_))))
+         _%bind233146%_
+         _%direct-special-form?233148%_))))
   (define gx#special-form-binding?
-    (lambda (_%bind232381%_)
-      (gx#expander-binding?__% _%bind232381%_ gx#special-form?)))
+    (lambda (_%bind233144%_)
+      (gx#expander-binding?__% _%bind233144%_ gx#special-form?)))
   (define gx#feature-binding?
-    (lambda (_%bind232372%_)
-      (letrec ((_%feature?232374%_
-                (lambda (_%e232376%_)
-                  (let ((_%$e232378%_
+    (lambda (_%bind233135%_)
+      (letrec ((_%feature?233137%_
+                (lambda (_%e233139%_)
+                  (let ((_%$e233141%_
                          (##structure-instance-of?
-                          _%e232376%_
+                          _%e233139%_
                           'gx#feature-expander::t)))
-                    (if _%$e232378%_
-                        _%$e232378%_
+                    (if _%$e233141%_
+                        _%$e233141%_
                         (##structure-instance-of?
-                         _%e232376%_
+                         _%e233139%_
                          'gx#module-context::t))))))
-        (gx#expander-binding?__% _%bind232372%_ _%feature?232374%_))))
+        (gx#expander-binding?__% _%bind233135%_ _%feature?233137%_))))
   (define gx#private-feature-binding?
-    (lambda (_%bind232370%_)
-      (gx#expander-binding?__% _%bind232370%_ gx#private-feature-expander?)))
+    (lambda (_%bind233133%_)
+      (gx#expander-binding?__% _%bind233133%_ gx#private-feature-expander?)))
   (define gx#core-bound-identifier?__%
-    (lambda (_%id232357%_ _%bound?232358%_)
-      (if (##fast-call gx#identifier? _%id232357%_)
-          (_%bound?232358%_ (gx#resolve-identifier__0 _%id232357%_))
+    (lambda (_%id233120%_ _%bound?233121%_)
+      (if (##fast-call gx#identifier? _%id233120%_)
+          (_%bound?233121%_ (gx#resolve-identifier__0 _%id233120%_))
           '#f)))
   (define gx#core-bound-identifier?__0
-    (lambda (_%id232363%_)
-      (let ((_%bound?232365%_ gx#core-expander-binding?))
-        (gx#core-bound-identifier?__% _%id232363%_ _%bound?232365%_))))
+    (lambda (_%id233126%_)
+      (let ((_%bound?233128%_ gx#core-expander-binding?))
+        (gx#core-bound-identifier?__% _%id233126%_ _%bound?233128%_))))
   (define gx#core-bound-identifier?
-    (lambda (_g236849_ #!optional (_g236850_ '#!missing-argument))
-      (cond ((##eq? _g236850_ '#!missing-argument)
-             (gx#core-bound-identifier?__0 _g236849_))
-            (else (gx#core-bound-identifier?__% _g236849_ _g236850_)))))
+    (lambda (_g237618_ #!optional (_g237619_ '#!missing-argument))
+      (cond ((##eq? _g237619_ '#!missing-argument)
+             (gx#core-bound-identifier?__0 _g237618_))
+            (else (gx#core-bound-identifier?__% _g237618_ _g237619_)))))
   (define gx#core-identifier=?
-    (lambda (_%x232347%_ _%y232348%_)
-      (letrec ((_%y=?232350%_
-                (lambda (_%xid232354%_)
-                  ((if (list? _%y232348%_) memq eq?)
-                   _%xid232354%_
-                   _%y232348%_))))
-        (let ((_%bind232352%_ (gx#resolve-identifier__0 _%x232347%_)))
-          (if (##structure-instance-of? _%bind232352%_ 'gx#binding::t)
-              (_%y=?232350%_
-               (##unchecked-structure-ref _%bind232352%_ '1 '#f '#f))
-              (_%y=?232350%_ (##fast-call gx#stx-e _%x232347%_)))))))
+    (lambda (_%x233110%_ _%y233111%_)
+      (letrec ((_%y=?233113%_
+                (lambda (_%xid233117%_)
+                  ((if (list? _%y233111%_) memq eq?)
+                   _%xid233117%_
+                   _%y233111%_))))
+        (let ((_%bind233115%_ (gx#resolve-identifier__0 _%x233110%_)))
+          (if (##structure-instance-of? _%bind233115%_ 'gx#binding::t)
+              (_%y=?233113%_
+               (##unchecked-structure-ref _%bind233115%_ '1 '#f '#f))
+              (_%y=?233113%_ (##fast-call gx#stx-e _%x233110%_)))))))
   (define gx#core-extern-symbol?
-    (lambda (_%e232345%_)
-      (if (##fast-call interned-symbol? _%e232345%_)
-          (##fast-call string-index__0 (symbol->string _%e232345%_) '#\#)
+    (lambda (_%e233108%_)
+      (if (##fast-call interned-symbol? _%e233108%_)
+          (##fast-call string-index__0 (symbol->string _%e233108%_) '#\#)
           '#f)))
   (define gx#core-quote-syntax__%
-    (lambda (_%stx232298%_ _%src232299%_ _%ctx232300%_ _%marks232301%_)
-      (if (##structure? _%stx232298%_)
-          (let ((_%$e232303%_
-                 (##fast-call gx#sealed-syntax-unwrap _%stx232298%_)))
-            (if _%$e232303%_
-                _%$e232303%_
-                (if (##fast-call gx#identifier? _%stx232298%_)
-                    (let ((_%id232307%_
+    (lambda (_%stx233061%_ _%src233062%_ _%ctx233063%_ _%marks233064%_)
+      (if (##structure? _%stx233061%_)
+          (let ((_%$e233066%_
+                 (##fast-call gx#sealed-syntax-unwrap _%stx233061%_)))
+            (if _%$e233066%_
+                _%$e233066%_
+                (if (##fast-call gx#identifier? _%stx233061%_)
+                    (let ((_%id233070%_
                            (##fast-call
                             gx#stx-unwrap__%
-                            _%stx232298%_
-                            _%marks232301%_)))
+                            _%stx233061%_
+                            _%marks233064%_)))
                       (##structure
                        gx#syntax-quote::t
-                       (##unchecked-structure-ref _%id232307%_ '1 '#f '#f)
-                       (let ((_%$e232309%_
+                       (##unchecked-structure-ref _%id233070%_ '1 '#f '#f)
+                       (let ((_%$e233072%_
                               (##unchecked-structure-ref
-                               _%id232307%_
+                               _%id233070%_
                                '2
                                '#f
                                '#f)))
-                         (if _%$e232309%_ _%$e232309%_ _%src232299%_))
-                       _%ctx232300%_
-                       (##unchecked-structure-ref _%id232307%_ '3 '#f '#f)
+                         (if _%$e233072%_ _%$e233072%_ _%src233062%_))
+                       _%ctx233063%_
+                       (##unchecked-structure-ref _%id233070%_ '3 '#f '#f)
                        '#f))
                     (##structure
                      gx#syntax-quote::t
-                     (##fast-call gx#stx-e _%stx232298%_)
-                     (let ((_%$e232313%_
-                            (##fast-call gx#stx-source _%stx232298%_)))
-                       (if _%$e232313%_ _%$e232313%_ _%src232299%_))
-                     _%ctx232300%_
-                     (reverse _%marks232301%_)
+                     (##fast-call gx#stx-e _%stx233061%_)
+                     (let ((_%$e233076%_
+                            (##fast-call gx#stx-source _%stx233061%_)))
+                       (if _%$e233076%_ _%$e233076%_ _%src233062%_))
+                     _%ctx233063%_
+                     (reverse _%marks233064%_)
                      '#f))))
           (##structure
            gx#syntax-quote::t
-           _%stx232298%_
-           _%src232299%_
-           _%ctx232300%_
-           (reverse _%marks232301%_)
+           _%stx233061%_
+           _%src233062%_
+           _%ctx233063%_
+           (reverse _%marks233064%_)
            '#f))))
   (define gx#core-quote-syntax__0
-    (lambda (_%stx232319%_)
-      (let* ((_%src232321%_ '#f)
-             (_%ctx232323%_ (gx#current-expander-context))
-             (_%marks232325%_ (gx#current-expander-marks)))
+    (lambda (_%stx233082%_)
+      (let* ((_%src233084%_ '#f)
+             (_%ctx233086%_ (gx#current-expander-context))
+             (_%marks233088%_ (gx#current-expander-marks)))
         (gx#core-quote-syntax__%
-         _%stx232319%_
-         _%src232321%_
-         _%ctx232323%_
-         _%marks232325%_))))
+         _%stx233082%_
+         _%src233084%_
+         _%ctx233086%_
+         _%marks233088%_))))
   (define gx#core-quote-syntax__1
-    (lambda (_%stx232327%_ _%src232328%_)
-      (let* ((_%ctx232330%_ (gx#current-expander-context))
-             (_%marks232332%_ (gx#current-expander-marks)))
+    (lambda (_%stx233090%_ _%src233091%_)
+      (let* ((_%ctx233093%_ (gx#current-expander-context))
+             (_%marks233095%_ (gx#current-expander-marks)))
         (gx#core-quote-syntax__%
-         _%stx232327%_
-         _%src232328%_
-         _%ctx232330%_
-         _%marks232332%_))))
+         _%stx233090%_
+         _%src233091%_
+         _%ctx233093%_
+         _%marks233095%_))))
   (define gx#core-quote-syntax__2
-    (lambda (_%stx232334%_ _%src232335%_ _%ctx232336%_)
-      (let ((_%marks232338%_ (gx#current-expander-marks)))
+    (lambda (_%stx233097%_ _%src233098%_ _%ctx233099%_)
+      (let ((_%marks233101%_ (gx#current-expander-marks)))
         (gx#core-quote-syntax__%
-         _%stx232334%_
-         _%src232335%_
-         _%ctx232336%_
-         _%marks232338%_))))
+         _%stx233097%_
+         _%src233098%_
+         _%ctx233099%_
+         _%marks233101%_))))
   (define gx#core-quote-syntax
-    (lambda (_g236851_
+    (lambda (_g237620_
              #!optional
-             (_g236852_ '#!missing-argument)
-             (_g236853_ '#!missing-argument)
-             (_g236854_ '#!missing-argument))
-      (cond ((##eq? _g236852_ '#!missing-argument)
-             (gx#core-quote-syntax__0 _g236851_))
-            ((##eq? _g236853_ '#!missing-argument)
-             (gx#core-quote-syntax__1 _g236851_ _g236852_))
-            ((##eq? _g236854_ '#!missing-argument)
-             (gx#core-quote-syntax__2 _g236851_ _g236852_ _g236853_))
+             (_g237621_ '#!missing-argument)
+             (_g237622_ '#!missing-argument)
+             (_g237623_ '#!missing-argument))
+      (cond ((##eq? _g237621_ '#!missing-argument)
+             (gx#core-quote-syntax__0 _g237620_))
+            ((##eq? _g237622_ '#!missing-argument)
+             (gx#core-quote-syntax__1 _g237620_ _g237621_))
+            ((##eq? _g237623_ '#!missing-argument)
+             (gx#core-quote-syntax__2 _g237620_ _g237621_ _g237622_))
             (else
              (gx#core-quote-syntax__%
-              _g236851_
-              _g236852_
-              _g236853_
-              _g236854_)))))
+              _g237620_
+              _g237621_
+              _g237622_
+              _g237623_)))))
   (define gx#core-cons
-    (lambda (_%hd232294%_ _%tl232295%_)
-      (cons (gx#core-quote-syntax__0 _%hd232294%_) _%tl232295%_)))
+    (lambda (_%hd233057%_ _%tl233058%_)
+      (cons (gx#core-quote-syntax__0 _%hd233057%_) _%tl233058%_)))
   (define gx#core-list
-    (lambda (_%hd232291%_ . _%rest232292%_)
-      (cons (gx#core-quote-syntax__0 _%hd232291%_) _%rest232292%_)))
+    (lambda (_%hd233054%_ . _%rest233055%_)
+      (cons (gx#core-quote-syntax__0 _%hd233054%_) _%rest233055%_)))
   (define gx#core-cons*
-    (lambda (_%hd232288%_ . _%rest232289%_)
-      (##apply cons* (gx#core-quote-syntax__0 _%hd232288%_) _%rest232289%_)))
+    (lambda (_%hd233051%_ . _%rest233052%_)
+      (##apply cons* (gx#core-quote-syntax__0 _%hd233051%_) _%rest233052%_)))
   (define gx#core-resolve-path__%
-    (lambda (_%stx-path232257%_ _%rel232258%_)
-      (let ((_%path232275%_ (##fast-call gx#stx-e _%stx-path232257%_))
-            (_%reldir232276%_
-             (let _%lp232260%_ ((_%relsrc232262%_
-                                 (let ((_%$e232272%_
+    (lambda (_%stx-path233020%_ _%rel233021%_)
+      (let ((_%path233038%_ (##fast-call gx#stx-e _%stx-path233020%_))
+            (_%reldir233039%_
+             (let _%lp233023%_ ((_%relsrc233025%_
+                                 (let ((_%$e233035%_
                                         (##fast-call
                                          gx#stx-source
-                                         _%stx-path232257%_)))
-                                   (if _%$e232272%_
-                                       _%$e232272%_
-                                       _%rel232258%_))))
-               (if (##structure-instance-of? _%relsrc232262%_ 'AST::t)
-                   (_%lp232260%_
-                    (let ((_%$e232265%_
-                           (##fast-call gx#stx-source _%relsrc232262%_)))
-                      (if _%$e232265%_
-                          _%$e232265%_
-                          (##fast-call gx#stx-e _%relsrc232262%_))))
-                   (if (##fast-call source-location-path? _%relsrc232262%_)
+                                         _%stx-path233020%_)))
+                                   (if _%$e233035%_
+                                       _%$e233035%_
+                                       _%rel233021%_))))
+               (if (##structure-instance-of? _%relsrc233025%_ 'AST::t)
+                   (_%lp233023%_
+                    (let ((_%$e233028%_
+                           (##fast-call gx#stx-source _%relsrc233025%_)))
+                      (if _%$e233028%_
+                          _%$e233028%_
+                          (##fast-call gx#stx-e _%relsrc233025%_))))
+                   (if (##fast-call source-location-path? _%relsrc233025%_)
                        (path-directory
-                        (##fast-call source-location-path _%relsrc232262%_))
-                       (if (string? _%relsrc232262%_)
-                           (path-directory _%relsrc232262%_)
+                        (##fast-call source-location-path _%relsrc233025%_))
+                       (if (string? _%relsrc233025%_)
+                           (path-directory _%relsrc233025%_)
                            (if (null? (gx#current-expander-path))
                                (current-directory)
                                (path-directory
                                 (car (gx#current-expander-path))))))))))
-        (path-expand _%path232275%_ (path-normalize _%reldir232276%_)))))
+        (path-expand _%path233038%_ (path-normalize _%reldir233039%_)))))
   (define gx#core-resolve-path__0
-    (lambda (_%stx-path232281%_)
-      (let ((_%rel232283%_ '#f))
-        (gx#core-resolve-path__% _%stx-path232281%_ _%rel232283%_))))
+    (lambda (_%stx-path233044%_)
+      (let ((_%rel233046%_ '#f))
+        (gx#core-resolve-path__% _%stx-path233044%_ _%rel233046%_))))
   (define gx#core-resolve-path
-    (lambda (_g236855_ #!optional (_g236856_ '#!missing-argument))
-      (cond ((##eq? _g236856_ '#!missing-argument)
-             (gx#core-resolve-path__0 _g236855_))
-            (else (gx#core-resolve-path__% _g236855_ _g236856_)))))
+    (lambda (_g237624_ #!optional (_g237625_ '#!missing-argument))
+      (cond ((##eq? _g237625_ '#!missing-argument)
+             (gx#core-resolve-path__0 _g237624_))
+            (else (gx#core-resolve-path__% _g237624_ _g237625_)))))
   (define gx#core-deserialize-mark__%
-    (lambda (_%repr232213%_ _%ctx232214%_)
-      (let* ((_%$%repr232215232222%_ _%repr232213%_)
-             (_%$%E232217232226%_
+    (lambda (_%repr232976%_ _%ctx232977%_)
+      (let* ((_%$%repr232978232985%_ _%repr232976%_)
+             (_%$%E232980232989%_
               (lambda ()
                 (error '"No clause matching"
-                       _%$%repr232215232222%_
+                       _%$%repr232978232985%_
                        '([phi . subs]))
                 '#!void))
-             (_%$%K232218232234%_
-              (lambda (_%subs232229%_ _%phi232230%_)
-                (let ((_%subst232232%_
-                       (if (null? _%subs232229%_)
+             (_%$%K232981232997%_
+              (lambda (_%subs232992%_ _%phi232993%_)
+                (let ((_%subst232995%_
+                       (if (null? _%subs232992%_)
                            '#f
-                           (__list->hash-table-eq _%subs232229%_))))
+                           (__list->hash-table-eq _%subs232992%_))))
                   (##structure
                    gx#expander-mark::t
-                   _%subst232232%_
-                   _%ctx232214%_
-                   _%phi232230%_
+                   _%subst232995%_
+                   _%ctx232977%_
+                   _%phi232993%_
                    '#f)))))
-        (if (pair? _%$%repr232215232222%_)
-            (let ((_%$%hd232219232237%_ (##car _%$%repr232215232222%_))
-                  (_%$%tl232220232239%_ (##cdr _%$%repr232215232222%_)))
-              (let* ((_%phi232242%_ _%$%hd232219232237%_)
-                     (_%subs232244%_ _%$%tl232220232239%_))
-                (_%$%K232218232234%_ _%subs232244%_ _%phi232242%_)))
-            (_%$%E232217232226%_)))))
+        (if (pair? _%$%repr232978232985%_)
+            (let ((_%$%hd232982233000%_ (##car _%$%repr232978232985%_))
+                  (_%$%tl232983233002%_ (##cdr _%$%repr232978232985%_)))
+              (let* ((_%phi233005%_ _%$%hd232982233000%_)
+                     (_%subs233007%_ _%$%tl232983233002%_))
+                (_%$%K232981232997%_ _%subs233007%_ _%phi233005%_)))
+            (_%$%E232980232989%_)))))
   (define gx#core-deserialize-mark__0
-    (lambda (_%repr232249%_)
-      (let ((_%ctx232251%_ (gx#current-expander-context)))
-        (gx#core-deserialize-mark__% _%repr232249%_ _%ctx232251%_))))
+    (lambda (_%repr233012%_)
+      (let ((_%ctx233014%_ (gx#current-expander-context)))
+        (gx#core-deserialize-mark__% _%repr233012%_ _%ctx233014%_))))
   (define gx#core-deserialize-mark
-    (lambda (_g236857_ #!optional (_g236858_ '#!missing-argument))
-      (cond ((##eq? _g236858_ '#!missing-argument)
-             (gx#core-deserialize-mark__0 _g236857_))
-            (else (gx#core-deserialize-mark__% _g236857_ _g236858_)))))
+    (lambda (_g237626_ #!optional (_g237627_ '#!missing-argument))
+      (cond ((##eq? _g237627_ '#!missing-argument)
+             (gx#core-deserialize-mark__0 _g237626_))
+            (else (gx#core-deserialize-mark__% _g237626_ _g237627_)))))
   (define gx#syntax-local-rewrap
-    (lambda (_%stx232210%_)
-      (##fast-call gx#stx-rewrap _%stx232210%_ (gx#current-expander-marks))))
+    (lambda (_%stx232973%_)
+      (##fast-call gx#stx-rewrap _%stx232973%_ (gx#current-expander-marks))))
   (define gx#syntax-local-unwrap
-    (lambda (_%stx232208%_)
+    (lambda (_%stx232971%_)
       (##fast-call
        gx#stx-unwrap__%
-       _%stx232208%_
+       _%stx232971%_
        (gx#current-expander-marks))))
   (define gx#syntax-local-introduce
-    (lambda (_%stx232178%_)
-      (let* ((_%$%g232179232187%_ (gx#current-expander-marks))
-             (_%$%else232181232195%_ (lambda () _%stx232178%_))
-             (_%$%K232183232200%_
-              (lambda (_%hd232198%_)
-                (##fast-call gx#stx-apply-mark _%stx232178%_ _%hd232198%_))))
-        (if (pair? _%$%g232179232187%_)
-            (let* ((_%$%hd232184232203%_ (##car _%$%g232179232187%_))
-                   (_%hd232206%_ _%$%hd232184232203%_))
-              (_%$%K232183232200%_ _%hd232206%_))
-            (_%$%else232181232195%_)))))
+    (lambda (_%stx232941%_)
+      (let* ((_%$%g232942232950%_ (gx#current-expander-marks))
+             (_%$%else232944232958%_ (lambda () _%stx232941%_))
+             (_%$%K232946232963%_
+              (lambda (_%hd232961%_)
+                (##fast-call gx#stx-apply-mark _%stx232941%_ _%hd232961%_))))
+        (if (pair? _%$%g232942232950%_)
+            (let* ((_%$%hd232947232966%_ (##car _%$%g232942232950%_))
+                   (_%hd232969%_ _%$%hd232947232966%_))
+              (_%$%K232946232963%_ _%hd232969%_))
+            (_%$%else232944232958%_)))))
   (define gx#syntax-local-temp
-    (lambda (_%sym232176%_)
+    (lambda (_%sym232939%_)
       (gx#syntax-local-introduce
-       (##fast-call make-symbol__0 (gensym _%sym232176%_)))))
+       (##fast-call make-symbol__0 (gensym _%sym232939%_)))))
   (define gx#syntax-local-e__%
-    (lambda (_%stx232163%_ _%E232164%_)
+    (lambda (_%stx232926%_ _%E232927%_)
       (gx#compile-resolved-syntax-e
-       _%stx232163%_
-       _%E232164%_
-       (gx#resolve-identifier__0 _%stx232163%_))))
+       _%stx232926%_
+       _%E232927%_
+       (gx#resolve-identifier__0 _%stx232926%_))))
   (define gx#syntax-local-e__0
-    (lambda (_%stx232169%_)
-      (let ((_%E232171%_ gx#raise-syntax-ref-error))
-        (gx#syntax-local-e__% _%stx232169%_ _%E232171%_))))
+    (lambda (_%stx232932%_)
+      (let ((_%E232934%_ gx#raise-syntax-ref-error))
+        (gx#syntax-local-e__% _%stx232932%_ _%E232934%_))))
   (define gx#syntax-local-e
-    (lambda (_g236859_ #!optional (_g236860_ '#!missing-argument))
-      (cond ((##eq? _g236860_ '#!missing-argument)
-             (gx#syntax-local-e__0 _g236859_))
-            (else (gx#syntax-local-e__% _g236859_ _g236860_)))))
+    (lambda (_g237628_ #!optional (_g237629_ '#!missing-argument))
+      (cond ((##eq? _g237629_ '#!missing-argument)
+             (gx#syntax-local-e__0 _g237628_))
+            (else (gx#syntax-local-e__% _g237628_ _g237629_)))))
   (define gx#compile-resolved-syntax-e
-    (lambda (_%stx232158%_ _%E232159%_ _%bind232160%_)
+    (lambda (_%stx232921%_ _%E232922%_ _%bind232923%_)
       (if (##structure-direct-instance-of?
-           _%bind232160%_
+           _%bind232923%_
            'gx#syntax-binding::t)
-          (##unchecked-structure-ref _%bind232160%_ '5 '#f '#f)
-          (_%E232159%_ _%stx232158%_))))
+          (##unchecked-structure-ref _%bind232923%_ '5 '#f '#f)
+          (_%E232922%_ _%stx232921%_))))
   (define gx#syntax-local-value__%
-    (lambda (_%stx232145%_ _%E232146%_)
+    (lambda (_%stx232908%_ _%E232909%_)
       (gx#compile-unwrap-expander-value
-       (gx#syntax-local-e__% _%stx232145%_ _%E232146%_))))
+       (gx#syntax-local-e__% _%stx232908%_ _%E232909%_))))
   (define gx#syntax-local-value__0
-    (lambda (_%stx232151%_)
-      (let ((_%E232153%_ gx#raise-syntax-ref-error))
-        (gx#syntax-local-value__% _%stx232151%_ _%E232153%_))))
+    (lambda (_%stx232914%_)
+      (let ((_%E232916%_ gx#raise-syntax-ref-error))
+        (gx#syntax-local-value__% _%stx232914%_ _%E232916%_))))
   (define gx#syntax-local-value
-    (lambda (_g236861_ #!optional (_g236862_ '#!missing-argument))
-      (cond ((##eq? _g236862_ '#!missing-argument)
-             (gx#syntax-local-value__0 _g236861_))
-            (else (gx#syntax-local-value__% _g236861_ _g236862_)))))
+    (lambda (_g237630_ #!optional (_g237631_ '#!missing-argument))
+      (cond ((##eq? _g237631_ '#!missing-argument)
+             (gx#syntax-local-value__0 _g237630_))
+            (else (gx#syntax-local-value__% _g237630_ _g237631_)))))
   (define gx#compile-unwrap-expander-value
-    (lambda (_%e232142%_)
-      (if (##structure-instance-of? _%e232142%_ 'gx#expander::t)
-          (##unchecked-structure-ref _%e232142%_ '1 '#f '#f)
-          _%e232142%_)))
+    (lambda (_%e232905%_)
+      (if (##structure-instance-of? _%e232905%_ 'gx#expander::t)
+          (##unchecked-structure-ref _%e232905%_ '1 '#f '#f)
+          _%e232905%_)))
   (define gx#raise-syntax-ref-error
-    (lambda (_%stx232140%_)
+    (lambda (_%stx232903%_)
       (gx#raise-syntax-error
        '#f
        '"Bad syntax; not a syntax binding"
-       _%stx232140%_))))
+       _%stx232903%_))))

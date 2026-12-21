@@ -78,6 +78,7 @@ namespace: #f
                             type:
                             (%#ref gerbil/expander/ast~0~types#read-syntax))))
          (%#define-runtime read-syntax-from-file read-syntax-from-file)
+         (%#define-syntax __read-interface-file |[:0:]#__read-interface-file|)
          (%#define-runtime __wrap-syntax __wrap-syntax)
          (%#define-runtime __unwrap-syntax __unwrap-syntax)
          (%#define-runtime __pp-syntax __pp-syntax)

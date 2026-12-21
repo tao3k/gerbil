@@ -1,5 +1,6 @@
 (gerbil-ssxi 1 gerbil/expander/init)
-(declare-type __expander-loaded (@type (nullable true::t)))
+(declare-type __load-expander-promise (@type (application (flatten force |gerbil/core/contract~TypeReference[:0:]#Promise|) promise::t (unspecified))))
+(declare-inference-rule __load-expander-promise (procedure-effect __load-expander-promise write-vector))
 (declare-type gerbil-load-expander! (@lambda 0 #f signature: (return: t::t effect: #f arguments: #f unchecked: #f origin: gerbil/expander/init)) 0)
 (declare-inference-rule gerbil-load-expander! (procedure-effect gerbil-load-expander! write-vector))
 (declare-type __load-gxi (@lambda 0 #f signature: (return: void::t effect: #f arguments: #f unchecked: #f origin: gerbil/expander/init)) 0)

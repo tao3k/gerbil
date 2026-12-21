@@ -152,7 +152,9 @@
            (compiled-body definitions 'test/specializer-methods#Bar::method-b::specialize)
            '(c d) '(last)))))
     (test-case "issue #1144"
-      (must-compile-and-execute "compiler-test-support/issue-1144.ss"))))
+      (must-compile-and-execute "compiler-test-support/issue-1144.ss"))
+    (test-case "keyword lambda call"
+      (must-compile-and-execute "compiler-test-support/keyword-lambda-call.ss"))))
 
 (def compiler-safety-test
   (test-suite "compiler type safety tests"

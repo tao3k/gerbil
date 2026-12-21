@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |gxc[1]#_g346524_|
+  (define |gxc[1]#_g347317_|
     (##structure
      gx#syntax-quote::t
      '::generate-method-specializers
@@ -8,7 +8,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g346525_|
+  (define |gxc[1]#_g347318_|
     (##structure
      gx#syntax-quote::t
      '::extract-receiver
@@ -16,7 +16,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g346526_|
+  (define |gxc[1]#_g347319_|
     (##structure
      gx#syntax-quote::t
      '::collect-object-refs
@@ -24,29 +24,29 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g346527_|
+  (define |gxc[1]#_g347320_|
     (gx#core-deserialize-mark
      '(0
-       ($%methods344929 . _%$%methods344929344937%_)
-       ($obj . _%$obj344760%_)
-       ($%slots344871 . _%$%slots344871344880%_)
-       (slots . _%slots344762%_)
-       (receiver . _%receiver344883%_)
-       ($%methods344870 . _%$%methods344870344878%_)
-       ($%receiver344869 . _%$%receiver344869344876%_)
-       ($%receiver344928 . _%$%receiver344928344935%_)
-       (methods . _%methods344816%_)
-       ($%slots344930 . _%$%slots344930344939%_))
+       ($obj . _%$obj345553%_)
+       ($%receiver345721 . _%$%receiver345721345728%_)
+       ($%receiver345662 . _%$%receiver345662345669%_)
+       ($%methods345663 . _%$%methods345663345671%_)
+       (methods . _%methods345609%_)
+       ($%slots345723 . _%$%slots345723345732%_)
+       ($%methods345722 . _%$%methods345722345730%_)
+       (receiver . _%receiver345676%_)
+       (slots . _%slots345555%_)
+       ($%slots345664 . _%$%slots345664345673%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
-  (define |gxc[1]#_g346528_|
+  (define |gxc[1]#_g347321_|
     (##structure
      gx#syntax-quote::t
      'receiver
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346527_|)
+     (list |gxc[1]#_g347320_|)
      #f))
-  (define |gxc[1]#_g346529_|
+  (define |gxc[1]#_g347322_|
     (##structure
      gx#syntax-quote::t
      'optional
@@ -54,15 +54,15 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g346530_|
+  (define |gxc[1]#_g347323_|
     (##structure
      gx#syntax-quote::t
      'methods
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346527_|)
+     (list |gxc[1]#_g347320_|)
      #f))
-  (define |gxc[1]#_g346531_|
+  (define |gxc[1]#_g347324_|
     (##structure
      gx#syntax-quote::t
      'required
@@ -70,27 +70,27 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g346532_|
+  (define |gxc[1]#_g347325_|
     (##structure
      gx#syntax-quote::t
      'slots
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346527_|)
+     (list |gxc[1]#_g347320_|)
      #f))
-  (define |gxc[1]#_g346533_|
+  (define |gxc[1]#_g347326_|
     (gx#core-deserialize-mark
-     '(0 (stx . _%stx344629%_) (self . _%self344741%_))
+     '(0 (self . _%self345534%_) (stx . _%stx345422%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gxc[1]#_g346534_|
+  (define |gxc[1]#_g347327_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346533_|)
+     (list |gxc[1]#_g347326_|)
      #f))
-  (define |gxc[1]#_g346535_|
+  (define |gxc[1]#_g347328_|
     (##structure
      gx#syntax-quote::t
      'methods
@@ -98,15 +98,15 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g346536_|
+  (define |gxc[1]#_g347329_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346533_|)
+     (list |gxc[1]#_g347326_|)
      #f))
-  (define |gxc[1]#_g346537_|
+  (define |gxc[1]#_g347330_|
     (##structure
      gx#syntax-quote::t
      'HashTable
@@ -114,7 +114,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g346538_|
+  (define |gxc[1]#_g347331_|
     (##structure
      gx#syntax-quote::t
      'slots
@@ -122,7 +122,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g346539_|
+  (define |gxc[1]#_g347332_|
     (##structure
      gx#syntax-quote::t
      '::subst-object-refs
@@ -130,87 +130,87 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g346540_|
+  (define |gxc[1]#_g347333_|
     (gx#core-deserialize-mark
      '(0
-       ($%methods344473 . _%$%methods344473344484%_)
-       ($obj . _%$obj344308%_)
-       (klass . _%klass344494%_)
-       ($%receiver344471 . _%$%receiver344471344480%_)
-       ($%klass344472 . _%$%klass344472344482%_)
-       (slots . _%slots344364%_)
-       ($%classes344475 . _%$%classes344475344488%_)
-       ($%slots344549 . _%$%slots344549344561%_)
-       (receiver . _%receiver344491%_)
-       ($%classes344550 . _%$%classes344550344563%_)
-       ($%klass344547 . _%$%klass344547344557%_)
-       ($%methods344548 . _%$%methods344548344559%_)
-       (classes . _%classes344310%_)
-       (methods . _%methods344418%_)
-       ($%receiver344546 . _%$%receiver344546344555%_)
-       ($%slots344474 . _%$%slots344474344486%_))
+       ($%methods345266 . _%$%methods345266345277%_)
+       ($obj . _%$obj345101%_)
+       ($%klass345340 . _%$%klass345340345350%_)
+       ($%classes345268 . _%$%classes345268345281%_)
+       (methods . _%methods345211%_)
+       (klass . _%klass345287%_)
+       ($%receiver345339 . _%$%receiver345339345348%_)
+       ($%slots345342 . _%$%slots345342345354%_)
+       (classes . _%classes345103%_)
+       (receiver . _%receiver345284%_)
+       ($%methods345341 . _%$%methods345341345352%_)
+       ($%slots345267 . _%$%slots345267345279%_)
+       ($%classes345343 . _%$%classes345343345356%_)
+       ($%receiver345264 . _%$%receiver345264345273%_)
+       (slots . _%slots345157%_)
+       ($%klass345265 . _%$%klass345265345275%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
-  (define |gxc[1]#_g346541_|
+  (define |gxc[1]#_g347334_|
     (##structure
      gx#syntax-quote::t
      'receiver
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346540_|)
+     (list |gxc[1]#_g347333_|)
      #f))
-  (define |gxc[1]#_g346542_|
+  (define |gxc[1]#_g347335_|
     (##structure
      gx#syntax-quote::t
      'klass
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346540_|)
+     (list |gxc[1]#_g347333_|)
      #f))
-  (define |gxc[1]#_g346543_|
+  (define |gxc[1]#_g347336_|
     (##structure
      gx#syntax-quote::t
      'methods
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346540_|)
+     (list |gxc[1]#_g347333_|)
      #f))
-  (define |gxc[1]#_g346544_|
+  (define |gxc[1]#_g347337_|
     (##structure
      gx#syntax-quote::t
      'slots
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346540_|)
+     (list |gxc[1]#_g347333_|)
      #f))
-  (define |gxc[1]#_g346545_|
+  (define |gxc[1]#_g347338_|
     (##structure
      gx#syntax-quote::t
      'classes
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346540_|)
+     (list |gxc[1]#_g347333_|)
      #f))
-  (define |gxc[1]#_g346546_|
+  (define |gxc[1]#_g347339_|
     (gx#core-deserialize-mark
-     '(0 (stx . _%stx344144%_) (self . _%self344289%_))
+     '(0 (self . _%self345082%_) (stx . _%stx344937%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gxc[1]#_g346547_|
+  (define |gxc[1]#_g347340_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346546_|)
+     (list |gxc[1]#_g347339_|)
      #f))
-  (define |gxc[1]#_g346548_|
+  (define |gxc[1]#_g347341_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g346546_|)
+     (list |gxc[1]#_g347339_|)
      #f))
-  (define |gxc[1]#_g346549_|
+  (define |gxc[1]#_g347342_|
     (##structure
      gx#syntax-quote::t
      'classes
@@ -222,378 +222,378 @@
     (define gerbil/compiler/optimize-spec~0~types#::generate-method-specializers?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346524_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347317_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::extract-receiver?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346525_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347318_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::collect-object-refs?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::collect-object-refs-receiver
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'receiver
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::collect-object-refs-methods
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'methods
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::collect-object-refs-slots
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'slots
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::collect-object-refs-receiver-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'receiver
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::collect-object-refs-unchecked-methods-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'methods
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::collect-object-refs-unchecked-slots-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'slots
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-receiver
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'receiver
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-methods
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'methods
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-slots
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'slots
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-receiver-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'receiver
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-unchecked-methods-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'methods
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::collect-object-refs-unchecked-slots-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'slots
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#make-::collect-object-refs
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g346528_| 'receiver)
-                               |gxc[1]#_g346529_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g347321_| 'receiver)
+                               |gxc[1]#_g347322_|
                                'receiver:
                                '())
-                         (list (gx#datum->syntax |gxc[1]#_g346530_| 'methods)
-                               |gxc[1]#_g346531_|
+                         (list (gx#datum->syntax |gxc[1]#_g347323_| 'methods)
+                               |gxc[1]#_g347324_|
                                'methods:
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: HashTable)))
-                         (list (gx#datum->syntax |gxc[1]#_g346532_| 'slots)
-                               |gxc[1]#_g346531_|
+                         (list (gx#datum->syntax |gxc[1]#_g347325_| 'slots)
+                               |gxc[1]#_g347324_|
                                'slots:
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: HashTable))))
-                   |gxc[1]#_g346526_|))
+                   |gxc[1]#_g347319_|))
        '#f
        'lambda))
     (define gerbil/compiler/optimize-spec~0~types#::collect-object-refs-methods-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'methods
        '#t
        '#t))
     (define gerbil/compiler/optimize-spec~0~types#::collect-object-refs-slots-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346526_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347319_|)
        'slots
        '#t
        '#t))
     (define gerbil/compiler/optimize-spec~0~types#apply-collect-object-refs
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g346534_| 'stx)
-                               |gxc[1]#_g346531_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g347327_| 'stx)
+                               |gxc[1]#_g347324_|
                                '#f
                                '())
                          (gerbil/core/contract~TypeInfo#local-signature-syntax
                           '(receiver required receiver: ()))
-                         (list |gxc[1]#_g346535_|
-                               |gxc[1]#_g346531_|
+                         (list |gxc[1]#_g347328_|
+                               |gxc[1]#_g347324_|
                                'methods:
-                               (list |gxc[1]#_g346536_| |gxc[1]#_g346537_|))
-                         (list |gxc[1]#_g346538_|
-                               |gxc[1]#_g346531_|
+                               (list |gxc[1]#_g347329_| |gxc[1]#_g347330_|))
+                         (list |gxc[1]#_g347331_|
+                               |gxc[1]#_g347324_|
                                'slots:
-                               (list |gxc[1]#_g346536_| |gxc[1]#_g346537_|)))
+                               (list |gxc[1]#_g347329_| |gxc[1]#_g347330_|)))
                    '#f))
        '#f
        'lambda))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-receiver
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'receiver
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-klass
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'klass
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-methods
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'methods
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-slots
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'slots
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-classes
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'classes
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-receiver-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'receiver
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-klass-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'klass
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-unchecked-methods-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'methods
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-unchecked-slots-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'slots
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-unchecked-classes-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'classes
        '#t
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-receiver
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'receiver
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-klass
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'klass
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-methods
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'methods
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-slots
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'slots
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-classes
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'classes
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-receiver-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'receiver
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-klass-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'klass
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-unchecked-methods-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'methods
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-unchecked-slots-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'slots
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#&::subst-object-refs-unchecked-classes-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'classes
        '#f
        '#f))
     (define gerbil/compiler/optimize-spec~0~types#make-::subst-object-refs
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g346541_| 'receiver)
-                               |gxc[1]#_g346529_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g347334_| 'receiver)
+                               |gxc[1]#_g347322_|
                                'receiver:
                                '())
-                         (list (gx#datum->syntax |gxc[1]#_g346542_| 'klass)
-                               |gxc[1]#_g346529_|
+                         (list (gx#datum->syntax |gxc[1]#_g347335_| 'klass)
+                               |gxc[1]#_g347322_|
                                'klass:
                                '())
-                         (list (gx#datum->syntax |gxc[1]#_g346543_| 'methods)
-                               |gxc[1]#_g346531_|
+                         (list (gx#datum->syntax |gxc[1]#_g347336_| 'methods)
+                               |gxc[1]#_g347324_|
                                'methods:
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: HashTable)))
-                         (list (gx#datum->syntax |gxc[1]#_g346544_| 'slots)
-                               |gxc[1]#_g346531_|
+                         (list (gx#datum->syntax |gxc[1]#_g347337_| 'slots)
+                               |gxc[1]#_g347324_|
                                'slots:
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: HashTable)))
-                         (list (gx#datum->syntax |gxc[1]#_g346545_| 'classes)
-                               |gxc[1]#_g346531_|
+                         (list (gx#datum->syntax |gxc[1]#_g347338_| 'classes)
+                               |gxc[1]#_g347324_|
                                'classes:
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: HashTable))))
-                   |gxc[1]#_g346539_|))
+                   |gxc[1]#_g347332_|))
        '#f
        'lambda))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-methods-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'methods
        '#t
        '#t))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-slots-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'slots
        '#t
        '#t))
     (define gerbil/compiler/optimize-spec~0~types#::subst-object-refs-classes-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g346539_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g347332_|)
        'classes
        '#t
        '#t))
     (define gerbil/compiler/optimize-spec~0~types#apply-subst-object-refs
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g346547_| 'stx)
-                               |gxc[1]#_g346531_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g347340_| 'stx)
+                               |gxc[1]#_g347324_|
                                '#f
                                '())
                          (gerbil/core/contract~TypeInfo#local-signature-syntax
                           '(receiver required receiver: ()))
                          (gerbil/core/contract~TypeInfo#local-signature-syntax
                           '(klass required klass: ()))
-                         (list |gxc[1]#_g346535_|
-                               |gxc[1]#_g346531_|
+                         (list |gxc[1]#_g347328_|
+                               |gxc[1]#_g347324_|
                                'methods:
-                               (list |gxc[1]#_g346548_| |gxc[1]#_g346537_|))
-                         (list |gxc[1]#_g346538_|
-                               |gxc[1]#_g346531_|
+                               (list |gxc[1]#_g347341_| |gxc[1]#_g347330_|))
+                         (list |gxc[1]#_g347331_|
+                               |gxc[1]#_g347324_|
                                'slots:
-                               (list |gxc[1]#_g346548_| |gxc[1]#_g346537_|))
-                         (list |gxc[1]#_g346549_|
-                               |gxc[1]#_g346531_|
+                               (list |gxc[1]#_g347341_| |gxc[1]#_g347330_|))
+                         (list |gxc[1]#_g347342_|
+                               |gxc[1]#_g347324_|
                                'classes:
-                               (list |gxc[1]#_g346548_| |gxc[1]#_g346537_|)))
+                               (list |gxc[1]#_g347341_| |gxc[1]#_g347330_|)))
                    '#f))
        '#f
        'lambda))

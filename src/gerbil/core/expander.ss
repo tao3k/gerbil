@@ -47,6 +47,7 @@ package: gerbil/core
     current-expander-phi
     current-expander-compiling?
     current-compilation-target
+    current-portable-fixnums? portable-fixnum?
     current-module-reader-path
     current-module-reader-args
     local-context? top-context? module-context? prelude-context?
@@ -60,6 +61,7 @@ package: gerbil/core
     import-module eval-module
     core-library-module-path? core-resolve-library-module-path
     core-resolve-module-path
+    core-resolve-path
     core-quote-syntax
     core-identifier=? core-identifier-key
     core-apply-expander core-apply-user-macro

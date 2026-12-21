@@ -141,10 +141,9 @@ namespace: #f
   (let (handler (current-exception-handler))
     (with-exception-handler
      (lambda (e)
-       (with-catch void
-         (lambda ()
-           (mutex-unlock! mx)
-           (handler e)))
+       (mutex-unlock! mx)
+       ;; the handler may start a repl, so it also has to handle the errors there
+       (with-exception-handler handler (cut handler e))
        ;; if the handler returns here the state is inconsistent -- we need to bail
        (##thread-end-with-uncaught-exception! e))
      (lambda ()

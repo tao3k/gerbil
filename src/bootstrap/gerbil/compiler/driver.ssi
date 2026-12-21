@@ -70,6 +70,7 @@ namespace: gxc
          (%#define-runtime
           with-output-to-scheme-file
           gxc#with-output-to-scheme-file)
+         (%#define-runtime copy-scheme-file gxc#copy-scheme-file)
          (%#define-runtime ModuleDependencies::t gxc#ModuleDependencies::t)
          (%#define-runtime
           ModuleDependencies?
@@ -278,6 +279,13 @@ namespace: gxc
          (%#define-runtime include-source gxc#include-source)
          (%#define-runtime gerbil-runtime-modules gxc#gerbil-runtime-modules)
          (%#define-runtime delete-directory* gxc#delete-directory*)
+         (%#define-runtime compilation-targets gxc#compilation-targets)
+         (%#define-runtime
+          option-compilation-target
+          gxc#option-compilation-target)
+         (%#define-runtime
+          option-portable-fixnums?
+          gxc#option-portable-fixnums?)
          (%#define-runtime target-fixnum-bounds gxc#target-fixnum-bounds)
          (%#begin (%#define-runtime compile-module__% gxc#compile-module__%)
                   (%#begin (%#define-runtime

@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |gerbil/interpreter[1]#_g477530_|
+  (define |gerbil/interpreter[1]#_g478340_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-calls
@@ -8,7 +8,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477531_|
+  (define |gerbil/interpreter[1]#_g478341_|
     (##structure
      gx#syntax-quote::t
      '::collect-proof-bindings
@@ -16,7 +16,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477532_|
+  (define |gerbil/interpreter[1]#_g478342_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-calls::t
@@ -24,7 +24,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477533_|
+  (define |gerbil/interpreter[1]#_g478343_|
     (##structure
      gx#syntax-quote::t
      'make-::interpreter-calls
@@ -32,7 +32,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477534_|
+  (define |gerbil/interpreter[1]#_g478344_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-calls?
@@ -40,7 +40,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477535_|
+  (define |gerbil/interpreter[1]#_g478345_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-calls-record
@@ -48,7 +48,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477536_|
+  (define |gerbil/interpreter[1]#_g478346_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-calls-guards
@@ -56,7 +56,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477537_|
+  (define |gerbil/interpreter[1]#_g478347_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-calls-visit
@@ -64,7 +64,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477538_|
+  (define |gerbil/interpreter[1]#_g478348_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-calls-record-set!
@@ -72,7 +72,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477539_|
+  (define |gerbil/interpreter[1]#_g478349_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-calls-guards-set!
@@ -80,7 +80,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477540_|
+  (define |gerbil/interpreter[1]#_g478350_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-calls-visit-set!
@@ -88,7 +88,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477541_|
+  (define |gerbil/interpreter[1]#_g478351_|
     (##structure
      gx#syntax-quote::t
      '&::interpreter-calls-record
@@ -96,7 +96,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477542_|
+  (define |gerbil/interpreter[1]#_g478352_|
     (##structure
      gx#syntax-quote::t
      '&::interpreter-calls-guards
@@ -104,7 +104,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477543_|
+  (define |gerbil/interpreter[1]#_g478353_|
     (##structure
      gx#syntax-quote::t
      '&::interpreter-calls-visit
@@ -112,7 +112,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477544_|
+  (define |gerbil/interpreter[1]#_g478354_|
     (##structure
      gx#syntax-quote::t
      '&::interpreter-calls-record-set!
@@ -120,7 +120,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477545_|
+  (define |gerbil/interpreter[1]#_g478355_|
     (##structure
      gx#syntax-quote::t
      '&::interpreter-calls-guards-set!
@@ -128,7 +128,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477546_|
+  (define |gerbil/interpreter[1]#_g478356_|
     (##structure
      gx#syntax-quote::t
      '&::interpreter-calls-unchecked-visit-set!
@@ -136,7 +136,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477547_|
+  (define |gerbil/interpreter[1]#_g478357_|
     (##structure
      gx#syntax-quote::t
      'Fn
@@ -144,7 +144,7 @@
      (gx#import-module ':gerbil/compiler/method)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477548_|
+  (define |gerbil/interpreter[1]#_g478358_|
     (##structure
      gx#syntax-quote::t
      ':t
@@ -152,7 +152,7 @@
      (gx#import-module ':gerbil/compiler/method)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477549_|
+  (define |gerbil/interpreter[1]#_g478359_|
     (##structure
      gx#syntax-quote::t
      ':
@@ -160,81 +160,81 @@
      (gx#import-module ':gerbil/compiler/method)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477552_|
+  (define |gerbil/interpreter[1]#_g478362_|
     (gx#core-deserialize-mark
      '(0
-       (record . _%record476904%_)
-       ($%visit476948 . _%$%visit476948476955%_)
-       ($obj . _%$obj476830%_)
-       ($%guards476890 . _%$%guards476890476899%_)
-       ($%guards476950 . _%$%guards476950476959%_)
-       (guards . _%guards476907%_)
-       ($%record476949 . _%$%record476949476957%_)
-       ($%record476889 . _%$%record476889476897%_)
-       ($%visit476888 . _%$%visit476888476895%_)
-       (visit . _%visit476832%_))
+       ($obj . _%$obj477640%_)
+       (visit . _%visit477642%_)
+       ($%visit477698 . _%$%visit477698477705%_)
+       ($%visit477758 . _%$%visit477758477765%_)
+       ($%guards477760 . _%$%guards477760477769%_)
+       ($%record477759 . _%$%record477759477767%_)
+       ($%guards477700 . _%$%guards477700477709%_)
+       (guards . _%guards477717%_)
+       ($%record477699 . _%$%record477699477707%_)
+       (record . _%record477714%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
-  (define |gerbil/interpreter[1]#_g477553_|
+  (define |gerbil/interpreter[1]#_g478363_|
     (##structure
      gx#syntax-quote::t
      'visit
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477552_|)
+     (list |gerbil/interpreter[1]#_g478362_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477555_|
+  (define |gerbil/interpreter[1]#_g478365_|
     (##structure
      gx#syntax-quote::t
      'record
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477552_|)
+     (list |gerbil/interpreter[1]#_g478362_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477557_|
+  (define |gerbil/interpreter[1]#_g478367_|
     (##structure
      gx#syntax-quote::t
      'guards
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477552_|)
+     (list |gerbil/interpreter[1]#_g478362_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477562_|
+  (define |gerbil/interpreter[1]#_g478372_|
     (##structure
      gx#syntax-quote::t
      '$obj
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477552_|)
+     (list |gerbil/interpreter[1]#_g478362_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477564_|
+  (define |gerbil/interpreter[1]#_g478374_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477552_|)
+     (list |gerbil/interpreter[1]#_g478362_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477570_|
+  (define |gerbil/interpreter[1]#_g478380_|
     (gx#core-deserialize-mark
-     '(0 (stx . _%stx476702%_) (self . _%self476811%_))
+     '(0 (self . _%self477621%_) (stx . _%stx477512%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gerbil/interpreter[1]#_g477571_|
+  (define |gerbil/interpreter[1]#_g478381_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477570_|)
+     (list |gerbil/interpreter[1]#_g478380_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477573_|
+  (define |gerbil/interpreter[1]#_g478383_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477570_|)
+     (list |gerbil/interpreter[1]#_g478380_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477582_|
+  (define |gerbil/interpreter[1]#_g478392_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-guards
@@ -242,7 +242,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477583_|
+  (define |gerbil/interpreter[1]#_g478393_|
     (##structure
      gx#syntax-quote::t
      '::component-guards
@@ -250,7 +250,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477584_|
+  (define |gerbil/interpreter[1]#_g478394_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-guards::t
@@ -258,7 +258,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477585_|
+  (define |gerbil/interpreter[1]#_g478395_|
     (##structure
      gx#syntax-quote::t
      'make-::interpreter-guards
@@ -266,7 +266,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477586_|
+  (define |gerbil/interpreter[1]#_g478396_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-guards?
@@ -274,7 +274,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477587_|
+  (define |gerbil/interpreter[1]#_g478397_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-guards-result
@@ -282,7 +282,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477588_|
+  (define |gerbil/interpreter[1]#_g478398_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-guards-guards
@@ -290,7 +290,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477589_|
+  (define |gerbil/interpreter[1]#_g478399_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-guards-result-set!
@@ -298,7 +298,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477590_|
+  (define |gerbil/interpreter[1]#_g478400_|
     (##structure
      gx#syntax-quote::t
      '::interpreter-guards-guards-set!
@@ -306,7 +306,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477591_|
+  (define |gerbil/interpreter[1]#_g478401_|
     (##structure
      gx#syntax-quote::t
      '&::interpreter-guards-result
@@ -314,7 +314,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477592_|
+  (define |gerbil/interpreter[1]#_g478402_|
     (##structure
      gx#syntax-quote::t
      '&::interpreter-guards-guards
@@ -322,7 +322,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477593_|
+  (define |gerbil/interpreter[1]#_g478403_|
     (##structure
      gx#syntax-quote::t
      '&::interpreter-guards-result-set!
@@ -330,7 +330,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477594_|
+  (define |gerbil/interpreter[1]#_g478404_|
     (##structure
      gx#syntax-quote::t
      '&::interpreter-guards-unchecked-guards-set!
@@ -338,7 +338,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477595_|
+  (define |gerbil/interpreter[1]#_g478405_|
     (##structure
      gx#syntax-quote::t
      'HashTable
@@ -346,7 +346,7 @@
      (gx#import-module ':gerbil/compiler/contract)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477596_|
+  (define |gerbil/interpreter[1]#_g478406_|
     (##structure
      gx#syntax-quote::t
      ':
@@ -354,72 +354,72 @@
      (gx#import-module ':gerbil/compiler/contract)
      '()
      #f))
-  (define |gerbil/interpreter[1]#_g477599_|
+  (define |gerbil/interpreter[1]#_g478409_|
     (gx#core-deserialize-mark
      '(0
-       ($obj . _%$obj476332%_)
-       ($%guards476387 . _%$%guards476387476393%_)
-       ($%result476438 . _%$%result476438476445%_)
-       (guards . _%guards476334%_)
-       ($%guards476437 . _%$%guards476437476443%_)
-       (result . _%result476400%_)
-       ($%result476388 . _%$%result476388476395%_))
+       ($obj . _%$obj477142%_)
+       ($%guards477197 . _%$%guards477197477203%_)
+       ($%guards477247 . _%$%guards477247477253%_)
+       (result . _%result477210%_)
+       ($%result477198 . _%$%result477198477205%_)
+       (guards . _%guards477144%_)
+       ($%result477248 . _%$%result477248477255%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
-  (define |gerbil/interpreter[1]#_g477600_|
+  (define |gerbil/interpreter[1]#_g478410_|
     (##structure
      gx#syntax-quote::t
      'guards
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477599_|)
+     (list |gerbil/interpreter[1]#_g478409_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477602_|
+  (define |gerbil/interpreter[1]#_g478412_|
     (##structure
      gx#syntax-quote::t
      'result
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477599_|)
+     (list |gerbil/interpreter[1]#_g478409_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477607_|
+  (define |gerbil/interpreter[1]#_g478417_|
     (##structure
      gx#syntax-quote::t
      '$obj
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477599_|)
+     (list |gerbil/interpreter[1]#_g478409_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477609_|
+  (define |gerbil/interpreter[1]#_g478419_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477599_|)
+     (list |gerbil/interpreter[1]#_g478409_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477615_|
+  (define |gerbil/interpreter[1]#_g478425_|
     (gx#core-deserialize-mark
-     '(0 (stx . _%stx476222%_) (self . _%self476313%_))
+     '(0 (self . _%self477123%_) (stx . _%stx477032%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gerbil/interpreter[1]#_g477616_|
+  (define |gerbil/interpreter[1]#_g478426_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477615_|)
+     (list |gerbil/interpreter[1]#_g478425_|)
      #f))
-  (define |gerbil/interpreter[1]#_g477618_|
+  (define |gerbil/interpreter[1]#_g478428_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/interpreter[1]#_g477615_|)
+     (list |gerbil/interpreter[1]#_g478425_|)
      #f))
   (begin
     (define |gerbil/interpreter[:0:]#::interpreter-calls|
-      (let ((__obj477359
+      (let ((__obj478169
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -447,163 +447,163 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj477359
+         __obj478169
          'gerbil/interpreter#::interpreter-calls::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
+         __obj478169
          '::interpreter-calls
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
-         |gerbil/interpreter[1]#_g477530_|
+         __obj478169
+         |gerbil/interpreter[1]#_g478340_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj477359 '(record guards) '7 '#f '#f)
+        (##unchecked-structure-set! __obj478169 '(record guards) '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj477359
+         __obj478169
          '(visit record guards)
          '9
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
-         (cons |gerbil/interpreter[1]#_g477531_| '())
+         __obj478169
+         (cons |gerbil/interpreter[1]#_g478341_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj477359 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj477359 '#t '11 '#f '#f)
-        (##unchecked-structure-set! __obj477359 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj477359 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj478169 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj478169 '#t '11 '#f '#f)
+        (##unchecked-structure-set! __obj478169 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj478169 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj477359
-         |gerbil/interpreter[1]#_g477532_|
+         __obj478169
+         |gerbil/interpreter[1]#_g478342_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
-         |gerbil/interpreter[1]#_g477533_|
+         __obj478169
+         |gerbil/interpreter[1]#_g478343_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
-         |gerbil/interpreter[1]#_g477534_|
+         __obj478169
+         |gerbil/interpreter[1]#_g478344_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
-         (cons (cons 'record |gerbil/interpreter[1]#_g477535_|)
-               (cons (cons 'guards |gerbil/interpreter[1]#_g477536_|)
-                     (cons (cons 'visit |gerbil/interpreter[1]#_g477537_|)
+         __obj478169
+         (cons (cons 'record |gerbil/interpreter[1]#_g478345_|)
+               (cons (cons 'guards |gerbil/interpreter[1]#_g478346_|)
+                     (cons (cons 'visit |gerbil/interpreter[1]#_g478347_|)
                            '())))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
-         (cons (cons 'record |gerbil/interpreter[1]#_g477538_|)
-               (cons (cons 'guards |gerbil/interpreter[1]#_g477539_|)
-                     (cons (cons 'visit |gerbil/interpreter[1]#_g477540_|)
+         __obj478169
+         (cons (cons 'record |gerbil/interpreter[1]#_g478348_|)
+               (cons (cons 'guards |gerbil/interpreter[1]#_g478349_|)
+                     (cons (cons 'visit |gerbil/interpreter[1]#_g478350_|)
                            '())))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
-         (cons (cons 'record |gerbil/interpreter[1]#_g477541_|)
-               (cons (cons 'guards |gerbil/interpreter[1]#_g477542_|)
-                     (cons (cons 'visit |gerbil/interpreter[1]#_g477543_|)
+         __obj478169
+         (cons (cons 'record |gerbil/interpreter[1]#_g478351_|)
+               (cons (cons 'guards |gerbil/interpreter[1]#_g478352_|)
+                     (cons (cons 'visit |gerbil/interpreter[1]#_g478353_|)
                            '())))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
-         (cons (cons 'record |gerbil/interpreter[1]#_g477544_|)
-               (cons (cons 'guards |gerbil/interpreter[1]#_g477545_|)
-                     (cons (cons 'visit |gerbil/interpreter[1]#_g477546_|)
+         __obj478169
+         (cons (cons 'record |gerbil/interpreter[1]#_g478354_|)
+               (cons (cons 'guards |gerbil/interpreter[1]#_g478355_|)
+                     (cons (cons 'visit |gerbil/interpreter[1]#_g478356_|)
                            '())))
          '20
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
+         __obj478169
          (cons (cons 'visit
-                     (list |gerbil/interpreter[1]#_g477547_|
-                           (list |gerbil/interpreter[1]#_g477548_|
-                                 |gerbil/interpreter[1]#_g477548_|)
-                           |gerbil/interpreter[1]#_g477548_|))
+                     (list |gerbil/interpreter[1]#_g478357_|
+                           (list |gerbil/interpreter[1]#_g478358_|
+                                 |gerbil/interpreter[1]#_g478358_|)
+                           |gerbil/interpreter[1]#_g478358_|))
                '())
          '21
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477359
+         __obj478169
          (cons (cons 'visit
-                     (list |gerbil/interpreter[1]#_g477549_|
-                           (list |gerbil/interpreter[1]#_g477547_|
-                                 (list |gerbil/interpreter[1]#_g477548_|
-                                       |gerbil/interpreter[1]#_g477548_|)
-                                 |gerbil/interpreter[1]#_g477548_|)))
+                     (list |gerbil/interpreter[1]#_g478359_|
+                           (list |gerbil/interpreter[1]#_g478357_|
+                                 (list |gerbil/interpreter[1]#_g478358_|
+                                       |gerbil/interpreter[1]#_g478358_|)
+                                 |gerbil/interpreter[1]#_g478358_|)))
                '())
          '23
          '#f
          '#f)
-        (##unchecked-structure-set! __obj477359 '() '22 '#f '#f)
-        __obj477359))
+        (##unchecked-structure-set! __obj478169 '() '22 '#f '#f)
+        __obj478169))
     (define |gerbil/interpreter[:0:]#@make-::interpreter-calls|
-      (let ((__tmp477559
+      (let ((__tmp478369
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f 'make-::interpreter-calls)))
-            (__tmp477558
+            (__tmp478368
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f '__make-::interpreter-calls)))
-            (__tmp477550
+            (__tmp478360
              (cons 'visit:
-                   (cons (cons (let ((__tmp477551
-                                      |gerbil/interpreter[1]#_g477553_|))
+                   (cons (cons (let ((__tmp478361
+                                      |gerbil/interpreter[1]#_g478363_|))
                                  (declare (not safe))
                                  (gx#datum->syntax__%
-                                  __tmp477551
+                                  __tmp478361
                                   'visit
                                   '#f
                                   '#f))
-                               (cons |gerbil/interpreter[1]#_g477549_|
-                                     (cons (cons |gerbil/interpreter[1]#_g477547_|
-                                                 (cons (cons |gerbil/interpreter[1]#_g477548_|
-                                                             (cons |gerbil/interpreter[1]#_g477548_|
+                               (cons |gerbil/interpreter[1]#_g478359_|
+                                     (cons (cons |gerbil/interpreter[1]#_g478357_|
+                                                 (cons (cons |gerbil/interpreter[1]#_g478358_|
+                                                             (cons |gerbil/interpreter[1]#_g478358_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                            '()))
-               (cons |gerbil/interpreter[1]#_g477548_| '())))
+               (cons |gerbil/interpreter[1]#_g478358_| '())))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                            '())))
                          (cons 'record:
-                               (cons (cons (let ((__tmp477554
-                                                  |gerbil/interpreter[1]#_g477555_|))
+                               (cons (cons (let ((__tmp478364
+                                                  |gerbil/interpreter[1]#_g478365_|))
                                              (declare (not safe))
                                              (gx#datum->syntax__%
-                                              __tmp477554
+                                              __tmp478364
                                               'record
                                               '#f
                                               '#f))
                                            (cons '#f '()))
                                      (cons 'guards:
-                                           (cons (cons (let ((__tmp477556
-                                                              |gerbil/interpreter[1]#_g477557_|))
+                                           (cons (cons (let ((__tmp478366
+                                                              |gerbil/interpreter[1]#_g478367_|))
                                                          (declare (not safe))
                                                          (gx#datum->syntax__%
-                                                          __tmp477556
+                                                          __tmp478366
                                                           'guards
                                                           '#f
                                                           '#f))
@@ -611,87 +611,87 @@
                                                  '()))))))))
         (declare (not safe))
         (|gerbil/core/contract~TypedDefinitions[1]#make-typed-call-expander__0|
-         __tmp477559
-         __tmp477558
-         __tmp477550)))
+         __tmp478369
+         __tmp478368
+         __tmp478360)))
     (define |gerbil/interpreter[:0:]#@::interpreter-calls-visit-set!|
-      (let ((__tmp477567
+      (let ((__tmp478377
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f '::interpreter-calls-visit-set!)))
-            (__tmp477566
+            (__tmp478376
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0
                 '#f
                 '&::interpreter-calls-unchecked-visit-set!)))
-            (__tmp477560
-             (cons (cons (let ((__tmp477561 |gerbil/interpreter[1]#_g477562_|))
+            (__tmp478370
+             (cons (cons (let ((__tmp478371 |gerbil/interpreter[1]#_g478372_|))
                            (declare (not safe))
-                           (gx#datum->syntax__% __tmp477561 '$obj '#f '#f))
-                         (cons (let ((__tmp477563
-                                      |gerbil/interpreter[1]#_g477564_|))
+                           (gx#datum->syntax__% __tmp478371 '$obj '#f '#f))
+                         (cons (let ((__tmp478373
+                                      |gerbil/interpreter[1]#_g478374_|))
                                  (declare (not safe))
-                                 (gx#datum->syntax__% __tmp477563 ': '#f '#f))
+                                 (gx#datum->syntax__% __tmp478373 ': '#f '#f))
                                (cons (let ()
                                        (declare (not safe))
                                        (gx#datum->syntax__0
                                         '#f
                                         '::interpreter-calls))
                                      '())))
-                   (cons (cons (let ((__tmp477565
-                                      |gerbil/interpreter[1]#_g477553_|))
+                   (cons (cons (let ((__tmp478375
+                                      |gerbil/interpreter[1]#_g478363_|))
                                  (declare (not safe))
                                  (gx#datum->syntax__%
-                                  __tmp477565
+                                  __tmp478375
                                   'visit
                                   '#f
                                   '#f))
-                               (cons |gerbil/interpreter[1]#_g477549_|
-                                     (cons (cons |gerbil/interpreter[1]#_g477547_|
-                                                 (cons (cons |gerbil/interpreter[1]#_g477548_|
-                                                             (cons |gerbil/interpreter[1]#_g477548_|
+                               (cons |gerbil/interpreter[1]#_g478359_|
+                                     (cons (cons |gerbil/interpreter[1]#_g478357_|
+                                                 (cons (cons |gerbil/interpreter[1]#_g478358_|
+                                                             (cons |gerbil/interpreter[1]#_g478358_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                            '()))
-               (cons |gerbil/interpreter[1]#_g477548_| '())))
+               (cons |gerbil/interpreter[1]#_g478358_| '())))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                            '())))
                          '()))))
         (declare (not safe))
         (|gerbil/core/contract~TypedDefinitions[1]#make-typed-call-expander__0|
-         __tmp477567
-         __tmp477566
-         __tmp477560)))
+         __tmp478377
+         __tmp478376
+         __tmp478370)))
     (define |gerbil/interpreter[:0:]#@collect-interpreter-calls|
-      (let ((__tmp477575
+      (let ((__tmp478385
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f 'collect-interpreter-calls)))
-            (__tmp477574
+            (__tmp478384
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f '__collect-interpreter-calls)))
-            (__tmp477568
-             (cons (let ((__tmp477569 |gerbil/interpreter[1]#_g477571_|))
+            (__tmp478378
+             (cons (let ((__tmp478379 |gerbil/interpreter[1]#_g478381_|))
                      (declare (not safe))
-                     (gx#datum->syntax__% __tmp477569 'stx '#f '#f))
+                     (gx#datum->syntax__% __tmp478379 'stx '#f '#f))
                    (cons 'visit:
                          (cons (cons (let ()
                                        (declare (not safe))
                                        (gx#datum->syntax__0 '#f 'visit))
-                                     (cons (let ((__tmp477572
-                                                  |gerbil/interpreter[1]#_g477573_|))
+                                     (cons (let ((__tmp478382
+                                                  |gerbil/interpreter[1]#_g478383_|))
                                              (declare (not safe))
                                              (gx#datum->syntax__%
-                                              __tmp477572
+                                              __tmp478382
                                               ':
                                               '#f
                                               '#f))
-                                           (cons (cons |gerbil/interpreter[1]#_g477547_|
-                                                       (cons (cons |gerbil/interpreter[1]#_g477548_|
+                                           (cons (cons |gerbil/interpreter[1]#_g478357_|
+                                                       (cons (cons |gerbil/interpreter[1]#_g478358_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                           (cons |gerbil/interpreter[1]#_g477548_| '()))
-                     (cons |gerbil/interpreter[1]#_g477548_| '())))
+                           (cons |gerbil/interpreter[1]#_g478358_| '()))
+                     (cons |gerbil/interpreter[1]#_g478358_| '())))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                  '())))
                                (cons 'record:
@@ -707,19 +707,19 @@
                                                        '())))))))))
         (declare (not safe))
         (|gerbil/core/contract~TypedDefinitions[1]#make-typed-call-expander__0|
-         __tmp477575
-         __tmp477574
-         __tmp477568)))
+         __tmp478385
+         __tmp478384
+         __tmp478378)))
     (define |gerbil/interpreter[:0:]#@record-call%|
-      (let ((__tmp477578
+      (let ((__tmp478388
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f 'record-call%)))
-            (__tmp477577
+            (__tmp478387
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f '__record-call%)))
-            (__tmp477576
+            (__tmp478386
              (cons (cons (let ()
                            (declare (not safe))
                            (gx#datum->syntax__0 '#f 'self))
@@ -738,19 +738,19 @@
                          '()))))
         (declare (not safe))
         (|gerbil/core/contract~TypedDefinitions[1]#make-typed-call-expander__0|
-         __tmp477578
-         __tmp477577
-         __tmp477576)))
+         __tmp478388
+         __tmp478387
+         __tmp478386)))
     (define |gerbil/interpreter[:0:]#@record-return%|
-      (let ((__tmp477581
+      (let ((__tmp478391
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f 'record-return%)))
-            (__tmp477580
+            (__tmp478390
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f '__record-return%)))
-            (__tmp477579
+            (__tmp478389
              (cons (cons (let ()
                            (declare (not safe))
                            (gx#datum->syntax__0 '#f 'self))
@@ -769,11 +769,11 @@
                          '()))))
         (declare (not safe))
         (|gerbil/core/contract~TypedDefinitions[1]#make-typed-call-expander__0|
-         __tmp477581
-         __tmp477580
-         __tmp477579)))
+         __tmp478391
+         __tmp478390
+         __tmp478389)))
     (define |gerbil/interpreter[:0:]#::interpreter-guards|
-      (let ((__obj477360
+      (let ((__obj478170
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -801,126 +801,126 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj477360
+         __obj478170
          'gerbil/interpreter#::interpreter-guards::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477360
+         __obj478170
          '::interpreter-guards
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477360
-         |gerbil/interpreter[1]#_g477582_|
+         __obj478170
+         |gerbil/interpreter[1]#_g478392_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj477360 '(result) '7 '#f '#f)
-        (##unchecked-structure-set! __obj477360 '(guards result) '9 '#f '#f)
+        (##unchecked-structure-set! __obj478170 '(result) '7 '#f '#f)
+        (##unchecked-structure-set! __obj478170 '(guards result) '9 '#f '#f)
         (##unchecked-structure-set!
-         __obj477360
-         (cons |gerbil/interpreter[1]#_g477583_| '())
+         __obj478170
+         (cons |gerbil/interpreter[1]#_g478393_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj477360 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj477360 '#t '11 '#f '#f)
-        (##unchecked-structure-set! __obj477360 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj477360 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj478170 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj478170 '#t '11 '#f '#f)
+        (##unchecked-structure-set! __obj478170 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj478170 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj477360
-         |gerbil/interpreter[1]#_g477584_|
+         __obj478170
+         |gerbil/interpreter[1]#_g478394_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477360
-         |gerbil/interpreter[1]#_g477585_|
+         __obj478170
+         |gerbil/interpreter[1]#_g478395_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477360
-         |gerbil/interpreter[1]#_g477586_|
+         __obj478170
+         |gerbil/interpreter[1]#_g478396_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477360
-         (cons (cons 'result |gerbil/interpreter[1]#_g477587_|)
-               (cons (cons 'guards |gerbil/interpreter[1]#_g477588_|) '()))
+         __obj478170
+         (cons (cons 'result |gerbil/interpreter[1]#_g478397_|)
+               (cons (cons 'guards |gerbil/interpreter[1]#_g478398_|) '()))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477360
-         (cons (cons 'result |gerbil/interpreter[1]#_g477589_|)
-               (cons (cons 'guards |gerbil/interpreter[1]#_g477590_|) '()))
+         __obj478170
+         (cons (cons 'result |gerbil/interpreter[1]#_g478399_|)
+               (cons (cons 'guards |gerbil/interpreter[1]#_g478400_|) '()))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477360
-         (cons (cons 'result |gerbil/interpreter[1]#_g477591_|)
-               (cons (cons 'guards |gerbil/interpreter[1]#_g477592_|) '()))
+         __obj478170
+         (cons (cons 'result |gerbil/interpreter[1]#_g478401_|)
+               (cons (cons 'guards |gerbil/interpreter[1]#_g478402_|) '()))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477360
-         (cons (cons 'result |gerbil/interpreter[1]#_g477593_|)
-               (cons (cons 'guards |gerbil/interpreter[1]#_g477594_|) '()))
+         __obj478170
+         (cons (cons 'result |gerbil/interpreter[1]#_g478403_|)
+               (cons (cons 'guards |gerbil/interpreter[1]#_g478404_|) '()))
          '20
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477360
-         (cons (cons 'guards |gerbil/interpreter[1]#_g477595_|) '())
+         __obj478170
+         (cons (cons 'guards |gerbil/interpreter[1]#_g478405_|) '())
          '21
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj477360
+         __obj478170
          (cons (cons 'guards
-                     (list |gerbil/interpreter[1]#_g477596_|
-                           |gerbil/interpreter[1]#_g477595_|))
+                     (list |gerbil/interpreter[1]#_g478406_|
+                           |gerbil/interpreter[1]#_g478405_|))
                '())
          '23
          '#f
          '#f)
-        (##unchecked-structure-set! __obj477360 '() '22 '#f '#f)
-        __obj477360))
+        (##unchecked-structure-set! __obj478170 '() '22 '#f '#f)
+        __obj478170))
     (define |gerbil/interpreter[:0:]#@make-::interpreter-guards|
-      (let ((__tmp477604
+      (let ((__tmp478414
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f 'make-::interpreter-guards)))
-            (__tmp477603
+            (__tmp478413
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f '__make-::interpreter-guards)))
-            (__tmp477597
+            (__tmp478407
              (cons 'guards:
-                   (cons (cons (let ((__tmp477598
-                                      |gerbil/interpreter[1]#_g477600_|))
+                   (cons (cons (let ((__tmp478408
+                                      |gerbil/interpreter[1]#_g478410_|))
                                  (declare (not safe))
                                  (gx#datum->syntax__%
-                                  __tmp477598
+                                  __tmp478408
                                   'guards
                                   '#f
                                   '#f))
-                               (cons |gerbil/interpreter[1]#_g477596_|
-                                     (cons |gerbil/interpreter[1]#_g477595_|
+                               (cons |gerbil/interpreter[1]#_g478406_|
+                                     (cons |gerbil/interpreter[1]#_g478405_|
                                            '())))
                          (cons 'result:
-                               (cons (cons (let ((__tmp477601
-                                                  |gerbil/interpreter[1]#_g477602_|))
+                               (cons (cons (let ((__tmp478411
+                                                  |gerbil/interpreter[1]#_g478412_|))
                                              (declare (not safe))
                                              (gx#datum->syntax__%
-                                              __tmp477601
+                                              __tmp478411
                                               'result
                                               '#f
                                               '#f))
@@ -928,77 +928,77 @@
                                      '()))))))
         (declare (not safe))
         (|gerbil/core/contract~TypedDefinitions[1]#make-typed-call-expander__0|
-         __tmp477604
-         __tmp477603
-         __tmp477597)))
+         __tmp478414
+         __tmp478413
+         __tmp478407)))
     (define |gerbil/interpreter[:0:]#@::interpreter-guards-guards-set!|
-      (let ((__tmp477612
+      (let ((__tmp478422
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f '::interpreter-guards-guards-set!)))
-            (__tmp477611
+            (__tmp478421
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0
                 '#f
                 '&::interpreter-guards-unchecked-guards-set!)))
-            (__tmp477605
-             (cons (cons (let ((__tmp477606 |gerbil/interpreter[1]#_g477607_|))
+            (__tmp478415
+             (cons (cons (let ((__tmp478416 |gerbil/interpreter[1]#_g478417_|))
                            (declare (not safe))
-                           (gx#datum->syntax__% __tmp477606 '$obj '#f '#f))
-                         (cons (let ((__tmp477608
-                                      |gerbil/interpreter[1]#_g477609_|))
+                           (gx#datum->syntax__% __tmp478416 '$obj '#f '#f))
+                         (cons (let ((__tmp478418
+                                      |gerbil/interpreter[1]#_g478419_|))
                                  (declare (not safe))
-                                 (gx#datum->syntax__% __tmp477608 ': '#f '#f))
+                                 (gx#datum->syntax__% __tmp478418 ': '#f '#f))
                                (cons (let ()
                                        (declare (not safe))
                                        (gx#datum->syntax__0
                                         '#f
                                         '::interpreter-guards))
                                      '())))
-                   (cons (cons (let ((__tmp477610
-                                      |gerbil/interpreter[1]#_g477600_|))
+                   (cons (cons (let ((__tmp478420
+                                      |gerbil/interpreter[1]#_g478410_|))
                                  (declare (not safe))
                                  (gx#datum->syntax__%
-                                  __tmp477610
+                                  __tmp478420
                                   'guards
                                   '#f
                                   '#f))
-                               (cons |gerbil/interpreter[1]#_g477596_|
-                                     (cons |gerbil/interpreter[1]#_g477595_|
+                               (cons |gerbil/interpreter[1]#_g478406_|
+                                     (cons |gerbil/interpreter[1]#_g478405_|
                                            '())))
                          '()))))
         (declare (not safe))
         (|gerbil/core/contract~TypedDefinitions[1]#make-typed-call-expander__0|
-         __tmp477612
-         __tmp477611
-         __tmp477605)))
+         __tmp478422
+         __tmp478421
+         __tmp478415)))
     (define |gerbil/interpreter[:0:]#@guard-interpreter-calls|
-      (let ((__tmp477620
+      (let ((__tmp478430
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f 'guard-interpreter-calls)))
-            (__tmp477619
+            (__tmp478429
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f '__guard-interpreter-calls)))
-            (__tmp477613
-             (cons (let ((__tmp477614 |gerbil/interpreter[1]#_g477616_|))
+            (__tmp478423
+             (cons (let ((__tmp478424 |gerbil/interpreter[1]#_g478426_|))
                      (declare (not safe))
-                     (gx#datum->syntax__% __tmp477614 'stx '#f '#f))
+                     (gx#datum->syntax__% __tmp478424 'stx '#f '#f))
                    (cons 'guards:
                          (cons (cons (let ()
                                        (declare (not safe))
                                        (gx#datum->syntax__0 '#f 'guards))
-                                     (cons (let ((__tmp477617
-                                                  |gerbil/interpreter[1]#_g477618_|))
+                                     (cons (let ((__tmp478427
+                                                  |gerbil/interpreter[1]#_g478428_|))
                                              (declare (not safe))
                                              (gx#datum->syntax__%
-                                              __tmp477617
+                                              __tmp478427
                                               ':
                                               '#f
                                               '#f))
-                                           (cons |gerbil/interpreter[1]#_g477595_|
+                                           (cons |gerbil/interpreter[1]#_g478405_|
                                                  '())))
                                (cons 'result:
                                      (cons (let ()
@@ -1007,19 +1007,19 @@
                                            '())))))))
         (declare (not safe))
         (|gerbil/core/contract~TypedDefinitions[1]#make-typed-call-expander__0|
-         __tmp477620
-         __tmp477619
-         __tmp477613)))
+         __tmp478430
+         __tmp478429
+         __tmp478423)))
     (define |gerbil/interpreter[:0:]#@guard-return%|
-      (let ((__tmp477623
+      (let ((__tmp478433
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f 'guard-return%)))
-            (__tmp477622
+            (__tmp478432
              (let ()
                (declare (not safe))
                (gx#datum->syntax__0 '#f '__guard-return%)))
-            (__tmp477621
+            (__tmp478431
              (cons (cons (let ()
                            (declare (not safe))
                            (gx#datum->syntax__0 '#f 'self))
@@ -1038,6 +1038,6 @@
                          '()))))
         (declare (not safe))
         (|gerbil/core/contract~TypedDefinitions[1]#make-typed-call-expander__0|
-         __tmp477623
-         __tmp477622
-         __tmp477621)))))
+         __tmp478433
+         __tmp478432
+         __tmp478431)))))

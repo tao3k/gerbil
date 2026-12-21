@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |[1]#_g253687_|
+  (define |[1]#_g254470_|
     (##structure
      gx#syntax-quote::t
      '__syntax
@@ -8,7 +8,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g253688_|
+  (define |[1]#_g254471_|
     (##structure
      gx#syntax-quote::t
      '__core-form
@@ -16,7 +16,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g253689_|
+  (define |[1]#_g254472_|
     (##structure
      gx#syntax-quote::t
      '__core-expression
@@ -24,7 +24,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g253690_|
+  (define |[1]#_g254473_|
     (##structure
      gx#syntax-quote::t
      '__core-special-form
@@ -45,252 +45,252 @@
     (define gerbil/expander/bootstrap~0~types#__syntax?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253687_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254470_|)
        '#f
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#__syntax-e
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253687_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254470_|)
        'e
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__syntax-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253687_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254470_|)
        'id
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__syntax-e-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253687_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254470_|)
        'e
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__syntax-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253687_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254470_|)
        'id
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__syntax-e
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253687_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254470_|)
        'e
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__syntax-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253687_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254470_|)
        'id
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__syntax-e-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253687_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254470_|)
        'e
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__syntax-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253687_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254470_|)
        'id
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-form?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253688_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254471_|)
        '#f
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-form-e
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253688_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254471_|)
        'e
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-form-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253688_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254471_|)
        'id
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-form-e-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253688_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254471_|)
        'e
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-form-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253688_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254471_|)
        'id
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-form-e
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253688_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254471_|)
        'e
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-form-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253688_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254471_|)
        'id
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-form-e-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253688_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254471_|)
        'e
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-form-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253688_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254471_|)
        'id
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-expression?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253689_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254472_|)
        '#f
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-expression-e
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253689_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254472_|)
        'e
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-expression-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253689_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254472_|)
        'id
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-expression-e-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253689_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254472_|)
        'e
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-expression-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253689_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254472_|)
        'id
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-expression-e
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253689_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254472_|)
        'e
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-expression-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253689_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254472_|)
        'id
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-expression-e-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253689_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254472_|)
        'e
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-expression-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253689_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254472_|)
        'id
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-special-form?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253690_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254473_|)
        '#f
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-special-form-e
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253690_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254473_|)
        'e
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-special-form-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253690_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254473_|)
        'id
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-special-form-e-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253690_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254473_|)
        'e
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#__core-special-form-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253690_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254473_|)
        'id
        '#t
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-special-form-e
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253690_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254473_|)
        'e
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-special-form-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253690_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254473_|)
        'id
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-special-form-e-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253690_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254473_|)
        'e
        '#f
        '#f))
     (define gerbil/expander/bootstrap~0~types#&__core-special-form-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g253690_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g254473_|)
        'id
        '#f
        '#f))

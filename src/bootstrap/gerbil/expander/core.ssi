@@ -35,6 +35,11 @@ namespace: gx
          (%#define-runtime
           current-compilation-target
           gx#current-compilation-target)
+         (%#define-runtime
+          current-portable-fixnums?
+          gx#current-portable-fixnums?)
+         (%#extern (macro-max-fixnum32 macro-max-fixnum32))
+         (%#define-runtime portable-fixnum? gx#portable-fixnum?)
          (%#define-runtime expander-context::t gx#expander-context::t)
          (%#define-runtime
           expander-context?

@@ -59,580 +59,580 @@
          procedure::t
          return::t))
   (define builtin::t
-    (let ((__tmp200245 (cons t::t '())))
-      (##fast-call __make-system-class 'builtin __tmp200245 '())))
+    (let ((__tmp200496 (cons t::t '())))
+      (##fast-call __make-system-class 'builtin __tmp200496 '())))
   (define subtyped::t
-    (let ((__tmp200246 (cons builtin::t '())))
-      (##fast-call __make-system-class 'subtyped __tmp200246 '())))
+    (let ((__tmp200497 (cons builtin::t '())))
+      (##fast-call __make-system-class 'subtyped __tmp200497 '())))
   (define structure::t
-    (let ((__tmp200247 (cons subtyped::t '())))
-      (##fast-call __make-system-class 'structure __tmp200247 '())))
+    (let ((__tmp200498 (cons subtyped::t '())))
+      (##fast-call __make-system-class 'structure __tmp200498 '())))
   (define immediate::t
-    (let ((__tmp200248 (cons builtin::t '())))
+    (let ((__tmp200499 (cons builtin::t '())))
       (##fast-call
        __make-system-class
        'immediate
-       __tmp200248
+       __tmp200499
        '((acyclic: . #t)))))
   (define special::t
-    (let ((__tmp200249 (cons immediate::t '())))
+    (let ((__tmp200500 (cons immediate::t '())))
       (##fast-call
        __make-system-class
        'special
-       __tmp200249
+       __tmp200500
        '((acyclic: . #t)))))
   (define atom::t
-    (let ((__tmp200250 (cons special::t '())))
-      (##fast-call __make-system-class 'atom __tmp200250 '((acyclic: . #t)))))
+    (let ((__tmp200501 (cons special::t '())))
+      (##fast-call __make-system-class 'atom __tmp200501 '((acyclic: . #t)))))
   (define char::t
-    (let ((__tmp200251 (cons special::t '())))
-      (##fast-call __make-system-class 'char __tmp200251 '((acyclic: . #t)))))
+    (let ((__tmp200502 (cons special::t '())))
+      (##fast-call __make-system-class 'char __tmp200502 '((acyclic: . #t)))))
   (define boolean::t
-    (let ((__tmp200252 (cons special::t '())))
+    (let ((__tmp200503 (cons special::t '())))
       (##fast-call
        __make-system-class
        'boolean
-       __tmp200252
+       __tmp200503
        '((acyclic: . #t)))))
   (define true::t
-    (let ((__tmp200253 (cons boolean::t (cons atom::t '()))))
-      (##fast-call __make-system-class 'true __tmp200253 '((acyclic: . #t)))))
+    (let ((__tmp200504 (cons boolean::t (cons atom::t '()))))
+      (##fast-call __make-system-class 'true __tmp200504 '((acyclic: . #t)))))
   (define false::t
-    (let ((__tmp200254 (cons boolean::t (cons atom::t '()))))
-      (##fast-call __make-system-class 'false __tmp200254 '((acyclic: . #t)))))
+    (let ((__tmp200505 (cons boolean::t (cons atom::t '()))))
+      (##fast-call __make-system-class 'false __tmp200505 '((acyclic: . #t)))))
   (define eof::t
-    (let ((__tmp200255 (cons atom::t '())))
-      (##fast-call __make-system-class 'eof __tmp200255 '((acyclic: . #t)))))
+    (let ((__tmp200506 (cons atom::t '())))
+      (##fast-call __make-system-class 'eof __tmp200506 '((acyclic: . #t)))))
   (define void::t
-    (let ((__tmp200256 (cons atom::t '())))
-      (##fast-call __make-system-class 'void __tmp200256 '((acyclic: . #t)))))
+    (let ((__tmp200507 (cons atom::t '())))
+      (##fast-call __make-system-class 'void __tmp200507 '((acyclic: . #t)))))
   (define unbound::t
-    (let ((__tmp200257 (cons atom::t '())))
+    (let ((__tmp200508 (cons atom::t '())))
       (##fast-call
        __make-system-class
        'unbound
-       __tmp200257
+       __tmp200508
        '((acyclic: . #t)))))
   (define unbound2::t
-    (let ((__tmp200258 (cons atom::t '())))
+    (let ((__tmp200509 (cons atom::t '())))
       (##fast-call
        __make-system-class
        'unbound2
-       __tmp200258
+       __tmp200509
        '((acyclic: . #t)))))
   (define unused::t
-    (let ((__tmp200259 (cons atom::t '())))
+    (let ((__tmp200510 (cons atom::t '())))
       (##fast-call
        __make-system-class
        'unused
-       __tmp200259
+       __tmp200510
        '((acyclic: . #t)))))
   (define deleted::t
-    (let ((__tmp200260 (cons atom::t '())))
+    (let ((__tmp200511 (cons atom::t '())))
       (##fast-call
        __make-system-class
        'deleted
-       __tmp200260
+       __tmp200511
        '((acyclic: . #t)))))
   (define absent::t
-    (let ((__tmp200261 (cons atom::t '())))
+    (let ((__tmp200512 (cons atom::t '())))
       (##fast-call
        __make-system-class
        'absent
-       __tmp200261
+       __tmp200512
        '((acyclic: . #t)))))
   (define dssl-token::t
-    (let ((__tmp200262 (cons atom::t '())))
+    (let ((__tmp200513 (cons atom::t '())))
       (##fast-call
        __make-system-class
        'dssl-token
-       __tmp200262
+       __tmp200513
        '((acyclic: . #t)))))
   (define optional::t
-    (let ((__tmp200263 (cons dssl-token::t '())))
+    (let ((__tmp200514 (cons dssl-token::t '())))
       (##fast-call
        __make-system-class
        'optional
-       __tmp200263
+       __tmp200514
        '((acyclic: . #t)))))
   (define rest::t
-    (let ((__tmp200264 (cons dssl-token::t '())))
-      (##fast-call __make-system-class 'rest __tmp200264 '((acyclic: . #t)))))
+    (let ((__tmp200515 (cons dssl-token::t '())))
+      (##fast-call __make-system-class 'rest __tmp200515 '((acyclic: . #t)))))
   (define key::t
-    (let ((__tmp200265 (cons dssl-token::t '())))
-      (##fast-call __make-system-class 'key __tmp200265 '((acyclic: . #t)))))
+    (let ((__tmp200516 (cons dssl-token::t '())))
+      (##fast-call __make-system-class 'key __tmp200516 '((acyclic: . #t)))))
   (define unknown::t
-    (let ((__tmp200266 (cons atom::t '())))
+    (let ((__tmp200517 (cons atom::t '())))
       (##fast-call
        __make-system-class
        'unknown
-       __tmp200266
+       __tmp200517
        '((acyclic: . #t)))))
   (define number::t
-    (let ((__tmp200267 (cons builtin::t '())))
+    (let ((__tmp200518 (cons builtin::t '())))
       (##fast-call
        __make-system-class
        'number
-       __tmp200267
+       __tmp200518
        '((acyclic: . #t)))))
   (define real::t
-    (let ((__tmp200268 (cons number::t '())))
-      (##fast-call __make-system-class 'real __tmp200268 '((acyclic: . #t)))))
+    (let ((__tmp200519 (cons number::t '())))
+      (##fast-call __make-system-class 'real __tmp200519 '((acyclic: . #t)))))
   (define integer::t
-    (let ((__tmp200269 (cons real::t '())))
+    (let ((__tmp200520 (cons real::t '())))
       (##fast-call
        __make-system-class
        'integer
-       __tmp200269
+       __tmp200520
        '((acyclic: . #t)))))
   (define fixnum::t
-    (let ((__tmp200270 (cons integer::t (cons immediate::t '()))))
+    (let ((__tmp200521 (cons integer::t (cons immediate::t '()))))
       (##fast-call
        __make-system-class
        'fixnum
-       __tmp200270
+       __tmp200521
        '((acyclic: . #t)))))
   (define bignum::t
-    (let ((__tmp200271 (cons integer::t (cons subtyped::t '()))))
+    (let ((__tmp200522 (cons integer::t (cons subtyped::t '()))))
       (##fast-call
        __make-system-class
        'bignum
-       __tmp200271
+       __tmp200522
        '((acyclic: . #t)))))
   (define ratnum::t
-    (let ((__tmp200272 (cons real::t (cons subtyped::t '()))))
+    (let ((__tmp200523 (cons real::t (cons subtyped::t '()))))
       (##fast-call
        __make-system-class
        'ratnum
-       __tmp200272
+       __tmp200523
        '((acyclic: . #t)))))
   (define flonum::t
-    (let ((__tmp200273 (cons real::t '())))
+    (let ((__tmp200524 (cons real::t '())))
       (##fast-call
        __make-system-class
        'flonum
-       __tmp200273
+       __tmp200524
        '((acyclic: . #t)))))
   (define stflonum::t
-    (let ((__tmp200274 (cons flonum::t (cons immediate::t '()))))
+    (let ((__tmp200525 (cons flonum::t (cons immediate::t '()))))
       (##fast-call
        __make-system-class
        'stflonum
-       __tmp200274
+       __tmp200525
        '((acyclic: . #t)))))
   (define haflonum::t
-    (let ((__tmp200275 (cons flonum::t (cons subtyped::t '()))))
+    (let ((__tmp200526 (cons flonum::t (cons subtyped::t '()))))
       (##fast-call
        __make-system-class
        'haflonum
-       __tmp200275
+       __tmp200526
        '((acyclic: . #t)))))
   (define cpxnum::t
-    (let ((__tmp200276 (cons number::t (cons subtyped::t '()))))
+    (let ((__tmp200527 (cons number::t (cons subtyped::t '()))))
       (##fast-call
        __make-system-class
        'cpxnum
-       __tmp200276
+       __tmp200527
        '((acyclic: . #t)))))
   (define symbolic::t
-    (let ((__tmp200277 (cons subtyped::t '())))
+    (let ((__tmp200528 (cons subtyped::t '())))
       (##fast-call
        __make-system-class
        'symbolic
-       __tmp200277
+       __tmp200528
        '((acyclic: . #t)))))
   (define symbol::t
-    (let ((__tmp200278 (cons symbolic::t '())))
+    (let ((__tmp200529 (cons symbolic::t '())))
       (##fast-call
        __make-system-class
        'symbol
-       __tmp200278
+       __tmp200529
        '((acyclic: . #t)))))
   (define keyword::t
-    (let ((__tmp200279 (cons symbolic::t '())))
+    (let ((__tmp200530 (cons symbolic::t '())))
       (##fast-call
        __make-system-class
        'keyword
-       __tmp200279
+       __tmp200530
        '((acyclic: . #t)))))
   (define pair::t
-    (let ((__tmp200280 (cons subtyped::t '())))
-      (##fast-call __make-system-class 'pair __tmp200280 '())))
+    (let ((__tmp200531 (cons subtyped::t '())))
+      (##fast-call __make-system-class 'pair __tmp200531 '())))
   (define null::t
-    (let ((__tmp200281 (cons atom::t '())))
-      (##fast-call __make-system-class 'null __tmp200281 '((acyclic: . #t)))))
+    (let ((__tmp200532 (cons atom::t '())))
+      (##fast-call __make-system-class 'null __tmp200532 '((acyclic: . #t)))))
   (define sequence::t
-    (let ((__tmp200282 (cons subtyped::t '())))
-      (##fast-call __make-system-class 'sequence __tmp200282 '())))
+    (let ((__tmp200533 (cons subtyped::t '())))
+      (##fast-call __make-system-class 'sequence __tmp200533 '())))
   (define vector::t
-    (let ((__tmp200283 (cons sequence::t '())))
-      (##fast-call __make-system-class 'vector __tmp200283 '())))
+    (let ((__tmp200534 (cons sequence::t '())))
+      (##fast-call __make-system-class 'vector __tmp200534 '())))
   (define string::t
-    (let ((__tmp200284 (cons sequence::t '())))
+    (let ((__tmp200535 (cons sequence::t '())))
       (##fast-call
        __make-system-class
        'string
-       __tmp200284
+       __tmp200535
        '((acyclic: . #t)))))
   (define hvector::t
-    (let ((__tmp200285 (cons sequence::t '())))
+    (let ((__tmp200536 (cons sequence::t '())))
       (##fast-call
        __make-system-class
        'hvector
-       __tmp200285
+       __tmp200536
        '((acyclic: . #t)))))
   (define u8vector::t
-    (let ((__tmp200286 (cons hvector::t '())))
+    (let ((__tmp200537 (cons hvector::t '())))
       (##fast-call
        __make-system-class
        'u8vector
-       __tmp200286
+       __tmp200537
        '((acyclic: . #t)))))
   (define s8vector::t
-    (let ((__tmp200287 (cons hvector::t '())))
+    (let ((__tmp200538 (cons hvector::t '())))
       (##fast-call
        __make-system-class
        's8vector
-       __tmp200287
+       __tmp200538
        '((acyclic: . #t)))))
   (define u16vector::t
-    (let ((__tmp200288 (cons hvector::t '())))
+    (let ((__tmp200539 (cons hvector::t '())))
       (##fast-call
        __make-system-class
        'u16vector
-       __tmp200288
+       __tmp200539
        '((acyclic: . #t)))))
   (define s16vector::t
-    (let ((__tmp200289 (cons hvector::t '())))
+    (let ((__tmp200540 (cons hvector::t '())))
       (##fast-call
        __make-system-class
        's16vector
-       __tmp200289
+       __tmp200540
        '((acyclic: . #t)))))
   (define u32vector::t
-    (let ((__tmp200290 (cons hvector::t '())))
+    (let ((__tmp200541 (cons hvector::t '())))
       (##fast-call
        __make-system-class
        'u32vector
-       __tmp200290
+       __tmp200541
        '((acyclic: . #t)))))
   (define s32vector::t
-    (let ((__tmp200291 (cons hvector::t '())))
+    (let ((__tmp200542 (cons hvector::t '())))
       (##fast-call
        __make-system-class
        's32vector
-       __tmp200291
+       __tmp200542
        '((acyclic: . #t)))))
   (define u64vector::t
-    (let ((__tmp200292 (cons hvector::t '())))
+    (let ((__tmp200543 (cons hvector::t '())))
       (##fast-call
        __make-system-class
        'u64vector
-       __tmp200292
+       __tmp200543
        '((acyclic: . #t)))))
   (define s64vector::t
-    (let ((__tmp200293 (cons hvector::t '())))
+    (let ((__tmp200544 (cons hvector::t '())))
       (##fast-call
        __make-system-class
        's64vector
-       __tmp200293
+       __tmp200544
        '((acyclic: . #t)))))
   (define f32vector::t
-    (let ((__tmp200294 (cons hvector::t '())))
+    (let ((__tmp200545 (cons hvector::t '())))
       (##fast-call
        __make-system-class
        'f32vector
-       __tmp200294
+       __tmp200545
        '((acyclic: . #t)))))
   (define f64vector::t
-    (let ((__tmp200295 (cons hvector::t '())))
+    (let ((__tmp200546 (cons hvector::t '())))
       (##fast-call
        __make-system-class
        'f64vector
-       __tmp200295
+       __tmp200546
        '((acyclic: . #t)))))
   (define hunk::t
-    (let ((__tmp200296 (cons subtyped::t '())))
-      (##fast-call __make-system-class 'hunk __tmp200296 '())))
+    (let ((__tmp200547 (cons subtyped::t '())))
+      (##fast-call __make-system-class 'hunk __tmp200547 '())))
   (define values::t
-    (let ((__tmp200297 (cons hunk::t (cons sequence::t '()))))
-      (##fast-call __make-system-class 'values __tmp200297 '())))
+    (let ((__tmp200548 (cons hunk::t (cons sequence::t '()))))
+      (##fast-call __make-system-class 'values __tmp200548 '())))
   (define box::t
-    (let ((__tmp200298 (cons hunk::t '())))
-      (##fast-call __make-system-class 'box __tmp200298 '())))
+    (let ((__tmp200549 (cons hunk::t '())))
+      (##fast-call __make-system-class 'box __tmp200549 '())))
   (define frame::t
-    (let ((__tmp200299 (cons subtyped::t '())))
-      (##fast-call __make-system-class 'frame __tmp200299 '())))
+    (let ((__tmp200550 (cons subtyped::t '())))
+      (##fast-call __make-system-class 'frame __tmp200550 '())))
   (define continuation::t
-    (let ((__tmp200300 (cons subtyped::t '())))
-      (##fast-call __make-system-class 'continuation __tmp200300 '())))
+    (let ((__tmp200551 (cons subtyped::t '())))
+      (##fast-call __make-system-class 'continuation __tmp200551 '())))
   (define promise::t
-    (let ((__tmp200301 (cons subtyped::t '())))
-      (##fast-call __make-system-class 'promise __tmp200301 '())))
+    (let ((__tmp200552 (cons subtyped::t '())))
+      (##fast-call __make-system-class 'promise __tmp200552 '())))
   (define weak::t
-    (let ((__tmp200302 (cons subtyped::t '())))
-      (##fast-call __make-system-class 'weak __tmp200302 '())))
+    (let ((__tmp200553 (cons subtyped::t '())))
+      (##fast-call __make-system-class 'weak __tmp200553 '())))
   (define foreign::t
-    (let ((__tmp200303 (cons subtyped::t '())))
+    (let ((__tmp200554 (cons subtyped::t '())))
       (##fast-call
        __make-system-class
        'foreign
-       __tmp200303
+       __tmp200554
        '((acyclic: . #t)))))
   (define procedure::t
-    (let ((__tmp200304 (cons subtyped::t '())))
-      (##fast-call __make-system-class 'procedure __tmp200304 '())))
+    (let ((__tmp200555 (cons subtyped::t '())))
+      (##fast-call __make-system-class 'procedure __tmp200555 '())))
   (define return::t
-    (let ((__tmp200305 (cons subtyped::t '())))
-      (##fast-call __make-system-class 'return __tmp200305 '())))
+    (let ((__tmp200556 (cons subtyped::t '())))
+      (##fast-call __make-system-class 'return __tmp200556 '())))
   (define time::t
-    (let ((__tmp200306 (macro-type-time)))
-      (##fast-call __shadow-class__% __tmp200306 '((acyclic: . #t)))))
+    (let ((__tmp200557 (macro-type-time)))
+      (##fast-call __shadow-class__% __tmp200557 '((acyclic: . #t)))))
   (define thread::t
-    (let ((__tmp200307 (macro-type-thread)))
-      (##fast-call __shadow-class__% __tmp200307 '())))
+    (let ((__tmp200558 (macro-type-thread)))
+      (##fast-call __shadow-class__% __tmp200558 '())))
   (define thread-group::t
-    (let ((__tmp200308 (macro-type-tgroup)))
-      (##fast-call __shadow-class__% __tmp200308 '())))
+    (let ((__tmp200559 (macro-type-tgroup)))
+      (##fast-call __shadow-class__% __tmp200559 '())))
   (define mutex::t
-    (let ((__tmp200309 (macro-type-mutex)))
-      (##fast-call __shadow-class__% __tmp200309 '())))
+    (let ((__tmp200560 (macro-type-mutex)))
+      (##fast-call __shadow-class__% __tmp200560 '())))
   (define condvar::t
-    (let ((__tmp200310 (macro-type-condvar)))
-      (##fast-call __shadow-class__% __tmp200310 '())))
+    (let ((__tmp200561 (macro-type-condvar)))
+      (##fast-call __shadow-class__% __tmp200561 '())))
   (define port::t
-    (let ((__tmp200311 (macro-type-port)))
-      (##fast-call __shadow-class__% __tmp200311 '())))
+    (let ((__tmp200562 (macro-type-port)))
+      (##fast-call __shadow-class__% __tmp200562 '())))
   (define object-port::t
-    (let ((__tmp200312 (macro-type-object-port)))
-      (##fast-call __shadow-class__% __tmp200312 '())))
+    (let ((__tmp200563 (macro-type-object-port)))
+      (##fast-call __shadow-class__% __tmp200563 '())))
   (define character-port::t
-    (let ((__tmp200313 (macro-type-character-port)))
-      (##fast-call __shadow-class__% __tmp200313 '())))
+    (let ((__tmp200564 (macro-type-character-port)))
+      (##fast-call __shadow-class__% __tmp200564 '())))
   (define byte-port::t
-    (let ((__tmp200314 (macro-type-byte-port)))
-      (##fast-call __shadow-class__% __tmp200314 '())))
+    (let ((__tmp200565 (macro-type-byte-port)))
+      (##fast-call __shadow-class__% __tmp200565 '())))
   (define device-port::t
-    (let ((__tmp200315 (macro-type-device-port)))
-      (##fast-call __shadow-class__% __tmp200315 '())))
+    (let ((__tmp200566 (macro-type-device-port)))
+      (##fast-call __shadow-class__% __tmp200566 '())))
   (define vector-port::t
-    (let ((__tmp200316 (macro-type-vector-port)))
-      (##fast-call __shadow-class__% __tmp200316 '())))
+    (let ((__tmp200567 (macro-type-vector-port)))
+      (##fast-call __shadow-class__% __tmp200567 '())))
   (define string-port::t
-    (let ((__tmp200317 (macro-type-string-port)))
-      (##fast-call __shadow-class__% __tmp200317 '())))
+    (let ((__tmp200568 (macro-type-string-port)))
+      (##fast-call __shadow-class__% __tmp200568 '())))
   (define u8vector-port::t
-    (let ((__tmp200318 (macro-type-u8vector-port)))
-      (##fast-call __shadow-class__% __tmp200318 '())))
+    (let ((__tmp200569 (macro-type-u8vector-port)))
+      (##fast-call __shadow-class__% __tmp200569 '())))
   (define raw-device-port::t
-    (let ((__tmp200319 (macro-type-raw-device-port)))
-      (##fast-call __shadow-class__% __tmp200319 '())))
+    (let ((__tmp200570 (macro-type-raw-device-port)))
+      (##fast-call __shadow-class__% __tmp200570 '())))
   (define tcp-server-port::t
-    (let ((__tmp200320 (macro-type-tcp-server-port)))
-      (##fast-call __shadow-class__% __tmp200320 '())))
+    (let ((__tmp200571 (macro-type-tcp-server-port)))
+      (##fast-call __shadow-class__% __tmp200571 '())))
   (define udp-port::t
-    (let ((__tmp200321 (macro-type-udp-port)))
-      (##fast-call __shadow-class__% __tmp200321 '())))
+    (let ((__tmp200572 (macro-type-udp-port)))
+      (##fast-call __shadow-class__% __tmp200572 '())))
   (define directory-port::t
-    (let ((__tmp200322 (macro-type-directory-port)))
-      (##fast-call __shadow-class__% __tmp200322 '())))
+    (let ((__tmp200573 (macro-type-directory-port)))
+      (##fast-call __shadow-class__% __tmp200573 '())))
   (define event-queue-port::t
-    (let ((__tmp200323 (macro-type-event-queue-port)))
-      (##fast-call __shadow-class__% __tmp200323 '())))
+    (let ((__tmp200574 (macro-type-event-queue-port)))
+      (##fast-call __shadow-class__% __tmp200574 '())))
   (define table::t
-    (let ((__tmp200324 (macro-type-table)))
-      (##fast-call __shadow-class__% __tmp200324 '())))
+    (let ((__tmp200575 (macro-type-table)))
+      (##fast-call __shadow-class__% __tmp200575 '())))
   (define readenv::t
-    (let ((__tmp200325 (macro-type-readenv)))
-      (##fast-call __shadow-class__% __tmp200325 '())))
+    (let ((__tmp200576 (macro-type-readenv)))
+      (##fast-call __shadow-class__% __tmp200576 '())))
   (define writeenv::t
-    (let ((__tmp200326 (macro-type-writeenv)))
-      (##fast-call __shadow-class__% __tmp200326 '())))
+    (let ((__tmp200577 (macro-type-writeenv)))
+      (##fast-call __shadow-class__% __tmp200577 '())))
   (define readtable::t
-    (let ((__tmp200327 (macro-type-readtable)))
-      (##fast-call __shadow-class__% __tmp200327 '())))
+    (let ((__tmp200578 (macro-type-readtable)))
+      (##fast-call __shadow-class__% __tmp200578 '())))
   (define processor::t
-    (let ((__tmp200328 (macro-type-processor)))
-      (##fast-call __shadow-class__% __tmp200328 '())))
+    (let ((__tmp200579 (macro-type-processor)))
+      (##fast-call __shadow-class__% __tmp200579 '())))
   (define vm::t
-    (let ((__tmp200329 (macro-type-vm)))
-      (##fast-call __shadow-class__% __tmp200329 '())))
+    (let ((__tmp200580 (macro-type-vm)))
+      (##fast-call __shadow-class__% __tmp200580 '())))
   (define file-info::t
-    (let ((__tmp200330 (macro-type-file-info)))
-      (##fast-call __shadow-class__% __tmp200330 '((acyclic: . #t)))))
+    (let ((__tmp200581 (macro-type-file-info)))
+      (##fast-call __shadow-class__% __tmp200581 '((acyclic: . #t)))))
   (define socket-info::t
-    (let ((__tmp200331 (macro-type-socket-info)))
-      (##fast-call __shadow-class__% __tmp200331 '((acyclic: . #t)))))
+    (let ((__tmp200582 (macro-type-socket-info)))
+      (##fast-call __shadow-class__% __tmp200582 '((acyclic: . #t)))))
   (define address-info::t
-    (let ((__tmp200332 (macro-type-address-info)))
-      (##fast-call __shadow-class__% __tmp200332 '((acyclic: . #t)))))
+    (let ((__tmp200583 (macro-type-address-info)))
+      (##fast-call __shadow-class__% __tmp200583 '((acyclic: . #t)))))
   (define builtin-object?
-    (lambda (_%obj200241%_)
-      (let ((_%$e200243%_ (not (##structure? _%obj200241%_))))
-        (if _%$e200243%_
-            _%$e200243%_
+    (lambda (_%obj200492%_)
+      (let ((_%$e200494%_ (not (##structure? _%obj200492%_))))
+        (if _%$e200494%_
+            _%$e200494%_
             (not (##structure-instance-of?
-                  (##structure-type _%obj200241%_)
+                  (##structure-type _%obj200492%_)
                   'class))))))
   (define builtin-subtyped?
-    (lambda (_%obj200239%_)
-      (if (##mem-allocated? _%obj200239%_)
-          (builtin-object? _%obj200239%_)
+    (lambda (_%obj200489%_)
+      (if (##mem-allocated? _%obj200489%_)
+          (builtin-object? _%obj200489%_)
           '#f)))
   (define builtin-structure?
-    (lambda (_%obj200237%_)
-      (if (##structure? _%obj200237%_)
+    (lambda (_%obj200487%_)
+      (if (##structure? _%obj200487%_)
           (not (##structure-instance-of?
-                (##structure-type _%obj200237%_)
+                (##structure-type _%obj200487%_)
                 'class))
           '#f)))
   (define atom?
-    (lambda (_%obj200235%_)
-      (if (##special? _%obj200235%_)
-          (##fx< (##type-cast _%obj200235%_ '0) '0)
+    (lambda (_%obj200484%_)
+      (if (##special? _%obj200484%_)
+          (##fx< (##type-cast _%obj200484%_ '0) '0)
           '#f)))
-  (define special-object? (lambda (_%obj200233%_) (##special? _%obj200233%_)))
+  (define special-object? (lambda (_%obj200481%_) (##special? _%obj200481%_)))
   (define unbound-object?
-    (lambda (_%obj200231%_) (eq? _%obj200231%_ '#!unbound)))
+    (lambda (_%obj200479%_) (eq? _%obj200479%_ '#!unbound)))
   (define unbound2-object?
-    (lambda (_%obj200229%_) (eq? _%obj200229%_ '#!unbound2)))
+    (lambda (_%obj200477%_) (eq? _%obj200477%_ '#!unbound2)))
   (define unused-object?
-    (lambda (_%obj200227%_) (eq? _%obj200227%_ (macro-unused-obj))))
+    (lambda (_%obj200475%_) (eq? _%obj200475%_ (macro-unused-obj))))
   (define deleted-object?
-    (lambda (_%obj200225%_) (eq? _%obj200225%_ (macro-deleted-obj))))
+    (lambda (_%obj200473%_) (eq? _%obj200473%_ (macro-deleted-obj))))
   (define absent-object?
-    (lambda (_%obj200223%_) (eq? _%obj200223%_ (macro-absent-obj))))
+    (lambda (_%obj200471%_) (eq? _%obj200471%_ (macro-absent-obj))))
   (define dssl-token?
-    (lambda (_%obj200215%_)
-      (let ((_%$e200217%_ (eq? _%obj200215%_ '#!key)))
-        (if _%$e200217%_
-            _%$e200217%_
-            (let ((_%$e200220%_ (eq? _%obj200215%_ '#!optional)))
-              (if _%$e200220%_ _%$e200220%_ (eq? _%obj200215%_ '#!rest)))))))
-  (define dssl-key? (lambda (_%obj200213%_) (eq? _%obj200213%_ '#!key)))
+    (lambda (_%obj200463%_)
+      (let ((_%$e200465%_ (eq? _%obj200463%_ '#!key)))
+        (if _%$e200465%_
+            _%$e200465%_
+            (let ((_%$e200468%_ (eq? _%obj200463%_ '#!optional)))
+              (if _%$e200468%_ _%$e200468%_ (eq? _%obj200463%_ '#!rest)))))))
+  (define dssl-key? (lambda (_%obj200461%_) (eq? _%obj200461%_ '#!key)))
   (define dssl-optional?
-    (lambda (_%obj200211%_) (eq? _%obj200211%_ '#!optional)))
-  (define dssl-rest? (lambda (_%obj200209%_) (eq? _%obj200209%_ '#!rest)))
+    (lambda (_%obj200459%_) (eq? _%obj200459%_ '#!optional)))
+  (define dssl-rest? (lambda (_%obj200457%_) (eq? _%obj200457%_ '#!rest)))
   (define stflonum?
-    (lambda (_%obj200207%_)
-      (if (flonum? _%obj200207%_) (not (##mem-allocated? _%obj200207%_)) '#f)))
+    (lambda (_%obj200454%_)
+      (if (##mem-allocated? _%obj200454%_) '#f (flonum? _%obj200454%_))))
   (define haflonum?
-    (lambda (_%obj200205%_)
-      (if (flonum? _%obj200205%_) (##mem-allocated? _%obj200205%_) '#f)))
+    (lambda (_%obj200451%_)
+      (if (##mem-allocated? _%obj200451%_) (flonum? _%obj200451%_) '#f)))
   (define __subtyped-class-sequence
-    (let ((_%vec200202%_ (##make-vector '32 '#f)))
-      (vector-set! _%vec200202%_ (macro-subtype-boxvalues) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-vector) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-string) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-s8vector) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-u8vector) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-s16vector) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-u16vector) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-s32vector) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-u32vector) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-f32vector) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-s64vector) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-u64vector) '#t)
-      (vector-set! _%vec200202%_ (macro-subtype-f64vector) '#t)
-      _%vec200202%_))
+    (let ((_%vec200448%_ (##make-vector '32 '#f)))
+      (vector-set! _%vec200448%_ (macro-subtype-boxvalues) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-vector) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-string) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-s8vector) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-u8vector) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-s16vector) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-u16vector) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-s32vector) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-u32vector) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-f32vector) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-s64vector) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-u64vector) '#t)
+      (vector-set! _%vec200448%_ (macro-subtype-f64vector) '#t)
+      _%vec200448%_))
   (define sequence?
-    (lambda (_%obj200200%_)
-      (if (##subtyped? _%obj200200%_)
-          (##vector-ref __subtyped-class-sequence (##subtype _%obj200200%_))
-          (##vector? _%obj200200%_))))
+    (lambda (_%obj200445%_)
+      (if (##subtyped? _%obj200445%_)
+          (##vector-ref __subtyped-class-sequence (##subtype _%obj200445%_))
+          (##vector? _%obj200445%_))))
   (define __subtyped-class-hvector
-    (let ((_%vec200197%_ (##make-vector '32 '#f)))
-      (vector-set! _%vec200197%_ (macro-subtype-s8vector) '#t)
-      (vector-set! _%vec200197%_ (macro-subtype-u8vector) '#t)
-      (vector-set! _%vec200197%_ (macro-subtype-s16vector) '#t)
-      (vector-set! _%vec200197%_ (macro-subtype-u16vector) '#t)
-      (vector-set! _%vec200197%_ (macro-subtype-s32vector) '#t)
-      (vector-set! _%vec200197%_ (macro-subtype-u32vector) '#t)
-      (vector-set! _%vec200197%_ (macro-subtype-f32vector) '#t)
-      (vector-set! _%vec200197%_ (macro-subtype-s64vector) '#t)
-      (vector-set! _%vec200197%_ (macro-subtype-u64vector) '#t)
-      (vector-set! _%vec200197%_ (macro-subtype-f64vector) '#t)
-      _%vec200197%_))
+    (let ((_%vec200442%_ (##make-vector '32 '#f)))
+      (vector-set! _%vec200442%_ (macro-subtype-s8vector) '#t)
+      (vector-set! _%vec200442%_ (macro-subtype-u8vector) '#t)
+      (vector-set! _%vec200442%_ (macro-subtype-s16vector) '#t)
+      (vector-set! _%vec200442%_ (macro-subtype-u16vector) '#t)
+      (vector-set! _%vec200442%_ (macro-subtype-s32vector) '#t)
+      (vector-set! _%vec200442%_ (macro-subtype-u32vector) '#t)
+      (vector-set! _%vec200442%_ (macro-subtype-f32vector) '#t)
+      (vector-set! _%vec200442%_ (macro-subtype-s64vector) '#t)
+      (vector-set! _%vec200442%_ (macro-subtype-u64vector) '#t)
+      (vector-set! _%vec200442%_ (macro-subtype-f64vector) '#t)
+      _%vec200442%_))
   (define hvector?
-    (lambda (_%obj200195%_)
-      (if (##subtyped? _%obj200195%_)
-          (##vector-ref __subtyped-class-hvector (##subtype _%obj200195%_))
+    (lambda (_%obj200439%_)
+      (if (##subtyped? _%obj200439%_)
+          (##vector-ref __subtyped-class-hvector (##subtype _%obj200439%_))
           '#f)))
   (define weak?
-    (lambda (_%obj200193%_)
-      (if (##subtyped? _%obj200193%_)
-          (eq? (##subtype _%obj200193%_) (macro-subtype-weak))
+    (lambda (_%obj200436%_)
+      (if (##subtyped? _%obj200436%_)
+          (eq? (##subtype _%obj200436%_) (macro-subtype-weak))
           '#f)))
   (define object-port?
-    (lambda (_%obj200191%_)
+    (lambda (_%obj200434%_)
       (##structure-instance-of?
-       _%obj200191%_
+       _%obj200434%_
        (##type-id (macro-type-object-port)))))
   (define character-port?
-    (lambda (_%obj200189%_)
+    (lambda (_%obj200432%_)
       (##structure-instance-of?
-       _%obj200189%_
+       _%obj200432%_
        (##type-id (macro-type-character-port)))))
   (define byte-port?
-    (lambda (_%obj200187%_)
+    (lambda (_%obj200430%_)
       (##structure-instance-of?
-       _%obj200187%_
+       _%obj200430%_
        (##type-id (macro-type-byte-port)))))
   (define device-port?
-    (lambda (_%obj200185%_)
+    (lambda (_%obj200428%_)
       (##structure-instance-of?
-       _%obj200185%_
+       _%obj200428%_
        (##type-id (macro-type-device-port)))))
   (define vector-port?
-    (lambda (_%obj200183%_)
+    (lambda (_%obj200426%_)
       (##structure-instance-of?
-       _%obj200183%_
+       _%obj200426%_
        (##type-id (macro-type-vector-port)))))
   (define string-port?
-    (lambda (_%obj200181%_)
+    (lambda (_%obj200424%_)
       (##structure-instance-of?
-       _%obj200181%_
+       _%obj200424%_
        (##type-id (macro-type-string-port)))))
   (define u8vector-port?
-    (lambda (_%obj200179%_)
+    (lambda (_%obj200422%_)
       (##structure-instance-of?
-       _%obj200179%_
+       _%obj200422%_
        (##type-id (macro-type-u8vector-port)))))
   (define raw-device-port?
-    (lambda (_%obj200177%_)
+    (lambda (_%obj200420%_)
       (##structure-instance-of?
-       _%obj200177%_
+       _%obj200420%_
        (##type-id (macro-type-raw-device-port)))))
   (define tcp-server-port?
-    (lambda (_%obj200175%_)
+    (lambda (_%obj200418%_)
       (##structure-instance-of?
-       _%obj200175%_
+       _%obj200418%_
        (##type-id (macro-type-tcp-server-port)))))
   (define udp-port?
-    (lambda (_%obj200173%_)
+    (lambda (_%obj200416%_)
       (##structure-instance-of?
-       _%obj200173%_
+       _%obj200416%_
        (##type-id (macro-type-udp-port)))))
   (define directory-port?
-    (lambda (_%obj200171%_)
+    (lambda (_%obj200414%_)
       (##structure-instance-of?
-       _%obj200171%_
+       _%obj200414%_
        (##type-id (macro-type-directory-port)))))
   (define event-queue-port?
-    (lambda (_%obj200169%_)
+    (lambda (_%obj200412%_)
       (##structure-instance-of?
-       _%obj200169%_
+       _%obj200412%_
        (##type-id (macro-type-event-queue-port)))))
   (define readenv?
-    (lambda (_%obj200167%_)
+    (lambda (_%obj200410%_)
       (##structure-instance-of?
-       _%obj200167%_
+       _%obj200410%_
        (##type-id (macro-type-readenv)))))
   (define writeenv?
-    (lambda (_%obj200165%_)
+    (lambda (_%obj200408%_)
       (##structure-instance-of?
-       _%obj200165%_
+       _%obj200408%_
        (##type-id (macro-type-writeenv)))))
   (define vm?
-    (lambda (_%obj200163%_)
-      (##structure-instance-of? _%obj200163%_ (##type-id (macro-type-vm))))))
+    (lambda (_%obj200406%_)
+      (##structure-instance-of? _%obj200406%_ (##type-id (macro-type-vm))))))

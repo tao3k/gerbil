@@ -328,14 +328,23 @@ namespace: #f
          (%#define-runtime __gc-table-e __gc-table-e)
          (%#define-runtime __gc-table-rehash! __gc-table-rehash!)
          (%#define-runtime gc-table-ref gc-table-ref)
-         (%#define-runtime gc-table-ref/lock gc-table-ref/lock)
          (%#define-runtime gc-table-set! gc-table-set!)
-         (%#define-runtime gc-table-set/lock! gc-table-set/lock!)
          (%#define-runtime gc-table-update! gc-table-update!)
-         (%#define-runtime gc-table-update!/lock gc-table-update!/lock)
          (%#define-runtime gc-table-delete! gc-table-delete!)
-         (%#define-runtime gc-table-delete!/lock gc-table-delete!/lock)
          (%#define-runtime gc-table-for-each gc-table-for-each)
+         (%#begin (%#define-runtime gc-table-new__% gc-table-new__%)
+                  (%#begin (%#define-runtime gc-table-new__0 gc-table-new__0)
+                           (%#define-runtime
+                            gc-table-new
+                            gc-table-new
+                            type:
+                            (%#ref gerbil/runtime/table~0~types#gc-table-new))))
+         (%#define-runtime gc-table-clear! gc-table-clear!)
+         (%#define-runtime gc-table-length gc-table-length)
+         (%#define-runtime gc-table-ref/lock gc-table-ref/lock)
+         (%#define-runtime gc-table-set/lock! gc-table-set/lock!)
+         (%#define-runtime gc-table-update!/lock gc-table-update!/lock)
+         (%#define-runtime gc-table-delete!/lock gc-table-delete!/lock)
          (%#define-runtime gc-table-for-each/lock gc-table-for-each/lock)
          (%#begin (%#define-runtime table-new__% table-new__%)
                   (%#begin (%#define-runtime table-new__0 table-new__0)
@@ -344,18 +353,9 @@ namespace: #f
                             table-new
                             type:
                             (%#ref gerbil/runtime/table~0~types#table-new))))
-         (%#begin (%#define-runtime gc-table-new__% gc-table-new__%)
-                  (%#begin (%#define-runtime gc-table-new__0 gc-table-new__0)
-                           (%#define-runtime
-                            gc-table-new
-                            gc-table-new
-                            type:
-                            (%#ref gerbil/runtime/table~0~types#gc-table-new))))
          (%#define-runtime gc-table-copy gc-table-copy)
          (%#define-runtime gc-table-copy/lock gc-table-copy/lock)
-         (%#define-runtime gc-table-clear! gc-table-clear!)
          (%#define-runtime gc-table-clear!/lock gc-table-clear!/lock)
-         (%#define-runtime gc-table-length gc-table-length)
          (%#define-runtime gc-table-length/lock gc-table-length/lock)
          (%#define-runtime __object-eq-hash-lock __object-eq-hash-lock)
          (%#define-runtime

@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |[1]#_g226847_|
+  (define |[1]#_g227098_|
     (##structure
      gx#syntax-quote::t
      ':false
@@ -8,7 +8,7 @@
      (gx#import-module '(:gerbil/core/mop MOP-system-classes))
      '()
      #f))
-  (define |[1]#_g226848_|
+  (define |[1]#_g227099_|
     (##structure
      gx#syntax-quote::t
      ':procedure
@@ -16,19 +16,19 @@
      (gx#import-module '(:gerbil/core/mop MOP-system-classes))
      '()
      #f))
-  (define |[1]#_g226849_|
+  (define |[1]#_g227100_|
     (gx#core-deserialize-mark
-     '(0 (new-value . _%new-value225764%_))
+     '(0 (new-value . _%new-value226015%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions))))
-  (define |[1]#_g226850_|
+  (define |[1]#_g227101_|
     (##structure
      gx#syntax-quote::t
      'new-value
      #f
      (gx#current-expander-context)
-     (list |[1]#_g226849_|)
+     (list |[1]#_g227100_|)
      #f))
-  (define |[1]#_g226851_|
+  (define |[1]#_g227102_|
     (##structure
      gx#syntax-quote::t
      'required
@@ -36,7 +36,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g226852_|
+  (define |[1]#_g227103_|
     (##structure
      gx#syntax-quote::t
      'R
@@ -113,12 +113,12 @@
        'lambda))
     (define gerbil/runtime/thread~0~types#__unhandled-actor-exception-hook
       (gerbil/core/contract~TypeInfo#union-of
-       (list (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g226847_|)
-             (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g226848_|))))
+       (list (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g227098_|)
+             (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g227099_|))))
     (define gerbil/runtime/thread~0~types#unhandled-actor-exception-hook-set!
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |[1]#_g226850_| 'new-value)
-                               |[1]#_g226851_|
+       (list (list (list (list (gx#datum->syntax |[1]#_g227101_| 'new-value)
+                               |[1]#_g227102_|
                                '#f
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(:? :procedure))))
@@ -127,28 +127,28 @@
        'lambda))
     (define gerbil/runtime/thread~0~types#__with-lock
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g226852_|)
+       (list |[1]#_g227103_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((mx required #f (: :mutex)) (proc required #f (: (Fn () R)))) R))
         '#t
         'lambda)))
     (define gerbil/runtime/thread~0~types#with-lock
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g226852_|)
+       (list |[1]#_g227103_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((mx required #f (: :mutex)) (proc required #f (: (Fn () R)))) R))
         '#t
         'lambda)))
     (define gerbil/runtime/thread~0~types#__with-dynamic-lock
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g226852_|)
+       (list |[1]#_g227103_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((mx required #f (: :mutex)) (proc required #f (: (Fn () R)))) R))
         '#t
         'lambda)))
     (define gerbil/runtime/thread~0~types#with-dynamic-lock
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g226852_|)
+       (list |[1]#_g227103_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((mx required #f (: :mutex)) (proc required #f (: (Fn () R)))) R))
         '#t

@@ -61,14 +61,26 @@ namespace: #f
       e)))
 
 (def (read-syntax-from-file path)
-  (let (r (##read-all-as-a-begin-expr-from-path
-            (path-normalize path)
-            (current-readtable)
-            __wrap-syntax
-            __unwrap-syntax))
-    (if (vector? r)
-      (cdr (__AST-e (vector-ref r 1)))
-      (error (err-code->string r) path))))
+  (or (__read-interface-file path)
+      (let (r (##read-all-as-a-begin-expr-from-path
+                (path-normalize path)
+                (current-readtable)
+                __wrap-syntax
+                __unwrap-syntax))
+        (if (vector? r)
+          (cdr (__AST-e (vector-ref r 1)))
+          (error (err-code->string r) path)))))
+
+;; The compiler writes .ssi files with a small part of the syntax, and loading a library
+;; reads megabytes of them. In js, the host can read them much faster than the reader.
+;; This returns the same as the reader, but without source locations, or #f to use the reader.
+(cond-expand
+  (,(compilation-target? C)
+   (defrule (__read-interface-file path) #f))
+  (,(compilation-target? js)
+   (include "js/ast.ss"))
+  (else
+   (syntax-error "unsupported compilation target")))
 
 (def (__wrap-syntax re e)
   (if (eof-object? e) e

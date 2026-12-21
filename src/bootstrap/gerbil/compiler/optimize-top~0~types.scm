@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |gxc[1]#_g337053_|
+  (define |gxc[1]#_g337846_|
     (##structure
      gx#syntax-quote::t
      '::type-iteration
@@ -8,7 +8,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337054_|
+  (define |gxc[1]#_g337847_|
     (##structure
      gx#syntax-quote::t
      '::collect-top-level-type-info
@@ -16,7 +16,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337055_|
+  (define |gxc[1]#_g337848_|
     (##structure
      gx#syntax-quote::t
      '::collect-top-level-declarations
@@ -24,7 +24,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337056_|
+  (define |gxc[1]#_g337849_|
     (##structure
      gx#syntax-quote::t
      '::basic-expression-top-level-type
@@ -32,7 +32,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337057_|
+  (define |gxc[1]#_g337850_|
     (##structure
      gx#syntax-quote::t
      '::collect-type-info
@@ -40,7 +40,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337058_|
+  (define |gxc[1]#_g337851_|
     (##structure
      gx#syntax-quote::t
      '::collect-mutable-type-info
@@ -48,7 +48,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337059_|
+  (define |gxc[1]#_g337852_|
     (##structure
      gx#syntax-quote::t
      '::refine-type-info
@@ -56,32 +56,32 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337060_|
+  (define |gxc[1]#_g337853_|
     (gx#core-deserialize-mark
      '(0
-       ($%writes332576 . _%$%writes332576332587%_)
-       ($%writes332658 . _%$%writes332658332669%_)
-       ($obj . _%$obj332448%_)
-       (writes . _%writes332450%_)
-       (calls . _%calls332512%_)
-       (widen? . _%widen?332593%_)
-       ($%widen?332656 . _%$%widen?332656332665%_)
-       ($%calls332575 . _%$%calls332575332585%_)
-       (changed? . _%changed?332590%_)
-       ($%changed?332655 . _%$%changed?332655332663%_)
-       ($%widen?332574 . _%$%widen?332574332583%_)
-       ($%changed?332573 . _%$%changed?332573332581%_)
-       ($%calls332657 . _%$%calls332657332667%_))
+       ($obj . _%$obj333245%_)
+       ($%widen?333371 . _%$%widen?333371333380%_)
+       ($%widen?333453 . _%$%widen?333453333462%_)
+       (writes . _%writes333247%_)
+       ($%writes333373 . _%$%writes333373333384%_)
+       ($%changed?333370 . _%$%changed?333370333378%_)
+       (changed? . _%changed?333387%_)
+       (widen? . _%widen?333390%_)
+       ($%changed?333452 . _%$%changed?333452333460%_)
+       (calls . _%calls333309%_)
+       ($%writes333455 . _%$%writes333455333466%_)
+       ($%calls333454 . _%$%calls333454333464%_)
+       ($%calls333372 . _%$%calls333372333382%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
-  (define |gxc[1]#_g337061_|
+  (define |gxc[1]#_g337854_|
     (##structure
      gx#syntax-quote::t
      'changed?
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g337060_|)
+     (list |gxc[1]#_g337853_|)
      #f))
-  (define |gxc[1]#_g337062_|
+  (define |gxc[1]#_g337855_|
     (##structure
      gx#syntax-quote::t
      'optional
@@ -89,23 +89,23 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337063_|
+  (define |gxc[1]#_g337856_|
     (##structure
      gx#syntax-quote::t
      'widen?
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g337060_|)
+     (list |gxc[1]#_g337853_|)
      #f))
-  (define |gxc[1]#_g337064_|
+  (define |gxc[1]#_g337857_|
     (##structure
      gx#syntax-quote::t
      'calls
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g337060_|)
+     (list |gxc[1]#_g337853_|)
      #f))
-  (define |gxc[1]#_g337065_|
+  (define |gxc[1]#_g337858_|
     (##structure
      gx#syntax-quote::t
      'required
@@ -113,23 +113,23 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337066_|
+  (define |gxc[1]#_g337859_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g337060_|)
+     (list |gxc[1]#_g337853_|)
      #f))
-  (define |gxc[1]#_g337067_|
+  (define |gxc[1]#_g337860_|
     (##structure
      gx#syntax-quote::t
      'Maybe
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g337060_|)
+     (list |gxc[1]#_g337853_|)
      #f))
-  (define |gxc[1]#_g337068_|
+  (define |gxc[1]#_g337861_|
     (##structure
      gx#syntax-quote::t
      'HashTable
@@ -137,15 +137,15 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337069_|
+  (define |gxc[1]#_g337862_|
     (##structure
      gx#syntax-quote::t
      'writes
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g337060_|)
+     (list |gxc[1]#_g337853_|)
      #f))
-  (define |gxc[1]#_g337070_|
+  (define |gxc[1]#_g337863_|
     (##structure
      gx#syntax-quote::t
      '::raw-expression-type
@@ -153,7 +153,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337071_|
+  (define |gxc[1]#_g337864_|
     (##structure
      gx#syntax-quote::t
      '::basic-expression-type
@@ -161,7 +161,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337072_|
+  (define |gxc[1]#_g337865_|
     (##structure
      gx#syntax-quote::t
      '::extract-lambda-signature
@@ -169,19 +169,19 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337073_|
+  (define |gxc[1]#_g337866_|
     (gx#core-deserialize-mark
-     '(0 (stx . _%stx332392%_) (self . _%self332397%_))
+     '(0 (self . _%self333194%_) (stx . _%stx333189%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gxc[1]#_g337074_|
+  (define |gxc[1]#_g337867_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g337073_|)
+     (list |gxc[1]#_g337866_|)
      #f))
-  (define |gxc[1]#_g337075_|
+  (define |gxc[1]#_g337868_|
     (##structure
      gx#syntax-quote::t
      'local-call
@@ -189,7 +189,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337076_|
+  (define |gxc[1]#_g337869_|
     (##structure
      gx#syntax-quote::t
      '::tail-result
@@ -197,34 +197,34 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g337077_|
+  (define |gxc[1]#_g337870_|
     (gx#core-deserialize-mark
      '(0
-       ($obj . _%$obj325482%_)
-       ($%aliases325592 . _%$%aliases325592325599%_)
-       ($%aliases325644 . _%$%aliases325644325651%_)
-       ($%targets325591 . _%$%targets325591325597%_)
-       (aliases . _%aliases325484%_)
-       ($%targets325643 . _%$%targets325643325649%_)
-       (targets . _%targets325538%_))
+       ($obj . _%$obj326279%_)
+       (targets . _%targets326335%_)
+       ($%targets326440 . _%$%targets326440326446%_)
+       ($%aliases326441 . _%$%aliases326441326448%_)
+       ($%targets326388 . _%$%targets326388326394%_)
+       (aliases . _%aliases326281%_)
+       ($%aliases326389 . _%$%aliases326389326396%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
-  (define |gxc[1]#_g337078_|
+  (define |gxc[1]#_g337871_|
     (##structure
      gx#syntax-quote::t
      'targets
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g337077_|)
+     (list |gxc[1]#_g337870_|)
      #f))
-  (define |gxc[1]#_g337079_|
+  (define |gxc[1]#_g337872_|
     (##structure
      gx#syntax-quote::t
      'aliases
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g337077_|)
+     (list |gxc[1]#_g337870_|)
      #f))
-  (define |gxc[1]#_g337080_|
+  (define |gxc[1]#_g337873_|
     (##structure
      gx#syntax-quote::t
      '::tail-reference
@@ -236,63 +236,63 @@
     (define gerbil/compiler/optimize-top~0~types#::type-iteration?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337053_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337846_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::type-iteration-changed?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337053_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337846_|)
        'changed?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::type-iteration-widen?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337053_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337846_|)
        'widen?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::type-iteration-changed?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337053_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337846_|)
        'changed?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::type-iteration-widen?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337053_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337846_|)
        'widen?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::type-iteration-changed?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337053_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337846_|)
        'changed?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::type-iteration-widen?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337053_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337846_|)
        'widen?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::type-iteration-changed?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337053_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337846_|)
        'changed?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::type-iteration-widen?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337053_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337846_|)
        'widen?
        '#f
        '#f))
@@ -318,417 +318,417 @@
     (define gerbil/compiler/optimize-top~0~types#::collect-top-level-type-info?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337054_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337847_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-top-level-type-info-changed?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337054_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337847_|)
        'changed?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-top-level-type-info-widen?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337054_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337847_|)
        'widen?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-top-level-type-info-changed?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337054_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337847_|)
        'changed?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-top-level-type-info-widen?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337054_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337847_|)
        'widen?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-top-level-type-info-changed?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337054_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337847_|)
        'changed?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-top-level-type-info-widen?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337054_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337847_|)
        'widen?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-top-level-type-info-changed?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337054_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337847_|)
        'changed?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-top-level-type-info-widen?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337054_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337847_|)
        'widen?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-top-level-declarations?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337055_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337848_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::basic-expression-top-level-type?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337056_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337849_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-type-info?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337057_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337850_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-type-info-changed?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337057_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337850_|)
        'changed?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-type-info-widen?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337057_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337850_|)
        'widen?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-type-info-changed?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337057_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337850_|)
        'changed?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-type-info-widen?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337057_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337850_|)
        'widen?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-type-info-changed?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337057_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337850_|)
        'changed?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-type-info-widen?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337057_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337850_|)
        'widen?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-type-info-changed?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337057_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337850_|)
        'changed?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-type-info-widen?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337057_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337850_|)
        'widen?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-mutable-type-info?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337058_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337851_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-mutable-type-info-changed?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337058_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337851_|)
        'changed?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-mutable-type-info-widen?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337058_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337851_|)
        'widen?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-mutable-type-info-changed?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337058_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337851_|)
        'changed?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::collect-mutable-type-info-widen?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337058_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337851_|)
        'widen?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-mutable-type-info-changed?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337058_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337851_|)
        'changed?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-mutable-type-info-widen?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337058_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337851_|)
        'widen?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-mutable-type-info-changed?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337058_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337851_|)
        'changed?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::collect-mutable-type-info-widen?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337058_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337851_|)
        'widen?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info-calls
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'calls
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info-writes
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'writes
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info-changed?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'changed?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info-widen?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'widen?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info-unchecked-calls-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'calls
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info-unchecked-writes-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'writes
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info-changed?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'changed?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info-widen?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'widen?
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::refine-type-info-calls
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'calls
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::refine-type-info-writes
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'writes
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::refine-type-info-changed?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'changed?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::refine-type-info-widen?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'widen?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::refine-type-info-unchecked-calls-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'calls
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::refine-type-info-unchecked-writes-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'writes
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::refine-type-info-changed?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'changed?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::refine-type-info-widen?-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'widen?
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#make-::refine-type-info
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g337061_| 'changed?)
-                               |gxc[1]#_g337062_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g337854_| 'changed?)
+                               |gxc[1]#_g337855_|
                                'changed?:
                                '())
-                         (list (gx#datum->syntax |gxc[1]#_g337063_| 'widen?)
-                               |gxc[1]#_g337062_|
+                         (list (gx#datum->syntax |gxc[1]#_g337856_| 'widen?)
+                               |gxc[1]#_g337855_|
                                'widen?:
                                '())
-                         (list (gx#datum->syntax |gxc[1]#_g337064_| 'calls)
-                               |gxc[1]#_g337065_|
+                         (list (gx#datum->syntax |gxc[1]#_g337857_| 'calls)
+                               |gxc[1]#_g337858_|
                                'calls:
-                               (list |gxc[1]#_g337066_|
-                                     (list |gxc[1]#_g337067_|
-                                           |gxc[1]#_g337068_|)))
-                         (list (gx#datum->syntax |gxc[1]#_g337069_| 'writes)
-                               |gxc[1]#_g337065_|
+                               (list |gxc[1]#_g337859_|
+                                     (list |gxc[1]#_g337860_|
+                                           |gxc[1]#_g337861_|)))
+                         (list (gx#datum->syntax |gxc[1]#_g337862_| 'writes)
+                               |gxc[1]#_g337858_|
                                'writes:
-                               (list |gxc[1]#_g337066_|
-                                     (list |gxc[1]#_g337067_|
-                                           |gxc[1]#_g337068_|))))
-                   |gxc[1]#_g337059_|))
+                               (list |gxc[1]#_g337859_|
+                                     (list |gxc[1]#_g337860_|
+                                           |gxc[1]#_g337861_|))))
+                   |gxc[1]#_g337852_|))
        '#f
        'lambda))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info-calls-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'calls
        '#t
        '#t))
     (define gerbil/compiler/optimize-top~0~types#::refine-type-info-writes-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337059_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337852_|)
        'writes
        '#t
        '#t))
     (define gerbil/compiler/optimize-top~0~types#::raw-expression-type?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337070_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337863_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::basic-expression-type?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337071_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337864_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::extract-lambda-signature?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337072_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337865_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::extract-lambda-signature-formals
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337072_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337865_|)
        'formals
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::extract-lambda-signature-formals-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337072_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337865_|)
        'formals
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::extract-lambda-signature-formals
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337072_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337865_|)
        'formals
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::extract-lambda-signature-formals-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337072_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337865_|)
        'formals
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#apply-extract-lambda-signature
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g337074_| 'stx)
-                               |gxc[1]#_g337065_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g337867_| 'stx)
+                               |gxc[1]#_g337858_|
                                '#f
                                '())
                          (gerbil/core/contract~TypeInfo#local-signature-syntax
@@ -802,63 +802,63 @@
     (define gerbil/compiler/optimize-top~0~types#local-call?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337075_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337868_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#local-call-source
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337075_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337868_|)
        'source
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#local-call-use
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337075_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337868_|)
        'use
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#local-call-source-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337075_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337868_|)
        'source
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#local-call-use-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337075_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337868_|)
        'use
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&local-call-source
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337075_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337868_|)
        'source
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&local-call-use
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337075_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337868_|)
        'use
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&local-call-source-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337075_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337868_|)
        'source
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&local-call-use-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337075_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337868_|)
        'use
        '#f
        '#f))
@@ -897,92 +897,92 @@
     (define gerbil/compiler/optimize-top~0~types#::tail-result?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::tail-result-targets
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        'targets
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::tail-result-aliases
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        'aliases
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::tail-result-unchecked-targets-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        'targets
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#::tail-result-unchecked-aliases-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        'aliases
        '#t
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::tail-result-targets
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        'targets
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::tail-result-aliases
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        'aliases
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::tail-result-unchecked-targets-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        'targets
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#&::tail-result-unchecked-aliases-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        'aliases
        '#f
        '#f))
     (define gerbil/compiler/optimize-top~0~types#make-::tail-result
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g337078_| 'targets)
-                               |gxc[1]#_g337065_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g337871_| 'targets)
+                               |gxc[1]#_g337858_|
                                'targets:
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: HashTable)))
-                         (list (gx#datum->syntax |gxc[1]#_g337079_| 'aliases)
-                               |gxc[1]#_g337065_|
+                         (list (gx#datum->syntax |gxc[1]#_g337872_| 'aliases)
+                               |gxc[1]#_g337858_|
                                'aliases:
                                (gerbil/core/contract~TypeInfo#local-signature-syntax
                                 '(: HashTable))))
-                   |gxc[1]#_g337076_|))
+                   |gxc[1]#_g337869_|))
        '#f
        'lambda))
     (define gerbil/compiler/optimize-top~0~types#::tail-result-targets-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        'targets
        '#t
        '#t))
     (define gerbil/compiler/optimize-top~0~types#::tail-result-aliases-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337076_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337869_|)
        'aliases
        '#t
        '#t))
@@ -998,7 +998,7 @@
     (define gerbil/compiler/optimize-top~0~types#::tail-reference?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337080_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g337873_|)
        '#f
        '#f
        '#f))

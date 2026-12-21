@@ -4,6 +4,7 @@
 (import :std/test
         :std/io/tempfile)
 (export gxc-test procedure-specializer-test traversal-warning-test budget-warning-test
+        compilation-target-test
         make-test test-setup! test-cleanup!)
 
 (extern namespace: #f this-source-file)
@@ -128,6 +129,72 @@
                (check (string-contains (compile! "budgets.ss" #f "-S" flag "1" "-Werror") warning) ? integer?)
                (check (string-contains (compile! "budgets.ss" #f "-S" flag "0") "positive compiler budget") ? integer?)))
            '("fixpoint" "inference")))))))
+
+(def compilation-target-test
+  (test-suite "compilation targets"
+    (test-case "an unknown target fails before expansion, even with -S"
+      (call-with-test-compiler "targets"
+        (lambda (dir write-source! compile!)
+          ;; no clause of the cond-expand matches typo, which would drop target-name
+          (write-source! "probe.ss"
+            '((export answer)
+              (cond-expand
+                ((unquote (compilation-target? C)) (def target-name 'native))
+                ((unquote (compilation-target? js)) (def target-name 'javascript)))
+              (def answer 42)))
+          (check (string-contains (compile! "probe.ss" #f "-S" "-target" "typo")
+                                  "unsupported compilation target")
+                 ? integer?))))
+
+    (test-case "portable C code compares numbers in case as 32-bit C has them"
+      (call-with-test-compiler "portable-case"
+        (lambda (dir write-source! compile!)
+          (def (compiled . flags)
+            (apply compile! "classify.ss" #t "-O0" "-S" "-s" flags)
+            (call-with-input-file (path-expand "test/classify~0.scm" dir)
+              (cut read-line <> #f)))
+          (def (uses? code name)
+            (and (string-contains code (string-append "(" name " ")) #t))
+          ;; 2^40 is a fixnum on a 64-bit host, but a bignum on 32-bit C and in js
+          (write-source! "classify.ss"
+            '((export twelve six one)
+              ;; At twelve datums, generic dispatch would try to separate 0 and
+              ;; 2^40 using their identical equal?-hash on a 64-bit C host.
+              (def (twelve x)
+                (case x
+                  ((0 1 2 3 4 5 6 7 8 9 10 1099511627776) 'ok)
+                  (else 'fail)))
+              (def (six x)
+                (case x
+                  ((1099511627776 2 3 4 5 6) 'ok)
+                  (else 'fail)))
+              (def (one x)
+                (case x
+                  ((1099511627776) 'ok)
+                  (else 'fail)))))
+          (for-each
+           (lambda (flag)
+             (let (code (compiled flag))
+               (check (uses? code "fixnum?") => #f)
+               (check (uses? code "equal?-hash") => #f)
+               (check (uses? code "eqv?") => #t)))
+           ["-portable-fixnums" "-portable"]))))
+
+    (test-case "include-js is for the js target, and ends the expression on a line of its own"
+      (call-with-test-compiler "include-js"
+        (lambda (dir write-source! compile!)
+          (call-with-output-file (path-expand "lib.js" dir)
+            (cut display "({ n: 42 }) // answer" <>))
+          (write-source! "inc.ss"
+            '((export lib)
+              (def lib (include-js "lib.js"))))
+          (check (string-contains (compile! "inc.ss" #f "-S") "needs the js compilation target")
+                 ? integer?)
+          (compile! "inc.ss" #t "-S" "-s" "-target" "js")
+          (check (string-contains
+                  (call-with-input-file (path-expand "test/inc~0.scm" dir) (cut read-line <> #f))
+                  "// answer\\n)")
+                 ? integer?))))))
 
 (def procedure-specializer-test
   (test-suite "procedure specializers"

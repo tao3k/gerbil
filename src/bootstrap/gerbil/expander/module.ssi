@@ -13,6 +13,7 @@ namespace: gx
            (0 current-local-index 0 current-local-index)
            (0 make-local-index 0 make-local-index)
            (0 context-table->list 0 context-table->list)))
+         (%#extern (fetch-library-module fetch-library-module))
          (%#define-runtime __module-registry gx#__module-registry)
          (%#define-runtime __module-pkg-cache gx#__module-pkg-cache)
          (%#define-runtime module-import::t gx#module-import::t)
@@ -695,9 +696,17 @@ namespace: gx
                             gx#core-resolve-module-path
                             type:
                             (%#ref gerbil/expander/module~0~types#core-resolve-module-path))))
-         (%#define-runtime
-          core-resolve-library-module-path
-          gx#core-resolve-library-module-path)
+         (%#begin (%#define-runtime
+                   core-resolve-library-module-path__%
+                   gx#core-resolve-library-module-path__%)
+                  (%#begin (%#define-runtime
+                            core-resolve-library-module-path__0
+                            gx#core-resolve-library-module-path__0)
+                           (%#define-runtime
+                            core-resolve-library-module-path
+                            gx#core-resolve-library-module-path
+                            type:
+                            (%#ref gerbil/expander/module~0~types#core-resolve-library-module-path))))
          (%#define-runtime
           core-resolve-library-relative-module-path
           gx#core-resolve-library-relative-module-path)

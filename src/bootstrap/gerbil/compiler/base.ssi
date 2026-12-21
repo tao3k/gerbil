@@ -55,6 +55,7 @@ namespace: gxc
           current-compile-optimize
           gxc#current-compile-optimize)
          (%#define-runtime native-fixnum-bounds gxc#native-fixnum-bounds)
+         (%#extern (macro-max-fixnum32 macro-max-fixnum32))
          (%#define-runtime portable-fixnum-bounds gxc#portable-fixnum-bounds)
          (%#define-runtime
           current-compile-fixnum-bounds

@@ -9,7 +9,7 @@
 (declare-type StackTrace-continuation-set! (@mutator StackTrace::t continuation #t))
 (declare-type &StackTrace-continuation (@accessor StackTrace::t continuation #f))
 (declare-type &StackTrace-continuation-set! (@mutator StackTrace::t continuation #f))
-(declare-class Error::t (@class Error::t (StackTrace::t Exception::t) (StackTrace::t Exception::t object::t t::t) (message irritants where) (continuation message irritants where) :init! #f #f #f #f ((display-exception . Error::display-exception) (:init! . Error:::init!))))
+(declare-class Error::t (@class Error::t (StackTrace::t Exception::t) (StackTrace::t Exception::t object::t t::t) (message irritants where) (continuation message irritants where) :init! #f #f #f #f ((:init! . Error:::init!) (display-exception . Error::display-exception))))
 (declare-type Error? (@predicate Error::t))
 (declare-type make-Error (@constructor Error::t))
 (declare-type Error-message (@accessor Error::t message #t))

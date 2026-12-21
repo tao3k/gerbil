@@ -537,6 +537,23 @@ package: gerbil/core
   ;; Save the key once, including for clauses that pass it to a receiver. ~case
   ;; separates the datums from their bodies and chooses a dispatch strategy
   ;; based on the number and kinds of datums.
+  ;; The datums of case are compared where the program runs, so what is a fixnum or an
+  ;; immediate object depends on the target, not on this Gerbil: js has 30-bit fixnums,
+  ;; and its flonums are never immediate. Portable code (gxc -portable, -portable-fixnums)
+  ;; may also run on 32-bit C, so it only has the fixnums of every target.
+  (begin-syntax
+    (define (target-fixnum? x)
+      (if (or (compilation-target? js) (current-portable-fixnums?))
+        (portable-fixnum? x)
+        (fixnum? x)))
+
+    (define (case-eq-datum? x)
+      (or (symbol? x)
+          (keyword? x)
+          (if (number? x)
+            (target-fixnum? x)
+            (immediate? x)))))
+
   (defrules case ()
     ((_ expr clause ...)
      (let ($e expr)
@@ -599,16 +616,10 @@ package: gerbil/core
       (andmap (lambda% (lst) (andmap char? lst)) datums))
 
     (define (fixnum-datums? datums)
-      (andmap (lambda% (lst) (andmap fixnum? lst)) datums))
+      (andmap (lambda% (lst) (andmap target-fixnum? lst)) datums))
 
     (define (eq-datums? datums)
-      (andmap (lambda% (lst)
-                (andmap (lambda% (x)
-                          (or (symbol? x)
-                              (keyword? x)
-                              (immediate? x)))
-                        lst))
-              datums))
+      (andmap (lambda% (lst) (andmap case-eq-datum? lst)) datums))
 
     (define (generate-simple-case e datums dispatch default)
       (with-syntax ((e e))
@@ -644,25 +655,31 @@ package: gerbil/core
                     (lp (cdr rest)))))
             #f))))
 
-    ;; Find a modulus with no collisions among the clause datums. Other inputs
-    ;; can still hit an occupied entry, so the generated code must compare the
-    ;; key with the stored datum before using its index.
+    ;; Equal hashes collide for every modulus. Distinct hashes may still need
+    ;; an impractically large table. In either case use ordinary comparisons.
     (define (generate-hash-dispatch-table indexes hash-e)
-      (let lp ((len (*  2 (length indexes))))
-        (let* ((hs (map (lambda% (x) (hash-e (car x))) indexes))
-               (xs (map (lambda% (h) (fxmodulo h len)) hs)))
-          (if (duplicate-indexes? xs)
-            (if (< len 131072)
-              (lp (quotient (fx* len 3) 2))
-              (raise-syntax-error #f "Cannot create perfect dispatch table" stx indexes))
-            (let (tab (make-vector len #f))
-              (for-each (lambda% (entry x) (vector-set! tab x entry))
-                        indexes xs)
-              tab)))))
+      (let (hs (map (lambda% (x) (hash-e (car x))) indexes))
+        (and (not (duplicate-indexes? hs))
+             (let lp ((len (* 2 (length indexes))))
+               (and (<= len 131072)
+                    (let (xs (map (lambda% (h) (fxmodulo h len)) hs))
+                      (if (duplicate-indexes? xs)
+                        (lp (quotient (fx* len 3) 2))
+                        (let (tab (make-vector len #f))
+                          (for-each (lambda% (entry x) (vector-set! tab x entry))
+                                    indexes xs)
+                          tab))))))))
+
+    ;; Other inputs can hit an occupied entry, so each generator still compares
+    ;; the key with the stored datum before using its index.
+    (define (generate-hash-dispatch e datums dispatch default hash-e generate)
+      (let (tab (generate-hash-dispatch-table (datum-dispatch-index datums) hash-e))
+        (if tab
+          (generate tab)
+          (generate-simple-case e datums dispatch default))))
 
     (define (generate-symbolic-dispatch e datums dispatch default)
-      (let* ((indexes (datum-dispatch-index datums))
-             (tab (generate-hash-dispatch-table indexes symbol-hash)))
+      (define (generate tab)
         (if (= (length dispatch) 1)
           (let (tab (vector-map (lambda% (x) (and x (car x))) tab))
             (with-syntax ((e e)
@@ -701,7 +718,8 @@ package: gerbil/core
                           (~case-dispatch x dispatch ...))
                         (E))
                       (E)))
-                  (E)))))))
+                  (E))))))
+      (generate-hash-dispatch e datums dispatch default symbol-hash generate))
 
     (define (max-char datums)
       (foldl (lambda% (lst r) (foldl (lambda% (char r) (max (char->integer char) r))
@@ -777,8 +795,7 @@ package: gerbil/core
         (generate-char-dispatch/hash e datums dispatch default)))
 
     (define (generate-char-dispatch/hash e datums dispatch default)
-      (let* ((indexes (datum-dispatch-index datums))
-             (tab (generate-hash-dispatch-table indexes char->integer)))
+      (define (generate tab)
         (with-syntax ((e e)
                       (E (genident'default))
                       (t (genident'table))
@@ -798,7 +815,8 @@ package: gerbil/core
                         (~case-dispatch x dispatch ...))
                       (E))
                     (E)))
-                (E))))))
+                (E)))))
+      (generate-hash-dispatch e datums dispatch default char->integer generate))
 
     (define (min-fixnum datums)
       (foldl (lambda% (lst r) (foldl min r lst))
@@ -846,8 +864,7 @@ package: gerbil/core
         (generate-fixnum-dispatch/hash e datums dispatch default)))
 
     (define (generate-fixnum-dispatch/hash e datums dispatch default)
-      (let* ((indexes (datum-dispatch-index datums))
-             (tab (generate-hash-dispatch-table indexes values)))
+      (define (generate tab)
         (with-syntax ((e e)
                       (E (genident'default))
                       (t (genident'table))
@@ -866,15 +883,12 @@ package: gerbil/core
                         (~case-dispatch x dispatch ...))
                       (E))
                     (E)))
-                (E))))))
+                (E)))))
+      (generate-hash-dispatch e datums dispatch default values generate))
 
     (define (generate-generic-dispatch e datums dispatch default)
-      (let* (((values hash-e hashf eqf)
-              (if (eq-datums? datums)
-                (values eq?-hash 'eq?-hash 'eq?)
-                (values equal?-hash 'equal?-hash 'equal?)))
-             (indexes (datum-dispatch-index datums))
-             (tab (generate-hash-dispatch-table indexes hash-e)))
+      (define eq-only? (eq-datums? datums))
+      (define (generate tab)
         (with-syntax ((e e)
                       (E (genident 'default))
                       (t (genident 'table))
@@ -882,8 +896,8 @@ package: gerbil/core
                       (default default)
                       (tab tab)
                       (tablen (vector-length tab))
-                      (hashf hashf)
-                      (eqf eqf))
+                      (hashf (if eq-only? 'eq?-hash 'equal?-hash))
+                      (eqf (if eq-only? 'eq? 'equal?)))
           #'(let ((E (lambda () default))
                   (t (quote tab)))
               (let* ((h (hashf e))
@@ -894,7 +908,9 @@ package: gerbil/core
                     (let (x (##cdr q))
                       (~case-dispatch x dispatch ...))
                     (E))
-                  (E)))))))
+                  (E))))))
+      (generate-hash-dispatch e datums dispatch default
+                              (if eq-only? eq?-hash equal?-hash) generate))
 
     (syntax-case stx ()
       ((_ e clause ...)
@@ -912,6 +928,10 @@ package: gerbil/core
            (generate-simple-case #'e datums dispatch default))
           ((symbolic-datums? datums)
            (generate-symbolic-dispatch #'e datums dispatch default))
+          ((or (not (compilation-target? C)) (current-portable-fixnums?))
+           ;; A table built with the host's hashes may miss on the target.
+           ;; Even on C, a host fixnum can be a bignum on a 32-bit build.
+           (generate-simple-case #'e datums dispatch default))
           (else
            (generate-generic-dispatch #'e datums dispatch default)))))))
 
@@ -922,9 +942,7 @@ package: gerbil/core
       ((_ datum e)
        (let (datum-e (stx-e #'datum))
          (cond
-          ((or (symbol? datum-e)
-               (keyword? datum-e)
-               (immediate? datum-e))
+          ((case-eq-datum? datum-e)
            #'(eq? 'datum e))
           ((number? datum-e)
            #'(eqv? 'datum e))

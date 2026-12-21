@@ -79,6 +79,13 @@ namespace: gerbil/core/sugar
                    (%#define-syntax
                     defvalues
                     |gerbil/core/sugar~Sugar-2[:0:]#defvalues|)
+                   (%#begin-syntax
+                    (%#define-runtime
+                     target-fixnum?
+                     |gerbil/core/sugar~Sugar-2[1]#target-fixnum?|)
+                    (%#define-runtime
+                     case-eq-datum?
+                     |gerbil/core/sugar~Sugar-2[1]#case-eq-datum?|))
                    (%#define-syntax case |gerbil/core/sugar~Sugar-2[:0:]#case|)
                    (%#define-syntax
                     ~case

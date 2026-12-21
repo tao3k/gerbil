@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |[1]#_g228034_|
+  (define |[1]#_g228725_|
     (##structure
      gx#syntax-quote::t
      'List
@@ -8,7 +8,7 @@
      (gx#import-module '(:gerbil/core/contract TypeReference))
      '()
      #f))
-  (define |[1]#_g228035_|
+  (define |[1]#_g228726_|
     (##structure
      gx#syntax-quote::t
      ':t
@@ -16,7 +16,7 @@
      (gx#import-module '(:gerbil/core/mop MOP-system-classes))
      '()
      #f))
-  (define |[1]#_g228036_|
+  (define |[1]#_g228727_|
     (##structure
      gx#syntax-quote::t
      ':string
@@ -28,9 +28,9 @@
     (define gerbil/runtime/loader~0~types#__load-path
       (gerbil/core/contract~TypeInfo#make-type-application-info
        '|gerbil/core/contract~TypeReference[:0:]#List|
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g228034_|)
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g228035_|)
-       (list (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g228036_|))))
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g228725_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g228726_|)
+       (list (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g228727_|))))
     (define gerbil/runtime/loader~0~types#load-path
       (gerbil/core/contract~TypeInfo#restore-signature
        '((() (List :string)))
@@ -49,6 +49,32 @@
     (define gerbil/runtime/loader~0~types#load-module
       (gerbil/core/contract~TypeInfo#restore-signature
        '((((modpath required #f (: :string))) #f))
+       '#t
+       'lambda))
+    (define gerbil/runtime/loader~0~types#load-module-from-file
+      (gerbil/core/contract~TypeInfo#restore-signature
+       '((((modpath required #f (: :string))
+           (path required #f (: :string))
+           (linker optional linker: (:? :string)))
+          #f))
+       '#t
+       'lambda))
+    (define gerbil/runtime/loader~0~types#reload-module-from-file
+      (gerbil/core/contract~TypeInfo#restore-signature
+       '((((modpath required #f (: :string))
+           (path required #f (: :string))
+           (linker optional linker: (:? :string)))
+          #f))
+       '#t
+       'lambda))
+    (define gerbil/runtime/loader~0~types#__load-module-from-path
+      (gerbil/core/contract~TypeInfo#restore-signature
+       '((((modpath required #f ())
+           (path required #f ())
+           (linker required #f ())
+           (reload? optional #f ())
+           (fetch? optional #f ()))
+          #f))
        '#t
        'lambda))
     (define gerbil/runtime/loader~0~types#reload-module!

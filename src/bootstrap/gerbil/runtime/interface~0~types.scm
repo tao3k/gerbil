@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |[1]#_g205471_|
+  (define |[1]#_g205722_|
     (##structure
      gx#syntax-quote::t
      'CastError
@@ -8,7 +8,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g205472_|
+  (define |[1]#_g205723_|
     (##structure
      gx#syntax-quote::t
      'interface-instance
@@ -16,7 +16,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g205473_|
+  (define |[1]#_g205724_|
     (##structure
      gx#syntax-quote::t
      'interface-descriptor
@@ -24,7 +24,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g205474_|
+  (define |[1]#_g205725_|
     (##structure
      gx#syntax-quote::t
      'prototype-table
@@ -36,119 +36,119 @@
     (define gerbil/runtime/interface~0~types#CastError?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        '#f
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#CastError-continuation
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'continuation
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#CastError-message
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'message
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#CastError-irritants
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'irritants
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#CastError-where
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'where
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#CastError-continuation-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'continuation
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#CastError-message-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'message
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#CastError-irritants-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'irritants
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#CastError-where-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'where
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#&CastError-continuation
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'continuation
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&CastError-message
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'message
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&CastError-irritants
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'irritants
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&CastError-where
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'where
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&CastError-continuation-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'continuation
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&CastError-message-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'message
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&CastError-irritants-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'irritants
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&CastError-where-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205471_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205722_|)
        'where
        '#f
        '#f))
@@ -163,196 +163,196 @@
     (define gerbil/runtime/interface~0~types#interface-instance?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205472_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205723_|)
        '#f
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#interface-instance-object
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205472_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205723_|)
        'object
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#interface-instance-object-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205472_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205723_|)
        'object
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#&interface-instance-object
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205472_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205723_|)
        'object
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&interface-instance-object-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205472_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205723_|)
        'object
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#interface-descriptor?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        '#f
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#interface-descriptor-type
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'type
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#interface-descriptor-methods
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'methods
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#interface-descriptor-index
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'index
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#interface-descriptor-type-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'type
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#interface-descriptor-methods-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'methods
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#interface-descriptor-unchecked-index-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'index
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#&interface-descriptor-type
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'type
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&interface-descriptor-methods
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'methods
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&interface-descriptor-index
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'index
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&interface-descriptor-type-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'type
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&interface-descriptor-methods-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'methods
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&interface-descriptor-unchecked-index-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'index
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#interface-descriptor-index-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205473_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205724_|)
        'index
        '#t
        '#t))
     (define gerbil/runtime/interface~0~types#prototype-table?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205474_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205725_|)
        '#f
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#prototype-table-lock
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205474_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205725_|)
        'lock
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#prototype-table-table
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205474_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205725_|)
        'table
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#prototype-table-lock-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205474_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205725_|)
        'lock
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#prototype-table-table-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205474_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205725_|)
        'table
        '#t
        '#f))
     (define gerbil/runtime/interface~0~types#&prototype-table-lock
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205474_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205725_|)
        'lock
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&prototype-table-table
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205474_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205725_|)
        'table
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&prototype-table-lock-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205474_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205725_|)
        'lock
        '#f
        '#f))
     (define gerbil/runtime/interface~0~types#&prototype-table-table-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205474_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |[1]#_g205725_|)
        'table
        '#f
        '#f))

@@ -1970,7 +1970,8 @@ namespace: gxc
        (alet (main-type (optimizer-lookup-type main))
          {main-type.return-type ctx stx (extract-keyword-args args)}))
       ((? !procedure? proc)
-       {proc.return-type proc ctx stx (extract-keyword-args args)}))))
+       {proc.return-type ctx stx (extract-keyword-args args)})
+      (else #f))))
 
 ;; Resolve the same keyword target but let it account for the open argument tail
 ;; when computing the result.
@@ -1981,7 +1982,8 @@ namespace: gxc
        (alet (main-type (optimizer-lookup-type main))
          {main-type.apply-return-type ctx stx (extract-keyword-args args)}))
       ((? !procedure? proc)
-       {proc.apply-return-type proc ctx stx (extract-keyword-args args)}))))
+       {proc.apply-return-type ctx stx (extract-keyword-args args)})
+      (else #f))))
 
 (def (extract-keyword-args args)
   (let loop ((rest args) (result []))

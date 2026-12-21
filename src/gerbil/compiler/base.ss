@@ -63,7 +63,10 @@ namespace: gxc
 ;; The generated bootstrap is distributed as Scheme for both 32- and 64-bit
 ;; Gambit. A future cross target can supply its bounds at the same boundary.
 (def native-fixnum-bounds (cons (##least-fixnum) (##greatest-fixnum)))
-(def portable-fixnum-bounds '(-536870912 . 536870911))
+(extern namespace: #f macro-max-fixnum32)
+(def portable-fixnum-bounds
+  (let (max (macro-max-fixnum32))
+    (cons (fxnot max) max)))
 (def current-compile-fixnum-bounds (make-parameter native-fixnum-bounds))
 
 (def (compile-target-fixnum? n)

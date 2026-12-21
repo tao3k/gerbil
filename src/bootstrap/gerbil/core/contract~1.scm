@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |gerbil/core/contract~TypeInfo[1]#_g157705_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157934_|
     (##structure
      gx#syntax-quote::t
      'interface-info
@@ -8,7 +8,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157706_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157935_|
     (##structure
      gx#syntax-quote::t
      'runtime-type-info
@@ -16,7 +16,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157707_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157936_|
     (##structure
      gx#syntax-quote::t
      'interface-info::t
@@ -24,7 +24,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157708_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157937_|
     (##structure
      gx#syntax-quote::t
      'make-interface-info
@@ -32,7 +32,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157709_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157938_|
     (##structure
      gx#syntax-quote::t
      'interface-info?
@@ -40,7 +40,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157710_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157939_|
     (##structure
      gx#syntax-quote::t
      'interface-info-namespace
@@ -48,7 +48,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157711_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157940_|
     (##structure
      gx#syntax-quote::t
      'interface-info-interface-mixin
@@ -56,7 +56,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157712_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157941_|
     (##structure
      gx#syntax-quote::t
      'interface-info-interface-methods
@@ -64,7 +64,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157713_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157942_|
     (##structure
      gx#syntax-quote::t
      'interface-info-interface-precedence-list
@@ -72,7 +72,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157714_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157943_|
     (##structure
      gx#syntax-quote::t
      'interface-info-interface-descriptor
@@ -80,7 +80,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157715_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157944_|
     (##structure
      gx#syntax-quote::t
      'interface-info-instance-constructor
@@ -88,7 +88,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157716_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157945_|
     (##structure
      gx#syntax-quote::t
      'interface-info-instance-try-constructor
@@ -96,7 +96,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157717_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157946_|
     (##structure
      gx#syntax-quote::t
      'interface-info-instance-predicate
@@ -104,7 +104,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157718_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157947_|
     (##structure
      gx#syntax-quote::t
      'interface-info-instance-satisfies-predicate
@@ -112,7 +112,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157719_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157948_|
     (##structure
      gx#syntax-quote::t
      'interface-info-implementation-methods
@@ -120,7 +120,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157720_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157949_|
     (##structure
      gx#syntax-quote::t
      'interface-info-unchecked-implementation-methods
@@ -128,7 +128,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157721_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157950_|
     (##structure
      gx#syntax-quote::t
      'interface-info-implementation-macros
@@ -136,7 +136,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157722_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157951_|
     (##structure
      gx#syntax-quote::t
      'interface-info-unchecked-implementation-macros
@@ -144,7 +144,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157723_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157952_|
     (##structure
      gx#syntax-quote::t
      'interface-info-prototype-call-macros
@@ -152,7 +152,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157724_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157953_|
     (##structure
      gx#syntax-quote::t
      'interface-info-id
@@ -160,7 +160,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157725_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157954_|
     (##structure
      gx#syntax-quote::t
      'interface-info-name
@@ -168,7 +168,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157726_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157955_|
     (##structure
      gx#syntax-quote::t
      'interface-info-type-descriptor
@@ -176,7 +176,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157727_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157956_|
     (##structure
      gx#syntax-quote::t
      'interface-info-type-identifier
@@ -184,7 +184,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157728_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157957_|
     (##structure
      gx#syntax-quote::t
      'interface-info-namespace-set!
@@ -192,7 +192,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157729_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157958_|
     (##structure
      gx#syntax-quote::t
      'interface-info-interface-mixin-set!
@@ -200,7 +200,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157730_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157959_|
     (##structure
      gx#syntax-quote::t
      'interface-info-interface-methods-set!
@@ -208,7 +208,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157731_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157960_|
     (##structure
      gx#syntax-quote::t
      'interface-info-interface-precedence-list-set!
@@ -216,7 +216,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157732_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157961_|
     (##structure
      gx#syntax-quote::t
      'interface-info-interface-descriptor-set!
@@ -224,7 +224,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157733_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157962_|
     (##structure
      gx#syntax-quote::t
      'interface-info-instance-constructor-set!
@@ -232,7 +232,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157734_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157963_|
     (##structure
      gx#syntax-quote::t
      'interface-info-instance-try-constructor-set!
@@ -240,7 +240,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157735_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157964_|
     (##structure
      gx#syntax-quote::t
      'interface-info-instance-predicate-set!
@@ -248,7 +248,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157736_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157965_|
     (##structure
      gx#syntax-quote::t
      'interface-info-instance-satisfies-predicate-set!
@@ -256,7 +256,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157737_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157966_|
     (##structure
      gx#syntax-quote::t
      'interface-info-implementation-methods-set!
@@ -264,7 +264,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157738_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157967_|
     (##structure
      gx#syntax-quote::t
      'interface-info-unchecked-implementation-methods-set!
@@ -272,7 +272,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157739_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157968_|
     (##structure
      gx#syntax-quote::t
      'interface-info-implementation-macros-set!
@@ -280,7 +280,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157740_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157969_|
     (##structure
      gx#syntax-quote::t
      'interface-info-unchecked-implementation-macros-set!
@@ -288,7 +288,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157741_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157970_|
     (##structure
      gx#syntax-quote::t
      'interface-info-prototype-call-macros-set!
@@ -296,7 +296,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157742_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157971_|
     (##structure
      gx#syntax-quote::t
      'interface-info-id-set!
@@ -304,7 +304,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157743_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157972_|
     (##structure
      gx#syntax-quote::t
      'interface-info-name-set!
@@ -312,7 +312,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157744_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157973_|
     (##structure
      gx#syntax-quote::t
      'interface-info-type-descriptor-set!
@@ -320,7 +320,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157745_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157974_|
     (##structure
      gx#syntax-quote::t
      'interface-info-type-identifier-set!
@@ -328,7 +328,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157746_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157975_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-namespace
@@ -336,7 +336,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157747_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157976_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-interface-mixin
@@ -344,7 +344,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157748_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157977_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-interface-methods
@@ -352,7 +352,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157749_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157978_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-interface-precedence-list
@@ -360,7 +360,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157750_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157979_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-interface-descriptor
@@ -368,7 +368,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157751_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157980_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-instance-constructor
@@ -376,7 +376,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157752_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157981_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-instance-try-constructor
@@ -384,7 +384,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157753_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157982_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-instance-predicate
@@ -392,7 +392,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157754_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157983_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-instance-satisfies-predicate
@@ -400,7 +400,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157755_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157984_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-implementation-methods
@@ -408,7 +408,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157756_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157985_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-unchecked-implementation-methods
@@ -416,7 +416,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157757_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157986_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-implementation-macros
@@ -424,7 +424,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157758_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157987_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-unchecked-implementation-macros
@@ -432,7 +432,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157759_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157988_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-prototype-call-macros
@@ -440,7 +440,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157760_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157989_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-id
@@ -448,7 +448,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157761_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157990_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-name
@@ -456,7 +456,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157762_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157991_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-type-descriptor
@@ -464,7 +464,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157763_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157992_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-type-identifier
@@ -472,7 +472,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157764_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157993_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-namespace-set!
@@ -480,7 +480,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157765_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157994_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-interface-mixin-set!
@@ -488,7 +488,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157766_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157995_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-interface-methods-set!
@@ -496,7 +496,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157767_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157996_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-interface-precedence-list-set!
@@ -504,7 +504,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157768_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157997_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-interface-descriptor-set!
@@ -512,7 +512,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157769_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157998_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-instance-constructor-set!
@@ -520,7 +520,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157770_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g157999_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-instance-try-constructor-set!
@@ -528,7 +528,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157771_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158000_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-instance-predicate-set!
@@ -536,7 +536,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157772_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158001_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-instance-satisfies-predicate-set!
@@ -544,7 +544,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157773_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158002_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-implementation-methods-set!
@@ -552,7 +552,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157774_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158003_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-unchecked-implementation-methods-set!
@@ -560,7 +560,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157775_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158004_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-implementation-macros-set!
@@ -568,7 +568,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157776_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158005_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-unchecked-implementation-macros-set!
@@ -576,7 +576,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157777_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158006_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-prototype-call-macros-set!
@@ -584,7 +584,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157778_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158007_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-id-set!
@@ -592,7 +592,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157779_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158008_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-name-set!
@@ -600,7 +600,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157780_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158009_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-type-descriptor-set!
@@ -608,7 +608,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157781_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158010_|
     (##structure
      gx#syntax-quote::t
      '&interface-info-type-identifier-set!
@@ -616,7 +616,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157782_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158011_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info
@@ -624,7 +624,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157783_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158012_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info::t
@@ -632,7 +632,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157784_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158013_|
     (##structure
      gx#syntax-quote::t
      'make-template-interface-info
@@ -640,7 +640,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157785_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158014_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info?
@@ -648,7 +648,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157786_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158015_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-method-signatures
@@ -656,7 +656,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157787_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158016_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-namespace
@@ -664,7 +664,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157788_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158017_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-interface-mixin
@@ -672,7 +672,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157789_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158018_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-interface-methods
@@ -680,7 +680,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157790_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158019_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-interface-precedence-list
@@ -688,7 +688,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157791_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158020_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-interface-descriptor
@@ -696,7 +696,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157792_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158021_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-instance-constructor
@@ -704,7 +704,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157793_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158022_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-instance-try-constructor
@@ -712,7 +712,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157794_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158023_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-instance-predicate
@@ -720,7 +720,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157795_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158024_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-instance-satisfies-predicate
@@ -728,7 +728,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157796_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158025_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-implementation-methods
@@ -736,7 +736,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157797_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158026_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-unchecked-implementation-methods
@@ -744,7 +744,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157798_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158027_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-implementation-macros
@@ -752,7 +752,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157799_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158028_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-unchecked-implementation-macros
@@ -760,7 +760,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157800_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158029_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-prototype-call-macros
@@ -768,7 +768,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157801_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158030_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-id
@@ -776,7 +776,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157802_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158031_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-name
@@ -784,7 +784,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157803_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158032_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-type-descriptor
@@ -792,7 +792,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157804_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158033_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-type-identifier
@@ -800,7 +800,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157805_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158034_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-method-signatures-set!
@@ -808,7 +808,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157806_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158035_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-namespace-set!
@@ -816,7 +816,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157807_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158036_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-interface-mixin-set!
@@ -824,7 +824,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157808_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158037_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-interface-methods-set!
@@ -832,7 +832,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157809_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158038_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-interface-precedence-list-set!
@@ -840,7 +840,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157810_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158039_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-interface-descriptor-set!
@@ -848,7 +848,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157811_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158040_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-instance-constructor-set!
@@ -856,7 +856,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157812_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158041_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-instance-try-constructor-set!
@@ -864,7 +864,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157813_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158042_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-instance-predicate-set!
@@ -872,7 +872,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157814_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158043_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-instance-satisfies-predicate-set!
@@ -880,7 +880,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157815_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158044_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-implementation-methods-set!
@@ -888,7 +888,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157816_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158045_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-unchecked-implementation-methods-set!
@@ -896,7 +896,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157817_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158046_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-implementation-macros-set!
@@ -904,7 +904,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157818_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158047_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-unchecked-implementation-macros-set!
@@ -912,7 +912,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157819_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158048_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-prototype-call-macros-set!
@@ -920,7 +920,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157820_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158049_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-id-set!
@@ -928,7 +928,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157821_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158050_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-name-set!
@@ -936,7 +936,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157822_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158051_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-type-descriptor-set!
@@ -944,7 +944,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157823_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158052_|
     (##structure
      gx#syntax-quote::t
      'template-interface-info-type-identifier-set!
@@ -952,7 +952,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157824_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158053_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-method-signatures
@@ -960,7 +960,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157825_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158054_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-namespace
@@ -968,7 +968,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157826_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158055_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-interface-mixin
@@ -976,7 +976,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157827_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158056_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-interface-methods
@@ -984,7 +984,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157828_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158057_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-interface-precedence-list
@@ -992,7 +992,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157829_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158058_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-interface-descriptor
@@ -1000,7 +1000,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157830_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158059_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-instance-constructor
@@ -1008,7 +1008,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157831_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158060_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-instance-try-constructor
@@ -1016,7 +1016,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157832_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158061_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-instance-predicate
@@ -1024,7 +1024,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157833_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158062_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-instance-satisfies-predicate
@@ -1032,7 +1032,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157834_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158063_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-implementation-methods
@@ -1040,7 +1040,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157835_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158064_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-unchecked-implementation-methods
@@ -1048,7 +1048,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157836_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158065_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-implementation-macros
@@ -1056,7 +1056,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157837_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158066_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-unchecked-implementation-macros
@@ -1064,7 +1064,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157838_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158067_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-prototype-call-macros
@@ -1072,7 +1072,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157839_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158068_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-id
@@ -1080,7 +1080,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157840_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158069_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-name
@@ -1088,7 +1088,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157841_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158070_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-type-descriptor
@@ -1096,7 +1096,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157842_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158071_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-type-identifier
@@ -1104,7 +1104,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157843_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158072_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-method-signatures-set!
@@ -1112,7 +1112,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157844_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158073_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-namespace-set!
@@ -1120,7 +1120,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157845_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158074_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-interface-mixin-set!
@@ -1128,7 +1128,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157846_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158075_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-interface-methods-set!
@@ -1136,7 +1136,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157847_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158076_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-interface-precedence-list-set!
@@ -1144,7 +1144,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157848_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158077_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-interface-descriptor-set!
@@ -1152,7 +1152,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157849_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158078_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-instance-constructor-set!
@@ -1160,7 +1160,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157850_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158079_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-instance-try-constructor-set!
@@ -1168,7 +1168,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157851_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158080_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-instance-predicate-set!
@@ -1176,7 +1176,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157852_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158081_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-instance-satisfies-predicate-set!
@@ -1184,7 +1184,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157853_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158082_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-implementation-methods-set!
@@ -1192,7 +1192,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157854_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158083_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-unchecked-implementation-methods-set!
@@ -1200,7 +1200,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157855_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158084_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-implementation-macros-set!
@@ -1208,7 +1208,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157856_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158085_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-unchecked-implementation-macros-set!
@@ -1216,7 +1216,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157857_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158086_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-prototype-call-macros-set!
@@ -1224,7 +1224,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157858_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158087_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-id-set!
@@ -1232,7 +1232,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157859_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158088_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-name-set!
@@ -1240,7 +1240,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157860_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158089_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-type-descriptor-set!
@@ -1248,7 +1248,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157861_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158090_|
     (##structure
      gx#syntax-quote::t
      '&template-interface-info-type-identifier-set!
@@ -1256,7 +1256,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157862_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158091_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info
@@ -1264,7 +1264,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157863_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158092_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info::t
@@ -1272,7 +1272,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157864_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158093_|
     (##structure
      gx#syntax-quote::t
      'make-instantiated-interface-info
@@ -1280,7 +1280,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157865_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158094_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info?
@@ -1288,7 +1288,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157866_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158095_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-namespace
@@ -1296,7 +1296,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157867_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158096_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-interface-mixin
@@ -1304,7 +1304,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157868_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158097_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-interface-methods
@@ -1312,7 +1312,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157869_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158098_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-interface-precedence-list
@@ -1320,7 +1320,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157870_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158099_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-interface-descriptor
@@ -1328,7 +1328,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157871_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158100_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-instance-constructor
@@ -1336,7 +1336,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157872_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158101_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-instance-try-constructor
@@ -1344,7 +1344,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157873_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158102_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-instance-predicate
@@ -1352,7 +1352,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157874_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158103_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-instance-satisfies-predicate
@@ -1360,7 +1360,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157875_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158104_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-implementation-methods
@@ -1368,7 +1368,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157876_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158105_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-unchecked-implementation-methods
@@ -1376,7 +1376,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157877_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158106_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-implementation-macros
@@ -1384,7 +1384,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157878_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158107_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-unchecked-implementation-macros
@@ -1392,7 +1392,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157879_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158108_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-prototype-call-macros
@@ -1400,7 +1400,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157880_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158109_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-id
@@ -1408,7 +1408,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157881_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158110_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-name
@@ -1416,7 +1416,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157882_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158111_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-type-descriptor
@@ -1424,7 +1424,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157883_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158112_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-type-identifier
@@ -1432,7 +1432,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157884_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158113_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-namespace-set!
@@ -1440,7 +1440,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157885_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158114_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-interface-mixin-set!
@@ -1448,7 +1448,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157886_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158115_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-interface-methods-set!
@@ -1456,7 +1456,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157887_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158116_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-interface-precedence-list-set!
@@ -1464,7 +1464,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157888_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158117_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-interface-descriptor-set!
@@ -1472,7 +1472,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157889_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158118_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-instance-constructor-set!
@@ -1480,7 +1480,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157890_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158119_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-instance-try-constructor-set!
@@ -1488,7 +1488,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157891_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158120_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-instance-predicate-set!
@@ -1496,7 +1496,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157892_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158121_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-instance-satisfies-predicate-set!
@@ -1504,7 +1504,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157893_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158122_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-implementation-methods-set!
@@ -1512,7 +1512,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157894_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158123_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-unchecked-implementation-methods-set!
@@ -1520,7 +1520,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157895_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158124_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-implementation-macros-set!
@@ -1528,7 +1528,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157896_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158125_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-unchecked-implementation-macros-set!
@@ -1536,7 +1536,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157897_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158126_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-prototype-call-macros-set!
@@ -1544,7 +1544,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157898_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158127_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-id-set!
@@ -1552,7 +1552,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157899_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158128_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-name-set!
@@ -1560,7 +1560,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157900_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158129_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-type-descriptor-set!
@@ -1568,7 +1568,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157901_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158130_|
     (##structure
      gx#syntax-quote::t
      'instantiated-interface-info-type-identifier-set!
@@ -1576,7 +1576,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157902_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158131_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-namespace
@@ -1584,7 +1584,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157903_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158132_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-interface-mixin
@@ -1592,7 +1592,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157904_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158133_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-interface-methods
@@ -1600,7 +1600,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157905_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158134_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-interface-precedence-list
@@ -1608,7 +1608,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157906_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158135_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-interface-descriptor
@@ -1616,7 +1616,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157907_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158136_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-instance-constructor
@@ -1624,7 +1624,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157908_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158137_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-instance-try-constructor
@@ -1632,7 +1632,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157909_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158138_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-instance-predicate
@@ -1640,7 +1640,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157910_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158139_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-instance-satisfies-predicate
@@ -1648,7 +1648,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157911_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158140_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-implementation-methods
@@ -1656,7 +1656,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157912_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158141_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-unchecked-implementation-methods
@@ -1664,7 +1664,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157913_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158142_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-implementation-macros
@@ -1672,7 +1672,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157914_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158143_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-unchecked-implementation-macros
@@ -1680,7 +1680,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157915_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158144_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-prototype-call-macros
@@ -1688,7 +1688,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157916_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158145_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-id
@@ -1696,7 +1696,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157917_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158146_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-name
@@ -1704,7 +1704,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157918_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158147_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-type-descriptor
@@ -1712,7 +1712,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157919_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158148_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-type-identifier
@@ -1720,7 +1720,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157920_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158149_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-namespace-set!
@@ -1728,7 +1728,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157921_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158150_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-interface-mixin-set!
@@ -1736,7 +1736,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157922_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158151_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-interface-methods-set!
@@ -1744,7 +1744,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157923_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158152_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-interface-precedence-list-set!
@@ -1752,7 +1752,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157924_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158153_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-interface-descriptor-set!
@@ -1760,7 +1760,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157925_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158154_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-instance-constructor-set!
@@ -1768,7 +1768,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157926_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158155_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-instance-try-constructor-set!
@@ -1776,7 +1776,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157927_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158156_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-instance-predicate-set!
@@ -1784,7 +1784,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157928_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158157_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-instance-satisfies-predicate-set!
@@ -1792,7 +1792,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157929_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158158_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-implementation-methods-set!
@@ -1800,7 +1800,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157930_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158159_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-unchecked-implementation-methods-set!
@@ -1808,7 +1808,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157931_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158160_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-implementation-macros-set!
@@ -1816,7 +1816,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157932_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158161_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-unchecked-implementation-macros-set!
@@ -1824,7 +1824,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157933_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158162_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-prototype-call-macros-set!
@@ -1832,7 +1832,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157934_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158163_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-id-set!
@@ -1840,7 +1840,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157935_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158164_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-name-set!
@@ -1848,7 +1848,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157936_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158165_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-type-descriptor-set!
@@ -1856,7 +1856,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157937_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158166_|
     (##structure
      gx#syntax-quote::t
      '&instantiated-interface-info-type-identifier-set!
@@ -1864,7 +1864,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157938_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158167_|
     (##structure
      gx#syntax-quote::t
      'procedure-type-info
@@ -1872,7 +1872,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157939_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158168_|
     (##structure
      gx#syntax-quote::t
      'procedure-type-info::t
@@ -1880,7 +1880,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157940_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158169_|
     (##structure
      gx#syntax-quote::t
      'make-procedure-type-info
@@ -1888,7 +1888,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157941_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158170_|
     (##structure
      gx#syntax-quote::t
      'procedure-type-info?
@@ -1896,7 +1896,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157942_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158171_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info
@@ -1904,7 +1904,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157943_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158172_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info::t
@@ -1912,7 +1912,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157944_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158173_|
     (##structure
      gx#syntax-quote::t
      'make-procedure-formal-info
@@ -1920,7 +1920,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157945_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158174_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info?
@@ -1928,7 +1928,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157946_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158175_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info-name
@@ -1936,7 +1936,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157947_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158176_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info-kind
@@ -1944,7 +1944,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157948_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158177_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info-keyword
@@ -1952,7 +1952,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157949_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158178_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info-contract
@@ -1960,7 +1960,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157950_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158179_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info-name-set!
@@ -1968,7 +1968,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157951_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158180_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info-kind-set!
@@ -1976,7 +1976,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157952_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158181_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info-keyword-set!
@@ -1984,7 +1984,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157953_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158182_|
     (##structure
      gx#syntax-quote::t
      'procedure-formal-info-contract-set!
@@ -1992,7 +1992,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157954_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158183_|
     (##structure
      gx#syntax-quote::t
      '&procedure-formal-info-name
@@ -2000,7 +2000,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157955_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158184_|
     (##structure
      gx#syntax-quote::t
      '&procedure-formal-info-kind
@@ -2008,7 +2008,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157956_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158185_|
     (##structure
      gx#syntax-quote::t
      '&procedure-formal-info-keyword
@@ -2016,7 +2016,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157957_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158186_|
     (##structure
      gx#syntax-quote::t
      '&procedure-formal-info-contract
@@ -2024,7 +2024,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157958_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158187_|
     (##structure
      gx#syntax-quote::t
      '&procedure-formal-info-name-set!
@@ -2032,7 +2032,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157959_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158188_|
     (##structure
      gx#syntax-quote::t
      '&procedure-formal-info-kind-set!
@@ -2040,7 +2040,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157960_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158189_|
     (##structure
      gx#syntax-quote::t
      '&procedure-formal-info-keyword-set!
@@ -2048,7 +2048,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157961_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158190_|
     (##structure
      gx#syntax-quote::t
      '&procedure-formal-info-contract-set!
@@ -2056,7 +2056,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157962_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158191_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info
@@ -2064,7 +2064,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157963_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158192_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info::t
@@ -2072,7 +2072,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157964_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158193_|
     (##structure
      gx#syntax-quote::t
      'make-predicate-formal-info
@@ -2080,7 +2080,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157965_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158194_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info?
@@ -2088,7 +2088,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157966_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158195_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info-helper
@@ -2096,7 +2096,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157967_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158196_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info-name
@@ -2104,7 +2104,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157968_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158197_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info-kind
@@ -2112,7 +2112,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157969_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158198_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info-keyword
@@ -2120,7 +2120,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157970_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158199_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info-contract
@@ -2128,7 +2128,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157971_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158200_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info-helper-set!
@@ -2136,7 +2136,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157972_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158201_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info-name-set!
@@ -2144,7 +2144,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157973_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158202_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info-kind-set!
@@ -2152,7 +2152,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157974_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158203_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info-keyword-set!
@@ -2160,7 +2160,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157975_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158204_|
     (##structure
      gx#syntax-quote::t
      'predicate-formal-info-contract-set!
@@ -2168,7 +2168,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157976_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158205_|
     (##structure
      gx#syntax-quote::t
      '&predicate-formal-info-helper
@@ -2176,7 +2176,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157977_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158206_|
     (##structure
      gx#syntax-quote::t
      '&predicate-formal-info-name
@@ -2184,7 +2184,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157978_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158207_|
     (##structure
      gx#syntax-quote::t
      '&predicate-formal-info-kind
@@ -2192,7 +2192,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157979_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158208_|
     (##structure
      gx#syntax-quote::t
      '&predicate-formal-info-keyword
@@ -2200,7 +2200,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157980_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158209_|
     (##structure
      gx#syntax-quote::t
      '&predicate-formal-info-contract
@@ -2208,7 +2208,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157981_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158210_|
     (##structure
      gx#syntax-quote::t
      '&predicate-formal-info-helper-set!
@@ -2216,7 +2216,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157982_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158211_|
     (##structure
      gx#syntax-quote::t
      '&predicate-formal-info-name-set!
@@ -2224,7 +2224,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157983_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158212_|
     (##structure
      gx#syntax-quote::t
      '&predicate-formal-info-kind-set!
@@ -2232,7 +2232,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157984_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158213_|
     (##structure
      gx#syntax-quote::t
      '&predicate-formal-info-keyword-set!
@@ -2240,7 +2240,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157985_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158214_|
     (##structure
      gx#syntax-quote::t
      '&predicate-formal-info-contract-set!
@@ -2248,7 +2248,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157986_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158215_|
     (##structure
      gx#syntax-quote::t
      'procedure-arm-info
@@ -2256,7 +2256,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157987_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158216_|
     (##structure
      gx#syntax-quote::t
      'procedure-arm-info::t
@@ -2264,7 +2264,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157988_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158217_|
     (##structure
      gx#syntax-quote::t
      'make-procedure-arm-info
@@ -2272,7 +2272,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157989_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158218_|
     (##structure
      gx#syntax-quote::t
      'procedure-arm-info?
@@ -2280,7 +2280,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157990_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158219_|
     (##structure
      gx#syntax-quote::t
      'procedure-arm-info-formals
@@ -2288,7 +2288,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157991_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158220_|
     (##structure
      gx#syntax-quote::t
      'procedure-arm-info-result
@@ -2296,7 +2296,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157992_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158221_|
     (##structure
      gx#syntax-quote::t
      'procedure-arm-info-formals-set!
@@ -2304,7 +2304,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157993_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158222_|
     (##structure
      gx#syntax-quote::t
      'procedure-arm-info-result-set!
@@ -2312,7 +2312,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157994_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158223_|
     (##structure
      gx#syntax-quote::t
      '&procedure-arm-info-formals
@@ -2320,7 +2320,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157995_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158224_|
     (##structure
      gx#syntax-quote::t
      '&procedure-arm-info-result
@@ -2328,7 +2328,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157996_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158225_|
     (##structure
      gx#syntax-quote::t
      '&procedure-arm-info-formals-set!
@@ -2336,7 +2336,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157997_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158226_|
     (##structure
      gx#syntax-quote::t
      '&procedure-arm-info-result-set!
@@ -2344,7 +2344,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157998_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158227_|
     (##structure
      gx#syntax-quote::t
      'lambda-type-info
@@ -2352,7 +2352,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g157999_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158228_|
     (##structure
      gx#syntax-quote::t
      'lambda-type-info::t
@@ -2360,7 +2360,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158000_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158229_|
     (##structure
      gx#syntax-quote::t
      'make-lambda-type-info
@@ -2368,7 +2368,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158001_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158230_|
     (##structure
      gx#syntax-quote::t
      'lambda-type-info?
@@ -2376,7 +2376,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158002_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158231_|
     (##structure
      gx#syntax-quote::t
      'lambda-type-info-arms
@@ -2384,7 +2384,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158003_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158232_|
     (##structure
      gx#syntax-quote::t
      'lambda-type-info-arms-set!
@@ -2392,7 +2392,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158004_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158233_|
     (##structure
      gx#syntax-quote::t
      '&lambda-type-info-arms
@@ -2400,7 +2400,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158005_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158234_|
     (##structure
      gx#syntax-quote::t
      '&lambda-type-info-arms-set!
@@ -2408,7 +2408,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158006_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158235_|
     (##structure
      gx#syntax-quote::t
      'fn-type-info
@@ -2416,7 +2416,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158007_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158236_|
     (##structure
      gx#syntax-quote::t
      'fn-type-info::t
@@ -2424,7 +2424,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158008_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158237_|
     (##structure
      gx#syntax-quote::t
      'make-fn-type-info
@@ -2432,7 +2432,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158009_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158238_|
     (##structure
      gx#syntax-quote::t
      'fn-type-info?
@@ -2440,7 +2440,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158010_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158239_|
     (##structure
      gx#syntax-quote::t
      'fn-type-info-arms
@@ -2448,7 +2448,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158011_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158240_|
     (##structure
      gx#syntax-quote::t
      'fn-type-info-arms-set!
@@ -2456,7 +2456,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158012_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158241_|
     (##structure
      gx#syntax-quote::t
      '&fn-type-info-arms
@@ -2464,7 +2464,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158013_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158242_|
     (##structure
      gx#syntax-quote::t
      '&fn-type-info-arms-set!
@@ -2472,7 +2472,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158014_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158243_|
     (##structure
      gx#syntax-quote::t
      'type-parameter-info
@@ -2480,7 +2480,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158015_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158244_|
     (##structure
      gx#syntax-quote::t
      'type-parameter-info::t
@@ -2488,7 +2488,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158016_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158245_|
     (##structure
      gx#syntax-quote::t
      'make-type-parameter-info
@@ -2496,7 +2496,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158017_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158246_|
     (##structure
      gx#syntax-quote::t
      'type-parameter-info?
@@ -2504,7 +2504,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158018_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158247_|
     (##structure
      gx#syntax-quote::t
      'variadic-parameter-info
@@ -2512,7 +2512,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158019_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158248_|
     (##structure
      gx#syntax-quote::t
      'variadic-parameter-info::t
@@ -2520,7 +2520,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158020_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158249_|
     (##structure
      gx#syntax-quote::t
      'make-variadic-parameter-info
@@ -2528,7 +2528,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158021_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158250_|
     (##structure
      gx#syntax-quote::t
      'variadic-parameter-info?
@@ -2536,7 +2536,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158022_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158251_|
     (##structure
      gx#syntax-quote::t
      'variadic-parameter-info-dots
@@ -2544,7 +2544,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158023_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158252_|
     (##structure
      gx#syntax-quote::t
      'variadic-parameter-info-dots-set!
@@ -2552,7 +2552,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158024_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158253_|
     (##structure
      gx#syntax-quote::t
      '&variadic-parameter-info-dots
@@ -2560,7 +2560,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158025_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158254_|
     (##structure
      gx#syntax-quote::t
      '&variadic-parameter-info-dots-set!
@@ -2568,7 +2568,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158026_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158255_|
     (##structure
      gx#syntax-quote::t
      'quantified-type-info
@@ -2576,7 +2576,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158027_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158256_|
     (##structure
      gx#syntax-quote::t
      'quantified-type-info::t
@@ -2584,7 +2584,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158028_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158257_|
     (##structure
      gx#syntax-quote::t
      'make-quantified-type-info
@@ -2592,7 +2592,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158029_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158258_|
     (##structure
      gx#syntax-quote::t
      'quantified-type-info?
@@ -2600,7 +2600,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158030_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158259_|
     (##structure
      gx#syntax-quote::t
      'quantified-type-info-bindings
@@ -2608,7 +2608,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158031_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158260_|
     (##structure
      gx#syntax-quote::t
      'quantified-type-info-signature
@@ -2616,7 +2616,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158032_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158261_|
     (##structure
      gx#syntax-quote::t
      'quantified-type-info-bindings-set!
@@ -2624,7 +2624,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158033_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158262_|
     (##structure
      gx#syntax-quote::t
      'quantified-type-info-signature-set!
@@ -2632,7 +2632,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158034_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158263_|
     (##structure
      gx#syntax-quote::t
      '&quantified-type-info-bindings
@@ -2640,7 +2640,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158035_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158264_|
     (##structure
      gx#syntax-quote::t
      '&quantified-type-info-signature
@@ -2648,7 +2648,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158036_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158265_|
     (##structure
      gx#syntax-quote::t
      '&quantified-type-info-bindings-set!
@@ -2656,7 +2656,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158037_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158266_|
     (##structure
      gx#syntax-quote::t
      '&quantified-type-info-signature-set!
@@ -2664,7 +2664,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158038_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158267_|
     (##structure
      gx#syntax-quote::t
      'scoped-signature
@@ -2672,7 +2672,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158039_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158268_|
     (##structure
      gx#syntax-quote::t
      'scoped-signature::t
@@ -2680,7 +2680,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158040_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158269_|
     (##structure
      gx#syntax-quote::t
      'make-scoped-signature
@@ -2688,7 +2688,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158041_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158270_|
     (##structure
      gx#syntax-quote::t
      'scoped-signature?
@@ -2696,7 +2696,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158042_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158271_|
     (##structure
      gx#syntax-quote::t
      'scoped-signature-bindings
@@ -2704,7 +2704,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158043_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158272_|
     (##structure
      gx#syntax-quote::t
      'scoped-signature-signature
@@ -2712,7 +2712,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158044_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158273_|
     (##structure
      gx#syntax-quote::t
      'scoped-signature-bindings-set!
@@ -2720,7 +2720,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158045_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158274_|
     (##structure
      gx#syntax-quote::t
      'scoped-signature-signature-set!
@@ -2728,7 +2728,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158046_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158275_|
     (##structure
      gx#syntax-quote::t
      '&scoped-signature-bindings
@@ -2736,7 +2736,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158047_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158276_|
     (##structure
      gx#syntax-quote::t
      '&scoped-signature-signature
@@ -2744,7 +2744,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158048_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158277_|
     (##structure
      gx#syntax-quote::t
      '&scoped-signature-bindings-set!
@@ -2752,7 +2752,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158049_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158278_|
     (##structure
      gx#syntax-quote::t
      '&scoped-signature-signature-set!
@@ -2760,7 +2760,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158050_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158279_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info
@@ -2768,7 +2768,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158051_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158280_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info::t
@@ -2776,7 +2776,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158052_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158281_|
     (##structure
      gx#syntax-quote::t
      'make-interface-method-type-info
@@ -2784,7 +2784,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158053_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158282_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info?
@@ -2792,7 +2792,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158054_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158283_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info-meta
@@ -2800,7 +2800,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158055_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158284_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info-method
@@ -2808,7 +2808,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158056_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158285_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info-checked?
@@ -2816,7 +2816,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158057_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158286_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info-extension?
@@ -2824,7 +2824,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158058_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158287_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info-arms
@@ -2832,7 +2832,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158059_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158288_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info-meta-set!
@@ -2840,7 +2840,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158060_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158289_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info-method-set!
@@ -2848,7 +2848,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158061_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158290_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info-checked?-set!
@@ -2856,7 +2856,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158062_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158291_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info-extension?-set!
@@ -2864,7 +2864,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158063_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158292_|
     (##structure
      gx#syntax-quote::t
      'interface-method-type-info-arms-set!
@@ -2872,7 +2872,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158064_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158293_|
     (##structure
      gx#syntax-quote::t
      '&interface-method-type-info-meta
@@ -2880,7 +2880,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158065_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158294_|
     (##structure
      gx#syntax-quote::t
      '&interface-method-type-info-method
@@ -2888,7 +2888,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158066_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158295_|
     (##structure
      gx#syntax-quote::t
      '&interface-method-type-info-checked?
@@ -2896,7 +2896,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158067_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158296_|
     (##structure
      gx#syntax-quote::t
      '&interface-method-type-info-extension?
@@ -2904,7 +2904,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158068_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158297_|
     (##structure
      gx#syntax-quote::t
      '&interface-method-type-info-arms
@@ -2912,7 +2912,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158069_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158298_|
     (##structure
      gx#syntax-quote::t
      '&interface-method-type-info-meta-set!
@@ -2920,7 +2920,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158070_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158299_|
     (##structure
      gx#syntax-quote::t
      '&interface-method-type-info-method-set!
@@ -2928,7 +2928,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158071_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158300_|
     (##structure
      gx#syntax-quote::t
      '&interface-method-type-info-checked?-set!
@@ -2936,7 +2936,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158072_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158301_|
     (##structure
      gx#syntax-quote::t
      '&interface-method-type-info-extension?-set!
@@ -2944,7 +2944,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158073_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158302_|
     (##structure
      gx#syntax-quote::t
      '&interface-method-type-info-arms-set!
@@ -2952,7 +2952,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158074_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158303_|
     (##structure
      gx#syntax-quote::t
      'type-macro
@@ -2960,7 +2960,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158075_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158304_|
     (##structure
      gx#syntax-quote::t
      'type-macro::t
@@ -2968,7 +2968,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158076_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158305_|
     (##structure
      gx#syntax-quote::t
      'make-type-macro
@@ -2976,7 +2976,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158077_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158306_|
     (##structure
      gx#syntax-quote::t
      'type-macro?
@@ -2984,7 +2984,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158078_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158307_|
     (##structure
      gx#syntax-quote::t
      'type-macro-transformer
@@ -2992,7 +2992,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158079_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158308_|
     (##structure
      gx#syntax-quote::t
      'type-macro-transformer-set!
@@ -3000,7 +3000,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158080_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158309_|
     (##structure
      gx#syntax-quote::t
      '&type-macro-transformer
@@ -3008,7 +3008,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158081_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158310_|
     (##structure
      gx#syntax-quote::t
      '&type-macro-transformer-set!
@@ -3016,7 +3016,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158082_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158311_|
     (##structure
      gx#syntax-quote::t
      'union-type-info
@@ -3024,7 +3024,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158083_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158312_|
     (##structure
      gx#syntax-quote::t
      'union-type-info::t
@@ -3032,7 +3032,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158084_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158313_|
     (##structure
      gx#syntax-quote::t
      'make-union-type-info
@@ -3040,7 +3040,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158085_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158314_|
     (##structure
      gx#syntax-quote::t
      'union-type-info?
@@ -3048,7 +3048,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158086_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158315_|
     (##structure
      gx#syntax-quote::t
      'union-type-info-members
@@ -3056,7 +3056,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158087_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158316_|
     (##structure
      gx#syntax-quote::t
      'union-type-info-members-set!
@@ -3064,7 +3064,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158088_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158317_|
     (##structure
      gx#syntax-quote::t
      '&union-type-info-members
@@ -3072,7 +3072,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158089_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158318_|
     (##structure
      gx#syntax-quote::t
      '&union-type-info-members-set!
@@ -3080,7 +3080,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158090_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158319_|
     (##structure
      gx#syntax-quote::t
      'values-type-info
@@ -3088,7 +3088,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158091_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158320_|
     (##structure
      gx#syntax-quote::t
      'values-type-info::t
@@ -3096,7 +3096,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158092_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158321_|
     (##structure
      gx#syntax-quote::t
      'make-values-type-info
@@ -3104,7 +3104,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158093_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158322_|
     (##structure
      gx#syntax-quote::t
      'values-type-info?
@@ -3112,7 +3112,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158094_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158323_|
     (##structure
      gx#syntax-quote::t
      'values-type-info-components
@@ -3120,7 +3120,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158095_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158324_|
     (##structure
      gx#syntax-quote::t
      'values-type-info-components-set!
@@ -3128,7 +3128,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158096_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158325_|
     (##structure
      gx#syntax-quote::t
      '&values-type-info-components
@@ -3136,7 +3136,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158097_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158326_|
     (##structure
      gx#syntax-quote::t
      '&values-type-info-components-set!
@@ -3144,7 +3144,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158098_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158327_|
     (##structure
      gx#syntax-quote::t
      'type-operation
@@ -3152,7 +3152,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158099_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158328_|
     (##structure
      gx#syntax-quote::t
      'type-operation::t
@@ -3160,7 +3160,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158100_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158329_|
     (##structure
      gx#syntax-quote::t
      'make-type-operation
@@ -3168,7 +3168,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158101_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158330_|
     (##structure
      gx#syntax-quote::t
      'type-operation?
@@ -3176,7 +3176,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158102_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158331_|
     (##structure
      gx#syntax-quote::t
      'type-operation-operator
@@ -3184,7 +3184,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158103_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158332_|
     (##structure
      gx#syntax-quote::t
      'type-operation-arity
@@ -3192,7 +3192,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158104_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158333_|
     (##structure
      gx#syntax-quote::t
      'type-operation-receiver
@@ -3200,7 +3200,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158105_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158334_|
     (##structure
      gx#syntax-quote::t
      'type-operation-value
@@ -3208,7 +3208,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158106_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158335_|
     (##structure
      gx#syntax-quote::t
      'type-operation-component
@@ -3216,7 +3216,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158107_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158336_|
     (##structure
      gx#syntax-quote::t
      'type-operation-operator-set!
@@ -3224,7 +3224,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158108_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158337_|
     (##structure
      gx#syntax-quote::t
      'type-operation-arity-set!
@@ -3232,7 +3232,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158109_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158338_|
     (##structure
      gx#syntax-quote::t
      'type-operation-receiver-set!
@@ -3240,7 +3240,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158110_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158339_|
     (##structure
      gx#syntax-quote::t
      'type-operation-value-set!
@@ -3248,7 +3248,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158111_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158340_|
     (##structure
      gx#syntax-quote::t
      'type-operation-component-set!
@@ -3256,7 +3256,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158112_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158341_|
     (##structure
      gx#syntax-quote::t
      '&type-operation-operator
@@ -3264,7 +3264,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158113_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158342_|
     (##structure
      gx#syntax-quote::t
      '&type-operation-arity
@@ -3272,7 +3272,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158114_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158343_|
     (##structure
      gx#syntax-quote::t
      '&type-operation-receiver
@@ -3280,7 +3280,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158115_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158344_|
     (##structure
      gx#syntax-quote::t
      '&type-operation-value
@@ -3288,7 +3288,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158116_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158345_|
     (##structure
      gx#syntax-quote::t
      '&type-operation-component
@@ -3296,7 +3296,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158117_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158346_|
     (##structure
      gx#syntax-quote::t
      '&type-operation-operator-set!
@@ -3304,7 +3304,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158118_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158347_|
     (##structure
      gx#syntax-quote::t
      '&type-operation-arity-set!
@@ -3312,7 +3312,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158119_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158348_|
     (##structure
      gx#syntax-quote::t
      '&type-operation-receiver-set!
@@ -3320,7 +3320,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158120_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158349_|
     (##structure
      gx#syntax-quote::t
      '&type-operation-value-set!
@@ -3328,7 +3328,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158121_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158350_|
     (##structure
      gx#syntax-quote::t
      '&type-operation-component-set!
@@ -3336,7 +3336,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158122_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158351_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info
@@ -3344,7 +3344,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158123_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158352_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info::t
@@ -3352,7 +3352,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158124_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158353_|
     (##structure
      gx#syntax-quote::t
      'make-type-constructor-info
@@ -3360,7 +3360,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158125_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158354_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info?
@@ -3368,7 +3368,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158126_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158355_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-name
@@ -3376,7 +3376,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158127_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158356_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-arity
@@ -3384,7 +3384,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158128_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158357_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-runtime
@@ -3392,7 +3392,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158129_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158358_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-predicate
@@ -3400,7 +3400,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158130_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158359_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-reduction
@@ -3408,7 +3408,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158131_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158360_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-operations
@@ -3416,7 +3416,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158132_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158361_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-name-set!
@@ -3424,7 +3424,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158133_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158362_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-arity-set!
@@ -3432,7 +3432,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158134_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158363_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-runtime-set!
@@ -3440,7 +3440,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158135_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158364_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-predicate-set!
@@ -3448,7 +3448,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158136_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158365_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-reduction-set!
@@ -3456,7 +3456,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158137_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158366_|
     (##structure
      gx#syntax-quote::t
      'type-constructor-info-operations-set!
@@ -3464,7 +3464,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158138_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158367_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-name
@@ -3472,7 +3472,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158139_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158368_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-arity
@@ -3480,7 +3480,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158140_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158369_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-runtime
@@ -3488,7 +3488,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158141_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158370_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-predicate
@@ -3496,7 +3496,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158142_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158371_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-reduction
@@ -3504,7 +3504,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158143_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158372_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-operations
@@ -3512,7 +3512,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158144_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158373_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-name-set!
@@ -3520,7 +3520,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158145_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158374_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-arity-set!
@@ -3528,7 +3528,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158146_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158375_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-runtime-set!
@@ -3536,7 +3536,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158147_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158376_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-predicate-set!
@@ -3544,7 +3544,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158148_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158377_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-reduction-set!
@@ -3552,7 +3552,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158149_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158378_|
     (##structure
      gx#syntax-quote::t
      '&type-constructor-info-operations-set!
@@ -3560,7 +3560,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158150_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158379_|
     (##structure
      gx#syntax-quote::t
      'template-info
@@ -3568,7 +3568,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158151_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158380_|
     (##structure
      gx#syntax-quote::t
      'template-info::t
@@ -3576,7 +3576,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158152_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158381_|
     (##structure
      gx#syntax-quote::t
      'make-template-info
@@ -3584,7 +3584,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158153_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158382_|
     (##structure
      gx#syntax-quote::t
      'template-info?
@@ -3592,7 +3592,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158154_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158383_|
     (##structure
      gx#syntax-quote::t
      'template-info-builder
@@ -3600,7 +3600,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158155_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158384_|
     (##structure
      gx#syntax-quote::t
      'template-info-backing
@@ -3608,7 +3608,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158156_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158385_|
     (##structure
      gx#syntax-quote::t
      'template-info-parameters
@@ -3616,7 +3616,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158157_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158386_|
     (##structure
      gx#syntax-quote::t
      'template-info-name
@@ -3624,7 +3624,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158158_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158387_|
     (##structure
      gx#syntax-quote::t
      'template-info-arity
@@ -3632,7 +3632,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158159_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158388_|
     (##structure
      gx#syntax-quote::t
      'template-info-runtime
@@ -3640,7 +3640,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158160_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158389_|
     (##structure
      gx#syntax-quote::t
      'template-info-predicate
@@ -3648,7 +3648,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158161_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158390_|
     (##structure
      gx#syntax-quote::t
      'template-info-reduction
@@ -3656,7 +3656,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158162_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158391_|
     (##structure
      gx#syntax-quote::t
      'template-info-operations
@@ -3664,7 +3664,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158163_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158392_|
     (##structure
      gx#syntax-quote::t
      'template-info-builder-set!
@@ -3672,7 +3672,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158164_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158393_|
     (##structure
      gx#syntax-quote::t
      'template-info-backing-set!
@@ -3680,7 +3680,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158165_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158394_|
     (##structure
      gx#syntax-quote::t
      'template-info-parameters-set!
@@ -3688,7 +3688,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158166_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158395_|
     (##structure
      gx#syntax-quote::t
      'template-info-name-set!
@@ -3696,7 +3696,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158167_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158396_|
     (##structure
      gx#syntax-quote::t
      'template-info-arity-set!
@@ -3704,7 +3704,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158168_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158397_|
     (##structure
      gx#syntax-quote::t
      'template-info-runtime-set!
@@ -3712,7 +3712,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158169_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158398_|
     (##structure
      gx#syntax-quote::t
      'template-info-predicate-set!
@@ -3720,7 +3720,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158170_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158399_|
     (##structure
      gx#syntax-quote::t
      'template-info-reduction-set!
@@ -3728,7 +3728,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158171_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158400_|
     (##structure
      gx#syntax-quote::t
      'template-info-operations-set!
@@ -3736,7 +3736,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158172_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158401_|
     (##structure
      gx#syntax-quote::t
      '&template-info-builder
@@ -3744,7 +3744,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158173_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158402_|
     (##structure
      gx#syntax-quote::t
      '&template-info-backing
@@ -3752,7 +3752,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158174_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158403_|
     (##structure
      gx#syntax-quote::t
      '&template-info-parameters
@@ -3760,7 +3760,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158175_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158404_|
     (##structure
      gx#syntax-quote::t
      '&template-info-name
@@ -3768,7 +3768,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158176_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158405_|
     (##structure
      gx#syntax-quote::t
      '&template-info-arity
@@ -3776,7 +3776,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158177_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158406_|
     (##structure
      gx#syntax-quote::t
      '&template-info-runtime
@@ -3784,7 +3784,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158178_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158407_|
     (##structure
      gx#syntax-quote::t
      '&template-info-predicate
@@ -3792,7 +3792,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158179_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158408_|
     (##structure
      gx#syntax-quote::t
      '&template-info-reduction
@@ -3800,7 +3800,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158180_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158409_|
     (##structure
      gx#syntax-quote::t
      '&template-info-operations
@@ -3808,7 +3808,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158181_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158410_|
     (##structure
      gx#syntax-quote::t
      '&template-info-builder-set!
@@ -3816,7 +3816,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158182_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158411_|
     (##structure
      gx#syntax-quote::t
      '&template-info-backing-set!
@@ -3824,7 +3824,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158183_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158412_|
     (##structure
      gx#syntax-quote::t
      '&template-info-parameters-set!
@@ -3832,7 +3832,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158184_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158413_|
     (##structure
      gx#syntax-quote::t
      '&template-info-name-set!
@@ -3840,7 +3840,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158185_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158414_|
     (##structure
      gx#syntax-quote::t
      '&template-info-arity-set!
@@ -3848,7 +3848,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158186_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158415_|
     (##structure
      gx#syntax-quote::t
      '&template-info-runtime-set!
@@ -3856,7 +3856,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158187_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158416_|
     (##structure
      gx#syntax-quote::t
      '&template-info-predicate-set!
@@ -3864,7 +3864,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158188_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158417_|
     (##structure
      gx#syntax-quote::t
      '&template-info-reduction-set!
@@ -3872,7 +3872,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158189_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158418_|
     (##structure
      gx#syntax-quote::t
      '&template-info-operations-set!
@@ -3880,7 +3880,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158190_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158419_|
     (##structure
      gx#syntax-quote::t
      'construction-result
@@ -3888,7 +3888,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158191_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158420_|
     (##structure
      gx#syntax-quote::t
      'construction-result::t
@@ -3896,7 +3896,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158192_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158421_|
     (##structure
      gx#syntax-quote::t
      'make-construction-result
@@ -3904,7 +3904,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158193_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158422_|
     (##structure
      gx#syntax-quote::t
      'construction-result?
@@ -3912,7 +3912,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158194_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158423_|
     (##structure
      gx#syntax-quote::t
      'construction-result-type
@@ -3920,7 +3920,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158195_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158424_|
     (##structure
      gx#syntax-quote::t
      'construction-result-constructor
@@ -3928,7 +3928,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158196_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158425_|
     (##structure
      gx#syntax-quote::t
      'construction-result-assertion
@@ -3936,7 +3936,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158197_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158426_|
     (##structure
      gx#syntax-quote::t
      'construction-result-type-set!
@@ -3944,7 +3944,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158198_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158427_|
     (##structure
      gx#syntax-quote::t
      'construction-result-constructor-set!
@@ -3952,7 +3952,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158199_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158428_|
     (##structure
      gx#syntax-quote::t
      'construction-result-assertion-set!
@@ -3960,7 +3960,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158200_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158429_|
     (##structure
      gx#syntax-quote::t
      '&construction-result-type
@@ -3968,7 +3968,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158201_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158430_|
     (##structure
      gx#syntax-quote::t
      '&construction-result-constructor
@@ -3976,7 +3976,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158202_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158431_|
     (##structure
      gx#syntax-quote::t
      '&construction-result-assertion
@@ -3984,7 +3984,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158203_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158432_|
     (##structure
      gx#syntax-quote::t
      '&construction-result-type-set!
@@ -3992,7 +3992,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158204_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158433_|
     (##structure
      gx#syntax-quote::t
      '&construction-result-constructor-set!
@@ -4000,7 +4000,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158205_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158434_|
     (##structure
      gx#syntax-quote::t
      '&construction-result-assertion-set!
@@ -4008,7 +4008,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158206_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158435_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info
@@ -4016,7 +4016,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158207_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158436_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info::t
@@ -4024,7 +4024,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158208_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158437_|
     (##structure
      gx#syntax-quote::t
      'make-default-type-constructor-info
@@ -4032,7 +4032,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158209_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158438_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info?
@@ -4040,7 +4040,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158210_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158439_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-defaults
@@ -4048,7 +4048,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158211_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158440_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-name
@@ -4056,7 +4056,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158212_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158441_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-arity
@@ -4064,7 +4064,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158213_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158442_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-runtime
@@ -4072,7 +4072,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158214_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158443_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-predicate
@@ -4080,7 +4080,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158215_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158444_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-reduction
@@ -4088,7 +4088,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158216_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158445_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-operations
@@ -4096,7 +4096,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158217_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158446_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-defaults-set!
@@ -4104,7 +4104,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158218_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158447_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-name-set!
@@ -4112,7 +4112,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158219_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158448_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-arity-set!
@@ -4120,7 +4120,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158220_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158449_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-runtime-set!
@@ -4128,7 +4128,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158221_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158450_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-predicate-set!
@@ -4136,7 +4136,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158222_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158451_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-reduction-set!
@@ -4144,7 +4144,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158223_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158452_|
     (##structure
      gx#syntax-quote::t
      'default-type-constructor-info-operations-set!
@@ -4152,7 +4152,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158224_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158453_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-defaults
@@ -4160,7 +4160,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158225_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158454_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-name
@@ -4168,7 +4168,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158226_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158455_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-arity
@@ -4176,7 +4176,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158227_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158456_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-runtime
@@ -4184,7 +4184,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158228_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158457_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-predicate
@@ -4192,7 +4192,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158229_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158458_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-reduction
@@ -4200,7 +4200,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158230_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158459_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-operations
@@ -4208,7 +4208,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158231_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158460_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-defaults-set!
@@ -4216,7 +4216,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158232_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158461_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-name-set!
@@ -4224,7 +4224,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158233_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158462_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-arity-set!
@@ -4232,7 +4232,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158234_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158463_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-runtime-set!
@@ -4240,7 +4240,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158235_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158464_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-predicate-set!
@@ -4248,7 +4248,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158236_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158465_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-reduction-set!
@@ -4256,7 +4256,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158237_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158466_|
     (##structure
      gx#syntax-quote::t
      '&default-type-constructor-info-operations-set!
@@ -4264,7 +4264,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158238_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158467_|
     (##structure
      gx#syntax-quote::t
      'type-application-info
@@ -4272,7 +4272,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158239_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158468_|
     (##structure
      gx#syntax-quote::t
      'type-application-info::t
@@ -4280,7 +4280,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158240_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158469_|
     (##structure
      gx#syntax-quote::t
      'make-type-application-info
@@ -4288,7 +4288,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158241_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158470_|
     (##structure
      gx#syntax-quote::t
      'type-application-info?
@@ -4296,7 +4296,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158242_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158471_|
     (##structure
      gx#syntax-quote::t
      'type-application-info-id
@@ -4304,7 +4304,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158243_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158472_|
     (##structure
      gx#syntax-quote::t
      'type-application-info-constructor
@@ -4312,7 +4312,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158244_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158473_|
     (##structure
      gx#syntax-quote::t
      'type-application-info-runtime
@@ -4320,7 +4320,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158245_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158474_|
     (##structure
      gx#syntax-quote::t
      'type-application-info-arguments
@@ -4328,7 +4328,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158246_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158475_|
     (##structure
      gx#syntax-quote::t
      'type-application-info-id-set!
@@ -4336,7 +4336,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158247_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158476_|
     (##structure
      gx#syntax-quote::t
      'type-application-info-constructor-set!
@@ -4344,7 +4344,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158248_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158477_|
     (##structure
      gx#syntax-quote::t
      'type-application-info-runtime-set!
@@ -4352,7 +4352,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158249_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158478_|
     (##structure
      gx#syntax-quote::t
      'type-application-info-arguments-set!
@@ -4360,7 +4360,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158250_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158479_|
     (##structure
      gx#syntax-quote::t
      '&type-application-info-id
@@ -4368,7 +4368,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158251_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158480_|
     (##structure
      gx#syntax-quote::t
      '&type-application-info-constructor
@@ -4376,7 +4376,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158252_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158481_|
     (##structure
      gx#syntax-quote::t
      '&type-application-info-runtime
@@ -4384,7 +4384,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158253_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158482_|
     (##structure
      gx#syntax-quote::t
      '&type-application-info-arguments
@@ -4392,7 +4392,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158254_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158483_|
     (##structure
      gx#syntax-quote::t
      '&type-application-info-id-set!
@@ -4400,7 +4400,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158255_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158484_|
     (##structure
      gx#syntax-quote::t
      '&type-application-info-constructor-set!
@@ -4408,7 +4408,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158256_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158485_|
     (##structure
      gx#syntax-quote::t
      '&type-application-info-runtime-set!
@@ -4416,7 +4416,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158257_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158486_|
     (##structure
      gx#syntax-quote::t
      '&type-application-info-arguments-set!
@@ -4424,7 +4424,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158258_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158487_|
     (##structure
      gx#syntax-quote::t
      'source-fn-type-info
@@ -4432,7 +4432,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158259_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158488_|
     (##structure
      gx#syntax-quote::t
      'source-fn-type-info::t
@@ -4440,7 +4440,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158260_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158489_|
     (##structure
      gx#syntax-quote::t
      'make-source-fn-type-info
@@ -4448,7 +4448,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158261_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158490_|
     (##structure
      gx#syntax-quote::t
      'source-fn-type-info?
@@ -4456,7 +4456,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158262_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158491_|
     (##structure
      gx#syntax-quote::t
      'source-fn-type-info-publish
@@ -4464,7 +4464,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158263_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158492_|
     (##structure
      gx#syntax-quote::t
      'source-fn-type-info-arms
@@ -4472,7 +4472,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158264_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158493_|
     (##structure
      gx#syntax-quote::t
      'source-fn-type-info-publish-set!
@@ -4480,7 +4480,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158265_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158494_|
     (##structure
      gx#syntax-quote::t
      'source-fn-type-info-arms-set!
@@ -4488,7 +4488,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158266_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158495_|
     (##structure
      gx#syntax-quote::t
      '&source-fn-type-info-publish
@@ -4496,7 +4496,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158267_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158496_|
     (##structure
      gx#syntax-quote::t
      '&source-fn-type-info-arms
@@ -4504,7 +4504,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158268_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158497_|
     (##structure
      gx#syntax-quote::t
      '&source-fn-type-info-publish-set!
@@ -4512,7 +4512,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158269_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158498_|
     (##structure
      gx#syntax-quote::t
      '&source-fn-type-info-arms-set!
@@ -4520,7 +4520,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158270_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158499_|
     (##structure
      gx#syntax-quote::t
      'mop-procedure-type-info
@@ -4528,7 +4528,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158271_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158500_|
     (##structure
      gx#syntax-quote::t
      'mop-procedure-type-info::t
@@ -4536,7 +4536,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158272_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158501_|
     (##structure
      gx#syntax-quote::t
      'make-mop-procedure-type-info
@@ -4544,7 +4544,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158273_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158502_|
     (##structure
      gx#syntax-quote::t
      'mop-procedure-type-info?
@@ -4552,7 +4552,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158274_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158503_|
     (##structure
      gx#syntax-quote::t
      'mop-procedure-type-info-meta
@@ -4560,7 +4560,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158275_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158504_|
     (##structure
      gx#syntax-quote::t
      'mop-procedure-type-info-meta-set!
@@ -4568,7 +4568,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158276_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158505_|
     (##structure
      gx#syntax-quote::t
      '&mop-procedure-type-info-meta
@@ -4576,7 +4576,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158277_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158506_|
     (##structure
      gx#syntax-quote::t
      '&mop-procedure-type-info-meta-set!
@@ -4584,7 +4584,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158278_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158507_|
     (##structure
      gx#syntax-quote::t
      'predicate-type-info
@@ -4592,7 +4592,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158279_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158508_|
     (##structure
      gx#syntax-quote::t
      'predicate-type-info::t
@@ -4600,7 +4600,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158280_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158509_|
     (##structure
      gx#syntax-quote::t
      'make-predicate-type-info
@@ -4608,7 +4608,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158281_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158510_|
     (##structure
      gx#syntax-quote::t
      'predicate-type-info?
@@ -4616,7 +4616,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158282_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158511_|
     (##structure
      gx#syntax-quote::t
      'predicate-type-info-meta
@@ -4624,7 +4624,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158283_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158512_|
     (##structure
      gx#syntax-quote::t
      'predicate-type-info-meta-set!
@@ -4632,7 +4632,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158284_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158513_|
     (##structure
      gx#syntax-quote::t
      '&predicate-type-info-meta
@@ -4640,7 +4640,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158285_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158514_|
     (##structure
      gx#syntax-quote::t
      '&predicate-type-info-meta-set!
@@ -4648,7 +4648,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158286_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158515_|
     (##structure
      gx#syntax-quote::t
      'instance-predicate-type-info
@@ -4656,7 +4656,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158287_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158516_|
     (##structure
      gx#syntax-quote::t
      'instance-predicate-type-info::t
@@ -4664,7 +4664,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158288_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158517_|
     (##structure
      gx#syntax-quote::t
      'make-instance-predicate-type-info
@@ -4672,7 +4672,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158289_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158518_|
     (##structure
      gx#syntax-quote::t
      'instance-predicate-type-info?
@@ -4680,7 +4680,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158290_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158519_|
     (##structure
      gx#syntax-quote::t
      'instance-predicate-type-info-meta
@@ -4688,7 +4688,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158291_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158520_|
     (##structure
      gx#syntax-quote::t
      'instance-predicate-type-info-meta-set!
@@ -4696,7 +4696,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158292_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158521_|
     (##structure
      gx#syntax-quote::t
      '&instance-predicate-type-info-meta
@@ -4704,7 +4704,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158293_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158522_|
     (##structure
      gx#syntax-quote::t
      '&instance-predicate-type-info-meta-set!
@@ -4712,7 +4712,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158294_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158523_|
     (##structure
      gx#syntax-quote::t
      'interface-satisfiability-predicate-type-info
@@ -4720,7 +4720,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158295_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158524_|
     (##structure
      gx#syntax-quote::t
      'interface-satisfiability-predicate-type-info::t
@@ -4728,7 +4728,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158296_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158525_|
     (##structure
      gx#syntax-quote::t
      'make-interface-satisfiability-predicate-type-info
@@ -4736,7 +4736,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158297_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158526_|
     (##structure
      gx#syntax-quote::t
      'interface-satisfiability-predicate-type-info?
@@ -4744,7 +4744,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158298_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158527_|
     (##structure
      gx#syntax-quote::t
      'interface-satisfiability-predicate-type-info-meta
@@ -4752,7 +4752,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158299_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158528_|
     (##structure
      gx#syntax-quote::t
      'interface-satisfiability-predicate-type-info-meta-set!
@@ -4760,7 +4760,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158300_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158529_|
     (##structure
      gx#syntax-quote::t
      '&interface-satisfiability-predicate-type-info-meta
@@ -4768,7 +4768,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158301_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158530_|
     (##structure
      gx#syntax-quote::t
      '&interface-satisfiability-predicate-type-info-meta-set!
@@ -4776,7 +4776,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158302_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158531_|
     (##structure
      gx#syntax-quote::t
      'accessor-type-info
@@ -4784,7 +4784,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158303_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158532_|
     (##structure
      gx#syntax-quote::t
      'accessor-type-info::t
@@ -4792,7 +4792,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158304_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158533_|
     (##structure
      gx#syntax-quote::t
      'make-accessor-type-info
@@ -4800,7 +4800,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158305_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158534_|
     (##structure
      gx#syntax-quote::t
      'accessor-type-info?
@@ -4808,7 +4808,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158306_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158535_|
     (##structure
      gx#syntax-quote::t
      'accessor-type-info-slot
@@ -4816,7 +4816,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158307_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158536_|
     (##structure
      gx#syntax-quote::t
      'accessor-type-info-checked?
@@ -4824,7 +4824,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158308_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158537_|
     (##structure
      gx#syntax-quote::t
      'accessor-type-info-meta
@@ -4832,7 +4832,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158309_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158538_|
     (##structure
      gx#syntax-quote::t
      'accessor-type-info-slot-set!
@@ -4840,7 +4840,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158310_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158539_|
     (##structure
      gx#syntax-quote::t
      'accessor-type-info-checked?-set!
@@ -4848,7 +4848,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158311_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158540_|
     (##structure
      gx#syntax-quote::t
      'accessor-type-info-meta-set!
@@ -4856,7 +4856,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158312_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158541_|
     (##structure
      gx#syntax-quote::t
      '&accessor-type-info-slot
@@ -4864,7 +4864,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158313_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158542_|
     (##structure
      gx#syntax-quote::t
      '&accessor-type-info-checked?
@@ -4872,7 +4872,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158314_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158543_|
     (##structure
      gx#syntax-quote::t
      '&accessor-type-info-meta
@@ -4880,7 +4880,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158315_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158544_|
     (##structure
      gx#syntax-quote::t
      '&accessor-type-info-slot-set!
@@ -4888,7 +4888,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158316_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158545_|
     (##structure
      gx#syntax-quote::t
      '&accessor-type-info-checked?-set!
@@ -4896,7 +4896,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158317_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158546_|
     (##structure
      gx#syntax-quote::t
      '&accessor-type-info-meta-set!
@@ -4904,7 +4904,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158318_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158547_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info
@@ -4912,7 +4912,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158319_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158548_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info::t
@@ -4920,7 +4920,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158320_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158549_|
     (##structure
      gx#syntax-quote::t
      'make-mutator-type-info
@@ -4928,7 +4928,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158321_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158550_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info?
@@ -4936,7 +4936,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158322_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158551_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info-slot
@@ -4944,7 +4944,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158323_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158552_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info-checked?
@@ -4952,7 +4952,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158324_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158553_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info-contract?
@@ -4960,7 +4960,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158325_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158554_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info-meta
@@ -4968,7 +4968,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158326_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158555_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info-slot-set!
@@ -4976,7 +4976,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158327_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158556_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info-checked?-set!
@@ -4984,7 +4984,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158328_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158557_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info-contract?-set!
@@ -4992,7 +4992,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158329_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158558_|
     (##structure
      gx#syntax-quote::t
      'mutator-type-info-meta-set!
@@ -5000,7 +5000,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158330_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158559_|
     (##structure
      gx#syntax-quote::t
      '&mutator-type-info-slot
@@ -5008,7 +5008,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158331_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158560_|
     (##structure
      gx#syntax-quote::t
      '&mutator-type-info-checked?
@@ -5016,7 +5016,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158332_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158561_|
     (##structure
      gx#syntax-quote::t
      '&mutator-type-info-contract?
@@ -5024,7 +5024,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158333_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158562_|
     (##structure
      gx#syntax-quote::t
      '&mutator-type-info-meta
@@ -5032,7 +5032,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158334_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158563_|
     (##structure
      gx#syntax-quote::t
      '&mutator-type-info-slot-set!
@@ -5040,7 +5040,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158335_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158564_|
     (##structure
      gx#syntax-quote::t
      '&mutator-type-info-checked?-set!
@@ -5048,7 +5048,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158336_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158565_|
     (##structure
      gx#syntax-quote::t
      '&mutator-type-info-contract?-set!
@@ -5056,7 +5056,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~TypeInfo[1]#_g158337_|
+  (define |gerbil/core/contract~TypeInfo[1]#_g158566_|
     (##structure
      gx#syntax-quote::t
      '&mutator-type-info-meta-set!
@@ -5066,7 +5066,7 @@
      #f))
   (begin
     (define |gerbil/core/contract~TypeInfo[:0:]#interface-info|
-      (let ((__obj157379
+      (let ((__obj157608
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -5094,20 +5094,20 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157379
+         __obj157608
          'gerbil/core/contract~TypeInfo#interface-info::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157379 'interface-info '3 '#f '#f)
+        (##unchecked-structure-set! __obj157608 'interface-info '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157379
-         |gerbil/core/contract~TypeInfo[1]#_g157705_|
+         __obj157608
+         |gerbil/core/contract~TypeInfo[1]#_g157934_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157379
+         __obj157608
          '(namespace
            interface-mixin
            interface-methods
@@ -5126,72 +5126,72 @@
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157379
-         (cons |gerbil/core/contract~TypeInfo[1]#_g157706_| '())
+         __obj157608
+         (cons |gerbil/core/contract~TypeInfo[1]#_g157935_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157379 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157379 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157379 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157379 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157608 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157608 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157608 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157608 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157379
-         |gerbil/core/contract~TypeInfo[1]#_g157707_|
+         __obj157608
+         |gerbil/core/contract~TypeInfo[1]#_g157936_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157379
-         |gerbil/core/contract~TypeInfo[1]#_g157708_|
+         __obj157608
+         |gerbil/core/contract~TypeInfo[1]#_g157937_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157379
-         |gerbil/core/contract~TypeInfo[1]#_g157709_|
+         __obj157608
+         |gerbil/core/contract~TypeInfo[1]#_g157938_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157379
-         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157710_|)
+         __obj157608
+         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157939_|)
                (cons (cons 'interface-mixin
-                           |gerbil/core/contract~TypeInfo[1]#_g157711_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g157940_|)
                      (cons (cons 'interface-methods
-                                 |gerbil/core/contract~TypeInfo[1]#_g157712_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g157941_|)
                            (cons (cons 'interface-precedence-list
-                                       |gerbil/core/contract~TypeInfo[1]#_g157713_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g157942_|)
                                  (cons (cons 'interface-descriptor
-                                             |gerbil/core/contract~TypeInfo[1]#_g157714_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g157943_|)
                                        (cons (cons 'instance-constructor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157715_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g157944_|)
                                              (cons (cons 'instance-try-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157716_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g157945_|)
                                                    (cons (cons 'instance-predicate
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157717_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g157946_|)
                                                          (cons (cons 'instance-satisfies-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157718_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g157947_|)
                        (cons (cons 'implementation-methods
-                                   |gerbil/core/contract~TypeInfo[1]#_g157719_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g157948_|)
                              (cons (cons 'unchecked-implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157720_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g157949_|)
                                    (cons (cons 'implementation-macros
-                                               |gerbil/core/contract~TypeInfo[1]#_g157721_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g157950_|)
                                          (cons (cons 'unchecked-implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157722_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g157951_|)
                                                (cons (cons 'prototype-call-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157723_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g157952_|)
                                                      (cons (cons 'id
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157724_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g157953_|)
                    (cons (cons 'name
-                               |gerbil/core/contract~TypeInfo[1]#_g157725_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g157954_|)
                          (cons (cons 'type-descriptor
-                                     |gerbil/core/contract~TypeInfo[1]#_g157726_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g157955_|)
                                (cons (cons 'type-identifier
-                                           |gerbil/core/contract~TypeInfo[1]#_g157727_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g157956_|)
                                      '()))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -5199,44 +5199,44 @@
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157379
-         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157728_|)
+         __obj157608
+         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157957_|)
                (cons (cons 'interface-mixin
-                           |gerbil/core/contract~TypeInfo[1]#_g157729_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g157958_|)
                      (cons (cons 'interface-methods
-                                 |gerbil/core/contract~TypeInfo[1]#_g157730_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g157959_|)
                            (cons (cons 'interface-precedence-list
-                                       |gerbil/core/contract~TypeInfo[1]#_g157731_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g157960_|)
                                  (cons (cons 'interface-descriptor
-                                             |gerbil/core/contract~TypeInfo[1]#_g157732_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g157961_|)
                                        (cons (cons 'instance-constructor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157733_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g157962_|)
                                              (cons (cons 'instance-try-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157734_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g157963_|)
                                                    (cons (cons 'instance-predicate
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157735_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g157964_|)
                                                          (cons (cons 'instance-satisfies-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157736_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g157965_|)
                        (cons (cons 'implementation-methods
-                                   |gerbil/core/contract~TypeInfo[1]#_g157737_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g157966_|)
                              (cons (cons 'unchecked-implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157738_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g157967_|)
                                    (cons (cons 'implementation-macros
-                                               |gerbil/core/contract~TypeInfo[1]#_g157739_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g157968_|)
                                          (cons (cons 'unchecked-implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157740_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g157969_|)
                                                (cons (cons 'prototype-call-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157741_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g157970_|)
                                                      (cons (cons 'id
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157742_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g157971_|)
                    (cons (cons 'name
-                               |gerbil/core/contract~TypeInfo[1]#_g157743_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g157972_|)
                          (cons (cons 'type-descriptor
-                                     |gerbil/core/contract~TypeInfo[1]#_g157744_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g157973_|)
                                (cons (cons 'type-identifier
-                                           |gerbil/core/contract~TypeInfo[1]#_g157745_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g157974_|)
                                      '()))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -5244,44 +5244,44 @@
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157379
-         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157746_|)
+         __obj157608
+         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157975_|)
                (cons (cons 'interface-mixin
-                           |gerbil/core/contract~TypeInfo[1]#_g157747_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g157976_|)
                      (cons (cons 'interface-methods
-                                 |gerbil/core/contract~TypeInfo[1]#_g157748_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g157977_|)
                            (cons (cons 'interface-precedence-list
-                                       |gerbil/core/contract~TypeInfo[1]#_g157749_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g157978_|)
                                  (cons (cons 'interface-descriptor
-                                             |gerbil/core/contract~TypeInfo[1]#_g157750_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g157979_|)
                                        (cons (cons 'instance-constructor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157751_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g157980_|)
                                              (cons (cons 'instance-try-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157752_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g157981_|)
                                                    (cons (cons 'instance-predicate
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157753_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g157982_|)
                                                          (cons (cons 'instance-satisfies-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157754_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g157983_|)
                        (cons (cons 'implementation-methods
-                                   |gerbil/core/contract~TypeInfo[1]#_g157755_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g157984_|)
                              (cons (cons 'unchecked-implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157756_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g157985_|)
                                    (cons (cons 'implementation-macros
-                                               |gerbil/core/contract~TypeInfo[1]#_g157757_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g157986_|)
                                          (cons (cons 'unchecked-implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157758_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g157987_|)
                                                (cons (cons 'prototype-call-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157759_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g157988_|)
                                                      (cons (cons 'id
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157760_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g157989_|)
                    (cons (cons 'name
-                               |gerbil/core/contract~TypeInfo[1]#_g157761_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g157990_|)
                          (cons (cons 'type-descriptor
-                                     |gerbil/core/contract~TypeInfo[1]#_g157762_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g157991_|)
                                (cons (cons 'type-identifier
-                                           |gerbil/core/contract~TypeInfo[1]#_g157763_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g157992_|)
                                      '()))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -5289,53 +5289,53 @@
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157379
-         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157764_|)
+         __obj157608
+         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157993_|)
                (cons (cons 'interface-mixin
-                           |gerbil/core/contract~TypeInfo[1]#_g157765_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g157994_|)
                      (cons (cons 'interface-methods
-                                 |gerbil/core/contract~TypeInfo[1]#_g157766_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g157995_|)
                            (cons (cons 'interface-precedence-list
-                                       |gerbil/core/contract~TypeInfo[1]#_g157767_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g157996_|)
                                  (cons (cons 'interface-descriptor
-                                             |gerbil/core/contract~TypeInfo[1]#_g157768_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g157997_|)
                                        (cons (cons 'instance-constructor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157769_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g157998_|)
                                              (cons (cons 'instance-try-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157770_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g157999_|)
                                                    (cons (cons 'instance-predicate
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157771_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158000_|)
                                                          (cons (cons 'instance-satisfies-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157772_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158001_|)
                        (cons (cons 'implementation-methods
-                                   |gerbil/core/contract~TypeInfo[1]#_g157773_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g158002_|)
                              (cons (cons 'unchecked-implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157774_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g158003_|)
                                    (cons (cons 'implementation-macros
-                                               |gerbil/core/contract~TypeInfo[1]#_g157775_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g158004_|)
                                          (cons (cons 'unchecked-implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157776_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g158005_|)
                                                (cons (cons 'prototype-call-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157777_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g158006_|)
                                                      (cons (cons 'id
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157778_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g158007_|)
                    (cons (cons 'name
-                               |gerbil/core/contract~TypeInfo[1]#_g157779_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g158008_|)
                          (cons (cons 'type-descriptor
-                                     |gerbil/core/contract~TypeInfo[1]#_g157780_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g158009_|)
                                (cons (cons 'type-identifier
-                                           |gerbil/core/contract~TypeInfo[1]#_g157781_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g158010_|)
                                      '()))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
          '20
          '#f
          '#f)
-        __obj157379))
+        __obj157608))
     (define |gerbil/core/contract~TypeInfo[:0:]#template-interface-info|
-      (let ((__obj157380
+      (let ((__obj157609
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -5363,99 +5363,99 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157380
+         __obj157609
          'gerbil/core/contract~TypeInfo#template-interface-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157380
+         __obj157609
          'template-interface-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157380
-         |gerbil/core/contract~TypeInfo[1]#_g157782_|
+         __obj157609
+         |gerbil/core/contract~TypeInfo[1]#_g158011_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157380
+         __obj157609
          '(method-signatures)
          '7
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157380
-         (cons |gerbil/core/contract~TypeInfo[1]#_g157705_| '())
+         __obj157609
+         (cons |gerbil/core/contract~TypeInfo[1]#_g157934_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157380 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157380 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157380 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157380 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157609 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157609 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157609 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157609 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157380
-         |gerbil/core/contract~TypeInfo[1]#_g157783_|
+         __obj157609
+         |gerbil/core/contract~TypeInfo[1]#_g158012_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157380
-         |gerbil/core/contract~TypeInfo[1]#_g157784_|
+         __obj157609
+         |gerbil/core/contract~TypeInfo[1]#_g158013_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157380
-         |gerbil/core/contract~TypeInfo[1]#_g157785_|
+         __obj157609
+         |gerbil/core/contract~TypeInfo[1]#_g158014_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157380
+         __obj157609
          (cons (cons 'method-signatures
-                     |gerbil/core/contract~TypeInfo[1]#_g157786_|)
+                     |gerbil/core/contract~TypeInfo[1]#_g158015_|)
                (cons (cons 'namespace
-                           |gerbil/core/contract~TypeInfo[1]#_g157787_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158016_|)
                      (cons (cons 'interface-mixin
-                                 |gerbil/core/contract~TypeInfo[1]#_g157788_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158017_|)
                            (cons (cons 'interface-methods
-                                       |gerbil/core/contract~TypeInfo[1]#_g157789_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158018_|)
                                  (cons (cons 'interface-precedence-list
-                                             |gerbil/core/contract~TypeInfo[1]#_g157790_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158019_|)
                                        (cons (cons 'interface-descriptor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157791_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158020_|)
                                              (cons (cons 'instance-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157792_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158021_|)
                                                    (cons (cons 'instance-try-constructor
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157793_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158022_|)
                                                          (cons (cons 'instance-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157794_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158023_|)
                        (cons (cons 'instance-satisfies-predicate
-                                   |gerbil/core/contract~TypeInfo[1]#_g157795_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g158024_|)
                              (cons (cons 'implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157796_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g158025_|)
                                    (cons (cons 'unchecked-implementation-methods
-                                               |gerbil/core/contract~TypeInfo[1]#_g157797_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g158026_|)
                                          (cons (cons 'implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157798_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g158027_|)
                                                (cons (cons 'unchecked-implementation-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157799_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g158028_|)
                                                      (cons (cons 'prototype-call-macros
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157800_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g158029_|)
                    (cons (cons 'id
-                               |gerbil/core/contract~TypeInfo[1]#_g157801_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g158030_|)
                          (cons (cons 'name
-                                     |gerbil/core/contract~TypeInfo[1]#_g157802_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g158031_|)
                                (cons (cons 'type-descriptor
-                                           |gerbil/core/contract~TypeInfo[1]#_g157803_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g158032_|)
                                      (cons (cons 'type-identifier
-                                                 |gerbil/core/contract~TypeInfo[1]#_g157804_|)
+                                                 |gerbil/core/contract~TypeInfo[1]#_g158033_|)
                                            '())))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -5463,47 +5463,47 @@
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157380
+         __obj157609
          (cons (cons 'method-signatures
-                     |gerbil/core/contract~TypeInfo[1]#_g157805_|)
+                     |gerbil/core/contract~TypeInfo[1]#_g158034_|)
                (cons (cons 'namespace
-                           |gerbil/core/contract~TypeInfo[1]#_g157806_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158035_|)
                      (cons (cons 'interface-mixin
-                                 |gerbil/core/contract~TypeInfo[1]#_g157807_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158036_|)
                            (cons (cons 'interface-methods
-                                       |gerbil/core/contract~TypeInfo[1]#_g157808_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158037_|)
                                  (cons (cons 'interface-precedence-list
-                                             |gerbil/core/contract~TypeInfo[1]#_g157809_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158038_|)
                                        (cons (cons 'interface-descriptor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157810_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158039_|)
                                              (cons (cons 'instance-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157811_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158040_|)
                                                    (cons (cons 'instance-try-constructor
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157812_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158041_|)
                                                          (cons (cons 'instance-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157813_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158042_|)
                        (cons (cons 'instance-satisfies-predicate
-                                   |gerbil/core/contract~TypeInfo[1]#_g157814_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g158043_|)
                              (cons (cons 'implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157815_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g158044_|)
                                    (cons (cons 'unchecked-implementation-methods
-                                               |gerbil/core/contract~TypeInfo[1]#_g157816_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g158045_|)
                                          (cons (cons 'implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157817_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g158046_|)
                                                (cons (cons 'unchecked-implementation-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157818_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g158047_|)
                                                      (cons (cons 'prototype-call-macros
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157819_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g158048_|)
                    (cons (cons 'id
-                               |gerbil/core/contract~TypeInfo[1]#_g157820_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g158049_|)
                          (cons (cons 'name
-                                     |gerbil/core/contract~TypeInfo[1]#_g157821_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g158050_|)
                                (cons (cons 'type-descriptor
-                                           |gerbil/core/contract~TypeInfo[1]#_g157822_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g158051_|)
                                      (cons (cons 'type-identifier
-                                                 |gerbil/core/contract~TypeInfo[1]#_g157823_|)
+                                                 |gerbil/core/contract~TypeInfo[1]#_g158052_|)
                                            '())))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -5511,47 +5511,47 @@
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157380
+         __obj157609
          (cons (cons 'method-signatures
-                     |gerbil/core/contract~TypeInfo[1]#_g157824_|)
+                     |gerbil/core/contract~TypeInfo[1]#_g158053_|)
                (cons (cons 'namespace
-                           |gerbil/core/contract~TypeInfo[1]#_g157825_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158054_|)
                      (cons (cons 'interface-mixin
-                                 |gerbil/core/contract~TypeInfo[1]#_g157826_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158055_|)
                            (cons (cons 'interface-methods
-                                       |gerbil/core/contract~TypeInfo[1]#_g157827_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158056_|)
                                  (cons (cons 'interface-precedence-list
-                                             |gerbil/core/contract~TypeInfo[1]#_g157828_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158057_|)
                                        (cons (cons 'interface-descriptor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157829_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158058_|)
                                              (cons (cons 'instance-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157830_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158059_|)
                                                    (cons (cons 'instance-try-constructor
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157831_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158060_|)
                                                          (cons (cons 'instance-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157832_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158061_|)
                        (cons (cons 'instance-satisfies-predicate
-                                   |gerbil/core/contract~TypeInfo[1]#_g157833_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g158062_|)
                              (cons (cons 'implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157834_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g158063_|)
                                    (cons (cons 'unchecked-implementation-methods
-                                               |gerbil/core/contract~TypeInfo[1]#_g157835_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g158064_|)
                                          (cons (cons 'implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157836_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g158065_|)
                                                (cons (cons 'unchecked-implementation-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157837_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g158066_|)
                                                      (cons (cons 'prototype-call-macros
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157838_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g158067_|)
                    (cons (cons 'id
-                               |gerbil/core/contract~TypeInfo[1]#_g157839_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g158068_|)
                          (cons (cons 'name
-                                     |gerbil/core/contract~TypeInfo[1]#_g157840_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g158069_|)
                                (cons (cons 'type-descriptor
-                                           |gerbil/core/contract~TypeInfo[1]#_g157841_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g158070_|)
                                      (cons (cons 'type-identifier
-                                                 |gerbil/core/contract~TypeInfo[1]#_g157842_|)
+                                                 |gerbil/core/contract~TypeInfo[1]#_g158071_|)
                                            '())))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -5559,56 +5559,56 @@
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157380
+         __obj157609
          (cons (cons 'method-signatures
-                     |gerbil/core/contract~TypeInfo[1]#_g157843_|)
+                     |gerbil/core/contract~TypeInfo[1]#_g158072_|)
                (cons (cons 'namespace
-                           |gerbil/core/contract~TypeInfo[1]#_g157844_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158073_|)
                      (cons (cons 'interface-mixin
-                                 |gerbil/core/contract~TypeInfo[1]#_g157845_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158074_|)
                            (cons (cons 'interface-methods
-                                       |gerbil/core/contract~TypeInfo[1]#_g157846_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158075_|)
                                  (cons (cons 'interface-precedence-list
-                                             |gerbil/core/contract~TypeInfo[1]#_g157847_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158076_|)
                                        (cons (cons 'interface-descriptor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157848_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158077_|)
                                              (cons (cons 'instance-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157849_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158078_|)
                                                    (cons (cons 'instance-try-constructor
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157850_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158079_|)
                                                          (cons (cons 'instance-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157851_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158080_|)
                        (cons (cons 'instance-satisfies-predicate
-                                   |gerbil/core/contract~TypeInfo[1]#_g157852_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g158081_|)
                              (cons (cons 'implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157853_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g158082_|)
                                    (cons (cons 'unchecked-implementation-methods
-                                               |gerbil/core/contract~TypeInfo[1]#_g157854_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g158083_|)
                                          (cons (cons 'implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157855_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g158084_|)
                                                (cons (cons 'unchecked-implementation-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157856_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g158085_|)
                                                      (cons (cons 'prototype-call-macros
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157857_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g158086_|)
                    (cons (cons 'id
-                               |gerbil/core/contract~TypeInfo[1]#_g157858_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g158087_|)
                          (cons (cons 'name
-                                     |gerbil/core/contract~TypeInfo[1]#_g157859_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g158088_|)
                                (cons (cons 'type-descriptor
-                                           |gerbil/core/contract~TypeInfo[1]#_g157860_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g158089_|)
                                      (cons (cons 'type-identifier
-                                                 |gerbil/core/contract~TypeInfo[1]#_g157861_|)
+                                                 |gerbil/core/contract~TypeInfo[1]#_g158090_|)
                                            '())))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
          '20
          '#f
          '#f)
-        __obj157380))
+        __obj157609))
     (define |gerbil/core/contract~TypeInfo[:0:]#instantiated-interface-info|
-      (let ((__obj157381
+      (let ((__obj157610
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -5636,91 +5636,91 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157381
+         __obj157610
          'gerbil/core/contract~TypeInfo#instantiated-interface-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157381
+         __obj157610
          'instantiated-interface-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157381
-         |gerbil/core/contract~TypeInfo[1]#_g157862_|
+         __obj157610
+         |gerbil/core/contract~TypeInfo[1]#_g158091_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157381 '() '7 '#f '#f)
+        (##unchecked-structure-set! __obj157610 '() '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157381
-         (cons |gerbil/core/contract~TypeInfo[1]#_g157705_| '())
+         __obj157610
+         (cons |gerbil/core/contract~TypeInfo[1]#_g157934_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157381 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157381 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157381 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157381 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157610 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157610 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157610 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157610 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157381
-         |gerbil/core/contract~TypeInfo[1]#_g157863_|
+         __obj157610
+         |gerbil/core/contract~TypeInfo[1]#_g158092_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157381
-         |gerbil/core/contract~TypeInfo[1]#_g157864_|
+         __obj157610
+         |gerbil/core/contract~TypeInfo[1]#_g158093_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157381
-         |gerbil/core/contract~TypeInfo[1]#_g157865_|
+         __obj157610
+         |gerbil/core/contract~TypeInfo[1]#_g158094_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157381
-         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157866_|)
+         __obj157610
+         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g158095_|)
                (cons (cons 'interface-mixin
-                           |gerbil/core/contract~TypeInfo[1]#_g157867_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158096_|)
                      (cons (cons 'interface-methods
-                                 |gerbil/core/contract~TypeInfo[1]#_g157868_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158097_|)
                            (cons (cons 'interface-precedence-list
-                                       |gerbil/core/contract~TypeInfo[1]#_g157869_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158098_|)
                                  (cons (cons 'interface-descriptor
-                                             |gerbil/core/contract~TypeInfo[1]#_g157870_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158099_|)
                                        (cons (cons 'instance-constructor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157871_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158100_|)
                                              (cons (cons 'instance-try-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157872_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158101_|)
                                                    (cons (cons 'instance-predicate
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157873_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158102_|)
                                                          (cons (cons 'instance-satisfies-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157874_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158103_|)
                        (cons (cons 'implementation-methods
-                                   |gerbil/core/contract~TypeInfo[1]#_g157875_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g158104_|)
                              (cons (cons 'unchecked-implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157876_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g158105_|)
                                    (cons (cons 'implementation-macros
-                                               |gerbil/core/contract~TypeInfo[1]#_g157877_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g158106_|)
                                          (cons (cons 'unchecked-implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157878_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g158107_|)
                                                (cons (cons 'prototype-call-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157879_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g158108_|)
                                                      (cons (cons 'id
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157880_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g158109_|)
                    (cons (cons 'name
-                               |gerbil/core/contract~TypeInfo[1]#_g157881_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g158110_|)
                          (cons (cons 'type-descriptor
-                                     |gerbil/core/contract~TypeInfo[1]#_g157882_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g158111_|)
                                (cons (cons 'type-identifier
-                                           |gerbil/core/contract~TypeInfo[1]#_g157883_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g158112_|)
                                      '()))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -5728,44 +5728,44 @@
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157381
-         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157884_|)
+         __obj157610
+         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g158113_|)
                (cons (cons 'interface-mixin
-                           |gerbil/core/contract~TypeInfo[1]#_g157885_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158114_|)
                      (cons (cons 'interface-methods
-                                 |gerbil/core/contract~TypeInfo[1]#_g157886_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158115_|)
                            (cons (cons 'interface-precedence-list
-                                       |gerbil/core/contract~TypeInfo[1]#_g157887_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158116_|)
                                  (cons (cons 'interface-descriptor
-                                             |gerbil/core/contract~TypeInfo[1]#_g157888_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158117_|)
                                        (cons (cons 'instance-constructor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157889_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158118_|)
                                              (cons (cons 'instance-try-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157890_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158119_|)
                                                    (cons (cons 'instance-predicate
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157891_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158120_|)
                                                          (cons (cons 'instance-satisfies-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157892_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158121_|)
                        (cons (cons 'implementation-methods
-                                   |gerbil/core/contract~TypeInfo[1]#_g157893_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g158122_|)
                              (cons (cons 'unchecked-implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157894_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g158123_|)
                                    (cons (cons 'implementation-macros
-                                               |gerbil/core/contract~TypeInfo[1]#_g157895_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g158124_|)
                                          (cons (cons 'unchecked-implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157896_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g158125_|)
                                                (cons (cons 'prototype-call-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157897_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g158126_|)
                                                      (cons (cons 'id
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157898_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g158127_|)
                    (cons (cons 'name
-                               |gerbil/core/contract~TypeInfo[1]#_g157899_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g158128_|)
                          (cons (cons 'type-descriptor
-                                     |gerbil/core/contract~TypeInfo[1]#_g157900_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g158129_|)
                                (cons (cons 'type-identifier
-                                           |gerbil/core/contract~TypeInfo[1]#_g157901_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g158130_|)
                                      '()))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -5773,44 +5773,44 @@
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157381
-         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157902_|)
+         __obj157610
+         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g158131_|)
                (cons (cons 'interface-mixin
-                           |gerbil/core/contract~TypeInfo[1]#_g157903_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158132_|)
                      (cons (cons 'interface-methods
-                                 |gerbil/core/contract~TypeInfo[1]#_g157904_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158133_|)
                            (cons (cons 'interface-precedence-list
-                                       |gerbil/core/contract~TypeInfo[1]#_g157905_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158134_|)
                                  (cons (cons 'interface-descriptor
-                                             |gerbil/core/contract~TypeInfo[1]#_g157906_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158135_|)
                                        (cons (cons 'instance-constructor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157907_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158136_|)
                                              (cons (cons 'instance-try-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157908_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158137_|)
                                                    (cons (cons 'instance-predicate
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157909_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158138_|)
                                                          (cons (cons 'instance-satisfies-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157910_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158139_|)
                        (cons (cons 'implementation-methods
-                                   |gerbil/core/contract~TypeInfo[1]#_g157911_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g158140_|)
                              (cons (cons 'unchecked-implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157912_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g158141_|)
                                    (cons (cons 'implementation-macros
-                                               |gerbil/core/contract~TypeInfo[1]#_g157913_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g158142_|)
                                          (cons (cons 'unchecked-implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157914_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g158143_|)
                                                (cons (cons 'prototype-call-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157915_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g158144_|)
                                                      (cons (cons 'id
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157916_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g158145_|)
                    (cons (cons 'name
-                               |gerbil/core/contract~TypeInfo[1]#_g157917_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g158146_|)
                          (cons (cons 'type-descriptor
-                                     |gerbil/core/contract~TypeInfo[1]#_g157918_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g158147_|)
                                (cons (cons 'type-identifier
-                                           |gerbil/core/contract~TypeInfo[1]#_g157919_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g158148_|)
                                      '()))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -5818,53 +5818,53 @@
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157381
-         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g157920_|)
+         __obj157610
+         (cons (cons 'namespace |gerbil/core/contract~TypeInfo[1]#_g158149_|)
                (cons (cons 'interface-mixin
-                           |gerbil/core/contract~TypeInfo[1]#_g157921_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158150_|)
                      (cons (cons 'interface-methods
-                                 |gerbil/core/contract~TypeInfo[1]#_g157922_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158151_|)
                            (cons (cons 'interface-precedence-list
-                                       |gerbil/core/contract~TypeInfo[1]#_g157923_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158152_|)
                                  (cons (cons 'interface-descriptor
-                                             |gerbil/core/contract~TypeInfo[1]#_g157924_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158153_|)
                                        (cons (cons 'instance-constructor
-                                                   |gerbil/core/contract~TypeInfo[1]#_g157925_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158154_|)
                                              (cons (cons 'instance-try-constructor
-                                                         |gerbil/core/contract~TypeInfo[1]#_g157926_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158155_|)
                                                    (cons (cons 'instance-predicate
-                                                               |gerbil/core/contract~TypeInfo[1]#_g157927_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158156_|)
                                                          (cons (cons 'instance-satisfies-predicate
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g157928_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158157_|)
                        (cons (cons 'implementation-methods
-                                   |gerbil/core/contract~TypeInfo[1]#_g157929_|)
+                                   |gerbil/core/contract~TypeInfo[1]#_g158158_|)
                              (cons (cons 'unchecked-implementation-methods
-                                         |gerbil/core/contract~TypeInfo[1]#_g157930_|)
+                                         |gerbil/core/contract~TypeInfo[1]#_g158159_|)
                                    (cons (cons 'implementation-macros
-                                               |gerbil/core/contract~TypeInfo[1]#_g157931_|)
+                                               |gerbil/core/contract~TypeInfo[1]#_g158160_|)
                                          (cons (cons 'unchecked-implementation-macros
-                                                     |gerbil/core/contract~TypeInfo[1]#_g157932_|)
+                                                     |gerbil/core/contract~TypeInfo[1]#_g158161_|)
                                                (cons (cons 'prototype-call-macros
-                                                           |gerbil/core/contract~TypeInfo[1]#_g157933_|)
+                                                           |gerbil/core/contract~TypeInfo[1]#_g158162_|)
                                                      (cons (cons 'id
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         |gerbil/core/contract~TypeInfo[1]#_g157934_|)
+                         |gerbil/core/contract~TypeInfo[1]#_g158163_|)
                    (cons (cons 'name
-                               |gerbil/core/contract~TypeInfo[1]#_g157935_|)
+                               |gerbil/core/contract~TypeInfo[1]#_g158164_|)
                          (cons (cons 'type-descriptor
-                                     |gerbil/core/contract~TypeInfo[1]#_g157936_|)
+                                     |gerbil/core/contract~TypeInfo[1]#_g158165_|)
                                (cons (cons 'type-identifier
-                                           |gerbil/core/contract~TypeInfo[1]#_g157937_|)
+                                           |gerbil/core/contract~TypeInfo[1]#_g158166_|)
                                      '()))))))))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
          '20
          '#f
          '#f)
-        __obj157381))
+        __obj157610))
     (define |gerbil/core/contract~TypeInfo[:0:]#procedure-type-info|
-      (let ((__obj157382
+      (let ((__obj157611
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -5892,54 +5892,54 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157382
+         __obj157611
          'gerbil/core/contract~TypeInfo#procedure-type-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157382
+         __obj157611
          'procedure-type-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157382
-         |gerbil/core/contract~TypeInfo[1]#_g157938_|
+         __obj157611
+         |gerbil/core/contract~TypeInfo[1]#_g158167_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157382 '() '7 '#f '#f)
-        (##unchecked-structure-set! __obj157382 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157382 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157382 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157382 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157382 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157611 '() '7 '#f '#f)
+        (##unchecked-structure-set! __obj157611 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157611 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157611 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157611 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157611 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157382
-         |gerbil/core/contract~TypeInfo[1]#_g157939_|
+         __obj157611
+         |gerbil/core/contract~TypeInfo[1]#_g158168_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157382
-         |gerbil/core/contract~TypeInfo[1]#_g157940_|
+         __obj157611
+         |gerbil/core/contract~TypeInfo[1]#_g158169_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157382
-         |gerbil/core/contract~TypeInfo[1]#_g157941_|
+         __obj157611
+         |gerbil/core/contract~TypeInfo[1]#_g158170_|
          '16
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157382 '() '17 '#f '#f)
-        (##unchecked-structure-set! __obj157382 '() '18 '#f '#f)
-        (##unchecked-structure-set! __obj157382 '() '19 '#f '#f)
-        (##unchecked-structure-set! __obj157382 '() '20 '#f '#f)
-        __obj157382))
+        (##unchecked-structure-set! __obj157611 '() '17 '#f '#f)
+        (##unchecked-structure-set! __obj157611 '() '18 '#f '#f)
+        (##unchecked-structure-set! __obj157611 '() '19 '#f '#f)
+        (##unchecked-structure-set! __obj157611 '() '20 '#f '#f)
+        __obj157611))
     (define |gerbil/core/contract~TypeInfo[:0:]#procedure-formal-info|
-      (let ((__obj157383
+      (let ((__obj157612
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -5967,103 +5967,103 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157383
+         __obj157612
          'gerbil/core/contract~TypeInfo#procedure-formal-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157383
+         __obj157612
          'procedure-formal-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157383
-         |gerbil/core/contract~TypeInfo[1]#_g157942_|
+         __obj157612
+         |gerbil/core/contract~TypeInfo[1]#_g158171_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157383
+         __obj157612
          '(name kind keyword contract)
          '7
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157383 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157383 '#t '10 '#f '#f)
-        (##unchecked-structure-set! __obj157383 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157383 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157383 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157612 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157612 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj157612 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157612 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157612 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157383
-         |gerbil/core/contract~TypeInfo[1]#_g157943_|
+         __obj157612
+         |gerbil/core/contract~TypeInfo[1]#_g158172_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157383
-         |gerbil/core/contract~TypeInfo[1]#_g157944_|
+         __obj157612
+         |gerbil/core/contract~TypeInfo[1]#_g158173_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157383
-         |gerbil/core/contract~TypeInfo[1]#_g157945_|
+         __obj157612
+         |gerbil/core/contract~TypeInfo[1]#_g158174_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157383
-         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g157946_|)
-               (cons (cons 'kind |gerbil/core/contract~TypeInfo[1]#_g157947_|)
+         __obj157612
+         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158175_|)
+               (cons (cons 'kind |gerbil/core/contract~TypeInfo[1]#_g158176_|)
                      (cons (cons 'keyword
-                                 |gerbil/core/contract~TypeInfo[1]#_g157948_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158177_|)
                            (cons (cons 'contract
-                                       |gerbil/core/contract~TypeInfo[1]#_g157949_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158178_|)
                                  '()))))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157383
-         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g157950_|)
-               (cons (cons 'kind |gerbil/core/contract~TypeInfo[1]#_g157951_|)
+         __obj157612
+         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158179_|)
+               (cons (cons 'kind |gerbil/core/contract~TypeInfo[1]#_g158180_|)
                      (cons (cons 'keyword
-                                 |gerbil/core/contract~TypeInfo[1]#_g157952_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158181_|)
                            (cons (cons 'contract
-                                       |gerbil/core/contract~TypeInfo[1]#_g157953_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158182_|)
                                  '()))))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157383
-         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g157954_|)
-               (cons (cons 'kind |gerbil/core/contract~TypeInfo[1]#_g157955_|)
+         __obj157612
+         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158183_|)
+               (cons (cons 'kind |gerbil/core/contract~TypeInfo[1]#_g158184_|)
                      (cons (cons 'keyword
-                                 |gerbil/core/contract~TypeInfo[1]#_g157956_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158185_|)
                            (cons (cons 'contract
-                                       |gerbil/core/contract~TypeInfo[1]#_g157957_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158186_|)
                                  '()))))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157383
-         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g157958_|)
-               (cons (cons 'kind |gerbil/core/contract~TypeInfo[1]#_g157959_|)
+         __obj157612
+         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158187_|)
+               (cons (cons 'kind |gerbil/core/contract~TypeInfo[1]#_g158188_|)
                      (cons (cons 'keyword
-                                 |gerbil/core/contract~TypeInfo[1]#_g157960_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158189_|)
                            (cons (cons 'contract
-                                       |gerbil/core/contract~TypeInfo[1]#_g157961_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158190_|)
                                  '()))))
          '20
          '#f
          '#f)
-        __obj157383))
+        __obj157612))
     (define |gerbil/core/contract~TypeInfo[:0:]#predicate-formal-info|
-      (let ((__obj157384
+      (let ((__obj157613
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -6091,111 +6091,111 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157384
+         __obj157613
          'gerbil/core/contract~TypeInfo#predicate-formal-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157384
+         __obj157613
          'predicate-formal-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157384
-         |gerbil/core/contract~TypeInfo[1]#_g157962_|
+         __obj157613
+         |gerbil/core/contract~TypeInfo[1]#_g158191_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157384 '(helper) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157613 '(helper) '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157384
-         (cons |gerbil/core/contract~TypeInfo[1]#_g157942_| '())
+         __obj157613
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158171_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157384 '#t '10 '#f '#f)
-        (##unchecked-structure-set! __obj157384 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157384 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157384 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157613 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj157613 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157613 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157613 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157384
-         |gerbil/core/contract~TypeInfo[1]#_g157963_|
+         __obj157613
+         |gerbil/core/contract~TypeInfo[1]#_g158192_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157384
-         |gerbil/core/contract~TypeInfo[1]#_g157964_|
+         __obj157613
+         |gerbil/core/contract~TypeInfo[1]#_g158193_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157384
-         |gerbil/core/contract~TypeInfo[1]#_g157965_|
+         __obj157613
+         |gerbil/core/contract~TypeInfo[1]#_g158194_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157384
-         (cons (cons 'helper |gerbil/core/contract~TypeInfo[1]#_g157966_|)
-               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g157967_|)
+         __obj157613
+         (cons (cons 'helper |gerbil/core/contract~TypeInfo[1]#_g158195_|)
+               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158196_|)
                      (cons (cons 'kind
-                                 |gerbil/core/contract~TypeInfo[1]#_g157968_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158197_|)
                            (cons (cons 'keyword
-                                       |gerbil/core/contract~TypeInfo[1]#_g157969_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158198_|)
                                  (cons (cons 'contract
-                                             |gerbil/core/contract~TypeInfo[1]#_g157970_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158199_|)
                                        '())))))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157384
-         (cons (cons 'helper |gerbil/core/contract~TypeInfo[1]#_g157971_|)
-               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g157972_|)
+         __obj157613
+         (cons (cons 'helper |gerbil/core/contract~TypeInfo[1]#_g158200_|)
+               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158201_|)
                      (cons (cons 'kind
-                                 |gerbil/core/contract~TypeInfo[1]#_g157973_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158202_|)
                            (cons (cons 'keyword
-                                       |gerbil/core/contract~TypeInfo[1]#_g157974_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158203_|)
                                  (cons (cons 'contract
-                                             |gerbil/core/contract~TypeInfo[1]#_g157975_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158204_|)
                                        '())))))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157384
-         (cons (cons 'helper |gerbil/core/contract~TypeInfo[1]#_g157976_|)
-               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g157977_|)
+         __obj157613
+         (cons (cons 'helper |gerbil/core/contract~TypeInfo[1]#_g158205_|)
+               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158206_|)
                      (cons (cons 'kind
-                                 |gerbil/core/contract~TypeInfo[1]#_g157978_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158207_|)
                            (cons (cons 'keyword
-                                       |gerbil/core/contract~TypeInfo[1]#_g157979_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158208_|)
                                  (cons (cons 'contract
-                                             |gerbil/core/contract~TypeInfo[1]#_g157980_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158209_|)
                                        '())))))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157384
-         (cons (cons 'helper |gerbil/core/contract~TypeInfo[1]#_g157981_|)
-               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g157982_|)
+         __obj157613
+         (cons (cons 'helper |gerbil/core/contract~TypeInfo[1]#_g158210_|)
+               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158211_|)
                      (cons (cons 'kind
-                                 |gerbil/core/contract~TypeInfo[1]#_g157983_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158212_|)
                            (cons (cons 'keyword
-                                       |gerbil/core/contract~TypeInfo[1]#_g157984_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158213_|)
                                  (cons (cons 'contract
-                                             |gerbil/core/contract~TypeInfo[1]#_g157985_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158214_|)
                                        '())))))
          '20
          '#f
          '#f)
-        __obj157384))
+        __obj157613))
     (define |gerbil/core/contract~TypeInfo[:0:]#procedure-arm-info|
-      (let ((__obj157385
+      (let ((__obj157614
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -6223,81 +6223,81 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157385
+         __obj157614
          'gerbil/core/contract~TypeInfo#procedure-arm-info::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157385 'procedure-arm-info '3 '#f '#f)
+        (##unchecked-structure-set! __obj157614 'procedure-arm-info '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157385
-         |gerbil/core/contract~TypeInfo[1]#_g157986_|
+         __obj157614
+         |gerbil/core/contract~TypeInfo[1]#_g158215_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157385 '(formals result) '7 '#f '#f)
-        (##unchecked-structure-set! __obj157385 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157385 '#t '10 '#f '#f)
-        (##unchecked-structure-set! __obj157385 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157385 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157385 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157614 '(formals result) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157614 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157614 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj157614 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157614 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157614 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157385
-         |gerbil/core/contract~TypeInfo[1]#_g157987_|
+         __obj157614
+         |gerbil/core/contract~TypeInfo[1]#_g158216_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157385
-         |gerbil/core/contract~TypeInfo[1]#_g157988_|
+         __obj157614
+         |gerbil/core/contract~TypeInfo[1]#_g158217_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157385
-         |gerbil/core/contract~TypeInfo[1]#_g157989_|
+         __obj157614
+         |gerbil/core/contract~TypeInfo[1]#_g158218_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157385
-         (cons (cons 'formals |gerbil/core/contract~TypeInfo[1]#_g157990_|)
+         __obj157614
+         (cons (cons 'formals |gerbil/core/contract~TypeInfo[1]#_g158219_|)
                (cons (cons 'result
-                           |gerbil/core/contract~TypeInfo[1]#_g157991_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158220_|)
                      '()))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157385
-         (cons (cons 'formals |gerbil/core/contract~TypeInfo[1]#_g157992_|)
+         __obj157614
+         (cons (cons 'formals |gerbil/core/contract~TypeInfo[1]#_g158221_|)
                (cons (cons 'result
-                           |gerbil/core/contract~TypeInfo[1]#_g157993_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158222_|)
                      '()))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157385
-         (cons (cons 'formals |gerbil/core/contract~TypeInfo[1]#_g157994_|)
+         __obj157614
+         (cons (cons 'formals |gerbil/core/contract~TypeInfo[1]#_g158223_|)
                (cons (cons 'result
-                           |gerbil/core/contract~TypeInfo[1]#_g157995_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158224_|)
                      '()))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157385
-         (cons (cons 'formals |gerbil/core/contract~TypeInfo[1]#_g157996_|)
+         __obj157614
+         (cons (cons 'formals |gerbil/core/contract~TypeInfo[1]#_g158225_|)
                (cons (cons 'result
-                           |gerbil/core/contract~TypeInfo[1]#_g157997_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158226_|)
                      '()))
          '20
          '#f
          '#f)
-        __obj157385))
+        __obj157614))
     (define |gerbil/core/contract~TypeInfo[:0:]#lambda-type-info|
-      (let ((__obj157386
+      (let ((__obj157615
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -6325,74 +6325,74 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157386
+         __obj157615
          'gerbil/core/contract~TypeInfo#lambda-type-info::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157386 'lambda-type-info '3 '#f '#f)
+        (##unchecked-structure-set! __obj157615 'lambda-type-info '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157386
-         |gerbil/core/contract~TypeInfo[1]#_g157998_|
+         __obj157615
+         |gerbil/core/contract~TypeInfo[1]#_g158227_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157386 '(arms) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157615 '(arms) '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157386
-         (cons |gerbil/core/contract~TypeInfo[1]#_g157938_| '())
+         __obj157615
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158167_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157386 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157386 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157386 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157386 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157615 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157615 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157615 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157615 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157386
-         |gerbil/core/contract~TypeInfo[1]#_g157999_|
+         __obj157615
+         |gerbil/core/contract~TypeInfo[1]#_g158228_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157386
-         |gerbil/core/contract~TypeInfo[1]#_g158000_|
+         __obj157615
+         |gerbil/core/contract~TypeInfo[1]#_g158229_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157386
-         |gerbil/core/contract~TypeInfo[1]#_g158001_|
+         __obj157615
+         |gerbil/core/contract~TypeInfo[1]#_g158230_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157386
-         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158002_|) '())
+         __obj157615
+         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158231_|) '())
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157386
-         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158003_|) '())
+         __obj157615
+         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158232_|) '())
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157386
-         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158004_|) '())
+         __obj157615
+         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158233_|) '())
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157386
-         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158005_|) '())
+         __obj157615
+         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158234_|) '())
          '20
          '#f
          '#f)
-        __obj157386))
+        __obj157615))
     (define |gerbil/core/contract~TypeInfo[:0:]#fn-type-info|
-      (let ((__obj157387
+      (let ((__obj157616
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -6420,74 +6420,74 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157387
+         __obj157616
          'gerbil/core/contract~TypeInfo#fn-type-info::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157387 'fn-type-info '3 '#f '#f)
+        (##unchecked-structure-set! __obj157616 'fn-type-info '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157387
-         |gerbil/core/contract~TypeInfo[1]#_g158006_|
+         __obj157616
+         |gerbil/core/contract~TypeInfo[1]#_g158235_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157387 '() '7 '#f '#f)
+        (##unchecked-structure-set! __obj157616 '() '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157387
-         (cons |gerbil/core/contract~TypeInfo[1]#_g157998_| '())
+         __obj157616
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158227_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157387 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157387 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157387 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157387 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157616 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157616 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157616 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157616 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157387
-         |gerbil/core/contract~TypeInfo[1]#_g158007_|
+         __obj157616
+         |gerbil/core/contract~TypeInfo[1]#_g158236_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157387
-         |gerbil/core/contract~TypeInfo[1]#_g158008_|
+         __obj157616
+         |gerbil/core/contract~TypeInfo[1]#_g158237_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157387
-         |gerbil/core/contract~TypeInfo[1]#_g158009_|
+         __obj157616
+         |gerbil/core/contract~TypeInfo[1]#_g158238_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157387
-         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158010_|) '())
+         __obj157616
+         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158239_|) '())
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157387
-         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158011_|) '())
+         __obj157616
+         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158240_|) '())
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157387
-         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158012_|) '())
+         __obj157616
+         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158241_|) '())
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157387
-         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158013_|) '())
+         __obj157616
+         (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158242_|) '())
          '20
          '#f
          '#f)
-        __obj157387))
+        __obj157616))
     (define |gerbil/core/contract~TypeInfo[:0:]#type-parameter-info|
-      (let ((__obj157388
+      (let ((__obj157617
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -6515,54 +6515,54 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157388
+         __obj157617
          'gerbil/core/contract~TypeInfo#type-parameter-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157388
+         __obj157617
          'type-parameter-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157388
-         |gerbil/core/contract~TypeInfo[1]#_g158014_|
+         __obj157617
+         |gerbil/core/contract~TypeInfo[1]#_g158243_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157388 '() '7 '#f '#f)
-        (##unchecked-structure-set! __obj157388 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157388 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157388 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157388 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157388 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157617 '() '7 '#f '#f)
+        (##unchecked-structure-set! __obj157617 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157617 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157617 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157617 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157617 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157388
-         |gerbil/core/contract~TypeInfo[1]#_g158015_|
+         __obj157617
+         |gerbil/core/contract~TypeInfo[1]#_g158244_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157388
-         |gerbil/core/contract~TypeInfo[1]#_g158016_|
+         __obj157617
+         |gerbil/core/contract~TypeInfo[1]#_g158245_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157388
-         |gerbil/core/contract~TypeInfo[1]#_g158017_|
+         __obj157617
+         |gerbil/core/contract~TypeInfo[1]#_g158246_|
          '16
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157388 '() '17 '#f '#f)
-        (##unchecked-structure-set! __obj157388 '() '18 '#f '#f)
-        (##unchecked-structure-set! __obj157388 '() '19 '#f '#f)
-        (##unchecked-structure-set! __obj157388 '() '20 '#f '#f)
-        __obj157388))
+        (##unchecked-structure-set! __obj157617 '() '17 '#f '#f)
+        (##unchecked-structure-set! __obj157617 '() '18 '#f '#f)
+        (##unchecked-structure-set! __obj157617 '() '19 '#f '#f)
+        (##unchecked-structure-set! __obj157617 '() '20 '#f '#f)
+        __obj157617))
     (define |gerbil/core/contract~TypeInfo[:0:]#variadic-parameter-info|
-      (let ((__obj157389
+      (let ((__obj157618
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -6590,79 +6590,79 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157389
+         __obj157618
          'gerbil/core/contract~TypeInfo#variadic-parameter-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157389
+         __obj157618
          'variadic-parameter-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157389
-         |gerbil/core/contract~TypeInfo[1]#_g158018_|
+         __obj157618
+         |gerbil/core/contract~TypeInfo[1]#_g158247_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157389 '(dots) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157618 '(dots) '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157389
-         (cons |gerbil/core/contract~TypeInfo[1]#_g158014_| '())
+         __obj157618
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158243_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157389 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157389 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157389 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157389 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157618 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157618 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157618 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157618 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157389
-         |gerbil/core/contract~TypeInfo[1]#_g158019_|
+         __obj157618
+         |gerbil/core/contract~TypeInfo[1]#_g158248_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157389
-         |gerbil/core/contract~TypeInfo[1]#_g158020_|
+         __obj157618
+         |gerbil/core/contract~TypeInfo[1]#_g158249_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157389
-         |gerbil/core/contract~TypeInfo[1]#_g158021_|
+         __obj157618
+         |gerbil/core/contract~TypeInfo[1]#_g158250_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157389
-         (cons (cons 'dots |gerbil/core/contract~TypeInfo[1]#_g158022_|) '())
+         __obj157618
+         (cons (cons 'dots |gerbil/core/contract~TypeInfo[1]#_g158251_|) '())
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157389
-         (cons (cons 'dots |gerbil/core/contract~TypeInfo[1]#_g158023_|) '())
+         __obj157618
+         (cons (cons 'dots |gerbil/core/contract~TypeInfo[1]#_g158252_|) '())
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157389
-         (cons (cons 'dots |gerbil/core/contract~TypeInfo[1]#_g158024_|) '())
+         __obj157618
+         (cons (cons 'dots |gerbil/core/contract~TypeInfo[1]#_g158253_|) '())
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157389
-         (cons (cons 'dots |gerbil/core/contract~TypeInfo[1]#_g158025_|) '())
+         __obj157618
+         (cons (cons 'dots |gerbil/core/contract~TypeInfo[1]#_g158254_|) '())
          '20
          '#f
          '#f)
-        __obj157389))
+        __obj157618))
     (define |gerbil/core/contract~TypeInfo[:0:]#quantified-type-info|
-      (let ((__obj157390
+      (let ((__obj157619
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -6690,96 +6690,96 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157390
+         __obj157619
          'gerbil/core/contract~TypeInfo#quantified-type-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157390
+         __obj157619
          'quantified-type-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157390
-         |gerbil/core/contract~TypeInfo[1]#_g158026_|
+         __obj157619
+         |gerbil/core/contract~TypeInfo[1]#_g158255_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157390
+         __obj157619
          '(bindings signature)
          '7
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157390
-         (cons |gerbil/core/contract~TypeInfo[1]#_g157938_| '())
+         __obj157619
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158167_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157390 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157390 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157390 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157390 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157619 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157619 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157619 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157619 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157390
-         |gerbil/core/contract~TypeInfo[1]#_g158027_|
+         __obj157619
+         |gerbil/core/contract~TypeInfo[1]#_g158256_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157390
-         |gerbil/core/contract~TypeInfo[1]#_g158028_|
+         __obj157619
+         |gerbil/core/contract~TypeInfo[1]#_g158257_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157390
-         |gerbil/core/contract~TypeInfo[1]#_g158029_|
+         __obj157619
+         |gerbil/core/contract~TypeInfo[1]#_g158258_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157390
-         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158030_|)
+         __obj157619
+         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158259_|)
                (cons (cons 'signature
-                           |gerbil/core/contract~TypeInfo[1]#_g158031_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158260_|)
                      '()))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157390
-         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158032_|)
+         __obj157619
+         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158261_|)
                (cons (cons 'signature
-                           |gerbil/core/contract~TypeInfo[1]#_g158033_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158262_|)
                      '()))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157390
-         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158034_|)
+         __obj157619
+         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158263_|)
                (cons (cons 'signature
-                           |gerbil/core/contract~TypeInfo[1]#_g158035_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158264_|)
                      '()))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157390
-         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158036_|)
+         __obj157619
+         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158265_|)
                (cons (cons 'signature
-                           |gerbil/core/contract~TypeInfo[1]#_g158037_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158266_|)
                      '()))
          '20
          '#f
          '#f)
-        __obj157390))
+        __obj157619))
     (define |gerbil/core/contract~TypeInfo[:0:]#scoped-signature|
-      (let ((__obj157391
+      (let ((__obj157620
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -6807,86 +6807,86 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157391
+         __obj157620
          'gerbil/core/contract~TypeInfo#scoped-signature::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157391 'scoped-signature '3 '#f '#f)
+        (##unchecked-structure-set! __obj157620 'scoped-signature '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157391
-         |gerbil/core/contract~TypeInfo[1]#_g158038_|
+         __obj157620
+         |gerbil/core/contract~TypeInfo[1]#_g158267_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157391
+         __obj157620
          '(bindings signature)
          '7
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157391 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157391 '#t '10 '#f '#f)
-        (##unchecked-structure-set! __obj157391 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157391 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157391 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157620 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157620 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj157620 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157620 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157620 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157391
-         |gerbil/core/contract~TypeInfo[1]#_g158039_|
+         __obj157620
+         |gerbil/core/contract~TypeInfo[1]#_g158268_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157391
-         |gerbil/core/contract~TypeInfo[1]#_g158040_|
+         __obj157620
+         |gerbil/core/contract~TypeInfo[1]#_g158269_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157391
-         |gerbil/core/contract~TypeInfo[1]#_g158041_|
+         __obj157620
+         |gerbil/core/contract~TypeInfo[1]#_g158270_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157391
-         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158042_|)
+         __obj157620
+         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158271_|)
                (cons (cons 'signature
-                           |gerbil/core/contract~TypeInfo[1]#_g158043_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158272_|)
                      '()))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157391
-         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158044_|)
+         __obj157620
+         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158273_|)
                (cons (cons 'signature
-                           |gerbil/core/contract~TypeInfo[1]#_g158045_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158274_|)
                      '()))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157391
-         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158046_|)
+         __obj157620
+         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158275_|)
                (cons (cons 'signature
-                           |gerbil/core/contract~TypeInfo[1]#_g158047_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158276_|)
                      '()))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157391
-         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158048_|)
+         __obj157620
+         (cons (cons 'bindings |gerbil/core/contract~TypeInfo[1]#_g158277_|)
                (cons (cons 'signature
-                           |gerbil/core/contract~TypeInfo[1]#_g158049_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158278_|)
                      '()))
          '20
          '#f
          '#f)
-        __obj157391))
+        __obj157620))
     (define |gerbil/core/contract~TypeInfo[:0:]#interface-method-type-info|
-      (let ((__obj157400
+      (let ((__obj157629
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -6914,120 +6914,120 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157400
+         __obj157629
          'gerbil/core/contract~TypeInfo#interface-method-type-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157400
+         __obj157629
          'interface-method-type-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157400
-         |gerbil/core/contract~TypeInfo[1]#_g158050_|
+         __obj157629
+         |gerbil/core/contract~TypeInfo[1]#_g158279_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157400
+         __obj157629
          '(meta method checked? extension?)
          '7
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157400
-         (cons |gerbil/core/contract~TypeInfo[1]#_g157998_| '())
+         __obj157629
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158227_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157400 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157400 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157400 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157400 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157629 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157629 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157629 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157629 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157400
-         |gerbil/core/contract~TypeInfo[1]#_g158051_|
+         __obj157629
+         |gerbil/core/contract~TypeInfo[1]#_g158280_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157400
-         |gerbil/core/contract~TypeInfo[1]#_g158052_|
+         __obj157629
+         |gerbil/core/contract~TypeInfo[1]#_g158281_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157400
-         |gerbil/core/contract~TypeInfo[1]#_g158053_|
+         __obj157629
+         |gerbil/core/contract~TypeInfo[1]#_g158282_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157400
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158054_|)
+         __obj157629
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158283_|)
                (cons (cons 'method
-                           |gerbil/core/contract~TypeInfo[1]#_g158055_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158284_|)
                      (cons (cons 'checked?
-                                 |gerbil/core/contract~TypeInfo[1]#_g158056_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158285_|)
                            (cons (cons 'extension?
-                                       |gerbil/core/contract~TypeInfo[1]#_g158057_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158286_|)
                                  (cons (cons 'arms
-                                             |gerbil/core/contract~TypeInfo[1]#_g158058_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158287_|)
                                        '())))))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157400
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158059_|)
+         __obj157629
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158288_|)
                (cons (cons 'method
-                           |gerbil/core/contract~TypeInfo[1]#_g158060_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158289_|)
                      (cons (cons 'checked?
-                                 |gerbil/core/contract~TypeInfo[1]#_g158061_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158290_|)
                            (cons (cons 'extension?
-                                       |gerbil/core/contract~TypeInfo[1]#_g158062_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158291_|)
                                  (cons (cons 'arms
-                                             |gerbil/core/contract~TypeInfo[1]#_g158063_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158292_|)
                                        '())))))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157400
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158064_|)
+         __obj157629
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158293_|)
                (cons (cons 'method
-                           |gerbil/core/contract~TypeInfo[1]#_g158065_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158294_|)
                      (cons (cons 'checked?
-                                 |gerbil/core/contract~TypeInfo[1]#_g158066_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158295_|)
                            (cons (cons 'extension?
-                                       |gerbil/core/contract~TypeInfo[1]#_g158067_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158296_|)
                                  (cons (cons 'arms
-                                             |gerbil/core/contract~TypeInfo[1]#_g158068_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158297_|)
                                        '())))))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157400
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158069_|)
+         __obj157629
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158298_|)
                (cons (cons 'method
-                           |gerbil/core/contract~TypeInfo[1]#_g158070_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158299_|)
                      (cons (cons 'checked?
-                                 |gerbil/core/contract~TypeInfo[1]#_g158071_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158300_|)
                            (cons (cons 'extension?
-                                       |gerbil/core/contract~TypeInfo[1]#_g158072_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158301_|)
                                  (cons (cons 'arms
-                                             |gerbil/core/contract~TypeInfo[1]#_g158073_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158302_|)
                                        '())))))
          '20
          '#f
          '#f)
-        __obj157400))
+        __obj157629))
     (define |gerbil/core/contract~TypeInfo[:0:]#type-macro|
-      (let ((__obj157401
+      (let ((__obj157630
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -7055,73 +7055,73 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157401
+         __obj157630
          'gerbil/core/contract~TypeInfo#type-macro::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157401 'type-macro '3 '#f '#f)
+        (##unchecked-structure-set! __obj157630 'type-macro '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157401
-         |gerbil/core/contract~TypeInfo[1]#_g158074_|
+         __obj157630
+         |gerbil/core/contract~TypeInfo[1]#_g158303_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157401 '(transformer) '7 '#f '#f)
-        (##unchecked-structure-set! __obj157401 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157401 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157401 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157401 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157401 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157630 '(transformer) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157630 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157630 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157630 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157630 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157630 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157401
-         |gerbil/core/contract~TypeInfo[1]#_g158075_|
+         __obj157630
+         |gerbil/core/contract~TypeInfo[1]#_g158304_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157401
-         |gerbil/core/contract~TypeInfo[1]#_g158076_|
+         __obj157630
+         |gerbil/core/contract~TypeInfo[1]#_g158305_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157401
-         |gerbil/core/contract~TypeInfo[1]#_g158077_|
+         __obj157630
+         |gerbil/core/contract~TypeInfo[1]#_g158306_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157401
-         (cons (cons 'transformer |gerbil/core/contract~TypeInfo[1]#_g158078_|)
+         __obj157630
+         (cons (cons 'transformer |gerbil/core/contract~TypeInfo[1]#_g158307_|)
                '())
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157401
-         (cons (cons 'transformer |gerbil/core/contract~TypeInfo[1]#_g158079_|)
+         __obj157630
+         (cons (cons 'transformer |gerbil/core/contract~TypeInfo[1]#_g158308_|)
                '())
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157401
-         (cons (cons 'transformer |gerbil/core/contract~TypeInfo[1]#_g158080_|)
+         __obj157630
+         (cons (cons 'transformer |gerbil/core/contract~TypeInfo[1]#_g158309_|)
                '())
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157401
-         (cons (cons 'transformer |gerbil/core/contract~TypeInfo[1]#_g158081_|)
+         __obj157630
+         (cons (cons 'transformer |gerbil/core/contract~TypeInfo[1]#_g158310_|)
                '())
          '20
          '#f
          '#f)
-        __obj157401))
+        __obj157630))
     (define |gerbil/core/contract~TypeInfo[:0:]#union-type-info|
-      (let ((__obj157403
+      (let ((__obj157632
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -7149,73 +7149,73 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157403
+         __obj157632
          'gerbil/core/contract~TypeInfo#union-type-info::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157403 'union-type-info '3 '#f '#f)
+        (##unchecked-structure-set! __obj157632 'union-type-info '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157403
-         |gerbil/core/contract~TypeInfo[1]#_g158082_|
+         __obj157632
+         |gerbil/core/contract~TypeInfo[1]#_g158311_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157403 '(members) '7 '#f '#f)
-        (##unchecked-structure-set! __obj157403 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157403 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157403 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157403 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157403 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157632 '(members) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157632 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157632 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157632 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157632 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157632 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157403
-         |gerbil/core/contract~TypeInfo[1]#_g158083_|
+         __obj157632
+         |gerbil/core/contract~TypeInfo[1]#_g158312_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157403
-         |gerbil/core/contract~TypeInfo[1]#_g158084_|
+         __obj157632
+         |gerbil/core/contract~TypeInfo[1]#_g158313_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157403
-         |gerbil/core/contract~TypeInfo[1]#_g158085_|
+         __obj157632
+         |gerbil/core/contract~TypeInfo[1]#_g158314_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157403
-         (cons (cons 'members |gerbil/core/contract~TypeInfo[1]#_g158086_|)
+         __obj157632
+         (cons (cons 'members |gerbil/core/contract~TypeInfo[1]#_g158315_|)
                '())
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157403
-         (cons (cons 'members |gerbil/core/contract~TypeInfo[1]#_g158087_|)
+         __obj157632
+         (cons (cons 'members |gerbil/core/contract~TypeInfo[1]#_g158316_|)
                '())
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157403
-         (cons (cons 'members |gerbil/core/contract~TypeInfo[1]#_g158088_|)
+         __obj157632
+         (cons (cons 'members |gerbil/core/contract~TypeInfo[1]#_g158317_|)
                '())
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157403
-         (cons (cons 'members |gerbil/core/contract~TypeInfo[1]#_g158089_|)
+         __obj157632
+         (cons (cons 'members |gerbil/core/contract~TypeInfo[1]#_g158318_|)
                '())
          '20
          '#f
          '#f)
-        __obj157403))
+        __obj157632))
     (define |gerbil/core/contract~TypeInfo[:0:]#values-type-info|
-      (let ((__obj157404
+      (let ((__obj157633
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -7243,73 +7243,73 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157404
+         __obj157633
          'gerbil/core/contract~TypeInfo#values-type-info::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157404 'values-type-info '3 '#f '#f)
+        (##unchecked-structure-set! __obj157633 'values-type-info '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157404
-         |gerbil/core/contract~TypeInfo[1]#_g158090_|
+         __obj157633
+         |gerbil/core/contract~TypeInfo[1]#_g158319_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157404 '(components) '7 '#f '#f)
-        (##unchecked-structure-set! __obj157404 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157404 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157404 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157404 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157404 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157633 '(components) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157633 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157633 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157633 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157633 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157633 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157404
-         |gerbil/core/contract~TypeInfo[1]#_g158091_|
+         __obj157633
+         |gerbil/core/contract~TypeInfo[1]#_g158320_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157404
-         |gerbil/core/contract~TypeInfo[1]#_g158092_|
+         __obj157633
+         |gerbil/core/contract~TypeInfo[1]#_g158321_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157404
-         |gerbil/core/contract~TypeInfo[1]#_g158093_|
+         __obj157633
+         |gerbil/core/contract~TypeInfo[1]#_g158322_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157404
-         (cons (cons 'components |gerbil/core/contract~TypeInfo[1]#_g158094_|)
+         __obj157633
+         (cons (cons 'components |gerbil/core/contract~TypeInfo[1]#_g158323_|)
                '())
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157404
-         (cons (cons 'components |gerbil/core/contract~TypeInfo[1]#_g158095_|)
+         __obj157633
+         (cons (cons 'components |gerbil/core/contract~TypeInfo[1]#_g158324_|)
                '())
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157404
-         (cons (cons 'components |gerbil/core/contract~TypeInfo[1]#_g158096_|)
+         __obj157633
+         (cons (cons 'components |gerbil/core/contract~TypeInfo[1]#_g158325_|)
                '())
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157404
-         (cons (cons 'components |gerbil/core/contract~TypeInfo[1]#_g158097_|)
+         __obj157633
+         (cons (cons 'components |gerbil/core/contract~TypeInfo[1]#_g158326_|)
                '())
          '20
          '#f
          '#f)
-        __obj157404))
+        __obj157633))
     (define |gerbil/core/contract~TypeInfo[:0:]#type-operation|
-      (let ((__obj157408
+      (let ((__obj157637
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -7337,106 +7337,106 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157408
+         __obj157637
          'gerbil/core/contract~TypeInfo#type-operation::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157408 'type-operation '3 '#f '#f)
+        (##unchecked-structure-set! __obj157637 'type-operation '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157408
-         |gerbil/core/contract~TypeInfo[1]#_g158098_|
+         __obj157637
+         |gerbil/core/contract~TypeInfo[1]#_g158327_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157408
+         __obj157637
          '(operator arity receiver value component)
          '7
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157408 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157408 '#t '10 '#f '#f)
-        (##unchecked-structure-set! __obj157408 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157408 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157408 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157637 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157637 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj157637 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157637 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157637 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157408
-         |gerbil/core/contract~TypeInfo[1]#_g158099_|
+         __obj157637
+         |gerbil/core/contract~TypeInfo[1]#_g158328_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157408
-         |gerbil/core/contract~TypeInfo[1]#_g158100_|
+         __obj157637
+         |gerbil/core/contract~TypeInfo[1]#_g158329_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157408
-         |gerbil/core/contract~TypeInfo[1]#_g158101_|
+         __obj157637
+         |gerbil/core/contract~TypeInfo[1]#_g158330_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157408
-         (cons (cons 'operator |gerbil/core/contract~TypeInfo[1]#_g158102_|)
-               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158103_|)
+         __obj157637
+         (cons (cons 'operator |gerbil/core/contract~TypeInfo[1]#_g158331_|)
+               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158332_|)
                      (cons (cons 'receiver
-                                 |gerbil/core/contract~TypeInfo[1]#_g158104_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158333_|)
                            (cons (cons 'value
-                                       |gerbil/core/contract~TypeInfo[1]#_g158105_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158334_|)
                                  (cons (cons 'component
-                                             |gerbil/core/contract~TypeInfo[1]#_g158106_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158335_|)
                                        '())))))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157408
-         (cons (cons 'operator |gerbil/core/contract~TypeInfo[1]#_g158107_|)
-               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158108_|)
+         __obj157637
+         (cons (cons 'operator |gerbil/core/contract~TypeInfo[1]#_g158336_|)
+               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158337_|)
                      (cons (cons 'receiver
-                                 |gerbil/core/contract~TypeInfo[1]#_g158109_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158338_|)
                            (cons (cons 'value
-                                       |gerbil/core/contract~TypeInfo[1]#_g158110_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158339_|)
                                  (cons (cons 'component
-                                             |gerbil/core/contract~TypeInfo[1]#_g158111_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158340_|)
                                        '())))))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157408
-         (cons (cons 'operator |gerbil/core/contract~TypeInfo[1]#_g158112_|)
-               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158113_|)
+         __obj157637
+         (cons (cons 'operator |gerbil/core/contract~TypeInfo[1]#_g158341_|)
+               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158342_|)
                      (cons (cons 'receiver
-                                 |gerbil/core/contract~TypeInfo[1]#_g158114_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158343_|)
                            (cons (cons 'value
-                                       |gerbil/core/contract~TypeInfo[1]#_g158115_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158344_|)
                                  (cons (cons 'component
-                                             |gerbil/core/contract~TypeInfo[1]#_g158116_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158345_|)
                                        '())))))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157408
-         (cons (cons 'operator |gerbil/core/contract~TypeInfo[1]#_g158117_|)
-               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158118_|)
+         __obj157637
+         (cons (cons 'operator |gerbil/core/contract~TypeInfo[1]#_g158346_|)
+               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158347_|)
                      (cons (cons 'receiver
-                                 |gerbil/core/contract~TypeInfo[1]#_g158119_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158348_|)
                            (cons (cons 'value
-                                       |gerbil/core/contract~TypeInfo[1]#_g158120_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158349_|)
                                  (cons (cons 'component
-                                             |gerbil/core/contract~TypeInfo[1]#_g158121_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158350_|)
                                        '())))))
          '20
          '#f
          '#f)
-        __obj157408))
+        __obj157637))
     (define |gerbil/core/contract~TypeInfo[:0:]#type-constructor-info|
-      (let ((__obj157409
+      (let ((__obj157638
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -7464,119 +7464,119 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157409
+         __obj157638
          'gerbil/core/contract~TypeInfo#type-constructor-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157409
+         __obj157638
          'type-constructor-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157409
-         |gerbil/core/contract~TypeInfo[1]#_g158122_|
+         __obj157638
+         |gerbil/core/contract~TypeInfo[1]#_g158351_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157409
+         __obj157638
          '(name arity runtime predicate reduction operations)
          '7
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157409 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157409 '#t '10 '#f '#f)
-        (##unchecked-structure-set! __obj157409 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157409 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157409 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157638 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157638 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj157638 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157638 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157638 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157409
-         |gerbil/core/contract~TypeInfo[1]#_g158123_|
+         __obj157638
+         |gerbil/core/contract~TypeInfo[1]#_g158352_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157409
-         |gerbil/core/contract~TypeInfo[1]#_g158124_|
+         __obj157638
+         |gerbil/core/contract~TypeInfo[1]#_g158353_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157409
-         |gerbil/core/contract~TypeInfo[1]#_g158125_|
+         __obj157638
+         |gerbil/core/contract~TypeInfo[1]#_g158354_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157409
-         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158126_|)
-               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158127_|)
+         __obj157638
+         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158355_|)
+               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158356_|)
                      (cons (cons 'runtime
-                                 |gerbil/core/contract~TypeInfo[1]#_g158128_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158357_|)
                            (cons (cons 'predicate
-                                       |gerbil/core/contract~TypeInfo[1]#_g158129_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158358_|)
                                  (cons (cons 'reduction
-                                             |gerbil/core/contract~TypeInfo[1]#_g158130_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158359_|)
                                        (cons (cons 'operations
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158131_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158360_|)
                                              '()))))))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157409
-         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158132_|)
-               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158133_|)
+         __obj157638
+         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158361_|)
+               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158362_|)
                      (cons (cons 'runtime
-                                 |gerbil/core/contract~TypeInfo[1]#_g158134_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158363_|)
                            (cons (cons 'predicate
-                                       |gerbil/core/contract~TypeInfo[1]#_g158135_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158364_|)
                                  (cons (cons 'reduction
-                                             |gerbil/core/contract~TypeInfo[1]#_g158136_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158365_|)
                                        (cons (cons 'operations
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158137_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158366_|)
                                              '()))))))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157409
-         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158138_|)
-               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158139_|)
+         __obj157638
+         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158367_|)
+               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158368_|)
                      (cons (cons 'runtime
-                                 |gerbil/core/contract~TypeInfo[1]#_g158140_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158369_|)
                            (cons (cons 'predicate
-                                       |gerbil/core/contract~TypeInfo[1]#_g158141_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158370_|)
                                  (cons (cons 'reduction
-                                             |gerbil/core/contract~TypeInfo[1]#_g158142_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158371_|)
                                        (cons (cons 'operations
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158143_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158372_|)
                                              '()))))))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157409
-         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158144_|)
-               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158145_|)
+         __obj157638
+         (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158373_|)
+               (cons (cons 'arity |gerbil/core/contract~TypeInfo[1]#_g158374_|)
                      (cons (cons 'runtime
-                                 |gerbil/core/contract~TypeInfo[1]#_g158146_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158375_|)
                            (cons (cons 'predicate
-                                       |gerbil/core/contract~TypeInfo[1]#_g158147_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158376_|)
                                  (cons (cons 'reduction
-                                             |gerbil/core/contract~TypeInfo[1]#_g158148_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158377_|)
                                        (cons (cons 'operations
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158149_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158378_|)
                                              '()))))))
          '20
          '#f
          '#f)
-        __obj157409))
+        __obj157638))
     (define |gerbil/core/contract~TypeInfo[:0:]#template-info|
-      (let ((__obj157410
+      (let ((__obj157639
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -7604,155 +7604,155 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157410
+         __obj157639
          'gerbil/core/contract~TypeInfo#template-info::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157410 'template-info '3 '#f '#f)
+        (##unchecked-structure-set! __obj157639 'template-info '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157410
-         |gerbil/core/contract~TypeInfo[1]#_g158150_|
+         __obj157639
+         |gerbil/core/contract~TypeInfo[1]#_g158379_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157410
+         __obj157639
          '(builder backing parameters)
          '7
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157410
-         (cons |gerbil/core/contract~TypeInfo[1]#_g158122_| '())
+         __obj157639
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158351_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157410 '#t '10 '#f '#f)
-        (##unchecked-structure-set! __obj157410 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157410 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157410 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157639 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj157639 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157639 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157639 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157410
-         |gerbil/core/contract~TypeInfo[1]#_g158151_|
+         __obj157639
+         |gerbil/core/contract~TypeInfo[1]#_g158380_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157410
-         |gerbil/core/contract~TypeInfo[1]#_g158152_|
+         __obj157639
+         |gerbil/core/contract~TypeInfo[1]#_g158381_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157410
-         |gerbil/core/contract~TypeInfo[1]#_g158153_|
+         __obj157639
+         |gerbil/core/contract~TypeInfo[1]#_g158382_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157410
-         (cons (cons 'builder |gerbil/core/contract~TypeInfo[1]#_g158154_|)
+         __obj157639
+         (cons (cons 'builder |gerbil/core/contract~TypeInfo[1]#_g158383_|)
                (cons (cons 'backing
-                           |gerbil/core/contract~TypeInfo[1]#_g158155_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158384_|)
                      (cons (cons 'parameters
-                                 |gerbil/core/contract~TypeInfo[1]#_g158156_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158385_|)
                            (cons (cons 'name
-                                       |gerbil/core/contract~TypeInfo[1]#_g158157_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158386_|)
                                  (cons (cons 'arity
-                                             |gerbil/core/contract~TypeInfo[1]#_g158158_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158387_|)
                                        (cons (cons 'runtime
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158159_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158388_|)
                                              (cons (cons 'predicate
-                                                         |gerbil/core/contract~TypeInfo[1]#_g158160_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158389_|)
                                                    (cons (cons 'reduction
-                                                               |gerbil/core/contract~TypeInfo[1]#_g158161_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158390_|)
                                                          (cons (cons 'operations
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g158162_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158391_|)
                        '())))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157410
-         (cons (cons 'builder |gerbil/core/contract~TypeInfo[1]#_g158163_|)
+         __obj157639
+         (cons (cons 'builder |gerbil/core/contract~TypeInfo[1]#_g158392_|)
                (cons (cons 'backing
-                           |gerbil/core/contract~TypeInfo[1]#_g158164_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158393_|)
                      (cons (cons 'parameters
-                                 |gerbil/core/contract~TypeInfo[1]#_g158165_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158394_|)
                            (cons (cons 'name
-                                       |gerbil/core/contract~TypeInfo[1]#_g158166_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158395_|)
                                  (cons (cons 'arity
-                                             |gerbil/core/contract~TypeInfo[1]#_g158167_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158396_|)
                                        (cons (cons 'runtime
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158168_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158397_|)
                                              (cons (cons 'predicate
-                                                         |gerbil/core/contract~TypeInfo[1]#_g158169_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158398_|)
                                                    (cons (cons 'reduction
-                                                               |gerbil/core/contract~TypeInfo[1]#_g158170_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158399_|)
                                                          (cons (cons 'operations
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g158171_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158400_|)
                        '())))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157410
-         (cons (cons 'builder |gerbil/core/contract~TypeInfo[1]#_g158172_|)
+         __obj157639
+         (cons (cons 'builder |gerbil/core/contract~TypeInfo[1]#_g158401_|)
                (cons (cons 'backing
-                           |gerbil/core/contract~TypeInfo[1]#_g158173_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158402_|)
                      (cons (cons 'parameters
-                                 |gerbil/core/contract~TypeInfo[1]#_g158174_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158403_|)
                            (cons (cons 'name
-                                       |gerbil/core/contract~TypeInfo[1]#_g158175_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158404_|)
                                  (cons (cons 'arity
-                                             |gerbil/core/contract~TypeInfo[1]#_g158176_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158405_|)
                                        (cons (cons 'runtime
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158177_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158406_|)
                                              (cons (cons 'predicate
-                                                         |gerbil/core/contract~TypeInfo[1]#_g158178_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158407_|)
                                                    (cons (cons 'reduction
-                                                               |gerbil/core/contract~TypeInfo[1]#_g158179_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158408_|)
                                                          (cons (cons 'operations
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g158180_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158409_|)
                        '())))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157410
-         (cons (cons 'builder |gerbil/core/contract~TypeInfo[1]#_g158181_|)
+         __obj157639
+         (cons (cons 'builder |gerbil/core/contract~TypeInfo[1]#_g158410_|)
                (cons (cons 'backing
-                           |gerbil/core/contract~TypeInfo[1]#_g158182_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158411_|)
                      (cons (cons 'parameters
-                                 |gerbil/core/contract~TypeInfo[1]#_g158183_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158412_|)
                            (cons (cons 'name
-                                       |gerbil/core/contract~TypeInfo[1]#_g158184_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158413_|)
                                  (cons (cons 'arity
-                                             |gerbil/core/contract~TypeInfo[1]#_g158185_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158414_|)
                                        (cons (cons 'runtime
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158186_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158415_|)
                                              (cons (cons 'predicate
-                                                         |gerbil/core/contract~TypeInfo[1]#_g158187_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158416_|)
                                                    (cons (cons 'reduction
-                                                               |gerbil/core/contract~TypeInfo[1]#_g158188_|)
+                                                               |gerbil/core/contract~TypeInfo[1]#_g158417_|)
                                                          (cons (cons 'operations
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             |gerbil/core/contract~TypeInfo[1]#_g158189_|)
+                             |gerbil/core/contract~TypeInfo[1]#_g158418_|)
                        '())))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
          '20
          '#f
          '#f)
-        __obj157410))
+        __obj157639))
     (define |gerbil/core/contract~TypeInfo[:0:]#construction-result|
-      (let ((__obj157411
+      (let ((__obj157640
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -7780,99 +7780,99 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157411
+         __obj157640
          'gerbil/core/contract~TypeInfo#construction-result::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157411
+         __obj157640
          'construction-result
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157411
-         |gerbil/core/contract~TypeInfo[1]#_g158190_|
+         __obj157640
+         |gerbil/core/contract~TypeInfo[1]#_g158419_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157411
+         __obj157640
          '(type constructor assertion)
          '7
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157411 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157411 '#t '10 '#f '#f)
-        (##unchecked-structure-set! __obj157411 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157411 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157411 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157640 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157640 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj157640 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157640 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157640 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157411
-         |gerbil/core/contract~TypeInfo[1]#_g158191_|
+         __obj157640
+         |gerbil/core/contract~TypeInfo[1]#_g158420_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157411
-         |gerbil/core/contract~TypeInfo[1]#_g158192_|
+         __obj157640
+         |gerbil/core/contract~TypeInfo[1]#_g158421_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157411
-         |gerbil/core/contract~TypeInfo[1]#_g158193_|
+         __obj157640
+         |gerbil/core/contract~TypeInfo[1]#_g158422_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157411
-         (cons (cons 'type |gerbil/core/contract~TypeInfo[1]#_g158194_|)
+         __obj157640
+         (cons (cons 'type |gerbil/core/contract~TypeInfo[1]#_g158423_|)
                (cons (cons 'constructor
-                           |gerbil/core/contract~TypeInfo[1]#_g158195_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158424_|)
                      (cons (cons 'assertion
-                                 |gerbil/core/contract~TypeInfo[1]#_g158196_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158425_|)
                            '())))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157411
-         (cons (cons 'type |gerbil/core/contract~TypeInfo[1]#_g158197_|)
+         __obj157640
+         (cons (cons 'type |gerbil/core/contract~TypeInfo[1]#_g158426_|)
                (cons (cons 'constructor
-                           |gerbil/core/contract~TypeInfo[1]#_g158198_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158427_|)
                      (cons (cons 'assertion
-                                 |gerbil/core/contract~TypeInfo[1]#_g158199_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158428_|)
                            '())))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157411
-         (cons (cons 'type |gerbil/core/contract~TypeInfo[1]#_g158200_|)
+         __obj157640
+         (cons (cons 'type |gerbil/core/contract~TypeInfo[1]#_g158429_|)
                (cons (cons 'constructor
-                           |gerbil/core/contract~TypeInfo[1]#_g158201_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158430_|)
                      (cons (cons 'assertion
-                                 |gerbil/core/contract~TypeInfo[1]#_g158202_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158431_|)
                            '())))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157411
-         (cons (cons 'type |gerbil/core/contract~TypeInfo[1]#_g158203_|)
+         __obj157640
+         (cons (cons 'type |gerbil/core/contract~TypeInfo[1]#_g158432_|)
                (cons (cons 'constructor
-                           |gerbil/core/contract~TypeInfo[1]#_g158204_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158433_|)
                      (cons (cons 'assertion
-                                 |gerbil/core/contract~TypeInfo[1]#_g158205_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158434_|)
                            '())))
          '20
          '#f
          '#f)
-        __obj157411))
+        __obj157640))
     (define |gerbil/core/contract~TypeInfo[:0:]#default-type-constructor-info|
-      (let ((__obj157412
+      (let ((__obj157641
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -7900,127 +7900,127 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157412
+         __obj157641
          'gerbil/core/contract~TypeInfo#default-type-constructor-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157412
+         __obj157641
          'default-type-constructor-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157412
-         |gerbil/core/contract~TypeInfo[1]#_g158206_|
+         __obj157641
+         |gerbil/core/contract~TypeInfo[1]#_g158435_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157412 '(defaults) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157641 '(defaults) '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157412
-         (cons |gerbil/core/contract~TypeInfo[1]#_g158122_| '())
+         __obj157641
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158351_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157412 '#t '10 '#f '#f)
-        (##unchecked-structure-set! __obj157412 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157412 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157412 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157641 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj157641 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157641 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157641 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157412
-         |gerbil/core/contract~TypeInfo[1]#_g158207_|
+         __obj157641
+         |gerbil/core/contract~TypeInfo[1]#_g158436_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157412
-         |gerbil/core/contract~TypeInfo[1]#_g158208_|
+         __obj157641
+         |gerbil/core/contract~TypeInfo[1]#_g158437_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157412
-         |gerbil/core/contract~TypeInfo[1]#_g158209_|
+         __obj157641
+         |gerbil/core/contract~TypeInfo[1]#_g158438_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157412
-         (cons (cons 'defaults |gerbil/core/contract~TypeInfo[1]#_g158210_|)
-               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158211_|)
+         __obj157641
+         (cons (cons 'defaults |gerbil/core/contract~TypeInfo[1]#_g158439_|)
+               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158440_|)
                      (cons (cons 'arity
-                                 |gerbil/core/contract~TypeInfo[1]#_g158212_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158441_|)
                            (cons (cons 'runtime
-                                       |gerbil/core/contract~TypeInfo[1]#_g158213_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158442_|)
                                  (cons (cons 'predicate
-                                             |gerbil/core/contract~TypeInfo[1]#_g158214_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158443_|)
                                        (cons (cons 'reduction
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158215_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158444_|)
                                              (cons (cons 'operations
-                                                         |gerbil/core/contract~TypeInfo[1]#_g158216_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158445_|)
                                                    '())))))))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157412
-         (cons (cons 'defaults |gerbil/core/contract~TypeInfo[1]#_g158217_|)
-               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158218_|)
+         __obj157641
+         (cons (cons 'defaults |gerbil/core/contract~TypeInfo[1]#_g158446_|)
+               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158447_|)
                      (cons (cons 'arity
-                                 |gerbil/core/contract~TypeInfo[1]#_g158219_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158448_|)
                            (cons (cons 'runtime
-                                       |gerbil/core/contract~TypeInfo[1]#_g158220_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158449_|)
                                  (cons (cons 'predicate
-                                             |gerbil/core/contract~TypeInfo[1]#_g158221_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158450_|)
                                        (cons (cons 'reduction
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158222_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158451_|)
                                              (cons (cons 'operations
-                                                         |gerbil/core/contract~TypeInfo[1]#_g158223_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158452_|)
                                                    '())))))))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157412
-         (cons (cons 'defaults |gerbil/core/contract~TypeInfo[1]#_g158224_|)
-               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158225_|)
+         __obj157641
+         (cons (cons 'defaults |gerbil/core/contract~TypeInfo[1]#_g158453_|)
+               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158454_|)
                      (cons (cons 'arity
-                                 |gerbil/core/contract~TypeInfo[1]#_g158226_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158455_|)
                            (cons (cons 'runtime
-                                       |gerbil/core/contract~TypeInfo[1]#_g158227_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158456_|)
                                  (cons (cons 'predicate
-                                             |gerbil/core/contract~TypeInfo[1]#_g158228_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158457_|)
                                        (cons (cons 'reduction
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158229_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158458_|)
                                              (cons (cons 'operations
-                                                         |gerbil/core/contract~TypeInfo[1]#_g158230_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158459_|)
                                                    '())))))))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157412
-         (cons (cons 'defaults |gerbil/core/contract~TypeInfo[1]#_g158231_|)
-               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158232_|)
+         __obj157641
+         (cons (cons 'defaults |gerbil/core/contract~TypeInfo[1]#_g158460_|)
+               (cons (cons 'name |gerbil/core/contract~TypeInfo[1]#_g158461_|)
                      (cons (cons 'arity
-                                 |gerbil/core/contract~TypeInfo[1]#_g158233_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158462_|)
                            (cons (cons 'runtime
-                                       |gerbil/core/contract~TypeInfo[1]#_g158234_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158463_|)
                                  (cons (cons 'predicate
-                                             |gerbil/core/contract~TypeInfo[1]#_g158235_|)
+                                             |gerbil/core/contract~TypeInfo[1]#_g158464_|)
                                        (cons (cons 'reduction
-                                                   |gerbil/core/contract~TypeInfo[1]#_g158236_|)
+                                                   |gerbil/core/contract~TypeInfo[1]#_g158465_|)
                                              (cons (cons 'operations
-                                                         |gerbil/core/contract~TypeInfo[1]#_g158237_|)
+                                                         |gerbil/core/contract~TypeInfo[1]#_g158466_|)
                                                    '())))))))
          '20
          '#f
          '#f)
-        __obj157412))
+        __obj157641))
     (define |gerbil/core/contract~TypeInfo[:0:]#type-application-info|
-      (let ((__obj157413
+      (let ((__obj157642
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -8048,107 +8048,107 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157413
+         __obj157642
          'gerbil/core/contract~TypeInfo#type-application-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157413
+         __obj157642
          'type-application-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157413
-         |gerbil/core/contract~TypeInfo[1]#_g158238_|
+         __obj157642
+         |gerbil/core/contract~TypeInfo[1]#_g158467_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157413
+         __obj157642
          '(id constructor runtime arguments)
          '7
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157413 '() '6 '#f '#f)
-        (##unchecked-structure-set! __obj157413 '#t '10 '#f '#f)
-        (##unchecked-structure-set! __obj157413 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157413 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157413 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157642 '() '6 '#f '#f)
+        (##unchecked-structure-set! __obj157642 '#t '10 '#f '#f)
+        (##unchecked-structure-set! __obj157642 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157642 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157642 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157413
-         |gerbil/core/contract~TypeInfo[1]#_g158239_|
+         __obj157642
+         |gerbil/core/contract~TypeInfo[1]#_g158468_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157413
-         |gerbil/core/contract~TypeInfo[1]#_g158240_|
+         __obj157642
+         |gerbil/core/contract~TypeInfo[1]#_g158469_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157413
-         |gerbil/core/contract~TypeInfo[1]#_g158241_|
+         __obj157642
+         |gerbil/core/contract~TypeInfo[1]#_g158470_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157413
-         (cons (cons 'id |gerbil/core/contract~TypeInfo[1]#_g158242_|)
+         __obj157642
+         (cons (cons 'id |gerbil/core/contract~TypeInfo[1]#_g158471_|)
                (cons (cons 'constructor
-                           |gerbil/core/contract~TypeInfo[1]#_g158243_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158472_|)
                      (cons (cons 'runtime
-                                 |gerbil/core/contract~TypeInfo[1]#_g158244_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158473_|)
                            (cons (cons 'arguments
-                                       |gerbil/core/contract~TypeInfo[1]#_g158245_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158474_|)
                                  '()))))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157413
-         (cons (cons 'id |gerbil/core/contract~TypeInfo[1]#_g158246_|)
+         __obj157642
+         (cons (cons 'id |gerbil/core/contract~TypeInfo[1]#_g158475_|)
                (cons (cons 'constructor
-                           |gerbil/core/contract~TypeInfo[1]#_g158247_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158476_|)
                      (cons (cons 'runtime
-                                 |gerbil/core/contract~TypeInfo[1]#_g158248_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158477_|)
                            (cons (cons 'arguments
-                                       |gerbil/core/contract~TypeInfo[1]#_g158249_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158478_|)
                                  '()))))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157413
-         (cons (cons 'id |gerbil/core/contract~TypeInfo[1]#_g158250_|)
+         __obj157642
+         (cons (cons 'id |gerbil/core/contract~TypeInfo[1]#_g158479_|)
                (cons (cons 'constructor
-                           |gerbil/core/contract~TypeInfo[1]#_g158251_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158480_|)
                      (cons (cons 'runtime
-                                 |gerbil/core/contract~TypeInfo[1]#_g158252_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158481_|)
                            (cons (cons 'arguments
-                                       |gerbil/core/contract~TypeInfo[1]#_g158253_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158482_|)
                                  '()))))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157413
-         (cons (cons 'id |gerbil/core/contract~TypeInfo[1]#_g158254_|)
+         __obj157642
+         (cons (cons 'id |gerbil/core/contract~TypeInfo[1]#_g158483_|)
                (cons (cons 'constructor
-                           |gerbil/core/contract~TypeInfo[1]#_g158255_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158484_|)
                      (cons (cons 'runtime
-                                 |gerbil/core/contract~TypeInfo[1]#_g158256_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158485_|)
                            (cons (cons 'arguments
-                                       |gerbil/core/contract~TypeInfo[1]#_g158257_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158486_|)
                                  '()))))
          '20
          '#f
          '#f)
-        __obj157413))
+        __obj157642))
     (define |gerbil/core/contract~TypeInfo[:0:]#source-fn-type-info|
-      (let ((__obj157428
+      (let ((__obj157657
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -8176,87 +8176,87 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157428
+         __obj157657
          'gerbil/core/contract~TypeInfo#source-fn-type-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157428
+         __obj157657
          'source-fn-type-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157428
-         |gerbil/core/contract~TypeInfo[1]#_g158258_|
+         __obj157657
+         |gerbil/core/contract~TypeInfo[1]#_g158487_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157428 '(publish) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157657 '(publish) '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157428
-         (cons |gerbil/core/contract~TypeInfo[1]#_g158006_| '())
+         __obj157657
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158235_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157428 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157428 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157428 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157428 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157657 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157657 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157657 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157657 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157428
-         |gerbil/core/contract~TypeInfo[1]#_g158259_|
+         __obj157657
+         |gerbil/core/contract~TypeInfo[1]#_g158488_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157428
-         |gerbil/core/contract~TypeInfo[1]#_g158260_|
+         __obj157657
+         |gerbil/core/contract~TypeInfo[1]#_g158489_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157428
-         |gerbil/core/contract~TypeInfo[1]#_g158261_|
+         __obj157657
+         |gerbil/core/contract~TypeInfo[1]#_g158490_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157428
-         (cons (cons 'publish |gerbil/core/contract~TypeInfo[1]#_g158262_|)
-               (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158263_|)
+         __obj157657
+         (cons (cons 'publish |gerbil/core/contract~TypeInfo[1]#_g158491_|)
+               (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158492_|)
                      '()))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157428
-         (cons (cons 'publish |gerbil/core/contract~TypeInfo[1]#_g158264_|)
-               (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158265_|)
+         __obj157657
+         (cons (cons 'publish |gerbil/core/contract~TypeInfo[1]#_g158493_|)
+               (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158494_|)
                      '()))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157428
-         (cons (cons 'publish |gerbil/core/contract~TypeInfo[1]#_g158266_|)
-               (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158267_|)
+         __obj157657
+         (cons (cons 'publish |gerbil/core/contract~TypeInfo[1]#_g158495_|)
+               (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158496_|)
                      '()))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157428
-         (cons (cons 'publish |gerbil/core/contract~TypeInfo[1]#_g158268_|)
-               (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158269_|)
+         __obj157657
+         (cons (cons 'publish |gerbil/core/contract~TypeInfo[1]#_g158497_|)
+               (cons (cons 'arms |gerbil/core/contract~TypeInfo[1]#_g158498_|)
                      '()))
          '20
          '#f
          '#f)
-        __obj157428))
+        __obj157657))
     (define |gerbil/core/contract~TypeInfo[:0:]#mop-procedure-type-info|
-      (let ((__obj157443
+      (let ((__obj157672
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -8284,79 +8284,79 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157443
+         __obj157672
          'gerbil/core/contract~TypeInfo#mop-procedure-type-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157443
+         __obj157672
          'mop-procedure-type-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157443
-         |gerbil/core/contract~TypeInfo[1]#_g158270_|
+         __obj157672
+         |gerbil/core/contract~TypeInfo[1]#_g158499_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157443 '(meta) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157672 '(meta) '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157443
-         (cons |gerbil/core/contract~TypeInfo[1]#_g157938_| '())
+         __obj157672
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158167_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157443 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157443 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157443 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157443 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157672 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157672 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157672 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157672 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157443
-         |gerbil/core/contract~TypeInfo[1]#_g158271_|
+         __obj157672
+         |gerbil/core/contract~TypeInfo[1]#_g158500_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157443
-         |gerbil/core/contract~TypeInfo[1]#_g158272_|
+         __obj157672
+         |gerbil/core/contract~TypeInfo[1]#_g158501_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157443
-         |gerbil/core/contract~TypeInfo[1]#_g158273_|
+         __obj157672
+         |gerbil/core/contract~TypeInfo[1]#_g158502_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157443
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158274_|) '())
+         __obj157672
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158503_|) '())
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157443
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158275_|) '())
+         __obj157672
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158504_|) '())
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157443
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158276_|) '())
+         __obj157672
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158505_|) '())
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157443
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158277_|) '())
+         __obj157672
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158506_|) '())
          '20
          '#f
          '#f)
-        __obj157443))
+        __obj157672))
     (define |gerbil/core/contract~TypeInfo[:0:]#predicate-type-info|
-      (let ((__obj157444
+      (let ((__obj157673
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -8384,79 +8384,79 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157444
+         __obj157673
          'gerbil/core/contract~TypeInfo#predicate-type-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157444
+         __obj157673
          'predicate-type-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157444
-         |gerbil/core/contract~TypeInfo[1]#_g158278_|
+         __obj157673
+         |gerbil/core/contract~TypeInfo[1]#_g158507_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157444 '() '7 '#f '#f)
+        (##unchecked-structure-set! __obj157673 '() '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157444
-         (cons |gerbil/core/contract~TypeInfo[1]#_g158270_| '())
+         __obj157673
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158499_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157444 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157444 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157444 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157444 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157673 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157673 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157673 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157673 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157444
-         |gerbil/core/contract~TypeInfo[1]#_g158279_|
+         __obj157673
+         |gerbil/core/contract~TypeInfo[1]#_g158508_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157444
-         |gerbil/core/contract~TypeInfo[1]#_g158280_|
+         __obj157673
+         |gerbil/core/contract~TypeInfo[1]#_g158509_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157444
-         |gerbil/core/contract~TypeInfo[1]#_g158281_|
+         __obj157673
+         |gerbil/core/contract~TypeInfo[1]#_g158510_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157444
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158282_|) '())
+         __obj157673
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158511_|) '())
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157444
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158283_|) '())
+         __obj157673
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158512_|) '())
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157444
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158284_|) '())
+         __obj157673
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158513_|) '())
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157444
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158285_|) '())
+         __obj157673
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158514_|) '())
          '20
          '#f
          '#f)
-        __obj157444))
+        __obj157673))
     (define |gerbil/core/contract~TypeInfo[:0:]#instance-predicate-type-info|
-      (let ((__obj157445
+      (let ((__obj157674
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -8484,79 +8484,79 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157445
+         __obj157674
          'gerbil/core/contract~TypeInfo#instance-predicate-type-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157445
+         __obj157674
          'instance-predicate-type-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157445
-         |gerbil/core/contract~TypeInfo[1]#_g158286_|
+         __obj157674
+         |gerbil/core/contract~TypeInfo[1]#_g158515_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157445 '() '7 '#f '#f)
+        (##unchecked-structure-set! __obj157674 '() '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157445
-         (cons |gerbil/core/contract~TypeInfo[1]#_g158278_| '())
+         __obj157674
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158507_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157445 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157445 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157445 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157445 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157674 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157674 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157674 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157674 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157445
-         |gerbil/core/contract~TypeInfo[1]#_g158287_|
+         __obj157674
+         |gerbil/core/contract~TypeInfo[1]#_g158516_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157445
-         |gerbil/core/contract~TypeInfo[1]#_g158288_|
+         __obj157674
+         |gerbil/core/contract~TypeInfo[1]#_g158517_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157445
-         |gerbil/core/contract~TypeInfo[1]#_g158289_|
+         __obj157674
+         |gerbil/core/contract~TypeInfo[1]#_g158518_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157445
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158290_|) '())
+         __obj157674
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158519_|) '())
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157445
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158291_|) '())
+         __obj157674
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158520_|) '())
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157445
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158292_|) '())
+         __obj157674
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158521_|) '())
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157445
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158293_|) '())
+         __obj157674
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158522_|) '())
          '20
          '#f
          '#f)
-        __obj157445))
+        __obj157674))
     (define |gerbil/core/contract~TypeInfo[:0:]#interface-satisfiability-predicate-type-info|
-      (let ((__obj157446
+      (let ((__obj157675
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -8584,79 +8584,79 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157446
+         __obj157675
          'gerbil/core/contract~TypeInfo#interface-satisfiability-predicate-type-info::t
          '2
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157446
+         __obj157675
          'interface-satisfiability-predicate-type-info
          '3
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157446
-         |gerbil/core/contract~TypeInfo[1]#_g158294_|
+         __obj157675
+         |gerbil/core/contract~TypeInfo[1]#_g158523_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157446 '() '7 '#f '#f)
+        (##unchecked-structure-set! __obj157675 '() '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157446
-         (cons |gerbil/core/contract~TypeInfo[1]#_g158270_| '())
+         __obj157675
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158499_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157446 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157446 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157446 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157446 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157675 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157675 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157675 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157675 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157446
-         |gerbil/core/contract~TypeInfo[1]#_g158295_|
+         __obj157675
+         |gerbil/core/contract~TypeInfo[1]#_g158524_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157446
-         |gerbil/core/contract~TypeInfo[1]#_g158296_|
+         __obj157675
+         |gerbil/core/contract~TypeInfo[1]#_g158525_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157446
-         |gerbil/core/contract~TypeInfo[1]#_g158297_|
+         __obj157675
+         |gerbil/core/contract~TypeInfo[1]#_g158526_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157446
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158298_|) '())
+         __obj157675
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158527_|) '())
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157446
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158299_|) '())
+         __obj157675
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158528_|) '())
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157446
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158300_|) '())
+         __obj157675
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158529_|) '())
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157446
-         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158301_|) '())
+         __obj157675
+         (cons (cons 'meta |gerbil/core/contract~TypeInfo[1]#_g158530_|) '())
          '20
          '#f
          '#f)
-        __obj157446))
+        __obj157675))
     (define |gerbil/core/contract~TypeInfo[:0:]#accessor-type-info|
-      (let ((__obj157447
+      (let ((__obj157676
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -8684,94 +8684,94 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157447
+         __obj157676
          'gerbil/core/contract~TypeInfo#accessor-type-info::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157447 'accessor-type-info '3 '#f '#f)
+        (##unchecked-structure-set! __obj157676 'accessor-type-info '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157447
-         |gerbil/core/contract~TypeInfo[1]#_g158302_|
+         __obj157676
+         |gerbil/core/contract~TypeInfo[1]#_g158531_|
          '5
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157447 '(slot checked?) '7 '#f '#f)
+        (##unchecked-structure-set! __obj157676 '(slot checked?) '7 '#f '#f)
         (##unchecked-structure-set!
-         __obj157447
-         (cons |gerbil/core/contract~TypeInfo[1]#_g158270_| '())
+         __obj157676
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158499_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157447 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157447 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157447 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157447 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157676 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157676 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157676 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157676 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157447
-         |gerbil/core/contract~TypeInfo[1]#_g158303_|
+         __obj157676
+         |gerbil/core/contract~TypeInfo[1]#_g158532_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157447
-         |gerbil/core/contract~TypeInfo[1]#_g158304_|
+         __obj157676
+         |gerbil/core/contract~TypeInfo[1]#_g158533_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157447
-         |gerbil/core/contract~TypeInfo[1]#_g158305_|
+         __obj157676
+         |gerbil/core/contract~TypeInfo[1]#_g158534_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157447
-         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158306_|)
+         __obj157676
+         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158535_|)
                (cons (cons 'checked?
-                           |gerbil/core/contract~TypeInfo[1]#_g158307_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158536_|)
                      (cons (cons 'meta
-                                 |gerbil/core/contract~TypeInfo[1]#_g158308_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158537_|)
                            '())))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157447
-         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158309_|)
+         __obj157676
+         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158538_|)
                (cons (cons 'checked?
-                           |gerbil/core/contract~TypeInfo[1]#_g158310_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158539_|)
                      (cons (cons 'meta
-                                 |gerbil/core/contract~TypeInfo[1]#_g158311_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158540_|)
                            '())))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157447
-         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158312_|)
+         __obj157676
+         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158541_|)
                (cons (cons 'checked?
-                           |gerbil/core/contract~TypeInfo[1]#_g158313_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158542_|)
                      (cons (cons 'meta
-                                 |gerbil/core/contract~TypeInfo[1]#_g158314_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158543_|)
                            '())))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157447
-         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158315_|)
+         __obj157676
+         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158544_|)
                (cons (cons 'checked?
-                           |gerbil/core/contract~TypeInfo[1]#_g158316_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158545_|)
                      (cons (cons 'meta
-                                 |gerbil/core/contract~TypeInfo[1]#_g158317_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158546_|)
                            '())))
          '20
          '#f
          '#f)
-        __obj157447))
+        __obj157676))
     (define |gerbil/core/contract~TypeInfo[:0:]#mutator-type-info|
-      (let ((__obj157448
+      (let ((__obj157677
              (##structure
               gerbil/core/mop~MOP-2#class-type-info::t
               '#f
@@ -8799,102 +8799,102 @@
               '#f
               '#f)))
         (##unchecked-structure-set!
-         __obj157448
+         __obj157677
          'gerbil/core/contract~TypeInfo#mutator-type-info::t
          '2
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157448 'mutator-type-info '3 '#f '#f)
+        (##unchecked-structure-set! __obj157677 'mutator-type-info '3 '#f '#f)
         (##unchecked-structure-set!
-         __obj157448
-         |gerbil/core/contract~TypeInfo[1]#_g158318_|
+         __obj157677
+         |gerbil/core/contract~TypeInfo[1]#_g158547_|
          '5
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157448
+         __obj157677
          '(slot checked? contract?)
          '7
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157448
-         (cons |gerbil/core/contract~TypeInfo[1]#_g158270_| '())
+         __obj157677
+         (cons |gerbil/core/contract~TypeInfo[1]#_g158499_| '())
          '6
          '#f
          '#f)
-        (##unchecked-structure-set! __obj157448 '#f '10 '#f '#f)
-        (##unchecked-structure-set! __obj157448 '#f '11 '#f '#f)
-        (##unchecked-structure-set! __obj157448 '#f '13 '#f '#f)
-        (##unchecked-structure-set! __obj157448 '#f '14 '#f '#f)
+        (##unchecked-structure-set! __obj157677 '#f '10 '#f '#f)
+        (##unchecked-structure-set! __obj157677 '#f '11 '#f '#f)
+        (##unchecked-structure-set! __obj157677 '#f '13 '#f '#f)
+        (##unchecked-structure-set! __obj157677 '#f '14 '#f '#f)
         (##unchecked-structure-set!
-         __obj157448
-         |gerbil/core/contract~TypeInfo[1]#_g158319_|
+         __obj157677
+         |gerbil/core/contract~TypeInfo[1]#_g158548_|
          '4
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157448
-         |gerbil/core/contract~TypeInfo[1]#_g158320_|
+         __obj157677
+         |gerbil/core/contract~TypeInfo[1]#_g158549_|
          '15
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157448
-         |gerbil/core/contract~TypeInfo[1]#_g158321_|
+         __obj157677
+         |gerbil/core/contract~TypeInfo[1]#_g158550_|
          '16
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157448
-         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158322_|)
+         __obj157677
+         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158551_|)
                (cons (cons 'checked?
-                           |gerbil/core/contract~TypeInfo[1]#_g158323_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158552_|)
                      (cons (cons 'contract?
-                                 |gerbil/core/contract~TypeInfo[1]#_g158324_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158553_|)
                            (cons (cons 'meta
-                                       |gerbil/core/contract~TypeInfo[1]#_g158325_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158554_|)
                                  '()))))
          '17
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157448
-         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158326_|)
+         __obj157677
+         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158555_|)
                (cons (cons 'checked?
-                           |gerbil/core/contract~TypeInfo[1]#_g158327_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158556_|)
                      (cons (cons 'contract?
-                                 |gerbil/core/contract~TypeInfo[1]#_g158328_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158557_|)
                            (cons (cons 'meta
-                                       |gerbil/core/contract~TypeInfo[1]#_g158329_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158558_|)
                                  '()))))
          '18
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157448
-         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158330_|)
+         __obj157677
+         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158559_|)
                (cons (cons 'checked?
-                           |gerbil/core/contract~TypeInfo[1]#_g158331_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158560_|)
                      (cons (cons 'contract?
-                                 |gerbil/core/contract~TypeInfo[1]#_g158332_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158561_|)
                            (cons (cons 'meta
-                                       |gerbil/core/contract~TypeInfo[1]#_g158333_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158562_|)
                                  '()))))
          '19
          '#f
          '#f)
         (##unchecked-structure-set!
-         __obj157448
-         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158334_|)
+         __obj157677
+         (cons (cons 'slot |gerbil/core/contract~TypeInfo[1]#_g158563_|)
                (cons (cons 'checked?
-                           |gerbil/core/contract~TypeInfo[1]#_g158335_|)
+                           |gerbil/core/contract~TypeInfo[1]#_g158564_|)
                      (cons (cons 'contract?
-                                 |gerbil/core/contract~TypeInfo[1]#_g158336_|)
+                                 |gerbil/core/contract~TypeInfo[1]#_g158565_|)
                            (cons (cons 'meta
-                                       |gerbil/core/contract~TypeInfo[1]#_g158337_|)
+                                       |gerbil/core/contract~TypeInfo[1]#_g158566_|)
                                  '()))))
          '20
          '#f
          '#f)
-        __obj157448))))
+        __obj157677))))

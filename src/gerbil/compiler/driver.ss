@@ -51,6 +51,17 @@ namespace: gxc
   (with-output-to-file [path: path . scheme-file-settings] fun)
   (collect-compile-output! path))
 
+;; gambit doesn't implement copy-file in js
+(def (copy-scheme-file from to)
+  (cond-expand
+    (,(compilation-target? C)
+     (copy-file from to))
+    (,(compilation-target? js)
+     (let (text (call-with-input-file [path: from char-encoding: 'UTF-8] (cut read-line <> #f)))
+       (with-output-to-file [path: to . scheme-file-settings] (cut display text))))
+    (else
+     (syntax-error "unsupported compilation target"))))
+
 ;; Only names cross the process boundary; no expansion contexts survive discovery.
 (defstruct ModuleDependencies ((id :- :symbol) (imports :- List)) final: #t)
 
@@ -176,7 +187,8 @@ namespace: gxc
 (def (compile-dependency-graph (paths : List) (opts []))
   => List
   ['dependency-graph 1
-   (parameterize ((current-compilation-target (or (pgetq target: opts) 'C))
+   (parameterize ((current-compilation-target (option-compilation-target opts))
+                  (current-portable-fixnums? (option-portable-fixnums? opts))
                   (current-expander-compiling? #t))
      (let (checked (make-hash-table-eq))
        (map (lambda (path) (module-dependencies->datum (module-build-dependencies path checked)))
@@ -269,6 +281,20 @@ namespace: gxc
 (def (delete-directory* dir)
   (delete-file-or-directory dir #t))
 
+;; The targets that the code of Gerbil supports. An unknown target fails here, before any
+;; expansion: a cond-expand with no clause for it would otherwise drop its definitions.
+(def compilation-targets '(C js))
+
+(def (option-compilation-target opts)
+  (let (target (or (pgetq target: opts) 'C))
+    (if (memq target compilation-targets)
+      target
+      (raise-compile-error "unsupported compilation target" target))))
+
+;; gxc -portable and -portable-fixnums: the code has to work with the fixnums of every target
+(def (option-portable-fixnums? opts)
+  (and (or (pgetq portable: opts) (pgetq portable-fixnums: opts)) #t))
+
 (def (target-fixnum-bounds target opts)
   (if (and (eq? target 'C) (not (or (pgetq portable: opts) (pgetq portable-fixnums: opts))))
     native-fixnum-bounds
@@ -283,7 +309,7 @@ namespace: gxc
 
   (let* ((outdir      (pgetq output-dir: opts))
          (invoke-gsc? (pgetq invoke-gsc: opts))
-         (target      (or (pgetq target: opts) 'C))
+         (target      (option-compilation-target opts))
          (gsc-options (append
 		       ["-target" (symbol->string target)]
 		       (or (pgetq gsc-options: opts) [])))
@@ -315,6 +341,7 @@ namespace: gxc
                    (current-compile-identifiers (make-bound-identifier-table))
                    (current-compile-parallel parallel?)
                    (current-compilation-target target)
+                   (current-portable-fixnums? (option-portable-fixnums? opts))
                    (current-expander-compiling? #t))
       (verbose "compile " srcpath)
       (compile-top-module (with-driver-mutex (import-module srcpath)) opts))))
@@ -325,7 +352,7 @@ namespace: gxc
 
   (let* ((outdir      (pgetq output-dir: opts))
          (invoke-gsc? (pgetq invoke-gsc: opts))
-         (target      (or (pgetq target: opts) 'C))
+         (target      (option-compilation-target opts))
          (gsc-options (append
 		       ["-target" (symbol->string target)]
 		       (or (pgetq gsc-options: opts) [])))
@@ -338,6 +365,7 @@ namespace: gxc
     (parameterize ((current-compile-output-dir outdir)
                    (current-compile-invoke-gsc invoke-gsc?)
                    (current-compilation-target target)
+                   (current-portable-fixnums? (option-portable-fixnums? opts))
                    (current-compile-fixnum-bounds (target-fixnum-bounds target opts))
                    (current-compile-gsc-options gsc-options)
                    (current-compile-keep-scm keep-scm?)
@@ -948,7 +976,7 @@ namespace: gxc
       (when (file-exists? scms)
         (delete-file scms))
       (if runtime-code?
-        (copy-file scm0 scms)
+        (copy-scheme-file scm0 scms)
         (call-with-output-file scms void))
       (collect-compile-output! scms)))
 

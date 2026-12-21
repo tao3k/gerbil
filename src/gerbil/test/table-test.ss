@@ -1,10 +1,11 @@
 (import :std/test
         :std/iter
+        (only-in :std/list/list duplicates)
         (only-in :gerbil/runtime/error contract-violation-error?)
         (only-in :gerbil/runtime/interface &interface-instance-object)
         :gerbil/runtime/hash
         :gerbil/runtime/table)
-(export raw-table-test gc-table-test table-test)
+(export raw-table-test gc-table-test table-test object-hash-test mixed-keys-test)
 
 (definstance Counters (Table :symbol :number))
 (definstance Gauges (Table :symbol :number))
@@ -215,3 +216,82 @@
         (for (k '(a b c d e f g))
           (table-set! h k)
           (check (table-ref h k #f) => #f))))))
+
+(defstruct point (x y) transparent: #t)
+
+(def object-hash-test
+  (test-suite "object hashes"
+    (test-case "eq-hash distinguishes objects"
+      (let (objs (map list (iota 100)))
+        (check (duplicates (map eq-hash objs)) => [])
+        (check (map eq-hash objs) => (map eq-hash objs))))
+    (test-case "eqv-hash agrees with eqv?"
+      (check (eqv-hash (exact->inexact 3/2)) => (eqv-hash (/ 3. 2.)))
+      (check (eqv-hash (expt 2 80)) => (eqv-hash (* (expt 2 40) (expt 2 40))))
+      (check (eqv-hash 2/3) => (eqv-hash 4/6)))
+    (test-case "eqv tables find equal flonums"
+      (def (flonum-key i) (/ (exact->inexact i) 7.))
+      (let (tab (make-eqv-table))
+        (for (i (iota 1000))
+          (eqv-table-set! tab (flonum-key i) i))
+        (for (i (iota 1000))
+          (check (eqv-table-ref tab (flonum-key i) #f) => i))))
+    (test-case "equal?-hash agrees with equal?"
+      (def (check-equal-hash a b)
+        (check a => b)
+        (check (equal?-hash a) => (equal?-hash b)))
+      (check-equal-hash (list 1 "a" 'b) (list 1 (string #\a) 'b))
+      (check-equal-hash (vector 1 1.5 "x") (vector 1 1.5 (string #\x)))
+      (check-equal-hash (u8vector 1 2) (u8vector 1 2))
+      (check-equal-hash (f64vector 1. 2.) (f64vector 1. 2.))
+      (check-equal-hash (box "q") (box (string #\q)))
+      (check-equal-hash (make-point 1 "z") (make-point 1 (string #\z)))
+      (check-equal-hash (iota 500) (iota 500)))
+    (test-case "equal?-hash terminates on cycles"
+      (let (lst (list 1 2))
+        (set-cdr! (cdr lst) lst)
+        (check (fixnum? (equal?-hash lst)) => #t)))))
+
+(def mixed-keys-test
+  (test-suite "tables with mixed keys"
+    (def keys
+      [1 -5 'a a: #\a 1.5 "s" '(1) '() #f #t #!void #!eof car (expt 2 80) 1/2 (u8vector 1)])
+
+    (def (check-table tab table-ref table-set! table-update! table-delete!
+                      table-for-each table-length)
+      ;; not for, as it stops at #!eof
+      (for-each (lambda (k) (table-set! tab k [k])) keys)
+      (check (table-length tab) => (length keys))
+      (for-each (lambda (k) (check (eq? (car (table-ref tab k [#f])) k) => #t)) keys)
+      (check (table-ref tab (list 1) 'none) => 'none)
+      (table-update! tab 'a (cut cons 0 <>) [])
+      (check (table-ref tab 'a #f) => [0 'a])
+      (table-update! tab 'new 1+ 9)
+      (check (table-ref tab 'new #f) => 10)
+      (table-delete! tab 'new)
+      (check (table-ref tab 'new #f) => #f)
+      (let (count 0)
+        (table-for-each tab (lambda (k v) (set! count (1+ count))))
+        (check count => (length keys)))
+      (for-each (lambda (k) (table-delete! tab k)) keys)
+      (check (table-length tab) => 0))
+
+    (test-case "gc-table"
+      (check-table (make-gc-table #f)
+                   gc-table-ref gc-table-set! gc-table-update! gc-table-delete!
+                   gc-table-for-each gc-table-length))
+    (test-case "eq-table"
+      (check-table (make-eq-table)
+                   eq-table-ref eq-table-set! eq-table-update! eq-table-delete!
+                   raw-table-for-each raw-table-length))
+    (test-case "eqv-table"
+      (check-table (make-eqv-table)
+                   eqv-table-ref eqv-table-set! eqv-table-update! eqv-table-delete!
+                   raw-table-for-each raw-table-length))
+    (test-case "gc-table copy and clear"
+      (let* ((tab (make-gc-table #f))
+             (_ (gc-table-set! tab 'a 1))
+             (copy (gc-table-copy tab)))
+        (gc-table-clear! tab)
+        (check (gc-table-length tab) => 0)
+        (check (gc-table-ref copy 'a #f) => 1)))))

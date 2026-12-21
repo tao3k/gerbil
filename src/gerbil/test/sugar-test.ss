@@ -15,6 +15,44 @@
 
 (def sugar-test
   (test-suite "test gerbil/core/sugar gerbil/core/more-sugar gerbil/core/more-syntax-sugar gerbil/core/module-sugar"
+    (test-case "case compares numbers the way the target represents them"
+      ;; 2^40 is a fixnum on a 64-bit host, but a bignum in js; the inputs are made
+      ;; when the test runs, so that the compiler can't share the constants
+      (def big (expt 2 (string->number "40")))
+      (def (six x)
+        (case x
+          ((1099511627776 2 3 4 5 6) 'ok)
+          (else 'fail)))
+      (def (one x)
+        (case x
+          ((1099511627776) 'ok)
+          (else 'fail)))
+      (def (twelve x)
+        (case x
+          ((1 2 3 4 5 a b c d e) 'small)
+          ((1099511627776 2.5) 'ok)
+          (else 'fail)))
+      (check (six big) => 'ok)
+      (check (one big) => 'ok)
+      (check (twelve big) => 'ok)
+      (check (twelve (/ (string->number "5") 2.)) => 'ok)
+      (check (six (+ big 1)) => 'fail))
+
+    (test-case "case handles distinct datums with the same hash"
+      ;; The symbol selects generic dispatch. On 64-bit C, 0 and 2^40
+      ;; have the same equal?-hash, so no modulus can separate them.
+      (def calls 0)
+      (def (classify x)
+        (case (begin (set! calls (1+ calls)) x)
+          ((0 1 2 3 4 5 6 7 8 9 ten) 'small)
+          ((1099511627776) => values)
+          (else 'miss)))
+      (check (classify 0) => 'small)
+      (check (classify 'ten) => 'small)
+      (check (classify (expt 2 40)) => 1099511627776)
+      (check (classify 11) => 'miss)
+      (check calls => 4))
+
     (test-case "AST-locat follows source links and ignores bare data"
       (let* ((loc (##make-locat "generated.ss" 0 #f))
              (origin (make-AST 'origin loc)))

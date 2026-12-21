@@ -213,9 +213,15 @@ namespace: #f
   => :boolean
   (eq? obj #!optional))
 
-(def (immediate? obj)
-  => :boolean
-  (not (##mem-allocated? obj)))
+(cond-expand
+  (,(compilation-target? C)
+   (def (immediate? obj)
+     => :boolean
+     (not (##mem-allocated? obj))))
+  (,(compilation-target? js)
+   (include "js/util.ss"))
+  (else
+   (syntax-error "unsupported compilation target")))
 
 ;; Integer domains accepted by the homogeneous vector setters. Wide elements
 ;; may be bignums, depending on the target word size.

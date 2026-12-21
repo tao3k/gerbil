@@ -167,3 +167,72 @@
       (check (equal? (CC 0 2) (CC 1 2)) => #f)
       (check (equal? (CC 0 2) (CC 0 3)) => #f)
       (check (equal? (CC 0 2) (CC 1 3)) => #f))))
+
+(export class-of-test)
+
+(def class-of-test
+  (test-suite "class-of"
+    (def (check-class obj id)
+      (check (##type-name (class-of obj)) => id))
+
+    (test-case "numbers"
+      (check-class 1 'fixnum)
+      (check-class (expt 2 80) 'bignum)
+      (check-class 1/2 'ratnum)
+      (check-class +i 'cpxnum)
+      (check (memq (##type-name (class-of 1.5)) '(stflonum haflonum)) ? true))
+
+    (test-case "special objects"
+      (check-class #\a 'char)
+      (check-class '() 'null)
+      (check-class #t 'true)
+      (check-class #f 'false)
+      (check-class #!void 'void)
+      (check-class #!eof 'eof)
+      (check-class #!optional 'optional)
+      (check-class #!rest 'rest)
+      (check-class #!key 'key))
+
+    (test-case "subtyped objects"
+      (check-class '(1) 'pair)
+      (check-class 'a 'symbol)
+      (check-class a: 'keyword)
+      (check-class "a" 'string)
+      (check-class (vector) 'vector)
+      (check-class (box 1) 'box)
+      (check-class (values 1 2) 'values)
+      (check-class car 'procedure)
+      (check-class (lambda (x) x) 'procedure)
+      (check-class (delay (list 1)) 'promise)
+      (check-class (make-will (list 1) void) 'weak)
+      (check-class (u8vector 1) 'u8vector)
+      (check-class (s8vector 1) 's8vector)
+      (check-class (u16vector 1) 'u16vector)
+      (check-class (s16vector 1) 's16vector)
+      (check-class (u32vector 1) 'u32vector)
+      (check-class (s32vector 1) 's32vector)
+      (check-class (u64vector 1) 'u64vector)
+      (check-class (s64vector 1) 's64vector)
+      (check-class (f32vector 1.) 'f32vector)
+      (check-class (f64vector 1.) 'f64vector))
+
+    (test-case "structures"
+      (check (class-of (A)) => A::t)
+      (check (class-of A::t) => class::t)
+      (check-class (current-thread) 'thread)
+      (check-class (make-table) 'table))
+
+    (test-case "predicates"
+      (check (map immediate? [1 #\a #f #!void "a" '(1) 'a]) => [#t #t #t #t #f #f #f])
+      (check (map atom? [#f '() #!eof #\a 1 "a"]) => [#t #t #t #f #f #f])
+      (check (map (lambda (x) (and (sequence? x) #t))
+                  ["a" (u8vector) (vector) (vector 1) '(1) 1])
+             => [#t #t #t #t #f #f])
+      (check (map (lambda (x) (and (builtin-subtyped? x) #t))
+                  ["a" (vector 1) (A) '(1) 1])
+             => [#t #t #f #t #f])
+      (check (map (lambda (x) (and (hvector? x) #t))
+                  [(u8vector) (f64vector) (vector) "a"])
+             => [#t #t #f #f])
+      (check (weak? (make-will (list 1) void)) => #t)
+      (check (weak? (list 1)) => #f))))

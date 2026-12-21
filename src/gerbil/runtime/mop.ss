@@ -1582,8 +1582,9 @@ END-C
      ((macro-subtype-f64vector)    f64vector)
      ((macro-subtype-flonum)       haflonum)
      ((macro-subtype-bignum)       bignum)))
+  (,(compilation-target? js)
+   (include "js/mop.ss"))
   (else
-   ;; TODO js and other target support
    (syntax-error "unsupported compilation target")))
 
 ;; system classes for primitive types

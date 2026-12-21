@@ -237,7 +237,7 @@ namespace: #f
           inferred-type:
           (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
                   (%#let-values
-                   (((_g253686_)
+                   (((_g254469_)
                      (%#call (%#ref ##structure)
                              (%#ref gx#syntax-quote::t)
                              (%#quote HashTable)
@@ -246,7 +246,7 @@ namespace: #f
                                      (%#quote :gerbil/runtime/hash))
                              (%#quote ())
                              (%#quote #f))))
-                   (%#ref _g253686_))))
+                   (%#ref _g254469_))))
          (%#define-runtime __core-resolve __core-resolve)
          (%#begin (%#define-runtime __core-bound-id?__% __core-bound-id?__%)
                   (%#begin (%#define-runtime

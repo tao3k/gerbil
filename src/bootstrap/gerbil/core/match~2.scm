@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |gerbil/core/match[2]#_g45479_|
+  (define |gerbil/core/match[2]#_g45477_|
     (##structure
      gx#syntax-quote::t
      'match-macro
@@ -8,7 +8,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/match[2]#_g45480_|
+  (define |gerbil/core/match[2]#_g45478_|
     (##structure
      gx#syntax-quote::t
      'macro-object
@@ -16,7 +16,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/match[2]#_g45481_|
+  (define |gerbil/core/match[2]#_g45479_|
     (##structure
      gx#syntax-quote::t
      'match-macro::t
@@ -24,7 +24,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/match[2]#_g45482_|
+  (define |gerbil/core/match[2]#_g45480_|
     (##structure
      gx#syntax-quote::t
      'make-match-macro
@@ -32,7 +32,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/match[2]#_g45483_|
+  (define |gerbil/core/match[2]#_g45481_|
     (##structure
      gx#syntax-quote::t
      'match-macro?
@@ -40,7 +40,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/match[2]#_g45484_|
+  (define |gerbil/core/match[2]#_g45482_|
     (##structure
      gx#syntax-quote::t
      'match-macro-macro
@@ -48,7 +48,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/match[2]#_g45485_|
+  (define |gerbil/core/match[2]#_g45483_|
     (##structure
      gx#syntax-quote::t
      'match-macro-macro-set!
@@ -56,7 +56,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/match[2]#_g45486_|
+  (define |gerbil/core/match[2]#_g45484_|
     (##structure
      gx#syntax-quote::t
      '&match-macro-macro
@@ -64,7 +64,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/match[2]#_g45487_|
+  (define |gerbil/core/match[2]#_g45485_|
     (##structure
      gx#syntax-quote::t
      '&match-macro-macro-set!
@@ -73,7 +73,7 @@
      '()
      #f))
   (define |gerbil/core/match[:1:]#match-macro|
-    (let ((__obj45306
+    (let ((__obj45304
            (##structure
             gerbil/core/mop~MOP-2#class-type-info::t
             '#f
@@ -101,69 +101,69 @@
             '#f
             '#f)))
       (##unchecked-structure-set!
-       __obj45306
+       __obj45304
        'gerbil/core#match-macro::t
        '2
        '#f
        '#f)
-      (##unchecked-structure-set! __obj45306 'match-macro '3 '#f '#f)
+      (##unchecked-structure-set! __obj45304 'match-macro '3 '#f '#f)
       (##unchecked-structure-set!
-       __obj45306
-       |gerbil/core/match[2]#_g45479_|
+       __obj45304
+       |gerbil/core/match[2]#_g45477_|
        '5
        '#f
        '#f)
-      (##unchecked-structure-set! __obj45306 '() '7 '#f '#f)
+      (##unchecked-structure-set! __obj45304 '() '7 '#f '#f)
       (##unchecked-structure-set!
-       __obj45306
-       (cons |gerbil/core/match[2]#_g45480_| '())
+       __obj45304
+       (cons |gerbil/core/match[2]#_g45478_| '())
        '6
        '#f
        '#f)
-      (##unchecked-structure-set! __obj45306 '#f '10 '#f '#f)
-      (##unchecked-structure-set! __obj45306 '#f '11 '#f '#f)
-      (##unchecked-structure-set! __obj45306 '#f '13 '#f '#f)
-      (##unchecked-structure-set! __obj45306 '#f '14 '#f '#f)
+      (##unchecked-structure-set! __obj45304 '#f '10 '#f '#f)
+      (##unchecked-structure-set! __obj45304 '#f '11 '#f '#f)
+      (##unchecked-structure-set! __obj45304 '#f '13 '#f '#f)
+      (##unchecked-structure-set! __obj45304 '#f '14 '#f '#f)
       (##unchecked-structure-set!
-       __obj45306
-       |gerbil/core/match[2]#_g45481_|
+       __obj45304
+       |gerbil/core/match[2]#_g45479_|
        '4
        '#f
        '#f)
       (##unchecked-structure-set!
-       __obj45306
-       |gerbil/core/match[2]#_g45482_|
+       __obj45304
+       |gerbil/core/match[2]#_g45480_|
        '15
        '#f
        '#f)
       (##unchecked-structure-set!
-       __obj45306
-       |gerbil/core/match[2]#_g45483_|
+       __obj45304
+       |gerbil/core/match[2]#_g45481_|
        '16
        '#f
        '#f)
       (##unchecked-structure-set!
-       __obj45306
-       (cons (cons 'macro |gerbil/core/match[2]#_g45484_|) '())
+       __obj45304
+       (cons (cons 'macro |gerbil/core/match[2]#_g45482_|) '())
        '17
        '#f
        '#f)
       (##unchecked-structure-set!
-       __obj45306
-       (cons (cons 'macro |gerbil/core/match[2]#_g45485_|) '())
+       __obj45304
+       (cons (cons 'macro |gerbil/core/match[2]#_g45483_|) '())
        '18
        '#f
        '#f)
       (##unchecked-structure-set!
-       __obj45306
-       (cons (cons 'macro |gerbil/core/match[2]#_g45486_|) '())
+       __obj45304
+       (cons (cons 'macro |gerbil/core/match[2]#_g45484_|) '())
        '19
        '#f
        '#f)
       (##unchecked-structure-set!
-       __obj45306
-       (cons (cons 'macro |gerbil/core/match[2]#_g45487_|) '())
+       __obj45304
+       (cons (cons 'macro |gerbil/core/match[2]#_g45485_|) '())
        '20
        '#f
        '#f)
-      __obj45306)))
+      __obj45304)))

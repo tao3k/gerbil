@@ -6,15 +6,28 @@ package: gerbil/runtime
 namespace: #f
 
 (export #t)
-(import "gambit" "util" "hash" "thread")
+(import "gambit" "system" "util" "hash" "thread")
 
 ;; The source hook in expander/init passes generated Scheme through while loading.
 (def __scheme-source
   (make-parameter #f))
 
+;; a js program can have library modules linked in that don't run at startup, as they
+;; depend on the state of the expander; see js/build.sh. Running the linked code is
+;; much faster than interpreting the file.
+(cond-expand
+  (,(compilation-target? C)
+   (defrule (__load-linked-module path) #f))
+  (,(compilation-target? js)
+   (include "js/loader.ss"))
+  (else
+   (syntax-error "unsupported compilation target")))
+
 (def (load-scheme path)
-  (parameterize ((__scheme-source path))
-    (load path)))
+  (if (__load-linked-module path)
+    path
+    (parameterize ((__scheme-source path))
+      (load path))))
 
 (def __modules (make-hash-table))
 (def __load-mx (make-mutex 'loader))
@@ -24,6 +37,19 @@ namespace: #f
 (def __load-order (make-hash-table))
 (def __load-order-next 1
   : :integer)
+
+;; #f or a procedure that gets the path of a module that isn't in the load path, and
+;; whether it is for the expander. It returns #t if it has put the module there, and only
+;; once for each. A program without a library in files can use it to get one; see
+;; js/embed.ss.
+(def __fetch-library-module #f)
+
+(def (set-fetch-library-module! proc)
+  (set! __fetch-library-module proc))
+
+(def (fetch-library-module modpath expander?)
+  (and __fetch-library-module
+       (__fetch-library-module modpath expander?)))
 
 (def (load-path)
   => (List :string)
@@ -36,7 +62,7 @@ namespace: #f
   (set! __load-path paths))
 
 (def (load-module (modpath : :string))
-  (__load-module-from-path modpath #f #f))
+  (__load-module-from-path modpath #f #f #f #t))
 
 ;; Load an explicit artifact under its canonical runtime identity. The optional
 ;; linker names the native entry point when the file has been renamed. This does
@@ -56,7 +82,9 @@ namespace: #f
   (__load-module-from-path modpath (path-normalize path) linker #t))
 
 ;; All entry points share cache, waiter, failure, and load-order semantics.
-(def (__load-module-from-path modpath path linker (reload? #f))
+;; fetch? is whether the fetch hook can still get a module that isn't in the load path;
+;; it runs without the lock, and then everything is checked again.
+(def (__load-module-from-path modpath path linker (reload? #f) (fetch? #f))
   (mutex-lock! __load-mx)
   (when reload?
     (let (state (hash-get __modules modpath))
@@ -78,7 +106,7 @@ namespace: #f
            state)
           ((eq? 'loading state)
            (mutex-unlock! __load-mx __load-cv)
-           (__load-module-from-path modpath path linker reload?))
+           (__load-module-from-path modpath path linker reload? fetch?))
           ((and (pair? state) (eq? (car state) 'error))
            (mutex-unlock! __load-mx)
            (raise (cadr state)))
@@ -110,7 +138,9 @@ namespace: #f
                loaded-path)))))
    (else
     (mutex-unlock! __load-mx)
-    (error "module not found" modpath))))
+    (if (and fetch? (fetch-library-module modpath #f))
+      (__load-module-from-path modpath path linker reload? #f)
+      (error "module not found" modpath)))))
 
 (def (reload-module! (modpath : :string))
   (mutex-lock! __load-mx)

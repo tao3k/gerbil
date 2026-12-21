@@ -194,20 +194,41 @@ namespace: #f
       (not (class-type? (##structure-type obj)))))
 
 (defpred (builtin-subtyped? obj) :- :subtyped
-  ;; Pairs, vectors, heap flonums and structures can have primary tags.
-  (and (##mem-allocated? obj)
-       (builtin-object? obj)))
+  (cond-expand
+    (,(compilation-target? C)
+     ;; Pairs, vectors, heap flonums and structures can have primary tags.
+     (and (##mem-allocated? obj)
+          (builtin-object? obj)))
+    (,(compilation-target? js)
+     ;; as in C: what is allocated in memory, which type-of names these in js
+     (and (memq (type-of obj) '(pair subtyped haflonum))
+          (builtin-object? obj)))
+    (else
+     (syntax-error "unsupported compilation target"))))
 
 (defpred (builtin-structure? obj) :- :structure
   (and (##structure? obj)
        (not (class-type? (##structure-type obj)))))
 
 (defpred (atom? obj) :- :atom
-  (and (##special? obj)
-       (##fx< (##type-cast obj 0) 0)))
+  (cond-expand
+    (,(compilation-target? C)
+     (and (##special? obj)
+          (##fx< (##type-cast obj 0) 0)))
+    (,(compilation-target? js)
+     (and (eq? (type-of obj) 'special)
+          (not (char? obj))))
+    (else
+     (syntax-error "unsupported compilation target"))))
 
 (defpred (special-object? obj) :- :special
-  (##special? obj))
+  (cond-expand
+    (,(compilation-target? C)
+     (##special? obj))
+    (,(compilation-target? js)
+     (eq? (type-of obj) 'special))
+    (else
+     (syntax-error "unsupported compilation target"))))
 
 (defpred (unbound-object? obj) :- :unbound
   (eq? obj #!unbound))
@@ -239,10 +260,21 @@ namespace: #f
   (eq? obj #!rest))
 
 (defpred (stflonum? obj) :- :stflonum
-  (and (flonum? obj) (not (##mem-allocated? obj))))
+  (cond-expand
+    (,(compilation-target? C)
+     (and (not (##mem-allocated? obj)) (flonum? obj)))
+    (,(compilation-target? js) #f)
+    (else
+     (syntax-error "unsupported compilation target"))))     ; flonums are always boxed in js
 
 (defpred (haflonum? obj) :- :haflonum
-  (and (flonum? obj) (##mem-allocated? obj)))
+  (cond-expand
+    (,(compilation-target? C)
+     (and (##mem-allocated? obj) (flonum? obj)))
+    (,(compilation-target? js)
+     (flonum? obj))
+    (else
+     (syntax-error "unsupported compilation target"))))
 
 (defrule (subtype-property-vector t ...)
   (let (vec (make-vector 32 #f))
@@ -266,9 +298,15 @@ namespace: #f
    (macro-subtype-f64vector)))
 
 (defpred (sequence? obj) :- :sequence
-  (if (##subtyped? obj)
-    (##vector-ref __subtyped-class-sequence (##subtype obj))
-    (##vector? obj)))
+  (cond-expand
+    (,(compilation-target? C)
+     (if (##subtyped? obj)
+       (##vector-ref __subtyped-class-sequence (##subtype obj))
+       (##vector? obj)))
+    (,(compilation-target? js)
+     (__js-sequence? obj))
+    (else
+     (syntax-error "unsupported compilation target"))))
 
 (def __subtyped-class-hvector
   (subtype-property-vector
@@ -284,12 +322,24 @@ namespace: #f
    (macro-subtype-f64vector)))
 
 (defpred (hvector? obj) :- :hvector
-  (and (##subtyped? obj)
-       (##vector-ref __subtyped-class-hvector (##subtype obj))))
+  (cond-expand
+    (,(compilation-target? C)
+     (and (##subtyped? obj)
+          (##vector-ref __subtyped-class-hvector (##subtype obj))))
+    (,(compilation-target? js)
+     (__js-hvector? obj))
+    (else
+     (syntax-error "unsupported compilation target"))))
 
 (defpred (weak? obj) :- :weak
-  (and (##subtyped? obj)
-       (eq? (##subtype obj) (macro-subtype-weak))))
+  (cond-expand
+    (,(compilation-target? C)
+     (and (##subtyped? obj)
+          (eq? (##subtype obj) (macro-subtype-weak))))
+    (,(compilation-target? js)
+     (##will? obj))
+    (else
+     (syntax-error "unsupported compilation target"))))
 
 (defpred (object-port? obj)      :- :object-port
   (##structure-instance-of? obj (##type-id (macro-type-object-port))))
@@ -321,3 +371,10 @@ namespace: #f
   (##structure-instance-of? obj (##type-id (macro-type-writeenv))))
 (defpred (vm? obj)               :- :vm
   (##structure-instance-of? obj (##type-id (macro-type-vm))))
+
+(cond-expand
+  (,(compilation-target? C))
+  (,(compilation-target? js)
+   (include "js/mop-system-classes.ss"))
+  (else
+   (syntax-error "unsupported compilation target")))

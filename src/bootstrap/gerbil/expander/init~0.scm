@@ -1,12 +1,12 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
-  (let ((__tmp254081
-         (let ((__obj254078
+  (let ((__tmp254865
+         (let ((__obj254862
                 (##structure gx#top-context::t '#f '#f '#f '#f '#f)))
-           (let () (##fast-call gx#top-context:::init!__0 __obj254078))
-           __obj254078)))
+           (let () (##fast-call gx#top-context:::init!__0 __obj254862))
+           __obj254862)))
     (declare (not safe))
-    (gx#current-expander-context __tmp254081))
+    (gx#current-expander-context __tmp254865))
   (let ()
     (declare (not safe))
     (gx#current-expander-module-import gx#core-import-module))
@@ -15,8 +15,8 @@
     (gx#current-expander-module-eval gx#core-eval-module))
   (let () (declare (not safe)) (gx#current-expander-compile bootstrap-compile))
   (let () (declare (not safe)) (gx#current-expander-eval ##eval))
-  (let ((__tmp254082
-         (let ((__obj254079
+  (let ((__tmp254866
+         (let ((__obj254863
                 (##structure
                  gx#prelude-context::t
                  '#f
@@ -27,10 +27,12 @@
                  '#f
                  '#f
                  '#f)))
-           (let () (##fast-call gx#prelude-context:::init!__0 __obj254079 '#f))
-           __obj254079)))
-    (##fast-call gx#core-bind-root-syntax!__% ':<root> __tmp254082 '#t))
-  (define __expander-loaded '#f)
+           (let () (##fast-call gx#prelude-context:::init!__0 __obj254863 '#f))
+           __obj254863)))
+    (##fast-call gx#core-bind-root-syntax!__% ':<root> __tmp254866 '#t))
+  (define __load-expander-promise
+    (let ((__tmp254867 (lambda () (__load-gxi))))
+      (##fast-call make-atomic-promise __tmp254867)))
   (define gerbil-load-expander!
     (lambda ()
       (if __runtime-initialized
@@ -38,16 +40,14 @@
           (let ()
             (declare (not safe))
             (error '"runtime has not been initialized")))
-      (if __expander-loaded
-          '#!void
-          (begin (__load-gxi) (set! __expander-loaded '#t)))))
+      (force __load-expander-promise)))
   (define __load-gxi
     (lambda ()
-      (letrec* ((_%+readtable+254055%_ __*readtable*))
-        (let* ((_%core254059%_
+      (letrec* ((_%+readtable+254838%_ __*readtable*))
+        (let* ((_%core254842%_
                 (let () (##fast-call gx#import-module__0 ':gerbil/core)))
-               (_%pre254061%_
-                (let ((__obj254080
+               (_%pre254844%_
+                (let ((__obj254864
                        (##structure
                         gx#prelude-context::t
                         '#f
@@ -61,159 +61,159 @@
                   (let ()
                     (##fast-call
                      gx#prelude-context:::init!__0
-                     __obj254080
-                     _%core254059%_))
-                  __obj254080)))
+                     __obj254864
+                     _%core254842%_))
+                  __obj254864)))
           (let ()
             (declare (not safe))
-            (gx#current-expander-module-prelude _%pre254061%_))
+            (gx#current-expander-module-prelude _%pre254844%_))
           (let ()
             (##fast-call
              gx#core-bind-root-syntax!__%
              ':<core>
-             _%pre254061%_
+             _%pre254844%_
              '#t))
           (let () (##fast-call gx#eval-syntax__0 '(import :gerbil/core))))
-        (let ((__tmp254083
-               (lambda (_%src254066%_)
-                 (##eval (cons '__noexpand: _%src254066%_)))))
+        (let ((__tmp254868
+               (lambda (_%src254849%_)
+                 (##eval (cons '__noexpand: _%src254849%_)))))
           (declare (not safe))
-          (gx#current-expander-eval __tmp254083))
+          (gx#current-expander-eval __tmp254868))
         (##expand-source-set! __expand-source)
         (##macro-descr-set! __macro-descr)
         (##main-readtable-set! __*readtable*)
         (for-each
-         (lambda (_%port254068%_)
-           (input-port-readtable-set! _%port254068%_ _%+readtable+254055%_))
+         (lambda (_%port254851%_)
+           (input-port-readtable-set! _%port254851%_ _%+readtable+254838%_))
          (list ##stdin-port ##console-port))
         (for-each
-         (lambda (_%port254070%_)
+         (lambda (_%port254853%_)
            (output-port-readtable-set!
-            _%port254070%_
+            _%port254853%_
             (readtable-sharing-allowed?-set
-             (output-port-readtable _%port254070%_)
+             (output-port-readtable _%port254853%_)
              '#t)))
          (list ##stdout-port ##console-port)))))
   (define __expand-source
-    (lambda (_%src254036%_)
-      (letrec ((_%expand254038%_
-                (lambda (_%src254052%_)
+    (lambda (_%src254819%_)
+      (letrec ((_%expand254821%_
+                (lambda (_%src254835%_)
                   ((let () (declare (not safe)) (gx#current-expander-compile))
-                   (let ((__tmp254084 (__source->syntax _%src254052%_)))
-                     (##fast-call gx#core-expand__0 __tmp254084)))))
-               (_%no-expand254039%_
-                (lambda (_%src254045%_)
+                   (let ((__tmp254869 (__source->syntax _%src254835%_)))
+                     (##fast-call gx#core-expand__0 __tmp254869)))))
+               (_%no-expand254822%_
+                (lambda (_%src254828%_)
                   (if (let () (declare (not safe)) (__scheme-source))
-                      _%src254045%_
-                      (if (##source? _%src254045%_)
-                          (let ((_%code254049%_ (##source-code _%src254045%_)))
-                            (if (pair? _%code254049%_)
-                                (if (eq? '__noexpand: (##car _%code254049%_))
-                                    (##cdr _%code254049%_)
+                      _%src254828%_
+                      (if (##source? _%src254828%_)
+                          (let ((_%code254832%_ (##source-code _%src254828%_)))
+                            (if (pair? _%code254832%_)
+                                (if (eq? '__noexpand: (##car _%code254832%_))
+                                    (##cdr _%code254832%_)
                                     '#f)
                                 '#f))
                           '#f)))))
-        (let ((_%$e254041%_
+        (let ((_%$e254824%_
                (let ()
                  (declare (not safe))
-                 (_%no-expand254039%_ _%src254036%_))))
-          (if _%$e254041%_
-              _%$e254041%_
+                 (_%no-expand254822%_ _%src254819%_))))
+          (if _%$e254824%_
+              _%$e254824%_
               (let ()
                 (declare (not safe))
-                (_%expand254038%_ _%src254036%_)))))))
+                (_%expand254821%_ _%src254819%_)))))))
   (define __macro-descr
-    (lambda (_%src254022%_ _%def-syntax?254023%_)
-      (letrec ((_%fail!254025%_
+    (lambda (_%src254805%_ _%def-syntax?254806%_)
+      (letrec ((_%fail!254808%_
                 (lambda ()
                   (##raise-expression-parsing-exception
                    'ill-formed-macro-transformer
-                   _%src254022%_)))
-               (_%make-descr254026%_
-                (lambda (_%size254030%_)
-                  (let ((_%expander254033%_
-                         (let ((__tmp254085
+                   _%src254805%_)))
+               (_%make-descr254809%_
+                (lambda (_%size254813%_)
+                  (let ((_%expander254816%_
+                         (let ((__tmp254870
                                 (lambda ()
                                   (##eval-top
-                                   _%src254022%_
+                                   _%src254805%_
                                    ##interaction-cte))))
                            (##fast-call
                             call-with-parameters__1
-                            __tmp254085
+                            __tmp254870
                             __scheme-source
                             'macro))))
-                    (if (procedure? _%expander254033%_)
+                    (if (procedure? _%expander254816%_)
                         (##make-macro-descr
-                         _%def-syntax?254023%_
-                         _%size254030%_
-                         _%expander254033%_
-                         _%src254022%_)
-                        (let () (declare (not safe)) (_%fail!254025%_)))))))
-        (if _%def-syntax?254023%_
-            (let () (declare (not safe)) (_%make-descr254026%_ '-1))
-            (let ((_%code254028%_ (##source-code _%src254022%_)))
-              (if (and (##pair? _%code254028%_)
+                         _%def-syntax?254806%_
+                         _%size254813%_
+                         _%expander254816%_
+                         _%src254805%_)
+                        (let () (declare (not safe)) (_%fail!254808%_)))))))
+        (if _%def-syntax?254806%_
+            (let () (declare (not safe)) (_%make-descr254809%_ '-1))
+            (let ((_%code254811%_ (##source-code _%src254805%_)))
+              (if (and (##pair? _%code254811%_)
                        (##memq (##source-code
                                 (##sourcify
-                                 (##car _%code254028%_)
-                                 _%src254022%_))
+                                 (##car _%code254811%_)
+                                 _%src254805%_))
                                '(##lambda lambda)))
                   (begin
-                    (##shape _%src254022%_ _%src254022%_ '-3)
-                    (let ((__tmp254086
+                    (##shape _%src254805%_ _%src254805%_ '-3)
+                    (let ((__tmp254871
                            (##form-size
                             (##sourcify
-                             (##cadr _%code254028%_)
-                             _%src254022%_))))
+                             (##cadr _%code254811%_)
+                             _%src254805%_))))
                       (declare (not safe))
-                      (_%make-descr254026%_ __tmp254086)))
-                  (let () (declare (not safe)) (_%fail!254025%_))))))))
+                      (_%make-descr254809%_ __tmp254871)))
+                  (let () (declare (not safe)) (_%fail!254808%_))))))))
   (define __source->syntax
-    (lambda (_%src254011%_)
-      (let _%recur254013%_ ((_%e254015%_ _%src254011%_))
-        (if (##source? _%e254015%_)
+    (lambda (_%src254794%_)
+      (let _%recur254796%_ ((_%e254798%_ _%src254794%_))
+        (if (##source? _%e254798%_)
             (##structure
              AST::t
-             (let ((__tmp254087 (##source-code _%e254015%_)))
+             (let ((__tmp254872 (##source-code _%e254798%_)))
                (declare (not safe))
-               (_%recur254013%_ __tmp254087))
-             (##source-locat _%e254015%_))
-            (if (pair? _%e254015%_)
-                (cons (let ((__tmp254088 (##car _%e254015%_)))
+               (_%recur254796%_ __tmp254872))
+             (##source-locat _%e254798%_))
+            (if (pair? _%e254798%_)
+                (cons (let ((__tmp254873 (##car _%e254798%_)))
                         (declare (not safe))
-                        (_%recur254013%_ __tmp254088))
-                      (let ((__tmp254089 (##cdr _%e254015%_)))
+                        (_%recur254796%_ __tmp254873))
+                      (let ((__tmp254874 (##cdr _%e254798%_)))
                         (declare (not safe))
-                        (_%recur254013%_ __tmp254089)))
-                (if (vector? _%e254015%_)
-                    (vector-map _%recur254013%_ _%e254015%_)
-                    (if (box? _%e254015%_)
-                        (box (let ((__tmp254090 (unbox _%e254015%_)))
+                        (_%recur254796%_ __tmp254874)))
+                (if (vector? _%e254798%_)
+                    (vector-map _%recur254796%_ _%e254798%_)
+                    (if (box? _%e254798%_)
+                        (box (let ((__tmp254875 (unbox _%e254798%_)))
                                (declare (not safe))
-                               (_%recur254013%_ __tmp254090)))
-                        _%e254015%_)))))))
+                               (_%recur254796%_ __tmp254875)))
+                        _%e254798%_)))))))
   (define __modstate (let () (declare (not safe)) (make-hash-table-eq)))
   (define __modstate-mx (make-mutex 'import))
   (define __modstate-cv (make-condition-variable 'import))
   (define __eval-import
-    (lambda (_%in253779%_)
-      (letrec ((_%import1253781%_
-                (lambda (_%in253996%_ _%phi253997%_)
+    (lambda (_%in254562%_)
+      (letrec ((_%import1254564%_
+                (lambda (_%in254779%_ _%phi254780%_)
                   (if (##structure-direct-instance-of?
-                       _%in253996%_
+                       _%in254779%_
                        'gx#module-import::t)
-                      (let ((_%iphi254000%_
-                             (fx+ _%phi253997%_
+                      (let ((_%iphi254783%_
+                             (fx+ _%phi254780%_
                                   (##unchecked-structure-ref
-                                   _%in253996%_
+                                   _%in254779%_
                                    '3
                                    '#f
                                    '#f))))
-                        (if (##fxzero? _%iphi254000%_)
-                            (let ((__tmp254091
+                        (if (##fxzero? _%iphi254783%_)
+                            (let ((__tmp254876
                                    (##direct-structure-ref
                                     (##unchecked-structure-ref
-                                     _%in253996%_
+                                     _%in254779%_
                                      '1
                                      '#f
                                      '#f)
@@ -221,46 +221,46 @@
                                     gx#module-export::t
                                     '#f)))
                               (declare (not safe))
-                              (_%eval1253782%_ __tmp254091))
+                              (_%eval1254565%_ __tmp254876))
                             '#!void))
                       (if (##structure-instance-of?
-                           _%in253996%_
+                           _%in254779%_
                            'gx#module-context::t)
-                          (if (fxzero? _%phi253997%_)
+                          (if (fxzero? _%phi254780%_)
                               (let ()
                                 (declare (not safe))
-                                (_%eval1253782%_ _%in253996%_))
+                                (_%eval1254565%_ _%in254779%_))
                               '#!void)
                           (if (##structure-direct-instance-of?
-                               _%in253996%_
+                               _%in254779%_
                                'gx#import-set::t)
-                              (let ((_%iphi254004%_
-                                     (fx+ _%phi253997%_
+                              (let ((_%iphi254787%_
+                                     (fx+ _%phi254780%_
                                           (##unchecked-structure-ref
-                                           _%in253996%_
+                                           _%in254779%_
                                            '2
                                            '#f
                                            '#f))))
-                                (if (##fxzero? _%iphi254004%_)
-                                    (let ((__tmp254092
+                                (if (##fxzero? _%iphi254787%_)
+                                    (let ((__tmp254877
                                            (##unchecked-structure-ref
-                                            _%in253996%_
+                                            _%in254779%_
                                             '1
                                             '#f
                                             '#f)))
                                       (declare (not safe))
-                                      (_%eval1253782%_ __tmp254092))
-                                    (if (##fxpositive? _%iphi254004%_)
+                                      (_%eval1254565%_ __tmp254877))
+                                    (if (##fxpositive? _%iphi254787%_)
                                         (for-each
-                                         (lambda (_%in254008%_)
+                                         (lambda (_%in254791%_)
                                            (let ()
                                              (declare (not safe))
-                                             (_%import1253781%_
-                                              _%in254008%_
-                                              _%iphi254004%_)))
+                                             (_%import1254564%_
+                                              _%in254791%_
+                                              _%iphi254787%_)))
                                          (##structure-ref
                                           (##unchecked-structure-ref
-                                           _%in253996%_
+                                           _%in254779%_
                                            '1
                                            '#f
                                            '#f)
@@ -270,135 +270,135 @@
                                         '#!void)))
                               (let ()
                                 (declare (not safe))
-                                (error '"Unexpected import" _%in253996%_)))))))
-               (_%eval1253782%_
-                (lambda (_%ctx253786%_)
+                                (error '"Unexpected import" _%in254779%_)))))))
+               (_%eval1254565%_
+                (lambda (_%ctx254569%_)
                   (mutex-lock! __modstate-mx)
-                  (let ((_%$e253822%_
-                         (let* ((_%h253796%_ __modstate)
-                                (_%key253799%_ _%ctx253786%_)
-                                (_%key253820%_
-                                 (let ((_%owner253812%_ _%h253796%_)
-                                       (_%candidate253814%_ _%key253799%_))
-                                   _%candidate253814%_)))
+                  (let ((_%$e254605%_
+                         (let* ((_%h254579%_ __modstate)
+                                (_%key254582%_ _%ctx254569%_)
+                                (_%key254603%_
+                                 (let ((_%owner254595%_ _%h254579%_)
+                                       (_%candidate254597%_ _%key254582%_))
+                                   _%candidate254597%_)))
                            (##fast-call
                             __hash-get
-                            _%h253796%_
-                            _%key253820%_))))
-                    (if _%$e253822%_
-                        (let* ((_%state253826%_ _%$e253822%_)
-                               (_%$e253829%_ (car _%state253826%_)))
-                          (if (eq? 'forcing _%$e253829%_)
+                            _%h254579%_
+                            _%key254603%_))))
+                    (if _%$e254605%_
+                        (let* ((_%state254609%_ _%$e254605%_)
+                               (_%$e254612%_ (car _%state254609%_)))
+                          (if (eq? 'forcing _%$e254612%_)
                               (begin
                                 (mutex-unlock! __modstate-mx __modstate-cv)
                                 (let ()
                                   (declare (not safe))
-                                  (_%eval1253782%_ _%ctx253786%_)))
-                              (if (eq? 'ready _%$e253829%_)
+                                  (_%eval1254565%_ _%ctx254569%_)))
+                              (if (eq? 'ready _%$e254612%_)
                                   (begin
                                     (mutex-unlock! __modstate-mx)
-                                    (cadr _%state253826%_))
-                                  (if (eq? 'error _%$e253829%_)
+                                    (cadr _%state254609%_))
+                                  (if (eq? 'error _%$e254612%_)
                                       (begin
                                         (mutex-unlock! __modstate-mx)
-                                        (let ((__tmp254093
-                                               (cadr _%state253826%_)))
-                                          (##fast-call raise __tmp254093)))
+                                        (let ((__tmp254878
+                                               (cadr _%state254609%_)))
+                                          (##fast-call raise __tmp254878)))
                                       (begin
                                         (mutex-unlock! __modstate-mx)
                                         (let ()
                                           (declare (not safe))
                                           (error '"internal error; unexpected module state"
-                                                 _%state253826%_)))))))
+                                                 _%state254609%_)))))))
                         (let ()
-                          (let* ((_%h253839%_ __modstate)
-                                 (_%key253842%_ _%ctx253786%_)
-                                 (_%value253845%_ '(forcing))
-                                 (_%key253867%_
-                                  (let ((_%owner253859%_ _%h253839%_)
-                                        (_%candidate253861%_ _%key253842%_))
-                                    _%candidate253861%_))
-                                 (_%value253877%_
-                                  (let ((_%owner253869%_ _%h253839%_)
-                                        (_%candidate253871%_ _%value253845%_))
-                                    _%candidate253871%_)))
+                          (let* ((_%h254622%_ __modstate)
+                                 (_%key254625%_ _%ctx254569%_)
+                                 (_%value254628%_ '(forcing))
+                                 (_%key254650%_
+                                  (let ((_%owner254642%_ _%h254622%_)
+                                        (_%candidate254644%_ _%key254625%_))
+                                    _%candidate254644%_))
+                                 (_%value254660%_
+                                  (let ((_%owner254652%_ _%h254622%_)
+                                        (_%candidate254654%_ _%value254628%_))
+                                    _%candidate254654%_)))
                             (##fast-call
                              __hash-put!
-                             _%h253839%_
-                             _%key253867%_
-                             _%value253877%_))
+                             _%h254622%_
+                             _%key254650%_
+                             _%value254660%_))
                           (mutex-unlock! __modstate-mx)
-                          (let* ((_%handler253935%_
-                                  (lambda (_%exn253884%_)
+                          (let* ((_%handler254718%_
+                                  (lambda (_%exn254667%_)
                                     (mutex-lock! __modstate-mx)
-                                    (let* ((_%h253895%_ __modstate)
-                                           (_%key253898%_ _%ctx253786%_)
-                                           (_%value253901%_
-                                            (list 'error _%exn253884%_))
-                                           (_%key253923%_
-                                            (let ((_%owner253915%_ _%h253895%_)
-                                                  (_%candidate253917%_
-                                                   _%key253898%_))
-                                              _%candidate253917%_))
-                                           (_%value253933%_
-                                            (let ((_%owner253925%_ _%h253895%_)
-                                                  (_%candidate253927%_
-                                                   _%value253901%_))
-                                              _%candidate253927%_)))
+                                    (let* ((_%h254678%_ __modstate)
+                                           (_%key254681%_ _%ctx254569%_)
+                                           (_%value254684%_
+                                            (list 'error _%exn254667%_))
+                                           (_%key254706%_
+                                            (let ((_%owner254698%_ _%h254678%_)
+                                                  (_%candidate254700%_
+                                                   _%key254681%_))
+                                              _%candidate254700%_))
+                                           (_%value254716%_
+                                            (let ((_%owner254708%_ _%h254678%_)
+                                                  (_%candidate254710%_
+                                                   _%value254684%_))
+                                              _%candidate254710%_)))
                                       (##fast-call
                                        __hash-put!
-                                       _%h253895%_
-                                       _%key253923%_
-                                       _%value253933%_))
+                                       _%h254678%_
+                                       _%key254706%_
+                                       _%value254716%_))
                                     (condition-variable-broadcast!
                                      __modstate-cv)
                                     (mutex-unlock! __modstate-mx)
                                     (let ()
-                                      (##fast-call raise _%exn253884%_))))
-                                 (_%thunk253989%_
+                                      (##fast-call raise _%exn254667%_))))
+                                 (_%thunk254772%_
                                   (lambda ()
-                                    (let ((_%result253939%_
+                                    (let ((_%result254722%_
                                            (let ()
                                              (##fast-call
                                               gx#core-eval-module
-                                              _%ctx253786%_))))
+                                              _%ctx254569%_))))
                                       (mutex-lock! __modstate-mx)
-                                      (let* ((_%h253949%_ __modstate)
-                                             (_%key253952%_ _%ctx253786%_)
-                                             (_%value253955%_
-                                              (list 'ready _%result253939%_))
-                                             (_%key253977%_
-                                              (let ((_%owner253969%_
-                                                     _%h253949%_)
-                                                    (_%candidate253971%_
-                                                     _%key253952%_))
-                                                _%candidate253971%_))
-                                             (_%value253987%_
-                                              (let ((_%owner253979%_
-                                                     _%h253949%_)
-                                                    (_%candidate253981%_
-                                                     _%value253955%_))
-                                                _%candidate253981%_)))
+                                      (let* ((_%h254732%_ __modstate)
+                                             (_%key254735%_ _%ctx254569%_)
+                                             (_%value254738%_
+                                              (list 'ready _%result254722%_))
+                                             (_%key254760%_
+                                              (let ((_%owner254752%_
+                                                     _%h254732%_)
+                                                    (_%candidate254754%_
+                                                     _%key254735%_))
+                                                _%candidate254754%_))
+                                             (_%value254770%_
+                                              (let ((_%owner254762%_
+                                                     _%h254732%_)
+                                                    (_%candidate254764%_
+                                                     _%value254738%_))
+                                                _%candidate254764%_)))
                                         (##fast-call
                                          __hash-put!
-                                         _%h253949%_
-                                         _%key253977%_
-                                         _%value253987%_))
+                                         _%h254732%_
+                                         _%key254760%_
+                                         _%value254770%_))
                                       (condition-variable-broadcast!
                                        __modstate-cv)
                                       (mutex-unlock! __modstate-mx)
-                                      _%result253939%_))))
+                                      _%result254722%_))))
                             (##fast-call
                              __with-catch
-                             _%handler253935%_
-                             _%thunk253989%_))))))))
-        (if (pair? _%in253779%_)
+                             _%handler254718%_
+                             _%thunk254772%_))))))))
+        (if (pair? _%in254562%_)
             (for-each
-             (lambda (_%in253784%_)
+             (lambda (_%in254567%_)
                (let ()
                  (declare (not safe))
-                 (_%import1253781%_ _%in253784%_ '0)))
-             _%in253779%_)
+                 (_%import1254564%_ _%in254567%_ '0)))
+             _%in254562%_)
             (let ()
               (declare (not safe))
-              (_%import1253781%_ _%in253779%_ '0)))))))
+              (_%import1254564%_ _%in254562%_ '0)))))))

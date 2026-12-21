@@ -13,8 +13,8 @@
   (define gx#identifier-wrap?
     (##fast-call __make-class-predicate gx#identifier-wrap::t))
   (define gx#make-identifier-wrap
-    (lambda _%$args231528%_
-      (##apply make-instance gx#identifier-wrap::t _%$args231528%_)))
+    (lambda _%$args232291%_
+      (##apply make-instance gx#identifier-wrap::t _%$args232291%_)))
   (define gx#identifier-wrap-marks
     (##fast-call __make-class-slot-accessor gx#identifier-wrap::t 'marks))
   (define gx#identifier-wrap-e
@@ -66,8 +66,8 @@
   (define gx#syntax-wrap?
     (##fast-call __make-class-predicate gx#syntax-wrap::t))
   (define gx#make-syntax-wrap
-    (lambda _%$args231525%_
-      (##apply make-instance gx#syntax-wrap::t _%$args231525%_)))
+    (lambda _%$args232288%_
+      (##apply make-instance gx#syntax-wrap::t _%$args232288%_)))
   (define gx#syntax-wrap-mark
     (##fast-call __make-class-slot-accessor gx#syntax-wrap::t 'mark))
   (define gx#syntax-wrap-e
@@ -110,8 +110,8 @@
   (define gx#syntax-quote?
     (##fast-call __make-class-predicate gx#syntax-quote::t))
   (define gx#make-syntax-quote
-    (lambda _%$args231522%_
-      (##apply make-instance gx#syntax-quote::t _%$args231522%_)))
+    (lambda _%$args232285%_
+      (##apply make-instance gx#syntax-quote::t _%$args232285%_)))
   (define gx#syntax-quote-context
     (##fast-call __make-class-slot-accessor gx#syntax-quote::t 'context))
   (define gx#syntax-quote-marks
@@ -177,1023 +177,1023 @@
      gx#syntax-quote::t
      'source))
   (define gx#identifier?
-    (lambda (_%stx231520%_) (symbol? (gx#stx-e _%stx231520%_))))
+    (lambda (_%stx232283%_) (symbol? (gx#stx-e _%stx232283%_))))
   (define gx#identifier-quote?
-    (lambda (_%stx231518%_)
-      (if (##structure-direct-instance-of? _%stx231518%_ 'gx#syntax-quote::t)
-          (symbol? (##unchecked-structure-ref _%stx231518%_ '1 '#f '#f))
+    (lambda (_%stx232281%_)
+      (if (##structure-direct-instance-of? _%stx232281%_ 'gx#syntax-quote::t)
+          (symbol? (##unchecked-structure-ref _%stx232281%_ '1 '#f '#f))
           '#f)))
   (define gx#sealed-syntax?
-    (lambda (_%stx231513%_)
-      (if (##structure-direct-instance-of? _%stx231513%_ 'gx#syntax-quote::t)
+    (lambda (_%stx232276%_)
+      (if (##structure-direct-instance-of? _%stx232276%_ 'gx#syntax-quote::t)
           '#t
           (if (##structure-direct-instance-of?
-               _%stx231513%_
+               _%stx232276%_
                'gx#syntax-wrap::t)
               (gx#sealed-syntax?
-               (##unchecked-structure-ref _%stx231513%_ '1 '#f '#f))
+               (##unchecked-structure-ref _%stx232276%_ '1 '#f '#f))
               '#f))))
   (define gx#sealed-syntax-unwrap
-    (lambda (_%stx231508%_)
-      (if (##structure-direct-instance-of? _%stx231508%_ 'gx#syntax-quote::t)
-          _%stx231508%_
+    (lambda (_%stx232271%_)
+      (if (##structure-direct-instance-of? _%stx232271%_ 'gx#syntax-quote::t)
+          _%stx232271%_
           (if (##structure-direct-instance-of?
-               _%stx231508%_
+               _%stx232271%_
                'gx#syntax-wrap::t)
               (gx#sealed-syntax-unwrap
-               (##unchecked-structure-ref _%stx231508%_ '1 '#f '#f))
+               (##unchecked-structure-ref _%stx232271%_ '1 '#f '#f))
               '#f))))
   (define gx#syntax-e
-    (lambda (_%stx231482%_)
-      (if (##structure-direct-instance-of? _%stx231482%_ 'gx#syntax-wrap::t)
-          (let _%lp231485%_ ((_%e231487%_
+    (lambda (_%stx232245%_)
+      (if (##structure-direct-instance-of? _%stx232245%_ 'gx#syntax-wrap::t)
+          (let _%lp232248%_ ((_%e232250%_
                               (##unchecked-structure-ref
-                               _%stx231482%_
+                               _%stx232245%_
                                '1
                                '#f
                                '#f))
-                             (_%marks231488%_
+                             (_%marks232251%_
                               (cons (##unchecked-structure-ref
-                                     _%stx231482%_
+                                     _%stx232245%_
                                      '3
                                      '#f
                                      '#f)
                                     '())))
-            (if (##structure? _%e231487%_)
-                (let ((_%$e231491%_
-                       (##type-id (##structure-type _%e231487%_))))
-                  (if (eq? 'gx#syntax-wrap::t _%$e231491%_)
-                      (_%lp231485%_
-                       (##unchecked-structure-ref _%e231487%_ '1 '#f '#f)
+            (if (##structure? _%e232250%_)
+                (let ((_%$e232254%_
+                       (##type-id (##structure-type _%e232250%_))))
+                  (if (eq? 'gx#syntax-wrap::t _%$e232254%_)
+                      (_%lp232248%_
+                       (##unchecked-structure-ref _%e232250%_ '1 '#f '#f)
                        (gx#apply-mark
-                        (##unchecked-structure-ref _%e231487%_ '3 '#f '#f)
-                        _%marks231488%_))
-                      (if (or (eq? 'gx#syntax-quote::t _%$e231491%_)
-                              (eq? 'gx#identifier-wrap::t _%$e231491%_))
-                          (##unchecked-structure-ref _%e231487%_ '1 '#f '#f)
-                          (if (eq? 'AST::t _%$e231491%_)
-                              (_%lp231485%_
+                        (##unchecked-structure-ref _%e232250%_ '3 '#f '#f)
+                        _%marks232251%_))
+                      (if (or (eq? 'gx#syntax-quote::t _%$e232254%_)
+                              (eq? 'gx#identifier-wrap::t _%$e232254%_))
+                          (##unchecked-structure-ref _%e232250%_ '1 '#f '#f)
+                          (if (eq? 'AST::t _%$e232254%_)
+                              (_%lp232248%_
                                (##unchecked-structure-ref
-                                _%e231487%_
+                                _%e232250%_
                                 '1
                                 '#f
                                 '#f)
-                               _%marks231488%_)
-                              _%e231487%_))))
-                (if (null? _%marks231488%_)
-                    _%e231487%_
-                    (if (pair? _%e231487%_)
-                        (cons (gx#stx-wrap (##car _%e231487%_) _%marks231488%_)
+                               _%marks232251%_)
+                              _%e232250%_))))
+                (if (null? _%marks232251%_)
+                    _%e232250%_
+                    (if (pair? _%e232250%_)
+                        (cons (gx#stx-wrap (##car _%e232250%_) _%marks232251%_)
                               (gx#stx-wrap
-                               (##cdr _%e231487%_)
-                               _%marks231488%_))
-                        (if (vector? _%e231487%_)
+                               (##cdr _%e232250%_)
+                               _%marks232251%_))
+                        (if (vector? _%e232250%_)
                             (vector-map
-                             (lambda (_%$%g231499231501%_)
+                             (lambda (_%$%g232262232264%_)
                                (gx#stx-wrap
-                                _%$%g231499231501%_
-                                _%marks231488%_))
-                             _%e231487%_)
-                            (if (box? _%e231487%_)
+                                _%$%g232262232264%_
+                                _%marks232251%_))
+                             _%e232250%_)
+                            (if (box? _%e232250%_)
                                 (box (gx#stx-wrap
-                                      (unbox _%e231487%_)
-                                      _%marks231488%_))
-                                _%e231487%_))))))
-          (if (##structure-instance-of? _%stx231482%_ 'AST::t)
-              (##unchecked-structure-ref _%stx231482%_ '1 '#f '#f)
-              _%stx231482%_))))
+                                      (unbox _%e232250%_)
+                                      _%marks232251%_))
+                                _%e232250%_))))))
+          (if (##structure-instance-of? _%stx232245%_ 'AST::t)
+              (##unchecked-structure-ref _%stx232245%_ '1 '#f '#f)
+              _%stx232245%_))))
   (define gx#syntax->datum
-    (lambda (_%stx231475%_)
-      (if (##structure-instance-of? _%stx231475%_ 'AST::t)
+    (lambda (_%stx232238%_)
+      (if (##structure-instance-of? _%stx232238%_ 'AST::t)
           (gx#syntax->datum
-           (##unchecked-structure-ref _%stx231475%_ '1 '#f '#f))
-          (if (pair? _%stx231475%_)
-              (cons (gx#syntax->datum (##car _%stx231475%_))
-                    (gx#syntax->datum (##cdr _%stx231475%_)))
-              (if (vector? _%stx231475%_)
-                  (vector-map gx#syntax->datum _%stx231475%_)
-                  (if (box? _%stx231475%_)
-                      (box (gx#syntax->datum (unbox _%stx231475%_)))
-                      _%stx231475%_))))))
+           (##unchecked-structure-ref _%stx232238%_ '1 '#f '#f))
+          (if (pair? _%stx232238%_)
+              (cons (gx#syntax->datum (##car _%stx232238%_))
+                    (gx#syntax->datum (##cdr _%stx232238%_)))
+              (if (vector? _%stx232238%_)
+                  (vector-map gx#syntax->datum _%stx232238%_)
+                  (if (box? _%stx232238%_)
+                      (box (gx#syntax->datum (unbox _%stx232238%_)))
+                      _%stx232238%_))))))
   (define gx#datum->syntax__%
-    (lambda (_%stx231409%_ _%datum231410%_ _%src231411%_ _%quote?231412%_)
-      (letrec ((_%wrap-datum231414%_
-                (lambda (_%e231447%_ _%marks231448%_)
-                  (_%wrap-inner231416%_
-                   _%e231447%_
-                   (lambda (_%$%g231449231451%_)
+    (lambda (_%stx232172%_ _%datum232173%_ _%src232174%_ _%quote?232175%_)
+      (letrec ((_%wrap-datum232177%_
+                (lambda (_%e232210%_ _%marks232211%_)
+                  (_%wrap-inner232179%_
+                   _%e232210%_
+                   (lambda (_%$%g232212232214%_)
                      (##structure
                       gx#identifier-wrap::t
-                      _%$%g231449231451%_
-                      _%src231411%_
-                      _%marks231448%_)))))
-               (_%wrap-quote231415%_
-                (lambda (_%e231439%_ _%ctx231440%_ _%marks231441%_)
-                  (_%wrap-inner231416%_
-                   _%e231439%_
-                   (lambda (_%$%g231442231444%_)
+                      _%$%g232212232214%_
+                      _%src232174%_
+                      _%marks232211%_)))))
+               (_%wrap-quote232178%_
+                (lambda (_%e232202%_ _%ctx232203%_ _%marks232204%_)
+                  (_%wrap-inner232179%_
+                   _%e232202%_
+                   (lambda (_%$%g232205232207%_)
                      (##structure
                       gx#syntax-quote::t
-                      _%$%g231442231444%_
-                      _%src231411%_
-                      _%ctx231440%_
-                      _%marks231441%_
+                      _%$%g232205232207%_
+                      _%src232174%_
+                      _%ctx232203%_
+                      _%marks232204%_
                       '#f)))))
-               (_%wrap-inner231416%_
-                (lambda (_%e231427%_ _%wrap-e231428%_)
-                  (let _%recur231430%_ ((_%e231432%_ _%e231427%_))
-                    (if (symbol? _%e231432%_)
-                        (_%wrap-e231428%_ _%e231432%_)
-                        (if (pair? _%e231432%_)
-                            (cons (_%recur231430%_ (##car _%e231432%_))
-                                  (_%recur231430%_ (##cdr _%e231432%_)))
-                            (if (vector? _%e231432%_)
-                                (vector-map _%recur231430%_ _%e231432%_)
-                                (if (box? _%e231432%_)
-                                    (box (_%recur231430%_ (unbox _%e231432%_)))
-                                    _%e231432%_)))))))
-               (_%wrap-outer231417%_
-                (lambda (_%e231425%_)
-                  (if (##structure-instance-of? _%e231425%_ 'AST::t)
-                      _%e231425%_
-                      (##structure AST::t _%e231425%_ _%src231411%_)))))
-        (if (##structure-instance-of? _%datum231410%_ 'AST::t)
-            _%datum231410%_
-            (if _%stx231409%_
-                (if (gx#identifier? _%stx231409%_)
-                    (let ((_%stx231422%_ (gx#stx-unwrap__0 _%stx231409%_)))
-                      (_%wrap-outer231417%_
+               (_%wrap-inner232179%_
+                (lambda (_%e232190%_ _%wrap-e232191%_)
+                  (let _%recur232193%_ ((_%e232195%_ _%e232190%_))
+                    (if (symbol? _%e232195%_)
+                        (_%wrap-e232191%_ _%e232195%_)
+                        (if (pair? _%e232195%_)
+                            (cons (_%recur232193%_ (##car _%e232195%_))
+                                  (_%recur232193%_ (##cdr _%e232195%_)))
+                            (if (vector? _%e232195%_)
+                                (vector-map _%recur232193%_ _%e232195%_)
+                                (if (box? _%e232195%_)
+                                    (box (_%recur232193%_ (unbox _%e232195%_)))
+                                    _%e232195%_)))))))
+               (_%wrap-outer232180%_
+                (lambda (_%e232188%_)
+                  (if (##structure-instance-of? _%e232188%_ 'AST::t)
+                      _%e232188%_
+                      (##structure AST::t _%e232188%_ _%src232174%_)))))
+        (if (##structure-instance-of? _%datum232173%_ 'AST::t)
+            _%datum232173%_
+            (if _%stx232172%_
+                (if (gx#identifier? _%stx232172%_)
+                    (let ((_%stx232185%_ (gx#stx-unwrap__0 _%stx232172%_)))
+                      (_%wrap-outer232180%_
                        (if (##structure-direct-instance-of?
-                            _%stx231422%_
+                            _%stx232185%_
                             'gx#syntax-quote::t)
-                           (if _%quote?231412%_
-                               (_%wrap-quote231415%_
-                                _%datum231410%_
+                           (if _%quote?232175%_
+                               (_%wrap-quote232178%_
+                                _%datum232173%_
                                 (##unchecked-structure-ref
-                                 _%stx231422%_
+                                 _%stx232185%_
                                  '3
                                  '#f
                                  '#f)
                                 (##unchecked-structure-ref
-                                 _%stx231422%_
+                                 _%stx232185%_
                                  '4
                                  '#f
                                  '#f))
-                               (_%wrap-datum231414%_
-                                _%datum231410%_
+                               (_%wrap-datum232177%_
+                                _%datum232173%_
                                 (##unchecked-structure-ref
-                                 _%stx231422%_
+                                 _%stx232185%_
                                  '4
                                  '#f
                                  '#f)))
-                           (_%wrap-datum231414%_
-                            _%datum231410%_
+                           (_%wrap-datum232177%_
+                            _%datum232173%_
                             (##unchecked-structure-ref
-                             _%stx231422%_
+                             _%stx232185%_
                              '3
                              '#f
                              '#f)))))
                     (error '"Bad template syntax; expected identifier"
-                           _%stx231409%_))
-                (##structure AST::t _%datum231410%_ _%src231411%_))))))
+                           _%stx232172%_))
+                (##structure AST::t _%datum232173%_ _%src232174%_))))))
   (define gx#datum->syntax__0
-    (lambda (_%stx231457%_ _%datum231458%_)
-      (let* ((_%src231460%_ '#f) (_%quote?231462%_ '#t))
+    (lambda (_%stx232220%_ _%datum232221%_)
+      (let* ((_%src232223%_ '#f) (_%quote?232225%_ '#t))
         (gx#datum->syntax__%
-         _%stx231457%_
-         _%datum231458%_
-         _%src231460%_
-         _%quote?231462%_))))
+         _%stx232220%_
+         _%datum232221%_
+         _%src232223%_
+         _%quote?232225%_))))
   (define gx#datum->syntax__1
-    (lambda (_%stx231464%_ _%datum231465%_ _%src231466%_)
-      (let ((_%quote?231468%_ '#t))
+    (lambda (_%stx232227%_ _%datum232228%_ _%src232229%_)
+      (let ((_%quote?232231%_ '#t))
         (gx#datum->syntax__%
-         _%stx231464%_
-         _%datum231465%_
-         _%src231466%_
-         _%quote?231468%_))))
+         _%stx232227%_
+         _%datum232228%_
+         _%src232229%_
+         _%quote?232231%_))))
   (define gx#datum->syntax
-    (lambda (_g231610_
-             _g231611_
+    (lambda (_g232373_
+             _g232374_
              #!optional
-             (_g231612_ '#!missing-argument)
-             (_g231613_ '#!missing-argument))
-      (cond ((##eq? _g231612_ '#!missing-argument)
-             (gx#datum->syntax__0 _g231610_ _g231611_))
-            ((##eq? _g231613_ '#!missing-argument)
-             (gx#datum->syntax__1 _g231610_ _g231611_ _g231612_))
+             (_g232375_ '#!missing-argument)
+             (_g232376_ '#!missing-argument))
+      (cond ((##eq? _g232375_ '#!missing-argument)
+             (gx#datum->syntax__0 _g232373_ _g232374_))
+            ((##eq? _g232376_ '#!missing-argument)
+             (gx#datum->syntax__1 _g232373_ _g232374_ _g232375_))
             (else
-             (gx#datum->syntax__% _g231610_ _g231611_ _g231612_ _g231613_)))))
+             (gx#datum->syntax__% _g232373_ _g232374_ _g232375_ _g232376_)))))
   (define gx#stx-unwrap__%
-    (lambda (_%stx231375%_ _%marks231376%_)
-      (let _%lp231378%_ ((_%e231380%_ _%stx231375%_)
-                         (_%marks231381%_ _%marks231376%_)
-                         (_%src231382%_ (gx#stx-source _%stx231375%_)))
-        (if (##structure-direct-instance-of? _%e231380%_ 'gx#syntax-wrap::t)
-            (_%lp231378%_
-             (##unchecked-structure-ref _%e231380%_ '1 '#f '#f)
+    (lambda (_%stx232138%_ _%marks232139%_)
+      (let _%lp232141%_ ((_%e232143%_ _%stx232138%_)
+                         (_%marks232144%_ _%marks232139%_)
+                         (_%src232145%_ (gx#stx-source _%stx232138%_)))
+        (if (##structure-direct-instance-of? _%e232143%_ 'gx#syntax-wrap::t)
+            (_%lp232141%_
+             (##unchecked-structure-ref _%e232143%_ '1 '#f '#f)
              (gx#apply-mark
-              (##unchecked-structure-ref _%e231380%_ '3 '#f '#f)
-              _%marks231381%_)
-             (##unchecked-structure-ref _%e231380%_ '2 '#f '#f))
+              (##unchecked-structure-ref _%e232143%_ '3 '#f '#f)
+              _%marks232144%_)
+             (##unchecked-structure-ref _%e232143%_ '2 '#f '#f))
             (if (##structure-direct-instance-of?
-                 _%e231380%_
+                 _%e232143%_
                  'gx#identifier-wrap::t)
-                (if (null? _%marks231381%_)
-                    _%e231380%_
+                (if (null? _%marks232144%_)
+                    _%e232143%_
                     (##structure
                      gx#identifier-wrap::t
-                     (##unchecked-structure-ref _%e231380%_ '1 '#f '#f)
-                     (##unchecked-structure-ref _%e231380%_ '2 '#f '#f)
+                     (##unchecked-structure-ref _%e232143%_ '1 '#f '#f)
+                     (##unchecked-structure-ref _%e232143%_ '2 '#f '#f)
                      (##fast-call
                       foldl__0
                       gx#apply-mark
-                      (##unchecked-structure-ref _%e231380%_ '3 '#f '#f)
-                      _%marks231381%_)))
+                      (##unchecked-structure-ref _%e232143%_ '3 '#f '#f)
+                      _%marks232144%_)))
                 (if (##structure-direct-instance-of?
-                     _%e231380%_
+                     _%e232143%_
                      'gx#syntax-quote::t)
-                    _%e231380%_
-                    (if (##structure-instance-of? _%e231380%_ 'AST::t)
-                        (_%lp231378%_
-                         (##unchecked-structure-ref _%e231380%_ '1 '#f '#f)
-                         _%marks231381%_
-                         (##unchecked-structure-ref _%e231380%_ '2 '#f '#f))
-                        (if (symbol? _%e231380%_)
+                    _%e232143%_
+                    (if (##structure-instance-of? _%e232143%_ 'AST::t)
+                        (_%lp232141%_
+                         (##unchecked-structure-ref _%e232143%_ '1 '#f '#f)
+                         _%marks232144%_
+                         (##unchecked-structure-ref _%e232143%_ '2 '#f '#f))
+                        (if (symbol? _%e232143%_)
                             (##structure
                              gx#identifier-wrap::t
-                             _%e231380%_
-                             _%src231382%_
-                             (reverse _%marks231381%_))
-                            (if (null? _%marks231381%_)
-                                _%e231380%_
-                                (if (pair? _%e231380%_)
+                             _%e232143%_
+                             _%src232145%_
+                             (reverse _%marks232144%_))
+                            (if (null? _%marks232144%_)
+                                _%e232143%_
+                                (if (pair? _%e232143%_)
                                     (cons (gx#stx-wrap
-                                           (##car _%e231380%_)
-                                           _%marks231381%_)
+                                           (##car _%e232143%_)
+                                           _%marks232144%_)
                                           (gx#stx-wrap
-                                           (##cdr _%e231380%_)
-                                           _%marks231381%_))
-                                    (if (vector? _%e231380%_)
+                                           (##cdr _%e232143%_)
+                                           _%marks232144%_))
+                                    (if (vector? _%e232143%_)
                                         (vector-map
-                                         (lambda (_%$%g231391231393%_)
+                                         (lambda (_%$%g232154232156%_)
                                            (gx#stx-wrap
-                                            _%$%g231391231393%_
-                                            _%marks231381%_))
-                                         _%e231380%_)
-                                        (if (box? _%e231380%_)
+                                            _%$%g232154232156%_
+                                            _%marks232144%_))
+                                         _%e232143%_)
+                                        (if (box? _%e232143%_)
                                             (box (gx#stx-wrap
-                                                  (unbox _%e231380%_)
-                                                  _%marks231381%_))
-                                            _%e231380%_))))))))))))
+                                                  (unbox _%e232143%_)
+                                                  _%marks232144%_))
+                                            _%e232143%_))))))))))))
   (define gx#stx-unwrap__0
-    (lambda (_%stx231401%_)
-      (let ((_%marks231403%_ '()))
-        (gx#stx-unwrap__% _%stx231401%_ _%marks231403%_))))
+    (lambda (_%stx232164%_)
+      (let ((_%marks232166%_ '()))
+        (gx#stx-unwrap__% _%stx232164%_ _%marks232166%_))))
   (define gx#stx-unwrap
-    (lambda (_g231614_ #!optional (_g231615_ '#!missing-argument))
-      (cond ((##eq? _g231615_ '#!missing-argument)
-             (gx#stx-unwrap__0 _g231614_))
-            (else (gx#stx-unwrap__% _g231614_ _g231615_)))))
+    (lambda (_g232377_ #!optional (_g232378_ '#!missing-argument))
+      (cond ((##eq? _g232378_ '#!missing-argument)
+             (gx#stx-unwrap__0 _g232377_))
+            (else (gx#stx-unwrap__% _g232377_ _g232378_)))))
   (define gx#stx-wrap
-    (lambda (_%stx231368%_ _%marks231369%_)
+    (lambda (_%stx232131%_ _%marks232132%_)
       (##fast-call
        foldl__0
-       (lambda (_%mark231371%_ _%stx231372%_)
-         (gx#stx-apply-mark _%stx231372%_ _%mark231371%_))
-       _%stx231368%_
-       _%marks231369%_)))
+       (lambda (_%mark232134%_ _%stx232135%_)
+         (gx#stx-apply-mark _%stx232135%_ _%mark232134%_))
+       _%stx232131%_
+       _%marks232132%_)))
   (define gx#stx-rewrap
-    (lambda (_%stx231362%_ _%marks231363%_)
+    (lambda (_%stx232125%_ _%marks232126%_)
       (##fast-call
        foldr__0
-       (lambda (_%mark231365%_ _%stx231366%_)
-         (gx#stx-apply-mark _%stx231366%_ _%mark231365%_))
-       _%stx231362%_
-       _%marks231363%_)))
+       (lambda (_%mark232128%_ _%stx232129%_)
+         (gx#stx-apply-mark _%stx232129%_ _%mark232128%_))
+       _%stx232125%_
+       _%marks232126%_)))
   (define gx#stx-apply-mark
-    (lambda (_%stx231356%_ _%mark231357%_)
-      (if (##structure-direct-instance-of? _%stx231356%_ 'gx#syntax-quote::t)
-          _%stx231356%_
+    (lambda (_%stx232119%_ _%mark232120%_)
+      (if (##structure-direct-instance-of? _%stx232119%_ 'gx#syntax-quote::t)
+          _%stx232119%_
           (if (and (##structure-direct-instance-of?
-                    _%stx231356%_
+                    _%stx232119%_
                     'gx#syntax-wrap::t)
-                   (eq? _%mark231357%_
-                        (##unchecked-structure-ref _%stx231356%_ '3 '#f '#f)))
-              (##unchecked-structure-ref _%stx231356%_ '1 '#f '#f)
+                   (eq? _%mark232120%_
+                        (##unchecked-structure-ref _%stx232119%_ '3 '#f '#f)))
+              (##unchecked-structure-ref _%stx232119%_ '1 '#f '#f)
               (##structure
                gx#syntax-wrap::t
-               _%stx231356%_
-               (gx#stx-source _%stx231356%_)
-               _%mark231357%_)))))
+               _%stx232119%_
+               (gx#stx-source _%stx232119%_)
+               _%mark232120%_)))))
   (define gx#apply-mark
-    (lambda (_%mark231320%_ _%marks231321%_)
-      (let* ((_%$%marks231322231330%_ _%marks231321%_)
-             (_%$%else231324231338%_
-              (lambda () (cons _%mark231320%_ _%marks231321%_)))
-             (_%$%K231326231344%_
-              (lambda (_%rest231341%_ _%hd231342%_)
-                (if (eq? _%mark231320%_ _%hd231342%_)
-                    _%rest231341%_
-                    (cons _%mark231320%_ _%marks231321%_)))))
-        (if (pair? _%$%marks231322231330%_)
-            (let ((_%$%hd231327231347%_ (##car _%$%marks231322231330%_))
-                  (_%$%tl231328231349%_ (##cdr _%$%marks231322231330%_)))
-              (let* ((_%hd231352%_ _%$%hd231327231347%_)
-                     (_%rest231354%_ _%$%tl231328231349%_))
-                (_%$%K231326231344%_ _%rest231354%_ _%hd231352%_)))
-            (_%$%else231324231338%_)))))
+    (lambda (_%mark232083%_ _%marks232084%_)
+      (let* ((_%$%marks232085232093%_ _%marks232084%_)
+             (_%$%else232087232101%_
+              (lambda () (cons _%mark232083%_ _%marks232084%_)))
+             (_%$%K232089232107%_
+              (lambda (_%rest232104%_ _%hd232105%_)
+                (if (eq? _%mark232083%_ _%hd232105%_)
+                    _%rest232104%_
+                    (cons _%mark232083%_ _%marks232084%_)))))
+        (if (pair? _%$%marks232085232093%_)
+            (let ((_%$%hd232090232110%_ (##car _%$%marks232085232093%_))
+                  (_%$%tl232091232112%_ (##cdr _%$%marks232085232093%_)))
+              (let* ((_%hd232115%_ _%$%hd232090232110%_)
+                     (_%rest232117%_ _%$%tl232091232112%_))
+                (_%$%K232089232107%_ _%rest232117%_ _%hd232115%_)))
+            (_%$%else232087232101%_)))))
   (define gx#stx-e
-    (lambda (_%stx231315%_)
-      (if (##structure-direct-instance-of? _%stx231315%_ 'gx#syntax-wrap::t)
-          (gx#stx-e (##unchecked-structure-ref _%stx231315%_ '1 '#f '#f))
-          (if (##structure-instance-of? _%stx231315%_ 'AST::t)
-              (##unchecked-structure-ref _%stx231315%_ '1 '#f '#f)
-              _%stx231315%_))))
+    (lambda (_%stx232078%_)
+      (if (##structure-direct-instance-of? _%stx232078%_ 'gx#syntax-wrap::t)
+          (gx#stx-e (##unchecked-structure-ref _%stx232078%_ '1 '#f '#f))
+          (if (##structure-instance-of? _%stx232078%_ 'AST::t)
+              (##unchecked-structure-ref _%stx232078%_ '1 '#f '#f)
+              _%stx232078%_))))
   (define gx#stx-source
-    (lambda (_%stx231313%_)
-      (if (##structure-instance-of? _%stx231313%_ 'AST::t)
-          (##unchecked-structure-ref _%stx231313%_ '2 '#f '#f)
+    (lambda (_%stx232076%_)
+      (if (##structure-instance-of? _%stx232076%_ 'AST::t)
+          (##unchecked-structure-ref _%stx232076%_ '2 '#f '#f)
           '#f)))
   (define gx#stx-wrap-source
-    (lambda (_%stx231307%_ _%src231308%_)
-      (if (or (##structure-instance-of? _%stx231307%_ 'AST::t)
-              (not _%src231308%_))
-          _%stx231307%_
-          (##structure AST::t _%stx231307%_ _%src231308%_))))
+    (lambda (_%stx232070%_ _%src232071%_)
+      (if (or (##structure-instance-of? _%stx232070%_ 'AST::t)
+              (not _%src232071%_))
+          _%stx232070%_
+          (##structure AST::t _%stx232070%_ _%src232071%_))))
   (define gx#stx-datum?
-    (lambda (_%stx231305%_) (gx#self-quoting? (gx#stx-e _%stx231305%_))))
+    (lambda (_%stx232068%_) (gx#self-quoting? (gx#stx-e _%stx232068%_))))
   (define gx#self-quoting?
-    (lambda (_%x231288%_)
-      (let ((_%$e231290%_ (##fast-call immediate? _%x231288%_)))
-        (if _%$e231290%_
-            _%$e231290%_
-            (let ((_%$e231293%_ (number? _%x231288%_)))
-              (if _%$e231293%_
-                  _%$e231293%_
-                  (let ((_%$e231296%_ (keyword? _%x231288%_)))
-                    (if _%$e231296%_
-                        _%$e231296%_
-                        (let ((_%$e231299%_ (string? _%x231288%_)))
-                          (if _%$e231299%_
-                              _%$e231299%_
-                              (let ((_%$e231302%_ (vector? _%x231288%_)))
-                                (if _%$e231302%_
-                                    _%$e231302%_
-                                    (u8vector? _%x231288%_)))))))))))))
+    (lambda (_%x232051%_)
+      (let ((_%$e232053%_ (##fast-call immediate? _%x232051%_)))
+        (if _%$e232053%_
+            _%$e232053%_
+            (let ((_%$e232056%_ (number? _%x232051%_)))
+              (if _%$e232056%_
+                  _%$e232056%_
+                  (let ((_%$e232059%_ (keyword? _%x232051%_)))
+                    (if _%$e232059%_
+                        _%$e232059%_
+                        (let ((_%$e232062%_ (string? _%x232051%_)))
+                          (if _%$e232062%_
+                              _%$e232062%_
+                              (let ((_%$e232065%_ (vector? _%x232051%_)))
+                                (if _%$e232065%_
+                                    _%$e232065%_
+                                    (u8vector? _%x232051%_)))))))))))))
   (define gx#stx-boolean?
-    (lambda (_%e231286%_) (boolean? (gx#stx-e _%e231286%_))))
+    (lambda (_%e232049%_) (boolean? (gx#stx-e _%e232049%_))))
   (define gx#stx-keyword?
-    (lambda (_%e231284%_) (keyword? (gx#stx-e _%e231284%_))))
-  (define gx#stx-char? (lambda (_%e231282%_) (char? (gx#stx-e _%e231282%_))))
+    (lambda (_%e232047%_) (keyword? (gx#stx-e _%e232047%_))))
+  (define gx#stx-char? (lambda (_%e232045%_) (char? (gx#stx-e _%e232045%_))))
   (define gx#stx-number?
-    (lambda (_%e231280%_) (number? (gx#stx-e _%e231280%_))))
+    (lambda (_%e232043%_) (number? (gx#stx-e _%e232043%_))))
   (define gx#stx-fixnum?
-    (lambda (_%e231278%_) (fixnum? (gx#stx-e _%e231278%_))))
+    (lambda (_%e232041%_) (fixnum? (gx#stx-e _%e232041%_))))
   (define gx#stx-string?
-    (lambda (_%e231276%_) (string? (gx#stx-e _%e231276%_))))
-  (define gx#stx-null? (lambda (_%e231274%_) (null? (gx#stx-e _%e231274%_))))
-  (define gx#stx-pair? (lambda (_%e231272%_) (pair? (gx#stx-e _%e231272%_))))
+    (lambda (_%e232039%_) (string? (gx#stx-e _%e232039%_))))
+  (define gx#stx-null? (lambda (_%e232037%_) (null? (gx#stx-e _%e232037%_))))
+  (define gx#stx-pair? (lambda (_%e232035%_) (pair? (gx#stx-e _%e232035%_))))
   (define gx#stx-list?
-    (lambda (_%e231234%_)
-      (let* ((_%$%g231235231244%_ (gx#stx-e _%e231234%_))
-             (_%$%E231238231248%_
+    (lambda (_%e231997%_)
+      (let* ((_%$%g231998232007%_ (gx#stx-e _%e231997%_))
+             (_%$%E232001232011%_
               (lambda ()
                 (error '"No clause matching"
-                       _%$%g231235231244%_
+                       _%$%g231998232007%_
                        '([_ . rest])
                        '(tail))
                 '#!void)))
-        (let ((_%$%K231240231264%_
-               (lambda (_%rest231262%_) (gx#stx-list? _%rest231262%_)))
-              (_%$%K231239231254%_
-               (lambda (_%tail231252%_) (null? _%tail231252%_))))
-          (if (pair? _%$%g231235231244%_)
-              (let* ((_%$%tl231242231267%_ (##cdr _%$%g231235231244%_))
-                     (_%rest231270%_ _%$%tl231242231267%_))
-                (gx#stx-list? _%rest231270%_))
-              (let ((_%tail231257%_ _%$%g231235231244%_))
-                (null? _%tail231257%_)))))))
+        (let ((_%$%K232003232027%_
+               (lambda (_%rest232025%_) (gx#stx-list? _%rest232025%_)))
+              (_%$%K232002232017%_
+               (lambda (_%tail232015%_) (null? _%tail232015%_))))
+          (if (pair? _%$%g231998232007%_)
+              (let* ((_%$%tl232005232030%_ (##cdr _%$%g231998232007%_))
+                     (_%rest232033%_ _%$%tl232005232030%_))
+                (gx#stx-list? _%rest232033%_))
+              (let ((_%tail232020%_ _%$%g231998232007%_))
+                (null? _%tail232020%_)))))))
   (define gx#stx-pair/null?
-    (lambda (_%e231227%_)
-      (let* ((_%e231229%_ (gx#stx-e _%e231227%_))
-             (_%$e231231%_ (pair? _%e231229%_)))
-        (if _%$e231231%_ _%$e231231%_ (null? _%e231229%_)))))
+    (lambda (_%e231990%_)
+      (let* ((_%e231992%_ (gx#stx-e _%e231990%_))
+             (_%$e231994%_ (pair? _%e231992%_)))
+        (if _%$e231994%_ _%$e231994%_ (null? _%e231992%_)))))
   (define gx#stx-vector?
-    (lambda (_%e231225%_) (vector? (gx#stx-e _%e231225%_))))
-  (define gx#stx-box? (lambda (_%e231223%_) (box? (gx#stx-e _%e231223%_))))
+    (lambda (_%e231988%_) (vector? (gx#stx-e _%e231988%_))))
+  (define gx#stx-box? (lambda (_%e231986%_) (box? (gx#stx-e _%e231986%_))))
   (define gx#stx-eq?
-    (lambda (_%x231220%_ _%y231221%_)
-      (eq? (gx#stx-e _%x231220%_) (gx#stx-e _%y231221%_))))
+    (lambda (_%x231983%_ _%y231984%_)
+      (eq? (gx#stx-e _%x231983%_) (gx#stx-e _%y231984%_))))
   (define gx#stx-eqv?
-    (lambda (_%x231217%_ _%y231218%_)
-      (eqv? (gx#stx-e _%x231217%_) (gx#stx-e _%y231218%_))))
+    (lambda (_%x231980%_ _%y231981%_)
+      (eqv? (gx#stx-e _%x231980%_) (gx#stx-e _%y231981%_))))
   (define gx#stx-equal?
-    (lambda (_%x231214%_ _%y231215%_)
-      (equal? (gx#stx-e _%x231214%_) (gx#stx-e _%y231215%_))))
-  (define gx#stx-false? (lambda (_%x231212%_) (not (gx#stx-e _%x231212%_))))
+    (lambda (_%x231977%_ _%y231978%_)
+      (equal? (gx#stx-e _%x231977%_) (gx#stx-e _%y231978%_))))
+  (define gx#stx-false? (lambda (_%x231975%_) (not (gx#stx-e _%x231975%_))))
   (define gx#stx-identifier
-    (lambda (_%template231209%_ . _%args231210%_)
+    (lambda (_%template231972%_ . _%args231973%_)
       (gx#datum->syntax__1
-       _%template231209%_
-       (let ((_g231608_ make-symbol)
-             (_g231609_ (gx#syntax->datum _%args231210%_)))
-         (if (list? _g231609_)
-             (##apply _g231608_ _g231609_)
-             (apply _g231608_ _g231609_)))
-       (gx#stx-source _%template231209%_))))
+       _%template231972%_
+       (let ((_g232371_ make-symbol)
+             (_g232372_ (gx#syntax->datum _%args231973%_)))
+         (if (list? _g232372_)
+             (##apply _g232371_ _g232372_)
+             (apply _g232371_ _g232372_)))
+       (gx#stx-source _%template231972%_))))
   (define gx#stx-identifier-marks
-    (lambda (_%stx231207%_)
-      (gx#stx-identifier-marks* (gx#stx-unwrap__0 _%stx231207%_))))
+    (lambda (_%stx231970%_)
+      (gx#stx-identifier-marks* (gx#stx-unwrap__0 _%stx231970%_))))
   (define gx#stx-identifier-marks*
-    (lambda (_%stx231202%_)
+    (lambda (_%stx231965%_)
       (if (##structure-direct-instance-of?
-           _%stx231202%_
+           _%stx231965%_
            'gx#identifier-wrap::t)
-          (##unchecked-structure-ref _%stx231202%_ '3 '#f '#f)
+          (##unchecked-structure-ref _%stx231965%_ '3 '#f '#f)
           (if (##structure-direct-instance-of?
-               _%stx231202%_
+               _%stx231965%_
                'gx#syntax-quote::t)
-              (##unchecked-structure-ref _%stx231202%_ '4 '#f '#f)
+              (##unchecked-structure-ref _%stx231965%_ '4 '#f '#f)
               (error '"Bad wrap; expected unwrapped identifier"
-                     _%stx231202%_)))))
+                     _%stx231965%_)))))
   (define gx#stx-identifier-context
-    (lambda (_%stx231198%_)
-      (let ((_%stx231200%_ (gx#stx-unwrap__0 _%stx231198%_)))
-        (if (gx#identifier-quote? _%stx231200%_)
-            (##unchecked-structure-ref _%stx231200%_ '3 '#f '#f)
+    (lambda (_%stx231961%_)
+      (let ((_%stx231963%_ (gx#stx-unwrap__0 _%stx231961%_)))
+        (if (gx#identifier-quote? _%stx231963%_)
+            (##unchecked-structure-ref _%stx231963%_ '3 '#f '#f)
             '#f))))
   (define gx#identifier-list?
-    (lambda (_%stx231153%_)
-      (let* ((_%$%g231154231164%_ (gx#stx-e _%stx231153%_))
-             (_%$%else231157231172%_ (lambda () '#f)))
-        (let ((_%$%K231160231186%_
-               (lambda (_%rest231183%_ _%hd231184%_)
-                 (if (gx#identifier? _%hd231184%_)
-                     (gx#identifier-list? _%rest231183%_)
+    (lambda (_%stx231916%_)
+      (let* ((_%$%g231917231927%_ (gx#stx-e _%stx231916%_))
+             (_%$%else231920231935%_ (lambda () '#f)))
+        (let ((_%$%K231923231949%_
+               (lambda (_%rest231946%_ _%hd231947%_)
+                 (if (gx#identifier? _%hd231947%_)
+                     (gx#identifier-list? _%rest231946%_)
                      '#f)))
-              (_%$%K231159231177%_ (lambda () '#t)))
-          (let ((_%$%try-match231156231180%_
+              (_%$%K231922231940%_ (lambda () '#t)))
+          (let ((_%$%try-match231919231943%_
                  (lambda ()
-                   (if (null? _%$%g231154231164%_)
-                       (_%$%K231159231177%_)
-                       (_%$%else231157231172%_)))))
-            (if (pair? _%$%g231154231164%_)
-                (let ((_%$%tl231162231191%_ (##cdr _%$%g231154231164%_))
-                      (_%$%hd231161231189%_ (##car _%$%g231154231164%_)))
-                  (let ((_%hd231194%_ _%$%hd231161231189%_)
-                        (_%rest231196%_ _%$%tl231162231191%_))
-                    (_%$%K231160231186%_ _%rest231196%_ _%hd231194%_)))
-                (_%$%try-match231156231180%_)))))))
+                   (if (null? _%$%g231917231927%_)
+                       (_%$%K231922231940%_)
+                       (_%$%else231920231935%_)))))
+            (if (pair? _%$%g231917231927%_)
+                (let ((_%$%tl231925231954%_ (##cdr _%$%g231917231927%_))
+                      (_%$%hd231924231952%_ (##car _%$%g231917231927%_)))
+                  (let ((_%hd231957%_ _%$%hd231924231952%_)
+                        (_%rest231959%_ _%$%tl231925231954%_))
+                    (_%$%K231923231949%_ _%rest231959%_ _%hd231957%_)))
+                (_%$%try-match231919231943%_)))))))
   (define gx#genident__%
-    (lambda (_%e231133%_ _%src231134%_)
+    (lambda (_%e231896%_ _%src231897%_)
       (gx#datum->syntax__1
-       (if (gx#identifier? _%src231134%_) _%src231134%_ '#f)
+       (if (gx#identifier? _%src231897%_) _%src231897%_ '#f)
        (make-symbol__1
         '"$%"
         (##gensym
-         (let ((_%e231136%_ (gx#stx-e _%e231133%_)))
-           (if (symbol? _%e231136%_) _%e231136%_ 'g))))
-       _%src231134%_)))
+         (let ((_%e231899%_ (gx#stx-e _%e231896%_)))
+           (if (symbol? _%e231899%_) _%e231899%_ 'g))))
+       _%src231897%_)))
   (define gx#genident__0
     (lambda ()
-      (let* ((_%e231142%_ 'g) (_%src231144%_ '#f))
-        (gx#genident__% _%e231142%_ _%src231144%_))))
+      (let* ((_%e231905%_ 'g) (_%src231907%_ '#f))
+        (gx#genident__% _%e231905%_ _%src231907%_))))
   (define gx#genident__1
-    (lambda (_%e231146%_)
-      (let ((_%src231148%_ '#f)) (gx#genident__% _%e231146%_ _%src231148%_))))
+    (lambda (_%e231909%_)
+      (let ((_%src231911%_ '#f)) (gx#genident__% _%e231909%_ _%src231911%_))))
   (define gx#genident
     (lambda (#!optional
-             (_g231616_ '#!missing-argument)
-             (_g231617_ '#!missing-argument))
-      (cond ((##eq? _g231616_ '#!missing-argument) (gx#genident__0))
-            ((##eq? _g231617_ '#!missing-argument) (gx#genident__1 _g231616_))
-            (else (gx#genident__% _g231616_ _g231617_)))))
+             (_g232379_ '#!missing-argument)
+             (_g232380_ '#!missing-argument))
+      (cond ((##eq? _g232379_ '#!missing-argument) (gx#genident__0))
+            ((##eq? _g232380_ '#!missing-argument) (gx#genident__1 _g232379_))
+            (else (gx#genident__% _g232379_ _g232380_)))))
   (define gx#gentemps
-    (lambda (_%stx-lst231128%_)
+    (lambda (_%stx-lst231891%_)
       (gx#stx-map1
-       (lambda (_%x231130%_) (gx#genident__% _%x231130%_ _%x231130%_))
-       _%stx-lst231128%_)))
+       (lambda (_%x231893%_) (gx#genident__% _%x231893%_ _%x231893%_))
+       _%stx-lst231891%_)))
   (define gx#syntax->list
-    (lambda (_%stx231126%_) (gx#stx-map1 values _%stx231126%_)))
+    (lambda (_%stx231889%_) (gx#stx-map1 values _%stx231889%_)))
   (define gx#stx-car
-    (lambda (_%stx231123%_)
+    (lambda (_%stx231886%_)
       (declare (safe))
-      (car (gx#syntax-e _%stx231123%_))))
+      (car (gx#syntax-e _%stx231886%_))))
   (define gx#stx-cdr
-    (lambda (_%stx231120%_)
+    (lambda (_%stx231883%_)
       (declare (safe))
-      (cdr (gx#syntax-e _%stx231120%_))))
+      (cdr (gx#syntax-e _%stx231883%_))))
   (define gx#stx-length
-    (lambda (_%stx231085%_)
-      (let _%lp231087%_ ((_%rest231089%_ _%stx231085%_) (_%n231090%_ '0))
-        (let* ((_%$%g231091231099%_ (gx#stx-e _%rest231089%_))
-               (_%$%else231093231107%_ (lambda () _%n231090%_))
-               (_%$%K231095231112%_
-                (lambda (_%rest231110%_)
-                  (_%lp231087%_ _%rest231110%_ (fx+ _%n231090%_ '1)))))
-          (if (pair? _%$%g231091231099%_)
-              (let* ((_%$%tl231097231115%_ (##cdr _%$%g231091231099%_))
-                     (_%rest231118%_ _%$%tl231097231115%_))
-                (_%$%K231095231112%_ _%rest231118%_))
-              (_%$%else231093231107%_))))))
+    (lambda (_%stx231848%_)
+      (let _%lp231850%_ ((_%rest231852%_ _%stx231848%_) (_%n231853%_ '0))
+        (let* ((_%$%g231854231862%_ (gx#stx-e _%rest231852%_))
+               (_%$%else231856231870%_ (lambda () _%n231853%_))
+               (_%$%K231858231875%_
+                (lambda (_%rest231873%_)
+                  (_%lp231850%_ _%rest231873%_ (fx+ _%n231853%_ '1)))))
+          (if (pair? _%$%g231854231862%_)
+              (let* ((_%$%tl231860231878%_ (##cdr _%$%g231854231862%_))
+                     (_%rest231881%_ _%$%tl231860231878%_))
+                (_%$%K231858231875%_ _%rest231881%_))
+              (_%$%else231856231870%_))))))
   (define gx#stx-for-each
-    (lambda (_g231618_ _g231619_ #!optional (_g231620_ '#!missing-argument))
-      (cond ((##eq? _g231620_ '#!missing-argument)
-             (gx#stx-for-each1 _g231618_ _g231619_))
-            (else (gx#stx-for-each2 _g231618_ _g231619_ _g231620_)))))
+    (lambda (_g232381_ _g232382_ #!optional (_g232383_ '#!missing-argument))
+      (cond ((##eq? _g232383_ '#!missing-argument)
+             (gx#stx-for-each1 _g232381_ _g232382_))
+            (else (gx#stx-for-each2 _g232381_ _g232382_ _g232383_)))))
   (define gx#stx-for-each1
-    (lambda (_%f231028%_ _%stx231029%_)
-      (if (procedure? _%f231028%_)
+    (lambda (_%f231791%_ _%stx231792%_)
+      (if (procedure? _%f231791%_)
           '#!void
-          (error '"expected procedure" _%f231028%_))
-      (let _%lp231031%_ ((_%rest231033%_ _%stx231029%_))
-        (let* ((_%$%g231034231044%_ (gx#syntax-e _%rest231033%_))
-               (_%$%else231037231052%_
-                (lambda () (_%f231028%_ _%rest231033%_))))
-          (let ((_%$%K231040231066%_
-                 (lambda (_%rest231063%_ _%hd231064%_)
-                   (_%f231028%_ _%hd231064%_)
-                   (_%lp231031%_ _%rest231063%_)))
-                (_%$%K231039231057%_ (lambda () '#!void)))
-            (let ((_%$%try-match231036231060%_
+          (error '"expected procedure" _%f231791%_))
+      (let _%lp231794%_ ((_%rest231796%_ _%stx231792%_))
+        (let* ((_%$%g231797231807%_ (gx#syntax-e _%rest231796%_))
+               (_%$%else231800231815%_
+                (lambda () (_%f231791%_ _%rest231796%_))))
+          (let ((_%$%K231803231829%_
+                 (lambda (_%rest231826%_ _%hd231827%_)
+                   (_%f231791%_ _%hd231827%_)
+                   (_%lp231794%_ _%rest231826%_)))
+                (_%$%K231802231820%_ (lambda () '#!void)))
+            (let ((_%$%try-match231799231823%_
                    (lambda ()
-                     (if (null? _%$%g231034231044%_)
-                         (_%$%K231039231057%_)
-                         (_%$%else231037231052%_)))))
-              (if (pair? _%$%g231034231044%_)
-                  (let ((_%$%tl231042231071%_ (##cdr _%$%g231034231044%_))
-                        (_%$%hd231041231069%_ (##car _%$%g231034231044%_)))
-                    (let ((_%hd231074%_ _%$%hd231041231069%_)
-                          (_%rest231076%_ _%$%tl231042231071%_))
-                      (_%$%K231040231066%_ _%rest231076%_ _%hd231074%_)))
-                  (_%$%try-match231036231060%_))))))))
+                     (if (null? _%$%g231797231807%_)
+                         (_%$%K231802231820%_)
+                         (_%$%else231800231815%_)))))
+              (if (pair? _%$%g231797231807%_)
+                  (let ((_%$%tl231805231834%_ (##cdr _%$%g231797231807%_))
+                        (_%$%hd231804231832%_ (##car _%$%g231797231807%_)))
+                    (let ((_%hd231837%_ _%$%hd231804231832%_)
+                          (_%rest231839%_ _%$%tl231805231834%_))
+                      (_%$%K231803231829%_ _%rest231839%_ _%hd231837%_)))
+                  (_%$%try-match231799231823%_))))))))
   (define gx#stx-for-each2
-    (lambda (_%f230933%_ _%xstx230934%_ _%ystx230935%_)
-      (if (procedure? _%f230933%_)
+    (lambda (_%f231696%_ _%xstx231697%_ _%ystx231698%_)
+      (if (procedure? _%f231696%_)
           '#!void
-          (error '"expected procedure" _%f230933%_))
-      (let _%lp230937%_ ((_%xrest230939%_ _%xstx230934%_)
-                         (_%yrest230940%_ _%ystx230935%_))
-        (let* ((_%$%g230941230951%_ (gx#syntax-e _%xrest230939%_))
-               (_%$%else230944230959%_ (lambda () '#!void)))
-          (let ((_%$%K230947231016%_
-                 (lambda (_%xrest230985%_ _%xhd230986%_)
-                   (let* ((_%$%g230987230994%_ (gx#syntax-e _%yrest230940%_))
-                          (_%$%E230989230998%_
+          (error '"expected procedure" _%f231696%_))
+      (let _%lp231700%_ ((_%xrest231702%_ _%xstx231697%_)
+                         (_%yrest231703%_ _%ystx231698%_))
+        (let* ((_%$%g231704231714%_ (gx#syntax-e _%xrest231702%_))
+               (_%$%else231707231722%_ (lambda () '#!void)))
+          (let ((_%$%K231710231779%_
+                 (lambda (_%xrest231748%_ _%xhd231749%_)
+                   (let* ((_%$%g231750231757%_ (gx#syntax-e _%yrest231703%_))
+                          (_%$%E231752231761%_
                            (lambda ()
                              (error '"No clause matching"
-                                    _%$%g230987230994%_
+                                    _%$%g231750231757%_
                                     '([yhd . yrest]))
                              '#!void))
-                          (_%$%K230990231004%_
-                           (lambda (_%yrest231001%_ _%yhd231002%_)
-                             (_%f230933%_ _%xhd230986%_ _%yhd231002%_)
-                             (_%lp230937%_ _%xrest230985%_ _%yrest231001%_))))
-                     (if (pair? _%$%g230987230994%_)
-                         (let ((_%$%hd230991231007%_
-                                (##car _%$%g230987230994%_))
-                               (_%$%tl230992231009%_
-                                (##cdr _%$%g230987230994%_)))
-                           (let* ((_%yhd231012%_ _%$%hd230991231007%_)
-                                  (_%yrest231014%_ _%$%tl230992231009%_))
-                             (_%$%K230990231004%_
-                              _%yrest231014%_
-                              _%yhd231012%_)))
-                         (_%$%E230989230998%_)))))
-                (_%$%K230946230979%_
+                          (_%$%K231753231767%_
+                           (lambda (_%yrest231764%_ _%yhd231765%_)
+                             (_%f231696%_ _%xhd231749%_ _%yhd231765%_)
+                             (_%lp231700%_ _%xrest231748%_ _%yrest231764%_))))
+                     (if (pair? _%$%g231750231757%_)
+                         (let ((_%$%hd231754231770%_
+                                (##car _%$%g231750231757%_))
+                               (_%$%tl231755231772%_
+                                (##cdr _%$%g231750231757%_)))
+                           (let* ((_%yhd231775%_ _%$%hd231754231770%_)
+                                  (_%yrest231777%_ _%$%tl231755231772%_))
+                             (_%$%K231753231767%_
+                              _%yrest231777%_
+                              _%yhd231775%_)))
+                         (_%$%E231752231761%_)))))
+                (_%$%K231709231742%_
                  (lambda ()
-                   (let* ((_%$%yrest230963230968%_ _%yrest230940%_)
-                          (_%$%E230965230972%_
+                   (let* ((_%$%yrest231726231731%_ _%yrest231703%_)
+                          (_%$%E231728231735%_
                            (lambda ()
                              (error '"No clause matching"
-                                    _%$%yrest230963230968%_
+                                    _%$%yrest231726231731%_
                                     '((? (not stx-null?))))
                              '#!void))
-                          (_%$%K230966230976%_
+                          (_%$%K231729231739%_
                            (lambda ()
-                             (_%f230933%_ _%xrest230939%_ _%yrest230940%_))))
-                     (if (gx#stx-null? _%$%yrest230963230968%_)
-                         (_%$%E230965230972%_)
-                         (_%$%K230966230976%_))))))
-            (let ((_%$%try-match230943230982%_
+                             (_%f231696%_ _%xrest231702%_ _%yrest231703%_))))
+                     (if (gx#stx-null? _%$%yrest231726231731%_)
+                         (_%$%E231728231735%_)
+                         (_%$%K231729231739%_))))))
+            (let ((_%$%try-match231706231745%_
                    (lambda ()
-                     (if (null? _%$%g230941230951%_)
-                         (_%$%else230944230959%_)
-                         (_%$%K230946230979%_)))))
-              (if (pair? _%$%g230941230951%_)
-                  (let ((_%$%tl230949231021%_ (##cdr _%$%g230941230951%_))
-                        (_%$%hd230948231019%_ (##car _%$%g230941230951%_)))
-                    (let ((_%xhd231024%_ _%$%hd230948231019%_)
-                          (_%xrest231026%_ _%$%tl230949231021%_))
-                      (_%$%K230947231016%_ _%xrest231026%_ _%xhd231024%_)))
-                  (_%$%try-match230943230982%_))))))))
+                     (if (null? _%$%g231704231714%_)
+                         (_%$%else231707231722%_)
+                         (_%$%K231709231742%_)))))
+              (if (pair? _%$%g231704231714%_)
+                  (let ((_%$%tl231712231784%_ (##cdr _%$%g231704231714%_))
+                        (_%$%hd231711231782%_ (##car _%$%g231704231714%_)))
+                    (let ((_%xhd231787%_ _%$%hd231711231782%_)
+                          (_%xrest231789%_ _%$%tl231712231784%_))
+                      (_%$%K231710231779%_ _%xrest231789%_ _%xhd231787%_)))
+                  (_%$%try-match231706231745%_))))))))
   (define gx#stx-map
-    (lambda (_g231621_ _g231622_ #!optional (_g231623_ '#!missing-argument))
-      (cond ((##eq? _g231623_ '#!missing-argument)
-             (gx#stx-map1 _g231621_ _g231622_))
-            (else (gx#stx-map2 _g231621_ _g231622_ _g231623_)))))
+    (lambda (_g232384_ _g232385_ #!optional (_g232386_ '#!missing-argument))
+      (cond ((##eq? _g232386_ '#!missing-argument)
+             (gx#stx-map1 _g232384_ _g232385_))
+            (else (gx#stx-map2 _g232384_ _g232385_ _g232386_)))))
   (define gx#stx-map1
-    (lambda (_%f230876%_ _%stx230877%_)
-      (if (procedure? _%f230876%_)
+    (lambda (_%f231639%_ _%stx231640%_)
+      (if (procedure? _%f231639%_)
           '#!void
-          (error '"expected procedure" _%f230876%_))
-      (let _%recur230879%_ ((_%rest230881%_ _%stx230877%_))
-        (let* ((_%$%g230882230892%_ (gx#syntax-e _%rest230881%_))
-               (_%$%else230885230900%_
-                (lambda () (_%f230876%_ _%rest230881%_))))
-          (let ((_%$%K230888230914%_
-                 (lambda (_%rest230911%_ _%hd230912%_)
-                   (cons (_%f230876%_ _%hd230912%_)
-                         (_%recur230879%_ _%rest230911%_))))
-                (_%$%K230887230905%_ (lambda () '())))
-            (let ((_%$%try-match230884230908%_
+          (error '"expected procedure" _%f231639%_))
+      (let _%recur231642%_ ((_%rest231644%_ _%stx231640%_))
+        (let* ((_%$%g231645231655%_ (gx#syntax-e _%rest231644%_))
+               (_%$%else231648231663%_
+                (lambda () (_%f231639%_ _%rest231644%_))))
+          (let ((_%$%K231651231677%_
+                 (lambda (_%rest231674%_ _%hd231675%_)
+                   (cons (_%f231639%_ _%hd231675%_)
+                         (_%recur231642%_ _%rest231674%_))))
+                (_%$%K231650231668%_ (lambda () '())))
+            (let ((_%$%try-match231647231671%_
                    (lambda ()
-                     (if (null? _%$%g230882230892%_)
-                         (_%$%K230887230905%_)
-                         (_%$%else230885230900%_)))))
-              (if (pair? _%$%g230882230892%_)
-                  (let ((_%$%tl230890230919%_ (##cdr _%$%g230882230892%_))
-                        (_%$%hd230889230917%_ (##car _%$%g230882230892%_)))
-                    (let ((_%hd230922%_ _%$%hd230889230917%_)
-                          (_%rest230924%_ _%$%tl230890230919%_))
-                      (_%$%K230888230914%_ _%rest230924%_ _%hd230922%_)))
-                  (_%$%try-match230884230908%_))))))))
+                     (if (null? _%$%g231645231655%_)
+                         (_%$%K231650231668%_)
+                         (_%$%else231648231663%_)))))
+              (if (pair? _%$%g231645231655%_)
+                  (let ((_%$%tl231653231682%_ (##cdr _%$%g231645231655%_))
+                        (_%$%hd231652231680%_ (##car _%$%g231645231655%_)))
+                    (let ((_%hd231685%_ _%$%hd231652231680%_)
+                          (_%rest231687%_ _%$%tl231653231682%_))
+                      (_%$%K231651231677%_ _%rest231687%_ _%hd231685%_)))
+                  (_%$%try-match231647231671%_))))))))
   (define gx#stx-map2
-    (lambda (_%f230781%_ _%xstx230782%_ _%ystx230783%_)
-      (if (procedure? _%f230781%_)
+    (lambda (_%f231544%_ _%xstx231545%_ _%ystx231546%_)
+      (if (procedure? _%f231544%_)
           '#!void
-          (error '"expected procedure" _%f230781%_))
-      (let _%recur230785%_ ((_%xrest230787%_ _%xstx230782%_)
-                            (_%yrest230788%_ _%ystx230783%_))
-        (let* ((_%$%g230789230799%_ (gx#syntax-e _%xrest230787%_))
-               (_%$%else230792230807%_ (lambda () '())))
-          (let ((_%$%K230795230864%_
-                 (lambda (_%xrest230833%_ _%xhd230834%_)
-                   (let* ((_%$%g230835230842%_ (gx#syntax-e _%yrest230788%_))
-                          (_%$%E230837230846%_
+          (error '"expected procedure" _%f231544%_))
+      (let _%recur231548%_ ((_%xrest231550%_ _%xstx231545%_)
+                            (_%yrest231551%_ _%ystx231546%_))
+        (let* ((_%$%g231552231562%_ (gx#syntax-e _%xrest231550%_))
+               (_%$%else231555231570%_ (lambda () '())))
+          (let ((_%$%K231558231627%_
+                 (lambda (_%xrest231596%_ _%xhd231597%_)
+                   (let* ((_%$%g231598231605%_ (gx#syntax-e _%yrest231551%_))
+                          (_%$%E231600231609%_
                            (lambda ()
                              (error '"No clause matching"
-                                    _%$%g230835230842%_
+                                    _%$%g231598231605%_
                                     '([yhd . yrest]))
                              '#!void))
-                          (_%$%K230838230852%_
-                           (lambda (_%yrest230849%_ _%yhd230850%_)
-                             (cons (_%f230781%_ _%xhd230834%_ _%yhd230850%_)
-                                   (_%recur230785%_
-                                    _%xrest230833%_
-                                    _%yrest230849%_)))))
-                     (if (pair? _%$%g230835230842%_)
-                         (let ((_%$%hd230839230855%_
-                                (##car _%$%g230835230842%_))
-                               (_%$%tl230840230857%_
-                                (##cdr _%$%g230835230842%_)))
-                           (let* ((_%yhd230860%_ _%$%hd230839230855%_)
-                                  (_%yrest230862%_ _%$%tl230840230857%_))
-                             (_%$%K230838230852%_
-                              _%yrest230862%_
-                              _%yhd230860%_)))
-                         (_%$%E230837230846%_)))))
-                (_%$%K230794230827%_
+                          (_%$%K231601231615%_
+                           (lambda (_%yrest231612%_ _%yhd231613%_)
+                             (cons (_%f231544%_ _%xhd231597%_ _%yhd231613%_)
+                                   (_%recur231548%_
+                                    _%xrest231596%_
+                                    _%yrest231612%_)))))
+                     (if (pair? _%$%g231598231605%_)
+                         (let ((_%$%hd231602231618%_
+                                (##car _%$%g231598231605%_))
+                               (_%$%tl231603231620%_
+                                (##cdr _%$%g231598231605%_)))
+                           (let* ((_%yhd231623%_ _%$%hd231602231618%_)
+                                  (_%yrest231625%_ _%$%tl231603231620%_))
+                             (_%$%K231601231615%_
+                              _%yrest231625%_
+                              _%yhd231623%_)))
+                         (_%$%E231600231609%_)))))
+                (_%$%K231557231590%_
                  (lambda ()
-                   (let* ((_%$%yrest230811230816%_ _%yrest230788%_)
-                          (_%$%E230813230820%_
+                   (let* ((_%$%yrest231574231579%_ _%yrest231551%_)
+                          (_%$%E231576231583%_
                            (lambda ()
                              (error '"No clause matching"
-                                    _%$%yrest230811230816%_
+                                    _%$%yrest231574231579%_
                                     '((? (not stx-null?))))
                              '#!void))
-                          (_%$%K230814230824%_
+                          (_%$%K231577231587%_
                            (lambda ()
-                             (_%f230781%_ _%xrest230787%_ _%yrest230788%_))))
-                     (if (gx#stx-null? _%$%yrest230811230816%_)
-                         (_%$%E230813230820%_)
-                         (_%$%K230814230824%_))))))
-            (let ((_%$%try-match230791230830%_
+                             (_%f231544%_ _%xrest231550%_ _%yrest231551%_))))
+                     (if (gx#stx-null? _%$%yrest231574231579%_)
+                         (_%$%E231576231583%_)
+                         (_%$%K231577231587%_))))))
+            (let ((_%$%try-match231554231593%_
                    (lambda ()
-                     (if (null? _%$%g230789230799%_)
-                         (_%$%else230792230807%_)
-                         (_%$%K230794230827%_)))))
-              (if (pair? _%$%g230789230799%_)
-                  (let ((_%$%tl230797230869%_ (##cdr _%$%g230789230799%_))
-                        (_%$%hd230796230867%_ (##car _%$%g230789230799%_)))
-                    (let ((_%xhd230872%_ _%$%hd230796230867%_)
-                          (_%xrest230874%_ _%$%tl230797230869%_))
-                      (_%$%K230795230864%_ _%xrest230874%_ _%xhd230872%_)))
-                  (_%$%try-match230791230830%_))))))))
+                     (if (null? _%$%g231552231562%_)
+                         (_%$%else231555231570%_)
+                         (_%$%K231557231590%_)))))
+              (if (pair? _%$%g231552231562%_)
+                  (let ((_%$%tl231560231632%_ (##cdr _%$%g231552231562%_))
+                        (_%$%hd231559231630%_ (##car _%$%g231552231562%_)))
+                    (let ((_%xhd231635%_ _%$%hd231559231630%_)
+                          (_%xrest231637%_ _%$%tl231560231632%_))
+                      (_%$%K231558231627%_ _%xrest231637%_ _%xhd231635%_)))
+                  (_%$%try-match231554231593%_))))))))
   (define gx#stx-andmap
-    (lambda (_%f230731%_ _%stx230732%_)
-      (if (procedure? _%f230731%_)
+    (lambda (_%f231494%_ _%stx231495%_)
+      (if (procedure? _%f231494%_)
           '#!void
-          (error '"expected procedure" _%f230731%_))
-      (let _%lp230734%_ ((_%rest230736%_ _%stx230732%_))
-        (let* ((_%$%g230737230747%_ (gx#syntax-e _%rest230736%_))
-               (_%$%else230740230755%_
-                (lambda () (_%f230731%_ _%rest230736%_))))
-          (let ((_%$%K230743230769%_
-                 (lambda (_%rest230766%_ _%hd230767%_)
-                   (if (_%f230731%_ _%hd230767%_)
-                       (_%lp230734%_ _%rest230766%_)
+          (error '"expected procedure" _%f231494%_))
+      (let _%lp231497%_ ((_%rest231499%_ _%stx231495%_))
+        (let* ((_%$%g231500231510%_ (gx#syntax-e _%rest231499%_))
+               (_%$%else231503231518%_
+                (lambda () (_%f231494%_ _%rest231499%_))))
+          (let ((_%$%K231506231532%_
+                 (lambda (_%rest231529%_ _%hd231530%_)
+                   (if (_%f231494%_ _%hd231530%_)
+                       (_%lp231497%_ _%rest231529%_)
                        '#f)))
-                (_%$%K230742230760%_ (lambda () '#t)))
-            (let ((_%$%try-match230739230763%_
+                (_%$%K231505231523%_ (lambda () '#t)))
+            (let ((_%$%try-match231502231526%_
                    (lambda ()
-                     (if (null? _%$%g230737230747%_)
-                         (_%$%K230742230760%_)
-                         (_%$%else230740230755%_)))))
-              (if (pair? _%$%g230737230747%_)
-                  (let ((_%$%tl230745230774%_ (##cdr _%$%g230737230747%_))
-                        (_%$%hd230744230772%_ (##car _%$%g230737230747%_)))
-                    (let ((_%hd230777%_ _%$%hd230744230772%_)
-                          (_%rest230779%_ _%$%tl230745230774%_))
-                      (_%$%K230743230769%_ _%rest230779%_ _%hd230777%_)))
-                  (_%$%try-match230739230763%_))))))))
+                     (if (null? _%$%g231500231510%_)
+                         (_%$%K231505231523%_)
+                         (_%$%else231503231518%_)))))
+              (if (pair? _%$%g231500231510%_)
+                  (let ((_%$%tl231508231537%_ (##cdr _%$%g231500231510%_))
+                        (_%$%hd231507231535%_ (##car _%$%g231500231510%_)))
+                    (let ((_%hd231540%_ _%$%hd231507231535%_)
+                          (_%rest231542%_ _%$%tl231508231537%_))
+                      (_%$%K231506231532%_ _%rest231542%_ _%hd231540%_)))
+                  (_%$%try-match231502231526%_))))))))
   (define gx#stx-ormap
-    (lambda (_%f230678%_ _%stx230679%_)
-      (if (procedure? _%f230678%_)
+    (lambda (_%f231441%_ _%stx231442%_)
+      (if (procedure? _%f231441%_)
           '#!void
-          (error '"expected procedure" _%f230678%_))
-      (let _%lp230681%_ ((_%rest230683%_ _%stx230679%_))
-        (let* ((_%$%g230684230694%_ (gx#syntax-e _%rest230683%_))
-               (_%$%else230687230702%_
-                (lambda () (_%f230678%_ _%rest230683%_))))
-          (let ((_%$%K230690230719%_
-                 (lambda (_%rest230713%_ _%hd230714%_)
-                   (let ((_%$e230716%_ (_%f230678%_ _%hd230714%_)))
-                     (if _%$e230716%_
-                         _%$e230716%_
-                         (_%lp230681%_ _%rest230713%_)))))
-                (_%$%K230689230707%_ (lambda () '#f)))
-            (let ((_%$%try-match230686230710%_
+          (error '"expected procedure" _%f231441%_))
+      (let _%lp231444%_ ((_%rest231446%_ _%stx231442%_))
+        (let* ((_%$%g231447231457%_ (gx#syntax-e _%rest231446%_))
+               (_%$%else231450231465%_
+                (lambda () (_%f231441%_ _%rest231446%_))))
+          (let ((_%$%K231453231482%_
+                 (lambda (_%rest231476%_ _%hd231477%_)
+                   (let ((_%$e231479%_ (_%f231441%_ _%hd231477%_)))
+                     (if _%$e231479%_
+                         _%$e231479%_
+                         (_%lp231444%_ _%rest231476%_)))))
+                (_%$%K231452231470%_ (lambda () '#f)))
+            (let ((_%$%try-match231449231473%_
                    (lambda ()
-                     (if (null? _%$%g230684230694%_)
-                         (_%$%K230689230707%_)
-                         (_%$%else230687230702%_)))))
-              (if (pair? _%$%g230684230694%_)
-                  (let ((_%$%tl230692230724%_ (##cdr _%$%g230684230694%_))
-                        (_%$%hd230691230722%_ (##car _%$%g230684230694%_)))
-                    (let ((_%hd230727%_ _%$%hd230691230722%_)
-                          (_%rest230729%_ _%$%tl230692230724%_))
-                      (_%$%K230690230719%_ _%rest230729%_ _%hd230727%_)))
-                  (_%$%try-match230686230710%_))))))))
+                     (if (null? _%$%g231447231457%_)
+                         (_%$%K231452231470%_)
+                         (_%$%else231450231465%_)))))
+              (if (pair? _%$%g231447231457%_)
+                  (let ((_%$%tl231455231487%_ (##cdr _%$%g231447231457%_))
+                        (_%$%hd231454231485%_ (##car _%$%g231447231457%_)))
+                    (let ((_%hd231490%_ _%$%hd231454231485%_)
+                          (_%rest231492%_ _%$%tl231455231487%_))
+                      (_%$%K231453231482%_ _%rest231492%_ _%hd231490%_)))
+                  (_%$%try-match231449231473%_))))))))
   (define gx#stx-foldl
-    (lambda (_%f230626%_ _%iv230627%_ _%stx230628%_)
-      (if (procedure? _%f230626%_)
+    (lambda (_%f231389%_ _%iv231390%_ _%stx231391%_)
+      (if (procedure? _%f231389%_)
           '#!void
-          (error '"expected procedure" _%f230626%_))
-      (let _%lp230630%_ ((_%r230632%_ _%iv230627%_)
-                         (_%rest230633%_ _%stx230628%_))
-        (let* ((_%$%g230634230644%_ (gx#syntax-e _%rest230633%_))
-               (_%$%else230637230652%_
-                (lambda () (_%f230626%_ _%rest230633%_ _%r230632%_))))
-          (let ((_%$%K230640230666%_
-                 (lambda (_%rest230663%_ _%hd230664%_)
-                   (_%lp230630%_
-                    (_%f230626%_ _%hd230664%_ _%r230632%_)
-                    _%rest230663%_)))
-                (_%$%K230639230657%_ (lambda () _%r230632%_)))
-            (let ((_%$%try-match230636230660%_
+          (error '"expected procedure" _%f231389%_))
+      (let _%lp231393%_ ((_%r231395%_ _%iv231390%_)
+                         (_%rest231396%_ _%stx231391%_))
+        (let* ((_%$%g231397231407%_ (gx#syntax-e _%rest231396%_))
+               (_%$%else231400231415%_
+                (lambda () (_%f231389%_ _%rest231396%_ _%r231395%_))))
+          (let ((_%$%K231403231429%_
+                 (lambda (_%rest231426%_ _%hd231427%_)
+                   (_%lp231393%_
+                    (_%f231389%_ _%hd231427%_ _%r231395%_)
+                    _%rest231426%_)))
+                (_%$%K231402231420%_ (lambda () _%r231395%_)))
+            (let ((_%$%try-match231399231423%_
                    (lambda ()
-                     (if (null? _%$%g230634230644%_)
-                         (_%$%K230639230657%_)
-                         (_%$%else230637230652%_)))))
-              (if (pair? _%$%g230634230644%_)
-                  (let ((_%$%tl230642230671%_ (##cdr _%$%g230634230644%_))
-                        (_%$%hd230641230669%_ (##car _%$%g230634230644%_)))
-                    (let ((_%hd230674%_ _%$%hd230641230669%_)
-                          (_%rest230676%_ _%$%tl230642230671%_))
-                      (_%$%K230640230666%_ _%rest230676%_ _%hd230674%_)))
-                  (_%$%try-match230636230660%_))))))))
+                     (if (null? _%$%g231397231407%_)
+                         (_%$%K231402231420%_)
+                         (_%$%else231400231415%_)))))
+              (if (pair? _%$%g231397231407%_)
+                  (let ((_%$%tl231405231434%_ (##cdr _%$%g231397231407%_))
+                        (_%$%hd231404231432%_ (##car _%$%g231397231407%_)))
+                    (let ((_%hd231437%_ _%$%hd231404231432%_)
+                          (_%rest231439%_ _%$%tl231405231434%_))
+                      (_%$%K231403231429%_ _%rest231439%_ _%hd231437%_)))
+                  (_%$%try-match231399231423%_))))))))
   (define gx#stx-foldr
-    (lambda (_%f230575%_ _%iv230576%_ _%stx230577%_)
-      (if (procedure? _%f230575%_)
+    (lambda (_%f231338%_ _%iv231339%_ _%stx231340%_)
+      (if (procedure? _%f231338%_)
           '#!void
-          (error '"expected procedure" _%f230575%_))
-      (let _%recur230579%_ ((_%rest230581%_ _%stx230577%_))
-        (let* ((_%$%g230582230592%_ (gx#syntax-e _%rest230581%_))
-               (_%$%else230585230600%_
-                (lambda () (_%f230575%_ _%rest230581%_ _%iv230576%_))))
-          (let ((_%$%K230588230614%_
-                 (lambda (_%rest230611%_ _%hd230612%_)
-                   (_%f230575%_
-                    _%hd230612%_
-                    (_%recur230579%_ _%rest230611%_))))
-                (_%$%K230587230605%_ (lambda () _%iv230576%_)))
-            (let ((_%$%try-match230584230608%_
+          (error '"expected procedure" _%f231338%_))
+      (let _%recur231342%_ ((_%rest231344%_ _%stx231340%_))
+        (let* ((_%$%g231345231355%_ (gx#syntax-e _%rest231344%_))
+               (_%$%else231348231363%_
+                (lambda () (_%f231338%_ _%rest231344%_ _%iv231339%_))))
+          (let ((_%$%K231351231377%_
+                 (lambda (_%rest231374%_ _%hd231375%_)
+                   (_%f231338%_
+                    _%hd231375%_
+                    (_%recur231342%_ _%rest231374%_))))
+                (_%$%K231350231368%_ (lambda () _%iv231339%_)))
+            (let ((_%$%try-match231347231371%_
                    (lambda ()
-                     (if (null? _%$%g230582230592%_)
-                         (_%$%K230587230605%_)
-                         (_%$%else230585230600%_)))))
-              (if (pair? _%$%g230582230592%_)
-                  (let ((_%$%tl230590230619%_ (##cdr _%$%g230582230592%_))
-                        (_%$%hd230589230617%_ (##car _%$%g230582230592%_)))
-                    (let ((_%hd230622%_ _%$%hd230589230617%_)
-                          (_%rest230624%_ _%$%tl230590230619%_))
-                      (_%$%K230588230614%_ _%rest230624%_ _%hd230622%_)))
-                  (_%$%try-match230584230608%_))))))))
+                     (if (null? _%$%g231345231355%_)
+                         (_%$%K231350231368%_)
+                         (_%$%else231348231363%_)))))
+              (if (pair? _%$%g231345231355%_)
+                  (let ((_%$%tl231353231382%_ (##cdr _%$%g231345231355%_))
+                        (_%$%hd231352231380%_ (##car _%$%g231345231355%_)))
+                    (let ((_%hd231385%_ _%$%hd231352231380%_)
+                          (_%rest231387%_ _%$%tl231353231382%_))
+                      (_%$%K231351231377%_ _%rest231387%_ _%hd231385%_)))
+                  (_%$%try-match231347231371%_))))))))
   (define gx#stx-reverse
-    (lambda (_%stx230573%_) (gx#stx-foldl cons '() _%stx230573%_)))
+    (lambda (_%stx231336%_) (gx#stx-foldl cons '() _%stx231336%_)))
   (define gx#stx-last
-    (lambda (_%stx230534%_)
-      (let _%lp230536%_ ((_%rest230538%_ _%stx230534%_))
-        (let* ((_%$%g230539230547%_ (gx#syntax-e _%rest230538%_))
-               (_%$%else230541230555%_ (lambda () _%rest230538%_))
-               (_%$%K230543230561%_
-                (lambda (_%rest230558%_ _%hd230559%_)
-                  (if (gx#stx-null? _%rest230558%_)
-                      _%hd230559%_
-                      (_%lp230536%_ _%rest230558%_)))))
-          (if (pair? _%$%g230539230547%_)
-              (let ((_%$%hd230544230564%_ (##car _%$%g230539230547%_))
-                    (_%$%tl230545230566%_ (##cdr _%$%g230539230547%_)))
-                (let* ((_%hd230569%_ _%$%hd230544230564%_)
-                       (_%rest230571%_ _%$%tl230545230566%_))
-                  (_%$%K230543230561%_ _%rest230571%_ _%hd230569%_)))
-              (_%$%else230541230555%_))))))
+    (lambda (_%stx231297%_)
+      (let _%lp231299%_ ((_%rest231301%_ _%stx231297%_))
+        (let* ((_%$%g231302231310%_ (gx#syntax-e _%rest231301%_))
+               (_%$%else231304231318%_ (lambda () _%rest231301%_))
+               (_%$%K231306231324%_
+                (lambda (_%rest231321%_ _%hd231322%_)
+                  (if (gx#stx-null? _%rest231321%_)
+                      _%hd231322%_
+                      (_%lp231299%_ _%rest231321%_)))))
+          (if (pair? _%$%g231302231310%_)
+              (let ((_%$%hd231307231327%_ (##car _%$%g231302231310%_))
+                    (_%$%tl231308231329%_ (##cdr _%$%g231302231310%_)))
+                (let* ((_%hd231332%_ _%$%hd231307231327%_)
+                       (_%rest231334%_ _%$%tl231308231329%_))
+                  (_%$%K231306231324%_ _%rest231334%_ _%hd231332%_)))
+              (_%$%else231304231318%_))))))
   (define gx#stx-last-pair
-    (lambda (_%stx230505%_)
-      (let _%lp230507%_ ((_%hd230509%_ _%stx230505%_))
-        (let* ((_%$%g230510230517%_ (gx#syntax-e _%hd230509%_))
-               (_%$%E230512230521%_
+    (lambda (_%stx231268%_)
+      (let _%lp231270%_ ((_%hd231272%_ _%stx231268%_))
+        (let* ((_%$%g231273231280%_ (gx#syntax-e _%hd231272%_))
+               (_%$%E231275231284%_
                 (lambda ()
                   (error '"No clause matching"
-                         _%$%g230510230517%_
+                         _%$%g231273231280%_
                          '([_ . rest]))
                   '#!void))
-               (_%$%K230513230526%_
-                (lambda (_%rest230524%_)
-                  (if (gx#stx-pair? _%rest230524%_)
-                      (_%lp230507%_ _%rest230524%_)
-                      _%hd230509%_))))
-          (if (pair? _%$%g230510230517%_)
-              (let* ((_%$%tl230515230529%_ (##cdr _%$%g230510230517%_))
-                     (_%rest230532%_ _%$%tl230515230529%_))
-                (_%$%K230513230526%_ _%rest230532%_))
-              (_%$%E230512230521%_))))))
+               (_%$%K231276231289%_
+                (lambda (_%rest231287%_)
+                  (if (gx#stx-pair? _%rest231287%_)
+                      (_%lp231270%_ _%rest231287%_)
+                      _%hd231272%_))))
+          (if (pair? _%$%g231273231280%_)
+              (let* ((_%$%tl231278231292%_ (##cdr _%$%g231273231280%_))
+                     (_%rest231295%_ _%$%tl231278231292%_))
+                (_%$%K231276231289%_ _%rest231295%_))
+              (_%$%E231275231284%_))))))
   (define gx#stx-list-tail
-    (lambda (_%stx230474%_ _%k230475%_)
-      (let _%lp230477%_ ((_%rest230479%_ _%stx230474%_)
-                         (_%k230480%_ _%k230475%_))
-        (if (fxpositive? _%k230480%_)
-            (let* ((_%$%g230481230488%_ (gx#syntax-e _%rest230479%_))
-                   (_%$%E230483230492%_
+    (lambda (_%stx231237%_ _%k231238%_)
+      (let _%lp231240%_ ((_%rest231242%_ _%stx231237%_)
+                         (_%k231243%_ _%k231238%_))
+        (if (fxpositive? _%k231243%_)
+            (let* ((_%$%g231244231251%_ (gx#syntax-e _%rest231242%_))
+                   (_%$%E231246231255%_
                     (lambda ()
                       (error '"No clause matching"
-                             _%$%g230481230488%_
+                             _%$%g231244231251%_
                              '([_ . rest]))
                       '#!void))
-                   (_%$%K230484230497%_
-                    (lambda (_%rest230495%_)
-                      (_%lp230477%_ _%rest230495%_ (fx- _%k230480%_ '1)))))
-              (if (pair? _%$%g230481230488%_)
-                  (let* ((_%$%tl230486230500%_ (##cdr _%$%g230481230488%_))
-                         (_%rest230503%_ _%$%tl230486230500%_))
-                    (_%$%K230484230497%_ _%rest230503%_))
-                  (_%$%E230483230492%_)))
-            _%rest230479%_))))
+                   (_%$%K231247231260%_
+                    (lambda (_%rest231258%_)
+                      (_%lp231240%_ _%rest231258%_ (fx- _%k231243%_ '1)))))
+              (if (pair? _%$%g231244231251%_)
+                  (let* ((_%$%tl231249231263%_ (##cdr _%$%g231244231251%_))
+                         (_%rest231266%_ _%$%tl231249231263%_))
+                    (_%$%K231247231260%_ _%rest231266%_))
+                  (_%$%E231246231255%_)))
+            _%rest231242%_))))
   (define gx#stx-list-ref
-    (lambda (_%stx230471%_ _%k230472%_)
-      (gx#stx-car (gx#stx-list-tail _%stx230471%_ _%k230472%_))))
+    (lambda (_%stx231234%_ _%k231235%_)
+      (gx#stx-car (gx#stx-list-tail _%stx231234%_ _%k231235%_))))
   (define gx#stx-plist?__%
-    (lambda (_%stx230383%_ _%key?230384%_)
-      (if (procedure? _%key?230384%_)
+    (lambda (_%stx231146%_ _%key?231147%_)
+      (if (procedure? _%key?231147%_)
           '#!void
-          (error '"expected procedure" _%key?230384%_))
-      (let _%lp230386%_ ((_%rest230388%_ _%stx230383%_))
-        (let* ((_%$%g230389230399%_ (gx#stx-e _%rest230388%_))
-               (_%$%else230392230407%_ (lambda () '#f)))
-          (let ((_%$%K230395230449%_
-                 (lambda (_%rest230418%_ _%hd230419%_)
-                   (if (_%key?230384%_ _%hd230419%_)
-                       (let* ((_%$%g230420230428%_ (gx#stx-e _%rest230418%_))
-                              (_%$%else230422230436%_ (lambda () '#f))
-                              (_%$%K230424230441%_
-                               (lambda (_%rest230439%_)
-                                 (_%lp230386%_ _%rest230439%_))))
-                         (if (pair? _%$%g230420230428%_)
-                             (let* ((_%$%tl230426230444%_
-                                     (##cdr _%$%g230420230428%_))
-                                    (_%rest230447%_ _%$%tl230426230444%_))
-                               (_%lp230386%_ _%rest230447%_))
-                             (_%$%else230422230436%_)))
+          (error '"expected procedure" _%key?231147%_))
+      (let _%lp231149%_ ((_%rest231151%_ _%stx231146%_))
+        (let* ((_%$%g231152231162%_ (gx#stx-e _%rest231151%_))
+               (_%$%else231155231170%_ (lambda () '#f)))
+          (let ((_%$%K231158231212%_
+                 (lambda (_%rest231181%_ _%hd231182%_)
+                   (if (_%key?231147%_ _%hd231182%_)
+                       (let* ((_%$%g231183231191%_ (gx#stx-e _%rest231181%_))
+                              (_%$%else231185231199%_ (lambda () '#f))
+                              (_%$%K231187231204%_
+                               (lambda (_%rest231202%_)
+                                 (_%lp231149%_ _%rest231202%_))))
+                         (if (pair? _%$%g231183231191%_)
+                             (let* ((_%$%tl231189231207%_
+                                     (##cdr _%$%g231183231191%_))
+                                    (_%rest231210%_ _%$%tl231189231207%_))
+                               (_%lp231149%_ _%rest231210%_))
+                             (_%$%else231185231199%_)))
                        '#f)))
-                (_%$%K230394230412%_ (lambda () '#t)))
-            (let ((_%$%try-match230391230415%_
+                (_%$%K231157231175%_ (lambda () '#t)))
+            (let ((_%$%try-match231154231178%_
                    (lambda ()
-                     (if (null? _%$%g230389230399%_)
-                         (_%$%K230394230412%_)
-                         (_%$%else230392230407%_)))))
-              (if (pair? _%$%g230389230399%_)
-                  (let ((_%$%tl230397230454%_ (##cdr _%$%g230389230399%_))
-                        (_%$%hd230396230452%_ (##car _%$%g230389230399%_)))
-                    (let ((_%hd230457%_ _%$%hd230396230452%_)
-                          (_%rest230459%_ _%$%tl230397230454%_))
-                      (_%$%K230395230449%_ _%rest230459%_ _%hd230457%_)))
-                  (_%$%try-match230391230415%_))))))))
+                     (if (null? _%$%g231152231162%_)
+                         (_%$%K231157231175%_)
+                         (_%$%else231155231170%_)))))
+              (if (pair? _%$%g231152231162%_)
+                  (let ((_%$%tl231160231217%_ (##cdr _%$%g231152231162%_))
+                        (_%$%hd231159231215%_ (##car _%$%g231152231162%_)))
+                    (let ((_%hd231220%_ _%$%hd231159231215%_)
+                          (_%rest231222%_ _%$%tl231160231217%_))
+                      (_%$%K231158231212%_ _%rest231222%_ _%hd231220%_)))
+                  (_%$%try-match231154231178%_))))))))
   (define gx#stx-plist?__0
-    (lambda (_%stx230464%_)
-      (let ((_%key?230466%_ gx#stx-keyword?))
-        (gx#stx-plist?__% _%stx230464%_ _%key?230466%_))))
+    (lambda (_%stx231227%_)
+      (let ((_%key?231229%_ gx#stx-keyword?))
+        (gx#stx-plist?__% _%stx231227%_ _%key?231229%_))))
   (define gx#stx-plist?
-    (lambda (_g231624_ #!optional (_g231625_ '#!missing-argument))
-      (cond ((##eq? _g231625_ '#!missing-argument)
-             (gx#stx-plist?__0 _g231624_))
-            (else (gx#stx-plist?__% _g231624_ _g231625_)))))
+    (lambda (_g232387_ #!optional (_g232388_ '#!missing-argument))
+      (cond ((##eq? _g232388_ '#!missing-argument)
+             (gx#stx-plist?__0 _g232387_))
+            (else (gx#stx-plist?__% _g232387_ _g232388_)))))
   (define gx#stx-getq__%
-    (lambda (_%key230301%_ _%stx230302%_ _%key=?230303%_)
-      (if (procedure? _%key=?230303%_)
+    (lambda (_%key231064%_ _%stx231065%_ _%key=?231066%_)
+      (if (procedure? _%key=?231066%_)
           '#!void
-          (error '"expected procedure" _%key=?230303%_))
-      (let _%lp230305%_ ((_%rest230307%_ _%stx230302%_))
-        (let* ((_%$%g230308230316%_ (gx#syntax-e _%rest230307%_))
-               (_%$%else230310230324%_ (lambda () '#f))
-               (_%$%K230312230358%_
-                (lambda (_%rest230327%_ _%hd230328%_)
-                  (let* ((_%$%g230329230336%_ (gx#syntax-e _%rest230327%_))
-                         (_%$%E230331230340%_
+          (error '"expected procedure" _%key=?231066%_))
+      (let _%lp231068%_ ((_%rest231070%_ _%stx231065%_))
+        (let* ((_%$%g231071231079%_ (gx#syntax-e _%rest231070%_))
+               (_%$%else231073231087%_ (lambda () '#f))
+               (_%$%K231075231121%_
+                (lambda (_%rest231090%_ _%hd231091%_)
+                  (let* ((_%$%g231092231099%_ (gx#syntax-e _%rest231090%_))
+                         (_%$%E231094231103%_
                           (lambda ()
                             (error '"No clause matching"
-                                   _%$%g230329230336%_
+                                   _%$%g231092231099%_
                                    '([val . rest]))
                             '#!void))
-                         (_%$%K230332230346%_
-                          (lambda (_%rest230343%_ _%val230344%_)
-                            (if (_%key=?230303%_ _%hd230328%_ _%key230301%_)
-                                _%val230344%_
-                                (_%lp230305%_ _%rest230343%_)))))
-                    (if (pair? _%$%g230329230336%_)
-                        (let ((_%$%hd230333230349%_
-                               (##car _%$%g230329230336%_))
-                              (_%$%tl230334230351%_
-                               (##cdr _%$%g230329230336%_)))
-                          (let* ((_%val230354%_ _%$%hd230333230349%_)
-                                 (_%rest230356%_ _%$%tl230334230351%_))
-                            (_%$%K230332230346%_
-                             _%rest230356%_
-                             _%val230354%_)))
-                        (_%$%E230331230340%_))))))
-          (if (pair? _%$%g230308230316%_)
-              (let ((_%$%hd230313230361%_ (##car _%$%g230308230316%_))
-                    (_%$%tl230314230363%_ (##cdr _%$%g230308230316%_)))
-                (let* ((_%hd230366%_ _%$%hd230313230361%_)
-                       (_%rest230368%_ _%$%tl230314230363%_))
-                  (_%$%K230312230358%_ _%rest230368%_ _%hd230366%_)))
-              (_%$%else230310230324%_))))))
+                         (_%$%K231095231109%_
+                          (lambda (_%rest231106%_ _%val231107%_)
+                            (if (_%key=?231066%_ _%hd231091%_ _%key231064%_)
+                                _%val231107%_
+                                (_%lp231068%_ _%rest231106%_)))))
+                    (if (pair? _%$%g231092231099%_)
+                        (let ((_%$%hd231096231112%_
+                               (##car _%$%g231092231099%_))
+                              (_%$%tl231097231114%_
+                               (##cdr _%$%g231092231099%_)))
+                          (let* ((_%val231117%_ _%$%hd231096231112%_)
+                                 (_%rest231119%_ _%$%tl231097231114%_))
+                            (_%$%K231095231109%_
+                             _%rest231119%_
+                             _%val231117%_)))
+                        (_%$%E231094231103%_))))))
+          (if (pair? _%$%g231071231079%_)
+              (let ((_%$%hd231076231124%_ (##car _%$%g231071231079%_))
+                    (_%$%tl231077231126%_ (##cdr _%$%g231071231079%_)))
+                (let* ((_%hd231129%_ _%$%hd231076231124%_)
+                       (_%rest231131%_ _%$%tl231077231126%_))
+                  (_%$%K231075231121%_ _%rest231131%_ _%hd231129%_)))
+              (_%$%else231073231087%_))))))
   (define gx#stx-getq__0
-    (lambda (_%key230373%_ _%stx230374%_)
-      (let ((_%key=?230376%_ gx#stx-eq?))
-        (gx#stx-getq__% _%key230373%_ _%stx230374%_ _%key=?230376%_))))
+    (lambda (_%key231136%_ _%stx231137%_)
+      (let ((_%key=?231139%_ gx#stx-eq?))
+        (gx#stx-getq__% _%key231136%_ _%stx231137%_ _%key=?231139%_))))
   (define gx#stx-getq
-    (lambda (_g231626_ _g231627_ #!optional (_g231628_ '#!missing-argument))
-      (cond ((##eq? _g231628_ '#!missing-argument)
-             (gx#stx-getq__0 _g231626_ _g231627_))
-            (else (gx#stx-getq__% _g231626_ _g231627_ _g231628_)))))
+    (lambda (_g232389_ _g232390_ #!optional (_g232391_ '#!missing-argument))
+      (cond ((##eq? _g232391_ '#!missing-argument)
+             (gx#stx-getq__0 _g232389_ _g232390_))
+            (else (gx#stx-getq__% _g232389_ _g232390_ _g232391_)))))
   (define gx#stx-plist-assq__%
-    (lambda (_%key230219%_ _%stx230220%_ _%key=?230221%_)
-      (if (procedure? _%key=?230221%_)
+    (lambda (_%key230982%_ _%stx230983%_ _%key=?230984%_)
+      (if (procedure? _%key=?230984%_)
           '#!void
-          (error '"expected procedure" _%key=?230221%_))
-      (let _%lp230223%_ ((_%rest230225%_ _%stx230220%_))
-        (let* ((_%$%g230226230234%_ (gx#syntax-e _%rest230225%_))
-               (_%$%else230228230242%_ (lambda () '#f))
-               (_%$%K230230230276%_
-                (lambda (_%rest230245%_ _%hd230246%_)
-                  (let* ((_%$%g230247230254%_ (gx#syntax-e _%rest230245%_))
-                         (_%$%E230249230258%_
+          (error '"expected procedure" _%key=?230984%_))
+      (let _%lp230986%_ ((_%rest230988%_ _%stx230983%_))
+        (let* ((_%$%g230989230997%_ (gx#syntax-e _%rest230988%_))
+               (_%$%else230991231005%_ (lambda () '#f))
+               (_%$%K230993231039%_
+                (lambda (_%rest231008%_ _%hd231009%_)
+                  (let* ((_%$%g231010231017%_ (gx#syntax-e _%rest231008%_))
+                         (_%$%E231012231021%_
                           (lambda ()
                             (error '"No clause matching"
-                                   _%$%g230247230254%_
+                                   _%$%g231010231017%_
                                    '([val . rest]))
                             '#!void))
-                         (_%$%K230250230264%_
-                          (lambda (_%rest230261%_ _%val230262%_)
-                            (if (_%key=?230221%_ _%hd230246%_ _%key230219%_)
-                                (cons _%hd230246%_ _%val230262%_)
-                                (_%lp230223%_ _%rest230261%_)))))
-                    (if (pair? _%$%g230247230254%_)
-                        (let ((_%$%hd230251230267%_
-                               (##car _%$%g230247230254%_))
-                              (_%$%tl230252230269%_
-                               (##cdr _%$%g230247230254%_)))
-                          (let* ((_%val230272%_ _%$%hd230251230267%_)
-                                 (_%rest230274%_ _%$%tl230252230269%_))
-                            (_%$%K230250230264%_
-                             _%rest230274%_
-                             _%val230272%_)))
-                        (_%$%E230249230258%_))))))
-          (if (pair? _%$%g230226230234%_)
-              (let ((_%$%hd230231230279%_ (##car _%$%g230226230234%_))
-                    (_%$%tl230232230281%_ (##cdr _%$%g230226230234%_)))
-                (let* ((_%hd230284%_ _%$%hd230231230279%_)
-                       (_%rest230286%_ _%$%tl230232230281%_))
-                  (_%$%K230230230276%_ _%rest230286%_ _%hd230284%_)))
-              (_%$%else230228230242%_))))))
+                         (_%$%K231013231027%_
+                          (lambda (_%rest231024%_ _%val231025%_)
+                            (if (_%key=?230984%_ _%hd231009%_ _%key230982%_)
+                                (cons _%hd231009%_ _%val231025%_)
+                                (_%lp230986%_ _%rest231024%_)))))
+                    (if (pair? _%$%g231010231017%_)
+                        (let ((_%$%hd231014231030%_
+                               (##car _%$%g231010231017%_))
+                              (_%$%tl231015231032%_
+                               (##cdr _%$%g231010231017%_)))
+                          (let* ((_%val231035%_ _%$%hd231014231030%_)
+                                 (_%rest231037%_ _%$%tl231015231032%_))
+                            (_%$%K231013231027%_
+                             _%rest231037%_
+                             _%val231035%_)))
+                        (_%$%E231012231021%_))))))
+          (if (pair? _%$%g230989230997%_)
+              (let ((_%$%hd230994231042%_ (##car _%$%g230989230997%_))
+                    (_%$%tl230995231044%_ (##cdr _%$%g230989230997%_)))
+                (let* ((_%hd231047%_ _%$%hd230994231042%_)
+                       (_%rest231049%_ _%$%tl230995231044%_))
+                  (_%$%K230993231039%_ _%rest231049%_ _%hd231047%_)))
+              (_%$%else230991231005%_))))))
   (define gx#stx-plist-assq__0
-    (lambda (_%key230291%_ _%stx230292%_)
-      (let ((_%key=?230294%_ gx#stx-eq?))
-        (gx#stx-plist-assq__% _%key230291%_ _%stx230292%_ _%key=?230294%_))))
+    (lambda (_%key231054%_ _%stx231055%_)
+      (let ((_%key=?231057%_ gx#stx-eq?))
+        (gx#stx-plist-assq__% _%key231054%_ _%stx231055%_ _%key=?231057%_))))
   (define gx#stx-plist-assq
-    (lambda (_g231629_ _g231630_ #!optional (_g231631_ '#!missing-argument))
-      (cond ((##eq? _g231631_ '#!missing-argument)
-             (gx#stx-plist-assq__0 _g231629_ _g231630_))
-            (else (gx#stx-plist-assq__% _g231629_ _g231630_ _g231631_))))))
+    (lambda (_g232392_ _g232393_ #!optional (_g232394_ '#!missing-argument))
+      (cond ((##eq? _g232394_ '#!missing-argument)
+             (gx#stx-plist-assq__0 _g232392_ _g232393_))
+            (else (gx#stx-plist-assq__% _g232392_ _g232393_ _g232394_))))))

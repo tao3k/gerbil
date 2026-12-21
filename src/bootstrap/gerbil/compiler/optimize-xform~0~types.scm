@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |gxc[1]#_g295510_|
+  (define |gxc[1]#_g296297_|
     (##structure
      gx#syntax-quote::t
      '::expression-subst
@@ -8,19 +8,19 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g295511_|
+  (define |gxc[1]#_g296298_|
     (gx#core-deserialize-mark
-     '(0 (stx . _%stx295300%_) (self . _%self295307%_))
+     '(0 (self . _%self296094%_) (stx . _%stx296087%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gxc[1]#_g295512_|
+  (define |gxc[1]#_g296299_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g295511_|)
+     (list |gxc[1]#_g296298_|)
      #f))
-  (define |gxc[1]#_g295513_|
+  (define |gxc[1]#_g296300_|
     (##structure
      gx#syntax-quote::t
      'required
@@ -28,7 +28,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g295514_|
+  (define |gxc[1]#_g296301_|
     (##structure
      gx#syntax-quote::t
      '::expression-subst*
@@ -36,19 +36,19 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g295515_|
+  (define |gxc[1]#_g296302_|
     (gx#core-deserialize-mark
-     '(0 (stx . _%stx295263%_) (self . _%self295268%_))
+     '(0 (self . _%self296055%_) (stx . _%stx296050%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gxc[1]#_g295516_|
+  (define |gxc[1]#_g296303_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g295515_|)
+     (list |gxc[1]#_g296302_|)
      #f))
-  (define |gxc[1]#_g295517_|
+  (define |gxc[1]#_g296304_|
     (##structure
      gx#syntax-quote::t
      '::inline-subst
@@ -56,19 +56,19 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g295518_|
+  (define |gxc[1]#_g296305_|
     (gx#core-deserialize-mark
-     '(0 (stx . _%stx295228%_) (self . _%self295233%_))
+     '(0 (self . _%self296020%_) (stx . _%stx296015%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gxc[1]#_g295519_|
+  (define |gxc[1]#_g296306_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g295518_|)
+     (list |gxc[1]#_g296305_|)
      #f))
-  (define |gxc[1]#_g295520_|
+  (define |gxc[1]#_g296307_|
     (##structure
      gx#syntax-quote::t
      '::find-expression
@@ -76,7 +76,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g295521_|
+  (define |gxc[1]#_g296308_|
     (##structure
      gx#syntax-quote::t
      '::find-code
@@ -84,7 +84,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g295522_|
+  (define |gxc[1]#_g296309_|
     (##structure
      gx#syntax-quote::t
      '::find-var-refs
@@ -92,19 +92,19 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g295523_|
+  (define |gxc[1]#_g296310_|
     (gx#core-deserialize-mark
-     '(0 (stx . _%stx295185%_) (self . _%self295190%_))
+     '(0 (self . _%self295977%_) (stx . _%stx295972%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gxc[1]#_g295524_|
+  (define |gxc[1]#_g296311_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g295523_|)
+     (list |gxc[1]#_g296310_|)
      #f))
-  (define |gxc[1]#_g295525_|
+  (define |gxc[1]#_g296312_|
     (##structure
      gx#syntax-quote::t
      '::collect-runtime-refs
@@ -112,23 +112,23 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g295526_|
+  (define |gxc[1]#_g296313_|
     (gx#core-deserialize-mark
      '(0
-       ($obj . _%$obj295038%_)
-       ($%table295093 . _%$%table295093295098%_)
-       (table . _%table295040%_)
-       ($%table295136 . _%$%table295136295141%_))
+       ($obj . _%$obj295825%_)
+       ($%table295880 . _%$%table295880295885%_)
+       (table . _%table295827%_)
+       ($%table295923 . _%$%table295923295928%_))
      (gx#import-module '(:gerbil/core/contract TypedDefinitions TypedMOP))))
-  (define |gxc[1]#_g295527_|
+  (define |gxc[1]#_g296314_|
     (##structure
      gx#syntax-quote::t
      'table
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g295526_|)
+     (list |gxc[1]#_g296313_|)
      #f))
-  (define |gxc[1]#_g295528_|
+  (define |gxc[1]#_g296315_|
     (##structure
      gx#syntax-quote::t
      ':
@@ -136,7 +136,7 @@
      (gx#import-module ':gerbil/compiler/compile)
      '()
      #f))
-  (define |gxc[1]#_g295529_|
+  (define |gxc[1]#_g296316_|
     (##structure
      gx#syntax-quote::t
      'HashTable
@@ -144,19 +144,19 @@
      (gx#import-module ':gerbil/compiler/compile)
      '()
      #f))
-  (define |gxc[1]#_g295530_|
+  (define |gxc[1]#_g296317_|
     (gx#core-deserialize-mark
-     '(0 (stx . _%stx294940%_) (self . _%self295019%_))
+     '(0 (self . _%self295806%_) (stx . _%stx295727%_))
      (gx#import-module ':gerbil/compiler/method)))
-  (define |gxc[1]#_g295531_|
+  (define |gxc[1]#_g296318_|
     (##structure
      gx#syntax-quote::t
      'stx
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g295530_|)
+     (list |gxc[1]#_g296317_|)
      #f))
-  (define |gxc[1]#_g295532_|
+  (define |gxc[1]#_g296319_|
     (##structure
      gx#syntax-quote::t
      'table
@@ -164,82 +164,82 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gxc[1]#_g295533_|
+  (define |gxc[1]#_g296320_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gxc[1]#_g295530_|)
+     (list |gxc[1]#_g296317_|)
      #f))
   (begin
     (define gerbil/compiler/optimize-xform~0~types#::expression-subst?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295510_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296297_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::expression-subst-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295510_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296297_|)
        'id
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::expression-subst-new-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295510_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296297_|)
        'new-id
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::expression-subst-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295510_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296297_|)
        'id
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::expression-subst-new-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295510_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296297_|)
        'new-id
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::expression-subst-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295510_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296297_|)
        'id
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::expression-subst-new-id
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295510_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296297_|)
        'new-id
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::expression-subst-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295510_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296297_|)
        'id
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::expression-subst-new-id-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295510_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296297_|)
        'new-id
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#apply-expression-subst
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g295512_| 'stx)
-                               |gxc[1]#_g295513_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g296299_| 'stx)
+                               |gxc[1]#_g296300_|
                                '#f
                                '())
                          (gerbil/core/contract~TypeInfo#local-signature-syntax
@@ -252,42 +252,42 @@
     (define gerbil/compiler/optimize-xform~0~types#::expression-subst*?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295514_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296301_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::expression-subst*-subst
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295514_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296301_|)
        'subst
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::expression-subst*-subst-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295514_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296301_|)
        'subst
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::expression-subst*-subst
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295514_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296301_|)
        'subst
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::expression-subst*-subst-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295514_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296301_|)
        'subst
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#apply-expression-subst*
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g295516_| 'stx)
-                               |gxc[1]#_g295513_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g296303_| 'stx)
+                               |gxc[1]#_g296300_|
                                '#f
                                '())
                          (gerbil/core/contract~TypeInfo#local-signature-syntax
@@ -298,42 +298,42 @@
     (define gerbil/compiler/optimize-xform~0~types#::inline-subst?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295517_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296304_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::inline-subst-subst
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295517_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296304_|)
        'subst
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::inline-subst-subst-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295517_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296304_|)
        'subst
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::inline-subst-subst
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295517_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296304_|)
        'subst
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::inline-subst-subst-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295517_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296304_|)
        'subst
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#apply-inline-subst
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g295519_| 'stx)
-                               |gxc[1]#_g295513_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g296306_| 'stx)
+                               |gxc[1]#_g296300_|
                                '#f
                                '())
                          (gerbil/core/contract~TypeInfo#local-signature-syntax
@@ -344,56 +344,56 @@
     (define gerbil/compiler/optimize-xform~0~types#::find-expression?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295520_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296307_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::find-code?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295521_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296308_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::find-var-refs?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295522_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296309_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::find-var-refs-ids
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295522_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296309_|)
        'ids
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::find-var-refs-ids-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295522_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296309_|)
        'ids
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::find-var-refs-ids
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295522_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296309_|)
        'ids
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::find-var-refs-ids-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295522_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296309_|)
        'ids
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#apply-find-var-refs
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g295524_| 'stx)
-                               |gxc[1]#_g295513_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g296311_| 'stx)
+                               |gxc[1]#_g296300_|
                                '#f
                                '())
                          (gerbil/core/contract~TypeInfo#local-signature-syntax
@@ -404,64 +404,64 @@
     (define gerbil/compiler/optimize-xform~0~types#::collect-runtime-refs?
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'predicate
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295525_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296312_|)
        '#f
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::collect-runtime-refs-table
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295525_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296312_|)
        'table
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#::collect-runtime-refs-unchecked-table-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295525_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296312_|)
        'table
        '#t
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::collect-runtime-refs-table
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'accessor
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295525_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296312_|)
        'table
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#&::collect-runtime-refs-unchecked-table-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295525_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296312_|)
        'table
        '#f
        '#f))
     (define gerbil/compiler/optimize-xform~0~types#make-::collect-runtime-refs
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g295527_| 'table)
-                               |gxc[1]#_g295513_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g296314_| 'table)
+                               |gxc[1]#_g296300_|
                                'table:
-                               (list |gxc[1]#_g295528_| |gxc[1]#_g295529_|)))
-                   |gxc[1]#_g295525_|))
+                               (list |gxc[1]#_g296315_| |gxc[1]#_g296316_|)))
+                   |gxc[1]#_g296312_|))
        '#f
        'lambda))
     (define gerbil/compiler/optimize-xform~0~types#::collect-runtime-refs-table-set!
       (gerbil/core/contract~TypeInfo#make-slot-operation
        'mutator
-       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g295525_|)
+       (gerbil/core/mop~MOP-2#declaration-type-value |gxc[1]#_g296312_|)
        'table
        '#t
        '#t))
     (define gerbil/compiler/optimize-xform~0~types#apply-collect-runtime-refs
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |gxc[1]#_g295531_| 'stx)
-                               |gxc[1]#_g295513_|
+       (list (list (list (list (gx#datum->syntax |gxc[1]#_g296318_| 'stx)
+                               |gxc[1]#_g296300_|
                                '#f
                                '())
-                         (list |gxc[1]#_g295532_|
-                               |gxc[1]#_g295513_|
+                         (list |gxc[1]#_g296319_|
+                               |gxc[1]#_g296300_|
                                'table:
-                               (list |gxc[1]#_g295533_| |gxc[1]#_g295529_|)))
+                               (list |gxc[1]#_g296320_| |gxc[1]#_g296316_|)))
                    '#f))
        '#f
        'lambda))

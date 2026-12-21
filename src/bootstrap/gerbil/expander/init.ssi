@@ -11,7 +11,7 @@ namespace: #f
           :gerbil/expander/top
           :gerbil/expander/root
           :gerbil/expander/bootstrap)
-         (%#define-runtime __expander-loaded __expander-loaded mutable: #t)
+         (%#define-runtime __load-expander-promise __load-expander-promise)
          (%#define-runtime gerbil-load-expander! gerbil-load-expander!)
          (%#define-runtime __load-gxi __load-gxi)
          (%#define-runtime __expand-source __expand-source)
@@ -23,7 +23,7 @@ namespace: #f
           inferred-type:
           (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
                   (%#let-values
-                   (((_g254094_)
+                   (((_g254879_)
                      (%#call (%#ref ##structure)
                              (%#ref gx#syntax-quote::t)
                              (%#quote HashTable)
@@ -32,7 +32,7 @@ namespace: #f
                                      (%#quote :gerbil/runtime/hash))
                              (%#quote ())
                              (%#quote #f))))
-                   (%#ref _g254094_))))
+                   (%#ref _g254879_))))
          (%#define-runtime __modstate-mx __modstate-mx)
          (%#define-runtime __modstate-cv __modstate-cv)
          (%#define-runtime __eval-import __eval-import))

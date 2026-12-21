@@ -108,6 +108,7 @@ namespace: gerbil/core/more-sugar
          (%#define-syntax catch |gerbil/core/more-sugar[:0:]#catch|)
          (%#define-syntax finally |gerbil/core/more-sugar[:0:]#finally|)
          (%#define-syntax try |gerbil/core/more-sugar[:0:]#try|)
+         (%#define-syntax spawn! |gerbil/core/more-sugar[:0:]#spawn!|)
          (%#define-syntax hash |gerbil/core/more-sugar[:0:]#hash|)
          (%#define-syntax hash-eq |gerbil/core/more-sugar[:0:]#hash-eq|)
          (%#define-syntax hash-eqv |gerbil/core/more-sugar[:0:]#hash-eqv|)
@@ -116,6 +117,7 @@ namespace: gerbil/core/more-sugar
           |gerbil/core/more-sugar[:0:]#~hash-table|)
          (%#define-syntax @bytes |gerbil/core/more-sugar[:0:]#@bytes|)
          (%#define-syntax @eval |gerbil/core/more-sugar[:0:]#@eval|)
+         (%#define-syntax include-js |gerbil/core/more-sugar[:0:]#include-js|)
          (%#define-syntax
           eval-when-compile
           |gerbil/core/more-sugar[:0:]#eval-when-compile|)

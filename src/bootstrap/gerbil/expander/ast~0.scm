@@ -12,7 +12,7 @@
      '#f))
   (define AST? (##fast-call __make-class-predicate AST::t))
   (define make-AST
-    (lambda _%$args228726%_ (##apply make-instance AST::t _%$args228726%_)))
+    (lambda _%$args229489%_ (##apply make-instance AST::t _%$args229489%_)))
   (define AST-e (##fast-call __make-class-slot-accessor AST::t 'e))
   (define AST-source (##fast-call __make-class-slot-accessor AST::t 'source))
   (define AST-e-set! (##fast-call __make-class-slot-mutator AST::t 'e))
@@ -26,37 +26,37 @@
   (define &AST-source-set!
     (##fast-call __make-class-slot-unchecked-mutator AST::t 'source))
   (define __AST-e
-    (lambda (_%stx228724%_)
-      (if (##structure-instance-of? _%stx228724%_ 'AST::t)
-          (##unchecked-structure-ref _%stx228724%_ '1 '#f '#f)
-          _%stx228724%_)))
+    (lambda (_%stx229487%_)
+      (if (##structure-instance-of? _%stx229487%_ 'AST::t)
+          (##unchecked-structure-ref _%stx229487%_ '1 '#f '#f)
+          _%stx229487%_)))
   (define AST-locat
-    (lambda (_%stx228722%_)
-      (if (##structure-instance-of? _%stx228722%_ 'AST::t)
-          (__AST-source (##unchecked-structure-ref _%stx228722%_ '2 '#f '#f))
+    (lambda (_%stx229485%_)
+      (if (##structure-instance-of? _%stx229485%_ 'AST::t)
+          (__AST-source (##unchecked-structure-ref _%stx229485%_ '2 '#f '#f))
           '#f)))
   (define __AST-source
-    (lambda (_%stx228713%_)
-      (let _%lp228715%_ ((_%src228717%_ _%stx228713%_))
-        (if (##structure-instance-of? _%src228717%_ 'AST::t)
-            (_%lp228715%_ (##unchecked-structure-ref _%src228717%_ '2 '#f '#f))
-            (if (##locat? _%src228717%_) _%src228717%_ '#f)))))
+    (lambda (_%stx229476%_)
+      (let _%lp229478%_ ((_%src229480%_ _%stx229476%_))
+        (if (##structure-instance-of? _%src229480%_ 'AST::t)
+            (_%lp229478%_ (##unchecked-structure-ref _%src229480%_ '2 '#f '#f))
+            (if (##locat? _%src229480%_) _%src229480%_ '#f)))))
   (define __AST->datum
-    (lambda (_%stx228706%_)
-      (if (##structure-instance-of? _%stx228706%_ 'AST::t)
-          (__AST->datum (__AST-e _%stx228706%_))
-          (if (pair? _%stx228706%_)
-              (cons (__AST->datum (##car _%stx228706%_))
-                    (__AST->datum (##cdr _%stx228706%_)))
-              (if (vector? _%stx228706%_)
-                  (vector-map __AST->datum _%stx228706%_)
-                  (if (box? _%stx228706%_)
-                      (box (__AST->datum (unbox _%stx228706%_)))
-                      _%stx228706%_))))))
+    (lambda (_%stx229469%_)
+      (if (##structure-instance-of? _%stx229469%_ 'AST::t)
+          (__AST->datum (__AST-e _%stx229469%_))
+          (if (pair? _%stx229469%_)
+              (cons (__AST->datum (##car _%stx229469%_))
+                    (__AST->datum (##cdr _%stx229469%_)))
+              (if (vector? _%stx229469%_)
+                  (vector-map __AST->datum _%stx229469%_)
+                  (if (box? _%stx229469%_)
+                      (box (__AST->datum (unbox _%stx229469%_)))
+                      _%stx229469%_))))))
   (define get-readenv
-    (lambda (_%port228704%_)
+    (lambda (_%port229467%_)
       (##make-readenv
-       _%port228704%_
+       _%port229467%_
        (current-readtable)
        __wrap-syntax
        __unwrap-syntax
@@ -64,51 +64,54 @@
        '()
        '#f)))
   (define read-syntax__%
-    (lambda (_%in228692%_)
-      (let ((_%e228694%_ (##read-datum-or-eof (get-readenv _%in228692%_))))
-        (if (eof-object? (__AST-e _%e228694%_))
-            (__AST-e _%e228694%_)
-            _%e228694%_))))
+    (lambda (_%in229455%_)
+      (let ((_%e229457%_ (##read-datum-or-eof (get-readenv _%in229455%_))))
+        (if (eof-object? (__AST-e _%e229457%_))
+            (__AST-e _%e229457%_)
+            _%e229457%_))))
   (define read-syntax__0
     (lambda ()
-      (let ((_%in228700%_ (current-input-port)))
-        (read-syntax__% _%in228700%_))))
+      (let ((_%in229463%_ (current-input-port)))
+        (read-syntax__% _%in229463%_))))
   (define read-syntax
-    (lambda (#!optional (_g228731_ '#!missing-argument))
-      (cond ((##eq? _g228731_ '#!missing-argument) (read-syntax__0))
-            (else (read-syntax__% _g228731_)))))
+    (lambda (#!optional (_g229494_ '#!missing-argument))
+      (cond ((##eq? _g229494_ '#!missing-argument) (read-syntax__0))
+            (else (read-syntax__% _g229494_)))))
   (define read-syntax-from-file
-    (lambda (_%path228687%_)
-      (let ((_%r228689%_
-             (##read-all-as-a-begin-expr-from-path
-              (path-normalize _%path228687%_)
-              (current-readtable)
-              __wrap-syntax
-              __unwrap-syntax)))
-        (if (vector? _%r228689%_)
-            (cdr (__AST-e (if (##fx< '1 (##vector-length _%r228689%_))
-                              (##vector-ref _%r228689%_ '1)
-                              (vector-ref _%r228689%_ '1))))
-            (error (err-code->string _%r228689%_) _%path228687%_)))))
+    (lambda (_%path229447%_)
+      (let ((_%$e229449%_ '#f))
+        (if _%$e229449%_
+            _%$e229449%_
+            (let ((_%r229452%_
+                   (##read-all-as-a-begin-expr-from-path
+                    (path-normalize _%path229447%_)
+                    (current-readtable)
+                    __wrap-syntax
+                    __unwrap-syntax)))
+              (if (vector? _%r229452%_)
+                  (cdr (__AST-e (if (##fx< '1 (##vector-length _%r229452%_))
+                                    (##vector-ref _%r229452%_ '1)
+                                    (vector-ref _%r229452%_ '1))))
+                  (error (err-code->string _%r229452%_) _%path229447%_)))))))
   (define __wrap-syntax
-    (lambda (_%re228684%_ _%e228685%_)
-      (if (eof-object? _%e228685%_)
-          _%e228685%_
-          (##structure AST::t _%e228685%_ (##readenv->locat _%re228684%_)))))
+    (lambda (_%re229444%_ _%e229445%_)
+      (if (eof-object? _%e229445%_)
+          _%e229445%_
+          (##structure AST::t _%e229445%_ (##readenv->locat _%re229444%_)))))
   (define __unwrap-syntax
-    (lambda (_%re228681%_ _%e228682%_) (__AST-e _%e228682%_)))
+    (lambda (_%re229441%_ _%e229442%_) (__AST-e _%e229442%_)))
   (define __pp-syntax
-    (lambda (_%stx228679%_) (pp (__AST->datum _%stx228679%_))))
+    (lambda (_%stx229439%_) (pp (__AST->datum _%stx229439%_))))
   (define source-location? ##locat?)
   (define source-location-path?
-    (lambda (_%obj228677%_)
-      (if (source-location? _%obj228677%_)
-          (string? (##locat-container _%obj228677%_))
+    (lambda (_%obj229437%_)
+      (if (source-location? _%obj229437%_)
+          (string? (##locat-container _%obj229437%_))
           '#f)))
   (define source-location-path
-    (lambda (_%obj228675%_)
-      (if (##locat? _%obj228675%_)
-          (##container->path (##locat-container _%obj228675%_))
+    (lambda (_%obj229435%_)
+      (if (##locat? _%obj229435%_)
+          (##container->path (##locat-container _%obj229435%_))
           '#f)))
   (define SyntaxError::t
     (##fast-call
@@ -121,8 +124,8 @@
      '#f))
   (define SyntaxError? (##fast-call __make-class-predicate SyntaxError::t))
   (define make-SyntaxError
-    (lambda _%$args228672%_
-      (##apply make-instance SyntaxError::t _%$args228672%_)))
+    (lambda _%$args229432%_
+      (##apply make-instance SyntaxError::t _%$args229432%_)))
   (define SyntaxError-message
     (##fast-call __make-class-slot-accessor SyntaxError::t 'message))
   (define SyntaxError-irritants
@@ -192,265 +195,265 @@
      SyntaxError::t
      'continuation))
   (define SyntaxError::display-exception
-    (lambda (_%self228382%_ _%port228383%_)
-      (let ((_%self228393%_ _%self228382%_))
-        (letrec ((_%location228406%_
+    (lambda (_%self229142%_ _%port229143%_)
+      (let ((_%self229153%_ _%self229142%_))
+        (letrec ((_%location229166%_
                   (lambda ()
-                    (letrec ((_%from-irritants228547%_
+                    (letrec ((_%from-irritants229307%_
                               (lambda ()
-                                (let _%lp228632%_ ((_%rest228634%_
+                                (let _%lp229392%_ ((_%rest229394%_
                                                     (##unchecked-structure-ref
-                                                     _%self228393%_
+                                                     _%self229153%_
                                                      '3
                                                      '#f
                                                      '#f)))
-                                  (let* ((_%$%rest228635228643%_
-                                          _%rest228634%_)
-                                         (_%$%else228637228651%_
+                                  (let* ((_%$%rest229395229403%_
+                                          _%rest229394%_)
+                                         (_%$%else229397229411%_
                                           (lambda () '#f))
-                                         (_%$%K228639228660%_
-                                          (lambda (_%rest228654%_ _%hd228655%_)
-                                            (let ((_%$e228657%_
+                                         (_%$%K229399229420%_
+                                          (lambda (_%rest229414%_ _%hd229415%_)
+                                            (let ((_%$e229417%_
                                                    (__AST-source
-                                                    _%hd228655%_)))
-                                              (if _%$e228657%_
-                                                  _%$e228657%_
-                                                  (_%lp228632%_
-                                                   _%rest228654%_))))))
-                                    (if (pair? _%$%rest228635228643%_)
-                                        (let ((_%$%hd228640228663%_
-                                               (##car _%$%rest228635228643%_))
-                                              (_%$%tl228641228665%_
-                                               (##cdr _%$%rest228635228643%_)))
-                                          (let* ((_%hd228668%_
-                                                  _%$%hd228640228663%_)
-                                                 (_%rest228670%_
-                                                  _%$%tl228641228665%_))
-                                            (_%$%K228639228660%_
-                                             _%rest228670%_
-                                             _%hd228668%_)))
-                                        (_%$%else228637228651%_))))))
-                             (_%from-context228548%_
+                                                    _%hd229415%_)))
+                                              (if _%$e229417%_
+                                                  _%$e229417%_
+                                                  (_%lp229392%_
+                                                   _%rest229414%_))))))
+                                    (if (pair? _%$%rest229395229403%_)
+                                        (let ((_%$%hd229400229423%_
+                                               (##car _%$%rest229395229403%_))
+                                              (_%$%tl229401229425%_
+                                               (##cdr _%$%rest229395229403%_)))
+                                          (let* ((_%hd229428%_
+                                                  _%$%hd229400229423%_)
+                                                 (_%rest229430%_
+                                                  _%$%tl229401229425%_))
+                                            (_%$%K229399229420%_
+                                             _%rest229430%_
+                                             _%hd229428%_)))
+                                        (_%$%else229397229411%_))))))
+                             (_%from-context229308%_
                               (lambda ()
-                                (let _%lp228554%_ ((_%rest228556%_
+                                (let _%lp229314%_ ((_%rest229316%_
                                                     (##unchecked-structure-ref
-                                                     _%self228393%_
+                                                     _%self229153%_
                                                      '4
                                                      '#f
                                                      '#f)))
-                                  (let* ((_%$%rest228557228565%_
-                                          _%rest228556%_)
-                                         (_%$%else228559228573%_
+                                  (let* ((_%$%rest229317229325%_
+                                          _%rest229316%_)
+                                         (_%$%else229319229333%_
                                           (lambda () '#f))
-                                         (_%$%K228561228619%_
-                                          (lambda (_%rest228576%_ _%hd228577%_)
-                                            (let* ((_%$%hd228578228588%_
-                                                    _%hd228577%_)
-                                                   (_%$%else228580228596%_
+                                         (_%$%K229321229379%_
+                                          (lambda (_%rest229336%_ _%hd229337%_)
+                                            (let* ((_%$%hd229338229348%_
+                                                    _%hd229337%_)
+                                                   (_%$%else229340229356%_
                                                     (lambda ()
-                                                      (_%lp228554%_
-                                                       _%rest228576%_)))
-                                                   (_%$%K228582228604%_
-                                                    (lambda (_%loc228599%_)
-                                                      (let ((_%$e228601%_
+                                                      (_%lp229314%_
+                                                       _%rest229336%_)))
+                                                   (_%$%K229342229364%_
+                                                    (lambda (_%loc229359%_)
+                                                      (let ((_%$e229361%_
                                                              (__AST-source
-                                                              _%loc228599%_)))
-                                                        (if _%$e228601%_
-                                                            _%$e228601%_
-                                                            (_%lp228554%_
-                                                             _%rest228576%_))))))
-                                              (if (pair? _%$%hd228578228588%_)
-                                                  (let ((_%$%hd228583228607%_
-                                                         (##car _%$%hd228578228588%_))
-                                                        (_%$%tl228584228609%_
-                                                         (##cdr _%$%hd228578228588%_)))
-                                                    (if (##eq? _%$%hd228583228607%_
+                                                              _%loc229359%_)))
+                                                        (if _%$e229361%_
+                                                            _%$e229361%_
+                                                            (_%lp229314%_
+                                                             _%rest229336%_))))))
+                                              (if (pair? _%$%hd229338229348%_)
+                                                  (let ((_%$%hd229343229367%_
+                                                         (##car _%$%hd229338229348%_))
+                                                        (_%$%tl229344229369%_
+                                                         (##cdr _%$%hd229338229348%_)))
+                                                    (if (##eq? _%$%hd229343229367%_
                                                                '@)
-                                                        (if (pair? _%$%tl228584228609%_)
-                                                            (let ((_%$%hd228585228612%_
+                                                        (if (pair? _%$%tl229344229369%_)
+                                                            (let ((_%$%hd229345229372%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                           (##car _%$%tl228584228609%_))
-                          (_%$%tl228586228614%_ (##cdr _%$%tl228584228609%_)))
-                      (let ((_%loc228617%_ _%$%hd228585228612%_))
-                        (if (null? _%$%tl228586228614%_)
-                            (_%$%K228582228604%_ _%loc228617%_)
-                            (_%$%else228580228596%_))))
-                    (_%$%else228580228596%_))
-                (_%$%else228580228596%_)))
+                           (##car _%$%tl229344229369%_))
+                          (_%$%tl229346229374%_ (##cdr _%$%tl229344229369%_)))
+                      (let ((_%loc229377%_ _%$%hd229345229372%_))
+                        (if (null? _%$%tl229346229374%_)
+                            (_%$%K229342229364%_ _%loc229377%_)
+                            (_%$%else229340229356%_))))
+                    (_%$%else229340229356%_))
+                (_%$%else229340229356%_)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                                  (_%$%else228580228596%_))))))
-                                    (if (pair? _%$%rest228557228565%_)
-                                        (let ((_%$%hd228562228622%_
-                                               (##car _%$%rest228557228565%_))
-                                              (_%$%tl228563228624%_
-                                               (##cdr _%$%rest228557228565%_)))
-                                          (let* ((_%hd228627%_
-                                                  _%$%hd228562228622%_)
-                                                 (_%rest228629%_
-                                                  _%$%tl228563228624%_))
-                                            (_%$%K228561228619%_
-                                             _%rest228629%_
-                                             _%hd228627%_)))
-                                        (_%$%else228559228573%_)))))))
-                      (let ((_%$e228550%_ (_%from-irritants228547%_)))
-                        (if _%$e228550%_
-                            _%$e228550%_
-                            (_%from-context228548%_)))))))
+                                                  (_%$%else229340229356%_))))))
+                                    (if (pair? _%$%rest229317229325%_)
+                                        (let ((_%$%hd229322229382%_
+                                               (##car _%$%rest229317229325%_))
+                                              (_%$%tl229323229384%_
+                                               (##cdr _%$%rest229317229325%_)))
+                                          (let* ((_%hd229387%_
+                                                  _%$%hd229322229382%_)
+                                                 (_%rest229389%_
+                                                  _%$%tl229323229384%_))
+                                            (_%$%K229321229379%_
+                                             _%rest229389%_
+                                             _%hd229387%_)))
+                                        (_%$%else229319229333%_)))))))
+                      (let ((_%$e229310%_ (_%from-irritants229307%_)))
+                        (if _%$e229310%_
+                            _%$e229310%_
+                            (_%from-context229308%_)))))))
           (##fast-call
            call-with-parameters__1
            (lambda ()
              (newline)
              (display '"*** ERROR IN ")
-             (let ((_%$e228409%_ (_%location228406%_)))
-               (if _%$e228409%_
-                   (let ((_%loc228412%_ _%$e228409%_))
-                     (##display-locat _%loc228412%_ '#t _%port228383%_))
+             (let ((_%$e229169%_ (_%location229166%_)))
+               (if _%$e229169%_
+                   (let ((_%loc229172%_ _%$e229169%_))
+                     (##display-locat _%loc229172%_ '#t _%port229143%_))
                    (display '"?")))
              (newline)
              (displayln
               '"--- Syntax Error: "
-              (##unchecked-structure-ref _%self228393%_ '2 '#f '#f))
-             (let ((_%$e228415%_
-                    (##unchecked-structure-ref _%self228393%_ '4 '#f '#f)))
-               (if _%$e228415%_
-                   (let ((_%where228418%_ _%$e228415%_))
+              (##unchecked-structure-ref _%self229153%_ '2 '#f '#f))
+             (let ((_%$e229175%_
+                    (##unchecked-structure-ref _%self229153%_ '4 '#f '#f)))
+               (if _%$e229175%_
+                   (let ((_%where229178%_ _%$e229175%_))
                      (displayln '"--- Context: ")
-                     (let _%lp228420%_ ((_%rest228422%_ _%where228418%_))
-                       (let* ((_%$%rest228423228431%_ _%rest228422%_)
-                              (_%$%else228425228439%_ (lambda () '#!void))
-                              (_%$%K228427228489%_
-                               (lambda (_%rest228442%_ _%hd228443%_)
-                                 (let* ((_%$%hd228444228454%_ _%hd228443%_)
-                                        (_%$%else228446228462%_
+                     (let _%lp229180%_ ((_%rest229182%_ _%where229178%_))
+                       (let* ((_%$%rest229183229191%_ _%rest229182%_)
+                              (_%$%else229185229199%_ (lambda () '#!void))
+                              (_%$%K229187229249%_
+                               (lambda (_%rest229202%_ _%hd229203%_)
+                                 (let* ((_%$%hd229204229214%_ _%hd229203%_)
+                                        (_%$%else229206229222%_
                                          (lambda ()
-                                           (displayln '" at " _%hd228443%_)
-                                           (_%lp228420%_ _%rest228442%_)))
-                                        (_%$%K228448228474%_
-                                         (lambda (_%ctx228465%_)
-                                           (let ((_%$e228467%_
+                                           (displayln '" at " _%hd229203%_)
+                                           (_%lp229180%_ _%rest229202%_)))
+                                        (_%$%K229208229234%_
+                                         (lambda (_%ctx229225%_)
+                                           (let ((_%$e229227%_
                                                   (__AST-source
-                                                   _%ctx228465%_)))
-                                             (if _%$e228467%_
-                                                 (let ((_%loc228470%_
-                                                        _%$e228467%_))
+                                                   _%ctx229225%_)))
+                                             (if _%$e229227%_
+                                                 (let ((_%loc229230%_
+                                                        _%$e229227%_))
                                                    (display '" at ")
                                                    (##display-locat
-                                                    _%loc228470%_
+                                                    _%loc229230%_
                                                     '#t
-                                                    _%port228383%_)
+                                                    _%port229143%_)
                                                    (newline)
-                                                   (_%lp228420%_
-                                                    _%rest228442%_))
+                                                   (_%lp229180%_
+                                                    _%rest229202%_))
                                                  (if (##structure-instance-of?
-                                                      _%ctx228465%_
+                                                      _%ctx229225%_
                                                       'AST::t)
                                                      (let ()
                                                        (display '" at ")
                                                        (__pp-syntax
-                                                        _%ctx228465%_)
-                                                       (_%lp228420%_
-                                                        _%rest228442%_))
-                                                     (_%lp228420%_
-                                                      _%rest228442%_)))))))
-                                   (if (pair? _%$%hd228444228454%_)
-                                       (let ((_%$%hd228449228477%_
-                                              (##car _%$%hd228444228454%_))
-                                             (_%$%tl228450228479%_
-                                              (##cdr _%$%hd228444228454%_)))
-                                         (if (##eq? _%$%hd228449228477%_ '@)
-                                             (if (pair? _%$%tl228450228479%_)
-                                                 (let ((_%$%hd228451228482%_
-                                                        (##car _%$%tl228450228479%_))
-                                                       (_%$%tl228452228484%_
-                                                        (##cdr _%$%tl228450228479%_)))
-                                                   (let ((_%ctx228487%_
-                                                          _%$%hd228451228482%_))
-                                                     (if (null? _%$%tl228452228484%_)
-                                                         (_%$%K228448228474%_
-                                                          _%ctx228487%_)
-                                                         (_%$%else228446228462%_))))
-                                                 (_%$%else228446228462%_))
-                                             (_%$%else228446228462%_)))
-                                       (_%$%else228446228462%_))))))
-                         (if (pair? _%$%rest228423228431%_)
-                             (let ((_%$%hd228428228492%_
-                                    (##car _%$%rest228423228431%_))
-                                   (_%$%tl228429228494%_
-                                    (##cdr _%$%rest228423228431%_)))
-                               (let* ((_%hd228497%_ _%$%hd228428228492%_)
-                                      (_%rest228499%_ _%$%tl228429228494%_))
-                                 (_%$%K228427228489%_
-                                  _%rest228499%_
-                                  _%hd228497%_)))
+                                                        _%ctx229225%_)
+                                                       (_%lp229180%_
+                                                        _%rest229202%_))
+                                                     (_%lp229180%_
+                                                      _%rest229202%_)))))))
+                                   (if (pair? _%$%hd229204229214%_)
+                                       (let ((_%$%hd229209229237%_
+                                              (##car _%$%hd229204229214%_))
+                                             (_%$%tl229210229239%_
+                                              (##cdr _%$%hd229204229214%_)))
+                                         (if (##eq? _%$%hd229209229237%_ '@)
+                                             (if (pair? _%$%tl229210229239%_)
+                                                 (let ((_%$%hd229211229242%_
+                                                        (##car _%$%tl229210229239%_))
+                                                       (_%$%tl229212229244%_
+                                                        (##cdr _%$%tl229210229239%_)))
+                                                   (let ((_%ctx229247%_
+                                                          _%$%hd229211229242%_))
+                                                     (if (null? _%$%tl229212229244%_)
+                                                         (_%$%K229208229234%_
+                                                          _%ctx229247%_)
+                                                         (_%$%else229206229222%_))))
+                                                 (_%$%else229206229222%_))
+                                             (_%$%else229206229222%_)))
+                                       (_%$%else229206229222%_))))))
+                         (if (pair? _%$%rest229183229191%_)
+                             (let ((_%$%hd229188229252%_
+                                    (##car _%$%rest229183229191%_))
+                                   (_%$%tl229189229254%_
+                                    (##cdr _%$%rest229183229191%_)))
+                               (let* ((_%hd229257%_ _%$%hd229188229252%_)
+                                      (_%rest229259%_ _%$%tl229189229254%_))
+                                 (_%$%K229187229249%_
+                                  _%rest229259%_
+                                  _%hd229257%_)))
                              '#!void))))
                    '#!void))
-             (let* ((_%$%self.irritants228500228508%_
-                     (##unchecked-structure-ref _%self228393%_ '3 '#f '#f))
-                    (_%$%else228502228516%_ (lambda () '#!void))
-                    (_%$%K228504228529%_
-                     (lambda (_%rest228519%_ _%stx228520%_)
+             (let* ((_%$%self.irritants229260229268%_
+                     (##unchecked-structure-ref _%self229153%_ '3 '#f '#f))
+                    (_%$%else229262229276%_ (lambda () '#!void))
+                    (_%$%K229264229289%_
+                     (lambda (_%rest229279%_ _%stx229280%_)
                        (display '"... form:   ")
-                       (__pp-syntax _%stx228520%_)
+                       (__pp-syntax _%stx229280%_)
                        (for-each
-                        (lambda (_%detail228522%_)
+                        (lambda (_%detail229282%_)
                           (display '"... detail: ")
-                          (##write (__AST->datum _%detail228522%_))
-                          (let ((_%$e228524%_ (__AST-source _%detail228522%_)))
-                            (if _%$e228524%_
-                                (let ((_%loc228527%_ _%$e228524%_))
+                          (##write (__AST->datum _%detail229282%_))
+                          (let ((_%$e229284%_ (__AST-source _%detail229282%_)))
+                            (if _%$e229284%_
+                                (let ((_%loc229287%_ _%$e229284%_))
                                   (display '" at ")
                                   (##display-locat
-                                   _%loc228527%_
+                                   _%loc229287%_
                                    '#t
-                                   _%port228383%_))
+                                   _%port229143%_))
                                 '#!void))
                           (newline))
-                        _%rest228519%_))))
-               (if (pair? _%$%self.irritants228500228508%_)
-                   (let ((_%$%hd228505228532%_
-                          (##car _%$%self.irritants228500228508%_))
-                         (_%$%tl228506228534%_
-                          (##cdr _%$%self.irritants228500228508%_)))
-                     (let* ((_%stx228537%_ _%$%hd228505228532%_)
-                            (_%rest228539%_ _%$%tl228506228534%_))
-                       (_%$%K228504228529%_ _%rest228539%_ _%stx228537%_)))
+                        _%rest229279%_))))
+               (if (pair? _%$%self.irritants229260229268%_)
+                   (let ((_%$%hd229265229292%_
+                          (##car _%$%self.irritants229260229268%_))
+                         (_%$%tl229266229294%_
+                          (##cdr _%$%self.irritants229260229268%_)))
+                     (let* ((_%stx229297%_ _%$%hd229265229292%_)
+                            (_%rest229299%_ _%$%tl229266229294%_))
+                       (_%$%K229264229289%_ _%rest229299%_ _%stx229297%_)))
                    '#!void))
              (if __DEBUG
-                 (let ((_%$%cont228540228542%_
-                        (##unchecked-structure-ref _%self228393%_ '1 '#f '#f)))
-                   (if _%$%cont228540228542%_
-                       (let ((_%cont228544%_ _%$%cont228540228542%_))
+                 (let ((_%$%cont229300229302%_
+                        (##unchecked-structure-ref _%self229153%_ '1 '#f '#f)))
+                   (if _%$%cont229300229302%_
+                       (let ((_%cont229304%_ _%$%cont229300229302%_))
                          (display '"--- continuation backtrace:")
                          (newline)
-                         (display-continuation-backtrace _%cont228544%_))
+                         (display-continuation-backtrace _%cont229304%_))
                        '#f))
                  '#!void))
            current-output-port
-           _%port228383%_)))))
+           _%port229143%_)))))
   (##fast-call
    bind-method!__%
    SyntaxError::t
    'display-exception
    SyntaxError::display-exception
    '#f)
-  (let* ((_%klass228246%_ SyntaxError::t)
-         (_%klass228253%_
-          (let ((_%val228250%_ _%klass228246%_)) _%val228250%_)))
-    (##fast-call __seal-class! _%klass228253%_))
+  (let* ((_%klass229007%_ SyntaxError::t)
+         (_%klass229014%_
+          (let ((_%val229011%_ _%klass229007%_)) _%val229011%_)))
+    (##fast-call __seal-class! _%klass229014%_))
   (define make-syntax-error
-    (lambda (_%message228239%_
-             _%irritants228240%_
-             _%where228241%_
-             _%context228242%_
-             _%marks228243%_
-             _%phi228244%_)
-      (let ((__obj228730
+    (lambda (_%message229000%_
+             _%irritants229001%_
+             _%where229002%_
+             _%context229003%_
+             _%marks229004%_
+             _%phi229005%_)
+      (let ((__obj229493
              (##structure SyntaxError::t '#f '#f '#f '#f '#f '#f '#f)))
-        (##unchecked-structure-set! __obj228730 _%message228239%_ '2 '#f '#f)
-        (##unchecked-structure-set! __obj228730 _%irritants228240%_ '3 '#f '#f)
-        (##unchecked-structure-set! __obj228730 _%where228241%_ '4 '#f '#f)
-        (##unchecked-structure-set! __obj228730 _%context228242%_ '5 '#f '#f)
-        (##unchecked-structure-set! __obj228730 _%marks228243%_ '7 '#f '#f)
-        (##unchecked-structure-set! __obj228730 _%phi228244%_ '6 '#f '#f)
-        __obj228730)))
+        (##unchecked-structure-set! __obj229493 _%message229000%_ '2 '#f '#f)
+        (##unchecked-structure-set! __obj229493 _%irritants229001%_ '3 '#f '#f)
+        (##unchecked-structure-set! __obj229493 _%where229002%_ '4 '#f '#f)
+        (##unchecked-structure-set! __obj229493 _%context229003%_ '5 '#f '#f)
+        (##unchecked-structure-set! __obj229493 _%marks229004%_ '7 '#f '#f)
+        (##unchecked-structure-set! __obj229493 _%phi229005%_ '6 '#f '#f)
+        __obj229493)))
   (define syntax-error? SyntaxError?))

@@ -1,18 +1,18 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |[1]#_g180427_|
+  (define |[1]#_g180660_|
     (gx#core-deserialize-mark
-     '(0 (x . _%x175878%_))
+     '(0 (x . _%x176111%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180428_|
+  (define |[1]#_g180661_|
     (##structure
      gx#syntax-quote::t
      'x
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180427_|)
+     (list |[1]#_g180660_|)
      #f))
-  (define |[1]#_g180429_|
+  (define |[1]#_g180662_|
     (##structure
      gx#syntax-quote::t
      'required
@@ -20,35 +20,35 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g180430_|
+  (define |[1]#_g180663_|
     (##structure
      gx#syntax-quote::t
      ':boolean
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180427_|)
+     (list |[1]#_g180660_|)
      #f))
-  (define |[1]#_g180431_|
+  (define |[1]#_g180664_|
     (gx#core-deserialize-mark
-     '(0 (x . _%x175865%_))
+     '(0 (x . _%x176098%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180432_|
+  (define |[1]#_g180665_|
     (##structure
      gx#syntax-quote::t
      'x
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180431_|)
+     (list |[1]#_g180664_|)
      #f))
-  (define |[1]#_g180433_|
+  (define |[1]#_g180666_|
     (##structure
      gx#syntax-quote::t
      ':boolean
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180431_|)
+     (list |[1]#_g180664_|)
      #f))
-  (define |[1]#_g180434_|
+  (define |[1]#_g180667_|
     (##structure
      gx#syntax-quote::t
      'R
@@ -56,7 +56,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g180435_|
+  (define |[1]#_g180668_|
     (##structure
      gx#syntax-quote::t
      'I
@@ -64,7 +64,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g180436_|
+  (define |[1]#_g180669_|
     (##structure
      gx#syntax-quote::t
      'T
@@ -72,7 +72,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g180437_|
+  (define |[1]#_g180670_|
     (##structure
      gx#syntax-quote::t
      'T1
@@ -80,7 +80,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g180438_|
+  (define |[1]#_g180671_|
     (##structure
      gx#syntax-quote::t
      'T2
@@ -88,7 +88,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g180439_|
+  (define |[1]#_g180672_|
     (##structure
      gx#syntax-quote::t
      'T3
@@ -96,7 +96,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g180440_|
+  (define |[1]#_g180673_|
     (##structure
      gx#syntax-quote::t
      '...
@@ -104,848 +104,848 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |[1]#_g180441_|
+  (define |[1]#_g180674_|
     (gx#core-deserialize-mark
      '(0
-       (K . _%K171755%_)
-       (lst . _%lst171764%_)
-       (on-miss . _%on-miss171766%_)
-       (key . _%key171762%_)
-       (D . _%D171759%_)
-       (default . _%default171833%_)
-       (V . _%V171757%_))
+       (D . _%D171992%_)
+       (on-miss . _%on-miss171999%_)
+       (lst . _%lst171997%_)
+       (default . _%default172066%_)
+       (K . _%K171988%_)
+       (V . _%V171990%_)
+       (key . _%key171995%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180442_|
+  (define |[1]#_g180675_|
     (##structure
      gx#syntax-quote::t
      'K
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180443_|
+  (define |[1]#_g180676_|
     (##structure
      gx#syntax-quote::t
      'V
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180444_|
+  (define |[1]#_g180677_|
     (##structure
      gx#syntax-quote::t
      'D
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180445_|
+  (define |[1]#_g180678_|
     (##structure
      gx#syntax-quote::t
      'key
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180446_|
+  (define |[1]#_g180679_|
     (##structure
      gx#syntax-quote::t
      'lst
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180447_|
+  (define |[1]#_g180680_|
     (##structure
      gx#syntax-quote::t
      ':^
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180448_|
+  (define |[1]#_g180681_|
     (##structure
      gx#syntax-quote::t
      'AList
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180449_|
+  (define |[1]#_g180682_|
     (##structure
      gx#syntax-quote::t
      'default
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180450_|
+  (define |[1]#_g180683_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180451_|
+  (define |[1]#_g180684_|
     (##structure
      gx#syntax-quote::t
      'U
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180452_|
+  (define |[1]#_g180685_|
     (##structure
      gx#syntax-quote::t
      'Maybe
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180453_|
+  (define |[1]#_g180686_|
     (##structure
      gx#syntax-quote::t
      'on-miss
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180454_|
+  (define |[1]#_g180687_|
     (##structure
      gx#syntax-quote::t
      'Fn
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180441_|)
+     (list |[1]#_g180674_|)
      #f))
-  (define |[1]#_g180455_|
+  (define |[1]#_g180688_|
     (gx#core-deserialize-mark
      '(0
-       (K . _%K171650%_)
-       (lst . _%lst171659%_)
-       (on-miss . _%on-miss171661%_)
-       (key . _%key171657%_)
-       (D . _%D171654%_)
-       (default . _%default171728%_)
-       (V . _%V171652%_))
+       (D . _%D171887%_)
+       (on-miss . _%on-miss171894%_)
+       (lst . _%lst171892%_)
+       (default . _%default171961%_)
+       (K . _%K171883%_)
+       (V . _%V171885%_)
+       (key . _%key171890%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180456_|
+  (define |[1]#_g180689_|
     (##structure
      gx#syntax-quote::t
      'K
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180457_|
+  (define |[1]#_g180690_|
     (##structure
      gx#syntax-quote::t
      'V
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180458_|
+  (define |[1]#_g180691_|
     (##structure
      gx#syntax-quote::t
      'D
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180459_|
+  (define |[1]#_g180692_|
     (##structure
      gx#syntax-quote::t
      'key
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180460_|
+  (define |[1]#_g180693_|
     (##structure
      gx#syntax-quote::t
      'lst
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180461_|
+  (define |[1]#_g180694_|
     (##structure
      gx#syntax-quote::t
      ':^
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180462_|
+  (define |[1]#_g180695_|
     (##structure
      gx#syntax-quote::t
      'AList
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180463_|
+  (define |[1]#_g180696_|
     (##structure
      gx#syntax-quote::t
      'default
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180464_|
+  (define |[1]#_g180697_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180465_|
+  (define |[1]#_g180698_|
     (##structure
      gx#syntax-quote::t
      'U
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180466_|
+  (define |[1]#_g180699_|
     (##structure
      gx#syntax-quote::t
      'Maybe
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180467_|
+  (define |[1]#_g180700_|
     (##structure
      gx#syntax-quote::t
      'on-miss
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180468_|
+  (define |[1]#_g180701_|
     (##structure
      gx#syntax-quote::t
      'Fn
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180455_|)
+     (list |[1]#_g180688_|)
      #f))
-  (define |[1]#_g180469_|
+  (define |[1]#_g180702_|
     (gx#core-deserialize-mark
      '(0
-       (K . _%K171545%_)
-       (lst . _%lst171554%_)
-       (on-miss . _%on-miss171556%_)
-       (key . _%key171552%_)
-       (D . _%D171549%_)
-       (default . _%default171623%_)
-       (V . _%V171547%_))
+       (D . _%D171782%_)
+       (on-miss . _%on-miss171789%_)
+       (lst . _%lst171787%_)
+       (default . _%default171856%_)
+       (K . _%K171778%_)
+       (V . _%V171780%_)
+       (key . _%key171785%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180470_|
+  (define |[1]#_g180703_|
     (##structure
      gx#syntax-quote::t
      'K
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180471_|
+  (define |[1]#_g180704_|
     (##structure
      gx#syntax-quote::t
      'V
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180472_|
+  (define |[1]#_g180705_|
     (##structure
      gx#syntax-quote::t
      'D
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180473_|
+  (define |[1]#_g180706_|
     (##structure
      gx#syntax-quote::t
      'key
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180474_|
+  (define |[1]#_g180707_|
     (##structure
      gx#syntax-quote::t
      'lst
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180475_|
+  (define |[1]#_g180708_|
     (##structure
      gx#syntax-quote::t
      ':^
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180476_|
+  (define |[1]#_g180709_|
     (##structure
      gx#syntax-quote::t
      'AList
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180477_|
+  (define |[1]#_g180710_|
     (##structure
      gx#syntax-quote::t
      'default
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180478_|
+  (define |[1]#_g180711_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180479_|
+  (define |[1]#_g180712_|
     (##structure
      gx#syntax-quote::t
      'U
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180480_|
+  (define |[1]#_g180713_|
     (##structure
      gx#syntax-quote::t
      'Maybe
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180481_|
+  (define |[1]#_g180714_|
     (##structure
      gx#syntax-quote::t
      'on-miss
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180482_|
+  (define |[1]#_g180715_|
     (##structure
      gx#syntax-quote::t
      'Fn
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180469_|)
+     (list |[1]#_g180702_|)
      #f))
-  (define |[1]#_g180483_|
+  (define |[1]#_g180716_|
     (gx#core-deserialize-mark
      '(0
-       (K . _%K171299%_)
-       (lst . _%lst171308%_)
-       (on-miss . _%on-miss171310%_)
-       (key . _%key171306%_)
-       (D . _%D171303%_)
-       (default . _%default171471%_)
-       (V . _%V171301%_))
+       (D . _%D171536%_)
+       (on-miss . _%on-miss171543%_)
+       (lst . _%lst171541%_)
+       (default . _%default171704%_)
+       (K . _%K171532%_)
+       (V . _%V171534%_)
+       (key . _%key171539%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180484_|
+  (define |[1]#_g180717_|
     (##structure
      gx#syntax-quote::t
      'K
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180485_|
+  (define |[1]#_g180718_|
     (##structure
      gx#syntax-quote::t
      'V
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180486_|
+  (define |[1]#_g180719_|
     (##structure
      gx#syntax-quote::t
      'D
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180487_|
+  (define |[1]#_g180720_|
     (##structure
      gx#syntax-quote::t
      'key
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180488_|
+  (define |[1]#_g180721_|
     (##structure
      gx#syntax-quote::t
      'lst
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180489_|
+  (define |[1]#_g180722_|
     (##structure
      gx#syntax-quote::t
      ':^
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180490_|
+  (define |[1]#_g180723_|
     (##structure
      gx#syntax-quote::t
      'PList
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180491_|
+  (define |[1]#_g180724_|
     (##structure
      gx#syntax-quote::t
      'default
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180492_|
+  (define |[1]#_g180725_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180493_|
+  (define |[1]#_g180726_|
     (##structure
      gx#syntax-quote::t
      'U
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180494_|
+  (define |[1]#_g180727_|
     (##structure
      gx#syntax-quote::t
      'Maybe
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180495_|
+  (define |[1]#_g180728_|
     (##structure
      gx#syntax-quote::t
      'on-miss
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180496_|
+  (define |[1]#_g180729_|
     (##structure
      gx#syntax-quote::t
      'Fn
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180483_|)
+     (list |[1]#_g180716_|)
      #f))
-  (define |[1]#_g180497_|
+  (define |[1]#_g180730_|
     (gx#core-deserialize-mark
      '(0
-       (K . _%K171053%_)
-       (lst . _%lst171062%_)
-       (on-miss . _%on-miss171064%_)
-       (key . _%key171060%_)
-       (D . _%D171057%_)
-       (default . _%default171225%_)
-       (V . _%V171055%_))
+       (D . _%D171290%_)
+       (on-miss . _%on-miss171297%_)
+       (lst . _%lst171295%_)
+       (default . _%default171458%_)
+       (K . _%K171286%_)
+       (V . _%V171288%_)
+       (key . _%key171293%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180498_|
+  (define |[1]#_g180731_|
     (##structure
      gx#syntax-quote::t
      'K
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180499_|
+  (define |[1]#_g180732_|
     (##structure
      gx#syntax-quote::t
      'V
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180500_|
+  (define |[1]#_g180733_|
     (##structure
      gx#syntax-quote::t
      'D
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180501_|
+  (define |[1]#_g180734_|
     (##structure
      gx#syntax-quote::t
      'key
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180502_|
+  (define |[1]#_g180735_|
     (##structure
      gx#syntax-quote::t
      'lst
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180503_|
+  (define |[1]#_g180736_|
     (##structure
      gx#syntax-quote::t
      ':^
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180504_|
+  (define |[1]#_g180737_|
     (##structure
      gx#syntax-quote::t
      'PList
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180505_|
+  (define |[1]#_g180738_|
     (##structure
      gx#syntax-quote::t
      'default
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180506_|
+  (define |[1]#_g180739_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180507_|
+  (define |[1]#_g180740_|
     (##structure
      gx#syntax-quote::t
      'U
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180508_|
+  (define |[1]#_g180741_|
     (##structure
      gx#syntax-quote::t
      'Maybe
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180509_|
+  (define |[1]#_g180742_|
     (##structure
      gx#syntax-quote::t
      'on-miss
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180510_|
+  (define |[1]#_g180743_|
     (##structure
      gx#syntax-quote::t
      'Fn
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180497_|)
+     (list |[1]#_g180730_|)
      #f))
-  (define |[1]#_g180511_|
+  (define |[1]#_g180744_|
     (gx#core-deserialize-mark
      '(0
-       (K . _%K170807%_)
-       (lst . _%lst170816%_)
-       (on-miss . _%on-miss170818%_)
-       (key . _%key170814%_)
-       (D . _%D170811%_)
-       (default . _%default170979%_)
-       (V . _%V170809%_))
+       (D . _%D171044%_)
+       (on-miss . _%on-miss171051%_)
+       (lst . _%lst171049%_)
+       (default . _%default171212%_)
+       (K . _%K171040%_)
+       (V . _%V171042%_)
+       (key . _%key171047%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180512_|
+  (define |[1]#_g180745_|
     (##structure
      gx#syntax-quote::t
      'K
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180513_|
+  (define |[1]#_g180746_|
     (##structure
      gx#syntax-quote::t
      'V
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180514_|
+  (define |[1]#_g180747_|
     (##structure
      gx#syntax-quote::t
      'D
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180515_|
+  (define |[1]#_g180748_|
     (##structure
      gx#syntax-quote::t
      'key
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180516_|
+  (define |[1]#_g180749_|
     (##structure
      gx#syntax-quote::t
      'lst
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180517_|
+  (define |[1]#_g180750_|
     (##structure
      gx#syntax-quote::t
      ':^
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180518_|
+  (define |[1]#_g180751_|
     (##structure
      gx#syntax-quote::t
      'PList
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180519_|
+  (define |[1]#_g180752_|
     (##structure
      gx#syntax-quote::t
      'default
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180520_|
+  (define |[1]#_g180753_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180521_|
+  (define |[1]#_g180754_|
     (##structure
      gx#syntax-quote::t
      'U
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180522_|
+  (define |[1]#_g180755_|
     (##structure
      gx#syntax-quote::t
      'Maybe
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180523_|
+  (define |[1]#_g180756_|
     (##structure
      gx#syntax-quote::t
      'on-miss
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180524_|
+  (define |[1]#_g180757_|
     (##structure
      gx#syntax-quote::t
      'Fn
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180511_|)
+     (list |[1]#_g180744_|)
      #f))
-  (define |[1]#_g180525_|
+  (define |[1]#_g180758_|
     (gx#core-deserialize-mark
      '(0
-       (rest . _%rest170581%_)
-       (r . _%r170583%_)
-       (lst . _%lst170558%_)
-       (T . _%T170553%_)
-       (hd . _%hd170605%_)
-       (lp . _%lp170578%_)
-       (el . _%el170556%_))
+       (r . _%r170816%_)
+       (T . _%T170786%_)
+       (el . _%el170789%_)
+       (lp . _%lp170811%_)
+       (hd . _%hd170838%_)
+       (lst . _%lst170791%_)
+       (rest . _%rest170814%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180526_|
+  (define |[1]#_g180759_|
     (##structure
      gx#syntax-quote::t
      'T
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180525_|)
+     (list |[1]#_g180758_|)
      #f))
-  (define |[1]#_g180527_|
+  (define |[1]#_g180760_|
     (##structure
      gx#syntax-quote::t
      'el
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180525_|)
+     (list |[1]#_g180758_|)
      #f))
-  (define |[1]#_g180528_|
+  (define |[1]#_g180761_|
     (##structure
      gx#syntax-quote::t
      'lst
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180525_|)
+     (list |[1]#_g180758_|)
      #f))
-  (define |[1]#_g180529_|
+  (define |[1]#_g180762_|
     (##structure
      gx#syntax-quote::t
      ':^
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180525_|)
+     (list |[1]#_g180758_|)
      #f))
-  (define |[1]#_g180530_|
+  (define |[1]#_g180763_|
     (##structure
      gx#syntax-quote::t
      'List
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180525_|)
+     (list |[1]#_g180758_|)
      #f))
-  (define |[1]#_g180531_|
+  (define |[1]#_g180764_|
     (gx#core-deserialize-mark
      '(0
-       (rest . _%rest170488%_)
-       (r . _%r170490%_)
-       (lst . _%lst170465%_)
-       (T . _%T170460%_)
-       (hd . _%hd170512%_)
-       (lp . _%lp170485%_)
-       (el . _%el170463%_))
+       (r . _%r170723%_)
+       (T . _%T170693%_)
+       (el . _%el170696%_)
+       (lp . _%lp170718%_)
+       (hd . _%hd170745%_)
+       (lst . _%lst170698%_)
+       (rest . _%rest170721%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180532_|
+  (define |[1]#_g180765_|
     (##structure
      gx#syntax-quote::t
      'T
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180531_|)
+     (list |[1]#_g180764_|)
      #f))
-  (define |[1]#_g180533_|
+  (define |[1]#_g180766_|
     (##structure
      gx#syntax-quote::t
      'el
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180531_|)
+     (list |[1]#_g180764_|)
      #f))
-  (define |[1]#_g180534_|
+  (define |[1]#_g180767_|
     (##structure
      gx#syntax-quote::t
      'lst
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180531_|)
+     (list |[1]#_g180764_|)
      #f))
-  (define |[1]#_g180535_|
+  (define |[1]#_g180768_|
     (##structure
      gx#syntax-quote::t
      ':^
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180531_|)
+     (list |[1]#_g180764_|)
      #f))
-  (define |[1]#_g180536_|
+  (define |[1]#_g180769_|
     (##structure
      gx#syntax-quote::t
      'List
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180531_|)
+     (list |[1]#_g180764_|)
      #f))
-  (define |[1]#_g180537_|
+  (define |[1]#_g180770_|
     (gx#core-deserialize-mark
      '(0
-       (rest . _%rest170395%_)
-       (r . _%r170397%_)
-       (lst . _%lst170372%_)
-       (T . _%T170367%_)
-       (hd . _%hd170419%_)
-       (lp . _%lp170392%_)
-       (el . _%el170370%_))
+       (r . _%r170630%_)
+       (T . _%T170600%_)
+       (el . _%el170603%_)
+       (lp . _%lp170625%_)
+       (hd . _%hd170652%_)
+       (lst . _%lst170605%_)
+       (rest . _%rest170628%_))
      (gx#current-expander-context)))
-  (define |[1]#_g180538_|
+  (define |[1]#_g180771_|
     (##structure
      gx#syntax-quote::t
      'T
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180537_|)
+     (list |[1]#_g180770_|)
      #f))
-  (define |[1]#_g180539_|
+  (define |[1]#_g180772_|
     (##structure
      gx#syntax-quote::t
      'el
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180537_|)
+     (list |[1]#_g180770_|)
      #f))
-  (define |[1]#_g180540_|
+  (define |[1]#_g180773_|
     (##structure
      gx#syntax-quote::t
      'lst
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180537_|)
+     (list |[1]#_g180770_|)
      #f))
-  (define |[1]#_g180541_|
+  (define |[1]#_g180774_|
     (##structure
      gx#syntax-quote::t
      ':^
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180537_|)
+     (list |[1]#_g180770_|)
      #f))
-  (define |[1]#_g180542_|
+  (define |[1]#_g180775_|
     (##structure
      gx#syntax-quote::t
      'List
      #f
      (gx#current-expander-context)
-     (list |[1]#_g180537_|)
+     (list |[1]#_g180770_|)
      #f))
   (begin
     (define gerbil/runtime/util~0~types#displayln
@@ -1030,74 +1030,74 @@
        'lambda))
     (define gerbil/runtime/util~0~types#u8?
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |[1]#_g180428_| 'x)
-                               |[1]#_g180429_|
+       (list (list (list (list (gx#datum->syntax |[1]#_g180661_| 'x)
+                               |[1]#_g180662_|
                                '#f
                                '()))
-                   |[1]#_g180430_|))
+                   |[1]#_g180663_|))
        '#f
        'lambda))
     (define gerbil/runtime/util~0~types#s8?
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |[1]#_g180428_| 'x)
-                               |[1]#_g180429_|
+       (list (list (list (list (gx#datum->syntax |[1]#_g180661_| 'x)
+                               |[1]#_g180662_|
                                '#f
                                '()))
-                   |[1]#_g180430_|))
+                   |[1]#_g180663_|))
        '#f
        'lambda))
     (define gerbil/runtime/util~0~types#u16?
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |[1]#_g180428_| 'x)
-                               |[1]#_g180429_|
+       (list (list (list (list (gx#datum->syntax |[1]#_g180661_| 'x)
+                               |[1]#_g180662_|
                                '#f
                                '()))
-                   |[1]#_g180430_|))
+                   |[1]#_g180663_|))
        '#f
        'lambda))
     (define gerbil/runtime/util~0~types#s16?
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |[1]#_g180428_| 'x)
-                               |[1]#_g180429_|
+       (list (list (list (list (gx#datum->syntax |[1]#_g180661_| 'x)
+                               |[1]#_g180662_|
                                '#f
                                '()))
-                   |[1]#_g180430_|))
+                   |[1]#_g180663_|))
        '#f
        'lambda))
     (define gerbil/runtime/util~0~types#u32?
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |[1]#_g180432_| 'x)
-                               |[1]#_g180429_|
+       (list (list (list (list (gx#datum->syntax |[1]#_g180665_| 'x)
+                               |[1]#_g180662_|
                                '#f
                                '()))
-                   |[1]#_g180433_|))
+                   |[1]#_g180666_|))
        '#f
        'lambda))
     (define gerbil/runtime/util~0~types#s32?
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |[1]#_g180432_| 'x)
-                               |[1]#_g180429_|
+       (list (list (list (list (gx#datum->syntax |[1]#_g180665_| 'x)
+                               |[1]#_g180662_|
                                '#f
                                '()))
-                   |[1]#_g180433_|))
+                   |[1]#_g180666_|))
        '#f
        'lambda))
     (define gerbil/runtime/util~0~types#u64?
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |[1]#_g180432_| 'x)
-                               |[1]#_g180429_|
+       (list (list (list (list (gx#datum->syntax |[1]#_g180665_| 'x)
+                               |[1]#_g180662_|
                                '#f
                                '()))
-                   |[1]#_g180433_|))
+                   |[1]#_g180666_|))
        '#f
        'lambda))
     (define gerbil/runtime/util~0~types#s64?
       (gerbil/core/contract~TypeInfo#restore-signature
-       (list (list (list (list (gx#datum->syntax |[1]#_g180432_| 'x)
-                               |[1]#_g180429_|
+       (list (list (list (list (gx#datum->syntax |[1]#_g180665_| 'x)
+                               |[1]#_g180662_|
                                '#f
                                '()))
-                   |[1]#_g180433_|))
+                   |[1]#_g180666_|))
        '#f
        'lambda))
     (define gerbil/runtime/util~0~types#pair-or-null?
@@ -1122,7 +1122,7 @@
        'lambda))
     (define gerbil/runtime/util~0~types#__foldl1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180435_| |[1]#_g180436_|)
+       (list |[1]#_g180667_| |[1]#_g180668_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T (U I R)) R)))
             (iv required #f (: I))
@@ -1132,7 +1132,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#foldl1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180435_| |[1]#_g180436_|)
+       (list |[1]#_g180667_| |[1]#_g180668_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T (U I R)) R)))
             (iv required #f (: I))
@@ -1142,7 +1142,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__foldl2
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180435_| |[1]#_g180437_| |[1]#_g180438_|)
+       (list |[1]#_g180667_| |[1]#_g180668_| |[1]#_g180670_| |[1]#_g180671_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2 (U I R)) R)))
             (iv required #f (: I))
@@ -1153,7 +1153,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#foldl2
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180435_| |[1]#_g180437_| |[1]#_g180438_|)
+       (list |[1]#_g180667_| |[1]#_g180668_| |[1]#_g180670_| |[1]#_g180671_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2 (U I R)) R)))
             (iv required #f (: I))
@@ -1164,12 +1164,12 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__foldl__case0
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180435_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180668_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 (U I R)) R)))
             (iv required #f (: I))
@@ -1179,12 +1179,12 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#foldl__case0
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180435_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180668_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 (U I R)) R)))
             (iv required #f (: I))
@@ -1194,12 +1194,12 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__foldl__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180435_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180668_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2 (U I R)) R)))
             (iv required #f (: I))
@@ -1210,12 +1210,12 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#foldl__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180435_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180668_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2 (U I R)) R)))
             (iv required #f (: I))
@@ -1226,13 +1226,13 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#foldl
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180435_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|
-             |[1]#_g180440_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180668_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|
+             |[1]#_g180673_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 (U I R)) R)))
             (iv required #f (: I))
@@ -1262,7 +1262,7 @@
        'lambda))
     (define gerbil/runtime/util~0~types#__foldr1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180435_| |[1]#_g180436_|)
+       (list |[1]#_g180667_| |[1]#_g180668_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T (U I R)) R)))
             (iv required #f (: I))
@@ -1272,7 +1272,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#foldr1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180435_| |[1]#_g180436_|)
+       (list |[1]#_g180667_| |[1]#_g180668_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T (U I R)) R)))
             (iv required #f (: I))
@@ -1282,7 +1282,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__foldr2
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180435_| |[1]#_g180437_| |[1]#_g180438_|)
+       (list |[1]#_g180667_| |[1]#_g180668_| |[1]#_g180670_| |[1]#_g180671_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2 (U I R)) R)))
             (iv required #f (: I))
@@ -1293,7 +1293,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#foldr2
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180435_| |[1]#_g180437_| |[1]#_g180438_|)
+       (list |[1]#_g180667_| |[1]#_g180668_| |[1]#_g180670_| |[1]#_g180671_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2 (U I R)) R)))
             (iv required #f (: I))
@@ -1304,12 +1304,12 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__foldr__case0
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180435_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180668_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 (U I R)) R)))
             (iv required #f (: I))
@@ -1319,12 +1319,12 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#foldr__case0
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180435_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180668_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 (U I R)) R)))
             (iv required #f (: I))
@@ -1334,12 +1334,12 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__foldr__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180435_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180668_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2 (U I R)) R)))
             (iv required #f (: I))
@@ -1350,12 +1350,12 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#foldr__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180435_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180668_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2 (U I R)) R)))
             (iv required #f (: I))
@@ -1366,13 +1366,13 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#foldr
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180435_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|
-             |[1]#_g180440_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180668_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|
+             |[1]#_g180673_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 (U I R)) R)))
             (iv required #f (: I))
@@ -1515,7 +1515,7 @@
        'lambda))
     (define gerbil/runtime/util~0~types#__andmap1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180436_|)
+       (list |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T) :t))) (lst required #f (:^ (List T))))
            :boolean))
@@ -1523,7 +1523,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#andmap1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180436_|)
+       (list |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T) :t))) (lst required #f (:^ (List T))))
            :boolean))
@@ -1531,7 +1531,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__andmap2
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180437_| |[1]#_g180438_|)
+       (list |[1]#_g180670_| |[1]#_g180671_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) :t)))
             (lst1 required #f (:^ (List T1)))
@@ -1541,7 +1541,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#andmap2
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180437_| |[1]#_g180438_|)
+       (list |[1]#_g180670_| |[1]#_g180671_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) :t)))
             (lst1 required #f (:^ (List T1)))
@@ -1551,7 +1551,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__andmap__case0
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180437_| |[1]#_g180438_| |[1]#_g180439_| |[1]#_g180436_|)
+       (list |[1]#_g180670_| |[1]#_g180671_| |[1]#_g180672_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1) :t))) (lst required #f (:^ (List T1))))
            :boolean))
@@ -1559,7 +1559,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#andmap__case0
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180437_| |[1]#_g180438_| |[1]#_g180439_| |[1]#_g180436_|)
+       (list |[1]#_g180670_| |[1]#_g180671_| |[1]#_g180672_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1) :t))) (lst required #f (:^ (List T1))))
            :boolean))
@@ -1567,7 +1567,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__andmap__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180437_| |[1]#_g180438_| |[1]#_g180439_| |[1]#_g180436_|)
+       (list |[1]#_g180670_| |[1]#_g180671_| |[1]#_g180672_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) :t)))
             (lst1 required #f (:^ (List T1)))
@@ -1577,7 +1577,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#andmap__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180437_| |[1]#_g180438_| |[1]#_g180439_| |[1]#_g180436_|)
+       (list |[1]#_g180670_| |[1]#_g180671_| |[1]#_g180672_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) :t)))
             (lst1 required #f (:^ (List T1)))
@@ -1587,11 +1587,11 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#andmap
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|
-             |[1]#_g180440_|)
+       (list |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|
+             |[1]#_g180673_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1) :t))) (lst required #f (:^ (List T1))))
            :boolean)
@@ -1614,7 +1614,7 @@
        'lambda))
     (define gerbil/runtime/util~0~types#__ormap1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180436_|)
+       (list |[1]#_g180667_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T) R))) (lst required #f (:^ (List T))))
            (Maybe R)))
@@ -1622,7 +1622,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#ormap1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180436_|)
+       (list |[1]#_g180667_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T) R))) (lst required #f (:^ (List T))))
            (Maybe R)))
@@ -1630,7 +1630,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__ormap2
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180437_| |[1]#_g180438_|)
+       (list |[1]#_g180667_| |[1]#_g180670_| |[1]#_g180671_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) R)))
             (lst1 required #f (:^ (List T1)))
@@ -1640,7 +1640,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#ormap2
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180437_| |[1]#_g180438_|)
+       (list |[1]#_g180667_| |[1]#_g180670_| |[1]#_g180671_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) R)))
             (lst1 required #f (:^ (List T1)))
@@ -1650,11 +1650,11 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__ormap__case0
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1) R))) (lst required #f (:^ (List T1))))
            (Maybe R)))
@@ -1662,11 +1662,11 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#ormap__case0
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1) R))) (lst required #f (:^ (List T1))))
            (Maybe R)))
@@ -1674,11 +1674,11 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__ormap__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) R)))
             (lst1 required #f (:^ (List T1)))
@@ -1688,11 +1688,11 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#ormap__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) R)))
             (lst1 required #f (:^ (List T1)))
@@ -1702,12 +1702,12 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#ormap
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|
-             |[1]#_g180440_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|
+             |[1]#_g180673_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1) R))) (lst required #f (:^ (List T1))))
            (Maybe R))
@@ -1730,7 +1730,7 @@
        'lambda))
     (define gerbil/runtime/util~0~types#__filter-map1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180436_|)
+       (list |[1]#_g180667_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T) (Maybe R))))
             (lst required #f (:^ (List T))))
@@ -1739,7 +1739,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#filter-map1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180436_|)
+       (list |[1]#_g180667_| |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T) (Maybe R))))
             (lst required #f (:^ (List T))))
@@ -1748,7 +1748,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__filter-map2
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180437_| |[1]#_g180438_|)
+       (list |[1]#_g180667_| |[1]#_g180670_| |[1]#_g180671_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) (Maybe R))))
             (lst1 required #f (:^ (List T1)))
@@ -1758,7 +1758,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#filter-map2
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_| |[1]#_g180437_| |[1]#_g180438_|)
+       (list |[1]#_g180667_| |[1]#_g180670_| |[1]#_g180671_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) (Maybe R))))
             (lst1 required #f (:^ (List T1)))
@@ -1768,11 +1768,11 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__filter-map__case0
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1) (Maybe R))))
             (lst required #f (:^ (List T1))))
@@ -1781,11 +1781,11 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#filter-map__case0
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1) (Maybe R))))
             (lst required #f (:^ (List T1))))
@@ -1794,11 +1794,11 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__filter-map__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) (Maybe R))))
             (lst1 required #f (:^ (List T1)))
@@ -1808,11 +1808,11 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#filter-map__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1 T2) (Maybe R))))
             (lst1 required #f (:^ (List T1)))
@@ -1822,12 +1822,12 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#filter-map
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180434_|
-             |[1]#_g180437_|
-             |[1]#_g180438_|
-             |[1]#_g180439_|
-             |[1]#_g180436_|
-             |[1]#_g180440_|)
+       (list |[1]#_g180667_|
+             |[1]#_g180670_|
+             |[1]#_g180671_|
+             |[1]#_g180672_|
+             |[1]#_g180669_|
+             |[1]#_g180673_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((f required #f (: (Fn (T1) (Maybe R))))
             (lst required #f (:^ (List T1))))
@@ -1851,715 +1851,715 @@
        'lambda))
     (define gerbil/runtime/util~0~types#agetq__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180442_| 'K)
-             (gx#datum->syntax |[1]#_g180443_| 'V)
-             (gx#datum->syntax |[1]#_g180444_| 'D))
+       (list (gx#datum->syntax |[1]#_g180675_| 'K)
+             (gx#datum->syntax |[1]#_g180676_| 'V)
+             (gx#datum->syntax |[1]#_g180677_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180445_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180678_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180446_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180679_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180447_|
-                                      (list |[1]#_g180448_|
+                                (list |[1]#_g180680_|
+                                      (list |[1]#_g180681_|
                                             (gx#datum->syntax
-                                             |[1]#_g180442_|
+                                             |[1]#_g180675_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180443_|
+                                             |[1]#_g180676_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180449_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180682_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180450_|
-                                      (gx#datum->syntax |[1]#_g180444_| 'D))))
-                    (list |[1]#_g180447_|
-                          (list |[1]#_g180451_|
-                                (gx#datum->syntax |[1]#_g180443_| 'V)
-                                (gx#datum->syntax |[1]#_g180444_| 'D)))))
+                                (list |[1]#_g180683_|
+                                      (gx#datum->syntax |[1]#_g180677_| 'D))))
+                    (list |[1]#_g180680_|
+                          (list |[1]#_g180684_|
+                                (gx#datum->syntax |[1]#_g180676_| 'V)
+                                (gx#datum->syntax |[1]#_g180677_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#agetq
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180442_| 'K)
-             (gx#datum->syntax |[1]#_g180443_| 'V)
-             (gx#datum->syntax |[1]#_g180444_| 'D))
+       (list (gx#datum->syntax |[1]#_g180675_| 'K)
+             (gx#datum->syntax |[1]#_g180676_| 'V)
+             (gx#datum->syntax |[1]#_g180677_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180445_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180678_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180446_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180679_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180447_|
-                                      (list |[1]#_g180448_|
+                                (list |[1]#_g180680_|
+                                      (list |[1]#_g180681_|
                                             (gx#datum->syntax
-                                             |[1]#_g180442_|
+                                             |[1]#_g180675_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180443_|
+                                             |[1]#_g180676_|
                                              'V)))))
-                    (list |[1]#_g180447_|
-                          (list |[1]#_g180452_|
-                                (gx#datum->syntax |[1]#_g180443_| 'V))))
-              (list (list (list (gx#datum->syntax |[1]#_g180445_| 'key)
-                                |[1]#_g180429_|
+                    (list |[1]#_g180680_|
+                          (list |[1]#_g180685_|
+                                (gx#datum->syntax |[1]#_g180676_| 'V))))
+              (list (list (list (gx#datum->syntax |[1]#_g180678_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180446_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180679_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180447_|
-                                      (list |[1]#_g180448_|
+                                (list |[1]#_g180680_|
+                                      (list |[1]#_g180681_|
                                             (gx#datum->syntax
-                                             |[1]#_g180442_|
+                                             |[1]#_g180675_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180443_|
+                                             |[1]#_g180676_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180449_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180682_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180450_|
-                                      (gx#datum->syntax |[1]#_g180444_| 'D))))
-                    (list |[1]#_g180447_|
-                          (list |[1]#_g180451_|
-                                (gx#datum->syntax |[1]#_g180443_| 'V)
-                                (gx#datum->syntax |[1]#_g180444_| 'D)))))
+                                (list |[1]#_g180683_|
+                                      (gx#datum->syntax |[1]#_g180677_| 'D))))
+                    (list |[1]#_g180680_|
+                          (list |[1]#_g180684_|
+                                (gx#datum->syntax |[1]#_g180676_| 'V)
+                                (gx#datum->syntax |[1]#_g180677_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#agetq/else
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180442_| 'K)
-             (gx#datum->syntax |[1]#_g180443_| 'V)
-             (gx#datum->syntax |[1]#_g180444_| 'D))
+       (list (gx#datum->syntax |[1]#_g180675_| 'K)
+             (gx#datum->syntax |[1]#_g180676_| 'V)
+             (gx#datum->syntax |[1]#_g180677_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180445_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180678_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180446_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180679_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180447_|
-                                      (list |[1]#_g180448_|
+                                (list |[1]#_g180680_|
+                                      (list |[1]#_g180681_|
                                             (gx#datum->syntax
-                                             |[1]#_g180442_|
+                                             |[1]#_g180675_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180443_|
+                                             |[1]#_g180676_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180453_| 'on-miss)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180686_| 'on-miss)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180450_|
-                                      (list |[1]#_g180454_|
+                                (list |[1]#_g180683_|
+                                      (list |[1]#_g180687_|
                                             '()
                                             (gx#datum->syntax
-                                             |[1]#_g180444_|
+                                             |[1]#_g180677_|
                                              'D)))))
-                    (list |[1]#_g180447_|
-                          (list |[1]#_g180451_|
-                                (gx#datum->syntax |[1]#_g180443_| 'V)
-                                (gx#datum->syntax |[1]#_g180444_| 'D)))))
+                    (list |[1]#_g180680_|
+                          (list |[1]#_g180684_|
+                                (gx#datum->syntax |[1]#_g180676_| 'V)
+                                (gx#datum->syntax |[1]#_g180677_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#agetv__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180456_| 'K)
-             (gx#datum->syntax |[1]#_g180457_| 'V)
-             (gx#datum->syntax |[1]#_g180458_| 'D))
+       (list (gx#datum->syntax |[1]#_g180689_| 'K)
+             (gx#datum->syntax |[1]#_g180690_| 'V)
+             (gx#datum->syntax |[1]#_g180691_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180459_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180692_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180460_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180693_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180461_|
-                                      (list |[1]#_g180462_|
+                                (list |[1]#_g180694_|
+                                      (list |[1]#_g180695_|
                                             (gx#datum->syntax
-                                             |[1]#_g180456_|
+                                             |[1]#_g180689_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180457_|
+                                             |[1]#_g180690_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180463_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180696_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180464_|
-                                      (gx#datum->syntax |[1]#_g180458_| 'D))))
-                    (list |[1]#_g180461_|
-                          (list |[1]#_g180465_|
-                                (gx#datum->syntax |[1]#_g180457_| 'V)
-                                (gx#datum->syntax |[1]#_g180458_| 'D)))))
+                                (list |[1]#_g180697_|
+                                      (gx#datum->syntax |[1]#_g180691_| 'D))))
+                    (list |[1]#_g180694_|
+                          (list |[1]#_g180698_|
+                                (gx#datum->syntax |[1]#_g180690_| 'V)
+                                (gx#datum->syntax |[1]#_g180691_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#agetv
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180456_| 'K)
-             (gx#datum->syntax |[1]#_g180457_| 'V)
-             (gx#datum->syntax |[1]#_g180458_| 'D))
+       (list (gx#datum->syntax |[1]#_g180689_| 'K)
+             (gx#datum->syntax |[1]#_g180690_| 'V)
+             (gx#datum->syntax |[1]#_g180691_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180459_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180692_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180460_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180693_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180461_|
-                                      (list |[1]#_g180462_|
+                                (list |[1]#_g180694_|
+                                      (list |[1]#_g180695_|
                                             (gx#datum->syntax
-                                             |[1]#_g180456_|
+                                             |[1]#_g180689_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180457_|
+                                             |[1]#_g180690_|
                                              'V)))))
-                    (list |[1]#_g180461_|
-                          (list |[1]#_g180466_|
-                                (gx#datum->syntax |[1]#_g180457_| 'V))))
-              (list (list (list (gx#datum->syntax |[1]#_g180459_| 'key)
-                                |[1]#_g180429_|
+                    (list |[1]#_g180694_|
+                          (list |[1]#_g180699_|
+                                (gx#datum->syntax |[1]#_g180690_| 'V))))
+              (list (list (list (gx#datum->syntax |[1]#_g180692_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180460_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180693_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180461_|
-                                      (list |[1]#_g180462_|
+                                (list |[1]#_g180694_|
+                                      (list |[1]#_g180695_|
                                             (gx#datum->syntax
-                                             |[1]#_g180456_|
+                                             |[1]#_g180689_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180457_|
+                                             |[1]#_g180690_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180463_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180696_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180464_|
-                                      (gx#datum->syntax |[1]#_g180458_| 'D))))
-                    (list |[1]#_g180461_|
-                          (list |[1]#_g180465_|
-                                (gx#datum->syntax |[1]#_g180457_| 'V)
-                                (gx#datum->syntax |[1]#_g180458_| 'D)))))
+                                (list |[1]#_g180697_|
+                                      (gx#datum->syntax |[1]#_g180691_| 'D))))
+                    (list |[1]#_g180694_|
+                          (list |[1]#_g180698_|
+                                (gx#datum->syntax |[1]#_g180690_| 'V)
+                                (gx#datum->syntax |[1]#_g180691_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#agetv/else
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180456_| 'K)
-             (gx#datum->syntax |[1]#_g180457_| 'V)
-             (gx#datum->syntax |[1]#_g180458_| 'D))
+       (list (gx#datum->syntax |[1]#_g180689_| 'K)
+             (gx#datum->syntax |[1]#_g180690_| 'V)
+             (gx#datum->syntax |[1]#_g180691_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180459_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180692_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180460_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180693_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180461_|
-                                      (list |[1]#_g180462_|
+                                (list |[1]#_g180694_|
+                                      (list |[1]#_g180695_|
                                             (gx#datum->syntax
-                                             |[1]#_g180456_|
+                                             |[1]#_g180689_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180457_|
+                                             |[1]#_g180690_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180467_| 'on-miss)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180700_| 'on-miss)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180464_|
-                                      (list |[1]#_g180468_|
+                                (list |[1]#_g180697_|
+                                      (list |[1]#_g180701_|
                                             '()
                                             (gx#datum->syntax
-                                             |[1]#_g180458_|
+                                             |[1]#_g180691_|
                                              'D)))))
-                    (list |[1]#_g180461_|
-                          (list |[1]#_g180465_|
-                                (gx#datum->syntax |[1]#_g180457_| 'V)
-                                (gx#datum->syntax |[1]#_g180458_| 'D)))))
+                    (list |[1]#_g180694_|
+                          (list |[1]#_g180698_|
+                                (gx#datum->syntax |[1]#_g180690_| 'V)
+                                (gx#datum->syntax |[1]#_g180691_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#aget__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180470_| 'K)
-             (gx#datum->syntax |[1]#_g180471_| 'V)
-             (gx#datum->syntax |[1]#_g180472_| 'D))
+       (list (gx#datum->syntax |[1]#_g180703_| 'K)
+             (gx#datum->syntax |[1]#_g180704_| 'V)
+             (gx#datum->syntax |[1]#_g180705_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180473_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180706_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180474_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180707_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180475_|
-                                      (list |[1]#_g180476_|
+                                (list |[1]#_g180708_|
+                                      (list |[1]#_g180709_|
                                             (gx#datum->syntax
-                                             |[1]#_g180470_|
+                                             |[1]#_g180703_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180471_|
+                                             |[1]#_g180704_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180477_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180710_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180478_|
-                                      (gx#datum->syntax |[1]#_g180472_| 'D))))
-                    (list |[1]#_g180475_|
-                          (list |[1]#_g180479_|
-                                (gx#datum->syntax |[1]#_g180471_| 'V)
-                                (gx#datum->syntax |[1]#_g180472_| 'D)))))
+                                (list |[1]#_g180711_|
+                                      (gx#datum->syntax |[1]#_g180705_| 'D))))
+                    (list |[1]#_g180708_|
+                          (list |[1]#_g180712_|
+                                (gx#datum->syntax |[1]#_g180704_| 'V)
+                                (gx#datum->syntax |[1]#_g180705_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#aget
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180470_| 'K)
-             (gx#datum->syntax |[1]#_g180471_| 'V)
-             (gx#datum->syntax |[1]#_g180472_| 'D))
+       (list (gx#datum->syntax |[1]#_g180703_| 'K)
+             (gx#datum->syntax |[1]#_g180704_| 'V)
+             (gx#datum->syntax |[1]#_g180705_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180473_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180706_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180474_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180707_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180475_|
-                                      (list |[1]#_g180476_|
+                                (list |[1]#_g180708_|
+                                      (list |[1]#_g180709_|
                                             (gx#datum->syntax
-                                             |[1]#_g180470_|
+                                             |[1]#_g180703_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180471_|
+                                             |[1]#_g180704_|
                                              'V)))))
-                    (list |[1]#_g180475_|
-                          (list |[1]#_g180480_|
-                                (gx#datum->syntax |[1]#_g180471_| 'V))))
-              (list (list (list (gx#datum->syntax |[1]#_g180473_| 'key)
-                                |[1]#_g180429_|
+                    (list |[1]#_g180708_|
+                          (list |[1]#_g180713_|
+                                (gx#datum->syntax |[1]#_g180704_| 'V))))
+              (list (list (list (gx#datum->syntax |[1]#_g180706_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180474_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180707_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180475_|
-                                      (list |[1]#_g180476_|
+                                (list |[1]#_g180708_|
+                                      (list |[1]#_g180709_|
                                             (gx#datum->syntax
-                                             |[1]#_g180470_|
+                                             |[1]#_g180703_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180471_|
+                                             |[1]#_g180704_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180477_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180710_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180478_|
-                                      (gx#datum->syntax |[1]#_g180472_| 'D))))
-                    (list |[1]#_g180475_|
-                          (list |[1]#_g180479_|
-                                (gx#datum->syntax |[1]#_g180471_| 'V)
-                                (gx#datum->syntax |[1]#_g180472_| 'D)))))
+                                (list |[1]#_g180711_|
+                                      (gx#datum->syntax |[1]#_g180705_| 'D))))
+                    (list |[1]#_g180708_|
+                          (list |[1]#_g180712_|
+                                (gx#datum->syntax |[1]#_g180704_| 'V)
+                                (gx#datum->syntax |[1]#_g180705_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#aget/else
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180470_| 'K)
-             (gx#datum->syntax |[1]#_g180471_| 'V)
-             (gx#datum->syntax |[1]#_g180472_| 'D))
+       (list (gx#datum->syntax |[1]#_g180703_| 'K)
+             (gx#datum->syntax |[1]#_g180704_| 'V)
+             (gx#datum->syntax |[1]#_g180705_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180473_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180706_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180474_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180707_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180475_|
-                                      (list |[1]#_g180476_|
+                                (list |[1]#_g180708_|
+                                      (list |[1]#_g180709_|
                                             (gx#datum->syntax
-                                             |[1]#_g180470_|
+                                             |[1]#_g180703_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180471_|
+                                             |[1]#_g180704_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180481_| 'on-miss)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180714_| 'on-miss)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180478_|
-                                      (list |[1]#_g180482_|
+                                (list |[1]#_g180711_|
+                                      (list |[1]#_g180715_|
                                             '()
                                             (gx#datum->syntax
-                                             |[1]#_g180472_|
+                                             |[1]#_g180705_|
                                              'D)))))
-                    (list |[1]#_g180475_|
-                          (list |[1]#_g180479_|
-                                (gx#datum->syntax |[1]#_g180471_| 'V)
-                                (gx#datum->syntax |[1]#_g180472_| 'D)))))
+                    (list |[1]#_g180708_|
+                          (list |[1]#_g180712_|
+                                (gx#datum->syntax |[1]#_g180704_| 'V)
+                                (gx#datum->syntax |[1]#_g180705_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#pgetq__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180484_| 'K)
-             (gx#datum->syntax |[1]#_g180485_| 'V)
-             (gx#datum->syntax |[1]#_g180486_| 'D))
+       (list (gx#datum->syntax |[1]#_g180717_| 'K)
+             (gx#datum->syntax |[1]#_g180718_| 'V)
+             (gx#datum->syntax |[1]#_g180719_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180487_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180720_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180488_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180721_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180489_|
-                                      (list |[1]#_g180490_|
+                                (list |[1]#_g180722_|
+                                      (list |[1]#_g180723_|
                                             (gx#datum->syntax
-                                             |[1]#_g180484_|
+                                             |[1]#_g180717_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180485_|
+                                             |[1]#_g180718_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180491_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180724_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180492_|
-                                      (gx#datum->syntax |[1]#_g180486_| 'D))))
-                    (list |[1]#_g180489_|
-                          (list |[1]#_g180493_|
-                                (gx#datum->syntax |[1]#_g180485_| 'V)
-                                (gx#datum->syntax |[1]#_g180486_| 'D)))))
+                                (list |[1]#_g180725_|
+                                      (gx#datum->syntax |[1]#_g180719_| 'D))))
+                    (list |[1]#_g180722_|
+                          (list |[1]#_g180726_|
+                                (gx#datum->syntax |[1]#_g180718_| 'V)
+                                (gx#datum->syntax |[1]#_g180719_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#pgetq
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180484_| 'K)
-             (gx#datum->syntax |[1]#_g180485_| 'V)
-             (gx#datum->syntax |[1]#_g180486_| 'D))
+       (list (gx#datum->syntax |[1]#_g180717_| 'K)
+             (gx#datum->syntax |[1]#_g180718_| 'V)
+             (gx#datum->syntax |[1]#_g180719_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180487_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180720_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180488_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180721_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180489_|
-                                      (list |[1]#_g180490_|
+                                (list |[1]#_g180722_|
+                                      (list |[1]#_g180723_|
                                             (gx#datum->syntax
-                                             |[1]#_g180484_|
+                                             |[1]#_g180717_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180485_|
+                                             |[1]#_g180718_|
                                              'V)))))
-                    (list |[1]#_g180489_|
-                          (list |[1]#_g180494_|
-                                (gx#datum->syntax |[1]#_g180485_| 'V))))
-              (list (list (list (gx#datum->syntax |[1]#_g180487_| 'key)
-                                |[1]#_g180429_|
+                    (list |[1]#_g180722_|
+                          (list |[1]#_g180727_|
+                                (gx#datum->syntax |[1]#_g180718_| 'V))))
+              (list (list (list (gx#datum->syntax |[1]#_g180720_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180488_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180721_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180489_|
-                                      (list |[1]#_g180490_|
+                                (list |[1]#_g180722_|
+                                      (list |[1]#_g180723_|
                                             (gx#datum->syntax
-                                             |[1]#_g180484_|
+                                             |[1]#_g180717_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180485_|
+                                             |[1]#_g180718_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180491_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180724_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180492_|
-                                      (gx#datum->syntax |[1]#_g180486_| 'D))))
-                    (list |[1]#_g180489_|
-                          (list |[1]#_g180493_|
-                                (gx#datum->syntax |[1]#_g180485_| 'V)
-                                (gx#datum->syntax |[1]#_g180486_| 'D)))))
+                                (list |[1]#_g180725_|
+                                      (gx#datum->syntax |[1]#_g180719_| 'D))))
+                    (list |[1]#_g180722_|
+                          (list |[1]#_g180726_|
+                                (gx#datum->syntax |[1]#_g180718_| 'V)
+                                (gx#datum->syntax |[1]#_g180719_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#pgetq/else
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180484_| 'K)
-             (gx#datum->syntax |[1]#_g180485_| 'V)
-             (gx#datum->syntax |[1]#_g180486_| 'D))
+       (list (gx#datum->syntax |[1]#_g180717_| 'K)
+             (gx#datum->syntax |[1]#_g180718_| 'V)
+             (gx#datum->syntax |[1]#_g180719_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180487_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180720_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180488_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180721_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180489_|
-                                      (list |[1]#_g180490_|
+                                (list |[1]#_g180722_|
+                                      (list |[1]#_g180723_|
                                             (gx#datum->syntax
-                                             |[1]#_g180484_|
+                                             |[1]#_g180717_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180485_|
+                                             |[1]#_g180718_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180495_| 'on-miss)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180728_| 'on-miss)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180492_|
-                                      (list |[1]#_g180496_|
+                                (list |[1]#_g180725_|
+                                      (list |[1]#_g180729_|
                                             '()
                                             (gx#datum->syntax
-                                             |[1]#_g180486_|
+                                             |[1]#_g180719_|
                                              'D)))))
-                    (list |[1]#_g180489_|
-                          (list |[1]#_g180493_|
-                                (gx#datum->syntax |[1]#_g180485_| 'V)
-                                (gx#datum->syntax |[1]#_g180486_| 'D)))))
+                    (list |[1]#_g180722_|
+                          (list |[1]#_g180726_|
+                                (gx#datum->syntax |[1]#_g180718_| 'V)
+                                (gx#datum->syntax |[1]#_g180719_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#pgetv__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180498_| 'K)
-             (gx#datum->syntax |[1]#_g180499_| 'V)
-             (gx#datum->syntax |[1]#_g180500_| 'D))
+       (list (gx#datum->syntax |[1]#_g180731_| 'K)
+             (gx#datum->syntax |[1]#_g180732_| 'V)
+             (gx#datum->syntax |[1]#_g180733_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180501_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180734_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180502_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180735_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180503_|
-                                      (list |[1]#_g180504_|
+                                (list |[1]#_g180736_|
+                                      (list |[1]#_g180737_|
                                             (gx#datum->syntax
-                                             |[1]#_g180498_|
+                                             |[1]#_g180731_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180499_|
+                                             |[1]#_g180732_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180505_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180738_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180506_|
-                                      (gx#datum->syntax |[1]#_g180500_| 'D))))
-                    (list |[1]#_g180503_|
-                          (list |[1]#_g180507_|
-                                (gx#datum->syntax |[1]#_g180499_| 'V)
-                                (gx#datum->syntax |[1]#_g180500_| 'D)))))
+                                (list |[1]#_g180739_|
+                                      (gx#datum->syntax |[1]#_g180733_| 'D))))
+                    (list |[1]#_g180736_|
+                          (list |[1]#_g180740_|
+                                (gx#datum->syntax |[1]#_g180732_| 'V)
+                                (gx#datum->syntax |[1]#_g180733_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#pgetv
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180498_| 'K)
-             (gx#datum->syntax |[1]#_g180499_| 'V)
-             (gx#datum->syntax |[1]#_g180500_| 'D))
+       (list (gx#datum->syntax |[1]#_g180731_| 'K)
+             (gx#datum->syntax |[1]#_g180732_| 'V)
+             (gx#datum->syntax |[1]#_g180733_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180501_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180734_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180502_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180735_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180503_|
-                                      (list |[1]#_g180504_|
+                                (list |[1]#_g180736_|
+                                      (list |[1]#_g180737_|
                                             (gx#datum->syntax
-                                             |[1]#_g180498_|
+                                             |[1]#_g180731_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180499_|
+                                             |[1]#_g180732_|
                                              'V)))))
-                    (list |[1]#_g180503_|
-                          (list |[1]#_g180508_|
-                                (gx#datum->syntax |[1]#_g180499_| 'V))))
-              (list (list (list (gx#datum->syntax |[1]#_g180501_| 'key)
-                                |[1]#_g180429_|
+                    (list |[1]#_g180736_|
+                          (list |[1]#_g180741_|
+                                (gx#datum->syntax |[1]#_g180732_| 'V))))
+              (list (list (list (gx#datum->syntax |[1]#_g180734_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180502_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180735_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180503_|
-                                      (list |[1]#_g180504_|
+                                (list |[1]#_g180736_|
+                                      (list |[1]#_g180737_|
                                             (gx#datum->syntax
-                                             |[1]#_g180498_|
+                                             |[1]#_g180731_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180499_|
+                                             |[1]#_g180732_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180505_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180738_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180506_|
-                                      (gx#datum->syntax |[1]#_g180500_| 'D))))
-                    (list |[1]#_g180503_|
-                          (list |[1]#_g180507_|
-                                (gx#datum->syntax |[1]#_g180499_| 'V)
-                                (gx#datum->syntax |[1]#_g180500_| 'D)))))
+                                (list |[1]#_g180739_|
+                                      (gx#datum->syntax |[1]#_g180733_| 'D))))
+                    (list |[1]#_g180736_|
+                          (list |[1]#_g180740_|
+                                (gx#datum->syntax |[1]#_g180732_| 'V)
+                                (gx#datum->syntax |[1]#_g180733_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#pgetv/else
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180498_| 'K)
-             (gx#datum->syntax |[1]#_g180499_| 'V)
-             (gx#datum->syntax |[1]#_g180500_| 'D))
+       (list (gx#datum->syntax |[1]#_g180731_| 'K)
+             (gx#datum->syntax |[1]#_g180732_| 'V)
+             (gx#datum->syntax |[1]#_g180733_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180501_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180734_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180502_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180735_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180503_|
-                                      (list |[1]#_g180504_|
+                                (list |[1]#_g180736_|
+                                      (list |[1]#_g180737_|
                                             (gx#datum->syntax
-                                             |[1]#_g180498_|
+                                             |[1]#_g180731_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180499_|
+                                             |[1]#_g180732_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180509_| 'on-miss)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180742_| 'on-miss)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180506_|
-                                      (list |[1]#_g180510_|
+                                (list |[1]#_g180739_|
+                                      (list |[1]#_g180743_|
                                             '()
                                             (gx#datum->syntax
-                                             |[1]#_g180500_|
+                                             |[1]#_g180733_|
                                              'D)))))
-                    (list |[1]#_g180503_|
-                          (list |[1]#_g180507_|
-                                (gx#datum->syntax |[1]#_g180499_| 'V)
-                                (gx#datum->syntax |[1]#_g180500_| 'D)))))
+                    (list |[1]#_g180736_|
+                          (list |[1]#_g180740_|
+                                (gx#datum->syntax |[1]#_g180732_| 'V)
+                                (gx#datum->syntax |[1]#_g180733_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#pget__case1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180512_| 'K)
-             (gx#datum->syntax |[1]#_g180513_| 'V)
-             (gx#datum->syntax |[1]#_g180514_| 'D))
+       (list (gx#datum->syntax |[1]#_g180745_| 'K)
+             (gx#datum->syntax |[1]#_g180746_| 'V)
+             (gx#datum->syntax |[1]#_g180747_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180515_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180748_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180516_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180749_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180517_|
-                                      (list |[1]#_g180518_|
+                                (list |[1]#_g180750_|
+                                      (list |[1]#_g180751_|
                                             (gx#datum->syntax
-                                             |[1]#_g180512_|
+                                             |[1]#_g180745_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180513_|
+                                             |[1]#_g180746_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180519_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180752_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180520_|
-                                      (gx#datum->syntax |[1]#_g180514_| 'D))))
-                    (list |[1]#_g180517_|
-                          (list |[1]#_g180521_|
-                                (gx#datum->syntax |[1]#_g180513_| 'V)
-                                (gx#datum->syntax |[1]#_g180514_| 'D)))))
+                                (list |[1]#_g180753_|
+                                      (gx#datum->syntax |[1]#_g180747_| 'D))))
+                    (list |[1]#_g180750_|
+                          (list |[1]#_g180754_|
+                                (gx#datum->syntax |[1]#_g180746_| 'V)
+                                (gx#datum->syntax |[1]#_g180747_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#pget
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180512_| 'K)
-             (gx#datum->syntax |[1]#_g180513_| 'V)
-             (gx#datum->syntax |[1]#_g180514_| 'D))
+       (list (gx#datum->syntax |[1]#_g180745_| 'K)
+             (gx#datum->syntax |[1]#_g180746_| 'V)
+             (gx#datum->syntax |[1]#_g180747_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180515_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180748_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180516_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180749_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180517_|
-                                      (list |[1]#_g180518_|
+                                (list |[1]#_g180750_|
+                                      (list |[1]#_g180751_|
                                             (gx#datum->syntax
-                                             |[1]#_g180512_|
+                                             |[1]#_g180745_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180513_|
+                                             |[1]#_g180746_|
                                              'V)))))
-                    (list |[1]#_g180517_|
-                          (list |[1]#_g180522_|
-                                (gx#datum->syntax |[1]#_g180513_| 'V))))
-              (list (list (list (gx#datum->syntax |[1]#_g180515_| 'key)
-                                |[1]#_g180429_|
+                    (list |[1]#_g180750_|
+                          (list |[1]#_g180755_|
+                                (gx#datum->syntax |[1]#_g180746_| 'V))))
+              (list (list (list (gx#datum->syntax |[1]#_g180748_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180516_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180749_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180517_|
-                                      (list |[1]#_g180518_|
+                                (list |[1]#_g180750_|
+                                      (list |[1]#_g180751_|
                                             (gx#datum->syntax
-                                             |[1]#_g180512_|
+                                             |[1]#_g180745_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180513_|
+                                             |[1]#_g180746_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180519_| 'default)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180752_| 'default)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180520_|
-                                      (gx#datum->syntax |[1]#_g180514_| 'D))))
-                    (list |[1]#_g180517_|
-                          (list |[1]#_g180521_|
-                                (gx#datum->syntax |[1]#_g180513_| 'V)
-                                (gx#datum->syntax |[1]#_g180514_| 'D)))))
+                                (list |[1]#_g180753_|
+                                      (gx#datum->syntax |[1]#_g180747_| 'D))))
+                    (list |[1]#_g180750_|
+                          (list |[1]#_g180754_|
+                                (gx#datum->syntax |[1]#_g180746_| 'V)
+                                (gx#datum->syntax |[1]#_g180747_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#pget/else
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180512_| 'K)
-             (gx#datum->syntax |[1]#_g180513_| 'V)
-             (gx#datum->syntax |[1]#_g180514_| 'D))
+       (list (gx#datum->syntax |[1]#_g180745_| 'K)
+             (gx#datum->syntax |[1]#_g180746_| 'V)
+             (gx#datum->syntax |[1]#_g180747_| 'D))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180515_| 'key)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180748_| 'key)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180516_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180749_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180517_|
-                                      (list |[1]#_g180518_|
+                                (list |[1]#_g180750_|
+                                      (list |[1]#_g180751_|
                                             (gx#datum->syntax
-                                             |[1]#_g180512_|
+                                             |[1]#_g180745_|
                                              'K)
                                             (gx#datum->syntax
-                                             |[1]#_g180513_|
+                                             |[1]#_g180746_|
                                              'V))))
-                          (list (gx#datum->syntax |[1]#_g180523_| 'on-miss)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180756_| 'on-miss)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180520_|
-                                      (list |[1]#_g180524_|
+                                (list |[1]#_g180753_|
+                                      (list |[1]#_g180757_|
                                             '()
                                             (gx#datum->syntax
-                                             |[1]#_g180514_|
+                                             |[1]#_g180747_|
                                              'D)))))
-                    (list |[1]#_g180517_|
-                          (list |[1]#_g180521_|
-                                (gx#datum->syntax |[1]#_g180513_| 'V)
-                                (gx#datum->syntax |[1]#_g180514_| 'D)))))
+                    (list |[1]#_g180750_|
+                          (list |[1]#_g180754_|
+                                (gx#datum->syntax |[1]#_g180746_| 'V)
+                                (gx#datum->syntax |[1]#_g180747_| 'D)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#__find
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180436_|)
+       (list |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((pred required #f (: (Fn (T) :t))) (lst required #f (:^ (List T))))
            #f))
@@ -2567,7 +2567,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#find
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180436_|)
+       (list |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((pred required #f (: (Fn (T) :t))) (lst required #f (:^ (List T))))
            #f))
@@ -2575,7 +2575,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#__memf
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180436_|)
+       (list |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((proc required #f (: (Fn (T) :t))) (lst required #f (:^ (List T))))
            #f))
@@ -2583,7 +2583,7 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#memf
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180436_|)
+       (list |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((proc required #f (: (Fn (T) :t))) (lst required #f (:^ (List T))))
            #f))
@@ -2591,70 +2591,70 @@
         'lambda)))
     (define gerbil/runtime/util~0~types#remove1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180526_| 'T))
+       (list (gx#datum->syntax |[1]#_g180759_| 'T))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180527_| 'el)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180760_| 'el)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180528_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180761_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180529_|
-                                      (list |[1]#_g180530_|
+                                (list |[1]#_g180762_|
+                                      (list |[1]#_g180763_|
                                             (gx#datum->syntax
-                                             |[1]#_g180526_|
+                                             |[1]#_g180759_|
                                              'T)))))
-                    (list |[1]#_g180529_|
-                          (list |[1]#_g180530_|
-                                (gx#datum->syntax |[1]#_g180526_| 'T)))))
+                    (list |[1]#_g180762_|
+                          (list |[1]#_g180763_|
+                                (gx#datum->syntax |[1]#_g180759_| 'T)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#remv1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180532_| 'T))
+       (list (gx#datum->syntax |[1]#_g180765_| 'T))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180533_| 'el)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180766_| 'el)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180534_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180767_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180535_|
-                                      (list |[1]#_g180536_|
+                                (list |[1]#_g180768_|
+                                      (list |[1]#_g180769_|
                                             (gx#datum->syntax
-                                             |[1]#_g180532_|
+                                             |[1]#_g180765_|
                                              'T)))))
-                    (list |[1]#_g180535_|
-                          (list |[1]#_g180536_|
-                                (gx#datum->syntax |[1]#_g180532_| 'T)))))
+                    (list |[1]#_g180768_|
+                          (list |[1]#_g180769_|
+                                (gx#datum->syntax |[1]#_g180765_| 'T)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#remq1
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list (gx#datum->syntax |[1]#_g180538_| 'T))
+       (list (gx#datum->syntax |[1]#_g180771_| 'T))
        (gerbil/core/contract~TypeInfo#restore-signature
-        (list (list (list (list (gx#datum->syntax |[1]#_g180539_| 'el)
-                                |[1]#_g180429_|
+        (list (list (list (list (gx#datum->syntax |[1]#_g180772_| 'el)
+                                |[1]#_g180662_|
                                 '#f
                                 '())
-                          (list (gx#datum->syntax |[1]#_g180540_| 'lst)
-                                |[1]#_g180429_|
+                          (list (gx#datum->syntax |[1]#_g180773_| 'lst)
+                                |[1]#_g180662_|
                                 '#f
-                                (list |[1]#_g180541_|
-                                      (list |[1]#_g180542_|
+                                (list |[1]#_g180774_|
+                                      (list |[1]#_g180775_|
                                             (gx#datum->syntax
-                                             |[1]#_g180538_|
+                                             |[1]#_g180771_|
                                              'T)))))
-                    (list |[1]#_g180541_|
-                          (list |[1]#_g180542_|
-                                (gx#datum->syntax |[1]#_g180538_| 'T)))))
+                    (list |[1]#_g180774_|
+                          (list |[1]#_g180775_|
+                                (gx#datum->syntax |[1]#_g180771_| 'T)))))
         '#f
         'lambda)))
     (define gerbil/runtime/util~0~types#remf
       (gerbil/core/contract~TypeInfo#restore-quantified-type
-       (list |[1]#_g180436_|)
+       (list |[1]#_g180669_|)
        (gerbil/core/contract~TypeInfo#restore-signature
         '((((proc required #f (: (Fn (T) :t))) (lst required #f (:^ (List T))))
            (:^ (List T))))
@@ -2881,7 +2881,7 @@
        '((((bytes required #f (: :u8vector))
            (port required
                  #f
-                 (:~ input-port? :- :port)
+                 (:~ __byte-input-port? :- :port)
                  @contract-read-u8vector-port-1)
            (start optional
                   #f
@@ -2901,7 +2901,7 @@
        '((((bytes required #f (: :u8vector))
            (port required
                  #f
-                 (:~ output-port? :- :port)
+                 (:~ __byte-output-port? :- :port)
                  @contract-write-u8vector-port-1)
            (start optional #f (:- :fixnum))
            (end optional

@@ -37,8 +37,27 @@ namespace: gx
 (def current-expander-compiling?
   (make-parameter #f))
 
+;; The target of the code that this expander compiles: by default, its own target, so
+;; gxi expands for C and Gerbil in JavaScript for js. The compiler sets it for each module.
 (def current-compilation-target
+  (make-parameter
+   (cond-expand
+     (,(compilation-target? C) 'C)
+     (,(compilation-target? js) 'js)
+     (else
+      (syntax-error "unsupported compilation target")))))
+
+;; Whether the code has to work with the fixnums of every target, as for gxc -portable and
+;; -portable-fixnums, or only with those of the target of this Gerbil.
+(def current-portable-fixnums?
   (make-parameter #f))
+
+;; A fixnum on every target: Gambit's 32-bit fixnums, which js has too.
+(extern namespace: #f macro-max-fixnum32)
+(def (portable-fixnum? x)
+  (and (fixnum? x)
+       (let (max (macro-max-fixnum32))
+         (and (fx>= x (fxnot max)) (fx<= x max)))))
 
 ;; expander context
 (defstruct expander-context (id table)

@@ -1,20 +1,20 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
   (define CastError::t
-    (let ((__tmp205432 (list Error::t)))
+    (let ((__tmp205683 (list Error::t)))
       (##fast-call
        make-class-type
        'CastError::t
        'CastError
-       __tmp205432
+       __tmp205683
        '()
        '()
        ':init!)))
   (define CastError?
     (let () (##fast-call __make-class-predicate CastError::t)))
   (define make-CastError
-    (lambda _%$args205412%_
-      (##apply make-instance CastError::t _%$args205412%_)))
+    (lambda _%$args205663%_
+      (##apply make-instance CastError::t _%$args205663%_)))
   (define CastError-continuation
     (let ()
       (##fast-call __make-class-slot-accessor CastError::t 'continuation)))
@@ -76,37 +76,37 @@
   (let ()
     (##fast-call bind-method!__% CastError::t ':init! CastError:::init! '#f))
   (define raise-cast-error
-    (lambda (_%where205286%_ _%message205287%_ . _%irritants205288%_)
-      (let ((__tmp205433
-             (let ((__obj205425 (##structure CastError::t '#f '#f '#f '#f)))
+    (lambda (_%where205537%_ _%message205538%_ . _%irritants205539%_)
+      (let ((__tmp205684
+             (let ((__obj205676 (##structure CastError::t '#f '#f '#f '#f)))
                (let ()
                  (declare (not safe))
                  (CastError:::init!
-                  __obj205425
-                  _%message205287%_
+                  __obj205676
+                  _%message205538%_
                   'where:
-                  _%where205286%_
+                  _%where205537%_
                   'irritants:
-                  _%irritants205288%_))
-               __obj205425)))
-        (##fast-call raise __tmp205433))))
+                  _%irritants205539%_))
+               __obj205676)))
+        (##fast-call raise __tmp205684))))
   (define interface-cast-error? CastError?)
   (define interface-instance::t
-    (let ((__tmp205435 (list))
-          (__tmp205434 (cons (cons 'struct: '#t) '((print: object)))))
+    (let ((__tmp205686 (list))
+          (__tmp205685 (cons (cons 'struct: '#t) '((print: object)))))
       (##fast-call
        make-class-type
        'interface-instance::t
        'interface-instance
-       __tmp205435
+       __tmp205686
        '(object)
-       __tmp205434
+       __tmp205685
        '#f)))
   (define interface-instance?
     (let () (##fast-call __make-class-predicate interface-instance::t)))
   (define make-interface-instance
-    (lambda _%$args205283%_
-      (##apply make-instance interface-instance::t _%$args205283%_)))
+    (lambda _%$args205534%_
+      (##apply make-instance interface-instance::t _%$args205534%_)))
   (define interface-instance-object
     (let ()
       (##fast-call __make-class-slot-accessor interface-instance::t 'object)))
@@ -126,23 +126,23 @@
        interface-instance::t
        'object)))
   (define interface-descriptor::t
-    (let ((__tmp205437 (list))
-          (__tmp205436
+    (let ((__tmp205688 (list))
+          (__tmp205687
            (cons (cons 'struct: '#t)
                  (cons (cons 'final: '#t) '((print: type index))))))
       (##fast-call
        make-class-type
        'interface-descriptor::t
        'interface-descriptor
-       __tmp205437
+       __tmp205688
        '(type methods index)
-       __tmp205436
+       __tmp205687
        ':init!)))
   (define interface-descriptor?
     (let () (##fast-call __make-class-predicate interface-descriptor::t)))
   (define make-interface-descriptor
-    (lambda _%$args205280%_
-      (##apply make-instance interface-descriptor::t _%$args205280%_)))
+    (lambda _%$args205531%_
+      (##apply make-instance interface-descriptor::t _%$args205531%_)))
   (define interface-descriptor-type
     (let ()
       (##fast-call __make-class-slot-accessor interface-descriptor::t 'type)))
@@ -204,22 +204,22 @@
        interface-descriptor::t
        'index)))
   (define __interface-descriptor-index-set!
-    (lambda (_%$obj205255%_ _%index205256%_)
-      (let* ((_%$obj205265%_ _%$obj205255%_) (_%index205270%_ _%index205256%_))
+    (lambda (_%$obj205506%_ _%index205507%_)
+      (let* ((_%$obj205516%_ _%$obj205506%_) (_%index205521%_ _%index205507%_))
         (##unchecked-structure-set!
-         _%$obj205265%_
-         _%index205270%_
+         _%$obj205516%_
+         _%index205521%_
          '3
          '#f
          '#f))))
   (define interface-descriptor-index-set!
-    (lambda (_%$obj205222%_ _%index205224%_)
-      (let* ((_%$obj205237%_
-              (let ((_%val205234%_ _%$obj205222%_))
+    (lambda (_%$obj205473%_ _%index205475%_)
+      (let* ((_%$obj205488%_
+              (let ((_%val205485%_ _%$obj205473%_))
                 (if (##structure-direct-instance-of?
-                     _%val205234%_
+                     _%val205485%_
                      'interface-descriptor::t)
-                    _%val205234%_
+                    _%val205485%_
                     (begin
                       (let ()
                         (declare (not safe))
@@ -230,12 +230,12 @@
                          'contract:
                          '(interface-descriptor? val)
                          'value:
-                         _%val205234%_))
+                         _%val205485%_))
                       '#!void))))
-             (_%index205245%_
-              (let ((_%val205242%_ _%index205224%_))
-                (if (fixnum? _%val205242%_)
-                    _%val205242%_
+             (_%index205496%_
+              (let ((_%val205493%_ _%index205475%_))
+                (if (fixnum? _%val205493%_)
+                    _%val205493%_
                     (begin
                       (let ()
                         (declare (not safe))
@@ -246,71 +246,71 @@
                          'contract:
                          '(fixnum? val)
                          'value:
-                         _%val205242%_))
+                         _%val205493%_))
                       '#!void)))))
-        (__interface-descriptor-index-set! _%$obj205237%_ _%index205245%_))))
-  (define __next-interface-index (let ((_%val205219%_ '0)) _%val205219%_))
+        (__interface-descriptor-index-set! _%$obj205488%_ _%index205496%_))))
+  (define __next-interface-index (let ((_%val205470%_ '0)) _%val205470%_))
   (define __next-interface-index-lock (vector '0 '#f))
   (define __get-next-interface-index
     (lambda ()
       (let ()
         (declare (not interrupts-enabled))
-        (let _%again205192%_ ((_%spin205195%_ '0))
+        (let _%again205443%_ ((_%spin205446%_ '0))
           (if (##fx= (##vector-cas! __next-interface-index-lock '0 '1 '0) '0)
               (##vector-set! __next-interface-index-lock '1 (current-thread))
-              (if (##fx< _%spin205195%_ '10)
+              (if (##fx< _%spin205446%_ '10)
                   (let ()
                     (##thread-yield!)
-                    (let ((__tmp205438 (##fx+ _%spin205195%_ '1)))
+                    (let ((__tmp205689 (##fx+ _%spin205446%_ '1)))
                       (declare (not safe))
-                      (_%again205192%_ __tmp205438)))
-                  (let ((_%owner205201%_
+                      (_%again205443%_ __tmp205689)))
+                  (let ((_%owner205452%_
                          (##vector-ref __next-interface-index-lock '1)))
-                    (if (eq? _%owner205201%_ (macro-current-thread))
+                    (if (eq? _%owner205452%_ (macro-current-thread))
                         (##thread-deadlock-action!)
-                        (if (macro-thread-end-condvar _%owner205201%_)
+                        (if (macro-thread-end-condvar _%owner205452%_)
                             (let ()
                               (##thread-yield!)
                               (let ()
                                 (declare (not safe))
-                                (_%again205192%_ '0)))
+                                (_%again205443%_ '0)))
                             (##thread-deadlock-action!))))))))
-      (let ((_%$r205214%_
-             (let ((_%index205207%_ __next-interface-index))
+      (let ((_%$r205465%_
+             (let ((_%index205458%_ __next-interface-index))
                (set! __next-interface-index
-                     (let ((_%val205211%_
-                            (let ((_g205417_ _%index205207%_) (_g205418_ '1))
-                              (let ((_g205419_ (##fx+? _g205417_ _g205418_)))
-                                (if _g205419_
-                                    _g205419_
-                                    (fx+ _g205417_ _g205418_))))))
-                       _%val205211%_))
-               _%index205207%_)))
+                     (let ((_%val205462%_
+                            (let ((_g205668_ _%index205458%_) (_g205669_ '1))
+                              (let ((_g205670_ (##fx+? _g205668_ _g205669_)))
+                                (if _g205670_
+                                    _g205670_
+                                    (fx+ _g205668_ _g205669_))))))
+                       _%val205462%_))
+               _%index205458%_)))
         (let ()
           (declare (not interrupts-enabled))
           (begin
             (##vector-set! __next-interface-index-lock '1 '#f)
             (##vector-cas! __next-interface-index-lock '0 '0 '1)))
-        _%$r205214%_)))
+        _%$r205465%_)))
   (define interface-descriptor:::init!
-    (lambda (_%self205139%_ _%type205140%_ _%methods205141%_)
-      (let ((_%self205151%_ _%self205139%_))
-        (##unchecked-structure-set! _%self205151%_ _%type205140%_ '1 '#f '#f)
+    (lambda (_%self205390%_ _%type205391%_ _%methods205392%_)
+      (let ((_%self205402%_ _%self205390%_))
+        (##unchecked-structure-set! _%self205402%_ _%type205391%_ '1 '#f '#f)
         (##unchecked-structure-set!
-         _%self205151%_
-         _%methods205141%_
+         _%self205402%_
+         _%methods205392%_
          '2
          '#f
          '#f)
-        (let* ((_%$obj205164%_ _%self205151%_)
-               (_%index205167%_ (__get-next-interface-index))
-               (_%$obj205174%_
-                (let ((_%val205171%_ _%$obj205164%_)) _%val205171%_))
-               (_%index205185%_
-                (let ((_%val205182%_ _%index205167%_)) _%val205182%_)))
+        (let* ((_%$obj205415%_ _%self205402%_)
+               (_%index205418%_ (__get-next-interface-index))
+               (_%$obj205425%_
+                (let ((_%val205422%_ _%$obj205415%_)) _%val205422%_))
+               (_%index205436%_
+                (let ((_%val205433%_ _%index205418%_)) _%val205433%_)))
           (##unchecked-structure-set!
-           _%$obj205174%_
-           _%index205185%_
+           _%$obj205425%_
+           _%index205436%_
            '3
            '#f
            '#f)))))
@@ -322,22 +322,22 @@
      interface-descriptor:::init!
      '#f))
   (define prototype-table::t
-    (let ((__tmp205440 (list))
-          (__tmp205439
+    (let ((__tmp205691 (list))
+          (__tmp205690
            (cons (cons 'struct: '#t) (cons (cons 'final: '#t) '()))))
       (##fast-call
        make-class-type
        'prototype-table::t
        'prototype-table
-       __tmp205440
+       __tmp205691
        '(lock table)
-       __tmp205439
+       __tmp205690
        ':init!)))
   (define prototype-table?
     (let () (##fast-call __make-class-predicate prototype-table::t)))
   (define make-prototype-table
-    (lambda _%$args205014%_
-      (##apply make-instance prototype-table::t _%$args205014%_)))
+    (lambda _%$args205265%_
+      (##apply make-instance prototype-table::t _%$args205265%_)))
   (define prototype-table-lock
     (let () (##fast-call __make-class-slot-accessor prototype-table::t 'lock)))
   (define prototype-table-table
@@ -372,11 +372,11 @@
        prototype-table::t
        'table)))
   (define prototype-table:::init!
-    (lambda (_%self204991%_)
-      (let ((_%self205001%_ _%self204991%_))
-        (##unchecked-structure-set! _%self205001%_ (vector '0 '#f) '1 '#f '#f)
+    (lambda (_%self205242%_)
+      (let ((_%self205252%_ _%self205242%_))
+        (##unchecked-structure-set! _%self205252%_ (vector '0 '#f) '1 '#f '#f)
         (##unchecked-structure-set!
-         _%self205001%_
+         _%self205252%_
          (##make-vector __next-interface-index '#f)
          '2
          '#f
@@ -389,141 +389,141 @@
      prototype-table:::init!
      '#f))
   (define ____prototype-table-get
-    (lambda (_%prototable204837%_ _%descriptor204838%_)
-      (let* ((_%prototable204847%_ _%prototable204837%_)
-             (_%descriptor204852%_ _%descriptor204838%_))
+    (lambda (_%prototable205088%_ _%descriptor205089%_)
+      (let* ((_%prototable205098%_ _%prototable205088%_)
+             (_%descriptor205103%_ _%descriptor205089%_))
         (declare (not safe) (not interrupts-enabled))
-        (let ((_%tab204863%_
-               (##unchecked-structure-ref _%prototable204847%_ '2 '#f '#f))
-              (_%index204864%_
-               (##unchecked-structure-ref _%descriptor204852%_ '3 '#f '#f)))
-          (if (##fx< _%index204864%_ (vector-length _%tab204863%_))
-              (if (##fx<= '0 _%index204864%_)
-                  (##vector-ref _%tab204863%_ _%index204864%_)
-                  (vector-ref _%tab204863%_ _%index204864%_))
+        (let ((_%tab205114%_
+               (##unchecked-structure-ref _%prototable205098%_ '2 '#f '#f))
+              (_%index205115%_
+               (##unchecked-structure-ref _%descriptor205103%_ '3 '#f '#f)))
+          (if (##fx< _%index205115%_ (vector-length _%tab205114%_))
+              (if (##fx<= '0 _%index205115%_)
+                  (##vector-ref _%tab205114%_ _%index205115%_)
+                  (vector-ref _%tab205114%_ _%index205115%_))
               '#f)))))
   (define __prototype-table-get
-    (lambda (_%prototable204812%_ _%descriptor204813%_)
-      (let* ((_%prototable204822%_ _%prototable204812%_)
-             (_%descriptor204827%_ _%descriptor204813%_))
-        (____prototype-table-get _%prototable204822%_ _%descriptor204827%_))))
+    (lambda (_%prototable205063%_ _%descriptor205064%_)
+      (let* ((_%prototable205073%_ _%prototable205063%_)
+             (_%descriptor205078%_ _%descriptor205064%_))
+        (____prototype-table-get _%prototable205073%_ _%descriptor205078%_))))
   (define ____prototype-table-set!
-    (lambda (_%prototable204749%_ _%descriptor204750%_ _%prototype204751%_)
-      (let* ((_%prototable204760%_ _%prototable204749%_)
-             (_%descriptor204765%_ _%descriptor204750%_))
+    (lambda (_%prototable205000%_ _%descriptor205001%_ _%prototype205002%_)
+      (let* ((_%prototable205011%_ _%prototable205000%_)
+             (_%descriptor205016%_ _%descriptor205001%_))
         (declare (not safe))
-        (let ((_%lock204776%_
-               (##unchecked-structure-ref _%prototable204760%_ '1 '#f '#f))
-              (_%index204777%_
-               (##unchecked-structure-ref _%descriptor204765%_ '3 '#f '#f)))
+        (let ((_%lock205027%_
+               (##unchecked-structure-ref _%prototable205011%_ '1 '#f '#f))
+              (_%index205028%_
+               (##unchecked-structure-ref _%descriptor205016%_ '3 '#f '#f)))
           (let ()
             (declare (not interrupts-enabled))
-            (let _%again204784%_ ((_%spin204787%_ '0))
-              (if (##fx= (##vector-cas! _%lock204776%_ '0 '1 '0) '0)
-                  (##vector-set! _%lock204776%_ '1 (current-thread))
-                  (if (##fx< _%spin204787%_ '10)
+            (let _%again205035%_ ((_%spin205038%_ '0))
+              (if (##fx= (##vector-cas! _%lock205027%_ '0 '1 '0) '0)
+                  (##vector-set! _%lock205027%_ '1 (current-thread))
+                  (if (##fx< _%spin205038%_ '10)
                       (let ()
                         (##thread-yield!)
-                        (_%again204784%_ (##fx+ _%spin204787%_ '1)))
-                      (let ((_%owner204793%_ (##vector-ref _%lock204776%_ '1)))
-                        (if (eq? _%owner204793%_ (macro-current-thread))
+                        (_%again205035%_ (##fx+ _%spin205038%_ '1)))
+                      (let ((_%owner205044%_ (##vector-ref _%lock205027%_ '1)))
+                        (if (eq? _%owner205044%_ (macro-current-thread))
                             (##thread-deadlock-action!)
-                            (if (macro-thread-end-condvar _%owner204793%_)
-                                (let () (##thread-yield!) (_%again204784%_ '0))
+                            (if (macro-thread-end-condvar _%owner205044%_)
+                                (let () (##thread-yield!) (_%again205035%_ '0))
                                 (##thread-deadlock-action!))))))))
-          (let ((_%$r204807%_
-                 (let ((_%tab204799%_
+          (let ((_%$r205058%_
+                 (let ((_%tab205050%_
                         (##unchecked-structure-ref
-                         _%prototable204760%_
+                         _%prototable205011%_
                          '2
                          '#f
                          '#f)))
-                   (if (##fx< _%index204777%_ (vector-length _%tab204799%_))
+                   (if (##fx< _%index205028%_ (vector-length _%tab205050%_))
                        (vector-set!
-                        _%tab204799%_
-                        _%index204777%_
-                        _%prototype204751%_)
-                       (let ((_%new-size204801%_ __next-interface-index))
-                         (if (##fx< _%index204777%_ _%new-size204801%_)
-                             (let ((_%new-tab204805%_
-                                    (##make-vector _%new-size204801%_ '#f)))
+                        _%tab205050%_
+                        _%index205028%_
+                        _%prototype205002%_)
+                       (let ((_%new-size205052%_ __next-interface-index))
+                         (if (##fx< _%index205028%_ _%new-size205052%_)
+                             (let ((_%new-tab205056%_
+                                    (##make-vector _%new-size205052%_ '#f)))
                                (subvector-move!
-                                _%tab204799%_
+                                _%tab205050%_
                                 '0
-                                (vector-length _%tab204799%_)
-                                _%new-tab204805%_
+                                (vector-length _%tab205050%_)
+                                _%new-tab205056%_
                                 '0)
-                               (if (##fx<= '0 _%index204777%_)
+                               (if (##fx<= '0 _%index205028%_)
                                    (begin
                                      (##vector-set!
-                                      _%new-tab204805%_
-                                      _%index204777%_
-                                      _%prototype204751%_)
+                                      _%new-tab205056%_
+                                      _%index205028%_
+                                      _%prototype205002%_)
                                      '#!void)
                                    (vector-set!
-                                    _%new-tab204805%_
-                                    _%index204777%_
-                                    _%prototype204751%_))
+                                    _%new-tab205056%_
+                                    _%index205028%_
+                                    _%prototype205002%_))
                                (##unchecked-structure-set!
-                                _%prototable204760%_
-                                _%new-tab204805%_
+                                _%prototable205011%_
+                                _%new-tab205056%_
                                 '2
                                 '#f
                                 '#f))
                              (error '"interface index out of range"
                                     'interface:
-                                    _%descriptor204765%_
+                                    _%descriptor205016%_
                                     'index:
-                                    _%index204777%_
+                                    _%index205028%_
                                     'max-index:
-                                    _%new-size204801%_)))))))
+                                    _%new-size205052%_)))))))
             (let ()
               (declare (not interrupts-enabled))
               (begin
-                (##vector-set! _%lock204776%_ '1 '#f)
-                (##vector-cas! _%lock204776%_ '0 '0 '1)))
-            _%$r204807%_)))))
+                (##vector-set! _%lock205027%_ '1 '#f)
+                (##vector-cas! _%lock205027%_ '0 '0 '1)))
+            _%$r205058%_)))))
   (define __prototype-table-set!
-    (lambda (_%prototable204723%_ _%descriptor204724%_ _%prototype204725%_)
-      (let* ((_%prototable204734%_ _%prototable204723%_)
-             (_%descriptor204739%_ _%descriptor204724%_))
+    (lambda (_%prototable204974%_ _%descriptor204975%_ _%prototype204976%_)
+      (let* ((_%prototable204985%_ _%prototable204974%_)
+             (_%descriptor204990%_ _%descriptor204975%_))
         (____prototype-table-set!
-         _%prototable204734%_
-         _%descriptor204739%_
-         _%prototype204725%_))))
+         _%prototable204985%_
+         _%descriptor204990%_
+         _%prototype204976%_))))
   (define interface-subclass?
-    (lambda (_%klass204716%_)
-      (let ((_%$%super204717204719%_ (##type-super _%klass204716%_)))
-        (if _%$%super204717204719%_
-            (let ((_%super204721%_ _%$%super204717204719%_))
-              (##fast-call __substruct? _%super204721%_ interface-instance::t))
+    (lambda (_%klass204967%_)
+      (let ((_%$%super204968204970%_ (##type-super _%klass204967%_)))
+        (if _%$%super204968204970%_
+            (let ((_%super204972%_ _%$%super204968204970%_))
+              (##fast-call __substruct? _%super204972%_ interface-instance::t))
             '#f))))
   (define class-type-interface-table
-    (lambda (_%klass204704%_)
-      (let ((_%$e204706%_
-             (##unchecked-structure-ref _%klass204704%_ '13 '#f '#f)))
-        (if _%$e204706%_
-            _%$e204706%_
-            (let ((_%tab204710%_
-                   (let ((__obj205429
+    (lambda (_%klass204955%_)
+      (let ((_%$e204957%_
+             (##unchecked-structure-ref _%klass204955%_ '13 '#f '#f)))
+        (if _%$e204957%_
+            _%$e204957%_
+            (let ((_%tab204961%_
+                   (let ((__obj205680
                           (##structure prototype-table::t '#f '#f)))
-                     (prototype-table:::init! __obj205429)
-                     __obj205429)))
+                     (prototype-table:::init! __obj205680)
+                     __obj205680)))
               (##unchecked-structure-set!
-               _%klass204704%_
-               _%tab204710%_
+               _%klass204955%_
+               _%tab204961%_
                '13
                '#f
                '#f)
-              _%tab204710%_)))))
+              _%tab204961%_)))))
   (define create-prototype
-    (lambda (_%descriptor204404%_ _%klass204405%_ _%obj-klass204406%_)
-      (let ((_%method-table204422%_
-             (let* ((_%klass204408%_ _%obj-klass204406%_)
-                    (_%klass204415%_
-                     (let ((_%val204412%_ _%klass204408%_))
-                       (if (##structure-instance-of? _%val204412%_ 'class)
-                           _%val204412%_
+    (lambda (_%descriptor204655%_ _%klass204656%_ _%obj-klass204657%_)
+      (let ((_%method-table204673%_
+             (let* ((_%klass204659%_ _%obj-klass204657%_)
+                    (_%klass204666%_
+                     (let ((_%val204663%_ _%klass204659%_))
+                       (if (##structure-instance-of? _%val204663%_ 'class)
+                           _%val204663%_
                            (begin
                              (let ()
                                (declare (not safe))
@@ -534,221 +534,221 @@
                                 'contract:
                                 '(class-type? val)
                                 'value:
-                                _%val204412%_))
+                                _%val204663%_))
                              '#!void)))))
-               (##fast-call __specialize-class _%klass204415%_))))
-        (let _%loop204425%_ ((_%count204428%_ '0)
-                             (_%rest204430%_
+               (##fast-call __specialize-class _%klass204666%_))))
+        (let _%loop204676%_ ((_%count204679%_ '0)
+                             (_%rest204681%_
                               (##unchecked-structure-ref
-                               _%descriptor204404%_
+                               _%descriptor204655%_
                                '2
                                '#f
                                '#f))
-                             (_%methods204432%_ '()))
-          (let* ((_%count204444%_ _%count204428%_)
-                 (_%$%rest204455204463%_ _%rest204430%_)
-                 (_%$%else204457204570%_
+                             (_%methods204683%_ '()))
+          (let* ((_%count204695%_ _%count204679%_)
+                 (_%$%rest204706204714%_ _%rest204681%_)
+                 (_%$%else204708204821%_
                   (lambda ()
-                    (let ((_%prototype204471%_
-                           (let ((__obj205430
+                    (let ((_%prototype204722%_
+                           (let ((__obj205681
                                   (##make-structure
-                                   _%klass204405%_
-                                   (##fx+ _%count204444%_ '2))))
+                                   _%klass204656%_
+                                   (##fx+ _%count204695%_ '2))))
                              (let ()
-                               (##fast-call __object-fill! __obj205430 '#f))
-                             __obj205430)))
-                      (let _%loop204479%_ ((_%off204481%_
-                                            (##fx+ _%count204444%_ '1))
-                                           (_%rest204483%_ _%methods204432%_))
-                        (let* ((_%off204493%_ _%off204481%_)
-                               (_%$%rest204504204512%_ _%rest204483%_)
-                               (_%$%else204506204551%_
+                               (##fast-call __object-fill! __obj205681 '#f))
+                             __obj205681)))
+                      (let _%loop204730%_ ((_%off204732%_
+                                            (##fx+ _%count204695%_ '1))
+                                           (_%rest204734%_ _%methods204683%_))
+                        (let* ((_%off204744%_ _%off204732%_)
+                               (_%$%rest204755204763%_ _%rest204734%_)
+                               (_%$%else204757204802%_
                                 (lambda ()
-                                  (let ((_%tab204520%_
+                                  (let ((_%tab204771%_
                                          (class-type-interface-table
-                                          _%obj-klass204406%_)))
-                                    (let* ((_%prototable204523%_ _%tab204520%_)
-                                           (_%descriptor204526%_
-                                            _%descriptor204404%_)
-                                           (_%prototype204529%_
-                                            _%prototype204471%_)
-                                           (_%prototable204533%_
-                                            _%prototable204523%_)
-                                           (_%descriptor204545%_
-                                            _%descriptor204526%_))
+                                          _%obj-klass204657%_)))
+                                    (let* ((_%prototable204774%_ _%tab204771%_)
+                                           (_%descriptor204777%_
+                                            _%descriptor204655%_)
+                                           (_%prototype204780%_
+                                            _%prototype204722%_)
+                                           (_%prototable204784%_
+                                            _%prototable204774%_)
+                                           (_%descriptor204796%_
+                                            _%descriptor204777%_))
                                       (____prototype-table-set!
-                                       _%prototable204533%_
-                                       _%descriptor204545%_
-                                       _%prototype204529%_))
-                                    _%prototype204471%_)))
-                               (_%$%K204508204558%_
-                                (lambda (_%rest204554%_ _%method204555%_)
+                                       _%prototable204784%_
+                                       _%descriptor204796%_
+                                       _%prototype204780%_))
+                                    _%prototype204722%_)))
+                               (_%$%K204759204809%_
+                                (lambda (_%rest204805%_ _%method204806%_)
                                   (##unchecked-structure-set!
-                                   _%prototype204471%_
-                                   _%method204555%_
-                                   _%off204493%_
-                                   _%klass204405%_
+                                   _%prototype204722%_
+                                   _%method204806%_
+                                   _%off204744%_
+                                   _%klass204656%_
                                    '#f)
-                                  (let ((__tmp205441 (##fx- _%off204493%_ '1)))
+                                  (let ((__tmp205692 (##fx- _%off204744%_ '1)))
                                     (declare (not safe))
-                                    (_%loop204479%_
-                                     __tmp205441
-                                     _%rest204554%_)))))
-                          (if (pair? _%$%rest204504204512%_)
-                              (let ((_%$%hd204509204561%_
-                                     (##car _%$%rest204504204512%_))
-                                    (_%$%tl204510204563%_
-                                     (##cdr _%$%rest204504204512%_)))
-                                (let* ((_%method204566%_ _%$%hd204509204561%_)
-                                       (_%rest204568%_ _%$%tl204510204563%_))
+                                    (_%loop204730%_
+                                     __tmp205692
+                                     _%rest204805%_)))))
+                          (if (pair? _%$%rest204755204763%_)
+                              (let ((_%$%hd204760204812%_
+                                     (##car _%$%rest204755204763%_))
+                                    (_%$%tl204761204814%_
+                                     (##cdr _%$%rest204755204763%_)))
+                                (let* ((_%method204817%_ _%$%hd204760204812%_)
+                                       (_%rest204819%_ _%$%tl204761204814%_))
                                   (declare (not safe))
-                                  (_%$%K204508204558%_
-                                   _%rest204568%_
-                                   _%method204566%_)))
+                                  (_%$%K204759204809%_
+                                   _%rest204819%_
+                                   _%method204817%_)))
                               (let ()
                                 (declare (not safe))
-                                (_%$%else204506204551%_))))))))
-                 (_%$%K204459204692%_
-                  (lambda (_%rest204573%_ _%method-spec204574%_)
-                    (if (pair? _%method-spec204574%_)
-                        (let _%loop-inner204578%_ ((_%methods-rest204581%_
-                                                    _%method-spec204574%_))
-                          (let* ((_%$%methods-rest204583204591%_
-                                  _%methods-rest204581%_)
-                                 (_%$%else204585204633%_
+                                (_%$%else204757204802%_))))))))
+                 (_%$%K204710204943%_
+                  (lambda (_%rest204824%_ _%method-spec204825%_)
+                    (if (pair? _%method-spec204825%_)
+                        (let _%loop-inner204829%_ ((_%methods-rest204832%_
+                                                    _%method-spec204825%_))
+                          (let* ((_%$%methods-rest204834204842%_
+                                  _%methods-rest204832%_)
+                                 (_%$%else204836204884%_
                                   (lambda ()
-                                    (let ((_%tab204599%_
+                                    (let ((_%tab204850%_
                                            (class-type-interface-table
-                                            _%obj-klass204406%_)))
-                                      (let* ((_%prototable204601%_
-                                              _%tab204599%_)
-                                             (_%descriptor204604%_
-                                              _%descriptor204404%_)
-                                             (_%prototype204607%_ '#!void)
-                                             (_%prototable204611%_
-                                              _%prototable204601%_)
-                                             (_%descriptor204627%_
-                                              _%descriptor204604%_))
+                                            _%obj-klass204657%_)))
+                                      (let* ((_%prototable204852%_
+                                              _%tab204850%_)
+                                             (_%descriptor204855%_
+                                              _%descriptor204655%_)
+                                             (_%prototype204858%_ '#!void)
+                                             (_%prototable204862%_
+                                              _%prototable204852%_)
+                                             (_%descriptor204878%_
+                                              _%descriptor204855%_))
                                         (____prototype-table-set!
-                                         _%prototable204611%_
-                                         _%descriptor204627%_
-                                         _%prototype204607%_))
+                                         _%prototable204862%_
+                                         _%descriptor204878%_
+                                         _%prototype204858%_))
                                       (let ()
                                         (raise-cast-error
                                          'create-prototype
                                          '"cannot create interface prototype; missing method"
                                          'interface:
-                                         _%descriptor204404%_
+                                         _%descriptor204655%_
                                          'class:
-                                         _%obj-klass204406%_
+                                         _%obj-klass204657%_
                                          'method:
-                                         _%method-spec204574%_)
+                                         _%method-spec204825%_)
                                         '#!void))))
-                                 (_%$%K204587204646%_
-                                  (lambda (_%methods-rest204636%_
-                                           _%method-name204637%_)
-                                    (let ((_%$e204640%_
+                                 (_%$%K204838204897%_
+                                  (lambda (_%methods-rest204887%_
+                                           _%method-name204888%_)
+                                    (let ((_%$e204891%_
                                            (let ()
                                              (##fast-call
                                               symbolic-table-ref
-                                              _%method-table204422%_
-                                              _%method-name204637%_
+                                              _%method-table204673%_
+                                              _%method-name204888%_
                                               '#f))))
-                                      (if _%$e204640%_
-                                          (let ((_%method204643%_
-                                                 _%$e204640%_))
-                                            (let ((__tmp205443
-                                                   (##fx+ _%count204444%_ '1))
-                                                  (__tmp205442
-                                                   (cons _%method204643%_
-                                                         _%methods204432%_)))
+                                      (if _%$e204891%_
+                                          (let ((_%method204894%_
+                                                 _%$e204891%_))
+                                            (let ((__tmp205694
+                                                   (##fx+ _%count204695%_ '1))
+                                                  (__tmp205693
+                                                   (cons _%method204894%_
+                                                         _%methods204683%_)))
                                               (declare (not safe))
-                                              (_%loop204425%_
-                                               __tmp205443
-                                               _%rest204573%_
-                                               __tmp205442)))
+                                              (_%loop204676%_
+                                               __tmp205694
+                                               _%rest204824%_
+                                               __tmp205693)))
                                           (let ()
                                             (declare (not safe))
-                                            (_%loop-inner204578%_
-                                             _%methods-rest204636%_)))))))
-                            (if (pair? _%$%methods-rest204583204591%_)
-                                (let ((_%$%hd204588204649%_
-                                       (##car _%$%methods-rest204583204591%_))
-                                      (_%$%tl204589204651%_
-                                       (##cdr _%$%methods-rest204583204591%_)))
-                                  (let* ((_%method-name204654%_
-                                          _%$%hd204588204649%_)
-                                         (_%methods-rest204656%_
-                                          _%$%tl204589204651%_))
+                                            (_%loop-inner204829%_
+                                             _%methods-rest204887%_)))))))
+                            (if (pair? _%$%methods-rest204834204842%_)
+                                (let ((_%$%hd204839204900%_
+                                       (##car _%$%methods-rest204834204842%_))
+                                      (_%$%tl204840204902%_
+                                       (##cdr _%$%methods-rest204834204842%_)))
+                                  (let* ((_%method-name204905%_
+                                          _%$%hd204839204900%_)
+                                         (_%methods-rest204907%_
+                                          _%$%tl204840204902%_))
                                     (declare (not safe))
-                                    (_%$%K204587204646%_
-                                     _%methods-rest204656%_
-                                     _%method-name204654%_)))
+                                    (_%$%K204838204897%_
+                                     _%methods-rest204907%_
+                                     _%method-name204905%_)))
                                 (let ()
                                   (declare (not safe))
-                                  (_%$%else204585204633%_)))))
-                        (let ((_%$e204658%_
+                                  (_%$%else204836204884%_)))))
+                        (let ((_%$e204909%_
                                (let ()
                                  (##fast-call
                                   symbolic-table-ref
-                                  _%method-table204422%_
-                                  _%method-spec204574%_
+                                  _%method-table204673%_
+                                  _%method-spec204825%_
                                   '#f))))
-                          (if _%$e204658%_
-                              (let ((_%method204661%_ _%$e204658%_))
-                                (let ((__tmp205445 (##fx+ _%count204444%_ '1))
-                                      (__tmp205444
-                                       (cons _%method204661%_
-                                             _%methods204432%_)))
+                          (if _%$e204909%_
+                              (let ((_%method204912%_ _%$e204909%_))
+                                (let ((__tmp205696 (##fx+ _%count204695%_ '1))
+                                      (__tmp205695
+                                       (cons _%method204912%_
+                                             _%methods204683%_)))
                                   (declare (not safe))
-                                  (_%loop204425%_
-                                   __tmp205445
-                                   _%rest204573%_
-                                   __tmp205444)))
-                              (let ((_%tab204664%_
+                                  (_%loop204676%_
+                                   __tmp205696
+                                   _%rest204824%_
+                                   __tmp205695)))
+                              (let ((_%tab204915%_
                                      (class-type-interface-table
-                                      _%obj-klass204406%_)))
-                                (let* ((_%prototable204666%_ _%tab204664%_)
-                                       (_%descriptor204669%_
-                                        _%descriptor204404%_)
-                                       (_%prototype204672%_ '#!void)
-                                       (_%prototable204676%_
-                                        _%prototable204666%_)
-                                       (_%descriptor204686%_
-                                        _%descriptor204669%_))
+                                      _%obj-klass204657%_)))
+                                (let* ((_%prototable204917%_ _%tab204915%_)
+                                       (_%descriptor204920%_
+                                        _%descriptor204655%_)
+                                       (_%prototype204923%_ '#!void)
+                                       (_%prototable204927%_
+                                        _%prototable204917%_)
+                                       (_%descriptor204937%_
+                                        _%descriptor204920%_))
                                   (____prototype-table-set!
-                                   _%prototable204676%_
-                                   _%descriptor204686%_
-                                   _%prototype204672%_))
+                                   _%prototable204927%_
+                                   _%descriptor204937%_
+                                   _%prototype204923%_))
                                 (let ()
                                   (raise-cast-error
                                    'create-prototype
                                    '"cannot create interface prototype; missing method"
                                    'interface:
-                                   _%descriptor204404%_
+                                   _%descriptor204655%_
                                    'class:
-                                   _%obj-klass204406%_
+                                   _%obj-klass204657%_
                                    'method:
-                                   _%method-spec204574%_)
+                                   _%method-spec204825%_)
                                   '#!void))))))))
-            (if (pair? _%$%rest204455204463%_)
-                (let ((_%$%hd204460204695%_ (##car _%$%rest204455204463%_))
-                      (_%$%tl204461204697%_ (##cdr _%$%rest204455204463%_)))
-                  (let* ((_%method-spec204700%_ _%$%hd204460204695%_)
-                         (_%rest204702%_ _%$%tl204461204697%_))
+            (if (pair? _%$%rest204706204714%_)
+                (let ((_%$%hd204711204946%_ (##car _%$%rest204706204714%_))
+                      (_%$%tl204712204948%_ (##cdr _%$%rest204706204714%_)))
+                  (let* ((_%method-spec204951%_ _%$%hd204711204946%_)
+                         (_%rest204953%_ _%$%tl204712204948%_))
                     (declare (not safe))
-                    (_%$%K204459204692%_
-                     _%rest204702%_
-                     _%method-spec204700%_)))
-                (let () (declare (not safe)) (_%$%else204457204570%_))))))))
+                    (_%$%K204710204943%_
+                     _%rest204953%_
+                     _%method-spec204951%_)))
+                (let () (declare (not safe)) (_%$%else204708204821%_))))))))
   (define try-create-prototype
-    (lambda (_%descriptor204104%_ _%klass204105%_ _%obj-klass204106%_)
-      (let ((_%method-table204122%_
-             (let* ((_%klass204108%_ _%obj-klass204106%_)
-                    (_%klass204115%_
-                     (let ((_%val204112%_ _%klass204108%_))
-                       (if (##structure-instance-of? _%val204112%_ 'class)
-                           _%val204112%_
+    (lambda (_%descriptor204355%_ _%klass204356%_ _%obj-klass204357%_)
+      (let ((_%method-table204373%_
+             (let* ((_%klass204359%_ _%obj-klass204357%_)
+                    (_%klass204366%_
+                     (let ((_%val204363%_ _%klass204359%_))
+                       (if (##structure-instance-of? _%val204363%_ 'class)
+                           _%val204363%_
                            (begin
                              (let ()
                                (declare (not safe))
@@ -759,236 +759,236 @@
                                 'contract:
                                 '(class-type? val)
                                 'value:
-                                _%val204112%_))
+                                _%val204363%_))
                              '#!void)))))
-               (##fast-call __specialize-class _%klass204115%_))))
-        (let _%loop204125%_ ((_%count204128%_ '0)
-                             (_%rest204130%_
+               (##fast-call __specialize-class _%klass204366%_))))
+        (let _%loop204376%_ ((_%count204379%_ '0)
+                             (_%rest204381%_
                               (##unchecked-structure-ref
-                               _%descriptor204104%_
+                               _%descriptor204355%_
                                '2
                                '#f
                                '#f))
-                             (_%methods204132%_ '()))
-          (let* ((_%count204144%_ _%count204128%_)
-                 (_%$%rest204155204163%_ _%rest204130%_)
-                 (_%$%else204157204270%_
+                             (_%methods204383%_ '()))
+          (let* ((_%count204395%_ _%count204379%_)
+                 (_%$%rest204406204414%_ _%rest204381%_)
+                 (_%$%else204408204521%_
                   (lambda ()
-                    (let ((_%prototype204171%_
-                           (let ((__obj205431
+                    (let ((_%prototype204422%_
+                           (let ((__obj205682
                                   (##make-structure
-                                   _%klass204105%_
-                                   (##fx+ _%count204144%_ '2))))
+                                   _%klass204356%_
+                                   (##fx+ _%count204395%_ '2))))
                              (let ()
-                               (##fast-call __object-fill! __obj205431 '#f))
-                             __obj205431)))
-                      (let _%loop204179%_ ((_%off204181%_
-                                            (##fx+ _%count204144%_ '1))
-                                           (_%rest204183%_ _%methods204132%_))
-                        (let* ((_%off204193%_ _%off204181%_)
-                               (_%$%rest204204204212%_ _%rest204183%_)
-                               (_%$%else204206204251%_
+                               (##fast-call __object-fill! __obj205682 '#f))
+                             __obj205682)))
+                      (let _%loop204430%_ ((_%off204432%_
+                                            (##fx+ _%count204395%_ '1))
+                                           (_%rest204434%_ _%methods204383%_))
+                        (let* ((_%off204444%_ _%off204432%_)
+                               (_%$%rest204455204463%_ _%rest204434%_)
+                               (_%$%else204457204502%_
                                 (lambda ()
-                                  (let ((_%tab204220%_
+                                  (let ((_%tab204471%_
                                          (class-type-interface-table
-                                          _%obj-klass204106%_)))
-                                    (let* ((_%prototable204223%_ _%tab204220%_)
-                                           (_%descriptor204226%_
-                                            _%descriptor204104%_)
-                                           (_%prototype204229%_
-                                            _%prototype204171%_)
-                                           (_%prototable204233%_
-                                            _%prototable204223%_)
-                                           (_%descriptor204245%_
-                                            _%descriptor204226%_))
+                                          _%obj-klass204357%_)))
+                                    (let* ((_%prototable204474%_ _%tab204471%_)
+                                           (_%descriptor204477%_
+                                            _%descriptor204355%_)
+                                           (_%prototype204480%_
+                                            _%prototype204422%_)
+                                           (_%prototable204484%_
+                                            _%prototable204474%_)
+                                           (_%descriptor204496%_
+                                            _%descriptor204477%_))
                                       (____prototype-table-set!
-                                       _%prototable204233%_
-                                       _%descriptor204245%_
-                                       _%prototype204229%_))
-                                    _%prototype204171%_)))
-                               (_%$%K204208204258%_
-                                (lambda (_%rest204254%_ _%method204255%_)
+                                       _%prototable204484%_
+                                       _%descriptor204496%_
+                                       _%prototype204480%_))
+                                    _%prototype204422%_)))
+                               (_%$%K204459204509%_
+                                (lambda (_%rest204505%_ _%method204506%_)
                                   (##unchecked-structure-set!
-                                   _%prototype204171%_
-                                   _%method204255%_
-                                   _%off204193%_
-                                   _%klass204105%_
+                                   _%prototype204422%_
+                                   _%method204506%_
+                                   _%off204444%_
+                                   _%klass204356%_
                                    '#f)
-                                  (let ((__tmp205446 (##fx- _%off204193%_ '1)))
+                                  (let ((__tmp205697 (##fx- _%off204444%_ '1)))
                                     (declare (not safe))
-                                    (_%loop204179%_
-                                     __tmp205446
-                                     _%rest204254%_)))))
-                          (if (pair? _%$%rest204204204212%_)
-                              (let ((_%$%hd204209204261%_
-                                     (##car _%$%rest204204204212%_))
-                                    (_%$%tl204210204263%_
-                                     (##cdr _%$%rest204204204212%_)))
-                                (let* ((_%method204266%_ _%$%hd204209204261%_)
-                                       (_%rest204268%_ _%$%tl204210204263%_))
+                                    (_%loop204430%_
+                                     __tmp205697
+                                     _%rest204505%_)))))
+                          (if (pair? _%$%rest204455204463%_)
+                              (let ((_%$%hd204460204512%_
+                                     (##car _%$%rest204455204463%_))
+                                    (_%$%tl204461204514%_
+                                     (##cdr _%$%rest204455204463%_)))
+                                (let* ((_%method204517%_ _%$%hd204460204512%_)
+                                       (_%rest204519%_ _%$%tl204461204514%_))
                                   (declare (not safe))
-                                  (_%$%K204208204258%_
-                                   _%rest204268%_
-                                   _%method204266%_)))
+                                  (_%$%K204459204509%_
+                                   _%rest204519%_
+                                   _%method204517%_)))
                               (let ()
                                 (declare (not safe))
-                                (_%$%else204206204251%_))))))))
-                 (_%$%K204159204392%_
-                  (lambda (_%rest204273%_ _%method-spec204274%_)
-                    (if (pair? _%method-spec204274%_)
-                        (let _%loop-inner204278%_ ((_%methods-rest204281%_
-                                                    _%method-spec204274%_))
-                          (let* ((_%$%methods-rest204283204291%_
-                                  _%methods-rest204281%_)
-                                 (_%$%else204285204333%_
+                                (_%$%else204457204502%_))))))))
+                 (_%$%K204410204643%_
+                  (lambda (_%rest204524%_ _%method-spec204525%_)
+                    (if (pair? _%method-spec204525%_)
+                        (let _%loop-inner204529%_ ((_%methods-rest204532%_
+                                                    _%method-spec204525%_))
+                          (let* ((_%$%methods-rest204534204542%_
+                                  _%methods-rest204532%_)
+                                 (_%$%else204536204584%_
                                   (lambda ()
-                                    (let ((_%tab204299%_
+                                    (let ((_%tab204550%_
                                            (class-type-interface-table
-                                            _%obj-klass204106%_)))
-                                      (let* ((_%prototable204301%_
-                                              _%tab204299%_)
-                                             (_%descriptor204304%_
-                                              _%descriptor204104%_)
-                                             (_%prototype204307%_ '#!void)
-                                             (_%prototable204311%_
-                                              _%prototable204301%_)
-                                             (_%descriptor204327%_
-                                              _%descriptor204304%_))
+                                            _%obj-klass204357%_)))
+                                      (let* ((_%prototable204552%_
+                                              _%tab204550%_)
+                                             (_%descriptor204555%_
+                                              _%descriptor204355%_)
+                                             (_%prototype204558%_ '#!void)
+                                             (_%prototable204562%_
+                                              _%prototable204552%_)
+                                             (_%descriptor204578%_
+                                              _%descriptor204555%_))
                                         (____prototype-table-set!
-                                         _%prototable204311%_
-                                         _%descriptor204327%_
-                                         _%prototype204307%_))
+                                         _%prototable204562%_
+                                         _%descriptor204578%_
+                                         _%prototype204558%_))
                                       '#f)))
-                                 (_%$%K204287204346%_
-                                  (lambda (_%methods-rest204336%_
-                                           _%method-name204337%_)
-                                    (let ((_%$e204340%_
+                                 (_%$%K204538204597%_
+                                  (lambda (_%methods-rest204587%_
+                                           _%method-name204588%_)
+                                    (let ((_%$e204591%_
                                            (let ()
                                              (##fast-call
                                               symbolic-table-ref
-                                              _%method-table204122%_
-                                              _%method-name204337%_
+                                              _%method-table204373%_
+                                              _%method-name204588%_
                                               '#f))))
-                                      (if _%$e204340%_
-                                          (let ((_%method204343%_
-                                                 _%$e204340%_))
-                                            (let ((__tmp205448
-                                                   (##fx+ _%count204144%_ '1))
-                                                  (__tmp205447
-                                                   (cons _%method204343%_
-                                                         _%methods204132%_)))
+                                      (if _%$e204591%_
+                                          (let ((_%method204594%_
+                                                 _%$e204591%_))
+                                            (let ((__tmp205699
+                                                   (##fx+ _%count204395%_ '1))
+                                                  (__tmp205698
+                                                   (cons _%method204594%_
+                                                         _%methods204383%_)))
                                               (declare (not safe))
-                                              (_%loop204125%_
-                                               __tmp205448
-                                               _%rest204273%_
-                                               __tmp205447)))
+                                              (_%loop204376%_
+                                               __tmp205699
+                                               _%rest204524%_
+                                               __tmp205698)))
                                           (let ()
                                             (declare (not safe))
-                                            (_%loop-inner204278%_
-                                             _%methods-rest204336%_)))))))
-                            (if (pair? _%$%methods-rest204283204291%_)
-                                (let ((_%$%hd204288204349%_
-                                       (##car _%$%methods-rest204283204291%_))
-                                      (_%$%tl204289204351%_
-                                       (##cdr _%$%methods-rest204283204291%_)))
-                                  (let* ((_%method-name204354%_
-                                          _%$%hd204288204349%_)
-                                         (_%methods-rest204356%_
-                                          _%$%tl204289204351%_))
+                                            (_%loop-inner204529%_
+                                             _%methods-rest204587%_)))))))
+                            (if (pair? _%$%methods-rest204534204542%_)
+                                (let ((_%$%hd204539204600%_
+                                       (##car _%$%methods-rest204534204542%_))
+                                      (_%$%tl204540204602%_
+                                       (##cdr _%$%methods-rest204534204542%_)))
+                                  (let* ((_%method-name204605%_
+                                          _%$%hd204539204600%_)
+                                         (_%methods-rest204607%_
+                                          _%$%tl204540204602%_))
                                     (declare (not safe))
-                                    (_%$%K204287204346%_
-                                     _%methods-rest204356%_
-                                     _%method-name204354%_)))
+                                    (_%$%K204538204597%_
+                                     _%methods-rest204607%_
+                                     _%method-name204605%_)))
                                 (let ()
                                   (declare (not safe))
-                                  (_%$%else204285204333%_)))))
-                        (let ((_%$e204358%_
+                                  (_%$%else204536204584%_)))))
+                        (let ((_%$e204609%_
                                (let ()
                                  (##fast-call
                                   symbolic-table-ref
-                                  _%method-table204122%_
-                                  _%method-spec204274%_
+                                  _%method-table204373%_
+                                  _%method-spec204525%_
                                   '#f))))
-                          (if _%$e204358%_
-                              (let ((_%method204361%_ _%$e204358%_))
-                                (let ((__tmp205450 (##fx+ _%count204144%_ '1))
-                                      (__tmp205449
-                                       (cons _%method204361%_
-                                             _%methods204132%_)))
+                          (if _%$e204609%_
+                              (let ((_%method204612%_ _%$e204609%_))
+                                (let ((__tmp205701 (##fx+ _%count204395%_ '1))
+                                      (__tmp205700
+                                       (cons _%method204612%_
+                                             _%methods204383%_)))
                                   (declare (not safe))
-                                  (_%loop204125%_
-                                   __tmp205450
-                                   _%rest204273%_
-                                   __tmp205449)))
-                              (let ((_%tab204364%_
+                                  (_%loop204376%_
+                                   __tmp205701
+                                   _%rest204524%_
+                                   __tmp205700)))
+                              (let ((_%tab204615%_
                                      (class-type-interface-table
-                                      _%obj-klass204106%_)))
-                                (let* ((_%prototable204366%_ _%tab204364%_)
-                                       (_%descriptor204369%_
-                                        _%descriptor204104%_)
-                                       (_%prototype204372%_ '#!void)
-                                       (_%prototable204376%_
-                                        _%prototable204366%_)
-                                       (_%descriptor204386%_
-                                        _%descriptor204369%_))
+                                      _%obj-klass204357%_)))
+                                (let* ((_%prototable204617%_ _%tab204615%_)
+                                       (_%descriptor204620%_
+                                        _%descriptor204355%_)
+                                       (_%prototype204623%_ '#!void)
+                                       (_%prototable204627%_
+                                        _%prototable204617%_)
+                                       (_%descriptor204637%_
+                                        _%descriptor204620%_))
                                   (____prototype-table-set!
-                                   _%prototable204376%_
-                                   _%descriptor204386%_
-                                   _%prototype204372%_))
+                                   _%prototable204627%_
+                                   _%descriptor204637%_
+                                   _%prototype204623%_))
                                 '#f)))))))
-            (if (pair? _%$%rest204155204163%_)
-                (let ((_%$%hd204160204395%_ (##car _%$%rest204155204163%_))
-                      (_%$%tl204161204397%_ (##cdr _%$%rest204155204163%_)))
-                  (let* ((_%method-spec204400%_ _%$%hd204160204395%_)
-                         (_%rest204402%_ _%$%tl204161204397%_))
+            (if (pair? _%$%rest204406204414%_)
+                (let ((_%$%hd204411204646%_ (##car _%$%rest204406204414%_))
+                      (_%$%tl204412204648%_ (##cdr _%$%rest204406204414%_)))
+                  (let* ((_%method-spec204651%_ _%$%hd204411204646%_)
+                         (_%rest204653%_ _%$%tl204412204648%_))
                     (declare (not safe))
-                    (_%$%K204159204392%_
-                     _%rest204402%_
-                     _%method-spec204400%_)))
-                (let () (declare (not safe)) (_%$%else204157204270%_))))))))
+                    (_%$%K204410204643%_
+                     _%rest204653%_
+                     _%method-spec204651%_)))
+                (let () (declare (not safe)) (_%$%else204408204521%_))))))))
   (define cast
-    (lambda (_%descriptor204100%_ _%obj204101%_)
+    (lambda (_%descriptor204351%_ _%obj204352%_)
       (declare (not interrupts-enabled))
       (if (##structure-direct-instance-of?
-           _%obj204101%_
+           _%obj204352%_
            (##type-id
-            (##unchecked-structure-ref _%descriptor204100%_ '1 '#f '#f)))
-          _%obj204101%_
-          (cast-adapt _%descriptor204100%_ _%obj204101%_))))
+            (##unchecked-structure-ref _%descriptor204351%_ '1 '#f '#f)))
+          _%obj204352%_
+          (cast-adapt _%descriptor204351%_ _%obj204352%_))))
   (define __cast-to
-    (lambda (_%exemplar204071%_ _%obj204072%_)
-      (let* ((_%exemplar204081%_ _%exemplar204071%_)
-             (_%klass204093%_
-              (let () (##fast-call class-of _%exemplar204081%_)))
-             (_%descriptor204097%_
-              (let ((__tmp205451
-                     (##unchecked-structure-ref _%klass204093%_ '9 '#f '#f)))
-                (##fast-call agetq__0 'interface-descriptor: __tmp205451))))
+    (lambda (_%exemplar204322%_ _%obj204323%_)
+      (let* ((_%exemplar204332%_ _%exemplar204322%_)
+             (_%klass204344%_
+              (let () (##fast-call class-of _%exemplar204332%_)))
+             (_%descriptor204348%_
+              (let ((__tmp205702
+                     (##unchecked-structure-ref _%klass204344%_ '9 '#f '#f)))
+                (##fast-call agetq__0 'interface-descriptor: __tmp205702))))
         (if (and (##structure-direct-instance-of?
-                  _%descriptor204097%_
+                  _%descriptor204348%_
                   'interface-descriptor::t)
                  (eq? (##unchecked-structure-ref
-                       _%descriptor204097%_
+                       _%descriptor204348%_
                        '1
                        '#f
                        '#f)
-                      _%klass204093%_))
+                      _%klass204344%_))
             (let ()
               (declare (not safe))
-              (cast _%descriptor204097%_ _%obj204072%_))
+              (cast _%descriptor204348%_ _%obj204323%_))
             (raise-cast-error
              'cast-to
              '"expected a concrete interface instance"
              'exemplar:
-             _%exemplar204081%_)))))
+             _%exemplar204332%_)))))
   (define cast-to
-    (lambda (_%exemplar204046%_ _%obj204047%_)
-      (let ((_%exemplar204059%_
-             (let ((_%val204056%_ _%exemplar204046%_))
+    (lambda (_%exemplar204297%_ _%obj204298%_)
+      (let ((_%exemplar204310%_
+             (let ((_%val204307%_ _%exemplar204297%_))
                (if (##structure-instance-of?
-                    _%val204056%_
+                    _%val204307%_
                     'interface-instance::t)
-                   _%val204056%_
+                   _%val204307%_
                    (begin
                      (let ()
                        (declare (not safe))
@@ -999,24 +999,24 @@
                         'contract:
                         '(interface-instance? val)
                         'value:
-                        _%val204056%_))
+                        _%val204307%_))
                      '#!void)))))
-        (__cast-to _%exemplar204059%_ _%obj204047%_))))
+        (__cast-to _%exemplar204310%_ _%obj204298%_))))
   (define cast-adapt
-    (lambda (_%descriptor203880%_ _%obj203881%_)
+    (lambda (_%descriptor204131%_ _%obj204132%_)
       (declare (not interrupts-enabled))
-      (let ((_%klass203884%_
-             (##unchecked-structure-ref _%descriptor203880%_ '1 '#f '#f))
-            (_%obj-klass203885%_
-             (let () (##fast-call class-of _%obj203881%_))))
-        (if (let* ((_%klass203890%_ _%klass203884%_)
-                   (_%val203903%_
-                    (let ((_%klass203897%_
-                           (let ((_%val203894%_ _%klass203890%_))
+      (let ((_%klass204135%_
+             (##unchecked-structure-ref _%descriptor204131%_ '1 '#f '#f))
+            (_%obj-klass204136%_
+             (let () (##fast-call class-of _%obj204132%_))))
+        (if (let* ((_%klass204141%_ _%klass204135%_)
+                   (_%val204154%_
+                    (let ((_%klass204148%_
+                           (let ((_%val204145%_ _%klass204141%_))
                              (if (##structure-instance-of?
-                                  _%val203894%_
+                                  _%val204145%_
                                   'class)
-                                 _%val203894%_
+                                 _%val204145%_
                                  (begin
                                    (let ()
                                      (declare (not safe))
@@ -1027,18 +1027,18 @@
                                       'contract:
                                       '(class-type? val)
                                       'value:
-                                      _%val203894%_))
+                                      _%val204145%_))
                                    '#!void)))))
-                      (##fx= (##fxand (##type-flags _%klass203897%_)
+                      (##fx= (##fxand (##type-flags _%klass204148%_)
                                       type-flag-concrete)
                              '0))))
-              _%val203903%_)
-            (if (let* ((_%klass203906%_ _%klass203884%_)
-                       (_%obj203909%_ _%obj203881%_)
-                       (_%klass203916%_
-                        (let ((_%val203913%_ _%klass203906%_))
-                          (if (##structure-instance-of? _%val203913%_ 'class)
-                              _%val203913%_
+              _%val204154%_)
+            (if (let* ((_%klass204157%_ _%klass204135%_)
+                       (_%obj204160%_ _%obj204132%_)
+                       (_%klass204167%_
+                        (let ((_%val204164%_ _%klass204157%_))
+                          (if (##structure-instance-of? _%val204164%_ 'class)
+                              _%val204164%_
                               (begin
                                 (let ()
                                   (declare (not safe))
@@ -1049,229 +1049,229 @@
                                    'contract:
                                    '(class-type? val)
                                    'value:
-                                   _%val203913%_))
+                                   _%val204164%_))
                                 '#!void)))))
                   (##fast-call
                    __struct-instance?
-                   _%klass203916%_
-                   _%obj203909%_))
-                _%obj203881%_
+                   _%klass204167%_
+                   _%obj204160%_))
+                _%obj204132%_
                 (raise-cast-error
                  'cast
                  '"expected an instance of the abstract interface"
-                 _%klass203884%_
-                 _%obj203881%_))
-            (if (##structure-instance-of? _%obj203881%_ 'interface-instance::t)
-                (let _%loop-interface203924%_ ((_%iface-klass203927%_
-                                                _%obj-klass203885%_))
-                  (if _%iface-klass203927%_
-                      (let* ((_%tab203930%_
+                 _%klass204135%_
+                 _%obj204132%_))
+            (if (##structure-instance-of? _%obj204132%_ 'interface-instance::t)
+                (let _%loop-interface204175%_ ((_%iface-klass204178%_
+                                                _%obj-klass204136%_))
+                  (if _%iface-klass204178%_
+                      (let* ((_%tab204181%_
                               (class-type-interface-table
-                               _%iface-klass203927%_))
-                             (_%$e203954%_
-                              (let* ((_%prototable203933%_ _%tab203930%_)
-                                     (_%descriptor203936%_
-                                      _%descriptor203880%_)
-                                     (_%prototable203940%_
-                                      _%prototable203933%_)
-                                     (_%descriptor203950%_
-                                      _%descriptor203936%_))
+                               _%iface-klass204178%_))
+                             (_%$e204205%_
+                              (let* ((_%prototable204184%_ _%tab204181%_)
+                                     (_%descriptor204187%_
+                                      _%descriptor204131%_)
+                                     (_%prototable204191%_
+                                      _%prototable204184%_)
+                                     (_%descriptor204201%_
+                                      _%descriptor204187%_))
                                 (____prototype-table-get
-                                 _%prototable203940%_
-                                 _%descriptor203950%_))))
-                        (if _%$e203954%_
-                            (let ((_%prototype203957%_ _%$e203954%_))
-                              (if (eq? _%prototype203957%_ '#!void)
-                                  (let ((__tmp205452
-                                         (##type-super _%iface-klass203927%_)))
+                                 _%prototable204191%_
+                                 _%descriptor204201%_))))
+                        (if _%$e204205%_
+                            (let ((_%prototype204208%_ _%$e204205%_))
+                              (if (eq? _%prototype204208%_ '#!void)
+                                  (let ((__tmp205703
+                                         (##type-super _%iface-klass204178%_)))
                                     (declare (not safe))
-                                    (_%loop-interface203924%_ __tmp205452))
-                                  (let ((_%instance203967%_
+                                    (_%loop-interface204175%_ __tmp205703))
+                                  (let ((_%instance204218%_
                                          (##structure-copy
-                                          (let ((_%$e203964%_
-                                                 _%prototype203957%_))
-                                            (if _%$e203964%_
-                                                _%$e203964%_
+                                          (let ((_%$e204215%_
+                                                 _%prototype204208%_))
+                                            (if _%$e204215%_
+                                                _%$e204215%_
                                                 (create-prototype
-                                                 _%descriptor203880%_
+                                                 _%descriptor204131%_
                                                  (##unchecked-structure-ref
-                                                  _%descriptor203880%_
+                                                  _%descriptor204131%_
                                                   '1
                                                   '#f
                                                   '#f)
                                                  (let ()
                                                    (##fast-call
                                                     class-of
-                                                    _%obj203881%_))))))))
+                                                    _%obj204132%_))))))))
                                     (##unchecked-structure-set!
-                                     _%instance203967%_
-                                     _%obj203881%_
+                                     _%instance204218%_
+                                     _%obj204132%_
                                      '1
                                      '#f
                                      'cast)
-                                    _%instance203967%_)))
-                            (let ((_%$e203969%_
+                                    _%instance204218%_)))
+                            (let ((_%$e204220%_
                                    (try-create-prototype
-                                    _%descriptor203880%_
-                                    _%klass203884%_
-                                    _%iface-klass203927%_)))
-                              (if _%$e203969%_
-                                  (let* ((_%prototype203972%_ _%$e203969%_)
-                                         (_%instance203981%_
+                                    _%descriptor204131%_
+                                    _%klass204135%_
+                                    _%iface-klass204178%_)))
+                              (if _%$e204220%_
+                                  (let* ((_%prototype204223%_ _%$e204220%_)
+                                         (_%instance204232%_
                                           (##structure-copy
-                                           (let ((_%$e203978%_
-                                                  _%prototype203972%_))
-                                             (if _%$e203978%_
-                                                 _%$e203978%_
+                                           (let ((_%$e204229%_
+                                                  _%prototype204223%_))
+                                             (if _%$e204229%_
+                                                 _%$e204229%_
                                                  (create-prototype
-                                                  _%descriptor203880%_
+                                                  _%descriptor204131%_
                                                   (##unchecked-structure-ref
-                                                   _%descriptor203880%_
+                                                   _%descriptor204131%_
                                                    '1
                                                    '#f
                                                    '#f)
                                                   (let ()
                                                     (##fast-call
                                                      class-of
-                                                     _%obj203881%_))))))))
+                                                     _%obj204132%_))))))))
                                     (##unchecked-structure-set!
-                                     _%instance203981%_
-                                     _%obj203881%_
+                                     _%instance204232%_
+                                     _%obj204132%_
                                      '1
                                      '#f
                                      'cast)
-                                    _%instance203981%_)
-                                  (let ((__tmp205453
-                                         (##type-super _%iface-klass203927%_)))
+                                    _%instance204232%_)
+                                  (let ((__tmp205704
+                                         (##type-super _%iface-klass204178%_)))
                                     (declare (not safe))
-                                    (_%loop-interface203924%_ __tmp205453))))))
-                      (let ((_%inner203984%_
+                                    (_%loop-interface204175%_ __tmp205704))))))
+                      (let ((_%inner204235%_
                              (##unchecked-structure-ref
-                              _%obj203881%_
+                              _%obj204132%_
                               '1
                               '#f
                               '#f)))
                         (if (##structure-direct-instance-of?
-                             _%inner203984%_
+                             _%inner204235%_
                              (##type-id
                               (##unchecked-structure-ref
-                               _%descriptor203880%_
+                               _%descriptor204131%_
                                '1
                                '#f
                                '#f)))
-                            _%inner203984%_
+                            _%inner204235%_
                             (cast-adapt
-                             _%descriptor203880%_
-                             _%inner203984%_)))))
-                (let* ((_%tab203987%_
-                        (class-type-interface-table _%obj-klass203885%_))
-                       (_%$e204008%_
-                        (let* ((_%prototable203989%_ _%tab203987%_)
-                               (_%descriptor203992%_ _%descriptor203880%_)
-                               (_%prototable203996%_ _%prototable203989%_)
-                               (_%descriptor204004%_ _%descriptor203992%_))
+                             _%descriptor204131%_
+                             _%inner204235%_)))))
+                (let* ((_%tab204238%_
+                        (class-type-interface-table _%obj-klass204136%_))
+                       (_%$e204259%_
+                        (let* ((_%prototable204240%_ _%tab204238%_)
+                               (_%descriptor204243%_ _%descriptor204131%_)
+                               (_%prototable204247%_ _%prototable204240%_)
+                               (_%descriptor204255%_ _%descriptor204243%_))
                           (____prototype-table-get
-                           _%prototable203996%_
-                           _%descriptor204004%_))))
-                  (if _%$e204008%_
-                      (let* ((_%prototype204011%_ _%$e204008%_)
-                             (_%prototype204014%_
-                              (if (eq? _%prototype204011%_ '#!void)
+                           _%prototable204247%_
+                           _%descriptor204255%_))))
+                  (if _%$e204259%_
+                      (let* ((_%prototype204262%_ _%$e204259%_)
+                             (_%prototype204265%_
+                              (if (eq? _%prototype204262%_ '#!void)
                                   '#f
-                                  _%prototype204011%_))
-                             (_%instance204020%_
+                                  _%prototype204262%_))
+                             (_%instance204271%_
                               (##structure-copy
-                               (let ((_%$e204017%_ _%prototype204014%_))
-                                 (if _%$e204017%_
-                                     _%$e204017%_
+                               (let ((_%$e204268%_ _%prototype204265%_))
+                                 (if _%$e204268%_
+                                     _%$e204268%_
                                      (create-prototype
-                                      _%descriptor203880%_
+                                      _%descriptor204131%_
                                       (##unchecked-structure-ref
-                                       _%descriptor203880%_
+                                       _%descriptor204131%_
                                        '1
                                        '#f
                                        '#f)
                                       (let ()
                                         (##fast-call
                                          class-of
-                                         _%obj203881%_))))))))
+                                         _%obj204132%_))))))))
                         (##unchecked-structure-set!
-                         _%instance204020%_
-                         _%obj203881%_
+                         _%instance204271%_
+                         _%obj204132%_
                          '1
                          '#f
                          'cast)
-                        _%instance204020%_)
-                      (let ((_%$e204022%_
+                        _%instance204271%_)
+                      (let ((_%$e204273%_
                              (create-prototype
-                              _%descriptor203880%_
-                              _%klass203884%_
-                              _%obj-klass203885%_)))
-                        (if _%$e204022%_
-                            (let* ((_%prototype204025%_ _%$e204022%_)
-                                   (_%instance204034%_
+                              _%descriptor204131%_
+                              _%klass204135%_
+                              _%obj-klass204136%_)))
+                        (if _%$e204273%_
+                            (let* ((_%prototype204276%_ _%$e204273%_)
+                                   (_%instance204285%_
                                     (##structure-copy
-                                     (let ((_%$e204031%_ _%prototype204025%_))
-                                       (if _%$e204031%_
-                                           _%$e204031%_
+                                     (let ((_%$e204282%_ _%prototype204276%_))
+                                       (if _%$e204282%_
+                                           _%$e204282%_
                                            (create-prototype
-                                            _%descriptor203880%_
+                                            _%descriptor204131%_
                                             (##unchecked-structure-ref
-                                             _%descriptor203880%_
+                                             _%descriptor204131%_
                                              '1
                                              '#f
                                              '#f)
                                             (let ()
                                               (##fast-call
                                                class-of
-                                               _%obj203881%_))))))))
+                                               _%obj204132%_))))))))
                               (##unchecked-structure-set!
-                               _%instance204034%_
-                               _%obj203881%_
+                               _%instance204285%_
+                               _%obj204132%_
                                '1
                                '#f
                                'cast)
-                              _%instance204034%_)
-                            (let ((_%instance204044%_
+                              _%instance204285%_)
+                            (let ((_%instance204295%_
                                    (##structure-copy
-                                    (let ((_%$e204041%_ '#f))
-                                      (if _%$e204041%_
-                                          _%$e204041%_
+                                    (let ((_%$e204292%_ '#f))
+                                      (if _%$e204292%_
+                                          _%$e204292%_
                                           (create-prototype
-                                           _%descriptor203880%_
+                                           _%descriptor204131%_
                                            (##unchecked-structure-ref
-                                            _%descriptor203880%_
+                                            _%descriptor204131%_
                                             '1
                                             '#f
                                             '#f)
                                            (let ()
                                              (##fast-call
                                               class-of
-                                              _%obj203881%_))))))))
+                                              _%obj204132%_))))))))
                               (##unchecked-structure-set!
-                               _%instance204044%_
-                               _%obj203881%_
+                               _%instance204295%_
+                               _%obj204132%_
                                '1
                                '#f
                                'cast)
-                              _%instance204044%_))))))))))
+                              _%instance204295%_))))))))))
   (define try-cast
-    (lambda (_%descriptor203722%_ _%obj203723%_)
+    (lambda (_%descriptor203973%_ _%obj203974%_)
       (declare (not interrupts-enabled))
-      (let ((_%klass203726%_
-             (##unchecked-structure-ref _%descriptor203722%_ '1 '#f '#f)))
+      (let ((_%klass203977%_
+             (##unchecked-structure-ref _%descriptor203973%_ '1 '#f '#f)))
         (if (##structure-direct-instance-of?
-             _%obj203723%_
-             (##type-id _%klass203726%_))
-            _%obj203723%_
-            (if (let* ((_%klass203729%_ _%klass203726%_)
-                       (_%val203745%_
-                        (let ((_%klass203736%_
-                               (let ((_%val203733%_ _%klass203729%_))
+             _%obj203974%_
+             (##type-id _%klass203977%_))
+            _%obj203974%_
+            (if (let* ((_%klass203980%_ _%klass203977%_)
+                       (_%val203996%_
+                        (let ((_%klass203987%_
+                               (let ((_%val203984%_ _%klass203980%_))
                                  (if (##structure-instance-of?
-                                      _%val203733%_
+                                      _%val203984%_
                                       'class)
-                                     _%val203733%_
+                                     _%val203984%_
                                      (begin
                                        (let ()
                                          (declare (not safe))
@@ -1282,20 +1282,20 @@
                                           'contract:
                                           '(class-type? val)
                                           'value:
-                                          _%val203733%_))
+                                          _%val203984%_))
                                        '#!void)))))
-                          (##fx= (##fxand (##type-flags _%klass203736%_)
+                          (##fx= (##fxand (##type-flags _%klass203987%_)
                                           type-flag-concrete)
                                  '0))))
-                  _%val203745%_)
-                (if (let* ((_%klass203749%_ _%klass203726%_)
-                           (_%obj203752%_ _%obj203723%_)
-                           (_%klass203759%_
-                            (let ((_%val203756%_ _%klass203749%_))
+                  _%val203996%_)
+                (if (let* ((_%klass204000%_ _%klass203977%_)
+                           (_%obj204003%_ _%obj203974%_)
+                           (_%klass204010%_
+                            (let ((_%val204007%_ _%klass204000%_))
                               (if (##structure-instance-of?
-                                   _%val203756%_
+                                   _%val204007%_
                                    'class)
-                                  _%val203756%_
+                                  _%val204007%_
                                   (begin
                                     (let ()
                                       (declare (not safe))
@@ -1306,437 +1306,437 @@
                                        'contract:
                                        '(class-type? val)
                                        'value:
-                                       _%val203756%_))
+                                       _%val204007%_))
                                     '#!void)))))
                       (##fast-call
                        __struct-instance?
-                       _%klass203759%_
-                       _%obj203752%_))
-                    _%obj203723%_
+                       _%klass204010%_
+                       _%obj204003%_))
+                    _%obj203974%_
                     '#f)
-                (let ((_%obj-klass203768%_
-                       (let () (##fast-call class-of _%obj203723%_))))
+                (let ((_%obj-klass204019%_
+                       (let () (##fast-call class-of _%obj203974%_))))
                   (if (##structure-instance-of?
-                       _%obj203723%_
+                       _%obj203974%_
                        'interface-instance::t)
-                      (let _%loop-interface203773%_ ((_%iface-klass203776%_
-                                                      _%obj-klass203768%_))
-                        (if _%iface-klass203776%_
-                            (let* ((_%tab203779%_
+                      (let _%loop-interface204024%_ ((_%iface-klass204027%_
+                                                      _%obj-klass204019%_))
+                        (if _%iface-klass204027%_
+                            (let* ((_%tab204030%_
                                     (class-type-interface-table
-                                     _%iface-klass203776%_))
-                                   (_%$e203803%_
-                                    (let* ((_%prototable203782%_ _%tab203779%_)
-                                           (_%descriptor203785%_
-                                            _%descriptor203722%_)
-                                           (_%prototable203789%_
-                                            _%prototable203782%_)
-                                           (_%descriptor203799%_
-                                            _%descriptor203785%_))
+                                     _%iface-klass204027%_))
+                                   (_%$e204054%_
+                                    (let* ((_%prototable204033%_ _%tab204030%_)
+                                           (_%descriptor204036%_
+                                            _%descriptor203973%_)
+                                           (_%prototable204040%_
+                                            _%prototable204033%_)
+                                           (_%descriptor204050%_
+                                            _%descriptor204036%_))
                                       (____prototype-table-get
-                                       _%prototable203789%_
-                                       _%descriptor203799%_))))
-                              (if _%$e203803%_
-                                  (let ((_%prototype203806%_ _%$e203803%_))
-                                    (if (eq? _%prototype203806%_ '#!void)
-                                        (let ((__tmp205454
+                                       _%prototable204040%_
+                                       _%descriptor204050%_))))
+                              (if _%$e204054%_
+                                  (let ((_%prototype204057%_ _%$e204054%_))
+                                    (if (eq? _%prototype204057%_ '#!void)
+                                        (let ((__tmp205705
                                                (##type-super
-                                                _%iface-klass203776%_)))
+                                                _%iface-klass204027%_)))
                                           (declare (not safe))
-                                          (_%loop-interface203773%_
-                                           __tmp205454))
-                                        (if _%prototype203806%_
-                                            (let ((_%instance203813%_
+                                          (_%loop-interface204024%_
+                                           __tmp205705))
+                                        (if _%prototype204057%_
+                                            (let ((_%instance204064%_
                                                    (##structure-copy
-                                                    _%prototype203806%_)))
+                                                    _%prototype204057%_)))
                                               (##unchecked-structure-set!
-                                               _%instance203813%_
-                                               _%obj203723%_
+                                               _%instance204064%_
+                                               _%obj203974%_
                                                '1
                                                '#f
                                                'cast)
-                                              _%instance203813%_)
+                                              _%instance204064%_)
                                             '#f)))
-                                  (let ((_%$e203815%_
+                                  (let ((_%$e204066%_
                                          (try-create-prototype
-                                          _%descriptor203722%_
-                                          _%klass203726%_
-                                          _%iface-klass203776%_)))
-                                    (if _%$e203815%_
-                                        (let ((_%prototype203818%_
-                                               _%$e203815%_))
-                                          (if _%prototype203818%_
-                                              (let ((_%instance203824%_
+                                          _%descriptor203973%_
+                                          _%klass203977%_
+                                          _%iface-klass204027%_)))
+                                    (if _%$e204066%_
+                                        (let ((_%prototype204069%_
+                                               _%$e204066%_))
+                                          (if _%prototype204069%_
+                                              (let ((_%instance204075%_
                                                      (##structure-copy
-                                                      _%prototype203818%_)))
+                                                      _%prototype204069%_)))
                                                 (##unchecked-structure-set!
-                                                 _%instance203824%_
-                                                 _%obj203723%_
+                                                 _%instance204075%_
+                                                 _%obj203974%_
                                                  '1
                                                  '#f
                                                  'cast)
-                                                _%instance203824%_)
+                                                _%instance204075%_)
                                               '#f))
-                                        (let ((__tmp205455
+                                        (let ((__tmp205706
                                                (##type-super
-                                                _%iface-klass203776%_)))
+                                                _%iface-klass204027%_)))
                                           (declare (not safe))
-                                          (_%loop-interface203773%_
-                                           __tmp205455))))))
-                            (let ((_%inner203827%_
+                                          (_%loop-interface204024%_
+                                           __tmp205706))))))
+                            (let ((_%inner204078%_
                                    (##unchecked-structure-ref
-                                    _%obj203723%_
+                                    _%obj203974%_
                                     '1
                                     '#f
                                     '#f)))
                               (try-cast
-                               _%descriptor203722%_
-                               _%inner203827%_))))
-                      (let* ((_%tab203830%_
-                              (class-type-interface-table _%obj-klass203768%_))
-                             (_%$e203851%_
-                              (let* ((_%prototable203832%_ _%tab203830%_)
-                                     (_%descriptor203835%_
-                                      _%descriptor203722%_)
-                                     (_%prototable203839%_
-                                      _%prototable203832%_)
-                                     (_%descriptor203847%_
-                                      _%descriptor203835%_))
+                               _%descriptor203973%_
+                               _%inner204078%_))))
+                      (let* ((_%tab204081%_
+                              (class-type-interface-table _%obj-klass204019%_))
+                             (_%$e204102%_
+                              (let* ((_%prototable204083%_ _%tab204081%_)
+                                     (_%descriptor204086%_
+                                      _%descriptor203973%_)
+                                     (_%prototable204090%_
+                                      _%prototable204083%_)
+                                     (_%descriptor204098%_
+                                      _%descriptor204086%_))
                                 (____prototype-table-get
-                                 _%prototable203839%_
-                                 _%descriptor203847%_))))
-                        (if _%$e203851%_
-                            (let* ((_%prototype203854%_ _%$e203851%_)
-                                   (_%prototype203857%_
-                                    (if (eq? _%prototype203854%_ '#!void)
+                                 _%prototable204090%_
+                                 _%descriptor204098%_))))
+                        (if _%$e204102%_
+                            (let* ((_%prototype204105%_ _%$e204102%_)
+                                   (_%prototype204108%_
+                                    (if (eq? _%prototype204105%_ '#!void)
                                         '#f
-                                        _%prototype203854%_)))
-                              (if _%prototype203857%_
-                                  (let ((_%instance203860%_
+                                        _%prototype204105%_)))
+                              (if _%prototype204108%_
+                                  (let ((_%instance204111%_
                                          (##structure-copy
-                                          _%prototype203857%_)))
+                                          _%prototype204108%_)))
                                     (##unchecked-structure-set!
-                                     _%instance203860%_
-                                     _%obj203723%_
+                                     _%instance204111%_
+                                     _%obj203974%_
                                      '1
                                      '#f
                                      'cast)
-                                    _%instance203860%_)
+                                    _%instance204111%_)
                                   '#f))
-                            (let ((_%$e203862%_
+                            (let ((_%$e204113%_
                                    (try-create-prototype
-                                    _%descriptor203722%_
-                                    _%klass203726%_
-                                    _%obj-klass203768%_)))
-                              (if _%$e203862%_
-                                  (let ((_%prototype203865%_ _%$e203862%_))
-                                    (if _%prototype203865%_
-                                        (let ((_%instance203871%_
+                                    _%descriptor203973%_
+                                    _%klass203977%_
+                                    _%obj-klass204019%_)))
+                              (if _%$e204113%_
+                                  (let ((_%prototype204116%_ _%$e204113%_))
+                                    (if _%prototype204116%_
+                                        (let ((_%instance204122%_
                                                (##structure-copy
-                                                _%prototype203865%_)))
+                                                _%prototype204116%_)))
                                           (##unchecked-structure-set!
-                                           _%instance203871%_
-                                           _%obj203723%_
+                                           _%instance204122%_
+                                           _%obj203974%_
                                            '1
                                            '#f
                                            'cast)
-                                          _%instance203871%_)
+                                          _%instance204122%_)
                                         '#f))
                                   '#f)))))))))))
   (define satisfies?
-    (lambda (_%descriptor203595%_ _%obj203597%_)
-      (let* ((_%klass203600%_
-              (##unchecked-structure-ref _%descriptor203595%_ '1 '#f '#f))
-             (_%klass-id203603%_ (##type-id _%klass203600%_)))
-        (let _%loop203607%_ ((_%obj203610%_ _%obj203597%_))
+    (lambda (_%descriptor203846%_ _%obj203848%_)
+      (let* ((_%klass203851%_
+              (##unchecked-structure-ref _%descriptor203846%_ '1 '#f '#f))
+             (_%klass-id203854%_ (##type-id _%klass203851%_)))
+        (let _%loop203858%_ ((_%obj203861%_ _%obj203848%_))
           (declare (not interrupts-enabled))
-          (let ((_%obj-klass203613%_
-                 (let () (##fast-call class-of _%obj203610%_))))
-            (if (##eq? _%klass-id203603%_ (##type-id _%obj-klass203613%_))
+          (let ((_%obj-klass203864%_
+                 (let () (##fast-call class-of _%obj203861%_))))
+            (if (##eq? _%klass-id203854%_ (##type-id _%obj-klass203864%_))
                 '#t
                 (if (##structure-instance-of?
-                     _%obj203610%_
+                     _%obj203861%_
                      'interface-instance::t)
-                    (let _%loop-interface203627%_ ((_%iface-klass203630%_
-                                                    _%obj-klass203613%_))
-                      (if _%iface-klass203630%_
-                          (let* ((_%tab203633%_
+                    (let _%loop-interface203878%_ ((_%iface-klass203881%_
+                                                    _%obj-klass203864%_))
+                      (if _%iface-klass203881%_
+                          (let* ((_%tab203884%_
                                   (class-type-interface-table
-                                   _%iface-klass203630%_))
-                                 (_%$e203657%_
-                                  (let* ((_%prototable203636%_ _%tab203633%_)
-                                         (_%descriptor203639%_
-                                          _%descriptor203595%_)
-                                         (_%prototable203643%_
-                                          _%prototable203636%_)
-                                         (_%descriptor203653%_
-                                          _%descriptor203639%_))
+                                   _%iface-klass203881%_))
+                                 (_%$e203908%_
+                                  (let* ((_%prototable203887%_ _%tab203884%_)
+                                         (_%descriptor203890%_
+                                          _%descriptor203846%_)
+                                         (_%prototable203894%_
+                                          _%prototable203887%_)
+                                         (_%descriptor203904%_
+                                          _%descriptor203890%_))
                                     (____prototype-table-get
-                                     _%prototable203643%_
-                                     _%descriptor203653%_))))
-                            (if _%$e203657%_
-                                (let ((_%prototype203660%_ _%$e203657%_))
-                                  (if (eq? _%prototype203660%_ '#!void)
-                                      (let ((__tmp205456
+                                     _%prototable203894%_
+                                     _%descriptor203904%_))))
+                            (if _%$e203908%_
+                                (let ((_%prototype203911%_ _%$e203908%_))
+                                  (if (eq? _%prototype203911%_ '#!void)
+                                      (let ((__tmp205707
                                              (##type-super
-                                              _%iface-klass203630%_)))
+                                              _%iface-klass203881%_)))
                                         (declare (not safe))
-                                        (_%loop-interface203627%_ __tmp205456))
-                                      (if _%prototype203660%_ '#t '#f)))
-                                (let ((_%$e203667%_
+                                        (_%loop-interface203878%_ __tmp205707))
+                                      (if _%prototype203911%_ '#t '#f)))
+                                (let ((_%$e203918%_
                                        (try-create-prototype
-                                        _%descriptor203595%_
-                                        _%klass203600%_
-                                        _%iface-klass203630%_)))
-                                  (if _%$e203667%_
-                                      (let ((_%prototype203670%_ _%$e203667%_))
-                                        (if _%prototype203670%_ '#t '#f))
-                                      (let ((__tmp205457
+                                        _%descriptor203846%_
+                                        _%klass203851%_
+                                        _%iface-klass203881%_)))
+                                  (if _%$e203918%_
+                                      (let ((_%prototype203921%_ _%$e203918%_))
+                                        (if _%prototype203921%_ '#t '#f))
+                                      (let ((__tmp205708
                                              (##type-super
-                                              _%iface-klass203630%_)))
+                                              _%iface-klass203881%_)))
                                         (declare (not safe))
-                                        (_%loop-interface203627%_
-                                         __tmp205457))))))
-                          (let ((__tmp205458
+                                        (_%loop-interface203878%_
+                                         __tmp205708))))))
+                          (let ((__tmp205709
                                  (##unchecked-structure-ref
-                                  _%obj203610%_
+                                  _%obj203861%_
                                   '1
                                   '#f
                                   '#f)))
                             (declare (not safe))
-                            (_%loop203607%_ __tmp205458))))
-                    (let* ((_%tab203678%_
-                            (class-type-interface-table _%obj-klass203613%_))
-                           (_%$e203699%_
-                            (let* ((_%prototable203680%_ _%tab203678%_)
-                                   (_%descriptor203683%_ _%descriptor203595%_)
-                                   (_%prototable203687%_ _%prototable203680%_)
-                                   (_%descriptor203695%_ _%descriptor203683%_))
+                            (_%loop203858%_ __tmp205709))))
+                    (let* ((_%tab203929%_
+                            (class-type-interface-table _%obj-klass203864%_))
+                           (_%$e203950%_
+                            (let* ((_%prototable203931%_ _%tab203929%_)
+                                   (_%descriptor203934%_ _%descriptor203846%_)
+                                   (_%prototable203938%_ _%prototable203931%_)
+                                   (_%descriptor203946%_ _%descriptor203934%_))
                               (____prototype-table-get
-                               _%prototable203687%_
-                               _%descriptor203695%_))))
-                      (if _%$e203699%_
-                          (let* ((_%prototype203702%_ _%$e203699%_)
-                                 (_%prototype203705%_
-                                  (if (eq? _%prototype203702%_ '#!void)
+                               _%prototable203938%_
+                               _%descriptor203946%_))))
+                      (if _%$e203950%_
+                          (let* ((_%prototype203953%_ _%$e203950%_)
+                                 (_%prototype203956%_
+                                  (if (eq? _%prototype203953%_ '#!void)
                                       '#f
-                                      _%prototype203702%_)))
-                            (if _%prototype203705%_ '#t '#f))
-                          (let ((_%$e203708%_
+                                      _%prototype203953%_)))
+                            (if _%prototype203956%_ '#t '#f))
+                          (let ((_%$e203959%_
                                  (try-create-prototype
-                                  _%descriptor203595%_
-                                  _%klass203600%_
-                                  _%obj-klass203613%_)))
-                            (if _%$e203708%_
-                                (let ((_%prototype203711%_ _%$e203708%_))
-                                  (if _%prototype203711%_ '#t '#f))
+                                  _%descriptor203846%_
+                                  _%klass203851%_
+                                  _%obj-klass203864%_)))
+                            (if _%$e203959%_
+                                (let ((_%prototype203962%_ _%$e203959%_))
+                                  (if _%prototype203962%_ '#t '#f))
                                 '#f)))))))))))
   (define __with-prototype
-    (lambda (_%descriptor203430%_
-             _%obj203431%_
-             _%with-prototype+receiver203432%_
-             _%with-receiver203433%_)
-      (let* ((_%descriptor203442%_ _%descriptor203430%_)
-             (_%with-prototype+receiver203447%_
-              _%with-prototype+receiver203432%_)
-             (_%with-receiver203450%_ _%with-receiver203433%_)
-             (_%klass203460%_
-              (##unchecked-structure-ref _%descriptor203442%_ '1 '#f '#f))
-             (_%klass-id203463%_ (##type-id _%klass203460%_)))
-        (let _%loop203467%_ ((_%obj203470%_ _%obj203431%_))
+    (lambda (_%descriptor203681%_
+             _%obj203682%_
+             _%with-prototype+receiver203683%_
+             _%with-receiver203684%_)
+      (let* ((_%descriptor203693%_ _%descriptor203681%_)
+             (_%with-prototype+receiver203698%_
+              _%with-prototype+receiver203683%_)
+             (_%with-receiver203701%_ _%with-receiver203684%_)
+             (_%klass203711%_
+              (##unchecked-structure-ref _%descriptor203693%_ '1 '#f '#f))
+             (_%klass-id203714%_ (##type-id _%klass203711%_)))
+        (let _%loop203718%_ ((_%obj203721%_ _%obj203682%_))
           (declare (not interrupts-enabled))
-          (let ((_%obj-klass203473%_
-                 (let () (##fast-call class-of _%obj203470%_))))
-            (if (##eq? _%klass-id203463%_ (##type-id _%obj-klass203473%_))
+          (let ((_%obj-klass203724%_
+                 (let () (##fast-call class-of _%obj203721%_))))
+            (if (##eq? _%klass-id203714%_ (##type-id _%obj-klass203724%_))
                 (let ()
                   (declare (not safe))
-                  (_%with-receiver203450%_ _%obj203470%_))
+                  (_%with-receiver203701%_ _%obj203721%_))
                 (if (##structure-instance-of?
-                     _%obj203470%_
+                     _%obj203721%_
                      'interface-instance::t)
-                    (let _%loop-interface203485%_ ((_%iface-klass203488%_
-                                                    _%obj-klass203473%_))
-                      (if _%iface-klass203488%_
-                          (let* ((_%tab203491%_
+                    (let _%loop-interface203736%_ ((_%iface-klass203739%_
+                                                    _%obj-klass203724%_))
+                      (if _%iface-klass203739%_
+                          (let* ((_%tab203742%_
                                   (class-type-interface-table
-                                   _%iface-klass203488%_))
-                                 (_%$e203515%_
-                                  (let* ((_%prototable203494%_ _%tab203491%_)
-                                         (_%descriptor203497%_
-                                          _%descriptor203442%_)
-                                         (_%prototable203501%_
-                                          _%prototable203494%_)
-                                         (_%descriptor203511%_
-                                          _%descriptor203497%_))
+                                   _%iface-klass203739%_))
+                                 (_%$e203766%_
+                                  (let* ((_%prototable203745%_ _%tab203742%_)
+                                         (_%descriptor203748%_
+                                          _%descriptor203693%_)
+                                         (_%prototable203752%_
+                                          _%prototable203745%_)
+                                         (_%descriptor203762%_
+                                          _%descriptor203748%_))
                                     (____prototype-table-get
-                                     _%prototable203501%_
-                                     _%descriptor203511%_))))
-                            (if _%$e203515%_
-                                (let ((_%prototype203518%_ _%$e203515%_))
-                                  (if (eq? _%prototype203518%_ '#!void)
-                                      (let ((__tmp205459
+                                     _%prototable203752%_
+                                     _%descriptor203762%_))))
+                            (if _%$e203766%_
+                                (let ((_%prototype203769%_ _%$e203766%_))
+                                  (if (eq? _%prototype203769%_ '#!void)
+                                      (let ((__tmp205710
                                              (##type-super
-                                              _%iface-klass203488%_)))
+                                              _%iface-klass203739%_)))
                                         (declare (not safe))
-                                        (_%loop-interface203485%_ __tmp205459))
-                                      (let ((__tmp205460
-                                             (let ((_%$e203525%_
-                                                    _%prototype203518%_))
-                                               (if _%$e203525%_
-                                                   _%$e203525%_
+                                        (_%loop-interface203736%_ __tmp205710))
+                                      (let ((__tmp205711
+                                             (let ((_%$e203776%_
+                                                    _%prototype203769%_))
+                                               (if _%$e203776%_
+                                                   _%$e203776%_
                                                    (create-prototype
-                                                    _%descriptor203442%_
+                                                    _%descriptor203693%_
                                                     (##unchecked-structure-ref
-                                                     _%descriptor203442%_
+                                                     _%descriptor203693%_
                                                      '1
                                                      '#f
                                                      '#f)
                                                     (let ()
                                                       (##fast-call
                                                        class-of
-                                                       _%obj203470%_)))))))
+                                                       _%obj203721%_)))))))
                                         (declare (not safe))
-                                        (_%with-prototype+receiver203447%_
-                                         _%descriptor203442%_
-                                         __tmp205460
-                                         _%obj203470%_))))
-                                (let ((_%$e203528%_
+                                        (_%with-prototype+receiver203698%_
+                                         _%descriptor203693%_
+                                         __tmp205711
+                                         _%obj203721%_))))
+                                (let ((_%$e203779%_
                                        (try-create-prototype
-                                        _%descriptor203442%_
-                                        _%klass203460%_
-                                        _%iface-klass203488%_)))
-                                  (if _%$e203528%_
-                                      (let* ((_%prototype203531%_ _%$e203528%_)
-                                             (__tmp205461
-                                              (let ((_%$e203537%_
-                                                     _%prototype203531%_))
-                                                (if _%$e203537%_
-                                                    _%$e203537%_
+                                        _%descriptor203693%_
+                                        _%klass203711%_
+                                        _%iface-klass203739%_)))
+                                  (if _%$e203779%_
+                                      (let* ((_%prototype203782%_ _%$e203779%_)
+                                             (__tmp205712
+                                              (let ((_%$e203788%_
+                                                     _%prototype203782%_))
+                                                (if _%$e203788%_
+                                                    _%$e203788%_
                                                     (create-prototype
-                                                     _%descriptor203442%_
+                                                     _%descriptor203693%_
                                                      (##unchecked-structure-ref
-                                                      _%descriptor203442%_
+                                                      _%descriptor203693%_
                                                       '1
                                                       '#f
                                                       '#f)
                                                      (let ()
                                                        (##fast-call
                                                         class-of
-                                                        _%obj203470%_)))))))
+                                                        _%obj203721%_)))))))
                                         (declare (not safe))
-                                        (_%with-prototype+receiver203447%_
-                                         _%descriptor203442%_
-                                         __tmp205461
-                                         _%obj203470%_))
-                                      (let ((__tmp205462
+                                        (_%with-prototype+receiver203698%_
+                                         _%descriptor203693%_
+                                         __tmp205712
+                                         _%obj203721%_))
+                                      (let ((__tmp205713
                                              (##type-super
-                                              _%iface-klass203488%_)))
+                                              _%iface-klass203739%_)))
                                         (declare (not safe))
-                                        (_%loop-interface203485%_
-                                         __tmp205462))))))
-                          (let ((__tmp205463
+                                        (_%loop-interface203736%_
+                                         __tmp205713))))))
+                          (let ((__tmp205714
                                  (##unchecked-structure-ref
-                                  _%obj203470%_
+                                  _%obj203721%_
                                   '1
                                   '#f
                                   '#f)))
                             (declare (not safe))
-                            (_%loop203467%_ __tmp205463))))
-                    (let* ((_%tab203542%_
-                            (class-type-interface-table _%obj-klass203473%_))
-                           (_%$e203563%_
-                            (let* ((_%prototable203544%_ _%tab203542%_)
-                                   (_%descriptor203547%_ _%descriptor203442%_)
-                                   (_%prototable203551%_ _%prototable203544%_)
-                                   (_%descriptor203559%_ _%descriptor203547%_))
+                            (_%loop203718%_ __tmp205714))))
+                    (let* ((_%tab203793%_
+                            (class-type-interface-table _%obj-klass203724%_))
+                           (_%$e203814%_
+                            (let* ((_%prototable203795%_ _%tab203793%_)
+                                   (_%descriptor203798%_ _%descriptor203693%_)
+                                   (_%prototable203802%_ _%prototable203795%_)
+                                   (_%descriptor203810%_ _%descriptor203798%_))
                               (____prototype-table-get
-                               _%prototable203551%_
-                               _%descriptor203559%_))))
-                      (if _%$e203563%_
-                          (let* ((_%prototype203566%_ _%$e203563%_)
-                                 (_%prototype203569%_
-                                  (if (eq? _%prototype203566%_ '#!void)
+                               _%prototable203802%_
+                               _%descriptor203810%_))))
+                      (if _%$e203814%_
+                          (let* ((_%prototype203817%_ _%$e203814%_)
+                                 (_%prototype203820%_
+                                  (if (eq? _%prototype203817%_ '#!void)
                                       '#f
-                                      _%prototype203566%_))
-                                 (__tmp205464
-                                  (let ((_%$e203572%_ _%prototype203569%_))
-                                    (if _%$e203572%_
-                                        _%$e203572%_
+                                      _%prototype203817%_))
+                                 (__tmp205715
+                                  (let ((_%$e203823%_ _%prototype203820%_))
+                                    (if _%$e203823%_
+                                        _%$e203823%_
                                         (create-prototype
-                                         _%descriptor203442%_
+                                         _%descriptor203693%_
                                          (##unchecked-structure-ref
-                                          _%descriptor203442%_
+                                          _%descriptor203693%_
                                           '1
                                           '#f
                                           '#f)
                                          (let ()
                                            (##fast-call
                                             class-of
-                                            _%obj203470%_)))))))
+                                            _%obj203721%_)))))))
                             (declare (not safe))
-                            (_%with-prototype+receiver203447%_
-                             _%descriptor203442%_
-                             __tmp205464
-                             _%obj203470%_))
-                          (let ((_%$e203575%_
+                            (_%with-prototype+receiver203698%_
+                             _%descriptor203693%_
+                             __tmp205715
+                             _%obj203721%_))
+                          (let ((_%$e203826%_
                                  (create-prototype
-                                  _%descriptor203442%_
-                                  _%klass203460%_
-                                  _%obj-klass203473%_)))
-                            (if _%$e203575%_
-                                (let* ((_%prototype203578%_ _%$e203575%_)
-                                       (__tmp205465
-                                        (let ((_%$e203584%_
-                                               _%prototype203578%_))
-                                          (if _%$e203584%_
-                                              _%$e203584%_
+                                  _%descriptor203693%_
+                                  _%klass203711%_
+                                  _%obj-klass203724%_)))
+                            (if _%$e203826%_
+                                (let* ((_%prototype203829%_ _%$e203826%_)
+                                       (__tmp205716
+                                        (let ((_%$e203835%_
+                                               _%prototype203829%_))
+                                          (if _%$e203835%_
+                                              _%$e203835%_
                                               (create-prototype
-                                               _%descriptor203442%_
+                                               _%descriptor203693%_
                                                (##unchecked-structure-ref
-                                                _%descriptor203442%_
+                                                _%descriptor203693%_
                                                 '1
                                                 '#f
                                                 '#f)
                                                (let ()
                                                  (##fast-call
                                                   class-of
-                                                  _%obj203470%_)))))))
+                                                  _%obj203721%_)))))))
                                   (declare (not safe))
-                                  (_%with-prototype+receiver203447%_
-                                   _%descriptor203442%_
-                                   __tmp205465
-                                   _%obj203470%_))
-                                (let ((__tmp205466
-                                       (let ((_%$e203592%_ '#f))
-                                         (if _%$e203592%_
-                                             _%$e203592%_
+                                  (_%with-prototype+receiver203698%_
+                                   _%descriptor203693%_
+                                   __tmp205716
+                                   _%obj203721%_))
+                                (let ((__tmp205717
+                                       (let ((_%$e203843%_ '#f))
+                                         (if _%$e203843%_
+                                             _%$e203843%_
                                              (create-prototype
-                                              _%descriptor203442%_
+                                              _%descriptor203693%_
                                               (##unchecked-structure-ref
-                                               _%descriptor203442%_
+                                               _%descriptor203693%_
                                                '1
                                                '#f
                                                '#f)
                                               (let ()
                                                 (##fast-call
                                                  class-of
-                                                 _%obj203470%_)))))))
+                                                 _%obj203721%_)))))))
                                   (declare (not safe))
-                                  (_%with-prototype+receiver203447%_
-                                   _%descriptor203442%_
-                                   __tmp205466
-                                   _%obj203470%_)))))))))))))
+                                  (_%with-prototype+receiver203698%_
+                                   _%descriptor203693%_
+                                   __tmp205717
+                                   _%obj203721%_)))))))))))))
   (define with-prototype
-    (lambda (_%descriptor203391%_
-             _%obj203392%_
-             _%with-prototype+receiver203393%_
-             _%with-receiver203394%_)
-      (let* ((_%descriptor203406%_
-              (let ((_%val203403%_ _%descriptor203391%_))
+    (lambda (_%descriptor203642%_
+             _%obj203643%_
+             _%with-prototype+receiver203644%_
+             _%with-receiver203645%_)
+      (let* ((_%descriptor203657%_
+              (let ((_%val203654%_ _%descriptor203642%_))
                 (if (##structure-direct-instance-of?
-                     _%val203403%_
+                     _%val203654%_
                      'interface-descriptor::t)
-                    _%val203403%_
+                    _%val203654%_
                     (begin
                       (let ()
                         (declare (not safe))
@@ -1747,12 +1747,12 @@
                          'contract:
                          '(interface-descriptor? val)
                          'value:
-                         _%val203403%_))
+                         _%val203654%_))
                       '#!void))))
-             (_%with-prototype+receiver203414%_
-              (let ((_%val203411%_ _%with-prototype+receiver203393%_))
-                (if (procedure? _%val203411%_)
-                    _%val203411%_
+             (_%with-prototype+receiver203665%_
+              (let ((_%val203662%_ _%with-prototype+receiver203644%_))
+                (if (procedure? _%val203662%_)
+                    _%val203662%_
                     (begin
                       (let ()
                         (declare (not safe))
@@ -1763,12 +1763,12 @@
                          'contract:
                          '(procedure? val)
                          'value:
-                         _%val203411%_))
+                         _%val203662%_))
                       '#!void))))
-             (_%with-receiver203420%_
-              (let ((_%val203417%_ _%with-receiver203394%_))
-                (if (procedure? _%val203417%_)
-                    _%val203417%_
+             (_%with-receiver203671%_
+              (let ((_%val203668%_ _%with-receiver203645%_))
+                (if (procedure? _%val203668%_)
+                    _%val203668%_
                     (begin
                       (let ()
                         (declare (not safe))
@@ -1779,172 +1779,172 @@
                          'contract:
                          '(procedure? val)
                          'value:
-                         _%val203417%_))
+                         _%val203668%_))
                       '#!void)))))
         (__with-prototype
-         _%descriptor203406%_
-         _%obj203392%_
-         _%with-prototype+receiver203414%_
-         _%with-receiver203420%_))))
+         _%descriptor203657%_
+         _%obj203643%_
+         _%with-prototype+receiver203665%_
+         _%with-receiver203671%_))))
   (define resolve-interface-prototype
-    (lambda (_%descriptor203249%_ _%obj203251%_)
-      (let* ((_%klass203254%_
-              (##unchecked-structure-ref _%descriptor203249%_ '1 '#f '#f))
-             (_%klass-id203257%_ (##type-id _%klass203254%_)))
-        (let _%loop203261%_ ((_%obj203264%_ _%obj203251%_))
+    (lambda (_%descriptor203500%_ _%obj203502%_)
+      (let* ((_%klass203505%_
+              (##unchecked-structure-ref _%descriptor203500%_ '1 '#f '#f))
+             (_%klass-id203508%_ (##type-id _%klass203505%_)))
+        (let _%loop203512%_ ((_%obj203515%_ _%obj203502%_))
           (declare (not interrupts-enabled))
-          (let ((_%obj-klass203267%_
-                 (let () (##fast-call class-of _%obj203264%_))))
-            (if (##eq? _%klass-id203257%_ (##type-id _%obj-klass203267%_))
-                (values _%obj203264%_
-                        (##unchecked-structure-ref _%obj203264%_ '1 '#f '#f))
+          (let ((_%obj-klass203518%_
+                 (let () (##fast-call class-of _%obj203515%_))))
+            (if (##eq? _%klass-id203508%_ (##type-id _%obj-klass203518%_))
+                (values _%obj203515%_
+                        (##unchecked-structure-ref _%obj203515%_ '1 '#f '#f))
                 (if (##structure-instance-of?
-                     _%obj203264%_
+                     _%obj203515%_
                      'interface-instance::t)
-                    (let _%loop-interface203281%_ ((_%iface-klass203284%_
-                                                    _%obj-klass203267%_))
-                      (if _%iface-klass203284%_
-                          (let* ((_%tab203287%_
+                    (let _%loop-interface203532%_ ((_%iface-klass203535%_
+                                                    _%obj-klass203518%_))
+                      (if _%iface-klass203535%_
+                          (let* ((_%tab203538%_
                                   (class-type-interface-table
-                                   _%iface-klass203284%_))
-                                 (_%$e203311%_
-                                  (let* ((_%prototable203290%_ _%tab203287%_)
-                                         (_%descriptor203293%_
-                                          _%descriptor203249%_)
-                                         (_%prototable203297%_
-                                          _%prototable203290%_)
-                                         (_%descriptor203307%_
-                                          _%descriptor203293%_))
+                                   _%iface-klass203535%_))
+                                 (_%$e203562%_
+                                  (let* ((_%prototable203541%_ _%tab203538%_)
+                                         (_%descriptor203544%_
+                                          _%descriptor203500%_)
+                                         (_%prototable203548%_
+                                          _%prototable203541%_)
+                                         (_%descriptor203558%_
+                                          _%descriptor203544%_))
                                     (____prototype-table-get
-                                     _%prototable203297%_
-                                     _%descriptor203307%_))))
-                            (if _%$e203311%_
-                                (let ((_%prototype203314%_ _%$e203311%_))
-                                  (if (eq? _%prototype203314%_ '#!void)
-                                      (let ((__tmp205467
+                                     _%prototable203548%_
+                                     _%descriptor203558%_))))
+                            (if _%$e203562%_
+                                (let ((_%prototype203565%_ _%$e203562%_))
+                                  (if (eq? _%prototype203565%_ '#!void)
+                                      (let ((__tmp205718
                                              (##type-super
-                                              _%iface-klass203284%_)))
+                                              _%iface-klass203535%_)))
                                         (declare (not safe))
-                                        (_%loop-interface203281%_ __tmp205467))
-                                      (values (let ((_%$e203321%_
-                                                     _%prototype203314%_))
-                                                (if _%$e203321%_
-                                                    _%$e203321%_
+                                        (_%loop-interface203532%_ __tmp205718))
+                                      (values (let ((_%$e203572%_
+                                                     _%prototype203565%_))
+                                                (if _%$e203572%_
+                                                    _%$e203572%_
                                                     (create-prototype
-                                                     _%descriptor203249%_
+                                                     _%descriptor203500%_
                                                      (##unchecked-structure-ref
-                                                      _%descriptor203249%_
+                                                      _%descriptor203500%_
                                                       '1
                                                       '#f
                                                       '#f)
                                                      (let ()
                                                        (##fast-call
                                                         class-of
-                                                        _%obj203264%_)))))
-                                              _%obj203264%_)))
-                                (let ((_%$e203324%_
+                                                        _%obj203515%_)))))
+                                              _%obj203515%_)))
+                                (let ((_%$e203575%_
                                        (try-create-prototype
-                                        _%descriptor203249%_
-                                        _%klass203254%_
-                                        _%iface-klass203284%_)))
-                                  (if _%$e203324%_
-                                      (let ((_%prototype203327%_ _%$e203324%_))
-                                        (values (let ((_%$e203333%_
-                                                       _%prototype203327%_))
-                                                  (if _%$e203333%_
-                                                      _%$e203333%_
+                                        _%descriptor203500%_
+                                        _%klass203505%_
+                                        _%iface-klass203535%_)))
+                                  (if _%$e203575%_
+                                      (let ((_%prototype203578%_ _%$e203575%_))
+                                        (values (let ((_%$e203584%_
+                                                       _%prototype203578%_))
+                                                  (if _%$e203584%_
+                                                      _%$e203584%_
                                                       (create-prototype
-                                                       _%descriptor203249%_
+                                                       _%descriptor203500%_
                                                        (##unchecked-structure-ref
-                                                        _%descriptor203249%_
+                                                        _%descriptor203500%_
                                                         '1
                                                         '#f
                                                         '#f)
                                                        (let ()
                                                          (##fast-call
                                                           class-of
-                                                          _%obj203264%_)))))
-                                                _%obj203264%_))
-                                      (let ((__tmp205468
+                                                          _%obj203515%_)))))
+                                                _%obj203515%_))
+                                      (let ((__tmp205719
                                              (##type-super
-                                              _%iface-klass203284%_)))
+                                              _%iface-klass203535%_)))
                                         (declare (not safe))
-                                        (_%loop-interface203281%_
-                                         __tmp205468))))))
-                          (let ((__tmp205469
+                                        (_%loop-interface203532%_
+                                         __tmp205719))))))
+                          (let ((__tmp205720
                                  (##unchecked-structure-ref
-                                  _%obj203264%_
+                                  _%obj203515%_
                                   '1
                                   '#f
                                   '#f)))
                             (declare (not safe))
-                            (_%loop203261%_ __tmp205469))))
-                    (let* ((_%tab203338%_
-                            (class-type-interface-table _%obj-klass203267%_))
-                           (_%$e203359%_
-                            (let* ((_%prototable203340%_ _%tab203338%_)
-                                   (_%descriptor203343%_ _%descriptor203249%_)
-                                   (_%prototable203347%_ _%prototable203340%_)
-                                   (_%descriptor203355%_ _%descriptor203343%_))
+                            (_%loop203512%_ __tmp205720))))
+                    (let* ((_%tab203589%_
+                            (class-type-interface-table _%obj-klass203518%_))
+                           (_%$e203610%_
+                            (let* ((_%prototable203591%_ _%tab203589%_)
+                                   (_%descriptor203594%_ _%descriptor203500%_)
+                                   (_%prototable203598%_ _%prototable203591%_)
+                                   (_%descriptor203606%_ _%descriptor203594%_))
                               (____prototype-table-get
-                               _%prototable203347%_
-                               _%descriptor203355%_))))
-                      (if _%$e203359%_
-                          (let* ((_%prototype203362%_ _%$e203359%_)
-                                 (_%prototype203365%_
-                                  (if (eq? _%prototype203362%_ '#!void)
+                               _%prototable203598%_
+                               _%descriptor203606%_))))
+                      (if _%$e203610%_
+                          (let* ((_%prototype203613%_ _%$e203610%_)
+                                 (_%prototype203616%_
+                                  (if (eq? _%prototype203613%_ '#!void)
                                       '#f
-                                      _%prototype203362%_)))
-                            (values (let ((_%$e203368%_ _%prototype203365%_))
-                                      (if _%$e203368%_
-                                          _%$e203368%_
+                                      _%prototype203613%_)))
+                            (values (let ((_%$e203619%_ _%prototype203616%_))
+                                      (if _%$e203619%_
+                                          _%$e203619%_
                                           (create-prototype
-                                           _%descriptor203249%_
+                                           _%descriptor203500%_
                                            (##unchecked-structure-ref
-                                            _%descriptor203249%_
+                                            _%descriptor203500%_
                                             '1
                                             '#f
                                             '#f)
                                            (let ()
                                              (##fast-call
                                               class-of
-                                              _%obj203264%_)))))
-                                    _%obj203264%_))
-                          (let ((_%$e203371%_
+                                              _%obj203515%_)))))
+                                    _%obj203515%_))
+                          (let ((_%$e203622%_
                                  (create-prototype
-                                  _%descriptor203249%_
-                                  _%klass203254%_
-                                  _%obj-klass203267%_)))
-                            (if _%$e203371%_
-                                (let ((_%prototype203374%_ _%$e203371%_))
-                                  (values (let ((_%$e203380%_
-                                                 _%prototype203374%_))
-                                            (if _%$e203380%_
-                                                _%$e203380%_
+                                  _%descriptor203500%_
+                                  _%klass203505%_
+                                  _%obj-klass203518%_)))
+                            (if _%$e203622%_
+                                (let ((_%prototype203625%_ _%$e203622%_))
+                                  (values (let ((_%$e203631%_
+                                                 _%prototype203625%_))
+                                            (if _%$e203631%_
+                                                _%$e203631%_
                                                 (create-prototype
-                                                 _%descriptor203249%_
+                                                 _%descriptor203500%_
                                                  (##unchecked-structure-ref
-                                                  _%descriptor203249%_
+                                                  _%descriptor203500%_
                                                   '1
                                                   '#f
                                                   '#f)
                                                  (let ()
                                                    (##fast-call
                                                     class-of
-                                                    _%obj203264%_)))))
-                                          _%obj203264%_))
-                                (values (let ((_%$e203388%_ '#f))
-                                          (if _%$e203388%_
-                                              _%$e203388%_
+                                                    _%obj203515%_)))))
+                                          _%obj203515%_))
+                                (values (let ((_%$e203639%_ '#f))
+                                          (if _%$e203639%_
+                                              _%$e203639%_
                                               (create-prototype
-                                               _%descriptor203249%_
+                                               _%descriptor203500%_
                                                (##unchecked-structure-ref
-                                                _%descriptor203249%_
+                                                _%descriptor203500%_
                                                 '1
                                                 '#f
                                                 '#f)
                                                (let ()
                                                  (##fast-call
                                                   class-of
-                                                  _%obj203264%_)))))
-                                        _%obj203264%_)))))))))))))
+                                                  _%obj203515%_)))))
+                                        _%obj203515%_)))))))))))))

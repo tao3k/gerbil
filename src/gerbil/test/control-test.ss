@@ -182,4 +182,16 @@
                (unwind-protect (escape 'escaped)
                  (set! count (+ count 1))))
              => 'escaped)
-      (check count => 1))))
+      (check count => 1))
+
+    (test-case "with-lock exception handler handles its own exceptions"
+      ;; as when the handler is a repl; this used to end the thread
+      (def mx (make-mutex))
+      (check (let/cc escape
+               (with-exception-handler
+                (lambda (e)
+                  (if (eq? e 'second)
+                    (escape (list e (mutex-state mx)))
+                    (raise 'second)))
+                (lambda () (with-lock mx (lambda () (raise 'first))))))
+             => '(second not-abandoned)))))

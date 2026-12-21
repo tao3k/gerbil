@@ -1,14 +1,16 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil contributors
-;;; Explicit-file loads share ordinary runtime loader ownership
+;;; Explicit-file loads share ordinary runtime loader ownership, and the fetch hook
 (import (only-in :gerbil/runtime/thread spawn-thread)
         (only-in :gerbil/runtime/loader reload-module-from-file)
         :std/test
         :std/io/tempfile
         :std/misc/ports
         :std/misc/process
-        :std/sync/threads)
-(export loader-test)
+        :std/sync/threads
+        (only-in :gerbil/expander core-resolve-library-module-path))
+(export loader-test loader-fetch-test)
+(extern namespace: #f __load-mx set-fetch-library-module!)
 
 (def (write-source (path : :string) (form : :t))
   => :void
@@ -121,3 +123,49 @@
               (check (load-module module) => (path-normalize next-renamed))
               (check (module-load-order module) => order))
             (check (load-path) => paths)))))))
+
+;;; The fetch hook
+(def (with-fetch hook thunk)
+  (set-fetch-library-module! hook)
+  (try (thunk)
+    (finally (set-fetch-library-module! #f))))
+
+(def (load-error modpath)
+  (with-catch error-message (lambda () (load-module modpath) "loaded")))
+
+(def loader-fetch-test
+  (test-suite "test gerbil/runtime/loader: the fetch hook"
+    (test-case "a fetch that fails leaves the loader unlocked"
+      (def calls 0)
+      (with-fetch (lambda (modpath expander?)
+                    (set! calls (1+ calls))
+                    (error "fetch failed" modpath))
+        (lambda ()
+          (check (load-error "no/such/module") => "fetch failed")))
+      (check calls => 1)
+      (check (eq? (mutex-state __load-mx) (current-thread)) => #f)
+      (check (string? (load-module "std/text/glob")) => #t))
+
+    (test-case "a fetch can load other modules"
+      (with-fetch (lambda (modpath expander?)
+                    (load-module "std/text/glob")
+                    #f)
+        (lambda ()
+          (check (load-error "no/such/other") => "module not found"))))
+
+    (test-case "a fetch that says it fetched what isn't there is asked once"
+      (def calls 0)
+      (with-fetch (lambda (modpath expander?) (set! calls (1+ calls)) #t)
+        (lambda ()
+          (check (load-error "no/such/third") => "module not found")))
+      (check calls => 1))
+
+    (test-case "the expander also asks such a fetch once"
+      (def calls 0)
+      ;; after 3 calls the hook gives up, so that a loop fails the test instead of hanging it
+      (with-fetch (lambda (modpath expander?) (set! calls (1+ calls)) (< calls 3))
+        (lambda ()
+          (check (with-catch (lambda (e) 'raised)
+                   (lambda () (core-resolve-library-module-path ':no/such/fourth)))
+                 => 'raised)))
+      (check calls => 1))))

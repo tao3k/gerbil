@@ -1,29 +1,29 @@
 (declare (block) (standard-bindings) (extended-bindings) (inlining-limit 200))
 (begin
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
     (gx#core-deserialize-mark
-     '(0 (binding . _%binding77242%_))
+     '(0 (binding . _%binding77471%_))
      (gx#current-expander-context)))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
     (##structure
      gx#syntax-quote::t
      'required
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158577_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158806_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158578_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158807_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158577_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158806_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158579_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158808_|
     (##structure
      gx#syntax-quote::t
      ':port
@@ -31,7 +31,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
     (##structure
      gx#syntax-quote::t
      'Fn
@@ -39,7 +39,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
     (##structure
      gx#syntax-quote::t
      'R
@@ -47,18 +47,18 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158585_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158814_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158586_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158815_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158585_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158814_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|
     (##structure
      gx#syntax-quote::t
      ':t
@@ -66,51 +66,51 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158591_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158820_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158592_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158821_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158591_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158820_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158596_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158825_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158597_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158826_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158596_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158825_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158601_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158830_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158602_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158831_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158601_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158830_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158606_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158835_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158607_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158836_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158606_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158835_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158608_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158837_|
     (##structure
      gx#syntax-quote::t
      ':string-port
@@ -118,18 +118,18 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158612_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158841_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158613_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158842_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158612_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158841_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158614_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158843_|
     (##structure
      gx#syntax-quote::t
      ':u8vector-port
@@ -137,18 +137,18 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158618_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158847_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158619_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158848_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158618_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158847_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158620_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158849_|
     (##structure
      gx#syntax-quote::t
      ':vector-port
@@ -156,117 +156,117 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158624_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158853_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158625_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158854_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158624_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158853_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158629_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158858_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158630_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158859_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158629_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158858_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158634_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158863_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158635_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158864_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158634_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158863_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158639_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158868_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158640_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158869_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158639_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158868_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158644_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158873_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158645_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158874_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158644_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158873_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158649_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158878_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158650_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158879_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158649_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158878_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158654_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158883_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158655_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158884_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158654_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158883_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158659_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158888_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158660_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158889_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158659_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158888_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158664_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158893_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158665_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158894_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158664_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158893_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158669_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158898_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158670_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158899_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158669_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158898_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
     (##structure
      gx#syntax-quote::t
      'A
@@ -274,7 +274,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
     (##structure
      gx#syntax-quote::t
      'T
@@ -282,7 +282,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|
     (##structure
      gx#syntax-quote::t
      '...
@@ -290,7 +290,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
     (##structure
      gx#syntax-quote::t
      'List
@@ -298,26 +298,26 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
     (##structure
      gx#syntax-quote::t
      'repeat
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158679_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158908_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158680_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158909_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158679_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158908_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158681_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158910_|
     (##structure
      gx#syntax-quote::t
      ':void
@@ -325,62 +325,62 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158685_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158914_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158686_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158915_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158685_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158914_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158690_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158919_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158691_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158920_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158690_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158919_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158695_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158924_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158696_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158925_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158695_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158924_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158700_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158929_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158701_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158930_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158700_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158929_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158705_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158934_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158706_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158935_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158705_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158934_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158707_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158936_|
     (##structure
      gx#syntax-quote::t
      'Values
@@ -388,73 +388,73 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158711_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158940_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158712_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158941_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158711_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158940_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158716_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158945_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158717_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158946_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158716_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158945_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158721_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158950_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158722_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158951_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158721_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158950_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158726_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158955_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158727_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158956_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158726_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158955_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158731_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158960_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158732_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158961_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158731_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158960_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158736_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158965_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158737_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158966_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158736_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158965_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158738_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158967_|
     (##structure
      gx#syntax-quote::t
      'Maybe
@@ -462,18 +462,18 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158742_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158971_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158743_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158972_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158742_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158971_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
     (##structure
      gx#syntax-quote::t
      'U
@@ -481,7 +481,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158745_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158974_|
     (##structure
      gx#syntax-quote::t
      ':boolean
@@ -489,18 +489,18 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158749_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158978_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158750_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158979_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158749_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158978_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
     (##structure
      gx#syntax-quote::t
      'I
@@ -508,29 +508,29 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158755_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158984_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158756_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158985_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158755_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158984_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158760_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158989_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158761_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158990_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158760_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158989_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
     (##structure
      gx#syntax-quote::t
      'Vector
@@ -538,233 +538,233 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158766_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158995_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158767_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158996_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158766_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g158995_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158771_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g159000_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158772_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g159001_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158771_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g159000_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158776_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g159005_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158777_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g159006_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158776_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g159005_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158781_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g159010_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158782_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g159011_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158781_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g159010_|)
      #f))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158786_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g159015_|
     (gx#core-deserialize-mark '(0) (gx#import-module '(#f TypeCast))))
-  (define |gerbil/core/contract~BuiltinSignatures[1]#_g158787_|
+  (define |gerbil/core/contract~BuiltinSignatures[1]#_g159016_|
     (##structure
      gx#syntax-quote::t
      ':
      #f
      (gx#current-expander-context)
-     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158575_|
-           |gerbil/core/contract~BuiltinSignatures[1]#_g158786_|)
+     (list |gerbil/core/contract~BuiltinSignatures[1]#_g158804_|
+           |gerbil/core/contract~BuiltinSignatures[1]#_g159015_|)
      #f))
   (begin
     (define |gerbil/core/contract~BuiltinSignatures[:0:]#define-signatures|
-      (lambda (_%stx76857%_)
-        (let* ((_%$%g7686076893%_
-                (lambda (_%$%g7686176889%_)
+      (lambda (_%stx77086%_)
+        (let* ((_%$%g7708977122%_
+                (lambda (_%$%g7709077118%_)
                   (gx#raise-syntax-error
                    '#f
                    '"Bad syntax; invalid match target"
-                   _%$%g7686176889%_)))
-               (_%$%g7685977098%_
-                (lambda (_%$%g7686176897%_)
-                  (if (gx#stx-pair? _%$%g7686176897%_)
-                      (let ((_%$%e7686576900%_
-                             (gx#syntax-e _%$%g7686176897%_)))
-                        (let ((_%$%hd7686676904%_ (##car _%$%e7686576900%_))
-                              (_%$%tl7686776907%_ (##cdr _%$%e7686576900%_)))
-                          (if (gx#stx-pair? _%$%tl7686776907%_)
-                              (let ((_%$%e7686876910%_
-                                     (gx#syntax-e _%$%tl7686776907%_)))
-                                (let ((_%$%hd7686976914%_
-                                       (##car _%$%e7686876910%_))
-                                      (_%$%tl7687076917%_
-                                       (##cdr _%$%e7686876910%_)))
-                                  (if (gx#stx-pair/null? _%$%tl7687076917%_)
-                                      (let ((_g158565_
+                   _%$%g7709077118%_)))
+               (_%$%g7708877327%_
+                (lambda (_%$%g7709077126%_)
+                  (if (gx#stx-pair? _%$%g7709077126%_)
+                      (let ((_%$%e7709477129%_
+                             (gx#syntax-e _%$%g7709077126%_)))
+                        (let ((_%$%hd7709577133%_ (##car _%$%e7709477129%_))
+                              (_%$%tl7709677136%_ (##cdr _%$%e7709477129%_)))
+                          (if (gx#stx-pair? _%$%tl7709677136%_)
+                              (let ((_%$%e7709777139%_
+                                     (gx#syntax-e _%$%tl7709677136%_)))
+                                (let ((_%$%hd7709877143%_
+                                       (##car _%$%e7709777139%_))
+                                      (_%$%tl7709977146%_
+                                       (##cdr _%$%e7709777139%_)))
+                                  (if (gx#stx-pair/null? _%$%tl7709977146%_)
+                                      (let ((_g158794_
                                              (gx#syntax-split-splice
-                                              _%$%tl7687076917%_
+                                              _%$%tl7709977146%_
                                               '0)))
                                         (begin
-                                          (let ((_g158566_
-                                                 (if (##values? _g158565_)
+                                          (let ((_g158795_
+                                                 (if (##values? _g158794_)
                                                      (##values-length
-                                                      _g158565_)
+                                                      _g158794_)
                                                      1)))
-                                            (if (not (##fx= _g158566_ 2))
+                                            (if (not (##fx= _g158795_ 2))
                                                 (error "Context expects 2 values"
-                                                       _g158566_)))
-                                          (let ((_%$%target7687176920%_
-                                                 (##values-ref _g158565_ 0))
-                                                (_%$%tl7687376923%_
-                                                 (##values-ref _g158565_ 1)))
+                                                       _g158795_)))
+                                          (let ((_%$%target7710077149%_
+                                                 (##values-ref _g158794_ 0))
+                                                (_%$%tl7710277152%_
+                                                 (##values-ref _g158794_ 1)))
                                             (if (gx#stx-null?
-                                                 _%$%tl7687376923%_)
-                                                (letrec ((_%$%loop7687476926%_
-                                                          (lambda (_%$%hd7687276930%_
+                                                 _%$%tl7710277152%_)
+                                                (letrec ((_%$%loop7710377155%_
+                                                          (lambda (_%$%hd7710177159%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                           _%$%type7687876933%_
-                           _%$%op7687976934%_)
-                    (if (gx#stx-pair? _%$%hd7687276930%_)
-                        (let ((_%$%e7687576936%_
-                               (gx#syntax-e _%$%hd7687276930%_)))
-                          (let ((_%$%lp-hd7687676940%_
-                                 (##car _%$%e7687576936%_))
-                                (_%$%lp-tl7687776943%_
-                                 (##cdr _%$%e7687576936%_)))
-                            (if (gx#stx-pair? _%$%lp-hd7687676940%_)
-                                (let ((_%$%e7688276946%_
-                                       (gx#syntax-e _%$%lp-hd7687676940%_)))
-                                  (let ((_%$%hd7688376950%_
-                                         (##car _%$%e7688276946%_))
-                                        (_%$%tl7688476953%_
-                                         (##cdr _%$%e7688276946%_)))
-                                    (if (gx#stx-pair? _%$%tl7688476953%_)
-                                        (let ((_%$%e7688576956%_
+                           _%$%type7710777162%_
+                           _%$%op7710877163%_)
+                    (if (gx#stx-pair? _%$%hd7710177159%_)
+                        (let ((_%$%e7710477165%_
+                               (gx#syntax-e _%$%hd7710177159%_)))
+                          (let ((_%$%lp-hd7710577169%_
+                                 (##car _%$%e7710477165%_))
+                                (_%$%lp-tl7710677172%_
+                                 (##cdr _%$%e7710477165%_)))
+                            (if (gx#stx-pair? _%$%lp-hd7710577169%_)
+                                (let ((_%$%e7711177175%_
+                                       (gx#syntax-e _%$%lp-hd7710577169%_)))
+                                  (let ((_%$%hd7711277179%_
+                                         (##car _%$%e7711177175%_))
+                                        (_%$%tl7711377182%_
+                                         (##cdr _%$%e7711177175%_)))
+                                    (if (gx#stx-pair? _%$%tl7711377182%_)
+                                        (let ((_%$%e7711477185%_
                                                (gx#syntax-e
-                                                _%$%tl7688476953%_)))
-                                          (let ((_%$%hd7688676960%_
-                                                 (##car _%$%e7688576956%_))
-                                                (_%$%tl7688776963%_
-                                                 (##cdr _%$%e7688576956%_)))
+                                                _%$%tl7711377182%_)))
+                                          (let ((_%$%hd7711577189%_
+                                                 (##car _%$%e7711477185%_))
+                                                (_%$%tl7711677192%_
+                                                 (##cdr _%$%e7711477185%_)))
                                             (if (gx#stx-null?
-                                                 _%$%tl7688776963%_)
-                                                (let ((__tmp158568
-                                                       (cons _%$%hd7688676960%_
-                                                             _%$%type7687876933%_))
-                                                      (__tmp158567
-                                                       (cons _%$%hd7688376950%_
-                                                             _%$%op7687976934%_)))
+                                                 _%$%tl7711677192%_)
+                                                (let ((__tmp158797
+                                                       (cons _%$%hd7711577189%_
+                                                             _%$%type7710777162%_))
+                                                      (__tmp158796
+                                                       (cons _%$%hd7711277179%_
+                                                             _%$%op7710877163%_)))
                                                   (declare (not safe))
-                                                  (_%$%loop7687476926%_
-                                                   _%$%lp-tl7687776943%_
-                                                   __tmp158568
-                                                   __tmp158567))
+                                                  (_%$%loop7710377155%_
+                                                   _%$%lp-tl7710677172%_
+                                                   __tmp158797
+                                                   __tmp158796))
                                                 (let ()
                                                   (declare (not safe))
-                                                  (_%$%g7686076893%_
-                                                   _%$%g7686176897%_)))))
+                                                  (_%$%g7708977122%_
+                                                   _%$%g7709077126%_)))))
                                         (let ()
                                           (declare (not safe))
-                                          (_%$%g7686076893%_
-                                           _%$%g7686176897%_)))))
+                                          (_%$%g7708977122%_
+                                           _%$%g7709077126%_)))))
                                 (let ()
                                   (declare (not safe))
-                                  (_%$%g7686076893%_ _%$%g7686176897%_)))))
-                        (let ((_%$%type7688076966%_
-                               (reverse _%$%type7687876933%_))
-                              (_%$%op7688176968%_
-                               (reverse _%$%op7687976934%_)))
-                          (let* ((_%$%g7699377010%_
-                                  (lambda (_%$%g7699477006%_)
+                                  (_%$%g7708977122%_ _%$%g7709077126%_)))))
+                        (let ((_%$%type7710977195%_
+                               (reverse _%$%type7710777162%_))
+                              (_%$%op7711077197%_
+                               (reverse _%$%op7710877163%_)))
+                          (let* ((_%$%g7722277239%_
+                                  (lambda (_%$%g7722377235%_)
                                     (gx#raise-syntax-error
                                      '#f
                                      '"Bad syntax; invalid match target"
-                                     _%$%g7699477006%_)))
-                                 (_%$%g7699277083%_
-                                  (lambda (_%$%g7699477014%_)
-                                    (if (gx#stx-pair/null? _%$%g7699477014%_)
-                                        (let ((_g158569_
+                                     _%$%g7722377235%_)))
+                                 (_%$%g7722177312%_
+                                  (lambda (_%$%g7722377243%_)
+                                    (if (gx#stx-pair/null? _%$%g7722377243%_)
+                                        (let ((_g158798_
                                                (gx#syntax-split-splice
-                                                _%$%g7699477014%_
+                                                _%$%g7722377243%_
                                                 '0)))
                                           (begin
-                                            (let ((_g158570_
-                                                   (if (##values? _g158569_)
+                                            (let ((_g158799_
+                                                   (if (##values? _g158798_)
                                                        (##values-length
-                                                        _g158569_)
+                                                        _g158798_)
                                                        1)))
-                                              (if (not (##fx= _g158570_ 2))
+                                              (if (not (##fx= _g158799_ 2))
                                                   (error "Context expects 2 values"
-                                                         _g158570_)))
-                                            (let ((_%$%target7699677017%_
-                                                   (##values-ref _g158569_ 0))
-                                                  (_%$%tl7699877020%_
-                                                   (##values-ref _g158569_ 1)))
+                                                         _g158799_)))
+                                            (let ((_%$%target7722577246%_
+                                                   (##values-ref _g158798_ 0))
+                                                  (_%$%tl7722777249%_
+                                                   (##values-ref _g158798_ 1)))
                                               (if (gx#stx-null?
-                                                   _%$%tl7699877020%_)
-                                                  (letrec ((_%$%loop7699977023%_
-                                                            (lambda (_%$%hd7699777027%_
+                                                   _%$%tl7722777249%_)
+                                                  (letrec ((_%$%loop7722877252%_
+                                                            (lambda (_%$%hd7722677256%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             _%$%decl7700377030%_)
-                      (if (gx#stx-pair? _%$%hd7699777027%_)
-                          (let ((_%$%e7700077032%_
-                                 (gx#syntax-e _%$%hd7699777027%_)))
-                            (let ((_%$%lp-hd7700177036%_
-                                   (##car _%$%e7700077032%_))
-                                  (_%$%lp-tl7700277039%_
-                                   (##cdr _%$%e7700077032%_)))
-                              (let ((__tmp158571
-                                     (cons _%$%lp-hd7700177036%_
-                                           _%$%decl7700377030%_)))
+                             _%$%decl7723277259%_)
+                      (if (gx#stx-pair? _%$%hd7722677256%_)
+                          (let ((_%$%e7722977261%_
+                                 (gx#syntax-e _%$%hd7722677256%_)))
+                            (let ((_%$%lp-hd7723077265%_
+                                   (##car _%$%e7722977261%_))
+                                  (_%$%lp-tl7723177268%_
+                                   (##cdr _%$%e7722977261%_)))
+                              (let ((__tmp158800
+                                     (cons _%$%lp-hd7723077265%_
+                                           _%$%decl7723277259%_)))
                                 (declare (not safe))
-                                (_%$%loop7699977023%_
-                                 _%$%lp-tl7700277039%_
-                                 __tmp158571))))
-                          (let ((_%$%decl7700477042%_
-                                 (reverse _%$%decl7700377030%_)))
+                                (_%$%loop7722877252%_
+                                 _%$%lp-tl7723177268%_
+                                 __tmp158800))))
+                          (let ((_%$%decl7723377271%_
+                                 (reverse _%$%decl7723277259%_)))
                             (cons (gx#datum->syntax '#f 'begin-syntax)
                                   (cons (cons (gx#datum->syntax '#f 'def)
-                                              (cons _%$%hd7686976914%_
+                                              (cons _%$%hd7709877143%_
                                                     (cons (cons (gx#datum->syntax
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                          '#f
                          'let)
                         (cons (begin
                                 (gx#syntax-check-splice-targets
-                                 _%$%decl7700477042%_
-                                 _%$%op7688176968%_)
-                                (foldr (lambda (_%$%g7706077067%_
-                                                _%$%g7706177070%_
-                                                _%$%g7706277072%_)
-                                         (cons (cons _%$%g7706177070%_
+                                 _%$%decl7723377271%_
+                                 _%$%op7711077197%_)
+                                (foldr (lambda (_%$%g7728977296%_
+                                                _%$%g7729077299%_
+                                                _%$%g7729177301%_)
+                                         (cons (cons _%$%g7729077299%_
                                                      (cons (cons (gx#datum->syntax
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '#f
                           'delay)
-                         (cons _%$%g7706077067%_ '()))
+                         (cons _%$%g7728977296%_ '()))
                    '()))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                               _%$%g7706277072%_))
+                                               _%$%g7729177301%_))
                                        '()
-                                       _%$%decl7700477042%_
-                                       _%$%op7688176968%_))
+                                       _%$%decl7723377271%_
+                                       _%$%op7711077197%_))
                               (cons (cons (gx#datum->syntax '#f 'lambda)
                                           (cons (cons (gx#datum->syntax
                                                        '#f
@@ -780,19 +780,19 @@
                                 (cons (gx#datum->syntax '#f 'binding) '()))
                           (begin
                             (gx#syntax-check-splice-targets
-                             _%$%op7688176968%_
-                             _%$%op7688176968%_)
-                            (foldr (lambda (_%$%g7706377075%_
-                                            _%$%g7706477078%_
-                                            _%$%g7706577080%_)
-                                     (cons (cons (cons _%$%g7706377075%_ '())
-                                                 (cons _%$%g7706377075%_ '()))
-                                           _%$%g7706577080%_))
+                             _%$%op7711077197%_
+                             _%$%op7711077197%_)
+                            (foldr (lambda (_%$%g7729277304%_
+                                            _%$%g7729377307%_
+                                            _%$%g7729477309%_)
+                                     (cons (cons (cons _%$%g7729277304%_ '())
+                                                 (cons _%$%g7729277304%_ '()))
+                                           _%$%g7729477309%_))
                                    (cons (cons (gx#datum->syntax '#f 'else)
                                                (cons '#f '()))
                                          '())
-                                   _%$%op7688176968%_
-                                   _%$%op7688176968%_))))
+                                   _%$%op7711077197%_
+                                   _%$%op7711077197%_))))
               '())))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                     '())))
@@ -802,1728 +802,1728 @@
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                     (let ()
                                                       (declare (not safe))
-                                                      (_%$%loop7699977023%_
-                                                       _%$%target7699677017%_
+                                                      (_%$%loop7722877252%_
+                                                       _%$%target7722577246%_
                                                        '())))
                                                   (let ()
                                                     (declare (not safe))
-                                                    (_%$%g7699377010%_
-                                                     _%$%g7699477014%_))))))
+                                                    (_%$%g7722277239%_
+                                                     _%$%g7722377243%_))))))
                                         (let ()
                                           (declare (not safe))
-                                          (_%$%g7699377010%_
-                                           _%$%g7699477014%_)))))
-                                 (__tmp158572
+                                          (_%$%g7722277239%_
+                                           _%$%g7722377243%_)))))
+                                 (__tmp158801
                                   (gx#stx-map
-                                   (lambda (_%t77087%_)
+                                   (lambda (_%t77316%_)
                                      (call-method
                                       (let ()
                                         (declare (not safe))
                                         (|gerbil/core/contract~TypeReference[1]#resolve-type__0|
-                                         _%t77087%_))
+                                         _%t77316%_))
                                       ':repr
                                       '#f))
-                                   (foldr (lambda (_%$%g7708977092%_
-                                                   _%$%g7709077095%_)
-                                            (cons _%$%g7708977092%_
-                                                  _%$%g7709077095%_))
+                                   (foldr (lambda (_%$%g7731877321%_
+                                                   _%$%g7731977324%_)
+                                            (cons _%$%g7731877321%_
+                                                  _%$%g7731977324%_))
                                           '()
-                                          _%$%type7688076966%_))))
+                                          _%$%type7710977195%_))))
                             (declare (not safe))
-                            (_%$%g7699277083%_ __tmp158572)))))))
+                            (_%$%g7722177312%_ __tmp158801)))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                   (let ()
                                                     (declare (not safe))
-                                                    (_%$%loop7687476926%_
-                                                     _%$%target7687176920%_
+                                                    (_%$%loop7710377155%_
+                                                     _%$%target7710077149%_
                                                      '()
                                                      '())))
                                                 (let ()
                                                   (declare (not safe))
-                                                  (_%$%g7686076893%_
-                                                   _%$%g7686176897%_))))))
+                                                  (_%$%g7708977122%_
+                                                   _%$%g7709077126%_))))))
                                       (let ()
                                         (declare (not safe))
-                                        (_%$%g7686076893%_
-                                         _%$%g7686176897%_)))))
+                                        (_%$%g7708977122%_
+                                         _%$%g7709077126%_)))))
                               (let ()
                                 (declare (not safe))
-                                (_%$%g7686076893%_ _%$%g7686176897%_)))))
+                                (_%$%g7708977122%_ _%$%g7709077126%_)))))
                       (let ()
                         (declare (not safe))
-                        (_%$%g7686076893%_ _%$%g7686176897%_))))))
+                        (_%$%g7708977122%_ _%$%g7709077126%_))))))
           (declare (not safe))
-          (_%$%g7685977098%_ _%stx76857%_))))
+          (_%$%g7708877327%_ _%stx77086%_))))
     (define |gerbil/core/contract~BuiltinSignatures[1]#builtin-signature|
-      (let ((_%call-with-port77199%_
+      (let ((_%call-with-port77428%_
              (make-promise
               (lambda ()
-                (let ((__tmp158582
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158573
-                       (let ((__tmp158574
+                (let ((__tmp158811
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158802
+                       (let ((__tmp158803
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158578_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158579_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158807_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158808_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158578_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158807_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158579_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158808_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158574
+                          __tmp158803
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158582
-                   __tmp158573)))))
-            (_%call-with-input-file77201%_
+                   __tmp158811
+                   __tmp158802)))))
+            (_%call-with-input-file77430%_
              (make-promise
               (lambda ()
-                (let ((__tmp158588
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158583
-                       (let ((__tmp158584
+                (let ((__tmp158817
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158812
+                       (let ((__tmp158813
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158586_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158815_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158586_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158815_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158579_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158808_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158584
+                          __tmp158813
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158588
-                   __tmp158583)))))
-            (_%call-with-output-file77202%_
+                   __tmp158817
+                   __tmp158812)))))
+            (_%call-with-output-file77431%_
              (make-promise
               (lambda ()
-                (let ((__tmp158593
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158589
-                       (let ((__tmp158590
+                (let ((__tmp158822
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158818
+                       (let ((__tmp158819
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158592_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158821_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158592_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158821_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158579_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158808_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158590
+                          __tmp158819
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158593
-                   __tmp158589)))))
-            (_%call-with-input-process77203%_
+                   __tmp158822
+                   __tmp158818)))))
+            (_%call-with-input-process77432%_
              (make-promise
               (lambda ()
-                (let ((__tmp158598
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158594
-                       (let ((__tmp158595
+                (let ((__tmp158827
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158823
+                       (let ((__tmp158824
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158597_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158826_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158597_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158826_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158579_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158808_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158595
+                          __tmp158824
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158598
-                   __tmp158594)))))
-            (_%call-with-output-process77204%_
+                   __tmp158827
+                   __tmp158823)))))
+            (_%call-with-output-process77433%_
              (make-promise
               (lambda ()
-                (let ((__tmp158603
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158599
-                       (let ((__tmp158600
+                (let ((__tmp158832
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158828
+                       (let ((__tmp158829
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158602_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158831_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158602_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158831_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158579_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158808_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158600
+                          __tmp158829
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158603
-                   __tmp158599)))))
-            (_%call-with-input-string77205%_
+                   __tmp158832
+                   __tmp158828)))))
+            (_%call-with-input-string77434%_
              (make-promise
               (lambda ()
-                (let ((__tmp158609
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158604
-                       (let ((__tmp158605
+                (let ((__tmp158838
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158833
+                       (let ((__tmp158834
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158607_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158836_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158607_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158836_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158608_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158837_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158605
+                          __tmp158834
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158609
-                   __tmp158604)))))
-            (_%call-with-input-u8vector77206%_
+                   __tmp158838
+                   __tmp158833)))))
+            (_%call-with-input-u8vector77435%_
              (make-promise
               (lambda ()
-                (let ((__tmp158615
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158610
-                       (let ((__tmp158611
+                (let ((__tmp158844
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158839
+                       (let ((__tmp158840
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158613_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158842_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158613_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158842_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158614_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158843_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158611
+                          __tmp158840
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158615
-                   __tmp158610)))))
-            (_%call-with-input-vector77207%_
+                   __tmp158844
+                   __tmp158839)))))
+            (_%call-with-input-vector77436%_
              (make-promise
               (lambda ()
-                (let ((__tmp158621
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158616
-                       (let ((__tmp158617
+                (let ((__tmp158850
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158845
+                       (let ((__tmp158846
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158619_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158848_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158619_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158848_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158620_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158849_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158617
+                          __tmp158846
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158621
-                   __tmp158616)))))
-            (_%with-input-from-port77208%_
+                   __tmp158850
+                   __tmp158845)))))
+            (_%with-input-from-port77437%_
              (make-promise
               (lambda ()
-                (let ((__tmp158626
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158622
-                       (let ((__tmp158623
+                (let ((__tmp158855
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158851
+                       (let ((__tmp158852
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158625_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158579_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158854_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158808_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158625_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158854_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '()
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158623
+                          __tmp158852
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158626
-                   __tmp158622)))))
-            (_%with-output-to-port77209%_
+                   __tmp158855
+                   __tmp158851)))))
+            (_%with-output-to-port77438%_
              (make-promise
               (lambda ()
-                (let ((__tmp158631
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158627
-                       (let ((__tmp158628
+                (let ((__tmp158860
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158856
+                       (let ((__tmp158857
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158630_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158579_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158859_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158808_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158630_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158859_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '()
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158628
+                          __tmp158857
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158631
-                   __tmp158627)))))
-            (_%with-input-from-file77210%_
+                   __tmp158860
+                   __tmp158856)))))
+            (_%with-input-from-file77439%_
              (make-promise
               (lambda ()
-                (let ((__tmp158636
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158632
-                       (let ((__tmp158633
+                (let ((__tmp158865
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158861
+                       (let ((__tmp158862
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158635_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158864_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158635_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158864_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '()
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158633
+                          __tmp158862
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158636
-                   __tmp158632)))))
-            (_%with-output-to-file77211%_
+                   __tmp158865
+                   __tmp158861)))))
+            (_%with-output-to-file77440%_
              (make-promise
               (lambda ()
-                (let ((__tmp158641
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158637
-                       (let ((__tmp158638
+                (let ((__tmp158870
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158866
+                       (let ((__tmp158867
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158640_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158869_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158640_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158869_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '()
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158638
+                          __tmp158867
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158641
-                   __tmp158637)))))
-            (_%with-input-from-process77212%_
+                   __tmp158870
+                   __tmp158866)))))
+            (_%with-input-from-process77441%_
              (make-promise
               (lambda ()
-                (let ((__tmp158646
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158642
-                       (let ((__tmp158643
+                (let ((__tmp158875
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158871
+                       (let ((__tmp158872
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158645_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158874_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158645_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158874_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '()
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158643
+                          __tmp158872
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158646
-                   __tmp158642)))))
-            (_%with-output-to-process77213%_
+                   __tmp158875
+                   __tmp158871)))))
+            (_%with-output-to-process77442%_
              (make-promise
               (lambda ()
-                (let ((__tmp158651
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158647
-                       (let ((__tmp158648
+                (let ((__tmp158880
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158876
+                       (let ((__tmp158877
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158650_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158879_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158650_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158879_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '()
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158648
+                          __tmp158877
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158651
-                   __tmp158647)))))
-            (_%with-input-from-string77214%_
+                   __tmp158880
+                   __tmp158876)))))
+            (_%with-input-from-string77443%_
              (make-promise
               (lambda ()
-                (let ((__tmp158656
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158652
-                       (let ((__tmp158653
+                (let ((__tmp158885
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158881
+                       (let ((__tmp158882
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158655_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158884_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158655_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158884_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '()
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158653
+                          __tmp158882
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158656
-                   __tmp158652)))))
-            (_%with-input-from-u8vector77215%_
+                   __tmp158885
+                   __tmp158881)))))
+            (_%with-input-from-u8vector77444%_
              (make-promise
               (lambda ()
-                (let ((__tmp158661
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158657
-                       (let ((__tmp158658
+                (let ((__tmp158890
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158886
+                       (let ((__tmp158887
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158660_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158889_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158660_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158889_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '()
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158658
+                          __tmp158887
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158661
-                   __tmp158657)))))
-            (_%with-input-from-vector77216%_
+                   __tmp158890
+                   __tmp158886)))))
+            (_%with-input-from-vector77445%_
              (make-promise
               (lambda ()
-                (let ((__tmp158666
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                      (__tmp158662
-                       (let ((__tmp158663
+                (let ((__tmp158895
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                      (__tmp158891
+                       (let ((__tmp158892
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158665_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158894_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158665_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158894_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '()
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158663
+                          __tmp158892
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158666
-                   __tmp158662)))))
-            (_%map77217%_
+                   __tmp158895
+                   __tmp158891)))))
+            (_%map77446%_
              (make-promise
               (lambda ()
-                (let ((__tmp158676
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158667
-                       (let ((__tmp158668
+                (let ((__tmp158905
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp158896
+                       (let ((__tmp158897
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158670_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158899_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158670_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158899_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158670_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158899_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158668
+                          __tmp158897
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158676
-                   __tmp158667)))))
-            (_%for-each77218%_
+                   __tmp158905
+                   __tmp158896)))))
+            (_%for-each77447%_
              (make-promise
               (lambda ()
-                (let ((__tmp158682
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158677
-                       (let ((__tmp158678
+                (let ((__tmp158911
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp158906
+                       (let ((__tmp158907
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158680_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158909_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158680_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158909_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158680_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158909_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158681_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158910_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158678
+                          __tmp158907
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158682
-                   __tmp158677)))))
-            (_%filter77219%_
+                   __tmp158911
+                   __tmp158906)))))
+            (_%filter77448%_
              (make-promise
               (lambda ()
-                (let ((__tmp158687
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))
-                      (__tmp158683
-                       (let ((__tmp158684
+                (let ((__tmp158916
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))
+                      (__tmp158912
+                       (let ((__tmp158913
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158686_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158915_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158686_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158915_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158684
+                          __tmp158913
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158687
-                   __tmp158683)))))
-            (_%filter!77220%_
+                   __tmp158916
+                   __tmp158912)))))
+            (_%filter!77449%_
              (make-promise
               (lambda ()
-                (let ((__tmp158692
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))
-                      (__tmp158688
-                       (let ((__tmp158689
+                (let ((__tmp158921
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))
+                      (__tmp158917
+                       (let ((__tmp158918
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158691_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158920_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158691_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158920_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158689
+                          __tmp158918
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158692
-                   __tmp158688)))))
-            (_%remove77221%_
+                   __tmp158921
+                   __tmp158917)))))
+            (_%remove77450%_
              (make-promise
               (lambda ()
-                (let ((__tmp158697
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))
-                      (__tmp158693
-                       (let ((__tmp158694
+                (let ((__tmp158926
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))
+                      (__tmp158922
+                       (let ((__tmp158923
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158696_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158925_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158696_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158925_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158694
+                          __tmp158923
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158697
-                   __tmp158693)))))
-            (_%remove!77222%_
+                   __tmp158926
+                   __tmp158922)))))
+            (_%remove!77451%_
              (make-promise
               (lambda ()
-                (let ((__tmp158702
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))
-                      (__tmp158698
-                       (let ((__tmp158699
+                (let ((__tmp158931
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))
+                      (__tmp158927
+                       (let ((__tmp158928
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158701_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158930_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158701_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158930_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158699
+                          __tmp158928
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158702
-                   __tmp158698)))))
-            (_%partition77223%_
+                   __tmp158931
+                   __tmp158927)))))
+            (_%partition77452%_
              (make-promise
               (lambda ()
-                (let ((__tmp158708
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))
-                      (__tmp158703
-                       (let ((__tmp158704
+                (let ((__tmp158937
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))
+                      (__tmp158932
+                       (let ((__tmp158933
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158706_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158935_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158706_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158935_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158707_|
-                                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)
-                                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158936_|
+                                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)
+                                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158704
+                          __tmp158933
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158708
-                   __tmp158703)))))
-            (_%partition!77224%_
+                   __tmp158937
+                   __tmp158932)))))
+            (_%partition!77453%_
              (make-promise
               (lambda ()
-                (let ((__tmp158713
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))
-                      (__tmp158709
-                       (let ((__tmp158710
+                (let ((__tmp158942
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))
+                      (__tmp158938
+                       (let ((__tmp158939
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158712_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158941_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158712_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158941_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158707_|
-                                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)
-                                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158936_|
+                                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)
+                                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158710
+                          __tmp158939
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158713
-                   __tmp158709)))))
-            (_%list-sort77225%_
+                   __tmp158942
+                   __tmp158938)))))
+            (_%list-sort77454%_
              (make-promise
               (lambda ()
-                (let ((__tmp158718
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))
-                      (__tmp158714
-                       (let ((__tmp158715
+                (let ((__tmp158947
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))
+                      (__tmp158943
+                       (let ((__tmp158944
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158717_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158946_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158717_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158946_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158715
+                          __tmp158944
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158718
-                   __tmp158714)))))
-            (_%list-sort!77226%_
+                   __tmp158947
+                   __tmp158943)))))
+            (_%list-sort!77455%_
              (make-promise
               (lambda ()
-                (let ((__tmp158723
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))
-                      (__tmp158719
-                       (let ((__tmp158720
+                (let ((__tmp158952
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))
+                      (__tmp158948
+                       (let ((__tmp158949
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158722_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158951_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158722_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158951_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158720
+                          __tmp158949
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158723
-                   __tmp158719)))))
-            (_%reverse77227%_
+                   __tmp158952
+                   __tmp158948)))))
+            (_%reverse77456%_
              (make-promise
               (lambda ()
-                (let ((__tmp158728
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))
-                      (__tmp158724
-                       (let ((__tmp158725
+                (let ((__tmp158957
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))
+                      (__tmp158953
+                       (let ((__tmp158954
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158727_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158956_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158725
+                          __tmp158954
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158728
-                   __tmp158724)))))
-            (_%reverse!77228%_
+                   __tmp158957
+                   __tmp158953)))))
+            (_%reverse!77457%_
              (make-promise
               (lambda ()
-                (let ((__tmp158733
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))
-                      (__tmp158729
-                       (let ((__tmp158730
+                (let ((__tmp158962
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))
+                      (__tmp158958
+                       (let ((__tmp158959
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158732_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158961_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158730
+                          __tmp158959
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158733
-                   __tmp158729)))))
-            (_%any77229%_
+                   __tmp158962
+                   __tmp158958)))))
+            (_%any77458%_
              (make-promise
               (lambda ()
-                (let ((__tmp158739
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158734
-                       (let ((__tmp158735
+                (let ((__tmp158968
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp158963
+                       (let ((__tmp158964
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158737_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158966_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158737_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158966_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158737_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158966_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158738_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158967_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158735
+                          __tmp158964
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158739
-                   __tmp158734)))))
-            (_%every77230%_
+                   __tmp158968
+                   __tmp158963)))))
+            (_%every77459%_
              (make-promise
               (lambda ()
-                (let ((__tmp158746
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158740
-                       (let ((__tmp158741
+                (let ((__tmp158975
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp158969
+                       (let ((__tmp158970
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158743_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158972_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158743_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158972_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158743_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158972_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158745_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158974_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158741
+                          __tmp158970
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158746
-                   __tmp158740)))))
-            (_%fold77231%_
+                   __tmp158975
+                   __tmp158969)))))
+            (_%fold77460%_
              (make-promise
               (lambda ()
-                (let ((__tmp158752
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158747
-                       (let ((__tmp158748
+                (let ((__tmp158981
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp158976
+                       (let ((__tmp158977
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158750_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158979_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|
-                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
-                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|
+                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
+                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158750_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158979_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158750_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158979_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158750_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158979_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158748
+                          __tmp158977
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158752
-                   __tmp158747)))))
-            (_%fold-right77232%_
+                   __tmp158981
+                   __tmp158976)))))
+            (_%fold-right77461%_
              (make-promise
               (lambda ()
-                (let ((__tmp158757
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158753
-                       (let ((__tmp158754
+                (let ((__tmp158986
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp158982
+                       (let ((__tmp158983
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158756_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158985_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|
-                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
-                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|))
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|
+                                (list |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
+                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158756_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158985_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158756_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158985_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158756_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158674_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158985_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158903_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158754
+                          __tmp158983
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158757
-                   __tmp158753)))))
-            (_%vector-map77233%_
+                   __tmp158986
+                   __tmp158982)))))
+            (_%vector-map77462%_
              (make-promise
               (lambda ()
-                (let ((__tmp158763
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158758
-                       (let ((__tmp158759
+                (let ((__tmp158992
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp158987
+                       (let ((__tmp158988
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158761_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158990_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158761_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158990_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158761_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158990_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158759
+                          __tmp158988
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158763
-                   __tmp158758)))))
-            (_%vector-for-each77234%_
+                   __tmp158992
+                   __tmp158987)))))
+            (_%vector-for-each77463%_
              (make-promise
               (lambda ()
-                (let ((__tmp158768
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158764
-                       (let ((__tmp158765
+                (let ((__tmp158997
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp158993
+                       (let ((__tmp158994
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158767_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158996_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158587_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158816_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158767_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158996_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158767_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158996_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158681_|))))
+                                          |gerbil/core/contract~BuiltinSignatures[1]#_g158910_|))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158765
+                          __tmp158994
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158768
-                   __tmp158764)))))
-            (_%vector-any77235%_
+                   __tmp158997
+                   __tmp158993)))))
+            (_%vector-any77464%_
              (make-promise
               (lambda ()
-                (let ((__tmp158773
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158769
-                       (let ((__tmp158770
+                (let ((__tmp159002
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp158998
+                       (let ((__tmp158999
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158772_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159001_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158772_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159001_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158772_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159001_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158738_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158967_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158770
+                          __tmp158999
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158773
-                   __tmp158769)))))
-            (_%vector-every77236%_
+                   __tmp159002
+                   __tmp158998)))))
+            (_%vector-every77465%_
              (make-promise
               (lambda ()
-                (let ((__tmp158778
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158774
-                       (let ((__tmp158775
+                (let ((__tmp159007
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp159003
+                       (let ((__tmp159004
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158777_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159006_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))
+                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158777_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159006_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158777_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159006_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158745_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158974_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158775
+                          __tmp159004
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158778
-                   __tmp158774)))))
-            (_%vector-fold77237%_
+                   __tmp159007
+                   __tmp159003)))))
+            (_%vector-fold77466%_
              (make-promise
               (lambda ()
-                (let ((__tmp158783
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158779
-                       (let ((__tmp158780
+                (let ((__tmp159012
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp159008
+                       (let ((__tmp159009
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158782_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159011_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list (list |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
-                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))
+                          (list (list |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
+                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158782_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159011_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158782_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159011_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158782_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159011_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158780
+                          __tmp159009
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158783
-                   __tmp158779)))))
-            (_%vector-fold-right77238%_
+                   __tmp159012
+                   __tmp159008)))))
+            (_%vector-fold-right77467%_
              (make-promise
               (lambda ()
-                (let ((__tmp158788
-                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                             |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|))
-                      (__tmp158784
-                       (let ((__tmp158785
+                (let ((__tmp159017
+                       (list |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                             |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|))
+                      (__tmp159013
+                       (let ((__tmp159014
                               (list (list (list (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158787_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158580_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159016_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158809_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (list (list |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
-                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|
-                                |gerbil/core/contract~BuiltinSignatures[1]#_g158673_|)
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))
+                          (list (list |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
+                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                                      |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|
+                                |gerbil/core/contract~BuiltinSignatures[1]#_g158902_|)
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158787_|
-                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|))
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159016_|
+                                                            |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|))
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158576_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158805_|
                                                        'required)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158787_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159016_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158671_|)))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158900_|)))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (list '#f
                                                       (gx#datum->syntax
-                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158675_|
+                                                       |gerbil/core/contract~BuiltinSignatures[1]#_g158904_|
                                                        'repeat)
                                                       '#f
-                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g158787_|
-                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158762_|
+                                                      (list |gerbil/core/contract~BuiltinSignatures[1]#_g159016_|
+                                                            (list |gerbil/core/contract~BuiltinSignatures[1]#_g158991_|
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          |gerbil/core/contract~BuiltinSignatures[1]#_g158672_|))))
+                          |gerbil/core/contract~BuiltinSignatures[1]#_g158901_|))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158744_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158751_|
-                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158581_|)))))
+                                          (list |gerbil/core/contract~BuiltinSignatures[1]#_g158973_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158980_|
+                                                |gerbil/core/contract~BuiltinSignatures[1]#_g158810_|)))))
                          (declare (not safe))
                          (gerbil/core/contract~TypeInfo#restore-signature__0
-                          __tmp158785
+                          __tmp159014
                           '#f
                           'Fn))))
                   (declare (not safe))
                   (gerbil/core/contract~TypeInfo#restore-quantified-type
-                   __tmp158788
-                   __tmp158784))))))
-        (lambda (_%binding77240%_)
-          (let ((_%$e77244%_ (gx#binding-id _%binding77240%_)))
-            (let ((_%$%default7724777252%_ (lambda () '#f))
-                  (_%$%table7724877255%_
+                   __tmp159017
+                   __tmp159013))))))
+        (lambda (_%binding77469%_)
+          (let ((_%$e77473%_ (gx#binding-id _%binding77469%_)))
+            (let ((_%$%default7747677481%_ (lambda () '#f))
+                  (_%$%table7747777484%_
                    '#(#f
                       #f
                       #f
@@ -3848,97 +3848,97 @@
                       #f
                       #f
                       #f)))
-              (if (symbol? _%$e77244%_)
-                  (let* ((_%h77258%_ (##symbol-hash _%$e77244%_))
-                         (_%ix77262%_ (##fxmodulo _%h77258%_ '1324))
-                         (_%q77266%_
-                          (##vector-ref _%$%table7724877255%_ _%ix77262%_)))
-                    (if _%q77266%_
-                        (if (eq? (##car _%q77266%_) _%$e77244%_)
-                            (let ((_%x77272%_ (##cdr _%q77266%_)))
-                              (if (##fx< _%x77272%_ '19)
-                                  (if (##fx< _%x77272%_ '9)
-                                      (if (##fx< _%x77272%_ '4)
-                                          (if (##fx< _%x77272%_ '2)
-                                              (if (##fx= _%x77272%_ '0)
-                                                  _%call-with-port77199%_
-                                                  _%call-with-input-file77201%_)
-                                              (if (##fx= _%x77272%_ '2)
-                                                  _%call-with-output-file77202%_
-                                                  _%call-with-input-process77203%_))
-                                          (if (##fx< _%x77272%_ '6)
-                                              (if (##fx= _%x77272%_ '4)
-                                                  _%call-with-output-process77204%_
-                                                  _%call-with-input-string77205%_)
-                                              (if (##fx= _%x77272%_ '6)
-                                                  _%call-with-input-u8vector77206%_
-                                                  (if (##fx= _%x77272%_ '7)
-                                                      _%call-with-input-vector77207%_
-                                                      _%with-input-from-port77208%_))))
-                                      (if (##fx< _%x77272%_ '14)
-                                          (if (##fx< _%x77272%_ '11)
-                                              (if (##fx= _%x77272%_ '9)
-                                                  _%with-output-to-port77209%_
-                                                  _%with-input-from-file77210%_)
-                                              (if (##fx= _%x77272%_ '11)
-                                                  _%with-output-to-file77211%_
-                                                  (if (##fx= _%x77272%_ '12)
-                                                      _%with-input-from-process77212%_
-                                                      _%with-output-to-process77213%_)))
-                                          (if (##fx< _%x77272%_ '16)
-                                              (if (##fx= _%x77272%_ '14)
-                                                  _%with-input-from-string77214%_
-                                                  _%with-input-from-u8vector77215%_)
-                                              (if (##fx= _%x77272%_ '16)
-                                                  _%with-input-from-vector77216%_
-                                                  (if (##fx= _%x77272%_ '17)
-                                                      _%map77217%_
-                                                      _%for-each77218%_)))))
-                                  (if (##fx< _%x77272%_ '29)
-                                      (if (##fx< _%x77272%_ '24)
-                                          (if (##fx< _%x77272%_ '21)
-                                              (if (##fx= _%x77272%_ '19)
-                                                  _%filter77219%_
-                                                  _%filter!77220%_)
-                                              (if (##fx= _%x77272%_ '21)
-                                                  _%remove77221%_
-                                                  (if (##fx= _%x77272%_ '22)
-                                                      _%remove!77222%_
-                                                      _%partition77223%_)))
-                                          (if (##fx< _%x77272%_ '26)
-                                              (if (##fx= _%x77272%_ '24)
-                                                  _%partition!77224%_
-                                                  _%list-sort77225%_)
-                                              (if (##fx= _%x77272%_ '26)
-                                                  _%list-sort!77226%_
-                                                  (if (##fx= _%x77272%_ '27)
-                                                      _%reverse77227%_
-                                                      _%reverse!77228%_))))
-                                      (if (##fx< _%x77272%_ '34)
-                                          (if (##fx< _%x77272%_ '31)
-                                              (if (##fx= _%x77272%_ '29)
-                                                  _%any77229%_
-                                                  _%every77230%_)
-                                              (if (##fx= _%x77272%_ '31)
-                                                  _%fold77231%_
-                                                  (if (##fx= _%x77272%_ '32)
-                                                      _%fold-right77232%_
-                                                      _%vector-map77233%_)))
-                                          (if (##fx< _%x77272%_ '36)
-                                              (if (##fx= _%x77272%_ '34)
-                                                  _%vector-for-each77234%_
-                                                  _%vector-any77235%_)
-                                              (if (##fx= _%x77272%_ '36)
-                                                  _%vector-every77236%_
-                                                  (if (##fx= _%x77272%_ '37)
-                                                      _%vector-fold77237%_
-                                                      _%vector-fold-right77238%_)))))))
+              (if (symbol? _%$e77473%_)
+                  (let* ((_%h77487%_ (##symbol-hash _%$e77473%_))
+                         (_%ix77491%_ (##fxmodulo _%h77487%_ '1324))
+                         (_%q77495%_
+                          (##vector-ref _%$%table7747777484%_ _%ix77491%_)))
+                    (if _%q77495%_
+                        (if (eq? (##car _%q77495%_) _%$e77473%_)
+                            (let ((_%x77501%_ (##cdr _%q77495%_)))
+                              (if (##fx< _%x77501%_ '19)
+                                  (if (##fx< _%x77501%_ '9)
+                                      (if (##fx< _%x77501%_ '4)
+                                          (if (##fx< _%x77501%_ '2)
+                                              (if (##fx= _%x77501%_ '0)
+                                                  _%call-with-port77428%_
+                                                  _%call-with-input-file77430%_)
+                                              (if (##fx= _%x77501%_ '2)
+                                                  _%call-with-output-file77431%_
+                                                  _%call-with-input-process77432%_))
+                                          (if (##fx< _%x77501%_ '6)
+                                              (if (##fx= _%x77501%_ '4)
+                                                  _%call-with-output-process77433%_
+                                                  _%call-with-input-string77434%_)
+                                              (if (##fx= _%x77501%_ '6)
+                                                  _%call-with-input-u8vector77435%_
+                                                  (if (##fx= _%x77501%_ '7)
+                                                      _%call-with-input-vector77436%_
+                                                      _%with-input-from-port77437%_))))
+                                      (if (##fx< _%x77501%_ '14)
+                                          (if (##fx< _%x77501%_ '11)
+                                              (if (##fx= _%x77501%_ '9)
+                                                  _%with-output-to-port77438%_
+                                                  _%with-input-from-file77439%_)
+                                              (if (##fx= _%x77501%_ '11)
+                                                  _%with-output-to-file77440%_
+                                                  (if (##fx= _%x77501%_ '12)
+                                                      _%with-input-from-process77441%_
+                                                      _%with-output-to-process77442%_)))
+                                          (if (##fx< _%x77501%_ '16)
+                                              (if (##fx= _%x77501%_ '14)
+                                                  _%with-input-from-string77443%_
+                                                  _%with-input-from-u8vector77444%_)
+                                              (if (##fx= _%x77501%_ '16)
+                                                  _%with-input-from-vector77445%_
+                                                  (if (##fx= _%x77501%_ '17)
+                                                      _%map77446%_
+                                                      _%for-each77447%_)))))
+                                  (if (##fx< _%x77501%_ '29)
+                                      (if (##fx< _%x77501%_ '24)
+                                          (if (##fx< _%x77501%_ '21)
+                                              (if (##fx= _%x77501%_ '19)
+                                                  _%filter77448%_
+                                                  _%filter!77449%_)
+                                              (if (##fx= _%x77501%_ '21)
+                                                  _%remove77450%_
+                                                  (if (##fx= _%x77501%_ '22)
+                                                      _%remove!77451%_
+                                                      _%partition77452%_)))
+                                          (if (##fx< _%x77501%_ '26)
+                                              (if (##fx= _%x77501%_ '24)
+                                                  _%partition!77453%_
+                                                  _%list-sort77454%_)
+                                              (if (##fx= _%x77501%_ '26)
+                                                  _%list-sort!77455%_
+                                                  (if (##fx= _%x77501%_ '27)
+                                                      _%reverse77456%_
+                                                      _%reverse!77457%_))))
+                                      (if (##fx< _%x77501%_ '34)
+                                          (if (##fx< _%x77501%_ '31)
+                                              (if (##fx= _%x77501%_ '29)
+                                                  _%any77458%_
+                                                  _%every77459%_)
+                                              (if (##fx= _%x77501%_ '31)
+                                                  _%fold77460%_
+                                                  (if (##fx= _%x77501%_ '32)
+                                                      _%fold-right77461%_
+                                                      _%vector-map77462%_)))
+                                          (if (##fx< _%x77501%_ '36)
+                                              (if (##fx= _%x77501%_ '34)
+                                                  _%vector-for-each77463%_
+                                                  _%vector-any77464%_)
+                                              (if (##fx= _%x77501%_ '36)
+                                                  _%vector-every77465%_
+                                                  (if (##fx= _%x77501%_ '37)
+                                                      _%vector-fold77466%_
+                                                      _%vector-fold-right77467%_)))))))
                             (let ()
                               (declare (not safe))
-                              (_%$%default7724777252%_)))
+                              (_%$%default7747677481%_)))
                         (let ()
                           (declare (not safe))
-                          (_%$%default7724777252%_))))
+                          (_%$%default7747677481%_))))
                   (let ()
                     (declare (not safe))
-                    (_%$%default7724777252%_))))))))))
+                    (_%$%default7747677481%_))))))))))

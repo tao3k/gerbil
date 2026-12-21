@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
-  (define gerbil/core/mop~MOP-2#_g30778_
+  (define gerbil/core/mop~MOP-2#_g30776_
     (##structure
      gx#syntax-quote::t
      'declaration-type-value
@@ -20,10 +20,10 @@
     (define gerbil/core/mop~MOP-2#runtime-type-info?
       (make-class-predicate gerbil/core/mop~MOP-2#runtime-type-info::t))
     (define gerbil/core/mop~MOP-2#make-runtime-type-info
-      (lambda _%$args25823%_
+      (lambda _%$args25821%_
         (apply make-instance
                gerbil/core/mop~MOP-2#runtime-type-info::t
-               _%$args25823%_)))
+               _%$args25821%_)))
     (define gerbil/core/mop~MOP-2#!runtime-type-id
       (make-class-slot-accessor
        gerbil/core/mop~MOP-2#runtime-type-info::t
@@ -97,10 +97,10 @@
     (define gerbil/core/mop~MOP-2#meta-object?
       (make-class-predicate gerbil/core/mop~MOP-2#meta-object::t))
     (define gerbil/core/mop~MOP-2#make-meta-object
-      (lambda _%$args25820%_
+      (lambda _%$args25818%_
         (apply make-instance
                gerbil/core/mop~MOP-2#meta-object::t
-               _%$args25820%_)))
+               _%$args25818%_)))
     (define gerbil/core/mop~MOP-2#meta-object-methods
       (make-class-slot-accessor gerbil/core/mop~MOP-2#meta-object::t 'methods))
     (define gerbil/core/mop~MOP-2#meta-object-methods-set!
@@ -142,10 +142,10 @@
     (define gerbil/core/mop~MOP-2#class-type-info?
       (make-class-predicate gerbil/core/mop~MOP-2#class-type-info::t))
     (define gerbil/core/mop~MOP-2#make-class-type-info
-      (lambda _%$args25817%_
+      (lambda _%$args25815%_
         (apply make-instance
                gerbil/core/mop~MOP-2#class-type-info::t
-               _%$args25817%_)))
+               _%$args25815%_)))
     (define gerbil/core/mop~MOP-2#!class-type-super
       (make-class-slot-accessor
        gerbil/core/mop~MOP-2#class-type-info::t
@@ -509,204 +509,204 @@
        gerbil/core/mop~MOP-2#class-type-info::t
        'methods))
     (define gerbil/core/mop~MOP-2#class-type-info::apply-macro-expander
-      (lambda (_%self25730%_ _%stx25731%_)
-        (let* ((_%$%g2573325752%_
-                (lambda (_%$%g2573425749%_)
+      (lambda (_%self25728%_ _%stx25729%_)
+        (let* ((_%$%g2573125750%_
+                (lambda (_%$%g2573225747%_)
                   (gx#raise-syntax-error
                    '#f
                    '"Bad syntax; invalid match target"
-                   _%$%g2573425749%_)))
-               (_%$%g2573225814%_
-                (lambda (_%$%g2573425755%_)
-                  (if (gx#stx-pair? _%$%g2573425755%_)
-                      (let ((_%$%e2573625757%_
-                             (gx#syntax-e _%$%g2573425755%_)))
-                        (let ((_%$%hd2573725760%_ (##car _%$%e2573625757%_))
-                              (_%$%tl2573825762%_ (##cdr _%$%e2573625757%_)))
-                          (if (gx#stx-pair/null? _%$%tl2573825762%_)
-                              (let ((_g30770_
+                   _%$%g2573225747%_)))
+               (_%$%g2573025812%_
+                (lambda (_%$%g2573225753%_)
+                  (if (gx#stx-pair? _%$%g2573225753%_)
+                      (let ((_%$%e2573425755%_
+                             (gx#syntax-e _%$%g2573225753%_)))
+                        (let ((_%$%hd2573525758%_ (##car _%$%e2573425755%_))
+                              (_%$%tl2573625760%_ (##cdr _%$%e2573425755%_)))
+                          (if (gx#stx-pair/null? _%$%tl2573625760%_)
+                              (let ((_g30768_
                                      (gx#syntax-split-splice
-                                      _%$%tl2573825762%_
+                                      _%$%tl2573625760%_
                                       '0)))
                                 (begin
-                                  (let ((_g30771_
-                                         (if (##values? _g30770_)
-                                             (##values-length _g30770_)
+                                  (let ((_g30769_
+                                         (if (##values? _g30768_)
+                                             (##values-length _g30768_)
                                              1)))
-                                    (if (not (##fx= _g30771_ 2))
+                                    (if (not (##fx= _g30769_ 2))
                                         (error "Context expects 2 values"
-                                               _g30771_)))
-                                  (let ((_%$%target2573925765%_
-                                         (##values-ref _g30770_ 0))
-                                        (_%$%tl2574125767%_
-                                         (##values-ref _g30770_ 1)))
-                                    (if (gx#stx-null? _%$%tl2574125767%_)
-                                        (letrec ((_%$%loop2574225770%_
-                                                  (lambda (_%$%hd2574025773%_
-                                                           _%$%arg2574625775%_)
+                                               _g30769_)))
+                                  (let ((_%$%target2573725763%_
+                                         (##values-ref _g30768_ 0))
+                                        (_%$%tl2573925765%_
+                                         (##values-ref _g30768_ 1)))
+                                    (if (gx#stx-null? _%$%tl2573925765%_)
+                                        (letrec ((_%$%loop2574025768%_
+                                                  (lambda (_%$%hd2573825771%_
+                                                           _%$%arg2574425773%_)
                                                     (if (gx#stx-pair?
-                                                         _%$%hd2574025773%_)
-                                                        (let ((_%$%e2574325777%_
+                                                         _%$%hd2573825771%_)
+                                                        (let ((_%$%e2574125775%_
                                                                (gx#syntax-e
-                                                                _%$%hd2574025773%_)))
-                                                          (let ((_%$%lp-hd2574425780%_
+                                                                _%$%hd2573825771%_)))
+                                                          (let ((_%$%lp-hd2574225778%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         (##car _%$%e2574325777%_))
-                        (_%$%lp-tl2574525782%_ (##cdr _%$%e2574325777%_)))
-                    (let ((__tmp30772
-                           (cons _%$%lp-hd2574425780%_ _%$%arg2574625775%_)))
+                         (##car _%$%e2574125775%_))
+                        (_%$%lp-tl2574325780%_ (##cdr _%$%e2574125775%_)))
+                    (let ((__tmp30770
+                           (cons _%$%lp-hd2574225778%_ _%$%arg2574425773%_)))
                       (declare (not safe))
-                      (_%$%loop2574225770%_
-                       _%$%lp-tl2574525782%_
-                       __tmp30772))))
-                (let* ((_%$%arg2574725785%_ (reverse _%$%arg2574625775%_))
-                       (_%$e25801%_
-                        (let ((__obj30664 _%self25730%_))
+                      (_%$%loop2574025768%_
+                       _%$%lp-tl2574325780%_
+                       __tmp30770))))
+                (let* ((_%$%arg2574525783%_ (reverse _%$%arg2574425773%_))
+                       (_%$e25799%_
+                        (let ((__obj30662 _%self25728%_))
                           (if (##structure-direct-instance-of?
-                               __obj30664
+                               __obj30662
                                'gerbil/core#class-type-info::t)
                               (##unchecked-structure-ref
-                               __obj30664
+                               __obj30662
                                '15
                                '#f
                                '#f)
                               (class-slot-ref
                                gerbil/core/mop~MOP-2#class-type-info::t
-                               __obj30664
+                               __obj30662
                                'constructor)))))
-                  (if _%$e25801%_
-                      (cons _%$e25801%_
-                            (foldr (lambda (_%$%g2580525808%_
-                                            _%$%g2580625810%_)
-                                     (cons _%$%g2580525808%_
-                                           _%$%g2580625810%_))
+                  (if _%$e25799%_
+                      (cons _%$e25799%_
+                            (foldr (lambda (_%$%g2580325806%_
+                                            _%$%g2580425808%_)
+                                     (cons _%$%g2580325806%_
+                                           _%$%g2580425808%_))
                                    '()
-                                   _%$%arg2574725785%_))
+                                   _%$%arg2574525783%_))
                       (gx#raise-syntax-error
                        '#f
                        '"no constructor defined for class"
-                       _%stx25731%_
-                       _%self25730%_)))))))
+                       _%stx25729%_
+                       _%self25728%_)))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                           (let ()
                                             (declare (not safe))
-                                            (_%$%loop2574225770%_
-                                             _%$%target2573925765%_
+                                            (_%$%loop2574025768%_
+                                             _%$%target2573725763%_
                                              '())))
                                         (let ()
                                           (declare (not safe))
-                                          (_%$%g2573325752%_
-                                           _%$%g2573425755%_))))))
+                                          (_%$%g2573125750%_
+                                           _%$%g2573225753%_))))))
                               (let ()
                                 (declare (not safe))
-                                (_%$%g2573325752%_ _%$%g2573425755%_)))))
+                                (_%$%g2573125750%_ _%$%g2573225753%_)))))
                       (let ()
                         (declare (not safe))
-                        (_%$%g2573325752%_ _%$%g2573425755%_))))))
+                        (_%$%g2573125750%_ _%$%g2573225753%_))))))
           (declare (not safe))
-          (_%$%g2573225814%_ _%stx25731%_))))
+          (_%$%g2573025812%_ _%stx25729%_))))
     (define gerbil/core/mop~MOP-2#class-type-info::apply-macro-expander::specialize
-      (lambda (__klass30358 __method-table30359)
-        (if (subclass? __klass30358 gerbil/core/mop~MOP-2#class-type-info::t)
-            (let ((__constructor30360
-                   (let ((__slot30361
-                          (class-slot-offset __klass30358 'constructor)))
-                     (if __slot30361
-                         __slot30361
+      (lambda (__klass30356 __method-table30357)
+        (if (subclass? __klass30356 gerbil/core/mop~MOP-2#class-type-info::t)
+            (let ((__constructor30358
+                   (let ((__slot30359
+                          (class-slot-offset __klass30356 'constructor)))
+                     (if __slot30359
+                         __slot30359
                          (error '"Unknown slot" 'constructor)))))
-              (lambda (_%self25730%_ _%stx25731%_)
-                (let* ((_%$%g2573325752%_
-                        (lambda (_%$%g2573425749%_)
+              (lambda (_%self25728%_ _%stx25729%_)
+                (let* ((_%$%g2573125750%_
+                        (lambda (_%$%g2573225747%_)
                           (gx#raise-syntax-error
                            '#f
                            '"Bad syntax; invalid match target"
-                           _%$%g2573425749%_)))
-                       (_%$%g2573225814%_
-                        (lambda (_%$%g2573425755%_)
-                          (if (gx#stx-pair? _%$%g2573425755%_)
-                              (let ((_%$%e2573625757%_
-                                     (gx#syntax-e _%$%g2573425755%_)))
-                                (let ((_%$%hd2573725760%_
-                                       (##car _%$%e2573625757%_))
-                                      (_%$%tl2573825762%_
-                                       (##cdr _%$%e2573625757%_)))
-                                  (if (gx#stx-pair/null? _%$%tl2573825762%_)
-                                      (let ((_g30773_
+                           _%$%g2573225747%_)))
+                       (_%$%g2573025812%_
+                        (lambda (_%$%g2573225753%_)
+                          (if (gx#stx-pair? _%$%g2573225753%_)
+                              (let ((_%$%e2573425755%_
+                                     (gx#syntax-e _%$%g2573225753%_)))
+                                (let ((_%$%hd2573525758%_
+                                       (##car _%$%e2573425755%_))
+                                      (_%$%tl2573625760%_
+                                       (##cdr _%$%e2573425755%_)))
+                                  (if (gx#stx-pair/null? _%$%tl2573625760%_)
+                                      (let ((_g30771_
                                              (gx#syntax-split-splice
-                                              _%$%tl2573825762%_
+                                              _%$%tl2573625760%_
                                               '0)))
                                         (begin
-                                          (let ((_g30774_
-                                                 (if (##values? _g30773_)
-                                                     (##values-length _g30773_)
+                                          (let ((_g30772_
+                                                 (if (##values? _g30771_)
+                                                     (##values-length _g30771_)
                                                      1)))
-                                            (if (not (##fx= _g30774_ 2))
+                                            (if (not (##fx= _g30772_ 2))
                                                 (error "Context expects 2 values"
-                                                       _g30774_)))
-                                          (let ((_%$%target2573925765%_
-                                                 (##values-ref _g30773_ 0))
-                                                (_%$%tl2574125767%_
-                                                 (##values-ref _g30773_ 1)))
+                                                       _g30772_)))
+                                          (let ((_%$%target2573725763%_
+                                                 (##values-ref _g30771_ 0))
+                                                (_%$%tl2573925765%_
+                                                 (##values-ref _g30771_ 1)))
                                             (if (gx#stx-null?
-                                                 _%$%tl2574125767%_)
-                                                (letrec ((_%$%loop2574225770%_
-                                                          (lambda (_%$%hd2574025773%_
+                                                 _%$%tl2573925765%_)
+                                                (letrec ((_%$%loop2574025768%_
+                                                          (lambda (_%$%hd2573825771%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                           _%$%arg2574625775%_)
-                    (if (gx#stx-pair? _%$%hd2574025773%_)
-                        (let ((_%$%e2574325777%_
-                               (gx#syntax-e _%$%hd2574025773%_)))
-                          (let ((_%$%lp-hd2574425780%_
-                                 (##car _%$%e2574325777%_))
-                                (_%$%lp-tl2574525782%_
-                                 (##cdr _%$%e2574325777%_)))
-                            (let ((__tmp30775
-                                   (cons _%$%lp-hd2574425780%_
-                                         _%$%arg2574625775%_)))
+                           _%$%arg2574425773%_)
+                    (if (gx#stx-pair? _%$%hd2573825771%_)
+                        (let ((_%$%e2574125775%_
+                               (gx#syntax-e _%$%hd2573825771%_)))
+                          (let ((_%$%lp-hd2574225778%_
+                                 (##car _%$%e2574125775%_))
+                                (_%$%lp-tl2574325780%_
+                                 (##cdr _%$%e2574125775%_)))
+                            (let ((__tmp30773
+                                   (cons _%$%lp-hd2574225778%_
+                                         _%$%arg2574425773%_)))
                               (declare (not safe))
-                              (_%$%loop2574225770%_
-                               _%$%lp-tl2574525782%_
-                               __tmp30775))))
-                        (let* ((_%$%arg2574725785%_
-                                (reverse _%$%arg2574625775%_))
-                               (_%$e25801%_
+                              (_%$%loop2574025768%_
+                               _%$%lp-tl2574325780%_
+                               __tmp30773))))
+                        (let* ((_%$%arg2574525783%_
+                                (reverse _%$%arg2574425773%_))
+                               (_%$e25799%_
                                 (##unchecked-structure-ref
-                                 _%self25730%_
-                                 __constructor30360
+                                 _%self25728%_
+                                 __constructor30358
                                  '#f
                                  '#f)))
-                          (if _%$e25801%_
-                              (cons _%$e25801%_
-                                    (foldr (lambda (_%$%g2580525808%_
-                                                    _%$%g2580625810%_)
-                                             (cons _%$%g2580525808%_
-                                                   _%$%g2580625810%_))
+                          (if _%$e25799%_
+                              (cons _%$e25799%_
+                                    (foldr (lambda (_%$%g2580325806%_
+                                                    _%$%g2580425808%_)
+                                             (cons _%$%g2580325806%_
+                                                   _%$%g2580425808%_))
                                            '()
-                                           _%$%arg2574725785%_))
+                                           _%$%arg2574525783%_))
                               (gx#raise-syntax-error
                                '#f
                                '"no constructor defined for class"
-                               _%stx25731%_
-                               _%self25730%_)))))))
+                               _%stx25729%_
+                               _%self25728%_)))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                   (let ()
                                                     (declare (not safe))
-                                                    (_%$%loop2574225770%_
-                                                     _%$%target2573925765%_
+                                                    (_%$%loop2574025768%_
+                                                     _%$%target2573725763%_
                                                      '())))
                                                 (let ()
                                                   (declare (not safe))
-                                                  (_%$%g2573325752%_
-                                                   _%$%g2573425755%_))))))
+                                                  (_%$%g2573125750%_
+                                                   _%$%g2573225753%_))))))
                                       (let ()
                                         (declare (not safe))
-                                        (_%$%g2573325752%_
-                                         _%$%g2573425755%_)))))
+                                        (_%$%g2573125750%_
+                                         _%$%g2573225753%_)))))
                               (let ()
                                 (declare (not safe))
-                                (_%$%g2573325752%_ _%$%g2573425755%_))))))
+                                (_%$%g2573125750%_ _%$%g2573225753%_))))))
                   (declare (not safe))
-                  (_%$%g2573225814%_ _%stx25731%_))))
+                  (_%$%g2573025812%_ _%stx25729%_))))
             gerbil/core/mop~MOP-2#class-type-info::apply-macro-expander)))
     (bind-specializer!
      gerbil/core/mop~MOP-2#class-type-info::apply-macro-expander
@@ -716,226 +716,226 @@
      'apply-macro-expander
      gerbil/core/mop~MOP-2#class-type-info::apply-macro-expander)
     (define gerbil/core/mop~MOP-2#declaration-type-value__%
-      (lambda (_%id25716%_ _%lookup25717%_)
+      (lambda (_%id25714%_ _%lookup25715%_)
         (call-with-parameters
-         (lambda () (_%lookup25717%_ _%id25716%_))
+         (lambda () (_%lookup25715%_ _%id25714%_))
          gx#current-expander-phi
          (fx1- (gx#current-expander-phi)))))
     (define gerbil/core/mop~MOP-2#declaration-type-value__0
-      (lambda (_%id25723%_)
-        (let ((_%lookup25725%_ gx#syntax-local-value))
+      (lambda (_%id25721%_)
+        (let ((_%lookup25723%_ gx#syntax-local-value))
           (gerbil/core/mop~MOP-2#declaration-type-value__%
-           _%id25723%_
-           _%lookup25725%_))))
+           _%id25721%_
+           _%lookup25723%_))))
     (define gerbil/core/mop~MOP-2#declaration-type-value
-      (lambda (_g30776_ #!optional (_g30777_ '#!missing-argument))
-        (cond ((##eq? _g30777_ '#!missing-argument)
-               (gerbil/core/mop~MOP-2#declaration-type-value__0 _g30776_))
+      (lambda (_g30774_ #!optional (_g30775_ '#!missing-argument))
+        (cond ((##eq? _g30775_ '#!missing-argument)
+               (gerbil/core/mop~MOP-2#declaration-type-value__0 _g30774_))
               (else
                (gerbil/core/mop~MOP-2#declaration-type-value__%
-                _g30776_
-                _g30777_)))))
+                _g30774_
+                _g30775_)))))
     (bind-method!
      gerbil/core/mop~MOP-2#runtime-type-info::t
      ':repr
-     (lambda (_%self25713%_)
+     (lambda (_%self25711%_)
        (cons '%#call
-             (cons (cons '%#ref (cons gerbil/core/mop~MOP-2#_g30778_ '()))
+             (cons (cons '%#ref (cons gerbil/core/mop~MOP-2#_g30776_ '()))
                    (cons (cons '%#quote-syntax
-                               (cons (let ((__obj30665 _%self25713%_))
+                               (cons (let ((__obj30663 _%self25711%_))
                                        (if (##structure-direct-instance-of?
-                                            __obj30665
+                                            __obj30663
                                             'gerbil/core#runtime-type-info::t)
                                            (##unchecked-structure-ref
-                                            __obj30665
+                                            __obj30663
                                             '4
                                             '#f
                                             '#f)
                                            (class-slot-ref
                                             gerbil/core/mop~MOP-2#runtime-type-info::t
-                                            __obj30665
+                                            __obj30663
                                             'type-identifier)))
                                      '()))
                          '())))))
     (bind-method!
      gerbil/core/mop~MOP-2#class-type-info::t
      ':type
-     (lambda (_%self25711%_)
+     (lambda (_%self25709%_)
        (cons 'class
-             (cons (let ((__obj30666 _%self25711%_))
+             (cons (let ((__obj30664 _%self25709%_))
                      (if (##structure-direct-instance-of?
-                          __obj30666
+                          __obj30664
                           'gerbil/core#class-type-info::t)
-                         (##unchecked-structure-ref __obj30666 '2 '#f '#f)
+                         (##unchecked-structure-ref __obj30664 '2 '#f '#f)
                          (class-slot-ref
                           gerbil/core/mop~MOP-2#class-type-info::t
-                          __obj30666
+                          __obj30664
                           'id)))
-                   (cons (let ((__obj30667 _%self25711%_))
+                   (cons (let ((__obj30665 _%self25709%_))
                            (if (##structure-direct-instance-of?
-                                __obj30667
+                                __obj30665
                                 'gerbil/core#class-type-info::t)
                                (##unchecked-structure-ref
-                                __obj30667
+                                __obj30665
                                 '4
                                 '#f
                                 '#f)
                                (class-slot-ref
                                 gerbil/core/mop~MOP-2#class-type-info::t
-                                __obj30667
+                                __obj30665
                                 'type-descriptor)))
-                         (cons (let ((__obj30668 _%self25711%_))
+                         (cons (let ((__obj30666 _%self25709%_))
                                  (if (##structure-direct-instance-of?
-                                      __obj30668
+                                      __obj30666
                                       'gerbil/core#class-type-info::t)
                                      (##unchecked-structure-ref
-                                      __obj30668
+                                      __obj30666
                                       '6
                                       '#f
                                       '#f)
                                      (class-slot-ref
                                       gerbil/core/mop~MOP-2#class-type-info::t
-                                      __obj30668
+                                      __obj30666
                                       'super)))
-                               (cons (let ((__obj30669 _%self25711%_))
+                               (cons (let ((__obj30667 _%self25709%_))
                                        (if (##structure-direct-instance-of?
-                                            __obj30669
+                                            __obj30667
                                             'gerbil/core#class-type-info::t)
                                            (##unchecked-structure-ref
-                                            __obj30669
+                                            __obj30667
                                             '7
                                             '#f
                                             '#f)
                                            (class-slot-ref
                                             gerbil/core/mop~MOP-2#class-type-info::t
-                                            __obj30669
+                                            __obj30667
                                             'slots)))
-                                     (cons (let ((__obj30670 _%self25711%_))
+                                     (cons (let ((__obj30668 _%self25709%_))
                                              (if (##structure-direct-instance-of?
-                                                  __obj30670
+                                                  __obj30668
                                                   'gerbil/core#class-type-info::t)
                                                  (##unchecked-structure-ref
-                                                  __obj30670
+                                                  __obj30668
                                                   '14
                                                   '#f
                                                   '#f)
                                                  (class-slot-ref
                                                   gerbil/core/mop~MOP-2#class-type-info::t
-                                                  __obj30670
+                                                  __obj30668
                                                   'constructor-method)))
-                                           (cons (let ((__obj30671
-                                                        _%self25711%_))
+                                           (cons (let ((__obj30669
+                                                        _%self25709%_))
                                                    (if (##structure-direct-instance-of?
-                                                        __obj30671
+                                                        __obj30669
                                                         'gerbil/core#class-type-info::t)
                                                        (##unchecked-structure-ref
-                                                        __obj30671
+                                                        __obj30669
                                                         '10
                                                         '#f
                                                         '#f)
                                                        (class-slot-ref
                                                         gerbil/core/mop~MOP-2#class-type-info::t
-                                                        __obj30671
+                                                        __obj30669
                                                         'struct?)))
-                                                 (cons (let ((__obj30672
-                                                              _%self25711%_))
+                                                 (cons (let ((__obj30670
+                                                              _%self25709%_))
                                                          (if (##structure-direct-instance-of?
-                                                              __obj30672
+                                                              __obj30670
                                                               'gerbil/core#class-type-info::t)
                                                              (##unchecked-structure-ref
-                                                              __obj30672
+                                                              __obj30670
                                                               '11
                                                               '#f
                                                               '#f)
                                                              (class-slot-ref
                                                               gerbil/core/mop~MOP-2#class-type-info::t
-                                                              __obj30672
+                                                              __obj30670
                                                               'final?)))
-                                                       (cons (let ((__obj30673
+                                                       (cons (let ((__obj30671
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                            _%self25711%_))
+                            _%self25709%_))
                        (if (##structure-direct-instance-of?
-                            __obj30673
+                            __obj30671
                             'gerbil/core#class-type-info::t)
-                           (##unchecked-structure-ref __obj30673 '12 '#f '#f)
+                           (##unchecked-structure-ref __obj30671 '12 '#f '#f)
                            (class-slot-ref
                             gerbil/core/mop~MOP-2#class-type-info::t
-                            __obj30673
+                            __obj30671
                             'system?)))
-                     (cons (let ((__obj30674 _%self25711%_))
+                     (cons (let ((__obj30672 _%self25709%_))
                              (if (##structure-direct-instance-of?
-                                  __obj30674
+                                  __obj30672
                                   'gerbil/core#class-type-info::t)
                                  (##unchecked-structure-ref
-                                  __obj30674
+                                  __obj30672
                                   '13
                                   '#f
                                   '#f)
                                  (class-slot-ref
                                   gerbil/core/mop~MOP-2#class-type-info::t
-                                  __obj30674
+                                  __obj30672
                                   'metaclass)))
                            '()))))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     (define gerbil/core/mop~MOP-2#syntax-local-runtime-type-info?__%
-      (lambda (_%stx25693%_ _%is?25694%_)
-        (if (gx#identifier? _%stx25693%_)
-            (let ((_%$%e2569525697%_
-                   (gx#syntax-local-value _%stx25693%_ false)))
-              (if _%$%e2569525697%_
-                  (let ((_%e25699%_ _%$%e2569525697%_))
+      (lambda (_%stx25691%_ _%is?25692%_)
+        (if (gx#identifier? _%stx25691%_)
+            (let ((_%$%e2569325695%_
+                   (gx#syntax-local-value _%stx25691%_ false)))
+              (if _%$%e2569325695%_
+                  (let ((_%e25697%_ _%$%e2569325695%_))
                     (if (let ()
                           (declare (not safe))
                           (class-instance?
                            gerbil/core/mop~MOP-2#runtime-type-info::t
-                           _%e25699%_))
-                        (_%is?25694%_ _%e25699%_)
+                           _%e25697%_))
+                        (_%is?25692%_ _%e25697%_)
                         '#f))
                   '#f))
             '#f)))
     (define gerbil/core/mop~MOP-2#syntax-local-runtime-type-info?__0
-      (lambda (_%stx25704%_)
-        (let ((_%is?25706%_ true))
+      (lambda (_%stx25702%_)
+        (let ((_%is?25704%_ true))
           (gerbil/core/mop~MOP-2#syntax-local-runtime-type-info?__%
-           _%stx25704%_
-           _%is?25706%_))))
+           _%stx25702%_
+           _%is?25704%_))))
     (define gerbil/core/mop~MOP-2#syntax-local-runtime-type-info?
-      (lambda (_g30779_ #!optional (_g30780_ '#!missing-argument))
-        (cond ((##eq? _g30780_ '#!missing-argument)
+      (lambda (_g30777_ #!optional (_g30778_ '#!missing-argument))
+        (cond ((##eq? _g30778_ '#!missing-argument)
                (gerbil/core/mop~MOP-2#syntax-local-runtime-type-info?__0
-                _g30779_))
+                _g30777_))
               (else
                (gerbil/core/mop~MOP-2#syntax-local-runtime-type-info?__%
-                _g30779_
-                _g30780_)))))
+                _g30777_
+                _g30778_)))))
     (define gerbil/core/mop~MOP-2#syntax-local-class-type-info?__%
-      (lambda (_%stx25674%_ _%is?25675%_)
-        (if (gx#identifier? _%stx25674%_)
-            (let ((_%$%e2567625678%_
-                   (gx#syntax-local-value _%stx25674%_ false)))
-              (if _%$%e2567625678%_
-                  (let ((_%e25680%_ _%$%e2567625678%_))
+      (lambda (_%stx25672%_ _%is?25673%_)
+        (if (gx#identifier? _%stx25672%_)
+            (let ((_%$%e2567425676%_
+                   (gx#syntax-local-value _%stx25672%_ false)))
+              (if _%$%e2567425676%_
+                  (let ((_%e25678%_ _%$%e2567425676%_))
                     (if (let ()
                           (declare (not safe))
                           (class-instance?
                            gerbil/core/mop~MOP-2#class-type-info::t
-                           _%e25680%_))
-                        (_%is?25675%_ _%e25680%_)
+                           _%e25678%_))
+                        (_%is?25673%_ _%e25678%_)
                         '#f))
                   '#f))
             '#f)))
     (define gerbil/core/mop~MOP-2#syntax-local-class-type-info?__0
-      (lambda (_%stx25685%_)
-        (let ((_%is?25687%_ true))
+      (lambda (_%stx25683%_)
+        (let ((_%is?25685%_ true))
           (gerbil/core/mop~MOP-2#syntax-local-class-type-info?__%
-           _%stx25685%_
-           _%is?25687%_))))
+           _%stx25683%_
+           _%is?25685%_))))
     (define gerbil/core/mop~MOP-2#syntax-local-class-type-info?
-      (lambda (_g30781_ #!optional (_g30782_ '#!missing-argument))
-        (cond ((##eq? _g30782_ '#!missing-argument)
+      (lambda (_g30779_ #!optional (_g30780_ '#!missing-argument))
+        (cond ((##eq? _g30780_ '#!missing-argument)
                (gerbil/core/mop~MOP-2#syntax-local-class-type-info?__0
-                _g30781_))
+                _g30779_))
               (else
                (gerbil/core/mop~MOP-2#syntax-local-class-type-info?__%
-                _g30781_
-                _g30782_)))))))
+                _g30779_
+                _g30780_)))))))

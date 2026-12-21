@@ -31,3694 +31,3688 @@
         0
         #f)))
   (define raw-table?
-    (lambda (_%obj185070%_)
-      (if (##structure? _%obj185070%_)
-          (##structure-instance-of? _%obj185070%_ __table::t.id)
+    (lambda (_%obj185313%_)
+      (if (##structure? _%obj185313%_)
+          (##structure-instance-of? _%obj185313%_ __table::t.id)
           '#f)))
   (define &raw-table-table
-    (lambda (_%tab185068%_)
+    (lambda (_%tab185311%_)
       (##unchecked-structure-ref
-       _%tab185068%_
+       _%tab185311%_
        '1
        __table::t
        'raw-table-table)))
   (define &raw-table-count
-    (lambda (_%tab185065%_)
+    (lambda (_%tab185308%_)
       (##unchecked-structure-ref
-       _%tab185065%_
+       _%tab185308%_
        '2
        __table::t
        'raw-table-count)))
   (define &raw-table-free
-    (lambda (_%tab185062%_)
-      (##unchecked-structure-ref _%tab185062%_ '3 __table::t 'raw-table-free)))
+    (lambda (_%tab185305%_)
+      (##unchecked-structure-ref _%tab185305%_ '3 __table::t 'raw-table-free)))
   (define &raw-table-hash
-    (lambda (_%tab185060%_)
-      (##unchecked-structure-ref _%tab185060%_ '4 __table::t 'raw-table-hash)))
+    (lambda (_%tab185303%_)
+      (##unchecked-structure-ref _%tab185303%_ '4 __table::t 'raw-table-hash)))
   (define &raw-table-test
-    (lambda (_%tab185058%_)
-      (##unchecked-structure-ref _%tab185058%_ '5 __table::t 'raw-table-test)))
+    (lambda (_%tab185301%_)
+      (##unchecked-structure-ref _%tab185301%_ '5 __table::t 'raw-table-test)))
   (define &raw-table-seed
-    (lambda (_%tab185056%_)
-      (##unchecked-structure-ref _%tab185056%_ '6 __table::t 'raw-table-seed)))
+    (lambda (_%tab185299%_)
+      (##unchecked-structure-ref _%tab185299%_ '6 __table::t 'raw-table-seed)))
   (define &raw-table-lock
-    (lambda (_%tab185054%_)
-      (##unchecked-structure-ref _%tab185054%_ '7 __table::t 'raw-table-lock)))
+    (lambda (_%tab185297%_)
+      (##unchecked-structure-ref _%tab185297%_ '7 __table::t 'raw-table-lock)))
   (define &raw-table-table-set!
-    (lambda (_%tab185051%_ _%val185052%_)
+    (lambda (_%tab185294%_ _%val185295%_)
       (##unchecked-structure-set!
-       _%tab185051%_
-       _%val185052%_
+       _%tab185294%_
+       _%val185295%_
        '1
        __table::t
        'raw-table-table-set!)))
   (define &raw-table-count-set!
-    (lambda (_%tab185048%_ _%val185049%_)
+    (lambda (_%tab185291%_ _%val185292%_)
       (##unchecked-structure-set!
-       _%tab185048%_
-       _%val185049%_
+       _%tab185291%_
+       _%val185292%_
        '2
        __table::t
        'raw-table-count-set!)))
   (define &raw-table-free-set!
-    (lambda (_%tab185045%_ _%val185046%_)
+    (lambda (_%tab185288%_ _%val185289%_)
       (##unchecked-structure-set!
-       _%tab185045%_
-       _%val185046%_
+       _%tab185288%_
+       _%val185289%_
        '3
        __table::t
        'raw-table-free-set!)))
   (define &raw-table-hash-set!
-    (lambda (_%tab185042%_ _%val185043%_)
+    (lambda (_%tab185285%_ _%val185286%_)
       (##unchecked-structure-set!
-       _%tab185042%_
-       _%val185043%_
+       _%tab185285%_
+       _%val185286%_
        '4
        __table::t
        'raw-table-hash-set!)))
   (define &raw-table-test-set!
-    (lambda (_%tab185039%_ _%val185040%_)
+    (lambda (_%tab185282%_ _%val185283%_)
       (##unchecked-structure-set!
-       _%tab185039%_
-       _%val185040%_
+       _%tab185282%_
+       _%val185283%_
        '5
        __table::t
        'raw-table-test-set!)))
   (define &raw-table-seed-set!
-    (lambda (_%tab185036%_ _%val185037%_)
+    (lambda (_%tab185279%_ _%val185280%_)
       (##unchecked-structure-set!
-       _%tab185036%_
-       _%val185037%_
+       _%tab185279%_
+       _%val185280%_
        '6
        __table::t
        'raw-table-seed-set!)))
   (define &raw-table-lock-set!
-    (lambda (_%tab185033%_ _%val185034%_)
+    (lambda (_%tab185276%_ _%val185277%_)
       (##unchecked-structure-set!
-       _%tab185033%_
-       _%val185034%_
+       _%tab185276%_
+       _%val185277%_
        '7
        __table::t
        'raw-table-lock-set!)))
   (define raw-table-size-hint->size
-    (lambda (_%size-hint185031%_)
-      (if (and (fixnum? _%size-hint185031%_) (##fx> _%size-hint185031%_ '0))
-          (let ((_g185072_
-                 (fxmax '2 (expt '2 (integer-length _%size-hint185031%_))))
-                (_g185073_ '4))
-            (let ((_g185074_ (##fx*? _g185072_ _g185073_)))
-              (if _g185074_ _g185074_ (fx* _g185072_ _g185073_))))
+    (lambda (_%size-hint185274%_)
+      (if (and (fixnum? _%size-hint185274%_) (##fx> _%size-hint185274%_ '0))
+          (let ((_g185315_
+                 (fxmax '2 (expt '2 (integer-length _%size-hint185274%_))))
+                (_g185316_ '4))
+            (let ((_g185317_ (##fx*? _g185315_ _g185316_)))
+              (if _g185317_ _g185317_ (fx* _g185315_ _g185316_))))
           '16)))
   (define ensure-lock
-    (lambda (_%lock185027%_)
-      (if (eq? _%lock185027%_ '#t) (vector '0 '#f) _%lock185027%_)))
+    (lambda (_%lock185270%_)
+      (if (eq? _%lock185270%_ '#t) (vector '0 '#f) _%lock185270%_)))
   (define make-raw-table__%
-    (lambda (_%size-hint184992%_
-             _%hash184993%_
-             _%test184994%_
-             _%seed184995%_
-             _%lock184996%_)
-      (let* ((_%size184998%_ (raw-table-size-hint->size _%size-hint184992%_))
-             (_%table185000%_
-              (##make-vector _%size184998%_ (macro-unused-obj))))
+    (lambda (_%size-hint185235%_
+             _%hash185236%_
+             _%test185237%_
+             _%seed185238%_
+             _%lock185239%_)
+      (let* ((_%size185241%_ (raw-table-size-hint->size _%size-hint185235%_))
+             (_%table185243%_
+              (##make-vector _%size185241%_ (macro-unused-obj))))
         (##structure
          __table::t
-         _%table185000%_
+         _%table185243%_
          '0
-         (##fxquotient _%size184998%_ '2)
-         _%hash184993%_
-         _%test184994%_
-         _%seed184995%_
-         (ensure-lock _%lock184996%_)))))
+         (##fxquotient _%size185241%_ '2)
+         _%hash185236%_
+         _%test185237%_
+         _%seed185238%_
+         (ensure-lock _%lock185239%_)))))
   (define make-raw-table__0
-    (lambda (_%size-hint185006%_ _%hash185007%_ _%test185008%_)
-      (let* ((_%seed185010%_ '0) (_%lock185012%_ '#f))
+    (lambda (_%size-hint185249%_ _%hash185250%_ _%test185251%_)
+      (let* ((_%seed185253%_ '0) (_%lock185255%_ '#f))
         (make-raw-table__%
-         _%size-hint185006%_
-         _%hash185007%_
-         _%test185008%_
-         _%seed185010%_
-         _%lock185012%_))))
+         _%size-hint185249%_
+         _%hash185250%_
+         _%test185251%_
+         _%seed185253%_
+         _%lock185255%_))))
   (define make-raw-table__1
-    (lambda (_%size-hint185014%_ _%hash185015%_ _%test185016%_ _%seed185017%_)
-      (let ((_%lock185019%_ '#f))
+    (lambda (_%size-hint185257%_ _%hash185258%_ _%test185259%_ _%seed185260%_)
+      (let ((_%lock185262%_ '#f))
         (make-raw-table__%
-         _%size-hint185014%_
-         _%hash185015%_
-         _%test185016%_
-         _%seed185017%_
-         _%lock185019%_))))
+         _%size-hint185257%_
+         _%hash185258%_
+         _%test185259%_
+         _%seed185260%_
+         _%lock185262%_))))
   (define make-raw-table
-    (lambda (_g185684_
-             _g185685_
-             _g185686_
+    (lambda (_g185927_
+             _g185928_
+             _g185929_
              #!optional
-             (_g185687_ '#!missing-argument)
-             (_g185688_ '#!missing-argument))
-      (cond ((##eq? _g185687_ '#!missing-argument)
-             (make-raw-table__0 _g185684_ _g185685_ _g185686_))
-            ((##eq? _g185688_ '#!missing-argument)
-             (make-raw-table__1 _g185684_ _g185685_ _g185686_ _g185687_))
+             (_g185930_ '#!missing-argument)
+             (_g185931_ '#!missing-argument))
+      (cond ((##eq? _g185930_ '#!missing-argument)
+             (make-raw-table__0 _g185927_ _g185928_ _g185929_))
+            ((##eq? _g185931_ '#!missing-argument)
+             (make-raw-table__1 _g185927_ _g185928_ _g185929_ _g185930_))
             (else
              (make-raw-table__%
-              _g185684_
-              _g185685_
-              _g185686_
-              _g185687_
-              _g185688_)))))
+              _g185927_
+              _g185928_
+              _g185929_
+              _g185930_
+              _g185931_)))))
   (define make-raw-table/lock__%
-    (lambda (_%size-hint184972%_ _%hash184973%_ _%test184974%_ _%seed184975%_)
+    (lambda (_%size-hint185215%_ _%hash185216%_ _%test185217%_ _%seed185218%_)
       (make-raw-table__%
-       _%size-hint184972%_
-       _%hash184973%_
-       _%test184974%_
-       _%seed184975%_
+       _%size-hint185215%_
+       _%hash185216%_
+       _%test185217%_
+       _%seed185218%_
        '#t)))
   (define make-raw-table/lock__0
-    (lambda (_%size-hint184980%_ _%hash184981%_ _%test184982%_)
-      (let ((_%seed184984%_ '0))
+    (lambda (_%size-hint185223%_ _%hash185224%_ _%test185225%_)
+      (let ((_%seed185227%_ '0))
         (make-raw-table/lock__%
-         _%size-hint184980%_
-         _%hash184981%_
-         _%test184982%_
-         _%seed184984%_))))
+         _%size-hint185223%_
+         _%hash185224%_
+         _%test185225%_
+         _%seed185227%_))))
   (define make-raw-table/lock
-    (lambda (_g185689_
-             _g185690_
-             _g185691_
+    (lambda (_g185932_
+             _g185933_
+             _g185934_
              #!optional
-             (_g185692_ '#!missing-argument))
-      (cond ((##eq? _g185692_ '#!missing-argument)
-             (make-raw-table/lock__0 _g185689_ _g185690_ _g185691_))
+             (_g185935_ '#!missing-argument))
+      (cond ((##eq? _g185935_ '#!missing-argument)
+             (make-raw-table/lock__0 _g185932_ _g185933_ _g185934_))
             (else
              (make-raw-table/lock__%
-              _g185689_
-              _g185690_
-              _g185691_
-              _g185692_)))))
+              _g185932_
+              _g185933_
+              _g185934_
+              _g185935_)))))
   (define raw-table-length
-    (lambda (_%tab184969%_) (&raw-table-count _%tab184969%_)))
+    (lambda (_%tab185212%_) (&raw-table-count _%tab185212%_)))
   (define raw-table-length/lock
-    (lambda (_%tab184942%_)
-      (let ((_%lock184944%_ (&raw-table-lock _%tab184942%_)))
+    (lambda (_%tab185185%_)
+      (let ((_%lock185187%_ (&raw-table-lock _%tab185185%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again184949%_ ((_%spin184952%_ '0))
-            (if (##fx= (##vector-cas! _%lock184944%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184944%_ '1 (current-thread))
-                (if (##fx< _%spin184952%_ '10)
+          (let _%again185192%_ ((_%spin185195%_ '0))
+            (if (##fx= (##vector-cas! _%lock185187%_ '0 '1 '0) '0)
+                (##vector-set! _%lock185187%_ '1 (current-thread))
+                (if (##fx< _%spin185195%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again184949%_ (##fx+ _%spin184952%_ '1)))
-                    (let ((_%owner184958%_ (##vector-ref _%lock184944%_ '1)))
-                      (if (eq? _%owner184958%_ (macro-current-thread))
+                      (_%again185192%_ (##fx+ _%spin185195%_ '1)))
+                    (let ((_%owner185201%_ (##vector-ref _%lock185187%_ '1)))
+                      (if (eq? _%owner185201%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184958%_)
-                              (let () (##thread-yield!) (_%again184949%_ '0))
+                          (if (macro-thread-end-condvar _%owner185201%_)
+                              (let () (##thread-yield!) (_%again185192%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r184964%_ (&raw-table-count _%tab184942%_)))
+        (let ((_%$r185207%_ (&raw-table-count _%tab185185%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock184944%_ '1 '#f)
-              (##vector-cas! _%lock184944%_ '0 '0 '1)))
-          _%$r184964%_))))
+              (##vector-set! _%lock185187%_ '1 '#f)
+              (##vector-cas! _%lock185187%_ '0 '0 '1)))
+          _%$r185207%_))))
   (define raw-table-ref
-    (lambda (_%tab184894%_ _%key184895%_ _%default184896%_)
-      (let ((_%table184898%_ (&raw-table-table _%tab184894%_))
-            (_%seed184899%_ (&raw-table-seed _%tab184894%_))
-            (_%hash184900%_ (&raw-table-hash _%tab184894%_))
-            (_%test184901%_ (&raw-table-test _%tab184894%_)))
-        (let* ((_%h184903%_
-                (fxxor (_%hash184900%_ _%key184895%_) _%seed184899%_))
-               (_%size184906%_ (vector-length _%table184898%_))
-               (_%entries184909%_ (##fxquotient _%size184906%_ '2))
-               (_%start184912%_
+    (lambda (_%tab185137%_ _%key185138%_ _%default185139%_)
+      (let ((_%table185141%_ (&raw-table-table _%tab185137%_))
+            (_%seed185142%_ (&raw-table-seed _%tab185137%_))
+            (_%hash185143%_ (&raw-table-hash _%tab185137%_))
+            (_%test185144%_ (&raw-table-test _%tab185137%_)))
+        (let* ((_%h185146%_
+                (fxxor (_%hash185143%_ _%key185138%_) _%seed185142%_))
+               (_%size185149%_ (vector-length _%table185141%_))
+               (_%entries185152%_ (##fxquotient _%size185149%_ '2))
+               (_%start185155%_
                 (fxarithmetic-shift-left
-                 (fxmodulo _%h184903%_ _%entries184909%_)
+                 (fxmodulo _%h185146%_ _%entries185152%_)
                  '1)))
-          (let _%loop184916%_ ((_%probe184919%_ _%start184912%_)
-                               (_%i184921%_ '1)
-                               (_%deleted184923%_ '#f))
-            (let ((_%k184926%_ (vector-ref _%table184898%_ _%probe184919%_)))
-              (if (eq? _%k184926%_ (macro-unused-obj))
-                  _%default184896%_
-                  (if (eq? _%k184926%_ (macro-deleted-obj))
-                      (_%loop184916%_
-                       (let ((_%next-probe184931%_
-                              (fx+ _%start184912%_
-                                   _%i184921%_
-                                   (let ((_g185076_ _%i184921%_)
-                                         (_g185077_ _%i184921%_))
-                                     (let ((_g185078_
-                                            (##fx*? _g185076_ _g185077_)))
-                                       (if _g185078_
-                                           _g185078_
-                                           (fx* _g185076_ _g185077_)))))))
-                         (fxmodulo _%next-probe184931%_ _%size184906%_))
-                       (let ((_g185079_ _%i184921%_) (_g185080_ '1))
-                         (let ((_g185081_ (##fx+? _g185079_ _g185080_)))
-                           (if _g185081_ _g185081_ (fx+ _g185079_ _g185080_))))
-                       (let ((_%$e184934%_ _%deleted184923%_))
-                         (if _%$e184934%_ _%$e184934%_ _%probe184919%_)))
-                      (if (_%test184901%_ _%key184895%_ _%k184926%_)
+          (let _%loop185159%_ ((_%probe185162%_ _%start185155%_)
+                               (_%i185164%_ '1)
+                               (_%deleted185166%_ '#f))
+            (let ((_%k185169%_ (vector-ref _%table185141%_ _%probe185162%_)))
+              (if (eq? _%k185169%_ (macro-unused-obj))
+                  _%default185139%_
+                  (if (eq? _%k185169%_ (macro-deleted-obj))
+                      (_%loop185159%_
+                       (let ((_%next-probe185174%_
+                              (fx+ _%start185155%_
+                                   _%i185164%_
+                                   (let ((_g185319_ _%i185164%_)
+                                         (_g185320_ _%i185164%_))
+                                     (let ((_g185321_
+                                            (##fx*? _g185319_ _g185320_)))
+                                       (if _g185321_
+                                           _g185321_
+                                           (fx* _g185319_ _g185320_)))))))
+                         (fxmodulo _%next-probe185174%_ _%size185149%_))
+                       (let ((_g185322_ _%i185164%_) (_g185323_ '1))
+                         (let ((_g185324_ (##fx+? _g185322_ _g185323_)))
+                           (if _g185324_ _g185324_ (fx+ _g185322_ _g185323_))))
+                       (let ((_%$e185177%_ _%deleted185166%_))
+                         (if _%$e185177%_ _%$e185177%_ _%probe185162%_)))
+                      (if (_%test185144%_ _%key185138%_ _%k185169%_)
                           (vector-ref
-                           _%table184898%_
-                           (let ((_g185082_ _%probe184919%_) (_g185083_ '1))
-                             (let ((_g185084_ (##fx+? _g185082_ _g185083_)))
-                               (if _g185084_
-                                   _g185084_
-                                   (fx+ _g185082_ _g185083_)))))
-                          (_%loop184916%_
-                           (let ((_%next-probe184939%_
-                                  (fx+ _%start184912%_
-                                       _%i184921%_
-                                       (let ((_g185085_ _%i184921%_)
-                                             (_g185086_ _%i184921%_))
-                                         (let ((_g185087_
-                                                (##fx*? _g185085_ _g185086_)))
-                                           (if _g185087_
-                                               _g185087_
-                                               (fx* _g185085_ _g185086_)))))))
-                             (fxmodulo _%next-probe184939%_ _%size184906%_))
-                           (let ((_g185088_ _%i184921%_) (_g185089_ '1))
-                             (let ((_g185090_ (##fx+? _g185088_ _g185089_)))
-                               (if _g185090_
-                                   _g185090_
-                                   (fx+ _g185088_ _g185089_))))
-                           _%deleted184923%_))))))))))
+                           _%table185141%_
+                           (let ((_g185325_ _%probe185162%_) (_g185326_ '1))
+                             (let ((_g185327_ (##fx+? _g185325_ _g185326_)))
+                               (if _g185327_
+                                   _g185327_
+                                   (fx+ _g185325_ _g185326_)))))
+                          (_%loop185159%_
+                           (let ((_%next-probe185182%_
+                                  (fx+ _%start185155%_
+                                       _%i185164%_
+                                       (let ((_g185328_ _%i185164%_)
+                                             (_g185329_ _%i185164%_))
+                                         (let ((_g185330_
+                                                (##fx*? _g185328_ _g185329_)))
+                                           (if _g185330_
+                                               _g185330_
+                                               (fx* _g185328_ _g185329_)))))))
+                             (fxmodulo _%next-probe185182%_ _%size185149%_))
+                           (let ((_g185331_ _%i185164%_) (_g185332_ '1))
+                             (let ((_g185333_ (##fx+? _g185331_ _g185332_)))
+                               (if _g185333_
+                                   _g185333_
+                                   (fx+ _g185331_ _g185332_))))
+                           _%deleted185166%_))))))))))
   (define raw-table-ref/lock
-    (lambda (_%tab184865%_ _%key184866%_ _%default184867%_)
-      (let ((_%lock184869%_ (&raw-table-lock _%tab184865%_)))
+    (lambda (_%tab185108%_ _%key185109%_ _%default185110%_)
+      (let ((_%lock185112%_ (&raw-table-lock _%tab185108%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again184874%_ ((_%spin184877%_ '0))
-            (if (##fx= (##vector-cas! _%lock184869%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184869%_ '1 (current-thread))
-                (if (##fx< _%spin184877%_ '10)
+          (let _%again185117%_ ((_%spin185120%_ '0))
+            (if (##fx= (##vector-cas! _%lock185112%_ '0 '1 '0) '0)
+                (##vector-set! _%lock185112%_ '1 (current-thread))
+                (if (##fx< _%spin185120%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again184874%_ (##fx+ _%spin184877%_ '1)))
-                    (let ((_%owner184883%_ (##vector-ref _%lock184869%_ '1)))
-                      (if (eq? _%owner184883%_ (macro-current-thread))
+                      (_%again185117%_ (##fx+ _%spin185120%_ '1)))
+                    (let ((_%owner185126%_ (##vector-ref _%lock185112%_ '1)))
+                      (if (eq? _%owner185126%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184883%_)
-                              (let () (##thread-yield!) (_%again184874%_ '0))
+                          (if (macro-thread-end-condvar _%owner185126%_)
+                              (let () (##thread-yield!) (_%again185117%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r184889%_
-               (raw-table-ref _%tab184865%_ _%key184866%_ _%default184867%_)))
+        (let ((_%$r185132%_
+               (raw-table-ref _%tab185108%_ _%key185109%_ _%default185110%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock184869%_ '1 '#f)
-              (##vector-cas! _%lock184869%_ '0 '0 '1)))
-          _%$r184889%_))))
+              (##vector-set! _%lock185112%_ '1 '#f)
+              (##vector-cas! _%lock185112%_ '0 '0 '1)))
+          _%$r185132%_))))
   (define raw-table-set!
-    (lambda (_%tab184861%_ _%key184862%_ _%value184863%_)
-      (if (##fx< (&raw-table-free _%tab184861%_)
+    (lambda (_%tab185104%_ _%key185105%_ _%value185106%_)
+      (if (##fx< (&raw-table-free _%tab185104%_)
                  (##fxquotient
-                  (vector-length (&raw-table-table _%tab184861%_))
+                  (vector-length (&raw-table-table _%tab185104%_))
                   '4))
-          (__raw-table-rehash! _%tab184861%_)
+          (__raw-table-rehash! _%tab185104%_)
           '#!void)
-      (__raw-table-set! _%tab184861%_ _%key184862%_ _%value184863%_)))
+      (__raw-table-set! _%tab185104%_ _%key185105%_ _%value185106%_)))
   (define raw-table-set!/lock
-    (lambda (_%tab184832%_ _%key184833%_ _%value184834%_)
-      (let ((_%lock184836%_ (&raw-table-lock _%tab184832%_)))
+    (lambda (_%tab185075%_ _%key185076%_ _%value185077%_)
+      (let ((_%lock185079%_ (&raw-table-lock _%tab185075%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again184841%_ ((_%spin184844%_ '0))
-            (if (##fx= (##vector-cas! _%lock184836%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184836%_ '1 (current-thread))
-                (if (##fx< _%spin184844%_ '10)
+          (let _%again185084%_ ((_%spin185087%_ '0))
+            (if (##fx= (##vector-cas! _%lock185079%_ '0 '1 '0) '0)
+                (##vector-set! _%lock185079%_ '1 (current-thread))
+                (if (##fx< _%spin185087%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again184841%_ (##fx+ _%spin184844%_ '1)))
-                    (let ((_%owner184850%_ (##vector-ref _%lock184836%_ '1)))
-                      (if (eq? _%owner184850%_ (macro-current-thread))
+                      (_%again185084%_ (##fx+ _%spin185087%_ '1)))
+                    (let ((_%owner185093%_ (##vector-ref _%lock185079%_ '1)))
+                      (if (eq? _%owner185093%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184850%_)
-                              (let () (##thread-yield!) (_%again184841%_ '0))
+                          (if (macro-thread-end-condvar _%owner185093%_)
+                              (let () (##thread-yield!) (_%again185084%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r184856%_
-               (raw-table-set! _%tab184832%_ _%key184833%_ _%value184834%_)))
+        (let ((_%$r185099%_
+               (raw-table-set! _%tab185075%_ _%key185076%_ _%value185077%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock184836%_ '1 '#f)
-              (##vector-cas! _%lock184836%_ '0 '0 '1)))
-          _%$r184856%_))))
+              (##vector-set! _%lock185079%_ '1 '#f)
+              (##vector-cas! _%lock185079%_ '0 '0 '1)))
+          _%$r185099%_))))
   (define raw-table-update!
-    (lambda (_%tab184827%_ _%key184828%_ _%update184829%_ _%default184830%_)
-      (if (##fx< (&raw-table-free _%tab184827%_)
+    (lambda (_%tab185070%_ _%key185071%_ _%update185072%_ _%default185073%_)
+      (if (##fx< (&raw-table-free _%tab185070%_)
                  (##fxquotient
-                  (vector-length (&raw-table-table _%tab184827%_))
+                  (vector-length (&raw-table-table _%tab185070%_))
                   '4))
-          (__raw-table-rehash! _%tab184827%_)
+          (__raw-table-rehash! _%tab185070%_)
           '#!void)
       (__raw-table-update!
-       _%tab184827%_
-       _%key184828%_
-       _%update184829%_
-       _%default184830%_)))
+       _%tab185070%_
+       _%key185071%_
+       _%update185072%_
+       _%default185073%_)))
   (define raw-table-update!/lock
-    (lambda (_%tab184797%_ _%key184798%_ _%update184799%_ _%default184800%_)
-      (let ((_%lock184802%_ (&raw-table-lock _%tab184797%_)))
+    (lambda (_%tab185040%_ _%key185041%_ _%update185042%_ _%default185043%_)
+      (let ((_%lock185045%_ (&raw-table-lock _%tab185040%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again184807%_ ((_%spin184810%_ '0))
-            (if (##fx= (##vector-cas! _%lock184802%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184802%_ '1 (current-thread))
-                (if (##fx< _%spin184810%_ '10)
+          (let _%again185050%_ ((_%spin185053%_ '0))
+            (if (##fx= (##vector-cas! _%lock185045%_ '0 '1 '0) '0)
+                (##vector-set! _%lock185045%_ '1 (current-thread))
+                (if (##fx< _%spin185053%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again184807%_ (##fx+ _%spin184810%_ '1)))
-                    (let ((_%owner184816%_ (##vector-ref _%lock184802%_ '1)))
-                      (if (eq? _%owner184816%_ (macro-current-thread))
+                      (_%again185050%_ (##fx+ _%spin185053%_ '1)))
+                    (let ((_%owner185059%_ (##vector-ref _%lock185045%_ '1)))
+                      (if (eq? _%owner185059%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184816%_)
-                              (let () (##thread-yield!) (_%again184807%_ '0))
+                          (if (macro-thread-end-condvar _%owner185059%_)
+                              (let () (##thread-yield!) (_%again185050%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r184822%_
+        (let ((_%$r185065%_
                (raw-table-update!
-                _%tab184797%_
-                _%key184798%_
-                _%update184799%_
-                _%default184800%_)))
+                _%tab185040%_
+                _%key185041%_
+                _%update185042%_
+                _%default185043%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock184802%_ '1 '#f)
-              (##vector-cas! _%lock184802%_ '0 '0 '1)))
-          _%$r184822%_))))
+              (##vector-set! _%lock185045%_ '1 '#f)
+              (##vector-cas! _%lock185045%_ '0 '0 '1)))
+          _%$r185065%_))))
   (define raw-table-delete!
-    (lambda (_%tab184754%_ _%key184755%_)
-      (let ((_%table184757%_ (&raw-table-table _%tab184754%_))
-            (_%seed184758%_ (&raw-table-seed _%tab184754%_))
-            (_%hash184759%_ (&raw-table-hash _%tab184754%_))
-            (_%test184760%_ (&raw-table-test _%tab184754%_)))
-        (let* ((_%h184762%_
-                (fxxor (_%hash184759%_ _%key184755%_) _%seed184758%_))
-               (_%size184765%_ (vector-length _%table184757%_))
-               (_%entries184768%_ (##fxquotient _%size184765%_ '2))
-               (_%start184771%_
+    (lambda (_%tab184997%_ _%key184998%_)
+      (let ((_%table185000%_ (&raw-table-table _%tab184997%_))
+            (_%seed185001%_ (&raw-table-seed _%tab184997%_))
+            (_%hash185002%_ (&raw-table-hash _%tab184997%_))
+            (_%test185003%_ (&raw-table-test _%tab184997%_)))
+        (let* ((_%h185005%_
+                (fxxor (_%hash185002%_ _%key184998%_) _%seed185001%_))
+               (_%size185008%_ (vector-length _%table185000%_))
+               (_%entries185011%_ (##fxquotient _%size185008%_ '2))
+               (_%start185014%_
                 (fxarithmetic-shift-left
-                 (fxmodulo _%h184762%_ _%entries184768%_)
+                 (fxmodulo _%h185005%_ _%entries185011%_)
                  '1)))
-          (let _%loop184775%_ ((_%probe184778%_ _%start184771%_)
-                               (_%i184780%_ '1))
-            (let ((_%k184783%_ (vector-ref _%table184757%_ _%probe184778%_)))
-              (if (eq? _%k184783%_ (macro-unused-obj))
+          (let _%loop185018%_ ((_%probe185021%_ _%start185014%_)
+                               (_%i185023%_ '1))
+            (let ((_%k185026%_ (vector-ref _%table185000%_ _%probe185021%_)))
+              (if (eq? _%k185026%_ (macro-unused-obj))
                   '#!void
-                  (if (eq? _%k184783%_ (macro-deleted-obj))
-                      (_%loop184775%_
-                       (let ((_%next-probe184788%_
-                              (fx+ _%start184771%_
-                                   _%i184780%_
-                                   (let ((_g185094_ _%i184780%_)
-                                         (_g185095_ _%i184780%_))
-                                     (let ((_g185096_
-                                            (##fx*? _g185094_ _g185095_)))
-                                       (if _g185096_
-                                           _g185096_
-                                           (fx* _g185094_ _g185095_)))))))
-                         (fxmodulo _%next-probe184788%_ _%size184765%_))
-                       (let ((_g185097_ _%i184780%_) (_g185098_ '1))
-                         (let ((_g185099_ (##fx+? _g185097_ _g185098_)))
-                           (if _g185099_
-                               _g185099_
-                               (fx+ _g185097_ _g185098_)))))
-                      (if (_%test184760%_ _%key184755%_ _%k184783%_)
+                  (if (eq? _%k185026%_ (macro-deleted-obj))
+                      (_%loop185018%_
+                       (let ((_%next-probe185031%_
+                              (fx+ _%start185014%_
+                                   _%i185023%_
+                                   (let ((_g185337_ _%i185023%_)
+                                         (_g185338_ _%i185023%_))
+                                     (let ((_g185339_
+                                            (##fx*? _g185337_ _g185338_)))
+                                       (if _g185339_
+                                           _g185339_
+                                           (fx* _g185337_ _g185338_)))))))
+                         (fxmodulo _%next-probe185031%_ _%size185008%_))
+                       (let ((_g185340_ _%i185023%_) (_g185341_ '1))
+                         (let ((_g185342_ (##fx+? _g185340_ _g185341_)))
+                           (if _g185342_
+                               _g185342_
+                               (fx+ _g185340_ _g185341_)))))
+                      (if (_%test185003%_ _%key184998%_ _%k185026%_)
                           (let ()
                             (vector-set!
-                             _%table184757%_
-                             _%probe184778%_
+                             _%table185000%_
+                             _%probe185021%_
                              (macro-deleted-obj))
                             (vector-set!
-                             _%table184757%_
-                             (let ((_g185100_ _%probe184778%_) (_g185101_ '1))
-                               (let ((_g185102_ (##fx+? _g185100_ _g185101_)))
-                                 (if _g185102_
-                                     _g185102_
-                                     (fx+ _g185100_ _g185101_))))
+                             _%table185000%_
+                             (let ((_g185343_ _%probe185021%_) (_g185344_ '1))
+                               (let ((_g185345_ (##fx+? _g185343_ _g185344_)))
+                                 (if _g185345_
+                                     _g185345_
+                                     (fx+ _g185343_ _g185344_))))
                              (macro-absent-obj))
                             (&raw-table-count-set!
-                             _%tab184754%_
-                             (let ((_g185104_ (&raw-table-count _%tab184754%_))
-                                   (_g185105_ '1))
-                               (let ((_g185106_ (##fx-? _g185104_ _g185105_)))
-                                 (if _g185106_
-                                     _g185106_
-                                     (fx- _g185104_ _g185105_))))))
-                          (_%loop184775%_
-                           (let ((_%next-probe184794%_
-                                  (fx+ _%start184771%_
-                                       _%i184780%_
-                                       (let ((_g185107_ _%i184780%_)
-                                             (_g185108_ _%i184780%_))
-                                         (let ((_g185109_
-                                                (##fx*? _g185107_ _g185108_)))
-                                           (if _g185109_
-                                               _g185109_
-                                               (fx* _g185107_ _g185108_)))))))
-                             (fxmodulo _%next-probe184794%_ _%size184765%_))
-                           (let ((_g185110_ _%i184780%_) (_g185111_ '1))
-                             (let ((_g185112_ (##fx+? _g185110_ _g185111_)))
-                               (if _g185112_
-                                   _g185112_
-                                   (fx+ _g185110_ _g185111_))))))))))))))
+                             _%tab184997%_
+                             (let ((_g185347_ (&raw-table-count _%tab184997%_))
+                                   (_g185348_ '1))
+                               (let ((_g185349_ (##fx-? _g185347_ _g185348_)))
+                                 (if _g185349_
+                                     _g185349_
+                                     (fx- _g185347_ _g185348_))))))
+                          (_%loop185018%_
+                           (let ((_%next-probe185037%_
+                                  (fx+ _%start185014%_
+                                       _%i185023%_
+                                       (let ((_g185350_ _%i185023%_)
+                                             (_g185351_ _%i185023%_))
+                                         (let ((_g185352_
+                                                (##fx*? _g185350_ _g185351_)))
+                                           (if _g185352_
+                                               _g185352_
+                                               (fx* _g185350_ _g185351_)))))))
+                             (fxmodulo _%next-probe185037%_ _%size185008%_))
+                           (let ((_g185353_ _%i185023%_) (_g185354_ '1))
+                             (let ((_g185355_ (##fx+? _g185353_ _g185354_)))
+                               (if _g185355_
+                                   _g185355_
+                                   (fx+ _g185353_ _g185354_))))))))))))))
   (define raw-table-delete!/lock
-    (lambda (_%tab184726%_ _%key184727%_)
-      (let ((_%lock184729%_ (&raw-table-lock _%tab184726%_)))
+    (lambda (_%tab184969%_ _%key184970%_)
+      (let ((_%lock184972%_ (&raw-table-lock _%tab184969%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again184734%_ ((_%spin184737%_ '0))
-            (if (##fx= (##vector-cas! _%lock184729%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184729%_ '1 (current-thread))
-                (if (##fx< _%spin184737%_ '10)
+          (let _%again184977%_ ((_%spin184980%_ '0))
+            (if (##fx= (##vector-cas! _%lock184972%_ '0 '1 '0) '0)
+                (##vector-set! _%lock184972%_ '1 (current-thread))
+                (if (##fx< _%spin184980%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again184734%_ (##fx+ _%spin184737%_ '1)))
-                    (let ((_%owner184743%_ (##vector-ref _%lock184729%_ '1)))
-                      (if (eq? _%owner184743%_ (macro-current-thread))
+                      (_%again184977%_ (##fx+ _%spin184980%_ '1)))
+                    (let ((_%owner184986%_ (##vector-ref _%lock184972%_ '1)))
+                      (if (eq? _%owner184986%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184743%_)
-                              (let () (##thread-yield!) (_%again184734%_ '0))
+                          (if (macro-thread-end-condvar _%owner184986%_)
+                              (let () (##thread-yield!) (_%again184977%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r184749%_ (raw-table-delete! _%tab184726%_ _%key184727%_)))
+        (let ((_%$r184992%_ (raw-table-delete! _%tab184969%_ _%key184970%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock184729%_ '1 '#f)
-              (##vector-cas! _%lock184729%_ '0 '0 '1)))
-          _%$r184749%_))))
+              (##vector-set! _%lock184972%_ '1 '#f)
+              (##vector-cas! _%lock184972%_ '0 '0 '1)))
+          _%$r184992%_))))
   (define raw-table-for-each
-    (lambda (_%tab184686%_ _%proc184687%_)
-      (let* ((_%table184689%_ (&raw-table-table _%tab184686%_))
-             (_%size184691%_ (vector-length _%table184689%_)))
-        (let _%loop184694%_ ((_%i184696%_ '0))
-          (let ((_%i184710%_ _%i184696%_))
-            (if (##fx< _%i184710%_ _%size184691%_)
+    (lambda (_%tab184929%_ _%proc184930%_)
+      (let* ((_%table184932%_ (&raw-table-table _%tab184929%_))
+             (_%size184934%_ (vector-length _%table184932%_)))
+        (let _%loop184937%_ ((_%i184939%_ '0))
+          (let ((_%i184953%_ _%i184939%_))
+            (if (##fx< _%i184953%_ _%size184934%_)
                 (begin
-                  (let ((_%key184722%_
-                         (vector-ref _%table184689%_ _%i184710%_)))
-                    (if (if (eq? _%key184722%_ (macro-unused-obj))
+                  (let ((_%key184965%_
+                         (vector-ref _%table184932%_ _%i184953%_)))
+                    (if (if (eq? _%key184965%_ (macro-unused-obj))
                             '#f
-                            (not (eq? _%key184722%_ (macro-deleted-obj))))
-                        (let ((_%value184724%_
+                            (not (eq? _%key184965%_ (macro-deleted-obj))))
+                        (let ((_%value184967%_
                                (vector-ref
-                                _%table184689%_
-                                (##fx+ _%i184710%_ '1))))
-                          (_%proc184687%_ _%key184722%_ _%value184724%_))
+                                _%table184932%_
+                                (##fx+ _%i184953%_ '1))))
+                          (_%proc184930%_ _%key184965%_ _%value184967%_))
                         '#!void))
-                  (_%loop184694%_ (##fx+ _%i184710%_ '2)))
+                  (_%loop184937%_ (##fx+ _%i184953%_ '2)))
                 '#!void))))))
   (define raw-table-for-each/lock
-    (lambda (_%tab184658%_ _%proc184659%_)
-      (let ((_%lock184661%_ (&raw-table-lock _%tab184658%_)))
+    (lambda (_%tab184901%_ _%proc184902%_)
+      (let ((_%lock184904%_ (&raw-table-lock _%tab184901%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again184666%_ ((_%spin184669%_ '0))
-            (if (##fx= (##vector-cas! _%lock184661%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184661%_ '1 (current-thread))
-                (if (##fx< _%spin184669%_ '10)
+          (let _%again184909%_ ((_%spin184912%_ '0))
+            (if (##fx= (##vector-cas! _%lock184904%_ '0 '1 '0) '0)
+                (##vector-set! _%lock184904%_ '1 (current-thread))
+                (if (##fx< _%spin184912%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again184666%_ (##fx+ _%spin184669%_ '1)))
-                    (let ((_%owner184675%_ (##vector-ref _%lock184661%_ '1)))
-                      (if (eq? _%owner184675%_ (macro-current-thread))
+                      (_%again184909%_ (##fx+ _%spin184912%_ '1)))
+                    (let ((_%owner184918%_ (##vector-ref _%lock184904%_ '1)))
+                      (if (eq? _%owner184918%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184675%_)
-                              (let () (##thread-yield!) (_%again184666%_ '0))
+                          (if (macro-thread-end-condvar _%owner184918%_)
+                              (let () (##thread-yield!) (_%again184909%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r184681%_ (raw-table-for-each _%tab184658%_ _%proc184659%_)))
+        (let ((_%$r184924%_ (raw-table-for-each _%tab184901%_ _%proc184902%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock184661%_ '1 '#f)
-              (##vector-cas! _%lock184661%_ '0 '0 '1)))
-          _%$r184681%_))))
+              (##vector-set! _%lock184904%_ '1 '#f)
+              (##vector-cas! _%lock184904%_ '0 '0 '1)))
+          _%$r184924%_))))
   (define raw-table-copy
-    (lambda (_%tab184654%_)
-      (let ((_%new-tab184656%_ (##structure-copy _%tab184654%_)))
+    (lambda (_%tab184897%_)
+      (let ((_%new-tab184899%_ (##structure-copy _%tab184897%_)))
         (&raw-table-table-set!
-         _%new-tab184656%_
-         (vector-copy (&raw-table-table _%tab184654%_)))
+         _%new-tab184899%_
+         (vector-copy (&raw-table-table _%tab184897%_)))
         (&raw-table-lock-set!
-         _%new-tab184656%_
-         (ensure-lock (if (&raw-table-lock _%tab184654%_) '#t '#f)))
-        _%new-tab184656%_)))
+         _%new-tab184899%_
+         (ensure-lock (if (&raw-table-lock _%tab184897%_) '#t '#f)))
+        _%new-tab184899%_)))
   (define raw-table-copy/lock
-    (lambda (_%tab184627%_)
-      (let ((_%lock184629%_ (&raw-table-lock _%tab184627%_)))
+    (lambda (_%tab184870%_)
+      (let ((_%lock184872%_ (&raw-table-lock _%tab184870%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again184634%_ ((_%spin184637%_ '0))
-            (if (##fx= (##vector-cas! _%lock184629%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184629%_ '1 (current-thread))
-                (if (##fx< _%spin184637%_ '10)
+          (let _%again184877%_ ((_%spin184880%_ '0))
+            (if (##fx= (##vector-cas! _%lock184872%_ '0 '1 '0) '0)
+                (##vector-set! _%lock184872%_ '1 (current-thread))
+                (if (##fx< _%spin184880%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again184634%_ (##fx+ _%spin184637%_ '1)))
-                    (let ((_%owner184643%_ (##vector-ref _%lock184629%_ '1)))
-                      (if (eq? _%owner184643%_ (macro-current-thread))
+                      (_%again184877%_ (##fx+ _%spin184880%_ '1)))
+                    (let ((_%owner184886%_ (##vector-ref _%lock184872%_ '1)))
+                      (if (eq? _%owner184886%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184643%_)
-                              (let () (##thread-yield!) (_%again184634%_ '0))
+                          (if (macro-thread-end-condvar _%owner184886%_)
+                              (let () (##thread-yield!) (_%again184877%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r184649%_ (raw-table-copy _%tab184627%_)))
+        (let ((_%$r184892%_ (raw-table-copy _%tab184870%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock184629%_ '1 '#f)
-              (##vector-cas! _%lock184629%_ '0 '0 '1)))
-          _%$r184649%_))))
+              (##vector-set! _%lock184872%_ '1 '#f)
+              (##vector-cas! _%lock184872%_ '0 '0 '1)))
+          _%$r184892%_))))
   (define raw-table-new__%
-    (lambda (_%tab184614%_ _%size-hint184615%_)
+    (lambda (_%tab184857%_ _%size-hint184858%_)
       (make-raw-table__%
-       (if (eq? _%size-hint184615%_ '#t)
-           (vector-length (&raw-table-table _%tab184614%_))
-           _%size-hint184615%_)
-       (&raw-table-hash _%tab184614%_)
-       (&raw-table-test _%tab184614%_)
-       (&raw-table-seed _%tab184614%_)
-       (if (&raw-table-lock _%tab184614%_) '#t '#f))))
+       (if (eq? _%size-hint184858%_ '#t)
+           (vector-length (&raw-table-table _%tab184857%_))
+           _%size-hint184858%_)
+       (&raw-table-hash _%tab184857%_)
+       (&raw-table-test _%tab184857%_)
+       (&raw-table-seed _%tab184857%_)
+       (if (&raw-table-lock _%tab184857%_) '#t '#f))))
   (define raw-table-new__0
-    (lambda (_%tab184620%_)
-      (let ((_%size-hint184622%_ '#f))
-        (raw-table-new__% _%tab184620%_ _%size-hint184622%_))))
+    (lambda (_%tab184863%_)
+      (let ((_%size-hint184865%_ '#f))
+        (raw-table-new__% _%tab184863%_ _%size-hint184865%_))))
   (define raw-table-new
-    (lambda (_g185693_ #!optional (_g185694_ '#!missing-argument))
-      (cond ((##eq? _g185694_ '#!missing-argument)
-             (raw-table-new__0 _g185693_))
-            (else (raw-table-new__% _g185693_ _g185694_)))))
+    (lambda (_g185936_ #!optional (_g185937_ '#!missing-argument))
+      (cond ((##eq? _g185937_ '#!missing-argument)
+             (raw-table-new__0 _g185936_))
+            (else (raw-table-new__% _g185936_ _g185937_)))))
   (define raw-table-clear!
-    (lambda (_%tab184611%_)
-      (vector-fill! (&raw-table-table _%tab184611%_) (macro-unused-obj))
-      (&raw-table-count-set! _%tab184611%_ '0)
+    (lambda (_%tab184854%_)
+      (vector-fill! (&raw-table-table _%tab184854%_) (macro-unused-obj))
+      (&raw-table-count-set! _%tab184854%_ '0)
       (&raw-table-free-set!
-       _%tab184611%_
-       (##fxquotient (vector-length (&raw-table-table _%tab184611%_)) '2))))
+       _%tab184854%_
+       (##fxquotient (vector-length (&raw-table-table _%tab184854%_)) '2))))
   (define raw-table-clear!/lock
-    (lambda (_%tab184584%_)
-      (let ((_%lock184586%_ (&raw-table-lock _%tab184584%_)))
+    (lambda (_%tab184827%_)
+      (let ((_%lock184829%_ (&raw-table-lock _%tab184827%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again184591%_ ((_%spin184594%_ '0))
-            (if (##fx= (##vector-cas! _%lock184586%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184586%_ '1 (current-thread))
-                (if (##fx< _%spin184594%_ '10)
+          (let _%again184834%_ ((_%spin184837%_ '0))
+            (if (##fx= (##vector-cas! _%lock184829%_ '0 '1 '0) '0)
+                (##vector-set! _%lock184829%_ '1 (current-thread))
+                (if (##fx< _%spin184837%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again184591%_ (##fx+ _%spin184594%_ '1)))
-                    (let ((_%owner184600%_ (##vector-ref _%lock184586%_ '1)))
-                      (if (eq? _%owner184600%_ (macro-current-thread))
+                      (_%again184834%_ (##fx+ _%spin184837%_ '1)))
+                    (let ((_%owner184843%_ (##vector-ref _%lock184829%_ '1)))
+                      (if (eq? _%owner184843%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184600%_)
-                              (let () (##thread-yield!) (_%again184591%_ '0))
+                          (if (macro-thread-end-condvar _%owner184843%_)
+                              (let () (##thread-yield!) (_%again184834%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r184606%_ (raw-table-clear! _%tab184584%_)))
+        (let ((_%$r184849%_ (raw-table-clear! _%tab184827%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock184586%_ '1 '#f)
-              (##vector-cas! _%lock184586%_ '0 '0 '1)))
-          _%$r184606%_))))
+              (##vector-set! _%lock184829%_ '1 '#f)
+              (##vector-cas! _%lock184829%_ '0 '0 '1)))
+          _%$r184849%_))))
   (define __raw-table-set!
-    (lambda (_%tab184534%_ _%key184535%_ _%value184536%_)
-      (let ((_%table184538%_ (&raw-table-table _%tab184534%_))
-            (_%seed184539%_ (&raw-table-seed _%tab184534%_))
-            (_%hash184540%_ (&raw-table-hash _%tab184534%_))
-            (_%test184541%_ (&raw-table-test _%tab184534%_)))
-        (let* ((_%h184543%_
-                (fxxor (_%hash184540%_ _%key184535%_) _%seed184539%_))
-               (_%size184546%_ (vector-length _%table184538%_))
-               (_%entries184549%_ (##fxquotient _%size184546%_ '2))
-               (_%start184552%_
+    (lambda (_%tab184777%_ _%key184778%_ _%value184779%_)
+      (let ((_%table184781%_ (&raw-table-table _%tab184777%_))
+            (_%seed184782%_ (&raw-table-seed _%tab184777%_))
+            (_%hash184783%_ (&raw-table-hash _%tab184777%_))
+            (_%test184784%_ (&raw-table-test _%tab184777%_)))
+        (let* ((_%h184786%_
+                (fxxor (_%hash184783%_ _%key184778%_) _%seed184782%_))
+               (_%size184789%_ (vector-length _%table184781%_))
+               (_%entries184792%_ (##fxquotient _%size184789%_ '2))
+               (_%start184795%_
                 (fxarithmetic-shift-left
-                 (fxmodulo _%h184543%_ _%entries184549%_)
+                 (fxmodulo _%h184786%_ _%entries184792%_)
                  '1)))
-          (let _%loop184556%_ ((_%probe184559%_ _%start184552%_)
-                               (_%i184561%_ '1)
-                               (_%deleted184563%_ '#f))
-            (let ((_%k184566%_ (vector-ref _%table184538%_ _%probe184559%_)))
-              (if (eq? _%k184566%_ (macro-unused-obj))
-                  (if _%deleted184563%_
+          (let _%loop184799%_ ((_%probe184802%_ _%start184795%_)
+                               (_%i184804%_ '1)
+                               (_%deleted184806%_ '#f))
+            (let ((_%k184809%_ (vector-ref _%table184781%_ _%probe184802%_)))
+              (if (eq? _%k184809%_ (macro-unused-obj))
+                  (if _%deleted184806%_
                       (begin
                         (vector-set!
-                         _%table184538%_
-                         _%deleted184563%_
-                         _%key184535%_)
+                         _%table184781%_
+                         _%deleted184806%_
+                         _%key184778%_)
                         (vector-set!
-                         _%table184538%_
-                         (fx+ _%deleted184563%_ '1)
-                         _%value184536%_)
+                         _%table184781%_
+                         (fx+ _%deleted184806%_ '1)
+                         _%value184779%_)
                         (&raw-table-count-set!
-                         _%tab184534%_
-                         (let ((_g185116_ (&raw-table-count _%tab184534%_))
-                               (_g185117_ '1))
-                           (let ((_g185118_ (##fx+? _g185116_ _g185117_)))
-                             (if _g185118_
-                                 _g185118_
-                                 (fx+ _g185116_ _g185117_))))))
+                         _%tab184777%_
+                         (let ((_g185359_ (&raw-table-count _%tab184777%_))
+                               (_g185360_ '1))
+                           (let ((_g185361_ (##fx+? _g185359_ _g185360_)))
+                             (if _g185361_
+                                 _g185361_
+                                 (fx+ _g185359_ _g185360_))))))
                       (begin
                         (vector-set!
-                         _%table184538%_
-                         _%probe184559%_
-                         _%key184535%_)
+                         _%table184781%_
+                         _%probe184802%_
+                         _%key184778%_)
                         (vector-set!
-                         _%table184538%_
-                         (let ((_g185119_ _%probe184559%_) (_g185120_ '1))
-                           (let ((_g185121_ (##fx+? _g185119_ _g185120_)))
-                             (if _g185121_
-                                 _g185121_
-                                 (fx+ _g185119_ _g185120_))))
-                         _%value184536%_)
+                         _%table184781%_
+                         (let ((_g185362_ _%probe184802%_) (_g185363_ '1))
+                           (let ((_g185364_ (##fx+? _g185362_ _g185363_)))
+                             (if _g185364_
+                                 _g185364_
+                                 (fx+ _g185362_ _g185363_))))
+                         _%value184779%_)
                         (let ()
                           (&raw-table-free-set!
-                           _%tab184534%_
-                           (let ((_g185123_ (&raw-table-free _%tab184534%_))
-                                 (_g185124_ '1))
-                             (let ((_g185125_ (##fx-? _g185123_ _g185124_)))
-                               (if _g185125_
-                                   _g185125_
-                                   (fx- _g185123_ _g185124_)))))
+                           _%tab184777%_
+                           (let ((_g185366_ (&raw-table-free _%tab184777%_))
+                                 (_g185367_ '1))
+                             (let ((_g185368_ (##fx-? _g185366_ _g185367_)))
+                               (if _g185368_
+                                   _g185368_
+                                   (fx- _g185366_ _g185367_)))))
                           (&raw-table-count-set!
-                           _%tab184534%_
-                           (let ((_g185127_ (&raw-table-count _%tab184534%_))
-                                 (_g185128_ '1))
-                             (let ((_g185129_ (##fx+? _g185127_ _g185128_)))
-                               (if _g185129_
-                                   _g185129_
-                                   (fx+ _g185127_ _g185128_))))))))
-                  (if (eq? _%k184566%_ (macro-deleted-obj))
-                      (_%loop184556%_
-                       (let ((_%next-probe184573%_
-                              (fx+ _%start184552%_
-                                   _%i184561%_
-                                   (let ((_g185130_ _%i184561%_)
-                                         (_g185131_ _%i184561%_))
-                                     (let ((_g185132_
-                                            (##fx*? _g185130_ _g185131_)))
-                                       (if _g185132_
-                                           _g185132_
-                                           (fx* _g185130_ _g185131_)))))))
-                         (fxmodulo _%next-probe184573%_ _%size184546%_))
-                       (let ((_g185133_ _%i184561%_) (_g185134_ '1))
-                         (let ((_g185135_ (##fx+? _g185133_ _g185134_)))
-                           (if _g185135_ _g185135_ (fx+ _g185133_ _g185134_))))
-                       (let ((_%$e184576%_ _%deleted184563%_))
-                         (if _%$e184576%_ _%$e184576%_ _%probe184559%_)))
-                      (if (_%test184541%_ _%key184535%_ _%k184566%_)
+                           _%tab184777%_
+                           (let ((_g185370_ (&raw-table-count _%tab184777%_))
+                                 (_g185371_ '1))
+                             (let ((_g185372_ (##fx+? _g185370_ _g185371_)))
+                               (if _g185372_
+                                   _g185372_
+                                   (fx+ _g185370_ _g185371_))))))))
+                  (if (eq? _%k184809%_ (macro-deleted-obj))
+                      (_%loop184799%_
+                       (let ((_%next-probe184816%_
+                              (fx+ _%start184795%_
+                                   _%i184804%_
+                                   (let ((_g185373_ _%i184804%_)
+                                         (_g185374_ _%i184804%_))
+                                     (let ((_g185375_
+                                            (##fx*? _g185373_ _g185374_)))
+                                       (if _g185375_
+                                           _g185375_
+                                           (fx* _g185373_ _g185374_)))))))
+                         (fxmodulo _%next-probe184816%_ _%size184789%_))
+                       (let ((_g185376_ _%i184804%_) (_g185377_ '1))
+                         (let ((_g185378_ (##fx+? _g185376_ _g185377_)))
+                           (if _g185378_ _g185378_ (fx+ _g185376_ _g185377_))))
+                       (let ((_%$e184819%_ _%deleted184806%_))
+                         (if _%$e184819%_ _%$e184819%_ _%probe184802%_)))
+                      (if (_%test184784%_ _%key184778%_ _%k184809%_)
                           (let ()
                             (vector-set!
-                             _%table184538%_
-                             _%probe184559%_
-                             _%key184535%_)
+                             _%table184781%_
+                             _%probe184802%_
+                             _%key184778%_)
                             (vector-set!
-                             _%table184538%_
-                             (let ((_g185136_ _%probe184559%_) (_g185137_ '1))
-                               (let ((_g185138_ (##fx+? _g185136_ _g185137_)))
-                                 (if _g185138_
-                                     _g185138_
-                                     (fx+ _g185136_ _g185137_))))
-                             _%value184536%_))
-                          (_%loop184556%_
-                           (let ((_%next-probe184581%_
-                                  (fx+ _%start184552%_
-                                       _%i184561%_
-                                       (let ((_g185139_ _%i184561%_)
-                                             (_g185140_ _%i184561%_))
-                                         (let ((_g185141_
-                                                (##fx*? _g185139_ _g185140_)))
-                                           (if _g185141_
-                                               _g185141_
-                                               (fx* _g185139_ _g185140_)))))))
-                             (fxmodulo _%next-probe184581%_ _%size184546%_))
-                           (let ((_g185142_ _%i184561%_) (_g185143_ '1))
-                             (let ((_g185144_ (##fx+? _g185142_ _g185143_)))
-                               (if _g185144_
-                                   _g185144_
-                                   (fx+ _g185142_ _g185143_))))
-                           _%deleted184563%_))))))))))
+                             _%table184781%_
+                             (let ((_g185379_ _%probe184802%_) (_g185380_ '1))
+                               (let ((_g185381_ (##fx+? _g185379_ _g185380_)))
+                                 (if _g185381_
+                                     _g185381_
+                                     (fx+ _g185379_ _g185380_))))
+                             _%value184779%_))
+                          (_%loop184799%_
+                           (let ((_%next-probe184824%_
+                                  (fx+ _%start184795%_
+                                       _%i184804%_
+                                       (let ((_g185382_ _%i184804%_)
+                                             (_g185383_ _%i184804%_))
+                                         (let ((_g185384_
+                                                (##fx*? _g185382_ _g185383_)))
+                                           (if _g185384_
+                                               _g185384_
+                                               (fx* _g185382_ _g185383_)))))))
+                             (fxmodulo _%next-probe184824%_ _%size184789%_))
+                           (let ((_g185385_ _%i184804%_) (_g185386_ '1))
+                             (let ((_g185387_ (##fx+? _g185385_ _g185386_)))
+                               (if _g185387_
+                                   _g185387_
+                                   (fx+ _g185385_ _g185386_))))
+                           _%deleted184806%_))))))))))
   (define __raw-table-update!
-    (lambda (_%tab184473%_ _%key184474%_ _%update184475%_ _%default184476%_)
-      (let ((_%table184478%_ (&raw-table-table _%tab184473%_))
-            (_%seed184479%_ (&raw-table-seed _%tab184473%_))
-            (_%hash184480%_ (&raw-table-hash _%tab184473%_))
-            (_%test184481%_ (&raw-table-test _%tab184473%_)))
-        (let* ((_%h184483%_
-                (fxxor (_%hash184480%_ _%key184474%_) _%seed184479%_))
-               (_%size184486%_ (vector-length _%table184478%_))
-               (_%entries184489%_ (##fxquotient _%size184486%_ '2))
-               (_%start184492%_
+    (lambda (_%tab184716%_ _%key184717%_ _%update184718%_ _%default184719%_)
+      (let ((_%table184721%_ (&raw-table-table _%tab184716%_))
+            (_%seed184722%_ (&raw-table-seed _%tab184716%_))
+            (_%hash184723%_ (&raw-table-hash _%tab184716%_))
+            (_%test184724%_ (&raw-table-test _%tab184716%_)))
+        (let* ((_%h184726%_
+                (fxxor (_%hash184723%_ _%key184717%_) _%seed184722%_))
+               (_%size184729%_ (vector-length _%table184721%_))
+               (_%entries184732%_ (##fxquotient _%size184729%_ '2))
+               (_%start184735%_
                 (fxarithmetic-shift-left
-                 (fxmodulo _%h184483%_ _%entries184489%_)
+                 (fxmodulo _%h184726%_ _%entries184732%_)
                  '1)))
-          (let _%loop184496%_ ((_%probe184499%_ _%start184492%_)
-                               (_%i184501%_ '1)
-                               (_%deleted184503%_ '#f))
-            (let ((_%k184506%_ (vector-ref _%table184478%_ _%probe184499%_)))
-              (if (eq? _%k184506%_ (macro-unused-obj))
-                  (let ((_%value184513%_ (_%update184475%_ _%default184476%_))
-                        (_%slot184515%_
-                         (let ((_%$e184510%_ _%deleted184503%_))
-                           (if _%$e184510%_ _%$e184510%_ _%probe184499%_))))
-                    (vector-set! _%table184478%_ _%slot184515%_ _%key184474%_)
+          (let _%loop184739%_ ((_%probe184742%_ _%start184735%_)
+                               (_%i184744%_ '1)
+                               (_%deleted184746%_ '#f))
+            (let ((_%k184749%_ (vector-ref _%table184721%_ _%probe184742%_)))
+              (if (eq? _%k184749%_ (macro-unused-obj))
+                  (let ((_%value184756%_ (_%update184718%_ _%default184719%_))
+                        (_%slot184758%_
+                         (let ((_%$e184753%_ _%deleted184746%_))
+                           (if _%$e184753%_ _%$e184753%_ _%probe184742%_))))
+                    (vector-set! _%table184721%_ _%slot184758%_ _%key184717%_)
                     (vector-set!
-                     _%table184478%_
-                     (fx+ _%slot184515%_ '1)
-                     _%value184513%_)
-                    (if _%deleted184503%_
+                     _%table184721%_
+                     (fx+ _%slot184758%_ '1)
+                     _%value184756%_)
+                    (if _%deleted184746%_
                         (&raw-table-count-set!
-                         _%tab184473%_
-                         (let ((_g185147_ (&raw-table-count _%tab184473%_))
-                               (_g185148_ '1))
-                           (let ((_g185149_ (##fx+? _g185147_ _g185148_)))
-                             (if _g185149_
-                                 _g185149_
-                                 (fx+ _g185147_ _g185148_)))))
+                         _%tab184716%_
+                         (let ((_g185390_ (&raw-table-count _%tab184716%_))
+                               (_g185391_ '1))
+                           (let ((_g185392_ (##fx+? _g185390_ _g185391_)))
+                             (if _g185392_
+                                 _g185392_
+                                 (fx+ _g185390_ _g185391_)))))
                         (let ()
                           (&raw-table-free-set!
-                           _%tab184473%_
-                           (let ((_g185151_ (&raw-table-free _%tab184473%_))
-                                 (_g185152_ '1))
-                             (let ((_g185153_ (##fx-? _g185151_ _g185152_)))
-                               (if _g185153_
-                                   _g185153_
-                                   (fx- _g185151_ _g185152_)))))
+                           _%tab184716%_
+                           (let ((_g185394_ (&raw-table-free _%tab184716%_))
+                                 (_g185395_ '1))
+                             (let ((_g185396_ (##fx-? _g185394_ _g185395_)))
+                               (if _g185396_
+                                   _g185396_
+                                   (fx- _g185394_ _g185395_)))))
                           (&raw-table-count-set!
-                           _%tab184473%_
-                           (let ((_g185155_ (&raw-table-count _%tab184473%_))
-                                 (_g185156_ '1))
-                             (let ((_g185157_ (##fx+? _g185155_ _g185156_)))
-                               (if _g185157_
-                                   _g185157_
-                                   (fx+ _g185155_ _g185156_))))))))
-                  (if (eq? _%k184506%_ (macro-deleted-obj))
-                      (_%loop184496%_
-                       (let ((_%next-probe184521%_
-                              (fx+ _%start184492%_
-                                   _%i184501%_
-                                   (let ((_g185158_ _%i184501%_)
-                                         (_g185159_ _%i184501%_))
-                                     (let ((_g185160_
-                                            (##fx*? _g185158_ _g185159_)))
-                                       (if _g185160_
-                                           _g185160_
-                                           (fx* _g185158_ _g185159_)))))))
-                         (fxmodulo _%next-probe184521%_ _%size184486%_))
-                       (let ((_g185161_ _%i184501%_) (_g185162_ '1))
-                         (let ((_g185163_ (##fx+? _g185161_ _g185162_)))
-                           (if _g185163_ _g185163_ (fx+ _g185161_ _g185162_))))
-                       (let ((_%$e184524%_ _%deleted184503%_))
-                         (if _%$e184524%_ _%$e184524%_ _%probe184499%_)))
-                      (if (_%test184481%_ _%key184474%_ _%k184506%_)
-                          (let ((_%value184528%_
-                                 (_%update184475%_
+                           _%tab184716%_
+                           (let ((_g185398_ (&raw-table-count _%tab184716%_))
+                                 (_g185399_ '1))
+                             (let ((_g185400_ (##fx+? _g185398_ _g185399_)))
+                               (if _g185400_
+                                   _g185400_
+                                   (fx+ _g185398_ _g185399_))))))))
+                  (if (eq? _%k184749%_ (macro-deleted-obj))
+                      (_%loop184739%_
+                       (let ((_%next-probe184764%_
+                              (fx+ _%start184735%_
+                                   _%i184744%_
+                                   (let ((_g185401_ _%i184744%_)
+                                         (_g185402_ _%i184744%_))
+                                     (let ((_g185403_
+                                            (##fx*? _g185401_ _g185402_)))
+                                       (if _g185403_
+                                           _g185403_
+                                           (fx* _g185401_ _g185402_)))))))
+                         (fxmodulo _%next-probe184764%_ _%size184729%_))
+                       (let ((_g185404_ _%i184744%_) (_g185405_ '1))
+                         (let ((_g185406_ (##fx+? _g185404_ _g185405_)))
+                           (if _g185406_ _g185406_ (fx+ _g185404_ _g185405_))))
+                       (let ((_%$e184767%_ _%deleted184746%_))
+                         (if _%$e184767%_ _%$e184767%_ _%probe184742%_)))
+                      (if (_%test184724%_ _%key184717%_ _%k184749%_)
+                          (let ((_%value184771%_
+                                 (_%update184718%_
                                   (vector-ref
-                                   _%table184478%_
-                                   (let ((_g185164_ _%probe184499%_)
-                                         (_g185165_ '1))
-                                     (let ((_g185166_
-                                            (##fx+? _g185164_ _g185165_)))
-                                       (if _g185166_
-                                           _g185166_
-                                           (fx+ _g185164_ _g185165_))))))))
+                                   _%table184721%_
+                                   (let ((_g185407_ _%probe184742%_)
+                                         (_g185408_ '1))
+                                     (let ((_g185409_
+                                            (##fx+? _g185407_ _g185408_)))
+                                       (if _g185409_
+                                           _g185409_
+                                           (fx+ _g185407_ _g185408_))))))))
                             (vector-set!
-                             _%table184478%_
-                             _%probe184499%_
-                             _%key184474%_)
+                             _%table184721%_
+                             _%probe184742%_
+                             _%key184717%_)
                             (vector-set!
-                             _%table184478%_
-                             (let ((_g185167_ _%probe184499%_) (_g185168_ '1))
-                               (let ((_g185169_ (##fx+? _g185167_ _g185168_)))
-                                 (if _g185169_
-                                     _g185169_
-                                     (fx+ _g185167_ _g185168_))))
-                             _%value184528%_))
-                          (_%loop184496%_
-                           (let ((_%next-probe184531%_
-                                  (fx+ _%start184492%_
-                                       _%i184501%_
-                                       (let ((_g185170_ _%i184501%_)
-                                             (_g185171_ _%i184501%_))
-                                         (let ((_g185172_
-                                                (##fx*? _g185170_ _g185171_)))
-                                           (if _g185172_
-                                               _g185172_
-                                               (fx* _g185170_ _g185171_)))))))
-                             (fxmodulo _%next-probe184531%_ _%size184486%_))
-                           (let ((_g185173_ _%i184501%_) (_g185174_ '1))
-                             (let ((_g185175_ (##fx+? _g185173_ _g185174_)))
-                               (if _g185175_
-                                   _g185175_
-                                   (fx+ _g185173_ _g185174_))))
-                           _%deleted184503%_))))))))))
+                             _%table184721%_
+                             (let ((_g185410_ _%probe184742%_) (_g185411_ '1))
+                               (let ((_g185412_ (##fx+? _g185410_ _g185411_)))
+                                 (if _g185412_
+                                     _g185412_
+                                     (fx+ _g185410_ _g185411_))))
+                             _%value184771%_))
+                          (_%loop184739%_
+                           (let ((_%next-probe184774%_
+                                  (fx+ _%start184735%_
+                                       _%i184744%_
+                                       (let ((_g185413_ _%i184744%_)
+                                             (_g185414_ _%i184744%_))
+                                         (let ((_g185415_
+                                                (##fx*? _g185413_ _g185414_)))
+                                           (if _g185415_
+                                               _g185415_
+                                               (fx* _g185413_ _g185414_)))))))
+                             (fxmodulo _%next-probe184774%_ _%size184729%_))
+                           (let ((_g185416_ _%i184744%_) (_g185417_ '1))
+                             (let ((_g185418_ (##fx+? _g185416_ _g185417_)))
+                               (if _g185418_
+                                   _g185418_
+                                   (fx+ _g185416_ _g185417_))))
+                           _%deleted184746%_))))))))))
   (define __raw-table-rehash!
-    (lambda (_%tab184428%_)
-      (let* ((_%old-table184430%_ (&raw-table-table _%tab184428%_))
-             (_%old-size184432%_ (vector-length _%old-table184430%_))
-             (_%new-size184434%_
-              (if (##fx< (&raw-table-count _%tab184428%_)
-                         (##fxquotient _%old-size184432%_ '4))
-                  (vector-length _%old-table184430%_)
-                  (let ((_g185177_ '2)
-                        (_g185178_ (vector-length _%old-table184430%_)))
-                    (let ((_g185179_ (##fx*? _g185177_ _g185178_)))
-                      (if _g185179_ _g185179_ (fx* _g185177_ _g185178_))))))
-             (_%new-table184436%_
-              (##make-vector _%new-size184434%_ (macro-unused-obj))))
-        (&raw-table-table-set! _%tab184428%_ _%new-table184436%_)
-        (&raw-table-count-set! _%tab184428%_ '0)
+    (lambda (_%tab184671%_)
+      (let* ((_%old-table184673%_ (&raw-table-table _%tab184671%_))
+             (_%old-size184675%_ (vector-length _%old-table184673%_))
+             (_%new-size184677%_
+              (if (##fx< (&raw-table-count _%tab184671%_)
+                         (##fxquotient _%old-size184675%_ '4))
+                  (vector-length _%old-table184673%_)
+                  (let ((_g185420_ '2)
+                        (_g185421_ (vector-length _%old-table184673%_)))
+                    (let ((_g185422_ (##fx*? _g185420_ _g185421_)))
+                      (if _g185422_ _g185422_ (fx* _g185420_ _g185421_))))))
+             (_%new-table184679%_
+              (##make-vector _%new-size184677%_ (macro-unused-obj))))
+        (&raw-table-table-set! _%tab184671%_ _%new-table184679%_)
+        (&raw-table-count-set! _%tab184671%_ '0)
         (&raw-table-free-set!
-         _%tab184428%_
-         (##fxquotient _%new-size184434%_ '2))
-        (let _%lp184439%_ ((_%i184441%_ '0))
-          (let ((_%i184457%_ _%i184441%_))
-            (if (##fx< _%i184457%_ _%old-size184432%_)
+         _%tab184671%_
+         (##fxquotient _%new-size184677%_ '2))
+        (let _%lp184682%_ ((_%i184684%_ '0))
+          (let ((_%i184700%_ _%i184684%_))
+            (if (##fx< _%i184700%_ _%old-size184675%_)
                 (begin
-                  (let ((_%key184469%_
-                         (vector-ref _%old-table184430%_ _%i184457%_)))
-                    (if (if (eq? _%key184469%_ (macro-unused-obj))
+                  (let ((_%key184712%_
+                         (vector-ref _%old-table184673%_ _%i184700%_)))
+                    (if (if (eq? _%key184712%_ (macro-unused-obj))
                             '#f
-                            (not (eq? _%key184469%_ (macro-deleted-obj))))
-                        (let ((_%value184471%_
+                            (not (eq? _%key184712%_ (macro-deleted-obj))))
+                        (let ((_%value184714%_
                                (vector-ref
-                                _%old-table184430%_
-                                (##fx+ _%i184457%_ '1))))
+                                _%old-table184673%_
+                                (##fx+ _%i184700%_ '1))))
                           (__raw-table-set!
-                           _%tab184428%_
-                           _%key184469%_
-                           _%value184471%_))
+                           _%tab184671%_
+                           _%key184712%_
+                           _%value184714%_))
                         '#!void))
-                  (_%lp184439%_ (##fx+ _%i184457%_ '2)))
+                  (_%lp184682%_ (##fx+ _%i184700%_ '2)))
                 '#!void))))))
   (define eq-hash
-    (lambda (_%obj184420%_)
-      (let ((_%t184422%_ (##type _%obj184420%_)))
-        (if (##fx= (fxand _%t184422%_ '1) '0)
-            (fxand (##type-cast _%obj184420%_ (macro-type-fixnum))
+    (lambda (_%obj184663%_)
+      (let ((_%t184665%_ (##type _%obj184663%_)))
+        (if (##fx= (fxand _%t184665%_ '1) '0)
+            (fxand (##type-cast _%obj184663%_ (macro-type-fixnum))
                    (macro-max-fixnum32))
-            (if (symbolic? _%obj184420%_)
-                (##symbol-hash _%obj184420%_)
-                (if (procedure? _%obj184420%_)
-                    (procedure-hash _%obj184420%_)
-                    (fxand (__object->eq-hash _%obj184420%_)
+            (if (symbolic? _%obj184663%_)
+                (##symbol-hash _%obj184663%_)
+                (if (procedure? _%obj184663%_)
+                    (procedure-hash _%obj184663%_)
+                    (fxand (__object->eq-hash _%obj184663%_)
                            (macro-max-fixnum32))))))))
   (define procedure-hash
-    (lambda (_%obj184416%_)
-      (let ((_%h184418%_
-             (if (##closure? _%obj184416%_)
-                 (__object->eq-hash _%obj184416%_)
-                 (##type-cast _%obj184416%_ '0))))
-        (fxand _%h184418%_ (macro-max-fixnum32)))))
-  (define __eq-hash (lambda (_%obj184414%_) (__object->eq-hash _%obj184414%_)))
+    (lambda (_%obj184659%_)
+      (let ((_%h184661%_
+             (if (##closure? _%obj184659%_)
+                 (__object->eq-hash _%obj184659%_)
+                 (##type-cast _%obj184659%_ '0))))
+        (fxand _%h184661%_ (macro-max-fixnum32)))))
+  (define __eq-hash (lambda (_%obj184657%_) (__object->eq-hash _%obj184657%_)))
   (define eqv-hash
-    (lambda (_%obj184404%_)
-      (letrec ((_%combine184406%_
-                (lambda (_%a184411%_ _%b184412%_)
-                  (fxand (let ((_g185181_
-                                (fx+ _%a184411%_
-                                     (fxarithmetic-shift-left _%b184412%_ '1)))
-                               (_g185182_ '331804471))
-                           (let ((_g185183_ (##fx*? _g185181_ _g185182_)))
-                             (if _g185183_
-                                 _g185183_
-                                 (fx* _g185181_ _g185182_))))
+    (lambda (_%obj184644%_)
+      (letrec ((_%combine184646%_
+                (lambda (_%a184654%_ _%b184655%_)
+                  (fxand (let ((_g185424_
+                                (fx+ _%a184654%_
+                                     (fxarithmetic-shift-left _%b184655%_ '1)))
+                               (_g185425_ '331804471))
+                           (let ((_g185426_ (##fx*? _g185424_ _g185425_)))
+                             (if _g185426_
+                                 _g185426_
+                                 (fx* _g185424_ _g185425_))))
                          (macro-max-fixnum32))))
-               (_%hash184407%_
-                (lambda (_%obj184409%_)
+               (_%hash184647%_
+                (lambda (_%obj184649%_)
                   (macro-number-dispatch
-                   _%obj184409%_
-                   (eq-hash _%obj184409%_)
-                   (fxand _%obj184409%_ (macro-max-fixnum32))
-                   (modulo _%obj184409%_ '331804481)
-                   (_%combine184406%_
-                    (_%hash184407%_ (macro-ratnum-numerator _%obj184409%_))
-                    (_%hash184407%_ (macro-ratnum-denominator _%obj184409%_)))
-                   (_%combine184406%_
-                    (##u16vector-ref _%obj184409%_ '0)
-                    (_%combine184406%_
-                     (##u16vector-ref _%obj184409%_ '1)
-                     (_%combine184406%_
-                      (##u16vector-ref _%obj184409%_ '2)
-                      (##u16vector-ref _%obj184409%_ '3))))
-                   (_%combine184406%_
-                    (_%hash184407%_ (macro-cpxnum-real _%obj184409%_))
-                    (_%hash184407%_ (macro-cpxnum-imag _%obj184409%_)))))))
-        (_%hash184407%_ _%obj184404%_))))
+                   _%obj184649%_
+                   (eq-hash _%obj184649%_)
+                   (fxand _%obj184649%_ (macro-max-fixnum32))
+                   (modulo _%obj184649%_ '331804481)
+                   (_%combine184646%_
+                    (_%hash184647%_ (macro-ratnum-numerator _%obj184649%_))
+                    (_%hash184647%_ (macro-ratnum-denominator _%obj184649%_)))
+                   (##fleqv?-hash _%obj184649%_)
+                   (_%combine184646%_
+                    (_%hash184647%_ (macro-cpxnum-real _%obj184649%_))
+                    (_%hash184647%_ (macro-cpxnum-imag _%obj184649%_)))))))
+        (_%hash184647%_ _%obj184644%_))))
   (define symbolic?
-    (lambda (_%obj184399%_)
-      (let ((_%$e184401%_ (symbol? _%obj184399%_)))
-        (if _%$e184401%_ _%$e184401%_ (keyword? _%obj184399%_)))))
-  (define symbolic-hash (lambda (_%obj184397%_) (##symbol-hash _%obj184397%_)))
-  (define string-hash (lambda (_%obj184395%_) (##string=?-hash _%obj184395%_)))
+    (lambda (_%obj184639%_)
+      (let ((_%$e184641%_ (symbol? _%obj184639%_)))
+        (if _%$e184641%_ _%$e184641%_ (keyword? _%obj184639%_)))))
+  (define symbolic-hash (lambda (_%obj184637%_) (##symbol-hash _%obj184637%_)))
+  (define string-hash (lambda (_%obj184635%_) (##string=?-hash _%obj184635%_)))
   (define immediate-hash
-    (lambda (_%obj184393%_) (##type-cast _%obj184393%_ (macro-type-fixnum))))
+    (lambda (_%obj184632%_) (##type-cast _%obj184632%_ (macro-type-fixnum))))
   (define make-eq-table__%
-    (lambda (_%size-hint184375%_ _%seed184376%_)
-      (make-raw-table__1 _%size-hint184375%_ eq-hash eq? _%seed184376%_)))
+    (lambda (_%size-hint184614%_ _%seed184615%_)
+      (make-raw-table__1 _%size-hint184614%_ eq-hash eq? _%seed184615%_)))
   (define make-eq-table__0
     (lambda ()
-      (let* ((_%size-hint184382%_ '#f) (_%seed184384%_ '0))
-        (make-eq-table__% _%size-hint184382%_ _%seed184384%_))))
+      (let* ((_%size-hint184621%_ '#f) (_%seed184623%_ '0))
+        (make-eq-table__% _%size-hint184621%_ _%seed184623%_))))
   (define make-eq-table__1
-    (lambda (_%size-hint184386%_)
-      (let ((_%seed184388%_ '0))
-        (make-eq-table__% _%size-hint184386%_ _%seed184388%_))))
+    (lambda (_%size-hint184625%_)
+      (let ((_%seed184627%_ '0))
+        (make-eq-table__% _%size-hint184625%_ _%seed184627%_))))
   (define make-eq-table
     (lambda (#!optional
-             (_g185695_ '#!missing-argument)
-             (_g185696_ '#!missing-argument))
-      (cond ((##eq? _g185695_ '#!missing-argument) (make-eq-table__0))
-            ((##eq? _g185696_ '#!missing-argument)
-             (make-eq-table__1 _g185695_))
-            (else (make-eq-table__% _g185695_ _g185696_)))))
+             (_g185938_ '#!missing-argument)
+             (_g185939_ '#!missing-argument))
+      (cond ((##eq? _g185938_ '#!missing-argument) (make-eq-table__0))
+            ((##eq? _g185939_ '#!missing-argument)
+             (make-eq-table__1 _g185938_))
+            (else (make-eq-table__% _g185938_ _g185939_)))))
   (define make-eq-table/lock__%
-    (lambda (_%size-hint184355%_ _%seed184357%_)
-      (make-raw-table/lock__% _%size-hint184355%_ eq-hash eq? _%seed184357%_)))
+    (lambda (_%size-hint184594%_ _%seed184596%_)
+      (make-raw-table/lock__% _%size-hint184594%_ eq-hash eq? _%seed184596%_)))
   (define make-eq-table/lock__0
     (lambda ()
-      (let* ((_%size-hint184363%_ '#f) (_%seed184365%_ '0))
-        (make-eq-table/lock__% _%size-hint184363%_ _%seed184365%_))))
+      (let* ((_%size-hint184602%_ '#f) (_%seed184604%_ '0))
+        (make-eq-table/lock__% _%size-hint184602%_ _%seed184604%_))))
   (define make-eq-table/lock__1
-    (lambda (_%size-hint184367%_)
-      (let ((_%seed184369%_ '0))
-        (make-eq-table/lock__% _%size-hint184367%_ _%seed184369%_))))
+    (lambda (_%size-hint184606%_)
+      (let ((_%seed184608%_ '0))
+        (make-eq-table/lock__% _%size-hint184606%_ _%seed184608%_))))
   (define make-eq-table/lock
     (lambda (#!optional
-             (_g185697_ '#!missing-argument)
-             (_g185698_ '#!missing-argument))
-      (cond ((##eq? _g185697_ '#!missing-argument) (make-eq-table/lock__0))
-            ((##eq? _g185698_ '#!missing-argument)
-             (make-eq-table/lock__1 _g185697_))
-            (else (make-eq-table/lock__% _g185697_ _g185698_)))))
+             (_g185940_ '#!missing-argument)
+             (_g185941_ '#!missing-argument))
+      (cond ((##eq? _g185940_ '#!missing-argument) (make-eq-table/lock__0))
+            ((##eq? _g185941_ '#!missing-argument)
+             (make-eq-table/lock__1 _g185940_))
+            (else (make-eq-table/lock__% _g185940_ _g185941_)))))
   (define eq-table-ref
-    (lambda (_%tab184308%_ _%key184309%_ _%default184310%_)
-      (let ((_%table184312%_ (&raw-table-table _%tab184308%_))
-            (_%seed184313%_ (&raw-table-seed _%tab184308%_)))
-        (let* ((_%h184315%_ (fxxor (eq-hash _%key184309%_) _%seed184313%_))
-               (_%size184318%_ (vector-length _%table184312%_))
-               (_%entries184321%_ (##fxquotient _%size184318%_ '2))
-               (_%start184324%_
+    (lambda (_%tab184547%_ _%key184548%_ _%default184549%_)
+      (let ((_%table184551%_ (&raw-table-table _%tab184547%_))
+            (_%seed184552%_ (&raw-table-seed _%tab184547%_)))
+        (let* ((_%h184554%_ (fxxor (eq-hash _%key184548%_) _%seed184552%_))
+               (_%size184557%_ (vector-length _%table184551%_))
+               (_%entries184560%_ (##fxquotient _%size184557%_ '2))
+               (_%start184563%_
                 (fxarithmetic-shift-left
-                 (fxmodulo _%h184315%_ _%entries184321%_)
+                 (fxmodulo _%h184554%_ _%entries184560%_)
                  '1)))
-          (let _%loop184328%_ ((_%probe184331%_ _%start184324%_)
-                               (_%i184333%_ '1)
-                               (_%deleted184335%_ '#f))
-            (let ((_%k184338%_ (vector-ref _%table184312%_ _%probe184331%_)))
-              (if (eq? _%k184338%_ (macro-unused-obj))
-                  _%default184310%_
-                  (if (eq? _%k184338%_ (macro-deleted-obj))
-                      (_%loop184328%_
-                       (let ((_%next-probe184343%_
-                              (fx+ _%start184324%_
-                                   _%i184333%_
-                                   (let ((_g185185_ _%i184333%_)
-                                         (_g185186_ _%i184333%_))
-                                     (let ((_g185187_
-                                            (##fx*? _g185185_ _g185186_)))
-                                       (if _g185187_
-                                           _g185187_
-                                           (fx* _g185185_ _g185186_)))))))
-                         (fxmodulo _%next-probe184343%_ _%size184318%_))
-                       (let ((_g185188_ _%i184333%_) (_g185189_ '1))
-                         (let ((_g185190_ (##fx+? _g185188_ _g185189_)))
-                           (if _g185190_ _g185190_ (fx+ _g185188_ _g185189_))))
-                       (let ((_%$e184346%_ _%deleted184335%_))
-                         (if _%$e184346%_ _%$e184346%_ _%probe184331%_)))
-                      (if (eq? _%key184309%_ _%k184338%_)
+          (let _%loop184567%_ ((_%probe184570%_ _%start184563%_)
+                               (_%i184572%_ '1)
+                               (_%deleted184574%_ '#f))
+            (let ((_%k184577%_ (vector-ref _%table184551%_ _%probe184570%_)))
+              (if (eq? _%k184577%_ (macro-unused-obj))
+                  _%default184549%_
+                  (if (eq? _%k184577%_ (macro-deleted-obj))
+                      (_%loop184567%_
+                       (let ((_%next-probe184582%_
+                              (fx+ _%start184563%_
+                                   _%i184572%_
+                                   (let ((_g185428_ _%i184572%_)
+                                         (_g185429_ _%i184572%_))
+                                     (let ((_g185430_
+                                            (##fx*? _g185428_ _g185429_)))
+                                       (if _g185430_
+                                           _g185430_
+                                           (fx* _g185428_ _g185429_)))))))
+                         (fxmodulo _%next-probe184582%_ _%size184557%_))
+                       (let ((_g185431_ _%i184572%_) (_g185432_ '1))
+                         (let ((_g185433_ (##fx+? _g185431_ _g185432_)))
+                           (if _g185433_ _g185433_ (fx+ _g185431_ _g185432_))))
+                       (let ((_%$e184585%_ _%deleted184574%_))
+                         (if _%$e184585%_ _%$e184585%_ _%probe184570%_)))
+                      (if (eq? _%key184548%_ _%k184577%_)
                           (vector-ref
-                           _%table184312%_
-                           (let ((_g185191_ _%probe184331%_) (_g185192_ '1))
-                             (let ((_g185193_ (##fx+? _g185191_ _g185192_)))
-                               (if _g185193_
-                                   _g185193_
-                                   (fx+ _g185191_ _g185192_)))))
-                          (_%loop184328%_
-                           (let ((_%next-probe184351%_
-                                  (fx+ _%start184324%_
-                                       _%i184333%_
-                                       (let ((_g185194_ _%i184333%_)
-                                             (_g185195_ _%i184333%_))
-                                         (let ((_g185196_
-                                                (##fx*? _g185194_ _g185195_)))
-                                           (if _g185196_
-                                               _g185196_
-                                               (fx* _g185194_ _g185195_)))))))
-                             (fxmodulo _%next-probe184351%_ _%size184318%_))
-                           (let ((_g185197_ _%i184333%_) (_g185198_ '1))
-                             (let ((_g185199_ (##fx+? _g185197_ _g185198_)))
-                               (if _g185199_
-                                   _g185199_
-                                   (fx+ _g185197_ _g185198_))))
-                           _%deleted184335%_))))))))))
+                           _%table184551%_
+                           (let ((_g185434_ _%probe184570%_) (_g185435_ '1))
+                             (let ((_g185436_ (##fx+? _g185434_ _g185435_)))
+                               (if _g185436_
+                                   _g185436_
+                                   (fx+ _g185434_ _g185435_)))))
+                          (_%loop184567%_
+                           (let ((_%next-probe184590%_
+                                  (fx+ _%start184563%_
+                                       _%i184572%_
+                                       (let ((_g185437_ _%i184572%_)
+                                             (_g185438_ _%i184572%_))
+                                         (let ((_g185439_
+                                                (##fx*? _g185437_ _g185438_)))
+                                           (if _g185439_
+                                               _g185439_
+                                               (fx* _g185437_ _g185438_)))))))
+                             (fxmodulo _%next-probe184590%_ _%size184557%_))
+                           (let ((_g185440_ _%i184572%_) (_g185441_ '1))
+                             (let ((_g185442_ (##fx+? _g185440_ _g185441_)))
+                               (if _g185442_
+                                   _g185442_
+                                   (fx+ _g185440_ _g185441_))))
+                           _%deleted184574%_))))))))))
   (define eq-table-ref/lock
-    (lambda (_%tab184279%_ _%key184280%_ _%default184281%_)
-      (let ((_%lock184283%_ (&raw-table-lock _%tab184279%_)))
+    (lambda (_%tab184518%_ _%key184519%_ _%default184520%_)
+      (let ((_%lock184522%_ (&raw-table-lock _%tab184518%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again184288%_ ((_%spin184291%_ '0))
-            (if (##fx= (##vector-cas! _%lock184283%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184283%_ '1 (current-thread))
-                (if (##fx< _%spin184291%_ '10)
+          (let _%again184527%_ ((_%spin184530%_ '0))
+            (if (##fx= (##vector-cas! _%lock184522%_ '0 '1 '0) '0)
+                (##vector-set! _%lock184522%_ '1 (current-thread))
+                (if (##fx< _%spin184530%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again184288%_ (##fx+ _%spin184291%_ '1)))
-                    (let ((_%owner184297%_ (##vector-ref _%lock184283%_ '1)))
-                      (if (eq? _%owner184297%_ (macro-current-thread))
+                      (_%again184527%_ (##fx+ _%spin184530%_ '1)))
+                    (let ((_%owner184536%_ (##vector-ref _%lock184522%_ '1)))
+                      (if (eq? _%owner184536%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184297%_)
-                              (let () (##thread-yield!) (_%again184288%_ '0))
+                          (if (macro-thread-end-condvar _%owner184536%_)
+                              (let () (##thread-yield!) (_%again184527%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r184303%_
-               (eq-table-ref _%tab184279%_ _%key184280%_ _%default184281%_)))
+        (let ((_%$r184542%_
+               (eq-table-ref _%tab184518%_ _%key184519%_ _%default184520%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock184283%_ '1 '#f)
-              (##vector-cas! _%lock184283%_ '0 '0 '1)))
-          _%$r184303%_))))
+              (##vector-set! _%lock184522%_ '1 '#f)
+              (##vector-cas! _%lock184522%_ '0 '0 '1)))
+          _%$r184542%_))))
   (define __eq-table-set!
-    (lambda (_%tab184231%_ _%key184232%_ _%value184233%_)
-      (let ((_%table184235%_ (&raw-table-table _%tab184231%_))
-            (_%seed184236%_ (&raw-table-seed _%tab184231%_)))
-        (let* ((_%h184238%_ (fxxor (eq-hash _%key184232%_) _%seed184236%_))
-               (_%size184241%_ (vector-length _%table184235%_))
-               (_%entries184244%_ (##fxquotient _%size184241%_ '2))
-               (_%start184247%_
+    (lambda (_%tab184470%_ _%key184471%_ _%value184472%_)
+      (let ((_%table184474%_ (&raw-table-table _%tab184470%_))
+            (_%seed184475%_ (&raw-table-seed _%tab184470%_)))
+        (let* ((_%h184477%_ (fxxor (eq-hash _%key184471%_) _%seed184475%_))
+               (_%size184480%_ (vector-length _%table184474%_))
+               (_%entries184483%_ (##fxquotient _%size184480%_ '2))
+               (_%start184486%_
                 (fxarithmetic-shift-left
-                 (fxmodulo _%h184238%_ _%entries184244%_)
+                 (fxmodulo _%h184477%_ _%entries184483%_)
                  '1)))
-          (let _%loop184251%_ ((_%probe184254%_ _%start184247%_)
-                               (_%i184256%_ '1)
-                               (_%deleted184258%_ '#f))
-            (let ((_%k184261%_ (vector-ref _%table184235%_ _%probe184254%_)))
-              (if (eq? _%k184261%_ (macro-unused-obj))
-                  (if _%deleted184258%_
+          (let _%loop184490%_ ((_%probe184493%_ _%start184486%_)
+                               (_%i184495%_ '1)
+                               (_%deleted184497%_ '#f))
+            (let ((_%k184500%_ (vector-ref _%table184474%_ _%probe184493%_)))
+              (if (eq? _%k184500%_ (macro-unused-obj))
+                  (if _%deleted184497%_
                       (begin
                         (vector-set!
-                         _%table184235%_
-                         _%deleted184258%_
-                         _%key184232%_)
+                         _%table184474%_
+                         _%deleted184497%_
+                         _%key184471%_)
                         (vector-set!
-                         _%table184235%_
-                         (fx+ _%deleted184258%_ '1)
-                         _%value184233%_)
+                         _%table184474%_
+                         (fx+ _%deleted184497%_ '1)
+                         _%value184472%_)
                         (&raw-table-count-set!
-                         _%tab184231%_
-                         (let ((_g185202_ (&raw-table-count _%tab184231%_))
-                               (_g185203_ '1))
-                           (let ((_g185204_ (##fx+? _g185202_ _g185203_)))
-                             (if _g185204_
-                                 _g185204_
-                                 (fx+ _g185202_ _g185203_))))))
+                         _%tab184470%_
+                         (let ((_g185445_ (&raw-table-count _%tab184470%_))
+                               (_g185446_ '1))
+                           (let ((_g185447_ (##fx+? _g185445_ _g185446_)))
+                             (if _g185447_
+                                 _g185447_
+                                 (fx+ _g185445_ _g185446_))))))
                       (begin
                         (vector-set!
-                         _%table184235%_
-                         _%probe184254%_
-                         _%key184232%_)
+                         _%table184474%_
+                         _%probe184493%_
+                         _%key184471%_)
                         (vector-set!
-                         _%table184235%_
-                         (let ((_g185205_ _%probe184254%_) (_g185206_ '1))
-                           (let ((_g185207_ (##fx+? _g185205_ _g185206_)))
-                             (if _g185207_
-                                 _g185207_
-                                 (fx+ _g185205_ _g185206_))))
-                         _%value184233%_)
+                         _%table184474%_
+                         (let ((_g185448_ _%probe184493%_) (_g185449_ '1))
+                           (let ((_g185450_ (##fx+? _g185448_ _g185449_)))
+                             (if _g185450_
+                                 _g185450_
+                                 (fx+ _g185448_ _g185449_))))
+                         _%value184472%_)
                         (let ()
                           (&raw-table-free-set!
-                           _%tab184231%_
-                           (let ((_g185209_ (&raw-table-free _%tab184231%_))
-                                 (_g185210_ '1))
-                             (let ((_g185211_ (##fx-? _g185209_ _g185210_)))
-                               (if _g185211_
-                                   _g185211_
-                                   (fx- _g185209_ _g185210_)))))
+                           _%tab184470%_
+                           (let ((_g185452_ (&raw-table-free _%tab184470%_))
+                                 (_g185453_ '1))
+                             (let ((_g185454_ (##fx-? _g185452_ _g185453_)))
+                               (if _g185454_
+                                   _g185454_
+                                   (fx- _g185452_ _g185453_)))))
                           (&raw-table-count-set!
-                           _%tab184231%_
-                           (let ((_g185213_ (&raw-table-count _%tab184231%_))
-                                 (_g185214_ '1))
-                             (let ((_g185215_ (##fx+? _g185213_ _g185214_)))
-                               (if _g185215_
-                                   _g185215_
-                                   (fx+ _g185213_ _g185214_))))))))
-                  (if (eq? _%k184261%_ (macro-deleted-obj))
-                      (_%loop184251%_
-                       (let ((_%next-probe184268%_
-                              (fx+ _%start184247%_
-                                   _%i184256%_
-                                   (let ((_g185216_ _%i184256%_)
-                                         (_g185217_ _%i184256%_))
-                                     (let ((_g185218_
-                                            (##fx*? _g185216_ _g185217_)))
-                                       (if _g185218_
-                                           _g185218_
-                                           (fx* _g185216_ _g185217_)))))))
-                         (fxmodulo _%next-probe184268%_ _%size184241%_))
-                       (let ((_g185219_ _%i184256%_) (_g185220_ '1))
-                         (let ((_g185221_ (##fx+? _g185219_ _g185220_)))
-                           (if _g185221_ _g185221_ (fx+ _g185219_ _g185220_))))
-                       (let ((_%$e184271%_ _%deleted184258%_))
-                         (if _%$e184271%_ _%$e184271%_ _%probe184254%_)))
-                      (if (eq? _%key184232%_ _%k184261%_)
+                           _%tab184470%_
+                           (let ((_g185456_ (&raw-table-count _%tab184470%_))
+                                 (_g185457_ '1))
+                             (let ((_g185458_ (##fx+? _g185456_ _g185457_)))
+                               (if _g185458_
+                                   _g185458_
+                                   (fx+ _g185456_ _g185457_))))))))
+                  (if (eq? _%k184500%_ (macro-deleted-obj))
+                      (_%loop184490%_
+                       (let ((_%next-probe184507%_
+                              (fx+ _%start184486%_
+                                   _%i184495%_
+                                   (let ((_g185459_ _%i184495%_)
+                                         (_g185460_ _%i184495%_))
+                                     (let ((_g185461_
+                                            (##fx*? _g185459_ _g185460_)))
+                                       (if _g185461_
+                                           _g185461_
+                                           (fx* _g185459_ _g185460_)))))))
+                         (fxmodulo _%next-probe184507%_ _%size184480%_))
+                       (let ((_g185462_ _%i184495%_) (_g185463_ '1))
+                         (let ((_g185464_ (##fx+? _g185462_ _g185463_)))
+                           (if _g185464_ _g185464_ (fx+ _g185462_ _g185463_))))
+                       (let ((_%$e184510%_ _%deleted184497%_))
+                         (if _%$e184510%_ _%$e184510%_ _%probe184493%_)))
+                      (if (eq? _%key184471%_ _%k184500%_)
                           (let ()
                             (vector-set!
-                             _%table184235%_
-                             _%probe184254%_
-                             _%key184232%_)
+                             _%table184474%_
+                             _%probe184493%_
+                             _%key184471%_)
                             (vector-set!
-                             _%table184235%_
-                             (let ((_g185222_ _%probe184254%_) (_g185223_ '1))
-                               (let ((_g185224_ (##fx+? _g185222_ _g185223_)))
-                                 (if _g185224_
-                                     _g185224_
-                                     (fx+ _g185222_ _g185223_))))
-                             _%value184233%_))
-                          (_%loop184251%_
-                           (let ((_%next-probe184276%_
-                                  (fx+ _%start184247%_
-                                       _%i184256%_
-                                       (let ((_g185225_ _%i184256%_)
-                                             (_g185226_ _%i184256%_))
-                                         (let ((_g185227_
-                                                (##fx*? _g185225_ _g185226_)))
-                                           (if _g185227_
-                                               _g185227_
-                                               (fx* _g185225_ _g185226_)))))))
-                             (fxmodulo _%next-probe184276%_ _%size184241%_))
-                           (let ((_g185228_ _%i184256%_) (_g185229_ '1))
-                             (let ((_g185230_ (##fx+? _g185228_ _g185229_)))
-                               (if _g185230_
-                                   _g185230_
-                                   (fx+ _g185228_ _g185229_))))
-                           _%deleted184258%_))))))))))
+                             _%table184474%_
+                             (let ((_g185465_ _%probe184493%_) (_g185466_ '1))
+                               (let ((_g185467_ (##fx+? _g185465_ _g185466_)))
+                                 (if _g185467_
+                                     _g185467_
+                                     (fx+ _g185465_ _g185466_))))
+                             _%value184472%_))
+                          (_%loop184490%_
+                           (let ((_%next-probe184515%_
+                                  (fx+ _%start184486%_
+                                       _%i184495%_
+                                       (let ((_g185468_ _%i184495%_)
+                                             (_g185469_ _%i184495%_))
+                                         (let ((_g185470_
+                                                (##fx*? _g185468_ _g185469_)))
+                                           (if _g185470_
+                                               _g185470_
+                                               (fx* _g185468_ _g185469_)))))))
+                             (fxmodulo _%next-probe184515%_ _%size184480%_))
+                           (let ((_g185471_ _%i184495%_) (_g185472_ '1))
+                             (let ((_g185473_ (##fx+? _g185471_ _g185472_)))
+                               (if _g185473_
+                                   _g185473_
+                                   (fx+ _g185471_ _g185472_))))
+                           _%deleted184497%_))))))))))
   (define eq-table-set!
-    (lambda (_%tab184227%_ _%key184228%_ _%value184229%_)
-      (if (##fx< (&raw-table-free _%tab184227%_)
+    (lambda (_%tab184466%_ _%key184467%_ _%value184468%_)
+      (if (##fx< (&raw-table-free _%tab184466%_)
                  (##fxquotient
-                  (vector-length (&raw-table-table _%tab184227%_))
+                  (vector-length (&raw-table-table _%tab184466%_))
                   '4))
-          (__raw-table-rehash! _%tab184227%_)
+          (__raw-table-rehash! _%tab184466%_)
           '#!void)
-      (__eq-table-set! _%tab184227%_ _%key184228%_ _%value184229%_)))
+      (__eq-table-set! _%tab184466%_ _%key184467%_ _%value184468%_)))
   (define eq-table-set!/lock
-    (lambda (_%tab184197%_ _%key184198%_ _%value184199%_)
-      (let ((_%lock184202%_ (&raw-table-lock _%tab184197%_)))
+    (lambda (_%tab184436%_ _%key184437%_ _%value184438%_)
+      (let ((_%lock184441%_ (&raw-table-lock _%tab184436%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again184207%_ ((_%spin184210%_ '0))
-            (if (##fx= (##vector-cas! _%lock184202%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184202%_ '1 (current-thread))
-                (if (##fx< _%spin184210%_ '10)
+          (let _%again184446%_ ((_%spin184449%_ '0))
+            (if (##fx= (##vector-cas! _%lock184441%_ '0 '1 '0) '0)
+                (##vector-set! _%lock184441%_ '1 (current-thread))
+                (if (##fx< _%spin184449%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again184207%_ (##fx+ _%spin184210%_ '1)))
-                    (let ((_%owner184216%_ (##vector-ref _%lock184202%_ '1)))
-                      (if (eq? _%owner184216%_ (macro-current-thread))
+                      (_%again184446%_ (##fx+ _%spin184449%_ '1)))
+                    (let ((_%owner184455%_ (##vector-ref _%lock184441%_ '1)))
+                      (if (eq? _%owner184455%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184216%_)
-                              (let () (##thread-yield!) (_%again184207%_ '0))
+                          (if (macro-thread-end-condvar _%owner184455%_)
+                              (let () (##thread-yield!) (_%again184446%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r184222%_
-               (eq-table-set! _%tab184197%_ _%key184198%_ _%value184199%_)))
+        (let ((_%$r184461%_
+               (eq-table-set! _%tab184436%_ _%key184437%_ _%value184438%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock184202%_ '1 '#f)
-              (##vector-cas! _%lock184202%_ '0 '0 '1)))
-          _%$r184222%_))))
+              (##vector-set! _%lock184441%_ '1 '#f)
+              (##vector-cas! _%lock184441%_ '0 '0 '1)))
+          _%$r184461%_))))
   (define __eq-table-update!
-    (lambda (_%tab184138%_
-             _%key184139%_
-             _%eq-table-update!184140%_
-             _%default184141%_)
-      (let ((_%table184143%_ (&raw-table-table _%tab184138%_))
-            (_%seed184144%_ (&raw-table-seed _%tab184138%_)))
-        (let* ((_%h184146%_ (fxxor (eq-hash _%key184139%_) _%seed184144%_))
-               (_%size184149%_ (vector-length _%table184143%_))
-               (_%entries184152%_ (##fxquotient _%size184149%_ '2))
-               (_%start184155%_
+    (lambda (_%tab184377%_
+             _%key184378%_
+             _%eq-table-update!184379%_
+             _%default184380%_)
+      (let ((_%table184382%_ (&raw-table-table _%tab184377%_))
+            (_%seed184383%_ (&raw-table-seed _%tab184377%_)))
+        (let* ((_%h184385%_ (fxxor (eq-hash _%key184378%_) _%seed184383%_))
+               (_%size184388%_ (vector-length _%table184382%_))
+               (_%entries184391%_ (##fxquotient _%size184388%_ '2))
+               (_%start184394%_
                 (fxarithmetic-shift-left
-                 (fxmodulo _%h184146%_ _%entries184152%_)
+                 (fxmodulo _%h184385%_ _%entries184391%_)
                  '1)))
-          (let _%loop184159%_ ((_%probe184162%_ _%start184155%_)
-                               (_%i184164%_ '1)
-                               (_%deleted184166%_ '#f))
-            (let ((_%k184169%_ (vector-ref _%table184143%_ _%probe184162%_)))
-              (if (eq? _%k184169%_ (macro-unused-obj))
-                  (let ((_%value184176%_
-                         (_%eq-table-update!184140%_ _%default184141%_))
-                        (_%slot184178%_
-                         (let ((_%$e184173%_ _%deleted184166%_))
-                           (if _%$e184173%_ _%$e184173%_ _%probe184162%_))))
-                    (vector-set! _%table184143%_ _%slot184178%_ _%key184139%_)
+          (let _%loop184398%_ ((_%probe184401%_ _%start184394%_)
+                               (_%i184403%_ '1)
+                               (_%deleted184405%_ '#f))
+            (let ((_%k184408%_ (vector-ref _%table184382%_ _%probe184401%_)))
+              (if (eq? _%k184408%_ (macro-unused-obj))
+                  (let ((_%value184415%_
+                         (_%eq-table-update!184379%_ _%default184380%_))
+                        (_%slot184417%_
+                         (let ((_%$e184412%_ _%deleted184405%_))
+                           (if _%$e184412%_ _%$e184412%_ _%probe184401%_))))
+                    (vector-set! _%table184382%_ _%slot184417%_ _%key184378%_)
                     (vector-set!
-                     _%table184143%_
-                     (fx+ _%slot184178%_ '1)
-                     _%value184176%_)
-                    (if _%deleted184166%_
+                     _%table184382%_
+                     (fx+ _%slot184417%_ '1)
+                     _%value184415%_)
+                    (if _%deleted184405%_
                         (&raw-table-count-set!
-                         _%tab184138%_
-                         (let ((_g185234_ (&raw-table-count _%tab184138%_))
-                               (_g185235_ '1))
-                           (let ((_g185236_ (##fx+? _g185234_ _g185235_)))
-                             (if _g185236_
-                                 _g185236_
-                                 (fx+ _g185234_ _g185235_)))))
+                         _%tab184377%_
+                         (let ((_g185477_ (&raw-table-count _%tab184377%_))
+                               (_g185478_ '1))
+                           (let ((_g185479_ (##fx+? _g185477_ _g185478_)))
+                             (if _g185479_
+                                 _g185479_
+                                 (fx+ _g185477_ _g185478_)))))
                         (let ()
                           (&raw-table-free-set!
-                           _%tab184138%_
-                           (let ((_g185238_ (&raw-table-free _%tab184138%_))
-                                 (_g185239_ '1))
-                             (let ((_g185240_ (##fx-? _g185238_ _g185239_)))
-                               (if _g185240_
-                                   _g185240_
-                                   (fx- _g185238_ _g185239_)))))
-                          (&raw-table-count-set!
-                           _%tab184138%_
-                           (let ((_g185242_ (&raw-table-count _%tab184138%_))
-                                 (_g185243_ '1))
-                             (let ((_g185244_ (##fx+? _g185242_ _g185243_)))
-                               (if _g185244_
-                                   _g185244_
-                                   (fx+ _g185242_ _g185243_))))))))
-                  (if (eq? _%k184169%_ (macro-deleted-obj))
-                      (_%loop184159%_
-                       (let ((_%next-probe184184%_
-                              (fx+ _%start184155%_
-                                   _%i184164%_
-                                   (let ((_g185245_ _%i184164%_)
-                                         (_g185246_ _%i184164%_))
-                                     (let ((_g185247_
-                                            (##fx*? _g185245_ _g185246_)))
-                                       (if _g185247_
-                                           _g185247_
-                                           (fx* _g185245_ _g185246_)))))))
-                         (fxmodulo _%next-probe184184%_ _%size184149%_))
-                       (let ((_g185248_ _%i184164%_) (_g185249_ '1))
-                         (let ((_g185250_ (##fx+? _g185248_ _g185249_)))
-                           (if _g185250_ _g185250_ (fx+ _g185248_ _g185249_))))
-                       (let ((_%$e184187%_ _%deleted184166%_))
-                         (if _%$e184187%_ _%$e184187%_ _%probe184162%_)))
-                      (if (eq? _%key184139%_ _%k184169%_)
-                          (let ((_%value184191%_
-                                 (_%eq-table-update!184140%_
-                                  (vector-ref
-                                   _%table184143%_
-                                   (let ((_g185251_ _%probe184162%_)
-                                         (_g185252_ '1))
-                                     (let ((_g185253_
-                                            (##fx+? _g185251_ _g185252_)))
-                                       (if _g185253_
-                                           _g185253_
-                                           (fx+ _g185251_ _g185252_))))))))
-                            (vector-set!
-                             _%table184143%_
-                             _%probe184162%_
-                             _%key184139%_)
-                            (vector-set!
-                             _%table184143%_
-                             (let ((_g185254_ _%probe184162%_) (_g185255_ '1))
-                               (let ((_g185256_ (##fx+? _g185254_ _g185255_)))
-                                 (if _g185256_
-                                     _g185256_
-                                     (fx+ _g185254_ _g185255_))))
-                             _%value184191%_))
-                          (_%loop184159%_
-                           (let ((_%next-probe184194%_
-                                  (fx+ _%start184155%_
-                                       _%i184164%_
-                                       (let ((_g185257_ _%i184164%_)
-                                             (_g185258_ _%i184164%_))
-                                         (let ((_g185259_
-                                                (##fx*? _g185257_ _g185258_)))
-                                           (if _g185259_
-                                               _g185259_
-                                               (fx* _g185257_ _g185258_)))))))
-                             (fxmodulo _%next-probe184194%_ _%size184149%_))
-                           (let ((_g185260_ _%i184164%_) (_g185261_ '1))
-                             (let ((_g185262_ (##fx+? _g185260_ _g185261_)))
-                               (if _g185262_
-                                   _g185262_
-                                   (fx+ _g185260_ _g185261_))))
-                           _%deleted184166%_))))))))))
-  (define eq-table-update!
-    (lambda (_%tab184133%_
-             _%key184134%_
-             _%eq-table-update!184135%_
-             _%default184136%_)
-      (if (##fx< (&raw-table-free _%tab184133%_)
-                 (##fxquotient
-                  (vector-length (&raw-table-table _%tab184133%_))
-                  '4))
-          (__raw-table-rehash! _%tab184133%_)
-          '#!void)
-      (__eq-table-update!
-       _%tab184133%_
-       _%key184134%_
-       _%eq-table-update!184135%_
-       _%default184136%_)))
-  (define eq-table-update!/lock
-    (lambda (_%tab184102%_
-             _%key184103%_
-             _%eq-table-update!184104%_
-             _%default184105%_)
-      (let ((_%lock184108%_ (&raw-table-lock _%tab184102%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again184113%_ ((_%spin184116%_ '0))
-            (if (##fx= (##vector-cas! _%lock184108%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184108%_ '1 (current-thread))
-                (if (##fx< _%spin184116%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again184113%_ (##fx+ _%spin184116%_ '1)))
-                    (let ((_%owner184122%_ (##vector-ref _%lock184108%_ '1)))
-                      (if (eq? _%owner184122%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184122%_)
-                              (let () (##thread-yield!) (_%again184113%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r184128%_
-               (_%eq-table-update!184104%_
-                _%tab184102%_
-                _%key184103%_
-                _%eq-table-update!184104%_
-                _%default184105%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock184108%_ '1 '#f)
-              (##vector-cas! _%lock184108%_ '0 '0 '1)))
-          _%$r184128%_))))
-  (define eq-table-delete!
-    (lambda (_%tab184059%_ _%key184060%_)
-      (let ((_%table184062%_ (&raw-table-table _%tab184059%_))
-            (_%seed184064%_ (&raw-table-seed _%tab184059%_)))
-        (let* ((_%h184067%_ (fxxor (eq-hash _%key184060%_) _%seed184064%_))
-               (_%size184070%_ (vector-length _%table184062%_))
-               (_%entries184073%_ (##fxquotient _%size184070%_ '2))
-               (_%start184076%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h184067%_ _%entries184073%_)
-                 '1)))
-          (let _%loop184080%_ ((_%probe184083%_ _%start184076%_)
-                               (_%i184085%_ '1))
-            (let ((_%k184088%_ (vector-ref _%table184062%_ _%probe184083%_)))
-              (if (eq? _%k184088%_ (macro-unused-obj))
-                  '#!void
-                  (if (eq? _%k184088%_ (macro-deleted-obj))
-                      (_%loop184080%_
-                       (let ((_%next-probe184093%_
-                              (fx+ _%start184076%_
-                                   _%i184085%_
-                                   (let ((_g185265_ _%i184085%_)
-                                         (_g185266_ _%i184085%_))
-                                     (let ((_g185267_
-                                            (##fx*? _g185265_ _g185266_)))
-                                       (if _g185267_
-                                           _g185267_
-                                           (fx* _g185265_ _g185266_)))))))
-                         (fxmodulo _%next-probe184093%_ _%size184070%_))
-                       (let ((_g185268_ _%i184085%_) (_g185269_ '1))
-                         (let ((_g185270_ (##fx+? _g185268_ _g185269_)))
-                           (if _g185270_
-                               _g185270_
-                               (fx+ _g185268_ _g185269_)))))
-                      (if (eq? _%key184060%_ _%k184088%_)
-                          (let ()
-                            (vector-set!
-                             _%table184062%_
-                             _%probe184083%_
-                             (macro-deleted-obj))
-                            (vector-set!
-                             _%table184062%_
-                             (let ((_g185271_ _%probe184083%_) (_g185272_ '1))
-                               (let ((_g185273_ (##fx+? _g185271_ _g185272_)))
-                                 (if _g185273_
-                                     _g185273_
-                                     (fx+ _g185271_ _g185272_))))
-                             (macro-absent-obj))
-                            (&raw-table-count-set!
-                             _%tab184059%_
-                             (let ((_g185275_ (&raw-table-count _%tab184059%_))
-                                   (_g185276_ '1))
-                               (let ((_g185277_ (##fx-? _g185275_ _g185276_)))
-                                 (if _g185277_
-                                     _g185277_
-                                     (fx- _g185275_ _g185276_))))))
-                          (_%loop184080%_
-                           (let ((_%next-probe184099%_
-                                  (fx+ _%start184076%_
-                                       _%i184085%_
-                                       (let ((_g185278_ _%i184085%_)
-                                             (_g185279_ _%i184085%_))
-                                         (let ((_g185280_
-                                                (##fx*? _g185278_ _g185279_)))
-                                           (if _g185280_
-                                               _g185280_
-                                               (fx* _g185278_ _g185279_)))))))
-                             (fxmodulo _%next-probe184099%_ _%size184070%_))
-                           (let ((_g185281_ _%i184085%_) (_g185282_ '1))
-                             (let ((_g185283_ (##fx+? _g185281_ _g185282_)))
-                               (if _g185283_
-                                   _g185283_
-                                   (fx+ _g185281_ _g185282_))))))))))))))
-  (define eq-table-delete!/lock
-    (lambda (_%tab184029%_ _%key184031%_)
-      (let ((_%lock184034%_ (&raw-table-lock _%tab184029%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again184039%_ ((_%spin184042%_ '0))
-            (if (##fx= (##vector-cas! _%lock184034%_ '0 '1 '0) '0)
-                (##vector-set! _%lock184034%_ '1 (current-thread))
-                (if (##fx< _%spin184042%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again184039%_ (##fx+ _%spin184042%_ '1)))
-                    (let ((_%owner184048%_ (##vector-ref _%lock184034%_ '1)))
-                      (if (eq? _%owner184048%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner184048%_)
-                              (let () (##thread-yield!) (_%again184039%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r184054%_ (eq-table-delete! _%tab184029%_ _%key184031%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock184034%_ '1 '#f)
-              (##vector-cas! _%lock184034%_ '0 '0 '1)))
-          _%$r184054%_))))
-  (define make-eqv-table__%
-    (lambda (_%size-hint184011%_ _%seed184012%_)
-      (make-raw-table__1 _%size-hint184011%_ eqv-hash eqv? _%seed184012%_)))
-  (define make-eqv-table__0
-    (lambda ()
-      (let* ((_%size-hint184018%_ '#f) (_%seed184020%_ '0))
-        (make-eqv-table__% _%size-hint184018%_ _%seed184020%_))))
-  (define make-eqv-table__1
-    (lambda (_%size-hint184022%_)
-      (let ((_%seed184024%_ '0))
-        (make-eqv-table__% _%size-hint184022%_ _%seed184024%_))))
-  (define make-eqv-table
-    (lambda (#!optional
-             (_g185699_ '#!missing-argument)
-             (_g185700_ '#!missing-argument))
-      (cond ((##eq? _g185699_ '#!missing-argument) (make-eqv-table__0))
-            ((##eq? _g185700_ '#!missing-argument)
-             (make-eqv-table__1 _g185699_))
-            (else (make-eqv-table__% _g185699_ _g185700_)))))
-  (define make-eqv-table/lock__%
-    (lambda (_%size-hint183991%_ _%seed183993%_)
-      (make-raw-table/lock__%
-       _%size-hint183991%_
-       eqv-hash
-       eqv?
-       _%seed183993%_)))
-  (define make-eqv-table/lock__0
-    (lambda ()
-      (let* ((_%size-hint183999%_ '#f) (_%seed184001%_ '0))
-        (make-eqv-table/lock__% _%size-hint183999%_ _%seed184001%_))))
-  (define make-eqv-table/lock__1
-    (lambda (_%size-hint184003%_)
-      (let ((_%seed184005%_ '0))
-        (make-eqv-table/lock__% _%size-hint184003%_ _%seed184005%_))))
-  (define make-eqv-table/lock
-    (lambda (#!optional
-             (_g185701_ '#!missing-argument)
-             (_g185702_ '#!missing-argument))
-      (cond ((##eq? _g185701_ '#!missing-argument) (make-eqv-table/lock__0))
-            ((##eq? _g185702_ '#!missing-argument)
-             (make-eqv-table/lock__1 _g185701_))
-            (else (make-eqv-table/lock__% _g185701_ _g185702_)))))
-  (define eqv-table-ref
-    (lambda (_%tab183944%_ _%key183945%_ _%default183946%_)
-      (let ((_%table183948%_ (&raw-table-table _%tab183944%_))
-            (_%seed183949%_ (&raw-table-seed _%tab183944%_)))
-        (let* ((_%h183951%_ (fxxor (eqv-hash _%key183945%_) _%seed183949%_))
-               (_%size183954%_ (vector-length _%table183948%_))
-               (_%entries183957%_ (##fxquotient _%size183954%_ '2))
-               (_%start183960%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183951%_ _%entries183957%_)
-                 '1)))
-          (let _%loop183964%_ ((_%probe183967%_ _%start183960%_)
-                               (_%i183969%_ '1)
-                               (_%deleted183971%_ '#f))
-            (let ((_%k183974%_ (vector-ref _%table183948%_ _%probe183967%_)))
-              (if (eq? _%k183974%_ (macro-unused-obj))
-                  _%default183946%_
-                  (if (eq? _%k183974%_ (macro-deleted-obj))
-                      (_%loop183964%_
-                       (let ((_%next-probe183979%_
-                              (fx+ _%start183960%_
-                                   _%i183969%_
-                                   (let ((_g185285_ _%i183969%_)
-                                         (_g185286_ _%i183969%_))
-                                     (let ((_g185287_
-                                            (##fx*? _g185285_ _g185286_)))
-                                       (if _g185287_
-                                           _g185287_
-                                           (fx* _g185285_ _g185286_)))))))
-                         (fxmodulo _%next-probe183979%_ _%size183954%_))
-                       (let ((_g185288_ _%i183969%_) (_g185289_ '1))
-                         (let ((_g185290_ (##fx+? _g185288_ _g185289_)))
-                           (if _g185290_ _g185290_ (fx+ _g185288_ _g185289_))))
-                       (let ((_%$e183982%_ _%deleted183971%_))
-                         (if _%$e183982%_ _%$e183982%_ _%probe183967%_)))
-                      (if (eqv? _%key183945%_ _%k183974%_)
-                          (vector-ref
-                           _%table183948%_
-                           (let ((_g185291_ _%probe183967%_) (_g185292_ '1))
-                             (let ((_g185293_ (##fx+? _g185291_ _g185292_)))
-                               (if _g185293_
-                                   _g185293_
-                                   (fx+ _g185291_ _g185292_)))))
-                          (_%loop183964%_
-                           (let ((_%next-probe183987%_
-                                  (fx+ _%start183960%_
-                                       _%i183969%_
-                                       (let ((_g185294_ _%i183969%_)
-                                             (_g185295_ _%i183969%_))
-                                         (let ((_g185296_
-                                                (##fx*? _g185294_ _g185295_)))
-                                           (if _g185296_
-                                               _g185296_
-                                               (fx* _g185294_ _g185295_)))))))
-                             (fxmodulo _%next-probe183987%_ _%size183954%_))
-                           (let ((_g185297_ _%i183969%_) (_g185298_ '1))
-                             (let ((_g185299_ (##fx+? _g185297_ _g185298_)))
-                               (if _g185299_
-                                   _g185299_
-                                   (fx+ _g185297_ _g185298_))))
-                           _%deleted183971%_))))))))))
-  (define eqv-table-ref/lock
-    (lambda (_%tab183915%_ _%key183916%_ _%default183917%_)
-      (let ((_%lock183919%_ (&raw-table-lock _%tab183915%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again183924%_ ((_%spin183927%_ '0))
-            (if (##fx= (##vector-cas! _%lock183919%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183919%_ '1 (current-thread))
-                (if (##fx< _%spin183927%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again183924%_ (##fx+ _%spin183927%_ '1)))
-                    (let ((_%owner183933%_ (##vector-ref _%lock183919%_ '1)))
-                      (if (eq? _%owner183933%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183933%_)
-                              (let () (##thread-yield!) (_%again183924%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r183939%_
-               (eqv-table-ref _%tab183915%_ _%key183916%_ _%default183917%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock183919%_ '1 '#f)
-              (##vector-cas! _%lock183919%_ '0 '0 '1)))
-          _%$r183939%_))))
-  (define __eqv-table-set!
-    (lambda (_%tab183867%_ _%key183868%_ _%value183869%_)
-      (let ((_%table183871%_ (&raw-table-table _%tab183867%_))
-            (_%seed183872%_ (&raw-table-seed _%tab183867%_)))
-        (let* ((_%h183874%_ (fxxor (eqv-hash _%key183868%_) _%seed183872%_))
-               (_%size183877%_ (vector-length _%table183871%_))
-               (_%entries183880%_ (##fxquotient _%size183877%_ '2))
-               (_%start183883%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183874%_ _%entries183880%_)
-                 '1)))
-          (let _%loop183887%_ ((_%probe183890%_ _%start183883%_)
-                               (_%i183892%_ '1)
-                               (_%deleted183894%_ '#f))
-            (let ((_%k183897%_ (vector-ref _%table183871%_ _%probe183890%_)))
-              (if (eq? _%k183897%_ (macro-unused-obj))
-                  (if _%deleted183894%_
-                      (begin
-                        (vector-set!
-                         _%table183871%_
-                         _%deleted183894%_
-                         _%key183868%_)
-                        (vector-set!
-                         _%table183871%_
-                         (fx+ _%deleted183894%_ '1)
-                         _%value183869%_)
-                        (&raw-table-count-set!
-                         _%tab183867%_
-                         (let ((_g185302_ (&raw-table-count _%tab183867%_))
-                               (_g185303_ '1))
-                           (let ((_g185304_ (##fx+? _g185302_ _g185303_)))
-                             (if _g185304_
-                                 _g185304_
-                                 (fx+ _g185302_ _g185303_))))))
-                      (begin
-                        (vector-set!
-                         _%table183871%_
-                         _%probe183890%_
-                         _%key183868%_)
-                        (vector-set!
-                         _%table183871%_
-                         (let ((_g185305_ _%probe183890%_) (_g185306_ '1))
-                           (let ((_g185307_ (##fx+? _g185305_ _g185306_)))
-                             (if _g185307_
-                                 _g185307_
-                                 (fx+ _g185305_ _g185306_))))
-                         _%value183869%_)
-                        (let ()
-                          (&raw-table-free-set!
-                           _%tab183867%_
-                           (let ((_g185309_ (&raw-table-free _%tab183867%_))
-                                 (_g185310_ '1))
-                             (let ((_g185311_ (##fx-? _g185309_ _g185310_)))
-                               (if _g185311_
-                                   _g185311_
-                                   (fx- _g185309_ _g185310_)))))
-                          (&raw-table-count-set!
-                           _%tab183867%_
-                           (let ((_g185313_ (&raw-table-count _%tab183867%_))
-                                 (_g185314_ '1))
-                             (let ((_g185315_ (##fx+? _g185313_ _g185314_)))
-                               (if _g185315_
-                                   _g185315_
-                                   (fx+ _g185313_ _g185314_))))))))
-                  (if (eq? _%k183897%_ (macro-deleted-obj))
-                      (_%loop183887%_
-                       (let ((_%next-probe183904%_
-                              (fx+ _%start183883%_
-                                   _%i183892%_
-                                   (let ((_g185316_ _%i183892%_)
-                                         (_g185317_ _%i183892%_))
-                                     (let ((_g185318_
-                                            (##fx*? _g185316_ _g185317_)))
-                                       (if _g185318_
-                                           _g185318_
-                                           (fx* _g185316_ _g185317_)))))))
-                         (fxmodulo _%next-probe183904%_ _%size183877%_))
-                       (let ((_g185319_ _%i183892%_) (_g185320_ '1))
-                         (let ((_g185321_ (##fx+? _g185319_ _g185320_)))
-                           (if _g185321_ _g185321_ (fx+ _g185319_ _g185320_))))
-                       (let ((_%$e183907%_ _%deleted183894%_))
-                         (if _%$e183907%_ _%$e183907%_ _%probe183890%_)))
-                      (if (eqv? _%key183868%_ _%k183897%_)
-                          (let ()
-                            (vector-set!
-                             _%table183871%_
-                             _%probe183890%_
-                             _%key183868%_)
-                            (vector-set!
-                             _%table183871%_
-                             (let ((_g185322_ _%probe183890%_) (_g185323_ '1))
-                               (let ((_g185324_ (##fx+? _g185322_ _g185323_)))
-                                 (if _g185324_
-                                     _g185324_
-                                     (fx+ _g185322_ _g185323_))))
-                             _%value183869%_))
-                          (_%loop183887%_
-                           (let ((_%next-probe183912%_
-                                  (fx+ _%start183883%_
-                                       _%i183892%_
-                                       (let ((_g185325_ _%i183892%_)
-                                             (_g185326_ _%i183892%_))
-                                         (let ((_g185327_
-                                                (##fx*? _g185325_ _g185326_)))
-                                           (if _g185327_
-                                               _g185327_
-                                               (fx* _g185325_ _g185326_)))))))
-                             (fxmodulo _%next-probe183912%_ _%size183877%_))
-                           (let ((_g185328_ _%i183892%_) (_g185329_ '1))
-                             (let ((_g185330_ (##fx+? _g185328_ _g185329_)))
-                               (if _g185330_
-                                   _g185330_
-                                   (fx+ _g185328_ _g185329_))))
-                           _%deleted183894%_))))))))))
-  (define eqv-table-set!
-    (lambda (_%tab183863%_ _%key183864%_ _%value183865%_)
-      (if (##fx< (&raw-table-free _%tab183863%_)
-                 (##fxquotient
-                  (vector-length (&raw-table-table _%tab183863%_))
-                  '4))
-          (__raw-table-rehash! _%tab183863%_)
-          '#!void)
-      (__eqv-table-set! _%tab183863%_ _%key183864%_ _%value183865%_)))
-  (define eqv-table-set!/lock
-    (lambda (_%tab183833%_ _%key183834%_ _%value183835%_)
-      (let ((_%lock183838%_ (&raw-table-lock _%tab183833%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again183843%_ ((_%spin183846%_ '0))
-            (if (##fx= (##vector-cas! _%lock183838%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183838%_ '1 (current-thread))
-                (if (##fx< _%spin183846%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again183843%_ (##fx+ _%spin183846%_ '1)))
-                    (let ((_%owner183852%_ (##vector-ref _%lock183838%_ '1)))
-                      (if (eq? _%owner183852%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183852%_)
-                              (let () (##thread-yield!) (_%again183843%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r183858%_
-               (eqv-table-set! _%tab183833%_ _%key183834%_ _%value183835%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock183838%_ '1 '#f)
-              (##vector-cas! _%lock183838%_ '0 '0 '1)))
-          _%$r183858%_))))
-  (define __eqv-table-update!
-    (lambda (_%tab183774%_
-             _%key183775%_
-             _%eqv-table-update!183776%_
-             _%default183777%_)
-      (let ((_%table183779%_ (&raw-table-table _%tab183774%_))
-            (_%seed183780%_ (&raw-table-seed _%tab183774%_)))
-        (let* ((_%h183782%_ (fxxor (eqv-hash _%key183775%_) _%seed183780%_))
-               (_%size183785%_ (vector-length _%table183779%_))
-               (_%entries183788%_ (##fxquotient _%size183785%_ '2))
-               (_%start183791%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183782%_ _%entries183788%_)
-                 '1)))
-          (let _%loop183795%_ ((_%probe183798%_ _%start183791%_)
-                               (_%i183800%_ '1)
-                               (_%deleted183802%_ '#f))
-            (let ((_%k183805%_ (vector-ref _%table183779%_ _%probe183798%_)))
-              (if (eq? _%k183805%_ (macro-unused-obj))
-                  (let ((_%value183812%_
-                         (_%eqv-table-update!183776%_ _%default183777%_))
-                        (_%slot183814%_
-                         (let ((_%$e183809%_ _%deleted183802%_))
-                           (if _%$e183809%_ _%$e183809%_ _%probe183798%_))))
-                    (vector-set! _%table183779%_ _%slot183814%_ _%key183775%_)
-                    (vector-set!
-                     _%table183779%_
-                     (fx+ _%slot183814%_ '1)
-                     _%value183812%_)
-                    (if _%deleted183802%_
-                        (&raw-table-count-set!
-                         _%tab183774%_
-                         (let ((_g185334_ (&raw-table-count _%tab183774%_))
-                               (_g185335_ '1))
-                           (let ((_g185336_ (##fx+? _g185334_ _g185335_)))
-                             (if _g185336_
-                                 _g185336_
-                                 (fx+ _g185334_ _g185335_)))))
-                        (let ()
-                          (&raw-table-free-set!
-                           _%tab183774%_
-                           (let ((_g185338_ (&raw-table-free _%tab183774%_))
-                                 (_g185339_ '1))
-                             (let ((_g185340_ (##fx-? _g185338_ _g185339_)))
-                               (if _g185340_
-                                   _g185340_
-                                   (fx- _g185338_ _g185339_)))))
-                          (&raw-table-count-set!
-                           _%tab183774%_
-                           (let ((_g185342_ (&raw-table-count _%tab183774%_))
-                                 (_g185343_ '1))
-                             (let ((_g185344_ (##fx+? _g185342_ _g185343_)))
-                               (if _g185344_
-                                   _g185344_
-                                   (fx+ _g185342_ _g185343_))))))))
-                  (if (eq? _%k183805%_ (macro-deleted-obj))
-                      (_%loop183795%_
-                       (let ((_%next-probe183820%_
-                              (fx+ _%start183791%_
-                                   _%i183800%_
-                                   (let ((_g185345_ _%i183800%_)
-                                         (_g185346_ _%i183800%_))
-                                     (let ((_g185347_
-                                            (##fx*? _g185345_ _g185346_)))
-                                       (if _g185347_
-                                           _g185347_
-                                           (fx* _g185345_ _g185346_)))))))
-                         (fxmodulo _%next-probe183820%_ _%size183785%_))
-                       (let ((_g185348_ _%i183800%_) (_g185349_ '1))
-                         (let ((_g185350_ (##fx+? _g185348_ _g185349_)))
-                           (if _g185350_ _g185350_ (fx+ _g185348_ _g185349_))))
-                       (let ((_%$e183823%_ _%deleted183802%_))
-                         (if _%$e183823%_ _%$e183823%_ _%probe183798%_)))
-                      (if (eqv? _%key183775%_ _%k183805%_)
-                          (let ((_%value183827%_
-                                 (_%eqv-table-update!183776%_
-                                  (vector-ref
-                                   _%table183779%_
-                                   (let ((_g185351_ _%probe183798%_)
-                                         (_g185352_ '1))
-                                     (let ((_g185353_
-                                            (##fx+? _g185351_ _g185352_)))
-                                       (if _g185353_
-                                           _g185353_
-                                           (fx+ _g185351_ _g185352_))))))))
-                            (vector-set!
-                             _%table183779%_
-                             _%probe183798%_
-                             _%key183775%_)
-                            (vector-set!
-                             _%table183779%_
-                             (let ((_g185354_ _%probe183798%_) (_g185355_ '1))
-                               (let ((_g185356_ (##fx+? _g185354_ _g185355_)))
-                                 (if _g185356_
-                                     _g185356_
-                                     (fx+ _g185354_ _g185355_))))
-                             _%value183827%_))
-                          (_%loop183795%_
-                           (let ((_%next-probe183830%_
-                                  (fx+ _%start183791%_
-                                       _%i183800%_
-                                       (let ((_g185357_ _%i183800%_)
-                                             (_g185358_ _%i183800%_))
-                                         (let ((_g185359_
-                                                (##fx*? _g185357_ _g185358_)))
-                                           (if _g185359_
-                                               _g185359_
-                                               (fx* _g185357_ _g185358_)))))))
-                             (fxmodulo _%next-probe183830%_ _%size183785%_))
-                           (let ((_g185360_ _%i183800%_) (_g185361_ '1))
-                             (let ((_g185362_ (##fx+? _g185360_ _g185361_)))
-                               (if _g185362_
-                                   _g185362_
-                                   (fx+ _g185360_ _g185361_))))
-                           _%deleted183802%_))))))))))
-  (define eqv-table-update!
-    (lambda (_%tab183769%_
-             _%key183770%_
-             _%eqv-table-update!183771%_
-             _%default183772%_)
-      (if (##fx< (&raw-table-free _%tab183769%_)
-                 (##fxquotient
-                  (vector-length (&raw-table-table _%tab183769%_))
-                  '4))
-          (__raw-table-rehash! _%tab183769%_)
-          '#!void)
-      (__eqv-table-update!
-       _%tab183769%_
-       _%key183770%_
-       _%eqv-table-update!183771%_
-       _%default183772%_)))
-  (define eqv-table-update!/lock
-    (lambda (_%tab183738%_
-             _%key183739%_
-             _%eqv-table-update!183740%_
-             _%default183741%_)
-      (let ((_%lock183744%_ (&raw-table-lock _%tab183738%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again183749%_ ((_%spin183752%_ '0))
-            (if (##fx= (##vector-cas! _%lock183744%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183744%_ '1 (current-thread))
-                (if (##fx< _%spin183752%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again183749%_ (##fx+ _%spin183752%_ '1)))
-                    (let ((_%owner183758%_ (##vector-ref _%lock183744%_ '1)))
-                      (if (eq? _%owner183758%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183758%_)
-                              (let () (##thread-yield!) (_%again183749%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r183764%_
-               (_%eqv-table-update!183740%_
-                _%tab183738%_
-                _%key183739%_
-                _%eqv-table-update!183740%_
-                _%default183741%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock183744%_ '1 '#f)
-              (##vector-cas! _%lock183744%_ '0 '0 '1)))
-          _%$r183764%_))))
-  (define eqv-table-delete!
-    (lambda (_%tab183695%_ _%key183696%_)
-      (let ((_%table183698%_ (&raw-table-table _%tab183695%_))
-            (_%seed183700%_ (&raw-table-seed _%tab183695%_)))
-        (let* ((_%h183703%_ (fxxor (eqv-hash _%key183696%_) _%seed183700%_))
-               (_%size183706%_ (vector-length _%table183698%_))
-               (_%entries183709%_ (##fxquotient _%size183706%_ '2))
-               (_%start183712%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183703%_ _%entries183709%_)
-                 '1)))
-          (let _%loop183716%_ ((_%probe183719%_ _%start183712%_)
-                               (_%i183721%_ '1))
-            (let ((_%k183724%_ (vector-ref _%table183698%_ _%probe183719%_)))
-              (if (eq? _%k183724%_ (macro-unused-obj))
-                  '#!void
-                  (if (eq? _%k183724%_ (macro-deleted-obj))
-                      (_%loop183716%_
-                       (let ((_%next-probe183729%_
-                              (fx+ _%start183712%_
-                                   _%i183721%_
-                                   (let ((_g185365_ _%i183721%_)
-                                         (_g185366_ _%i183721%_))
-                                     (let ((_g185367_
-                                            (##fx*? _g185365_ _g185366_)))
-                                       (if _g185367_
-                                           _g185367_
-                                           (fx* _g185365_ _g185366_)))))))
-                         (fxmodulo _%next-probe183729%_ _%size183706%_))
-                       (let ((_g185368_ _%i183721%_) (_g185369_ '1))
-                         (let ((_g185370_ (##fx+? _g185368_ _g185369_)))
-                           (if _g185370_
-                               _g185370_
-                               (fx+ _g185368_ _g185369_)))))
-                      (if (eqv? _%key183696%_ _%k183724%_)
-                          (let ()
-                            (vector-set!
-                             _%table183698%_
-                             _%probe183719%_
-                             (macro-deleted-obj))
-                            (vector-set!
-                             _%table183698%_
-                             (let ((_g185371_ _%probe183719%_) (_g185372_ '1))
-                               (let ((_g185373_ (##fx+? _g185371_ _g185372_)))
-                                 (if _g185373_
-                                     _g185373_
-                                     (fx+ _g185371_ _g185372_))))
-                             (macro-absent-obj))
-                            (&raw-table-count-set!
-                             _%tab183695%_
-                             (let ((_g185375_ (&raw-table-count _%tab183695%_))
-                                   (_g185376_ '1))
-                               (let ((_g185377_ (##fx-? _g185375_ _g185376_)))
-                                 (if _g185377_
-                                     _g185377_
-                                     (fx- _g185375_ _g185376_))))))
-                          (_%loop183716%_
-                           (let ((_%next-probe183735%_
-                                  (fx+ _%start183712%_
-                                       _%i183721%_
-                                       (let ((_g185378_ _%i183721%_)
-                                             (_g185379_ _%i183721%_))
-                                         (let ((_g185380_
-                                                (##fx*? _g185378_ _g185379_)))
-                                           (if _g185380_
-                                               _g185380_
-                                               (fx* _g185378_ _g185379_)))))))
-                             (fxmodulo _%next-probe183735%_ _%size183706%_))
-                           (let ((_g185381_ _%i183721%_) (_g185382_ '1))
-                             (let ((_g185383_ (##fx+? _g185381_ _g185382_)))
-                               (if _g185383_
-                                   _g185383_
-                                   (fx+ _g185381_ _g185382_))))))))))))))
-  (define eqv-table-delete!/lock
-    (lambda (_%tab183665%_ _%key183667%_)
-      (let ((_%lock183670%_ (&raw-table-lock _%tab183665%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again183675%_ ((_%spin183678%_ '0))
-            (if (##fx= (##vector-cas! _%lock183670%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183670%_ '1 (current-thread))
-                (if (##fx< _%spin183678%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again183675%_ (##fx+ _%spin183678%_ '1)))
-                    (let ((_%owner183684%_ (##vector-ref _%lock183670%_ '1)))
-                      (if (eq? _%owner183684%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183684%_)
-                              (let () (##thread-yield!) (_%again183675%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r183690%_ (eqv-table-delete! _%tab183665%_ _%key183667%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock183670%_ '1 '#f)
-              (##vector-cas! _%lock183670%_ '0 '0 '1)))
-          _%$r183690%_))))
-  (define make-symbolic-table__%
-    (lambda (_%size-hint183647%_ _%seed183648%_)
-      (make-raw-table__1
-       _%size-hint183647%_
-       symbolic-hash
-       eq?
-       _%seed183648%_)))
-  (define make-symbolic-table__0
-    (lambda ()
-      (let* ((_%size-hint183654%_ '#f) (_%seed183656%_ '0))
-        (make-symbolic-table__% _%size-hint183654%_ _%seed183656%_))))
-  (define make-symbolic-table__1
-    (lambda (_%size-hint183658%_)
-      (let ((_%seed183660%_ '0))
-        (make-symbolic-table__% _%size-hint183658%_ _%seed183660%_))))
-  (define make-symbolic-table
-    (lambda (#!optional
-             (_g185703_ '#!missing-argument)
-             (_g185704_ '#!missing-argument))
-      (cond ((##eq? _g185703_ '#!missing-argument) (make-symbolic-table__0))
-            ((##eq? _g185704_ '#!missing-argument)
-             (make-symbolic-table__1 _g185703_))
-            (else (make-symbolic-table__% _g185703_ _g185704_)))))
-  (define make-symbolic-table/lock__%
-    (lambda (_%size-hint183627%_ _%seed183629%_)
-      (make-raw-table/lock__%
-       _%size-hint183627%_
-       symbolic-hash
-       eq?
-       _%seed183629%_)))
-  (define make-symbolic-table/lock__0
-    (lambda ()
-      (let* ((_%size-hint183635%_ '#f) (_%seed183637%_ '0))
-        (make-symbolic-table/lock__% _%size-hint183635%_ _%seed183637%_))))
-  (define make-symbolic-table/lock__1
-    (lambda (_%size-hint183639%_)
-      (let ((_%seed183641%_ '0))
-        (make-symbolic-table/lock__% _%size-hint183639%_ _%seed183641%_))))
-  (define make-symbolic-table/lock
-    (lambda (#!optional
-             (_g185705_ '#!missing-argument)
-             (_g185706_ '#!missing-argument))
-      (cond ((##eq? _g185705_ '#!missing-argument)
-             (make-symbolic-table/lock__0))
-            ((##eq? _g185706_ '#!missing-argument)
-             (make-symbolic-table/lock__1 _g185705_))
-            (else (make-symbolic-table/lock__% _g185705_ _g185706_)))))
-  (define symbolic-table-ref
-    (lambda (_%tab183580%_ _%key183581%_ _%default183582%_)
-      (let ((_%table183584%_ (&raw-table-table _%tab183580%_))
-            (_%seed183585%_ (&raw-table-seed _%tab183580%_)))
-        (let* ((_%h183587%_
-                (fxxor (##symbol-hash _%key183581%_) _%seed183585%_))
-               (_%size183590%_ (vector-length _%table183584%_))
-               (_%entries183593%_ (##fxquotient _%size183590%_ '2))
-               (_%start183596%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183587%_ _%entries183593%_)
-                 '1)))
-          (let _%loop183600%_ ((_%probe183603%_ _%start183596%_)
-                               (_%i183605%_ '1)
-                               (_%deleted183607%_ '#f))
-            (let ((_%k183610%_ (vector-ref _%table183584%_ _%probe183603%_)))
-              (if (eq? _%k183610%_ (macro-unused-obj))
-                  _%default183582%_
-                  (if (eq? _%k183610%_ (macro-deleted-obj))
-                      (_%loop183600%_
-                       (let ((_%next-probe183615%_
-                              (fx+ _%start183596%_
-                                   _%i183605%_
-                                   (let ((_g185385_ _%i183605%_)
-                                         (_g185386_ _%i183605%_))
-                                     (let ((_g185387_
-                                            (##fx*? _g185385_ _g185386_)))
-                                       (if _g185387_
-                                           _g185387_
-                                           (fx* _g185385_ _g185386_)))))))
-                         (fxmodulo _%next-probe183615%_ _%size183590%_))
-                       (let ((_g185388_ _%i183605%_) (_g185389_ '1))
-                         (let ((_g185390_ (##fx+? _g185388_ _g185389_)))
-                           (if _g185390_ _g185390_ (fx+ _g185388_ _g185389_))))
-                       (let ((_%$e183618%_ _%deleted183607%_))
-                         (if _%$e183618%_ _%$e183618%_ _%probe183603%_)))
-                      (if (eq? _%key183581%_ _%k183610%_)
-                          (vector-ref
-                           _%table183584%_
-                           (let ((_g185391_ _%probe183603%_) (_g185392_ '1))
-                             (let ((_g185393_ (##fx+? _g185391_ _g185392_)))
-                               (if _g185393_
-                                   _g185393_
-                                   (fx+ _g185391_ _g185392_)))))
-                          (_%loop183600%_
-                           (let ((_%next-probe183623%_
-                                  (fx+ _%start183596%_
-                                       _%i183605%_
-                                       (let ((_g185394_ _%i183605%_)
-                                             (_g185395_ _%i183605%_))
-                                         (let ((_g185396_
-                                                (##fx*? _g185394_ _g185395_)))
-                                           (if _g185396_
-                                               _g185396_
-                                               (fx* _g185394_ _g185395_)))))))
-                             (fxmodulo _%next-probe183623%_ _%size183590%_))
-                           (let ((_g185397_ _%i183605%_) (_g185398_ '1))
-                             (let ((_g185399_ (##fx+? _g185397_ _g185398_)))
-                               (if _g185399_
-                                   _g185399_
-                                   (fx+ _g185397_ _g185398_))))
-                           _%deleted183607%_))))))))))
-  (define symbolic-table-ref/lock
-    (lambda (_%tab183551%_ _%key183552%_ _%default183553%_)
-      (let ((_%lock183555%_ (&raw-table-lock _%tab183551%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again183560%_ ((_%spin183563%_ '0))
-            (if (##fx= (##vector-cas! _%lock183555%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183555%_ '1 (current-thread))
-                (if (##fx< _%spin183563%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again183560%_ (##fx+ _%spin183563%_ '1)))
-                    (let ((_%owner183569%_ (##vector-ref _%lock183555%_ '1)))
-                      (if (eq? _%owner183569%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183569%_)
-                              (let () (##thread-yield!) (_%again183560%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r183575%_
-               (symbolic-table-ref
-                _%tab183551%_
-                _%key183552%_
-                _%default183553%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock183555%_ '1 '#f)
-              (##vector-cas! _%lock183555%_ '0 '0 '1)))
-          _%$r183575%_))))
-  (define __symbolic-table-set!
-    (lambda (_%tab183503%_ _%key183504%_ _%value183505%_)
-      (let ((_%table183507%_ (&raw-table-table _%tab183503%_))
-            (_%seed183508%_ (&raw-table-seed _%tab183503%_)))
-        (let* ((_%h183510%_
-                (fxxor (##symbol-hash _%key183504%_) _%seed183508%_))
-               (_%size183513%_ (vector-length _%table183507%_))
-               (_%entries183516%_ (##fxquotient _%size183513%_ '2))
-               (_%start183519%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183510%_ _%entries183516%_)
-                 '1)))
-          (let _%loop183523%_ ((_%probe183526%_ _%start183519%_)
-                               (_%i183528%_ '1)
-                               (_%deleted183530%_ '#f))
-            (let ((_%k183533%_ (vector-ref _%table183507%_ _%probe183526%_)))
-              (if (eq? _%k183533%_ (macro-unused-obj))
-                  (if _%deleted183530%_
-                      (begin
-                        (vector-set!
-                         _%table183507%_
-                         _%deleted183530%_
-                         _%key183504%_)
-                        (vector-set!
-                         _%table183507%_
-                         (fx+ _%deleted183530%_ '1)
-                         _%value183505%_)
-                        (&raw-table-count-set!
-                         _%tab183503%_
-                         (let ((_g185402_ (&raw-table-count _%tab183503%_))
-                               (_g185403_ '1))
-                           (let ((_g185404_ (##fx+? _g185402_ _g185403_)))
-                             (if _g185404_
-                                 _g185404_
-                                 (fx+ _g185402_ _g185403_))))))
-                      (begin
-                        (vector-set!
-                         _%table183507%_
-                         _%probe183526%_
-                         _%key183504%_)
-                        (vector-set!
-                         _%table183507%_
-                         (let ((_g185405_ _%probe183526%_) (_g185406_ '1))
-                           (let ((_g185407_ (##fx+? _g185405_ _g185406_)))
-                             (if _g185407_
-                                 _g185407_
-                                 (fx+ _g185405_ _g185406_))))
-                         _%value183505%_)
-                        (let ()
-                          (&raw-table-free-set!
-                           _%tab183503%_
-                           (let ((_g185409_ (&raw-table-free _%tab183503%_))
-                                 (_g185410_ '1))
-                             (let ((_g185411_ (##fx-? _g185409_ _g185410_)))
-                               (if _g185411_
-                                   _g185411_
-                                   (fx- _g185409_ _g185410_)))))
-                          (&raw-table-count-set!
-                           _%tab183503%_
-                           (let ((_g185413_ (&raw-table-count _%tab183503%_))
-                                 (_g185414_ '1))
-                             (let ((_g185415_ (##fx+? _g185413_ _g185414_)))
-                               (if _g185415_
-                                   _g185415_
-                                   (fx+ _g185413_ _g185414_))))))))
-                  (if (eq? _%k183533%_ (macro-deleted-obj))
-                      (_%loop183523%_
-                       (let ((_%next-probe183540%_
-                              (fx+ _%start183519%_
-                                   _%i183528%_
-                                   (let ((_g185416_ _%i183528%_)
-                                         (_g185417_ _%i183528%_))
-                                     (let ((_g185418_
-                                            (##fx*? _g185416_ _g185417_)))
-                                       (if _g185418_
-                                           _g185418_
-                                           (fx* _g185416_ _g185417_)))))))
-                         (fxmodulo _%next-probe183540%_ _%size183513%_))
-                       (let ((_g185419_ _%i183528%_) (_g185420_ '1))
-                         (let ((_g185421_ (##fx+? _g185419_ _g185420_)))
-                           (if _g185421_ _g185421_ (fx+ _g185419_ _g185420_))))
-                       (let ((_%$e183543%_ _%deleted183530%_))
-                         (if _%$e183543%_ _%$e183543%_ _%probe183526%_)))
-                      (if (eq? _%key183504%_ _%k183533%_)
-                          (let ()
-                            (vector-set!
-                             _%table183507%_
-                             _%probe183526%_
-                             _%key183504%_)
-                            (vector-set!
-                             _%table183507%_
-                             (let ((_g185422_ _%probe183526%_) (_g185423_ '1))
-                               (let ((_g185424_ (##fx+? _g185422_ _g185423_)))
-                                 (if _g185424_
-                                     _g185424_
-                                     (fx+ _g185422_ _g185423_))))
-                             _%value183505%_))
-                          (_%loop183523%_
-                           (let ((_%next-probe183548%_
-                                  (fx+ _%start183519%_
-                                       _%i183528%_
-                                       (let ((_g185425_ _%i183528%_)
-                                             (_g185426_ _%i183528%_))
-                                         (let ((_g185427_
-                                                (##fx*? _g185425_ _g185426_)))
-                                           (if _g185427_
-                                               _g185427_
-                                               (fx* _g185425_ _g185426_)))))))
-                             (fxmodulo _%next-probe183548%_ _%size183513%_))
-                           (let ((_g185428_ _%i183528%_) (_g185429_ '1))
-                             (let ((_g185430_ (##fx+? _g185428_ _g185429_)))
-                               (if _g185430_
-                                   _g185430_
-                                   (fx+ _g185428_ _g185429_))))
-                           _%deleted183530%_))))))))))
-  (define symbolic-table-set!
-    (lambda (_%tab183499%_ _%key183500%_ _%value183501%_)
-      (if (##fx< (&raw-table-free _%tab183499%_)
-                 (##fxquotient
-                  (vector-length (&raw-table-table _%tab183499%_))
-                  '4))
-          (__raw-table-rehash! _%tab183499%_)
-          '#!void)
-      (__symbolic-table-set! _%tab183499%_ _%key183500%_ _%value183501%_)))
-  (define symbolic-table-set!/lock
-    (lambda (_%tab183469%_ _%key183470%_ _%value183471%_)
-      (let ((_%lock183474%_ (&raw-table-lock _%tab183469%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again183479%_ ((_%spin183482%_ '0))
-            (if (##fx= (##vector-cas! _%lock183474%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183474%_ '1 (current-thread))
-                (if (##fx< _%spin183482%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again183479%_ (##fx+ _%spin183482%_ '1)))
-                    (let ((_%owner183488%_ (##vector-ref _%lock183474%_ '1)))
-                      (if (eq? _%owner183488%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183488%_)
-                              (let () (##thread-yield!) (_%again183479%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r183494%_
-               (symbolic-table-set!
-                _%tab183469%_
-                _%key183470%_
-                _%value183471%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock183474%_ '1 '#f)
-              (##vector-cas! _%lock183474%_ '0 '0 '1)))
-          _%$r183494%_))))
-  (define __symbolic-table-update!
-    (lambda (_%tab183410%_
-             _%key183411%_
-             _%symbolic-table-update!183412%_
-             _%default183413%_)
-      (let ((_%table183415%_ (&raw-table-table _%tab183410%_))
-            (_%seed183416%_ (&raw-table-seed _%tab183410%_)))
-        (let* ((_%h183418%_
-                (fxxor (##symbol-hash _%key183411%_) _%seed183416%_))
-               (_%size183421%_ (vector-length _%table183415%_))
-               (_%entries183424%_ (##fxquotient _%size183421%_ '2))
-               (_%start183427%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183418%_ _%entries183424%_)
-                 '1)))
-          (let _%loop183431%_ ((_%probe183434%_ _%start183427%_)
-                               (_%i183436%_ '1)
-                               (_%deleted183438%_ '#f))
-            (let ((_%k183441%_ (vector-ref _%table183415%_ _%probe183434%_)))
-              (if (eq? _%k183441%_ (macro-unused-obj))
-                  (let ((_%value183448%_
-                         (_%symbolic-table-update!183412%_ _%default183413%_))
-                        (_%slot183450%_
-                         (let ((_%$e183445%_ _%deleted183438%_))
-                           (if _%$e183445%_ _%$e183445%_ _%probe183434%_))))
-                    (vector-set! _%table183415%_ _%slot183450%_ _%key183411%_)
-                    (vector-set!
-                     _%table183415%_
-                     (fx+ _%slot183450%_ '1)
-                     _%value183448%_)
-                    (if _%deleted183438%_
-                        (&raw-table-count-set!
-                         _%tab183410%_
-                         (let ((_g185434_ (&raw-table-count _%tab183410%_))
-                               (_g185435_ '1))
-                           (let ((_g185436_ (##fx+? _g185434_ _g185435_)))
-                             (if _g185436_
-                                 _g185436_
-                                 (fx+ _g185434_ _g185435_)))))
-                        (let ()
-                          (&raw-table-free-set!
-                           _%tab183410%_
-                           (let ((_g185438_ (&raw-table-free _%tab183410%_))
-                                 (_g185439_ '1))
-                             (let ((_g185440_ (##fx-? _g185438_ _g185439_)))
-                               (if _g185440_
-                                   _g185440_
-                                   (fx- _g185438_ _g185439_)))))
-                          (&raw-table-count-set!
-                           _%tab183410%_
-                           (let ((_g185442_ (&raw-table-count _%tab183410%_))
-                                 (_g185443_ '1))
-                             (let ((_g185444_ (##fx+? _g185442_ _g185443_)))
-                               (if _g185444_
-                                   _g185444_
-                                   (fx+ _g185442_ _g185443_))))))))
-                  (if (eq? _%k183441%_ (macro-deleted-obj))
-                      (_%loop183431%_
-                       (let ((_%next-probe183456%_
-                              (fx+ _%start183427%_
-                                   _%i183436%_
-                                   (let ((_g185445_ _%i183436%_)
-                                         (_g185446_ _%i183436%_))
-                                     (let ((_g185447_
-                                            (##fx*? _g185445_ _g185446_)))
-                                       (if _g185447_
-                                           _g185447_
-                                           (fx* _g185445_ _g185446_)))))))
-                         (fxmodulo _%next-probe183456%_ _%size183421%_))
-                       (let ((_g185448_ _%i183436%_) (_g185449_ '1))
-                         (let ((_g185450_ (##fx+? _g185448_ _g185449_)))
-                           (if _g185450_ _g185450_ (fx+ _g185448_ _g185449_))))
-                       (let ((_%$e183459%_ _%deleted183438%_))
-                         (if _%$e183459%_ _%$e183459%_ _%probe183434%_)))
-                      (if (eq? _%key183411%_ _%k183441%_)
-                          (let ((_%value183463%_
-                                 (_%symbolic-table-update!183412%_
-                                  (vector-ref
-                                   _%table183415%_
-                                   (let ((_g185451_ _%probe183434%_)
-                                         (_g185452_ '1))
-                                     (let ((_g185453_
-                                            (##fx+? _g185451_ _g185452_)))
-                                       (if _g185453_
-                                           _g185453_
-                                           (fx+ _g185451_ _g185452_))))))))
-                            (vector-set!
-                             _%table183415%_
-                             _%probe183434%_
-                             _%key183411%_)
-                            (vector-set!
-                             _%table183415%_
-                             (let ((_g185454_ _%probe183434%_) (_g185455_ '1))
-                               (let ((_g185456_ (##fx+? _g185454_ _g185455_)))
-                                 (if _g185456_
-                                     _g185456_
-                                     (fx+ _g185454_ _g185455_))))
-                             _%value183463%_))
-                          (_%loop183431%_
-                           (let ((_%next-probe183466%_
-                                  (fx+ _%start183427%_
-                                       _%i183436%_
-                                       (let ((_g185457_ _%i183436%_)
-                                             (_g185458_ _%i183436%_))
-                                         (let ((_g185459_
-                                                (##fx*? _g185457_ _g185458_)))
-                                           (if _g185459_
-                                               _g185459_
-                                               (fx* _g185457_ _g185458_)))))))
-                             (fxmodulo _%next-probe183466%_ _%size183421%_))
-                           (let ((_g185460_ _%i183436%_) (_g185461_ '1))
-                             (let ((_g185462_ (##fx+? _g185460_ _g185461_)))
-                               (if _g185462_
-                                   _g185462_
-                                   (fx+ _g185460_ _g185461_))))
-                           _%deleted183438%_))))))))))
-  (define symbolic-table-update!
-    (lambda (_%tab183405%_
-             _%key183406%_
-             _%symbolic-table-update!183407%_
-             _%default183408%_)
-      (if (##fx< (&raw-table-free _%tab183405%_)
-                 (##fxquotient
-                  (vector-length (&raw-table-table _%tab183405%_))
-                  '4))
-          (__raw-table-rehash! _%tab183405%_)
-          '#!void)
-      (__symbolic-table-update!
-       _%tab183405%_
-       _%key183406%_
-       _%symbolic-table-update!183407%_
-       _%default183408%_)))
-  (define symbolic-table-update!/lock
-    (lambda (_%tab183374%_
-             _%key183375%_
-             _%symbolic-table-update!183376%_
-             _%default183377%_)
-      (let ((_%lock183380%_ (&raw-table-lock _%tab183374%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again183385%_ ((_%spin183388%_ '0))
-            (if (##fx= (##vector-cas! _%lock183380%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183380%_ '1 (current-thread))
-                (if (##fx< _%spin183388%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again183385%_ (##fx+ _%spin183388%_ '1)))
-                    (let ((_%owner183394%_ (##vector-ref _%lock183380%_ '1)))
-                      (if (eq? _%owner183394%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183394%_)
-                              (let () (##thread-yield!) (_%again183385%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r183400%_
-               (_%symbolic-table-update!183376%_
-                _%tab183374%_
-                _%key183375%_
-                _%symbolic-table-update!183376%_
-                _%default183377%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock183380%_ '1 '#f)
-              (##vector-cas! _%lock183380%_ '0 '0 '1)))
-          _%$r183400%_))))
-  (define symbolic-table-delete!
-    (lambda (_%tab183331%_ _%key183332%_)
-      (let ((_%table183334%_ (&raw-table-table _%tab183331%_))
-            (_%seed183336%_ (&raw-table-seed _%tab183331%_)))
-        (let* ((_%h183339%_
-                (fxxor (##symbol-hash _%key183332%_) _%seed183336%_))
-               (_%size183342%_ (vector-length _%table183334%_))
-               (_%entries183345%_ (##fxquotient _%size183342%_ '2))
-               (_%start183348%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183339%_ _%entries183345%_)
-                 '1)))
-          (let _%loop183352%_ ((_%probe183355%_ _%start183348%_)
-                               (_%i183357%_ '1))
-            (let ((_%k183360%_ (vector-ref _%table183334%_ _%probe183355%_)))
-              (if (eq? _%k183360%_ (macro-unused-obj))
-                  '#!void
-                  (if (eq? _%k183360%_ (macro-deleted-obj))
-                      (_%loop183352%_
-                       (let ((_%next-probe183365%_
-                              (fx+ _%start183348%_
-                                   _%i183357%_
-                                   (let ((_g185465_ _%i183357%_)
-                                         (_g185466_ _%i183357%_))
-                                     (let ((_g185467_
-                                            (##fx*? _g185465_ _g185466_)))
-                                       (if _g185467_
-                                           _g185467_
-                                           (fx* _g185465_ _g185466_)))))))
-                         (fxmodulo _%next-probe183365%_ _%size183342%_))
-                       (let ((_g185468_ _%i183357%_) (_g185469_ '1))
-                         (let ((_g185470_ (##fx+? _g185468_ _g185469_)))
-                           (if _g185470_
-                               _g185470_
-                               (fx+ _g185468_ _g185469_)))))
-                      (if (eq? _%key183332%_ _%k183360%_)
-                          (let ()
-                            (vector-set!
-                             _%table183334%_
-                             _%probe183355%_
-                             (macro-deleted-obj))
-                            (vector-set!
-                             _%table183334%_
-                             (let ((_g185471_ _%probe183355%_) (_g185472_ '1))
-                               (let ((_g185473_ (##fx+? _g185471_ _g185472_)))
-                                 (if _g185473_
-                                     _g185473_
-                                     (fx+ _g185471_ _g185472_))))
-                             (macro-absent-obj))
-                            (&raw-table-count-set!
-                             _%tab183331%_
-                             (let ((_g185475_ (&raw-table-count _%tab183331%_))
-                                   (_g185476_ '1))
-                               (let ((_g185477_ (##fx-? _g185475_ _g185476_)))
-                                 (if _g185477_
-                                     _g185477_
-                                     (fx- _g185475_ _g185476_))))))
-                          (_%loop183352%_
-                           (let ((_%next-probe183371%_
-                                  (fx+ _%start183348%_
-                                       _%i183357%_
-                                       (let ((_g185478_ _%i183357%_)
-                                             (_g185479_ _%i183357%_))
-                                         (let ((_g185480_
-                                                (##fx*? _g185478_ _g185479_)))
-                                           (if _g185480_
-                                               _g185480_
-                                               (fx* _g185478_ _g185479_)))))))
-                             (fxmodulo _%next-probe183371%_ _%size183342%_))
-                           (let ((_g185481_ _%i183357%_) (_g185482_ '1))
-                             (let ((_g185483_ (##fx+? _g185481_ _g185482_)))
+                           _%tab184377%_
+                           (let ((_g185481_ (&raw-table-free _%tab184377%_))
+                                 (_g185482_ '1))
+                             (let ((_g185483_ (##fx-? _g185481_ _g185482_)))
                                (if _g185483_
                                    _g185483_
-                                   (fx+ _g185481_ _g185482_))))))))))))))
-  (define symbolic-table-delete!/lock
-    (lambda (_%tab183301%_ _%key183303%_)
-      (let ((_%lock183306%_ (&raw-table-lock _%tab183301%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again183311%_ ((_%spin183314%_ '0))
-            (if (##fx= (##vector-cas! _%lock183306%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183306%_ '1 (current-thread))
-                (if (##fx< _%spin183314%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again183311%_ (##fx+ _%spin183314%_ '1)))
-                    (let ((_%owner183320%_ (##vector-ref _%lock183306%_ '1)))
-                      (if (eq? _%owner183320%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183320%_)
-                              (let () (##thread-yield!) (_%again183311%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r183326%_
-               (symbolic-table-delete! _%tab183301%_ _%key183303%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock183306%_ '1 '#f)
-              (##vector-cas! _%lock183306%_ '0 '0 '1)))
-          _%$r183326%_))))
-  (define make-string-table__%
-    (lambda (_%size-hint183283%_ _%seed183284%_)
-      (make-raw-table__1
-       _%size-hint183283%_
-       string-hash
-       ##string=?
-       _%seed183284%_)))
-  (define make-string-table__0
-    (lambda ()
-      (let* ((_%size-hint183290%_ '#f) (_%seed183292%_ '0))
-        (make-string-table__% _%size-hint183290%_ _%seed183292%_))))
-  (define make-string-table__1
-    (lambda (_%size-hint183294%_)
-      (let ((_%seed183296%_ '0))
-        (make-string-table__% _%size-hint183294%_ _%seed183296%_))))
-  (define make-string-table
-    (lambda (#!optional
-             (_g185707_ '#!missing-argument)
-             (_g185708_ '#!missing-argument))
-      (cond ((##eq? _g185707_ '#!missing-argument) (make-string-table__0))
-            ((##eq? _g185708_ '#!missing-argument)
-             (make-string-table__1 _g185707_))
-            (else (make-string-table__% _g185707_ _g185708_)))))
-  (define make-string-table/lock__%
-    (lambda (_%size-hint183263%_ _%seed183265%_)
-      (make-raw-table/lock__%
-       _%size-hint183263%_
-       string-hash
-       ##string=?
-       _%seed183265%_)))
-  (define make-string-table/lock__0
-    (lambda ()
-      (let* ((_%size-hint183271%_ '#f) (_%seed183273%_ '0))
-        (make-string-table/lock__% _%size-hint183271%_ _%seed183273%_))))
-  (define make-string-table/lock__1
-    (lambda (_%size-hint183275%_)
-      (let ((_%seed183277%_ '0))
-        (make-string-table/lock__% _%size-hint183275%_ _%seed183277%_))))
-  (define make-string-table/lock
-    (lambda (#!optional
-             (_g185709_ '#!missing-argument)
-             (_g185710_ '#!missing-argument))
-      (cond ((##eq? _g185709_ '#!missing-argument) (make-string-table/lock__0))
-            ((##eq? _g185710_ '#!missing-argument)
-             (make-string-table/lock__1 _g185709_))
-            (else (make-string-table/lock__% _g185709_ _g185710_)))))
-  (define string-table-ref
-    (lambda (_%tab183216%_ _%key183217%_ _%default183218%_)
-      (let ((_%table183220%_ (&raw-table-table _%tab183216%_))
-            (_%seed183221%_ (&raw-table-seed _%tab183216%_)))
-        (let* ((_%h183223%_
-                (fxxor (##string=?-hash _%key183217%_) _%seed183221%_))
-               (_%size183226%_ (vector-length _%table183220%_))
-               (_%entries183229%_ (##fxquotient _%size183226%_ '2))
-               (_%start183232%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183223%_ _%entries183229%_)
-                 '1)))
-          (let _%loop183236%_ ((_%probe183239%_ _%start183232%_)
-                               (_%i183241%_ '1)
-                               (_%deleted183243%_ '#f))
-            (let ((_%k183246%_ (vector-ref _%table183220%_ _%probe183239%_)))
-              (if (eq? _%k183246%_ (macro-unused-obj))
-                  _%default183218%_
-                  (if (eq? _%k183246%_ (macro-deleted-obj))
-                      (_%loop183236%_
-                       (let ((_%next-probe183251%_
-                              (fx+ _%start183232%_
-                                   _%i183241%_
-                                   (let ((_g185485_ _%i183241%_)
-                                         (_g185486_ _%i183241%_))
-                                     (let ((_g185487_
-                                            (##fx*? _g185485_ _g185486_)))
-                                       (if _g185487_
-                                           _g185487_
-                                           (fx* _g185485_ _g185486_)))))))
-                         (fxmodulo _%next-probe183251%_ _%size183226%_))
-                       (let ((_g185488_ _%i183241%_) (_g185489_ '1))
-                         (let ((_g185490_ (##fx+? _g185488_ _g185489_)))
-                           (if _g185490_ _g185490_ (fx+ _g185488_ _g185489_))))
-                       (let ((_%$e183254%_ _%deleted183243%_))
-                         (if _%$e183254%_ _%$e183254%_ _%probe183239%_)))
-                      (if (##string=? _%key183217%_ _%k183246%_)
-                          (vector-ref
-                           _%table183220%_
-                           (let ((_g185491_ _%probe183239%_) (_g185492_ '1))
-                             (let ((_g185493_ (##fx+? _g185491_ _g185492_)))
-                               (if _g185493_
-                                   _g185493_
-                                   (fx+ _g185491_ _g185492_)))))
-                          (_%loop183236%_
-                           (let ((_%next-probe183259%_
-                                  (fx+ _%start183232%_
-                                       _%i183241%_
-                                       (let ((_g185494_ _%i183241%_)
-                                             (_g185495_ _%i183241%_))
-                                         (let ((_g185496_
-                                                (##fx*? _g185494_ _g185495_)))
-                                           (if _g185496_
-                                               _g185496_
-                                               (fx* _g185494_ _g185495_)))))))
-                             (fxmodulo _%next-probe183259%_ _%size183226%_))
-                           (let ((_g185497_ _%i183241%_) (_g185498_ '1))
-                             (let ((_g185499_ (##fx+? _g185497_ _g185498_)))
-                               (if _g185499_
-                                   _g185499_
-                                   (fx+ _g185497_ _g185498_))))
-                           _%deleted183243%_))))))))))
-  (define string-table-ref/lock
-    (lambda (_%tab183187%_ _%key183188%_ _%default183189%_)
-      (let ((_%lock183191%_ (&raw-table-lock _%tab183187%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again183196%_ ((_%spin183199%_ '0))
-            (if (##fx= (##vector-cas! _%lock183191%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183191%_ '1 (current-thread))
-                (if (##fx< _%spin183199%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again183196%_ (##fx+ _%spin183199%_ '1)))
-                    (let ((_%owner183205%_ (##vector-ref _%lock183191%_ '1)))
-                      (if (eq? _%owner183205%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183205%_)
-                              (let () (##thread-yield!) (_%again183196%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r183211%_
-               (string-table-ref
-                _%tab183187%_
-                _%key183188%_
-                _%default183189%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock183191%_ '1 '#f)
-              (##vector-cas! _%lock183191%_ '0 '0 '1)))
-          _%$r183211%_))))
-  (define __string-table-set!
-    (lambda (_%tab183139%_ _%key183140%_ _%value183141%_)
-      (let ((_%table183143%_ (&raw-table-table _%tab183139%_))
-            (_%seed183144%_ (&raw-table-seed _%tab183139%_)))
-        (let* ((_%h183146%_
-                (fxxor (##string=?-hash _%key183140%_) _%seed183144%_))
-               (_%size183149%_ (vector-length _%table183143%_))
-               (_%entries183152%_ (##fxquotient _%size183149%_ '2))
-               (_%start183155%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183146%_ _%entries183152%_)
-                 '1)))
-          (let _%loop183159%_ ((_%probe183162%_ _%start183155%_)
-                               (_%i183164%_ '1)
-                               (_%deleted183166%_ '#f))
-            (let ((_%k183169%_ (vector-ref _%table183143%_ _%probe183162%_)))
-              (if (eq? _%k183169%_ (macro-unused-obj))
-                  (if _%deleted183166%_
-                      (begin
-                        (vector-set!
-                         _%table183143%_
-                         _%deleted183166%_
-                         _%key183140%_)
-                        (vector-set!
-                         _%table183143%_
-                         (fx+ _%deleted183166%_ '1)
-                         _%value183141%_)
-                        (&raw-table-count-set!
-                         _%tab183139%_
-                         (let ((_g185502_ (&raw-table-count _%tab183139%_))
-                               (_g185503_ '1))
-                           (let ((_g185504_ (##fx+? _g185502_ _g185503_)))
-                             (if _g185504_
-                                 _g185504_
-                                 (fx+ _g185502_ _g185503_))))))
-                      (begin
-                        (vector-set!
-                         _%table183143%_
-                         _%probe183162%_
-                         _%key183140%_)
-                        (vector-set!
-                         _%table183143%_
-                         (let ((_g185505_ _%probe183162%_) (_g185506_ '1))
-                           (let ((_g185507_ (##fx+? _g185505_ _g185506_)))
-                             (if _g185507_
-                                 _g185507_
-                                 (fx+ _g185505_ _g185506_))))
-                         _%value183141%_)
-                        (let ()
-                          (&raw-table-free-set!
-                           _%tab183139%_
-                           (let ((_g185509_ (&raw-table-free _%tab183139%_))
-                                 (_g185510_ '1))
-                             (let ((_g185511_ (##fx-? _g185509_ _g185510_)))
-                               (if _g185511_
-                                   _g185511_
-                                   (fx- _g185509_ _g185510_)))))
+                                   (fx- _g185481_ _g185482_)))))
                           (&raw-table-count-set!
-                           _%tab183139%_
-                           (let ((_g185513_ (&raw-table-count _%tab183139%_))
-                                 (_g185514_ '1))
-                             (let ((_g185515_ (##fx+? _g185513_ _g185514_)))
-                               (if _g185515_
-                                   _g185515_
-                                   (fx+ _g185513_ _g185514_))))))))
-                  (if (eq? _%k183169%_ (macro-deleted-obj))
-                      (_%loop183159%_
-                       (let ((_%next-probe183176%_
-                              (fx+ _%start183155%_
-                                   _%i183164%_
-                                   (let ((_g185516_ _%i183164%_)
-                                         (_g185517_ _%i183164%_))
-                                     (let ((_g185518_
-                                            (##fx*? _g185516_ _g185517_)))
-                                       (if _g185518_
-                                           _g185518_
-                                           (fx* _g185516_ _g185517_)))))))
-                         (fxmodulo _%next-probe183176%_ _%size183149%_))
-                       (let ((_g185519_ _%i183164%_) (_g185520_ '1))
-                         (let ((_g185521_ (##fx+? _g185519_ _g185520_)))
-                           (if _g185521_ _g185521_ (fx+ _g185519_ _g185520_))))
-                       (let ((_%$e183179%_ _%deleted183166%_))
-                         (if _%$e183179%_ _%$e183179%_ _%probe183162%_)))
-                      (if (##string=? _%key183140%_ _%k183169%_)
-                          (let ()
-                            (vector-set!
-                             _%table183143%_
-                             _%probe183162%_
-                             _%key183140%_)
-                            (vector-set!
-                             _%table183143%_
-                             (let ((_g185522_ _%probe183162%_) (_g185523_ '1))
-                               (let ((_g185524_ (##fx+? _g185522_ _g185523_)))
-                                 (if _g185524_
-                                     _g185524_
-                                     (fx+ _g185522_ _g185523_))))
-                             _%value183141%_))
-                          (_%loop183159%_
-                           (let ((_%next-probe183184%_
-                                  (fx+ _%start183155%_
-                                       _%i183164%_
-                                       (let ((_g185525_ _%i183164%_)
-                                             (_g185526_ _%i183164%_))
-                                         (let ((_g185527_
-                                                (##fx*? _g185525_ _g185526_)))
-                                           (if _g185527_
-                                               _g185527_
-                                               (fx* _g185525_ _g185526_)))))))
-                             (fxmodulo _%next-probe183184%_ _%size183149%_))
-                           (let ((_g185528_ _%i183164%_) (_g185529_ '1))
-                             (let ((_g185530_ (##fx+? _g185528_ _g185529_)))
-                               (if _g185530_
-                                   _g185530_
-                                   (fx+ _g185528_ _g185529_))))
-                           _%deleted183166%_))))))))))
-  (define string-table-set!
-    (lambda (_%tab183135%_ _%key183136%_ _%value183137%_)
-      (if (##fx< (&raw-table-free _%tab183135%_)
-                 (##fxquotient
-                  (vector-length (&raw-table-table _%tab183135%_))
-                  '4))
-          (__raw-table-rehash! _%tab183135%_)
-          '#!void)
-      (__string-table-set! _%tab183135%_ _%key183136%_ _%value183137%_)))
-  (define string-table-set!/lock
-    (lambda (_%tab183105%_ _%key183106%_ _%value183107%_)
-      (let ((_%lock183110%_ (&raw-table-lock _%tab183105%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again183115%_ ((_%spin183118%_ '0))
-            (if (##fx= (##vector-cas! _%lock183110%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183110%_ '1 (current-thread))
-                (if (##fx< _%spin183118%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again183115%_ (##fx+ _%spin183118%_ '1)))
-                    (let ((_%owner183124%_ (##vector-ref _%lock183110%_ '1)))
-                      (if (eq? _%owner183124%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183124%_)
-                              (let () (##thread-yield!) (_%again183115%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r183130%_
-               (string-table-set!
-                _%tab183105%_
-                _%key183106%_
-                _%value183107%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock183110%_ '1 '#f)
-              (##vector-cas! _%lock183110%_ '0 '0 '1)))
-          _%$r183130%_))))
-  (define __string-table-update!
-    (lambda (_%tab183046%_
-             _%key183047%_
-             _%string-table-update!183048%_
-             _%default183049%_)
-      (let ((_%table183051%_ (&raw-table-table _%tab183046%_))
-            (_%seed183052%_ (&raw-table-seed _%tab183046%_)))
-        (let* ((_%h183054%_
-                (fxxor (##string=?-hash _%key183047%_) _%seed183052%_))
-               (_%size183057%_ (vector-length _%table183051%_))
-               (_%entries183060%_ (##fxquotient _%size183057%_ '2))
-               (_%start183063%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h183054%_ _%entries183060%_)
-                 '1)))
-          (let _%loop183067%_ ((_%probe183070%_ _%start183063%_)
-                               (_%i183072%_ '1)
-                               (_%deleted183074%_ '#f))
-            (let ((_%k183077%_ (vector-ref _%table183051%_ _%probe183070%_)))
-              (if (eq? _%k183077%_ (macro-unused-obj))
-                  (let ((_%value183084%_
-                         (_%string-table-update!183048%_ _%default183049%_))
-                        (_%slot183086%_
-                         (let ((_%$e183081%_ _%deleted183074%_))
-                           (if _%$e183081%_ _%$e183081%_ _%probe183070%_))))
-                    (vector-set! _%table183051%_ _%slot183086%_ _%key183047%_)
-                    (vector-set!
-                     _%table183051%_
-                     (fx+ _%slot183086%_ '1)
-                     _%value183084%_)
-                    (if _%deleted183074%_
-                        (&raw-table-count-set!
-                         _%tab183046%_
-                         (let ((_g185534_ (&raw-table-count _%tab183046%_))
-                               (_g185535_ '1))
-                           (let ((_g185536_ (##fx+? _g185534_ _g185535_)))
-                             (if _g185536_
-                                 _g185536_
-                                 (fx+ _g185534_ _g185535_)))))
-                        (let ()
-                          (&raw-table-free-set!
-                           _%tab183046%_
-                           (let ((_g185538_ (&raw-table-free _%tab183046%_))
-                                 (_g185539_ '1))
-                             (let ((_g185540_ (##fx-? _g185538_ _g185539_)))
-                               (if _g185540_
-                                   _g185540_
-                                   (fx- _g185538_ _g185539_)))))
-                          (&raw-table-count-set!
-                           _%tab183046%_
-                           (let ((_g185542_ (&raw-table-count _%tab183046%_))
-                                 (_g185543_ '1))
-                             (let ((_g185544_ (##fx+? _g185542_ _g185543_)))
-                               (if _g185544_
-                                   _g185544_
-                                   (fx+ _g185542_ _g185543_))))))))
-                  (if (eq? _%k183077%_ (macro-deleted-obj))
-                      (_%loop183067%_
-                       (let ((_%next-probe183092%_
-                              (fx+ _%start183063%_
-                                   _%i183072%_
-                                   (let ((_g185545_ _%i183072%_)
-                                         (_g185546_ _%i183072%_))
-                                     (let ((_g185547_
-                                            (##fx*? _g185545_ _g185546_)))
-                                       (if _g185547_
-                                           _g185547_
-                                           (fx* _g185545_ _g185546_)))))))
-                         (fxmodulo _%next-probe183092%_ _%size183057%_))
-                       (let ((_g185548_ _%i183072%_) (_g185549_ '1))
-                         (let ((_g185550_ (##fx+? _g185548_ _g185549_)))
-                           (if _g185550_ _g185550_ (fx+ _g185548_ _g185549_))))
-                       (let ((_%$e183095%_ _%deleted183074%_))
-                         (if _%$e183095%_ _%$e183095%_ _%probe183070%_)))
-                      (if (##string=? _%key183047%_ _%k183077%_)
-                          (let ((_%value183099%_
-                                 (_%string-table-update!183048%_
+                           _%tab184377%_
+                           (let ((_g185485_ (&raw-table-count _%tab184377%_))
+                                 (_g185486_ '1))
+                             (let ((_g185487_ (##fx+? _g185485_ _g185486_)))
+                               (if _g185487_
+                                   _g185487_
+                                   (fx+ _g185485_ _g185486_))))))))
+                  (if (eq? _%k184408%_ (macro-deleted-obj))
+                      (_%loop184398%_
+                       (let ((_%next-probe184423%_
+                              (fx+ _%start184394%_
+                                   _%i184403%_
+                                   (let ((_g185488_ _%i184403%_)
+                                         (_g185489_ _%i184403%_))
+                                     (let ((_g185490_
+                                            (##fx*? _g185488_ _g185489_)))
+                                       (if _g185490_
+                                           _g185490_
+                                           (fx* _g185488_ _g185489_)))))))
+                         (fxmodulo _%next-probe184423%_ _%size184388%_))
+                       (let ((_g185491_ _%i184403%_) (_g185492_ '1))
+                         (let ((_g185493_ (##fx+? _g185491_ _g185492_)))
+                           (if _g185493_ _g185493_ (fx+ _g185491_ _g185492_))))
+                       (let ((_%$e184426%_ _%deleted184405%_))
+                         (if _%$e184426%_ _%$e184426%_ _%probe184401%_)))
+                      (if (eq? _%key184378%_ _%k184408%_)
+                          (let ((_%value184430%_
+                                 (_%eq-table-update!184379%_
                                   (vector-ref
-                                   _%table183051%_
-                                   (let ((_g185551_ _%probe183070%_)
-                                         (_g185552_ '1))
-                                     (let ((_g185553_
-                                            (##fx+? _g185551_ _g185552_)))
-                                       (if _g185553_
-                                           _g185553_
-                                           (fx+ _g185551_ _g185552_))))))))
+                                   _%table184382%_
+                                   (let ((_g185494_ _%probe184401%_)
+                                         (_g185495_ '1))
+                                     (let ((_g185496_
+                                            (##fx+? _g185494_ _g185495_)))
+                                       (if _g185496_
+                                           _g185496_
+                                           (fx+ _g185494_ _g185495_))))))))
                             (vector-set!
-                             _%table183051%_
-                             _%probe183070%_
-                             _%key183047%_)
+                             _%table184382%_
+                             _%probe184401%_
+                             _%key184378%_)
                             (vector-set!
-                             _%table183051%_
-                             (let ((_g185554_ _%probe183070%_) (_g185555_ '1))
-                               (let ((_g185556_ (##fx+? _g185554_ _g185555_)))
-                                 (if _g185556_
-                                     _g185556_
-                                     (fx+ _g185554_ _g185555_))))
-                             _%value183099%_))
-                          (_%loop183067%_
-                           (let ((_%next-probe183102%_
-                                  (fx+ _%start183063%_
-                                       _%i183072%_
-                                       (let ((_g185557_ _%i183072%_)
-                                             (_g185558_ _%i183072%_))
-                                         (let ((_g185559_
-                                                (##fx*? _g185557_ _g185558_)))
-                                           (if _g185559_
-                                               _g185559_
-                                               (fx* _g185557_ _g185558_)))))))
-                             (fxmodulo _%next-probe183102%_ _%size183057%_))
-                           (let ((_g185560_ _%i183072%_) (_g185561_ '1))
-                             (let ((_g185562_ (##fx+? _g185560_ _g185561_)))
-                               (if _g185562_
-                                   _g185562_
-                                   (fx+ _g185560_ _g185561_))))
-                           _%deleted183074%_))))))))))
-  (define string-table-update!
-    (lambda (_%tab183041%_
-             _%key183042%_
-             _%string-table-update!183043%_
-             _%default183044%_)
-      (if (##fx< (&raw-table-free _%tab183041%_)
+                             _%table184382%_
+                             (let ((_g185497_ _%probe184401%_) (_g185498_ '1))
+                               (let ((_g185499_ (##fx+? _g185497_ _g185498_)))
+                                 (if _g185499_
+                                     _g185499_
+                                     (fx+ _g185497_ _g185498_))))
+                             _%value184430%_))
+                          (_%loop184398%_
+                           (let ((_%next-probe184433%_
+                                  (fx+ _%start184394%_
+                                       _%i184403%_
+                                       (let ((_g185500_ _%i184403%_)
+                                             (_g185501_ _%i184403%_))
+                                         (let ((_g185502_
+                                                (##fx*? _g185500_ _g185501_)))
+                                           (if _g185502_
+                                               _g185502_
+                                               (fx* _g185500_ _g185501_)))))))
+                             (fxmodulo _%next-probe184433%_ _%size184388%_))
+                           (let ((_g185503_ _%i184403%_) (_g185504_ '1))
+                             (let ((_g185505_ (##fx+? _g185503_ _g185504_)))
+                               (if _g185505_
+                                   _g185505_
+                                   (fx+ _g185503_ _g185504_))))
+                           _%deleted184405%_))))))))))
+  (define eq-table-update!
+    (lambda (_%tab184372%_
+             _%key184373%_
+             _%eq-table-update!184374%_
+             _%default184375%_)
+      (if (##fx< (&raw-table-free _%tab184372%_)
                  (##fxquotient
-                  (vector-length (&raw-table-table _%tab183041%_))
+                  (vector-length (&raw-table-table _%tab184372%_))
                   '4))
-          (__raw-table-rehash! _%tab183041%_)
+          (__raw-table-rehash! _%tab184372%_)
           '#!void)
-      (__string-table-update!
-       _%tab183041%_
-       _%key183042%_
-       _%string-table-update!183043%_
-       _%default183044%_)))
-  (define string-table-update!/lock
-    (lambda (_%tab183010%_
-             _%key183011%_
-             _%string-table-update!183012%_
-             _%default183013%_)
-      (let ((_%lock183016%_ (&raw-table-lock _%tab183010%_)))
+      (__eq-table-update!
+       _%tab184372%_
+       _%key184373%_
+       _%eq-table-update!184374%_
+       _%default184375%_)))
+  (define eq-table-update!/lock
+    (lambda (_%tab184341%_
+             _%key184342%_
+             _%eq-table-update!184343%_
+             _%default184344%_)
+      (let ((_%lock184347%_ (&raw-table-lock _%tab184341%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again183021%_ ((_%spin183024%_ '0))
-            (if (##fx= (##vector-cas! _%lock183016%_ '0 '1 '0) '0)
-                (##vector-set! _%lock183016%_ '1 (current-thread))
-                (if (##fx< _%spin183024%_ '10)
+          (let _%again184352%_ ((_%spin184355%_ '0))
+            (if (##fx= (##vector-cas! _%lock184347%_ '0 '1 '0) '0)
+                (##vector-set! _%lock184347%_ '1 (current-thread))
+                (if (##fx< _%spin184355%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again183021%_ (##fx+ _%spin183024%_ '1)))
-                    (let ((_%owner183030%_ (##vector-ref _%lock183016%_ '1)))
-                      (if (eq? _%owner183030%_ (macro-current-thread))
+                      (_%again184352%_ (##fx+ _%spin184355%_ '1)))
+                    (let ((_%owner184361%_ (##vector-ref _%lock184347%_ '1)))
+                      (if (eq? _%owner184361%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner183030%_)
-                              (let () (##thread-yield!) (_%again183021%_ '0))
+                          (if (macro-thread-end-condvar _%owner184361%_)
+                              (let () (##thread-yield!) (_%again184352%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r183036%_
-               (_%string-table-update!183012%_
-                _%tab183010%_
-                _%key183011%_
-                _%string-table-update!183012%_
-                _%default183013%_)))
+        (let ((_%$r184367%_
+               (_%eq-table-update!184343%_
+                _%tab184341%_
+                _%key184342%_
+                _%eq-table-update!184343%_
+                _%default184344%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock183016%_ '1 '#f)
-              (##vector-cas! _%lock183016%_ '0 '0 '1)))
-          _%$r183036%_))))
-  (define string-table-delete!
-    (lambda (_%tab182967%_ _%key182968%_)
-      (let ((_%table182970%_ (&raw-table-table _%tab182967%_))
-            (_%seed182972%_ (&raw-table-seed _%tab182967%_)))
-        (let* ((_%h182975%_
-                (fxxor (##string=?-hash _%key182968%_) _%seed182972%_))
-               (_%size182978%_ (vector-length _%table182970%_))
-               (_%entries182981%_ (##fxquotient _%size182978%_ '2))
-               (_%start182984%_
+              (##vector-set! _%lock184347%_ '1 '#f)
+              (##vector-cas! _%lock184347%_ '0 '0 '1)))
+          _%$r184367%_))))
+  (define eq-table-delete!
+    (lambda (_%tab184298%_ _%key184299%_)
+      (let ((_%table184301%_ (&raw-table-table _%tab184298%_))
+            (_%seed184303%_ (&raw-table-seed _%tab184298%_)))
+        (let* ((_%h184306%_ (fxxor (eq-hash _%key184299%_) _%seed184303%_))
+               (_%size184309%_ (vector-length _%table184301%_))
+               (_%entries184312%_ (##fxquotient _%size184309%_ '2))
+               (_%start184315%_
                 (fxarithmetic-shift-left
-                 (fxmodulo _%h182975%_ _%entries182981%_)
+                 (fxmodulo _%h184306%_ _%entries184312%_)
                  '1)))
-          (let _%loop182988%_ ((_%probe182991%_ _%start182984%_)
-                               (_%i182993%_ '1))
-            (let ((_%k182996%_ (vector-ref _%table182970%_ _%probe182991%_)))
-              (if (eq? _%k182996%_ (macro-unused-obj))
+          (let _%loop184319%_ ((_%probe184322%_ _%start184315%_)
+                               (_%i184324%_ '1))
+            (let ((_%k184327%_ (vector-ref _%table184301%_ _%probe184322%_)))
+              (if (eq? _%k184327%_ (macro-unused-obj))
                   '#!void
-                  (if (eq? _%k182996%_ (macro-deleted-obj))
-                      (_%loop182988%_
-                       (let ((_%next-probe183001%_
-                              (fx+ _%start182984%_
-                                   _%i182993%_
-                                   (let ((_g185565_ _%i182993%_)
-                                         (_g185566_ _%i182993%_))
-                                     (let ((_g185567_
-                                            (##fx*? _g185565_ _g185566_)))
-                                       (if _g185567_
-                                           _g185567_
-                                           (fx* _g185565_ _g185566_)))))))
-                         (fxmodulo _%next-probe183001%_ _%size182978%_))
-                       (let ((_g185568_ _%i182993%_) (_g185569_ '1))
-                         (let ((_g185570_ (##fx+? _g185568_ _g185569_)))
-                           (if _g185570_
-                               _g185570_
-                               (fx+ _g185568_ _g185569_)))))
-                      (if (##string=? _%key182968%_ _%k182996%_)
+                  (if (eq? _%k184327%_ (macro-deleted-obj))
+                      (_%loop184319%_
+                       (let ((_%next-probe184332%_
+                              (fx+ _%start184315%_
+                                   _%i184324%_
+                                   (let ((_g185508_ _%i184324%_)
+                                         (_g185509_ _%i184324%_))
+                                     (let ((_g185510_
+                                            (##fx*? _g185508_ _g185509_)))
+                                       (if _g185510_
+                                           _g185510_
+                                           (fx* _g185508_ _g185509_)))))))
+                         (fxmodulo _%next-probe184332%_ _%size184309%_))
+                       (let ((_g185511_ _%i184324%_) (_g185512_ '1))
+                         (let ((_g185513_ (##fx+? _g185511_ _g185512_)))
+                           (if _g185513_
+                               _g185513_
+                               (fx+ _g185511_ _g185512_)))))
+                      (if (eq? _%key184299%_ _%k184327%_)
                           (let ()
                             (vector-set!
-                             _%table182970%_
-                             _%probe182991%_
+                             _%table184301%_
+                             _%probe184322%_
                              (macro-deleted-obj))
                             (vector-set!
-                             _%table182970%_
-                             (let ((_g185571_ _%probe182991%_) (_g185572_ '1))
-                               (let ((_g185573_ (##fx+? _g185571_ _g185572_)))
-                                 (if _g185573_
-                                     _g185573_
-                                     (fx+ _g185571_ _g185572_))))
+                             _%table184301%_
+                             (let ((_g185514_ _%probe184322%_) (_g185515_ '1))
+                               (let ((_g185516_ (##fx+? _g185514_ _g185515_)))
+                                 (if _g185516_
+                                     _g185516_
+                                     (fx+ _g185514_ _g185515_))))
                              (macro-absent-obj))
                             (&raw-table-count-set!
-                             _%tab182967%_
-                             (let ((_g185575_ (&raw-table-count _%tab182967%_))
-                                   (_g185576_ '1))
-                               (let ((_g185577_ (##fx-? _g185575_ _g185576_)))
-                                 (if _g185577_
-                                     _g185577_
-                                     (fx- _g185575_ _g185576_))))))
-                          (_%loop182988%_
-                           (let ((_%next-probe183007%_
-                                  (fx+ _%start182984%_
-                                       _%i182993%_
-                                       (let ((_g185578_ _%i182993%_)
-                                             (_g185579_ _%i182993%_))
-                                         (let ((_g185580_
-                                                (##fx*? _g185578_ _g185579_)))
-                                           (if _g185580_
-                                               _g185580_
-                                               (fx* _g185578_ _g185579_)))))))
-                             (fxmodulo _%next-probe183007%_ _%size182978%_))
-                           (let ((_g185581_ _%i182993%_) (_g185582_ '1))
-                             (let ((_g185583_ (##fx+? _g185581_ _g185582_)))
+                             _%tab184298%_
+                             (let ((_g185518_ (&raw-table-count _%tab184298%_))
+                                   (_g185519_ '1))
+                               (let ((_g185520_ (##fx-? _g185518_ _g185519_)))
+                                 (if _g185520_
+                                     _g185520_
+                                     (fx- _g185518_ _g185519_))))))
+                          (_%loop184319%_
+                           (let ((_%next-probe184338%_
+                                  (fx+ _%start184315%_
+                                       _%i184324%_
+                                       (let ((_g185521_ _%i184324%_)
+                                             (_g185522_ _%i184324%_))
+                                         (let ((_g185523_
+                                                (##fx*? _g185521_ _g185522_)))
+                                           (if _g185523_
+                                               _g185523_
+                                               (fx* _g185521_ _g185522_)))))))
+                             (fxmodulo _%next-probe184338%_ _%size184309%_))
+                           (let ((_g185524_ _%i184324%_) (_g185525_ '1))
+                             (let ((_g185526_ (##fx+? _g185524_ _g185525_)))
+                               (if _g185526_
+                                   _g185526_
+                                   (fx+ _g185524_ _g185525_))))))))))))))
+  (define eq-table-delete!/lock
+    (lambda (_%tab184268%_ _%key184270%_)
+      (let ((_%lock184273%_ (&raw-table-lock _%tab184268%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again184278%_ ((_%spin184281%_ '0))
+            (if (##fx= (##vector-cas! _%lock184273%_ '0 '1 '0) '0)
+                (##vector-set! _%lock184273%_ '1 (current-thread))
+                (if (##fx< _%spin184281%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again184278%_ (##fx+ _%spin184281%_ '1)))
+                    (let ((_%owner184287%_ (##vector-ref _%lock184273%_ '1)))
+                      (if (eq? _%owner184287%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner184287%_)
+                              (let () (##thread-yield!) (_%again184278%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r184293%_ (eq-table-delete! _%tab184268%_ _%key184270%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock184273%_ '1 '#f)
+              (##vector-cas! _%lock184273%_ '0 '0 '1)))
+          _%$r184293%_))))
+  (define make-eqv-table__%
+    (lambda (_%size-hint184250%_ _%seed184251%_)
+      (make-raw-table__1 _%size-hint184250%_ eqv-hash eqv? _%seed184251%_)))
+  (define make-eqv-table__0
+    (lambda ()
+      (let* ((_%size-hint184257%_ '#f) (_%seed184259%_ '0))
+        (make-eqv-table__% _%size-hint184257%_ _%seed184259%_))))
+  (define make-eqv-table__1
+    (lambda (_%size-hint184261%_)
+      (let ((_%seed184263%_ '0))
+        (make-eqv-table__% _%size-hint184261%_ _%seed184263%_))))
+  (define make-eqv-table
+    (lambda (#!optional
+             (_g185942_ '#!missing-argument)
+             (_g185943_ '#!missing-argument))
+      (cond ((##eq? _g185942_ '#!missing-argument) (make-eqv-table__0))
+            ((##eq? _g185943_ '#!missing-argument)
+             (make-eqv-table__1 _g185942_))
+            (else (make-eqv-table__% _g185942_ _g185943_)))))
+  (define make-eqv-table/lock__%
+    (lambda (_%size-hint184230%_ _%seed184232%_)
+      (make-raw-table/lock__%
+       _%size-hint184230%_
+       eqv-hash
+       eqv?
+       _%seed184232%_)))
+  (define make-eqv-table/lock__0
+    (lambda ()
+      (let* ((_%size-hint184238%_ '#f) (_%seed184240%_ '0))
+        (make-eqv-table/lock__% _%size-hint184238%_ _%seed184240%_))))
+  (define make-eqv-table/lock__1
+    (lambda (_%size-hint184242%_)
+      (let ((_%seed184244%_ '0))
+        (make-eqv-table/lock__% _%size-hint184242%_ _%seed184244%_))))
+  (define make-eqv-table/lock
+    (lambda (#!optional
+             (_g185944_ '#!missing-argument)
+             (_g185945_ '#!missing-argument))
+      (cond ((##eq? _g185944_ '#!missing-argument) (make-eqv-table/lock__0))
+            ((##eq? _g185945_ '#!missing-argument)
+             (make-eqv-table/lock__1 _g185944_))
+            (else (make-eqv-table/lock__% _g185944_ _g185945_)))))
+  (define eqv-table-ref
+    (lambda (_%tab184183%_ _%key184184%_ _%default184185%_)
+      (let ((_%table184187%_ (&raw-table-table _%tab184183%_))
+            (_%seed184188%_ (&raw-table-seed _%tab184183%_)))
+        (let* ((_%h184190%_ (fxxor (eqv-hash _%key184184%_) _%seed184188%_))
+               (_%size184193%_ (vector-length _%table184187%_))
+               (_%entries184196%_ (##fxquotient _%size184193%_ '2))
+               (_%start184199%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h184190%_ _%entries184196%_)
+                 '1)))
+          (let _%loop184203%_ ((_%probe184206%_ _%start184199%_)
+                               (_%i184208%_ '1)
+                               (_%deleted184210%_ '#f))
+            (let ((_%k184213%_ (vector-ref _%table184187%_ _%probe184206%_)))
+              (if (eq? _%k184213%_ (macro-unused-obj))
+                  _%default184185%_
+                  (if (eq? _%k184213%_ (macro-deleted-obj))
+                      (_%loop184203%_
+                       (let ((_%next-probe184218%_
+                              (fx+ _%start184199%_
+                                   _%i184208%_
+                                   (let ((_g185528_ _%i184208%_)
+                                         (_g185529_ _%i184208%_))
+                                     (let ((_g185530_
+                                            (##fx*? _g185528_ _g185529_)))
+                                       (if _g185530_
+                                           _g185530_
+                                           (fx* _g185528_ _g185529_)))))))
+                         (fxmodulo _%next-probe184218%_ _%size184193%_))
+                       (let ((_g185531_ _%i184208%_) (_g185532_ '1))
+                         (let ((_g185533_ (##fx+? _g185531_ _g185532_)))
+                           (if _g185533_ _g185533_ (fx+ _g185531_ _g185532_))))
+                       (let ((_%$e184221%_ _%deleted184210%_))
+                         (if _%$e184221%_ _%$e184221%_ _%probe184206%_)))
+                      (if (eqv? _%key184184%_ _%k184213%_)
+                          (vector-ref
+                           _%table184187%_
+                           (let ((_g185534_ _%probe184206%_) (_g185535_ '1))
+                             (let ((_g185536_ (##fx+? _g185534_ _g185535_)))
+                               (if _g185536_
+                                   _g185536_
+                                   (fx+ _g185534_ _g185535_)))))
+                          (_%loop184203%_
+                           (let ((_%next-probe184226%_
+                                  (fx+ _%start184199%_
+                                       _%i184208%_
+                                       (let ((_g185537_ _%i184208%_)
+                                             (_g185538_ _%i184208%_))
+                                         (let ((_g185539_
+                                                (##fx*? _g185537_ _g185538_)))
+                                           (if _g185539_
+                                               _g185539_
+                                               (fx* _g185537_ _g185538_)))))))
+                             (fxmodulo _%next-probe184226%_ _%size184193%_))
+                           (let ((_g185540_ _%i184208%_) (_g185541_ '1))
+                             (let ((_g185542_ (##fx+? _g185540_ _g185541_)))
+                               (if _g185542_
+                                   _g185542_
+                                   (fx+ _g185540_ _g185541_))))
+                           _%deleted184210%_))))))))))
+  (define eqv-table-ref/lock
+    (lambda (_%tab184154%_ _%key184155%_ _%default184156%_)
+      (let ((_%lock184158%_ (&raw-table-lock _%tab184154%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again184163%_ ((_%spin184166%_ '0))
+            (if (##fx= (##vector-cas! _%lock184158%_ '0 '1 '0) '0)
+                (##vector-set! _%lock184158%_ '1 (current-thread))
+                (if (##fx< _%spin184166%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again184163%_ (##fx+ _%spin184166%_ '1)))
+                    (let ((_%owner184172%_ (##vector-ref _%lock184158%_ '1)))
+                      (if (eq? _%owner184172%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner184172%_)
+                              (let () (##thread-yield!) (_%again184163%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r184178%_
+               (eqv-table-ref _%tab184154%_ _%key184155%_ _%default184156%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock184158%_ '1 '#f)
+              (##vector-cas! _%lock184158%_ '0 '0 '1)))
+          _%$r184178%_))))
+  (define __eqv-table-set!
+    (lambda (_%tab184106%_ _%key184107%_ _%value184108%_)
+      (let ((_%table184110%_ (&raw-table-table _%tab184106%_))
+            (_%seed184111%_ (&raw-table-seed _%tab184106%_)))
+        (let* ((_%h184113%_ (fxxor (eqv-hash _%key184107%_) _%seed184111%_))
+               (_%size184116%_ (vector-length _%table184110%_))
+               (_%entries184119%_ (##fxquotient _%size184116%_ '2))
+               (_%start184122%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h184113%_ _%entries184119%_)
+                 '1)))
+          (let _%loop184126%_ ((_%probe184129%_ _%start184122%_)
+                               (_%i184131%_ '1)
+                               (_%deleted184133%_ '#f))
+            (let ((_%k184136%_ (vector-ref _%table184110%_ _%probe184129%_)))
+              (if (eq? _%k184136%_ (macro-unused-obj))
+                  (if _%deleted184133%_
+                      (begin
+                        (vector-set!
+                         _%table184110%_
+                         _%deleted184133%_
+                         _%key184107%_)
+                        (vector-set!
+                         _%table184110%_
+                         (fx+ _%deleted184133%_ '1)
+                         _%value184108%_)
+                        (&raw-table-count-set!
+                         _%tab184106%_
+                         (let ((_g185545_ (&raw-table-count _%tab184106%_))
+                               (_g185546_ '1))
+                           (let ((_g185547_ (##fx+? _g185545_ _g185546_)))
+                             (if _g185547_
+                                 _g185547_
+                                 (fx+ _g185545_ _g185546_))))))
+                      (begin
+                        (vector-set!
+                         _%table184110%_
+                         _%probe184129%_
+                         _%key184107%_)
+                        (vector-set!
+                         _%table184110%_
+                         (let ((_g185548_ _%probe184129%_) (_g185549_ '1))
+                           (let ((_g185550_ (##fx+? _g185548_ _g185549_)))
+                             (if _g185550_
+                                 _g185550_
+                                 (fx+ _g185548_ _g185549_))))
+                         _%value184108%_)
+                        (let ()
+                          (&raw-table-free-set!
+                           _%tab184106%_
+                           (let ((_g185552_ (&raw-table-free _%tab184106%_))
+                                 (_g185553_ '1))
+                             (let ((_g185554_ (##fx-? _g185552_ _g185553_)))
+                               (if _g185554_
+                                   _g185554_
+                                   (fx- _g185552_ _g185553_)))))
+                          (&raw-table-count-set!
+                           _%tab184106%_
+                           (let ((_g185556_ (&raw-table-count _%tab184106%_))
+                                 (_g185557_ '1))
+                             (let ((_g185558_ (##fx+? _g185556_ _g185557_)))
+                               (if _g185558_
+                                   _g185558_
+                                   (fx+ _g185556_ _g185557_))))))))
+                  (if (eq? _%k184136%_ (macro-deleted-obj))
+                      (_%loop184126%_
+                       (let ((_%next-probe184143%_
+                              (fx+ _%start184122%_
+                                   _%i184131%_
+                                   (let ((_g185559_ _%i184131%_)
+                                         (_g185560_ _%i184131%_))
+                                     (let ((_g185561_
+                                            (##fx*? _g185559_ _g185560_)))
+                                       (if _g185561_
+                                           _g185561_
+                                           (fx* _g185559_ _g185560_)))))))
+                         (fxmodulo _%next-probe184143%_ _%size184116%_))
+                       (let ((_g185562_ _%i184131%_) (_g185563_ '1))
+                         (let ((_g185564_ (##fx+? _g185562_ _g185563_)))
+                           (if _g185564_ _g185564_ (fx+ _g185562_ _g185563_))))
+                       (let ((_%$e184146%_ _%deleted184133%_))
+                         (if _%$e184146%_ _%$e184146%_ _%probe184129%_)))
+                      (if (eqv? _%key184107%_ _%k184136%_)
+                          (let ()
+                            (vector-set!
+                             _%table184110%_
+                             _%probe184129%_
+                             _%key184107%_)
+                            (vector-set!
+                             _%table184110%_
+                             (let ((_g185565_ _%probe184129%_) (_g185566_ '1))
+                               (let ((_g185567_ (##fx+? _g185565_ _g185566_)))
+                                 (if _g185567_
+                                     _g185567_
+                                     (fx+ _g185565_ _g185566_))))
+                             _%value184108%_))
+                          (_%loop184126%_
+                           (let ((_%next-probe184151%_
+                                  (fx+ _%start184122%_
+                                       _%i184131%_
+                                       (let ((_g185568_ _%i184131%_)
+                                             (_g185569_ _%i184131%_))
+                                         (let ((_g185570_
+                                                (##fx*? _g185568_ _g185569_)))
+                                           (if _g185570_
+                                               _g185570_
+                                               (fx* _g185568_ _g185569_)))))))
+                             (fxmodulo _%next-probe184151%_ _%size184116%_))
+                           (let ((_g185571_ _%i184131%_) (_g185572_ '1))
+                             (let ((_g185573_ (##fx+? _g185571_ _g185572_)))
+                               (if _g185573_
+                                   _g185573_
+                                   (fx+ _g185571_ _g185572_))))
+                           _%deleted184133%_))))))))))
+  (define eqv-table-set!
+    (lambda (_%tab184102%_ _%key184103%_ _%value184104%_)
+      (if (##fx< (&raw-table-free _%tab184102%_)
+                 (##fxquotient
+                  (vector-length (&raw-table-table _%tab184102%_))
+                  '4))
+          (__raw-table-rehash! _%tab184102%_)
+          '#!void)
+      (__eqv-table-set! _%tab184102%_ _%key184103%_ _%value184104%_)))
+  (define eqv-table-set!/lock
+    (lambda (_%tab184072%_ _%key184073%_ _%value184074%_)
+      (let ((_%lock184077%_ (&raw-table-lock _%tab184072%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again184082%_ ((_%spin184085%_ '0))
+            (if (##fx= (##vector-cas! _%lock184077%_ '0 '1 '0) '0)
+                (##vector-set! _%lock184077%_ '1 (current-thread))
+                (if (##fx< _%spin184085%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again184082%_ (##fx+ _%spin184085%_ '1)))
+                    (let ((_%owner184091%_ (##vector-ref _%lock184077%_ '1)))
+                      (if (eq? _%owner184091%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner184091%_)
+                              (let () (##thread-yield!) (_%again184082%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r184097%_
+               (eqv-table-set! _%tab184072%_ _%key184073%_ _%value184074%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock184077%_ '1 '#f)
+              (##vector-cas! _%lock184077%_ '0 '0 '1)))
+          _%$r184097%_))))
+  (define __eqv-table-update!
+    (lambda (_%tab184013%_
+             _%key184014%_
+             _%eqv-table-update!184015%_
+             _%default184016%_)
+      (let ((_%table184018%_ (&raw-table-table _%tab184013%_))
+            (_%seed184019%_ (&raw-table-seed _%tab184013%_)))
+        (let* ((_%h184021%_ (fxxor (eqv-hash _%key184014%_) _%seed184019%_))
+               (_%size184024%_ (vector-length _%table184018%_))
+               (_%entries184027%_ (##fxquotient _%size184024%_ '2))
+               (_%start184030%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h184021%_ _%entries184027%_)
+                 '1)))
+          (let _%loop184034%_ ((_%probe184037%_ _%start184030%_)
+                               (_%i184039%_ '1)
+                               (_%deleted184041%_ '#f))
+            (let ((_%k184044%_ (vector-ref _%table184018%_ _%probe184037%_)))
+              (if (eq? _%k184044%_ (macro-unused-obj))
+                  (let ((_%value184051%_
+                         (_%eqv-table-update!184015%_ _%default184016%_))
+                        (_%slot184053%_
+                         (let ((_%$e184048%_ _%deleted184041%_))
+                           (if _%$e184048%_ _%$e184048%_ _%probe184037%_))))
+                    (vector-set! _%table184018%_ _%slot184053%_ _%key184014%_)
+                    (vector-set!
+                     _%table184018%_
+                     (fx+ _%slot184053%_ '1)
+                     _%value184051%_)
+                    (if _%deleted184041%_
+                        (&raw-table-count-set!
+                         _%tab184013%_
+                         (let ((_g185577_ (&raw-table-count _%tab184013%_))
+                               (_g185578_ '1))
+                           (let ((_g185579_ (##fx+? _g185577_ _g185578_)))
+                             (if _g185579_
+                                 _g185579_
+                                 (fx+ _g185577_ _g185578_)))))
+                        (let ()
+                          (&raw-table-free-set!
+                           _%tab184013%_
+                           (let ((_g185581_ (&raw-table-free _%tab184013%_))
+                                 (_g185582_ '1))
+                             (let ((_g185583_ (##fx-? _g185581_ _g185582_)))
                                (if _g185583_
                                    _g185583_
-                                   (fx+ _g185581_ _g185582_))))))))))))))
-  (define string-table-delete!/lock
-    (lambda (_%tab182937%_ _%key182939%_)
-      (let ((_%lock182942%_ (&raw-table-lock _%tab182937%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again182947%_ ((_%spin182950%_ '0))
-            (if (##fx= (##vector-cas! _%lock182942%_ '0 '1 '0) '0)
-                (##vector-set! _%lock182942%_ '1 (current-thread))
-                (if (##fx< _%spin182950%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again182947%_ (##fx+ _%spin182950%_ '1)))
-                    (let ((_%owner182956%_ (##vector-ref _%lock182942%_ '1)))
-                      (if (eq? _%owner182956%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner182956%_)
-                              (let () (##thread-yield!) (_%again182947%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r182962%_
-               (string-table-delete! _%tab182937%_ _%key182939%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock182942%_ '1 '#f)
-              (##vector-cas! _%lock182942%_ '0 '0 '1)))
-          _%$r182962%_))))
-  (define make-immediate-table__%
-    (lambda (_%size-hint182919%_ _%seed182920%_)
-      (make-raw-table__1
-       _%size-hint182919%_
-       immediate-hash
-       eq?
-       _%seed182920%_)))
-  (define make-immediate-table__0
-    (lambda ()
-      (let* ((_%size-hint182926%_ '#f) (_%seed182928%_ '0))
-        (make-immediate-table__% _%size-hint182926%_ _%seed182928%_))))
-  (define make-immediate-table__1
-    (lambda (_%size-hint182930%_)
-      (let ((_%seed182932%_ '0))
-        (make-immediate-table__% _%size-hint182930%_ _%seed182932%_))))
-  (define make-immediate-table
-    (lambda (#!optional
-             (_g185711_ '#!missing-argument)
-             (_g185712_ '#!missing-argument))
-      (cond ((##eq? _g185711_ '#!missing-argument) (make-immediate-table__0))
-            ((##eq? _g185712_ '#!missing-argument)
-             (make-immediate-table__1 _g185711_))
-            (else (make-immediate-table__% _g185711_ _g185712_)))))
-  (define make-immediate-table/lock__%
-    (lambda (_%size-hint182899%_ _%seed182901%_)
-      (make-raw-table/lock__%
-       _%size-hint182899%_
-       immediate-hash
-       eq?
-       _%seed182901%_)))
-  (define make-immediate-table/lock__0
-    (lambda ()
-      (let* ((_%size-hint182907%_ '#f) (_%seed182909%_ '0))
-        (make-immediate-table/lock__% _%size-hint182907%_ _%seed182909%_))))
-  (define make-immediate-table/lock__1
-    (lambda (_%size-hint182911%_)
-      (let ((_%seed182913%_ '0))
-        (make-immediate-table/lock__% _%size-hint182911%_ _%seed182913%_))))
-  (define make-immediate-table/lock
-    (lambda (#!optional
-             (_g185713_ '#!missing-argument)
-             (_g185714_ '#!missing-argument))
-      (cond ((##eq? _g185713_ '#!missing-argument)
-             (make-immediate-table/lock__0))
-            ((##eq? _g185714_ '#!missing-argument)
-             (make-immediate-table/lock__1 _g185713_))
-            (else (make-immediate-table/lock__% _g185713_ _g185714_)))))
-  (define immediate-table-ref
-    (lambda (_%tab182852%_ _%key182853%_ _%default182854%_)
-      (let ((_%table182856%_ (&raw-table-table _%tab182852%_))
-            (_%seed182857%_ (&raw-table-seed _%tab182852%_)))
-        (let* ((_%h182859%_
-                (fxxor (immediate-hash _%key182853%_) _%seed182857%_))
-               (_%size182862%_ (vector-length _%table182856%_))
-               (_%entries182865%_ (##fxquotient _%size182862%_ '2))
-               (_%start182868%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h182859%_ _%entries182865%_)
-                 '1)))
-          (let _%loop182872%_ ((_%probe182875%_ _%start182868%_)
-                               (_%i182877%_ '1)
-                               (_%deleted182879%_ '#f))
-            (let ((_%k182882%_ (vector-ref _%table182856%_ _%probe182875%_)))
-              (if (eq? _%k182882%_ (macro-unused-obj))
-                  _%default182854%_
-                  (if (eq? _%k182882%_ (macro-deleted-obj))
-                      (_%loop182872%_
-                       (let ((_%next-probe182887%_
-                              (fx+ _%start182868%_
-                                   _%i182877%_
-                                   (let ((_g185585_ _%i182877%_)
-                                         (_g185586_ _%i182877%_))
-                                     (let ((_g185587_
-                                            (##fx*? _g185585_ _g185586_)))
-                                       (if _g185587_
-                                           _g185587_
-                                           (fx* _g185585_ _g185586_)))))))
-                         (fxmodulo _%next-probe182887%_ _%size182862%_))
-                       (let ((_g185588_ _%i182877%_) (_g185589_ '1))
-                         (let ((_g185590_ (##fx+? _g185588_ _g185589_)))
-                           (if _g185590_ _g185590_ (fx+ _g185588_ _g185589_))))
-                       (let ((_%$e182890%_ _%deleted182879%_))
-                         (if _%$e182890%_ _%$e182890%_ _%probe182875%_)))
-                      (if (eq? _%key182853%_ _%k182882%_)
-                          (vector-ref
-                           _%table182856%_
-                           (let ((_g185591_ _%probe182875%_) (_g185592_ '1))
-                             (let ((_g185593_ (##fx+? _g185591_ _g185592_)))
-                               (if _g185593_
-                                   _g185593_
-                                   (fx+ _g185591_ _g185592_)))))
-                          (_%loop182872%_
-                           (let ((_%next-probe182895%_
-                                  (fx+ _%start182868%_
-                                       _%i182877%_
-                                       (let ((_g185594_ _%i182877%_)
-                                             (_g185595_ _%i182877%_))
-                                         (let ((_g185596_
-                                                (##fx*? _g185594_ _g185595_)))
-                                           (if _g185596_
-                                               _g185596_
-                                               (fx* _g185594_ _g185595_)))))))
-                             (fxmodulo _%next-probe182895%_ _%size182862%_))
-                           (let ((_g185597_ _%i182877%_) (_g185598_ '1))
-                             (let ((_g185599_ (##fx+? _g185597_ _g185598_)))
-                               (if _g185599_
-                                   _g185599_
-                                   (fx+ _g185597_ _g185598_))))
-                           _%deleted182879%_))))))))))
-  (define immediate-table-ref/lock
-    (lambda (_%tab182823%_ _%key182824%_ _%default182825%_)
-      (let ((_%lock182827%_ (&raw-table-lock _%tab182823%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again182832%_ ((_%spin182835%_ '0))
-            (if (##fx= (##vector-cas! _%lock182827%_ '0 '1 '0) '0)
-                (##vector-set! _%lock182827%_ '1 (current-thread))
-                (if (##fx< _%spin182835%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again182832%_ (##fx+ _%spin182835%_ '1)))
-                    (let ((_%owner182841%_ (##vector-ref _%lock182827%_ '1)))
-                      (if (eq? _%owner182841%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner182841%_)
-                              (let () (##thread-yield!) (_%again182832%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r182847%_
-               (immediate-table-ref
-                _%tab182823%_
-                _%key182824%_
-                _%default182825%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock182827%_ '1 '#f)
-              (##vector-cas! _%lock182827%_ '0 '0 '1)))
-          _%$r182847%_))))
-  (define __immediate-table-set!
-    (lambda (_%tab182775%_ _%key182776%_ _%value182777%_)
-      (let ((_%table182779%_ (&raw-table-table _%tab182775%_))
-            (_%seed182780%_ (&raw-table-seed _%tab182775%_)))
-        (let* ((_%h182782%_
-                (fxxor (immediate-hash _%key182776%_) _%seed182780%_))
-               (_%size182785%_ (vector-length _%table182779%_))
-               (_%entries182788%_ (##fxquotient _%size182785%_ '2))
-               (_%start182791%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h182782%_ _%entries182788%_)
-                 '1)))
-          (let _%loop182795%_ ((_%probe182798%_ _%start182791%_)
-                               (_%i182800%_ '1)
-                               (_%deleted182802%_ '#f))
-            (let ((_%k182805%_ (vector-ref _%table182779%_ _%probe182798%_)))
-              (if (eq? _%k182805%_ (macro-unused-obj))
-                  (if _%deleted182802%_
-                      (begin
-                        (vector-set!
-                         _%table182779%_
-                         _%deleted182802%_
-                         _%key182776%_)
-                        (vector-set!
-                         _%table182779%_
-                         (fx+ _%deleted182802%_ '1)
-                         _%value182777%_)
-                        (&raw-table-count-set!
-                         _%tab182775%_
-                         (let ((_g185602_ (&raw-table-count _%tab182775%_))
-                               (_g185603_ '1))
-                           (let ((_g185604_ (##fx+? _g185602_ _g185603_)))
-                             (if _g185604_
-                                 _g185604_
-                                 (fx+ _g185602_ _g185603_))))))
-                      (begin
-                        (vector-set!
-                         _%table182779%_
-                         _%probe182798%_
-                         _%key182776%_)
-                        (vector-set!
-                         _%table182779%_
-                         (let ((_g185605_ _%probe182798%_) (_g185606_ '1))
-                           (let ((_g185607_ (##fx+? _g185605_ _g185606_)))
-                             (if _g185607_
-                                 _g185607_
-                                 (fx+ _g185605_ _g185606_))))
-                         _%value182777%_)
-                        (let ()
-                          (&raw-table-free-set!
-                           _%tab182775%_
-                           (let ((_g185609_ (&raw-table-free _%tab182775%_))
-                                 (_g185610_ '1))
-                             (let ((_g185611_ (##fx-? _g185609_ _g185610_)))
-                               (if _g185611_
-                                   _g185611_
-                                   (fx- _g185609_ _g185610_)))))
+                                   (fx- _g185581_ _g185582_)))))
                           (&raw-table-count-set!
-                           _%tab182775%_
-                           (let ((_g185613_ (&raw-table-count _%tab182775%_))
-                                 (_g185614_ '1))
-                             (let ((_g185615_ (##fx+? _g185613_ _g185614_)))
-                               (if _g185615_
-                                   _g185615_
-                                   (fx+ _g185613_ _g185614_))))))))
-                  (if (eq? _%k182805%_ (macro-deleted-obj))
-                      (_%loop182795%_
-                       (let ((_%next-probe182812%_
-                              (fx+ _%start182791%_
-                                   _%i182800%_
-                                   (let ((_g185616_ _%i182800%_)
-                                         (_g185617_ _%i182800%_))
-                                     (let ((_g185618_
-                                            (##fx*? _g185616_ _g185617_)))
-                                       (if _g185618_
-                                           _g185618_
-                                           (fx* _g185616_ _g185617_)))))))
-                         (fxmodulo _%next-probe182812%_ _%size182785%_))
-                       (let ((_g185619_ _%i182800%_) (_g185620_ '1))
-                         (let ((_g185621_ (##fx+? _g185619_ _g185620_)))
-                           (if _g185621_ _g185621_ (fx+ _g185619_ _g185620_))))
-                       (let ((_%$e182815%_ _%deleted182802%_))
-                         (if _%$e182815%_ _%$e182815%_ _%probe182798%_)))
-                      (if (eq? _%key182776%_ _%k182805%_)
-                          (let ()
-                            (vector-set!
-                             _%table182779%_
-                             _%probe182798%_
-                             _%key182776%_)
-                            (vector-set!
-                             _%table182779%_
-                             (let ((_g185622_ _%probe182798%_) (_g185623_ '1))
-                               (let ((_g185624_ (##fx+? _g185622_ _g185623_)))
-                                 (if _g185624_
-                                     _g185624_
-                                     (fx+ _g185622_ _g185623_))))
-                             _%value182777%_))
-                          (_%loop182795%_
-                           (let ((_%next-probe182820%_
-                                  (fx+ _%start182791%_
-                                       _%i182800%_
-                                       (let ((_g185625_ _%i182800%_)
-                                             (_g185626_ _%i182800%_))
-                                         (let ((_g185627_
-                                                (##fx*? _g185625_ _g185626_)))
-                                           (if _g185627_
-                                               _g185627_
-                                               (fx* _g185625_ _g185626_)))))))
-                             (fxmodulo _%next-probe182820%_ _%size182785%_))
-                           (let ((_g185628_ _%i182800%_) (_g185629_ '1))
-                             (let ((_g185630_ (##fx+? _g185628_ _g185629_)))
-                               (if _g185630_
-                                   _g185630_
-                                   (fx+ _g185628_ _g185629_))))
-                           _%deleted182802%_))))))))))
-  (define immediate-table-set!
-    (lambda (_%tab182771%_ _%key182772%_ _%value182773%_)
-      (if (##fx< (&raw-table-free _%tab182771%_)
-                 (##fxquotient
-                  (vector-length (&raw-table-table _%tab182771%_))
-                  '4))
-          (__raw-table-rehash! _%tab182771%_)
-          '#!void)
-      (__immediate-table-set! _%tab182771%_ _%key182772%_ _%value182773%_)))
-  (define immediate-table-set!/lock
-    (lambda (_%tab182741%_ _%key182742%_ _%value182743%_)
-      (let ((_%lock182746%_ (&raw-table-lock _%tab182741%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (let _%again182751%_ ((_%spin182754%_ '0))
-            (if (##fx= (##vector-cas! _%lock182746%_ '0 '1 '0) '0)
-                (##vector-set! _%lock182746%_ '1 (current-thread))
-                (if (##fx< _%spin182754%_ '10)
-                    (let ()
-                      (##thread-yield!)
-                      (_%again182751%_ (##fx+ _%spin182754%_ '1)))
-                    (let ((_%owner182760%_ (##vector-ref _%lock182746%_ '1)))
-                      (if (eq? _%owner182760%_ (macro-current-thread))
-                          (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner182760%_)
-                              (let () (##thread-yield!) (_%again182751%_ '0))
-                              (##thread-deadlock-action!))))))))
-        (let ((_%$r182766%_
-               (immediate-table-set!
-                _%tab182741%_
-                _%key182742%_
-                _%value182743%_)))
-          (let ()
-            (declare (not interrupts-enabled))
-            (begin
-              (##vector-set! _%lock182746%_ '1 '#f)
-              (##vector-cas! _%lock182746%_ '0 '0 '1)))
-          _%$r182766%_))))
-  (define __immediate-table-update!
-    (lambda (_%tab182682%_
-             _%key182683%_
-             _%immediate-table-update!182684%_
-             _%default182685%_)
-      (let ((_%table182687%_ (&raw-table-table _%tab182682%_))
-            (_%seed182688%_ (&raw-table-seed _%tab182682%_)))
-        (let* ((_%h182690%_
-                (fxxor (immediate-hash _%key182683%_) _%seed182688%_))
-               (_%size182693%_ (vector-length _%table182687%_))
-               (_%entries182696%_ (##fxquotient _%size182693%_ '2))
-               (_%start182699%_
-                (fxarithmetic-shift-left
-                 (fxmodulo _%h182690%_ _%entries182696%_)
-                 '1)))
-          (let _%loop182703%_ ((_%probe182706%_ _%start182699%_)
-                               (_%i182708%_ '1)
-                               (_%deleted182710%_ '#f))
-            (let ((_%k182713%_ (vector-ref _%table182687%_ _%probe182706%_)))
-              (if (eq? _%k182713%_ (macro-unused-obj))
-                  (let ((_%value182720%_
-                         (_%immediate-table-update!182684%_ _%default182685%_))
-                        (_%slot182722%_
-                         (let ((_%$e182717%_ _%deleted182710%_))
-                           (if _%$e182717%_ _%$e182717%_ _%probe182706%_))))
-                    (vector-set! _%table182687%_ _%slot182722%_ _%key182683%_)
-                    (vector-set!
-                     _%table182687%_
-                     (fx+ _%slot182722%_ '1)
-                     _%value182720%_)
-                    (if _%deleted182710%_
-                        (&raw-table-count-set!
-                         _%tab182682%_
-                         (let ((_g185634_ (&raw-table-count _%tab182682%_))
-                               (_g185635_ '1))
-                           (let ((_g185636_ (##fx+? _g185634_ _g185635_)))
-                             (if _g185636_
-                                 _g185636_
-                                 (fx+ _g185634_ _g185635_)))))
-                        (let ()
-                          (&raw-table-free-set!
-                           _%tab182682%_
-                           (let ((_g185638_ (&raw-table-free _%tab182682%_))
-                                 (_g185639_ '1))
-                             (let ((_g185640_ (##fx-? _g185638_ _g185639_)))
-                               (if _g185640_
-                                   _g185640_
-                                   (fx- _g185638_ _g185639_)))))
-                          (&raw-table-count-set!
-                           _%tab182682%_
-                           (let ((_g185642_ (&raw-table-count _%tab182682%_))
-                                 (_g185643_ '1))
-                             (let ((_g185644_ (##fx+? _g185642_ _g185643_)))
-                               (if _g185644_
-                                   _g185644_
-                                   (fx+ _g185642_ _g185643_))))))))
-                  (if (eq? _%k182713%_ (macro-deleted-obj))
-                      (_%loop182703%_
-                       (let ((_%next-probe182728%_
-                              (fx+ _%start182699%_
-                                   _%i182708%_
-                                   (let ((_g185645_ _%i182708%_)
-                                         (_g185646_ _%i182708%_))
-                                     (let ((_g185647_
-                                            (##fx*? _g185645_ _g185646_)))
-                                       (if _g185647_
-                                           _g185647_
-                                           (fx* _g185645_ _g185646_)))))))
-                         (fxmodulo _%next-probe182728%_ _%size182693%_))
-                       (let ((_g185648_ _%i182708%_) (_g185649_ '1))
-                         (let ((_g185650_ (##fx+? _g185648_ _g185649_)))
-                           (if _g185650_ _g185650_ (fx+ _g185648_ _g185649_))))
-                       (let ((_%$e182731%_ _%deleted182710%_))
-                         (if _%$e182731%_ _%$e182731%_ _%probe182706%_)))
-                      (if (eq? _%key182683%_ _%k182713%_)
-                          (let ((_%value182735%_
-                                 (_%immediate-table-update!182684%_
+                           _%tab184013%_
+                           (let ((_g185585_ (&raw-table-count _%tab184013%_))
+                                 (_g185586_ '1))
+                             (let ((_g185587_ (##fx+? _g185585_ _g185586_)))
+                               (if _g185587_
+                                   _g185587_
+                                   (fx+ _g185585_ _g185586_))))))))
+                  (if (eq? _%k184044%_ (macro-deleted-obj))
+                      (_%loop184034%_
+                       (let ((_%next-probe184059%_
+                              (fx+ _%start184030%_
+                                   _%i184039%_
+                                   (let ((_g185588_ _%i184039%_)
+                                         (_g185589_ _%i184039%_))
+                                     (let ((_g185590_
+                                            (##fx*? _g185588_ _g185589_)))
+                                       (if _g185590_
+                                           _g185590_
+                                           (fx* _g185588_ _g185589_)))))))
+                         (fxmodulo _%next-probe184059%_ _%size184024%_))
+                       (let ((_g185591_ _%i184039%_) (_g185592_ '1))
+                         (let ((_g185593_ (##fx+? _g185591_ _g185592_)))
+                           (if _g185593_ _g185593_ (fx+ _g185591_ _g185592_))))
+                       (let ((_%$e184062%_ _%deleted184041%_))
+                         (if _%$e184062%_ _%$e184062%_ _%probe184037%_)))
+                      (if (eqv? _%key184014%_ _%k184044%_)
+                          (let ((_%value184066%_
+                                 (_%eqv-table-update!184015%_
                                   (vector-ref
-                                   _%table182687%_
-                                   (let ((_g185651_ _%probe182706%_)
-                                         (_g185652_ '1))
-                                     (let ((_g185653_
-                                            (##fx+? _g185651_ _g185652_)))
-                                       (if _g185653_
-                                           _g185653_
-                                           (fx+ _g185651_ _g185652_))))))))
+                                   _%table184018%_
+                                   (let ((_g185594_ _%probe184037%_)
+                                         (_g185595_ '1))
+                                     (let ((_g185596_
+                                            (##fx+? _g185594_ _g185595_)))
+                                       (if _g185596_
+                                           _g185596_
+                                           (fx+ _g185594_ _g185595_))))))))
                             (vector-set!
-                             _%table182687%_
-                             _%probe182706%_
-                             _%key182683%_)
+                             _%table184018%_
+                             _%probe184037%_
+                             _%key184014%_)
                             (vector-set!
-                             _%table182687%_
-                             (let ((_g185654_ _%probe182706%_) (_g185655_ '1))
-                               (let ((_g185656_ (##fx+? _g185654_ _g185655_)))
-                                 (if _g185656_
-                                     _g185656_
-                                     (fx+ _g185654_ _g185655_))))
-                             _%value182735%_))
-                          (_%loop182703%_
-                           (let ((_%next-probe182738%_
-                                  (fx+ _%start182699%_
-                                       _%i182708%_
-                                       (let ((_g185657_ _%i182708%_)
-                                             (_g185658_ _%i182708%_))
-                                         (let ((_g185659_
-                                                (##fx*? _g185657_ _g185658_)))
-                                           (if _g185659_
-                                               _g185659_
-                                               (fx* _g185657_ _g185658_)))))))
-                             (fxmodulo _%next-probe182738%_ _%size182693%_))
-                           (let ((_g185660_ _%i182708%_) (_g185661_ '1))
-                             (let ((_g185662_ (##fx+? _g185660_ _g185661_)))
-                               (if _g185662_
-                                   _g185662_
-                                   (fx+ _g185660_ _g185661_))))
-                           _%deleted182710%_))))))))))
-  (define immediate-table-update!
-    (lambda (_%tab182677%_
-             _%key182678%_
-             _%immediate-table-update!182679%_
-             _%default182680%_)
-      (if (##fx< (&raw-table-free _%tab182677%_)
+                             _%table184018%_
+                             (let ((_g185597_ _%probe184037%_) (_g185598_ '1))
+                               (let ((_g185599_ (##fx+? _g185597_ _g185598_)))
+                                 (if _g185599_
+                                     _g185599_
+                                     (fx+ _g185597_ _g185598_))))
+                             _%value184066%_))
+                          (_%loop184034%_
+                           (let ((_%next-probe184069%_
+                                  (fx+ _%start184030%_
+                                       _%i184039%_
+                                       (let ((_g185600_ _%i184039%_)
+                                             (_g185601_ _%i184039%_))
+                                         (let ((_g185602_
+                                                (##fx*? _g185600_ _g185601_)))
+                                           (if _g185602_
+                                               _g185602_
+                                               (fx* _g185600_ _g185601_)))))))
+                             (fxmodulo _%next-probe184069%_ _%size184024%_))
+                           (let ((_g185603_ _%i184039%_) (_g185604_ '1))
+                             (let ((_g185605_ (##fx+? _g185603_ _g185604_)))
+                               (if _g185605_
+                                   _g185605_
+                                   (fx+ _g185603_ _g185604_))))
+                           _%deleted184041%_))))))))))
+  (define eqv-table-update!
+    (lambda (_%tab184008%_
+             _%key184009%_
+             _%eqv-table-update!184010%_
+             _%default184011%_)
+      (if (##fx< (&raw-table-free _%tab184008%_)
                  (##fxquotient
-                  (vector-length (&raw-table-table _%tab182677%_))
+                  (vector-length (&raw-table-table _%tab184008%_))
                   '4))
-          (__raw-table-rehash! _%tab182677%_)
+          (__raw-table-rehash! _%tab184008%_)
           '#!void)
-      (__immediate-table-update!
-       _%tab182677%_
-       _%key182678%_
-       _%immediate-table-update!182679%_
-       _%default182680%_)))
-  (define immediate-table-update!/lock
-    (lambda (_%tab182646%_
-             _%key182647%_
-             _%immediate-table-update!182648%_
-             _%default182649%_)
-      (let ((_%lock182652%_ (&raw-table-lock _%tab182646%_)))
+      (__eqv-table-update!
+       _%tab184008%_
+       _%key184009%_
+       _%eqv-table-update!184010%_
+       _%default184011%_)))
+  (define eqv-table-update!/lock
+    (lambda (_%tab183977%_
+             _%key183978%_
+             _%eqv-table-update!183979%_
+             _%default183980%_)
+      (let ((_%lock183983%_ (&raw-table-lock _%tab183977%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again182657%_ ((_%spin182660%_ '0))
-            (if (##fx= (##vector-cas! _%lock182652%_ '0 '1 '0) '0)
-                (##vector-set! _%lock182652%_ '1 (current-thread))
-                (if (##fx< _%spin182660%_ '10)
+          (let _%again183988%_ ((_%spin183991%_ '0))
+            (if (##fx= (##vector-cas! _%lock183983%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183983%_ '1 (current-thread))
+                (if (##fx< _%spin183991%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again182657%_ (##fx+ _%spin182660%_ '1)))
-                    (let ((_%owner182666%_ (##vector-ref _%lock182652%_ '1)))
-                      (if (eq? _%owner182666%_ (macro-current-thread))
+                      (_%again183988%_ (##fx+ _%spin183991%_ '1)))
+                    (let ((_%owner183997%_ (##vector-ref _%lock183983%_ '1)))
+                      (if (eq? _%owner183997%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner182666%_)
-                              (let () (##thread-yield!) (_%again182657%_ '0))
+                          (if (macro-thread-end-condvar _%owner183997%_)
+                              (let () (##thread-yield!) (_%again183988%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r182672%_
-               (_%immediate-table-update!182648%_
-                _%tab182646%_
-                _%key182647%_
-                _%immediate-table-update!182648%_
-                _%default182649%_)))
+        (let ((_%$r184003%_
+               (_%eqv-table-update!183979%_
+                _%tab183977%_
+                _%key183978%_
+                _%eqv-table-update!183979%_
+                _%default183980%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock182652%_ '1 '#f)
-              (##vector-cas! _%lock182652%_ '0 '0 '1)))
-          _%$r182672%_))))
-  (define immediate-table-delete!
-    (lambda (_%tab182603%_ _%key182604%_)
-      (let ((_%table182606%_ (&raw-table-table _%tab182603%_))
-            (_%seed182608%_ (&raw-table-seed _%tab182603%_)))
-        (let* ((_%h182611%_
-                (fxxor (immediate-hash _%key182604%_) _%seed182608%_))
-               (_%size182614%_ (vector-length _%table182606%_))
-               (_%entries182617%_ (##fxquotient _%size182614%_ '2))
-               (_%start182620%_
+              (##vector-set! _%lock183983%_ '1 '#f)
+              (##vector-cas! _%lock183983%_ '0 '0 '1)))
+          _%$r184003%_))))
+  (define eqv-table-delete!
+    (lambda (_%tab183934%_ _%key183935%_)
+      (let ((_%table183937%_ (&raw-table-table _%tab183934%_))
+            (_%seed183939%_ (&raw-table-seed _%tab183934%_)))
+        (let* ((_%h183942%_ (fxxor (eqv-hash _%key183935%_) _%seed183939%_))
+               (_%size183945%_ (vector-length _%table183937%_))
+               (_%entries183948%_ (##fxquotient _%size183945%_ '2))
+               (_%start183951%_
                 (fxarithmetic-shift-left
-                 (fxmodulo _%h182611%_ _%entries182617%_)
+                 (fxmodulo _%h183942%_ _%entries183948%_)
                  '1)))
-          (let _%loop182624%_ ((_%probe182627%_ _%start182620%_)
-                               (_%i182629%_ '1))
-            (let ((_%k182632%_ (vector-ref _%table182606%_ _%probe182627%_)))
-              (if (eq? _%k182632%_ (macro-unused-obj))
+          (let _%loop183955%_ ((_%probe183958%_ _%start183951%_)
+                               (_%i183960%_ '1))
+            (let ((_%k183963%_ (vector-ref _%table183937%_ _%probe183958%_)))
+              (if (eq? _%k183963%_ (macro-unused-obj))
                   '#!void
-                  (if (eq? _%k182632%_ (macro-deleted-obj))
-                      (_%loop182624%_
-                       (let ((_%next-probe182637%_
-                              (fx+ _%start182620%_
-                                   _%i182629%_
-                                   (let ((_g185665_ _%i182629%_)
-                                         (_g185666_ _%i182629%_))
-                                     (let ((_g185667_
-                                            (##fx*? _g185665_ _g185666_)))
-                                       (if _g185667_
-                                           _g185667_
-                                           (fx* _g185665_ _g185666_)))))))
-                         (fxmodulo _%next-probe182637%_ _%size182614%_))
-                       (let ((_g185668_ _%i182629%_) (_g185669_ '1))
-                         (let ((_g185670_ (##fx+? _g185668_ _g185669_)))
-                           (if _g185670_
-                               _g185670_
-                               (fx+ _g185668_ _g185669_)))))
-                      (if (eq? _%key182604%_ _%k182632%_)
+                  (if (eq? _%k183963%_ (macro-deleted-obj))
+                      (_%loop183955%_
+                       (let ((_%next-probe183968%_
+                              (fx+ _%start183951%_
+                                   _%i183960%_
+                                   (let ((_g185608_ _%i183960%_)
+                                         (_g185609_ _%i183960%_))
+                                     (let ((_g185610_
+                                            (##fx*? _g185608_ _g185609_)))
+                                       (if _g185610_
+                                           _g185610_
+                                           (fx* _g185608_ _g185609_)))))))
+                         (fxmodulo _%next-probe183968%_ _%size183945%_))
+                       (let ((_g185611_ _%i183960%_) (_g185612_ '1))
+                         (let ((_g185613_ (##fx+? _g185611_ _g185612_)))
+                           (if _g185613_
+                               _g185613_
+                               (fx+ _g185611_ _g185612_)))))
+                      (if (eqv? _%key183935%_ _%k183963%_)
                           (let ()
                             (vector-set!
-                             _%table182606%_
-                             _%probe182627%_
+                             _%table183937%_
+                             _%probe183958%_
                              (macro-deleted-obj))
                             (vector-set!
-                             _%table182606%_
-                             (let ((_g185671_ _%probe182627%_) (_g185672_ '1))
-                               (let ((_g185673_ (##fx+? _g185671_ _g185672_)))
-                                 (if _g185673_
-                                     _g185673_
-                                     (fx+ _g185671_ _g185672_))))
+                             _%table183937%_
+                             (let ((_g185614_ _%probe183958%_) (_g185615_ '1))
+                               (let ((_g185616_ (##fx+? _g185614_ _g185615_)))
+                                 (if _g185616_
+                                     _g185616_
+                                     (fx+ _g185614_ _g185615_))))
                              (macro-absent-obj))
                             (&raw-table-count-set!
-                             _%tab182603%_
-                             (let ((_g185675_ (&raw-table-count _%tab182603%_))
-                                   (_g185676_ '1))
-                               (let ((_g185677_ (##fx-? _g185675_ _g185676_)))
-                                 (if _g185677_
-                                     _g185677_
-                                     (fx- _g185675_ _g185676_))))))
-                          (_%loop182624%_
-                           (let ((_%next-probe182643%_
-                                  (fx+ _%start182620%_
-                                       _%i182629%_
-                                       (let ((_g185678_ _%i182629%_)
-                                             (_g185679_ _%i182629%_))
-                                         (let ((_g185680_
-                                                (##fx*? _g185678_ _g185679_)))
-                                           (if _g185680_
-                                               _g185680_
-                                               (fx* _g185678_ _g185679_)))))))
-                             (fxmodulo _%next-probe182643%_ _%size182614%_))
-                           (let ((_g185681_ _%i182629%_) (_g185682_ '1))
-                             (let ((_g185683_ (##fx+? _g185681_ _g185682_)))
-                               (if _g185683_
-                                   _g185683_
-                                   (fx+ _g185681_ _g185682_))))))))))))))
-  (define immediate-table-delete!/lock
-    (lambda (_%tab182573%_ _%key182575%_)
-      (let ((_%lock182578%_ (&raw-table-lock _%tab182573%_)))
+                             _%tab183934%_
+                             (let ((_g185618_ (&raw-table-count _%tab183934%_))
+                                   (_g185619_ '1))
+                               (let ((_g185620_ (##fx-? _g185618_ _g185619_)))
+                                 (if _g185620_
+                                     _g185620_
+                                     (fx- _g185618_ _g185619_))))))
+                          (_%loop183955%_
+                           (let ((_%next-probe183974%_
+                                  (fx+ _%start183951%_
+                                       _%i183960%_
+                                       (let ((_g185621_ _%i183960%_)
+                                             (_g185622_ _%i183960%_))
+                                         (let ((_g185623_
+                                                (##fx*? _g185621_ _g185622_)))
+                                           (if _g185623_
+                                               _g185623_
+                                               (fx* _g185621_ _g185622_)))))))
+                             (fxmodulo _%next-probe183974%_ _%size183945%_))
+                           (let ((_g185624_ _%i183960%_) (_g185625_ '1))
+                             (let ((_g185626_ (##fx+? _g185624_ _g185625_)))
+                               (if _g185626_
+                                   _g185626_
+                                   (fx+ _g185624_ _g185625_))))))))))))))
+  (define eqv-table-delete!/lock
+    (lambda (_%tab183904%_ _%key183906%_)
+      (let ((_%lock183909%_ (&raw-table-lock _%tab183904%_)))
         (let ()
           (declare (not interrupts-enabled))
-          (let _%again182583%_ ((_%spin182586%_ '0))
-            (if (##fx= (##vector-cas! _%lock182578%_ '0 '1 '0) '0)
-                (##vector-set! _%lock182578%_ '1 (current-thread))
-                (if (##fx< _%spin182586%_ '10)
+          (let _%again183914%_ ((_%spin183917%_ '0))
+            (if (##fx= (##vector-cas! _%lock183909%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183909%_ '1 (current-thread))
+                (if (##fx< _%spin183917%_ '10)
                     (let ()
                       (##thread-yield!)
-                      (_%again182583%_ (##fx+ _%spin182586%_ '1)))
-                    (let ((_%owner182592%_ (##vector-ref _%lock182578%_ '1)))
-                      (if (eq? _%owner182592%_ (macro-current-thread))
+                      (_%again183914%_ (##fx+ _%spin183917%_ '1)))
+                    (let ((_%owner183923%_ (##vector-ref _%lock183909%_ '1)))
+                      (if (eq? _%owner183923%_ (macro-current-thread))
                           (##thread-deadlock-action!)
-                          (if (macro-thread-end-condvar _%owner182592%_)
-                              (let () (##thread-yield!) (_%again182583%_ '0))
+                          (if (macro-thread-end-condvar _%owner183923%_)
+                              (let () (##thread-yield!) (_%again183914%_ '0))
                               (##thread-deadlock-action!))))))))
-        (let ((_%$r182598%_
-               (immediate-table-delete! _%tab182573%_ _%key182575%_)))
+        (let ((_%$r183929%_ (eqv-table-delete! _%tab183904%_ _%key183906%_)))
           (let ()
             (declare (not interrupts-enabled))
             (begin
-              (##vector-set! _%lock182578%_ '1 '#f)
-              (##vector-cas! _%lock182578%_ '0 '0 '1)))
-          _%$r182598%_))))
+              (##vector-set! _%lock183909%_ '1 '#f)
+              (##vector-cas! _%lock183909%_ '0 '0 '1)))
+          _%$r183929%_))))
+  (define make-symbolic-table__%
+    (lambda (_%size-hint183886%_ _%seed183887%_)
+      (make-raw-table__1
+       _%size-hint183886%_
+       symbolic-hash
+       eq?
+       _%seed183887%_)))
+  (define make-symbolic-table__0
+    (lambda ()
+      (let* ((_%size-hint183893%_ '#f) (_%seed183895%_ '0))
+        (make-symbolic-table__% _%size-hint183893%_ _%seed183895%_))))
+  (define make-symbolic-table__1
+    (lambda (_%size-hint183897%_)
+      (let ((_%seed183899%_ '0))
+        (make-symbolic-table__% _%size-hint183897%_ _%seed183899%_))))
+  (define make-symbolic-table
+    (lambda (#!optional
+             (_g185946_ '#!missing-argument)
+             (_g185947_ '#!missing-argument))
+      (cond ((##eq? _g185946_ '#!missing-argument) (make-symbolic-table__0))
+            ((##eq? _g185947_ '#!missing-argument)
+             (make-symbolic-table__1 _g185946_))
+            (else (make-symbolic-table__% _g185946_ _g185947_)))))
+  (define make-symbolic-table/lock__%
+    (lambda (_%size-hint183866%_ _%seed183868%_)
+      (make-raw-table/lock__%
+       _%size-hint183866%_
+       symbolic-hash
+       eq?
+       _%seed183868%_)))
+  (define make-symbolic-table/lock__0
+    (lambda ()
+      (let* ((_%size-hint183874%_ '#f) (_%seed183876%_ '0))
+        (make-symbolic-table/lock__% _%size-hint183874%_ _%seed183876%_))))
+  (define make-symbolic-table/lock__1
+    (lambda (_%size-hint183878%_)
+      (let ((_%seed183880%_ '0))
+        (make-symbolic-table/lock__% _%size-hint183878%_ _%seed183880%_))))
+  (define make-symbolic-table/lock
+    (lambda (#!optional
+             (_g185948_ '#!missing-argument)
+             (_g185949_ '#!missing-argument))
+      (cond ((##eq? _g185948_ '#!missing-argument)
+             (make-symbolic-table/lock__0))
+            ((##eq? _g185949_ '#!missing-argument)
+             (make-symbolic-table/lock__1 _g185948_))
+            (else (make-symbolic-table/lock__% _g185948_ _g185949_)))))
+  (define symbolic-table-ref
+    (lambda (_%tab183819%_ _%key183820%_ _%default183821%_)
+      (let ((_%table183823%_ (&raw-table-table _%tab183819%_))
+            (_%seed183824%_ (&raw-table-seed _%tab183819%_)))
+        (let* ((_%h183826%_
+                (fxxor (##symbol-hash _%key183820%_) _%seed183824%_))
+               (_%size183829%_ (vector-length _%table183823%_))
+               (_%entries183832%_ (##fxquotient _%size183829%_ '2))
+               (_%start183835%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h183826%_ _%entries183832%_)
+                 '1)))
+          (let _%loop183839%_ ((_%probe183842%_ _%start183835%_)
+                               (_%i183844%_ '1)
+                               (_%deleted183846%_ '#f))
+            (let ((_%k183849%_ (vector-ref _%table183823%_ _%probe183842%_)))
+              (if (eq? _%k183849%_ (macro-unused-obj))
+                  _%default183821%_
+                  (if (eq? _%k183849%_ (macro-deleted-obj))
+                      (_%loop183839%_
+                       (let ((_%next-probe183854%_
+                              (fx+ _%start183835%_
+                                   _%i183844%_
+                                   (let ((_g185628_ _%i183844%_)
+                                         (_g185629_ _%i183844%_))
+                                     (let ((_g185630_
+                                            (##fx*? _g185628_ _g185629_)))
+                                       (if _g185630_
+                                           _g185630_
+                                           (fx* _g185628_ _g185629_)))))))
+                         (fxmodulo _%next-probe183854%_ _%size183829%_))
+                       (let ((_g185631_ _%i183844%_) (_g185632_ '1))
+                         (let ((_g185633_ (##fx+? _g185631_ _g185632_)))
+                           (if _g185633_ _g185633_ (fx+ _g185631_ _g185632_))))
+                       (let ((_%$e183857%_ _%deleted183846%_))
+                         (if _%$e183857%_ _%$e183857%_ _%probe183842%_)))
+                      (if (eq? _%key183820%_ _%k183849%_)
+                          (vector-ref
+                           _%table183823%_
+                           (let ((_g185634_ _%probe183842%_) (_g185635_ '1))
+                             (let ((_g185636_ (##fx+? _g185634_ _g185635_)))
+                               (if _g185636_
+                                   _g185636_
+                                   (fx+ _g185634_ _g185635_)))))
+                          (_%loop183839%_
+                           (let ((_%next-probe183862%_
+                                  (fx+ _%start183835%_
+                                       _%i183844%_
+                                       (let ((_g185637_ _%i183844%_)
+                                             (_g185638_ _%i183844%_))
+                                         (let ((_g185639_
+                                                (##fx*? _g185637_ _g185638_)))
+                                           (if _g185639_
+                                               _g185639_
+                                               (fx* _g185637_ _g185638_)))))))
+                             (fxmodulo _%next-probe183862%_ _%size183829%_))
+                           (let ((_g185640_ _%i183844%_) (_g185641_ '1))
+                             (let ((_g185642_ (##fx+? _g185640_ _g185641_)))
+                               (if _g185642_
+                                   _g185642_
+                                   (fx+ _g185640_ _g185641_))))
+                           _%deleted183846%_))))))))))
+  (define symbolic-table-ref/lock
+    (lambda (_%tab183790%_ _%key183791%_ _%default183792%_)
+      (let ((_%lock183794%_ (&raw-table-lock _%tab183790%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again183799%_ ((_%spin183802%_ '0))
+            (if (##fx= (##vector-cas! _%lock183794%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183794%_ '1 (current-thread))
+                (if (##fx< _%spin183802%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again183799%_ (##fx+ _%spin183802%_ '1)))
+                    (let ((_%owner183808%_ (##vector-ref _%lock183794%_ '1)))
+                      (if (eq? _%owner183808%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner183808%_)
+                              (let () (##thread-yield!) (_%again183799%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r183814%_
+               (symbolic-table-ref
+                _%tab183790%_
+                _%key183791%_
+                _%default183792%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock183794%_ '1 '#f)
+              (##vector-cas! _%lock183794%_ '0 '0 '1)))
+          _%$r183814%_))))
+  (define __symbolic-table-set!
+    (lambda (_%tab183742%_ _%key183743%_ _%value183744%_)
+      (let ((_%table183746%_ (&raw-table-table _%tab183742%_))
+            (_%seed183747%_ (&raw-table-seed _%tab183742%_)))
+        (let* ((_%h183749%_
+                (fxxor (##symbol-hash _%key183743%_) _%seed183747%_))
+               (_%size183752%_ (vector-length _%table183746%_))
+               (_%entries183755%_ (##fxquotient _%size183752%_ '2))
+               (_%start183758%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h183749%_ _%entries183755%_)
+                 '1)))
+          (let _%loop183762%_ ((_%probe183765%_ _%start183758%_)
+                               (_%i183767%_ '1)
+                               (_%deleted183769%_ '#f))
+            (let ((_%k183772%_ (vector-ref _%table183746%_ _%probe183765%_)))
+              (if (eq? _%k183772%_ (macro-unused-obj))
+                  (if _%deleted183769%_
+                      (begin
+                        (vector-set!
+                         _%table183746%_
+                         _%deleted183769%_
+                         _%key183743%_)
+                        (vector-set!
+                         _%table183746%_
+                         (fx+ _%deleted183769%_ '1)
+                         _%value183744%_)
+                        (&raw-table-count-set!
+                         _%tab183742%_
+                         (let ((_g185645_ (&raw-table-count _%tab183742%_))
+                               (_g185646_ '1))
+                           (let ((_g185647_ (##fx+? _g185645_ _g185646_)))
+                             (if _g185647_
+                                 _g185647_
+                                 (fx+ _g185645_ _g185646_))))))
+                      (begin
+                        (vector-set!
+                         _%table183746%_
+                         _%probe183765%_
+                         _%key183743%_)
+                        (vector-set!
+                         _%table183746%_
+                         (let ((_g185648_ _%probe183765%_) (_g185649_ '1))
+                           (let ((_g185650_ (##fx+? _g185648_ _g185649_)))
+                             (if _g185650_
+                                 _g185650_
+                                 (fx+ _g185648_ _g185649_))))
+                         _%value183744%_)
+                        (let ()
+                          (&raw-table-free-set!
+                           _%tab183742%_
+                           (let ((_g185652_ (&raw-table-free _%tab183742%_))
+                                 (_g185653_ '1))
+                             (let ((_g185654_ (##fx-? _g185652_ _g185653_)))
+                               (if _g185654_
+                                   _g185654_
+                                   (fx- _g185652_ _g185653_)))))
+                          (&raw-table-count-set!
+                           _%tab183742%_
+                           (let ((_g185656_ (&raw-table-count _%tab183742%_))
+                                 (_g185657_ '1))
+                             (let ((_g185658_ (##fx+? _g185656_ _g185657_)))
+                               (if _g185658_
+                                   _g185658_
+                                   (fx+ _g185656_ _g185657_))))))))
+                  (if (eq? _%k183772%_ (macro-deleted-obj))
+                      (_%loop183762%_
+                       (let ((_%next-probe183779%_
+                              (fx+ _%start183758%_
+                                   _%i183767%_
+                                   (let ((_g185659_ _%i183767%_)
+                                         (_g185660_ _%i183767%_))
+                                     (let ((_g185661_
+                                            (##fx*? _g185659_ _g185660_)))
+                                       (if _g185661_
+                                           _g185661_
+                                           (fx* _g185659_ _g185660_)))))))
+                         (fxmodulo _%next-probe183779%_ _%size183752%_))
+                       (let ((_g185662_ _%i183767%_) (_g185663_ '1))
+                         (let ((_g185664_ (##fx+? _g185662_ _g185663_)))
+                           (if _g185664_ _g185664_ (fx+ _g185662_ _g185663_))))
+                       (let ((_%$e183782%_ _%deleted183769%_))
+                         (if _%$e183782%_ _%$e183782%_ _%probe183765%_)))
+                      (if (eq? _%key183743%_ _%k183772%_)
+                          (let ()
+                            (vector-set!
+                             _%table183746%_
+                             _%probe183765%_
+                             _%key183743%_)
+                            (vector-set!
+                             _%table183746%_
+                             (let ((_g185665_ _%probe183765%_) (_g185666_ '1))
+                               (let ((_g185667_ (##fx+? _g185665_ _g185666_)))
+                                 (if _g185667_
+                                     _g185667_
+                                     (fx+ _g185665_ _g185666_))))
+                             _%value183744%_))
+                          (_%loop183762%_
+                           (let ((_%next-probe183787%_
+                                  (fx+ _%start183758%_
+                                       _%i183767%_
+                                       (let ((_g185668_ _%i183767%_)
+                                             (_g185669_ _%i183767%_))
+                                         (let ((_g185670_
+                                                (##fx*? _g185668_ _g185669_)))
+                                           (if _g185670_
+                                               _g185670_
+                                               (fx* _g185668_ _g185669_)))))))
+                             (fxmodulo _%next-probe183787%_ _%size183752%_))
+                           (let ((_g185671_ _%i183767%_) (_g185672_ '1))
+                             (let ((_g185673_ (##fx+? _g185671_ _g185672_)))
+                               (if _g185673_
+                                   _g185673_
+                                   (fx+ _g185671_ _g185672_))))
+                           _%deleted183769%_))))))))))
+  (define symbolic-table-set!
+    (lambda (_%tab183738%_ _%key183739%_ _%value183740%_)
+      (if (##fx< (&raw-table-free _%tab183738%_)
+                 (##fxquotient
+                  (vector-length (&raw-table-table _%tab183738%_))
+                  '4))
+          (__raw-table-rehash! _%tab183738%_)
+          '#!void)
+      (__symbolic-table-set! _%tab183738%_ _%key183739%_ _%value183740%_)))
+  (define symbolic-table-set!/lock
+    (lambda (_%tab183708%_ _%key183709%_ _%value183710%_)
+      (let ((_%lock183713%_ (&raw-table-lock _%tab183708%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again183718%_ ((_%spin183721%_ '0))
+            (if (##fx= (##vector-cas! _%lock183713%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183713%_ '1 (current-thread))
+                (if (##fx< _%spin183721%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again183718%_ (##fx+ _%spin183721%_ '1)))
+                    (let ((_%owner183727%_ (##vector-ref _%lock183713%_ '1)))
+                      (if (eq? _%owner183727%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner183727%_)
+                              (let () (##thread-yield!) (_%again183718%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r183733%_
+               (symbolic-table-set!
+                _%tab183708%_
+                _%key183709%_
+                _%value183710%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock183713%_ '1 '#f)
+              (##vector-cas! _%lock183713%_ '0 '0 '1)))
+          _%$r183733%_))))
+  (define __symbolic-table-update!
+    (lambda (_%tab183649%_
+             _%key183650%_
+             _%symbolic-table-update!183651%_
+             _%default183652%_)
+      (let ((_%table183654%_ (&raw-table-table _%tab183649%_))
+            (_%seed183655%_ (&raw-table-seed _%tab183649%_)))
+        (let* ((_%h183657%_
+                (fxxor (##symbol-hash _%key183650%_) _%seed183655%_))
+               (_%size183660%_ (vector-length _%table183654%_))
+               (_%entries183663%_ (##fxquotient _%size183660%_ '2))
+               (_%start183666%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h183657%_ _%entries183663%_)
+                 '1)))
+          (let _%loop183670%_ ((_%probe183673%_ _%start183666%_)
+                               (_%i183675%_ '1)
+                               (_%deleted183677%_ '#f))
+            (let ((_%k183680%_ (vector-ref _%table183654%_ _%probe183673%_)))
+              (if (eq? _%k183680%_ (macro-unused-obj))
+                  (let ((_%value183687%_
+                         (_%symbolic-table-update!183651%_ _%default183652%_))
+                        (_%slot183689%_
+                         (let ((_%$e183684%_ _%deleted183677%_))
+                           (if _%$e183684%_ _%$e183684%_ _%probe183673%_))))
+                    (vector-set! _%table183654%_ _%slot183689%_ _%key183650%_)
+                    (vector-set!
+                     _%table183654%_
+                     (fx+ _%slot183689%_ '1)
+                     _%value183687%_)
+                    (if _%deleted183677%_
+                        (&raw-table-count-set!
+                         _%tab183649%_
+                         (let ((_g185677_ (&raw-table-count _%tab183649%_))
+                               (_g185678_ '1))
+                           (let ((_g185679_ (##fx+? _g185677_ _g185678_)))
+                             (if _g185679_
+                                 _g185679_
+                                 (fx+ _g185677_ _g185678_)))))
+                        (let ()
+                          (&raw-table-free-set!
+                           _%tab183649%_
+                           (let ((_g185681_ (&raw-table-free _%tab183649%_))
+                                 (_g185682_ '1))
+                             (let ((_g185683_ (##fx-? _g185681_ _g185682_)))
+                               (if _g185683_
+                                   _g185683_
+                                   (fx- _g185681_ _g185682_)))))
+                          (&raw-table-count-set!
+                           _%tab183649%_
+                           (let ((_g185685_ (&raw-table-count _%tab183649%_))
+                                 (_g185686_ '1))
+                             (let ((_g185687_ (##fx+? _g185685_ _g185686_)))
+                               (if _g185687_
+                                   _g185687_
+                                   (fx+ _g185685_ _g185686_))))))))
+                  (if (eq? _%k183680%_ (macro-deleted-obj))
+                      (_%loop183670%_
+                       (let ((_%next-probe183695%_
+                              (fx+ _%start183666%_
+                                   _%i183675%_
+                                   (let ((_g185688_ _%i183675%_)
+                                         (_g185689_ _%i183675%_))
+                                     (let ((_g185690_
+                                            (##fx*? _g185688_ _g185689_)))
+                                       (if _g185690_
+                                           _g185690_
+                                           (fx* _g185688_ _g185689_)))))))
+                         (fxmodulo _%next-probe183695%_ _%size183660%_))
+                       (let ((_g185691_ _%i183675%_) (_g185692_ '1))
+                         (let ((_g185693_ (##fx+? _g185691_ _g185692_)))
+                           (if _g185693_ _g185693_ (fx+ _g185691_ _g185692_))))
+                       (let ((_%$e183698%_ _%deleted183677%_))
+                         (if _%$e183698%_ _%$e183698%_ _%probe183673%_)))
+                      (if (eq? _%key183650%_ _%k183680%_)
+                          (let ((_%value183702%_
+                                 (_%symbolic-table-update!183651%_
+                                  (vector-ref
+                                   _%table183654%_
+                                   (let ((_g185694_ _%probe183673%_)
+                                         (_g185695_ '1))
+                                     (let ((_g185696_
+                                            (##fx+? _g185694_ _g185695_)))
+                                       (if _g185696_
+                                           _g185696_
+                                           (fx+ _g185694_ _g185695_))))))))
+                            (vector-set!
+                             _%table183654%_
+                             _%probe183673%_
+                             _%key183650%_)
+                            (vector-set!
+                             _%table183654%_
+                             (let ((_g185697_ _%probe183673%_) (_g185698_ '1))
+                               (let ((_g185699_ (##fx+? _g185697_ _g185698_)))
+                                 (if _g185699_
+                                     _g185699_
+                                     (fx+ _g185697_ _g185698_))))
+                             _%value183702%_))
+                          (_%loop183670%_
+                           (let ((_%next-probe183705%_
+                                  (fx+ _%start183666%_
+                                       _%i183675%_
+                                       (let ((_g185700_ _%i183675%_)
+                                             (_g185701_ _%i183675%_))
+                                         (let ((_g185702_
+                                                (##fx*? _g185700_ _g185701_)))
+                                           (if _g185702_
+                                               _g185702_
+                                               (fx* _g185700_ _g185701_)))))))
+                             (fxmodulo _%next-probe183705%_ _%size183660%_))
+                           (let ((_g185703_ _%i183675%_) (_g185704_ '1))
+                             (let ((_g185705_ (##fx+? _g185703_ _g185704_)))
+                               (if _g185705_
+                                   _g185705_
+                                   (fx+ _g185703_ _g185704_))))
+                           _%deleted183677%_))))))))))
+  (define symbolic-table-update!
+    (lambda (_%tab183644%_
+             _%key183645%_
+             _%symbolic-table-update!183646%_
+             _%default183647%_)
+      (if (##fx< (&raw-table-free _%tab183644%_)
+                 (##fxquotient
+                  (vector-length (&raw-table-table _%tab183644%_))
+                  '4))
+          (__raw-table-rehash! _%tab183644%_)
+          '#!void)
+      (__symbolic-table-update!
+       _%tab183644%_
+       _%key183645%_
+       _%symbolic-table-update!183646%_
+       _%default183647%_)))
+  (define symbolic-table-update!/lock
+    (lambda (_%tab183613%_
+             _%key183614%_
+             _%symbolic-table-update!183615%_
+             _%default183616%_)
+      (let ((_%lock183619%_ (&raw-table-lock _%tab183613%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again183624%_ ((_%spin183627%_ '0))
+            (if (##fx= (##vector-cas! _%lock183619%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183619%_ '1 (current-thread))
+                (if (##fx< _%spin183627%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again183624%_ (##fx+ _%spin183627%_ '1)))
+                    (let ((_%owner183633%_ (##vector-ref _%lock183619%_ '1)))
+                      (if (eq? _%owner183633%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner183633%_)
+                              (let () (##thread-yield!) (_%again183624%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r183639%_
+               (_%symbolic-table-update!183615%_
+                _%tab183613%_
+                _%key183614%_
+                _%symbolic-table-update!183615%_
+                _%default183616%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock183619%_ '1 '#f)
+              (##vector-cas! _%lock183619%_ '0 '0 '1)))
+          _%$r183639%_))))
+  (define symbolic-table-delete!
+    (lambda (_%tab183570%_ _%key183571%_)
+      (let ((_%table183573%_ (&raw-table-table _%tab183570%_))
+            (_%seed183575%_ (&raw-table-seed _%tab183570%_)))
+        (let* ((_%h183578%_
+                (fxxor (##symbol-hash _%key183571%_) _%seed183575%_))
+               (_%size183581%_ (vector-length _%table183573%_))
+               (_%entries183584%_ (##fxquotient _%size183581%_ '2))
+               (_%start183587%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h183578%_ _%entries183584%_)
+                 '1)))
+          (let _%loop183591%_ ((_%probe183594%_ _%start183587%_)
+                               (_%i183596%_ '1))
+            (let ((_%k183599%_ (vector-ref _%table183573%_ _%probe183594%_)))
+              (if (eq? _%k183599%_ (macro-unused-obj))
+                  '#!void
+                  (if (eq? _%k183599%_ (macro-deleted-obj))
+                      (_%loop183591%_
+                       (let ((_%next-probe183604%_
+                              (fx+ _%start183587%_
+                                   _%i183596%_
+                                   (let ((_g185708_ _%i183596%_)
+                                         (_g185709_ _%i183596%_))
+                                     (let ((_g185710_
+                                            (##fx*? _g185708_ _g185709_)))
+                                       (if _g185710_
+                                           _g185710_
+                                           (fx* _g185708_ _g185709_)))))))
+                         (fxmodulo _%next-probe183604%_ _%size183581%_))
+                       (let ((_g185711_ _%i183596%_) (_g185712_ '1))
+                         (let ((_g185713_ (##fx+? _g185711_ _g185712_)))
+                           (if _g185713_
+                               _g185713_
+                               (fx+ _g185711_ _g185712_)))))
+                      (if (eq? _%key183571%_ _%k183599%_)
+                          (let ()
+                            (vector-set!
+                             _%table183573%_
+                             _%probe183594%_
+                             (macro-deleted-obj))
+                            (vector-set!
+                             _%table183573%_
+                             (let ((_g185714_ _%probe183594%_) (_g185715_ '1))
+                               (let ((_g185716_ (##fx+? _g185714_ _g185715_)))
+                                 (if _g185716_
+                                     _g185716_
+                                     (fx+ _g185714_ _g185715_))))
+                             (macro-absent-obj))
+                            (&raw-table-count-set!
+                             _%tab183570%_
+                             (let ((_g185718_ (&raw-table-count _%tab183570%_))
+                                   (_g185719_ '1))
+                               (let ((_g185720_ (##fx-? _g185718_ _g185719_)))
+                                 (if _g185720_
+                                     _g185720_
+                                     (fx- _g185718_ _g185719_))))))
+                          (_%loop183591%_
+                           (let ((_%next-probe183610%_
+                                  (fx+ _%start183587%_
+                                       _%i183596%_
+                                       (let ((_g185721_ _%i183596%_)
+                                             (_g185722_ _%i183596%_))
+                                         (let ((_g185723_
+                                                (##fx*? _g185721_ _g185722_)))
+                                           (if _g185723_
+                                               _g185723_
+                                               (fx* _g185721_ _g185722_)))))))
+                             (fxmodulo _%next-probe183610%_ _%size183581%_))
+                           (let ((_g185724_ _%i183596%_) (_g185725_ '1))
+                             (let ((_g185726_ (##fx+? _g185724_ _g185725_)))
+                               (if _g185726_
+                                   _g185726_
+                                   (fx+ _g185724_ _g185725_))))))))))))))
+  (define symbolic-table-delete!/lock
+    (lambda (_%tab183540%_ _%key183542%_)
+      (let ((_%lock183545%_ (&raw-table-lock _%tab183540%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again183550%_ ((_%spin183553%_ '0))
+            (if (##fx= (##vector-cas! _%lock183545%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183545%_ '1 (current-thread))
+                (if (##fx< _%spin183553%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again183550%_ (##fx+ _%spin183553%_ '1)))
+                    (let ((_%owner183559%_ (##vector-ref _%lock183545%_ '1)))
+                      (if (eq? _%owner183559%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner183559%_)
+                              (let () (##thread-yield!) (_%again183550%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r183565%_
+               (symbolic-table-delete! _%tab183540%_ _%key183542%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock183545%_ '1 '#f)
+              (##vector-cas! _%lock183545%_ '0 '0 '1)))
+          _%$r183565%_))))
+  (define make-string-table__%
+    (lambda (_%size-hint183522%_ _%seed183523%_)
+      (make-raw-table__1
+       _%size-hint183522%_
+       string-hash
+       ##string=?
+       _%seed183523%_)))
+  (define make-string-table__0
+    (lambda ()
+      (let* ((_%size-hint183529%_ '#f) (_%seed183531%_ '0))
+        (make-string-table__% _%size-hint183529%_ _%seed183531%_))))
+  (define make-string-table__1
+    (lambda (_%size-hint183533%_)
+      (let ((_%seed183535%_ '0))
+        (make-string-table__% _%size-hint183533%_ _%seed183535%_))))
+  (define make-string-table
+    (lambda (#!optional
+             (_g185950_ '#!missing-argument)
+             (_g185951_ '#!missing-argument))
+      (cond ((##eq? _g185950_ '#!missing-argument) (make-string-table__0))
+            ((##eq? _g185951_ '#!missing-argument)
+             (make-string-table__1 _g185950_))
+            (else (make-string-table__% _g185950_ _g185951_)))))
+  (define make-string-table/lock__%
+    (lambda (_%size-hint183502%_ _%seed183504%_)
+      (make-raw-table/lock__%
+       _%size-hint183502%_
+       string-hash
+       ##string=?
+       _%seed183504%_)))
+  (define make-string-table/lock__0
+    (lambda ()
+      (let* ((_%size-hint183510%_ '#f) (_%seed183512%_ '0))
+        (make-string-table/lock__% _%size-hint183510%_ _%seed183512%_))))
+  (define make-string-table/lock__1
+    (lambda (_%size-hint183514%_)
+      (let ((_%seed183516%_ '0))
+        (make-string-table/lock__% _%size-hint183514%_ _%seed183516%_))))
+  (define make-string-table/lock
+    (lambda (#!optional
+             (_g185952_ '#!missing-argument)
+             (_g185953_ '#!missing-argument))
+      (cond ((##eq? _g185952_ '#!missing-argument) (make-string-table/lock__0))
+            ((##eq? _g185953_ '#!missing-argument)
+             (make-string-table/lock__1 _g185952_))
+            (else (make-string-table/lock__% _g185952_ _g185953_)))))
+  (define string-table-ref
+    (lambda (_%tab183455%_ _%key183456%_ _%default183457%_)
+      (let ((_%table183459%_ (&raw-table-table _%tab183455%_))
+            (_%seed183460%_ (&raw-table-seed _%tab183455%_)))
+        (let* ((_%h183462%_
+                (fxxor (##string=?-hash _%key183456%_) _%seed183460%_))
+               (_%size183465%_ (vector-length _%table183459%_))
+               (_%entries183468%_ (##fxquotient _%size183465%_ '2))
+               (_%start183471%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h183462%_ _%entries183468%_)
+                 '1)))
+          (let _%loop183475%_ ((_%probe183478%_ _%start183471%_)
+                               (_%i183480%_ '1)
+                               (_%deleted183482%_ '#f))
+            (let ((_%k183485%_ (vector-ref _%table183459%_ _%probe183478%_)))
+              (if (eq? _%k183485%_ (macro-unused-obj))
+                  _%default183457%_
+                  (if (eq? _%k183485%_ (macro-deleted-obj))
+                      (_%loop183475%_
+                       (let ((_%next-probe183490%_
+                              (fx+ _%start183471%_
+                                   _%i183480%_
+                                   (let ((_g185728_ _%i183480%_)
+                                         (_g185729_ _%i183480%_))
+                                     (let ((_g185730_
+                                            (##fx*? _g185728_ _g185729_)))
+                                       (if _g185730_
+                                           _g185730_
+                                           (fx* _g185728_ _g185729_)))))))
+                         (fxmodulo _%next-probe183490%_ _%size183465%_))
+                       (let ((_g185731_ _%i183480%_) (_g185732_ '1))
+                         (let ((_g185733_ (##fx+? _g185731_ _g185732_)))
+                           (if _g185733_ _g185733_ (fx+ _g185731_ _g185732_))))
+                       (let ((_%$e183493%_ _%deleted183482%_))
+                         (if _%$e183493%_ _%$e183493%_ _%probe183478%_)))
+                      (if (##string=? _%key183456%_ _%k183485%_)
+                          (vector-ref
+                           _%table183459%_
+                           (let ((_g185734_ _%probe183478%_) (_g185735_ '1))
+                             (let ((_g185736_ (##fx+? _g185734_ _g185735_)))
+                               (if _g185736_
+                                   _g185736_
+                                   (fx+ _g185734_ _g185735_)))))
+                          (_%loop183475%_
+                           (let ((_%next-probe183498%_
+                                  (fx+ _%start183471%_
+                                       _%i183480%_
+                                       (let ((_g185737_ _%i183480%_)
+                                             (_g185738_ _%i183480%_))
+                                         (let ((_g185739_
+                                                (##fx*? _g185737_ _g185738_)))
+                                           (if _g185739_
+                                               _g185739_
+                                               (fx* _g185737_ _g185738_)))))))
+                             (fxmodulo _%next-probe183498%_ _%size183465%_))
+                           (let ((_g185740_ _%i183480%_) (_g185741_ '1))
+                             (let ((_g185742_ (##fx+? _g185740_ _g185741_)))
+                               (if _g185742_
+                                   _g185742_
+                                   (fx+ _g185740_ _g185741_))))
+                           _%deleted183482%_))))))))))
+  (define string-table-ref/lock
+    (lambda (_%tab183426%_ _%key183427%_ _%default183428%_)
+      (let ((_%lock183430%_ (&raw-table-lock _%tab183426%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again183435%_ ((_%spin183438%_ '0))
+            (if (##fx= (##vector-cas! _%lock183430%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183430%_ '1 (current-thread))
+                (if (##fx< _%spin183438%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again183435%_ (##fx+ _%spin183438%_ '1)))
+                    (let ((_%owner183444%_ (##vector-ref _%lock183430%_ '1)))
+                      (if (eq? _%owner183444%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner183444%_)
+                              (let () (##thread-yield!) (_%again183435%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r183450%_
+               (string-table-ref
+                _%tab183426%_
+                _%key183427%_
+                _%default183428%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock183430%_ '1 '#f)
+              (##vector-cas! _%lock183430%_ '0 '0 '1)))
+          _%$r183450%_))))
+  (define __string-table-set!
+    (lambda (_%tab183378%_ _%key183379%_ _%value183380%_)
+      (let ((_%table183382%_ (&raw-table-table _%tab183378%_))
+            (_%seed183383%_ (&raw-table-seed _%tab183378%_)))
+        (let* ((_%h183385%_
+                (fxxor (##string=?-hash _%key183379%_) _%seed183383%_))
+               (_%size183388%_ (vector-length _%table183382%_))
+               (_%entries183391%_ (##fxquotient _%size183388%_ '2))
+               (_%start183394%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h183385%_ _%entries183391%_)
+                 '1)))
+          (let _%loop183398%_ ((_%probe183401%_ _%start183394%_)
+                               (_%i183403%_ '1)
+                               (_%deleted183405%_ '#f))
+            (let ((_%k183408%_ (vector-ref _%table183382%_ _%probe183401%_)))
+              (if (eq? _%k183408%_ (macro-unused-obj))
+                  (if _%deleted183405%_
+                      (begin
+                        (vector-set!
+                         _%table183382%_
+                         _%deleted183405%_
+                         _%key183379%_)
+                        (vector-set!
+                         _%table183382%_
+                         (fx+ _%deleted183405%_ '1)
+                         _%value183380%_)
+                        (&raw-table-count-set!
+                         _%tab183378%_
+                         (let ((_g185745_ (&raw-table-count _%tab183378%_))
+                               (_g185746_ '1))
+                           (let ((_g185747_ (##fx+? _g185745_ _g185746_)))
+                             (if _g185747_
+                                 _g185747_
+                                 (fx+ _g185745_ _g185746_))))))
+                      (begin
+                        (vector-set!
+                         _%table183382%_
+                         _%probe183401%_
+                         _%key183379%_)
+                        (vector-set!
+                         _%table183382%_
+                         (let ((_g185748_ _%probe183401%_) (_g185749_ '1))
+                           (let ((_g185750_ (##fx+? _g185748_ _g185749_)))
+                             (if _g185750_
+                                 _g185750_
+                                 (fx+ _g185748_ _g185749_))))
+                         _%value183380%_)
+                        (let ()
+                          (&raw-table-free-set!
+                           _%tab183378%_
+                           (let ((_g185752_ (&raw-table-free _%tab183378%_))
+                                 (_g185753_ '1))
+                             (let ((_g185754_ (##fx-? _g185752_ _g185753_)))
+                               (if _g185754_
+                                   _g185754_
+                                   (fx- _g185752_ _g185753_)))))
+                          (&raw-table-count-set!
+                           _%tab183378%_
+                           (let ((_g185756_ (&raw-table-count _%tab183378%_))
+                                 (_g185757_ '1))
+                             (let ((_g185758_ (##fx+? _g185756_ _g185757_)))
+                               (if _g185758_
+                                   _g185758_
+                                   (fx+ _g185756_ _g185757_))))))))
+                  (if (eq? _%k183408%_ (macro-deleted-obj))
+                      (_%loop183398%_
+                       (let ((_%next-probe183415%_
+                              (fx+ _%start183394%_
+                                   _%i183403%_
+                                   (let ((_g185759_ _%i183403%_)
+                                         (_g185760_ _%i183403%_))
+                                     (let ((_g185761_
+                                            (##fx*? _g185759_ _g185760_)))
+                                       (if _g185761_
+                                           _g185761_
+                                           (fx* _g185759_ _g185760_)))))))
+                         (fxmodulo _%next-probe183415%_ _%size183388%_))
+                       (let ((_g185762_ _%i183403%_) (_g185763_ '1))
+                         (let ((_g185764_ (##fx+? _g185762_ _g185763_)))
+                           (if _g185764_ _g185764_ (fx+ _g185762_ _g185763_))))
+                       (let ((_%$e183418%_ _%deleted183405%_))
+                         (if _%$e183418%_ _%$e183418%_ _%probe183401%_)))
+                      (if (##string=? _%key183379%_ _%k183408%_)
+                          (let ()
+                            (vector-set!
+                             _%table183382%_
+                             _%probe183401%_
+                             _%key183379%_)
+                            (vector-set!
+                             _%table183382%_
+                             (let ((_g185765_ _%probe183401%_) (_g185766_ '1))
+                               (let ((_g185767_ (##fx+? _g185765_ _g185766_)))
+                                 (if _g185767_
+                                     _g185767_
+                                     (fx+ _g185765_ _g185766_))))
+                             _%value183380%_))
+                          (_%loop183398%_
+                           (let ((_%next-probe183423%_
+                                  (fx+ _%start183394%_
+                                       _%i183403%_
+                                       (let ((_g185768_ _%i183403%_)
+                                             (_g185769_ _%i183403%_))
+                                         (let ((_g185770_
+                                                (##fx*? _g185768_ _g185769_)))
+                                           (if _g185770_
+                                               _g185770_
+                                               (fx* _g185768_ _g185769_)))))))
+                             (fxmodulo _%next-probe183423%_ _%size183388%_))
+                           (let ((_g185771_ _%i183403%_) (_g185772_ '1))
+                             (let ((_g185773_ (##fx+? _g185771_ _g185772_)))
+                               (if _g185773_
+                                   _g185773_
+                                   (fx+ _g185771_ _g185772_))))
+                           _%deleted183405%_))))))))))
+  (define string-table-set!
+    (lambda (_%tab183374%_ _%key183375%_ _%value183376%_)
+      (if (##fx< (&raw-table-free _%tab183374%_)
+                 (##fxquotient
+                  (vector-length (&raw-table-table _%tab183374%_))
+                  '4))
+          (__raw-table-rehash! _%tab183374%_)
+          '#!void)
+      (__string-table-set! _%tab183374%_ _%key183375%_ _%value183376%_)))
+  (define string-table-set!/lock
+    (lambda (_%tab183344%_ _%key183345%_ _%value183346%_)
+      (let ((_%lock183349%_ (&raw-table-lock _%tab183344%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again183354%_ ((_%spin183357%_ '0))
+            (if (##fx= (##vector-cas! _%lock183349%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183349%_ '1 (current-thread))
+                (if (##fx< _%spin183357%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again183354%_ (##fx+ _%spin183357%_ '1)))
+                    (let ((_%owner183363%_ (##vector-ref _%lock183349%_ '1)))
+                      (if (eq? _%owner183363%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner183363%_)
+                              (let () (##thread-yield!) (_%again183354%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r183369%_
+               (string-table-set!
+                _%tab183344%_
+                _%key183345%_
+                _%value183346%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock183349%_ '1 '#f)
+              (##vector-cas! _%lock183349%_ '0 '0 '1)))
+          _%$r183369%_))))
+  (define __string-table-update!
+    (lambda (_%tab183285%_
+             _%key183286%_
+             _%string-table-update!183287%_
+             _%default183288%_)
+      (let ((_%table183290%_ (&raw-table-table _%tab183285%_))
+            (_%seed183291%_ (&raw-table-seed _%tab183285%_)))
+        (let* ((_%h183293%_
+                (fxxor (##string=?-hash _%key183286%_) _%seed183291%_))
+               (_%size183296%_ (vector-length _%table183290%_))
+               (_%entries183299%_ (##fxquotient _%size183296%_ '2))
+               (_%start183302%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h183293%_ _%entries183299%_)
+                 '1)))
+          (let _%loop183306%_ ((_%probe183309%_ _%start183302%_)
+                               (_%i183311%_ '1)
+                               (_%deleted183313%_ '#f))
+            (let ((_%k183316%_ (vector-ref _%table183290%_ _%probe183309%_)))
+              (if (eq? _%k183316%_ (macro-unused-obj))
+                  (let ((_%value183323%_
+                         (_%string-table-update!183287%_ _%default183288%_))
+                        (_%slot183325%_
+                         (let ((_%$e183320%_ _%deleted183313%_))
+                           (if _%$e183320%_ _%$e183320%_ _%probe183309%_))))
+                    (vector-set! _%table183290%_ _%slot183325%_ _%key183286%_)
+                    (vector-set!
+                     _%table183290%_
+                     (fx+ _%slot183325%_ '1)
+                     _%value183323%_)
+                    (if _%deleted183313%_
+                        (&raw-table-count-set!
+                         _%tab183285%_
+                         (let ((_g185777_ (&raw-table-count _%tab183285%_))
+                               (_g185778_ '1))
+                           (let ((_g185779_ (##fx+? _g185777_ _g185778_)))
+                             (if _g185779_
+                                 _g185779_
+                                 (fx+ _g185777_ _g185778_)))))
+                        (let ()
+                          (&raw-table-free-set!
+                           _%tab183285%_
+                           (let ((_g185781_ (&raw-table-free _%tab183285%_))
+                                 (_g185782_ '1))
+                             (let ((_g185783_ (##fx-? _g185781_ _g185782_)))
+                               (if _g185783_
+                                   _g185783_
+                                   (fx- _g185781_ _g185782_)))))
+                          (&raw-table-count-set!
+                           _%tab183285%_
+                           (let ((_g185785_ (&raw-table-count _%tab183285%_))
+                                 (_g185786_ '1))
+                             (let ((_g185787_ (##fx+? _g185785_ _g185786_)))
+                               (if _g185787_
+                                   _g185787_
+                                   (fx+ _g185785_ _g185786_))))))))
+                  (if (eq? _%k183316%_ (macro-deleted-obj))
+                      (_%loop183306%_
+                       (let ((_%next-probe183331%_
+                              (fx+ _%start183302%_
+                                   _%i183311%_
+                                   (let ((_g185788_ _%i183311%_)
+                                         (_g185789_ _%i183311%_))
+                                     (let ((_g185790_
+                                            (##fx*? _g185788_ _g185789_)))
+                                       (if _g185790_
+                                           _g185790_
+                                           (fx* _g185788_ _g185789_)))))))
+                         (fxmodulo _%next-probe183331%_ _%size183296%_))
+                       (let ((_g185791_ _%i183311%_) (_g185792_ '1))
+                         (let ((_g185793_ (##fx+? _g185791_ _g185792_)))
+                           (if _g185793_ _g185793_ (fx+ _g185791_ _g185792_))))
+                       (let ((_%$e183334%_ _%deleted183313%_))
+                         (if _%$e183334%_ _%$e183334%_ _%probe183309%_)))
+                      (if (##string=? _%key183286%_ _%k183316%_)
+                          (let ((_%value183338%_
+                                 (_%string-table-update!183287%_
+                                  (vector-ref
+                                   _%table183290%_
+                                   (let ((_g185794_ _%probe183309%_)
+                                         (_g185795_ '1))
+                                     (let ((_g185796_
+                                            (##fx+? _g185794_ _g185795_)))
+                                       (if _g185796_
+                                           _g185796_
+                                           (fx+ _g185794_ _g185795_))))))))
+                            (vector-set!
+                             _%table183290%_
+                             _%probe183309%_
+                             _%key183286%_)
+                            (vector-set!
+                             _%table183290%_
+                             (let ((_g185797_ _%probe183309%_) (_g185798_ '1))
+                               (let ((_g185799_ (##fx+? _g185797_ _g185798_)))
+                                 (if _g185799_
+                                     _g185799_
+                                     (fx+ _g185797_ _g185798_))))
+                             _%value183338%_))
+                          (_%loop183306%_
+                           (let ((_%next-probe183341%_
+                                  (fx+ _%start183302%_
+                                       _%i183311%_
+                                       (let ((_g185800_ _%i183311%_)
+                                             (_g185801_ _%i183311%_))
+                                         (let ((_g185802_
+                                                (##fx*? _g185800_ _g185801_)))
+                                           (if _g185802_
+                                               _g185802_
+                                               (fx* _g185800_ _g185801_)))))))
+                             (fxmodulo _%next-probe183341%_ _%size183296%_))
+                           (let ((_g185803_ _%i183311%_) (_g185804_ '1))
+                             (let ((_g185805_ (##fx+? _g185803_ _g185804_)))
+                               (if _g185805_
+                                   _g185805_
+                                   (fx+ _g185803_ _g185804_))))
+                           _%deleted183313%_))))))))))
+  (define string-table-update!
+    (lambda (_%tab183280%_
+             _%key183281%_
+             _%string-table-update!183282%_
+             _%default183283%_)
+      (if (##fx< (&raw-table-free _%tab183280%_)
+                 (##fxquotient
+                  (vector-length (&raw-table-table _%tab183280%_))
+                  '4))
+          (__raw-table-rehash! _%tab183280%_)
+          '#!void)
+      (__string-table-update!
+       _%tab183280%_
+       _%key183281%_
+       _%string-table-update!183282%_
+       _%default183283%_)))
+  (define string-table-update!/lock
+    (lambda (_%tab183249%_
+             _%key183250%_
+             _%string-table-update!183251%_
+             _%default183252%_)
+      (let ((_%lock183255%_ (&raw-table-lock _%tab183249%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again183260%_ ((_%spin183263%_ '0))
+            (if (##fx= (##vector-cas! _%lock183255%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183255%_ '1 (current-thread))
+                (if (##fx< _%spin183263%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again183260%_ (##fx+ _%spin183263%_ '1)))
+                    (let ((_%owner183269%_ (##vector-ref _%lock183255%_ '1)))
+                      (if (eq? _%owner183269%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner183269%_)
+                              (let () (##thread-yield!) (_%again183260%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r183275%_
+               (_%string-table-update!183251%_
+                _%tab183249%_
+                _%key183250%_
+                _%string-table-update!183251%_
+                _%default183252%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock183255%_ '1 '#f)
+              (##vector-cas! _%lock183255%_ '0 '0 '1)))
+          _%$r183275%_))))
+  (define string-table-delete!
+    (lambda (_%tab183206%_ _%key183207%_)
+      (let ((_%table183209%_ (&raw-table-table _%tab183206%_))
+            (_%seed183211%_ (&raw-table-seed _%tab183206%_)))
+        (let* ((_%h183214%_
+                (fxxor (##string=?-hash _%key183207%_) _%seed183211%_))
+               (_%size183217%_ (vector-length _%table183209%_))
+               (_%entries183220%_ (##fxquotient _%size183217%_ '2))
+               (_%start183223%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h183214%_ _%entries183220%_)
+                 '1)))
+          (let _%loop183227%_ ((_%probe183230%_ _%start183223%_)
+                               (_%i183232%_ '1))
+            (let ((_%k183235%_ (vector-ref _%table183209%_ _%probe183230%_)))
+              (if (eq? _%k183235%_ (macro-unused-obj))
+                  '#!void
+                  (if (eq? _%k183235%_ (macro-deleted-obj))
+                      (_%loop183227%_
+                       (let ((_%next-probe183240%_
+                              (fx+ _%start183223%_
+                                   _%i183232%_
+                                   (let ((_g185808_ _%i183232%_)
+                                         (_g185809_ _%i183232%_))
+                                     (let ((_g185810_
+                                            (##fx*? _g185808_ _g185809_)))
+                                       (if _g185810_
+                                           _g185810_
+                                           (fx* _g185808_ _g185809_)))))))
+                         (fxmodulo _%next-probe183240%_ _%size183217%_))
+                       (let ((_g185811_ _%i183232%_) (_g185812_ '1))
+                         (let ((_g185813_ (##fx+? _g185811_ _g185812_)))
+                           (if _g185813_
+                               _g185813_
+                               (fx+ _g185811_ _g185812_)))))
+                      (if (##string=? _%key183207%_ _%k183235%_)
+                          (let ()
+                            (vector-set!
+                             _%table183209%_
+                             _%probe183230%_
+                             (macro-deleted-obj))
+                            (vector-set!
+                             _%table183209%_
+                             (let ((_g185814_ _%probe183230%_) (_g185815_ '1))
+                               (let ((_g185816_ (##fx+? _g185814_ _g185815_)))
+                                 (if _g185816_
+                                     _g185816_
+                                     (fx+ _g185814_ _g185815_))))
+                             (macro-absent-obj))
+                            (&raw-table-count-set!
+                             _%tab183206%_
+                             (let ((_g185818_ (&raw-table-count _%tab183206%_))
+                                   (_g185819_ '1))
+                               (let ((_g185820_ (##fx-? _g185818_ _g185819_)))
+                                 (if _g185820_
+                                     _g185820_
+                                     (fx- _g185818_ _g185819_))))))
+                          (_%loop183227%_
+                           (let ((_%next-probe183246%_
+                                  (fx+ _%start183223%_
+                                       _%i183232%_
+                                       (let ((_g185821_ _%i183232%_)
+                                             (_g185822_ _%i183232%_))
+                                         (let ((_g185823_
+                                                (##fx*? _g185821_ _g185822_)))
+                                           (if _g185823_
+                                               _g185823_
+                                               (fx* _g185821_ _g185822_)))))))
+                             (fxmodulo _%next-probe183246%_ _%size183217%_))
+                           (let ((_g185824_ _%i183232%_) (_g185825_ '1))
+                             (let ((_g185826_ (##fx+? _g185824_ _g185825_)))
+                               (if _g185826_
+                                   _g185826_
+                                   (fx+ _g185824_ _g185825_))))))))))))))
+  (define string-table-delete!/lock
+    (lambda (_%tab183176%_ _%key183178%_)
+      (let ((_%lock183181%_ (&raw-table-lock _%tab183176%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again183186%_ ((_%spin183189%_ '0))
+            (if (##fx= (##vector-cas! _%lock183181%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183181%_ '1 (current-thread))
+                (if (##fx< _%spin183189%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again183186%_ (##fx+ _%spin183189%_ '1)))
+                    (let ((_%owner183195%_ (##vector-ref _%lock183181%_ '1)))
+                      (if (eq? _%owner183195%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner183195%_)
+                              (let () (##thread-yield!) (_%again183186%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r183201%_
+               (string-table-delete! _%tab183176%_ _%key183178%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock183181%_ '1 '#f)
+              (##vector-cas! _%lock183181%_ '0 '0 '1)))
+          _%$r183201%_))))
+  (define make-immediate-table__%
+    (lambda (_%size-hint183158%_ _%seed183159%_)
+      (make-raw-table__1
+       _%size-hint183158%_
+       immediate-hash
+       eq?
+       _%seed183159%_)))
+  (define make-immediate-table__0
+    (lambda ()
+      (let* ((_%size-hint183165%_ '#f) (_%seed183167%_ '0))
+        (make-immediate-table__% _%size-hint183165%_ _%seed183167%_))))
+  (define make-immediate-table__1
+    (lambda (_%size-hint183169%_)
+      (let ((_%seed183171%_ '0))
+        (make-immediate-table__% _%size-hint183169%_ _%seed183171%_))))
+  (define make-immediate-table
+    (lambda (#!optional
+             (_g185954_ '#!missing-argument)
+             (_g185955_ '#!missing-argument))
+      (cond ((##eq? _g185954_ '#!missing-argument) (make-immediate-table__0))
+            ((##eq? _g185955_ '#!missing-argument)
+             (make-immediate-table__1 _g185954_))
+            (else (make-immediate-table__% _g185954_ _g185955_)))))
+  (define make-immediate-table/lock__%
+    (lambda (_%size-hint183138%_ _%seed183140%_)
+      (make-raw-table/lock__%
+       _%size-hint183138%_
+       immediate-hash
+       eq?
+       _%seed183140%_)))
+  (define make-immediate-table/lock__0
+    (lambda ()
+      (let* ((_%size-hint183146%_ '#f) (_%seed183148%_ '0))
+        (make-immediate-table/lock__% _%size-hint183146%_ _%seed183148%_))))
+  (define make-immediate-table/lock__1
+    (lambda (_%size-hint183150%_)
+      (let ((_%seed183152%_ '0))
+        (make-immediate-table/lock__% _%size-hint183150%_ _%seed183152%_))))
+  (define make-immediate-table/lock
+    (lambda (#!optional
+             (_g185956_ '#!missing-argument)
+             (_g185957_ '#!missing-argument))
+      (cond ((##eq? _g185956_ '#!missing-argument)
+             (make-immediate-table/lock__0))
+            ((##eq? _g185957_ '#!missing-argument)
+             (make-immediate-table/lock__1 _g185956_))
+            (else (make-immediate-table/lock__% _g185956_ _g185957_)))))
+  (define immediate-table-ref
+    (lambda (_%tab183091%_ _%key183092%_ _%default183093%_)
+      (let ((_%table183095%_ (&raw-table-table _%tab183091%_))
+            (_%seed183096%_ (&raw-table-seed _%tab183091%_)))
+        (let* ((_%h183098%_
+                (fxxor (immediate-hash _%key183092%_) _%seed183096%_))
+               (_%size183101%_ (vector-length _%table183095%_))
+               (_%entries183104%_ (##fxquotient _%size183101%_ '2))
+               (_%start183107%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h183098%_ _%entries183104%_)
+                 '1)))
+          (let _%loop183111%_ ((_%probe183114%_ _%start183107%_)
+                               (_%i183116%_ '1)
+                               (_%deleted183118%_ '#f))
+            (let ((_%k183121%_ (vector-ref _%table183095%_ _%probe183114%_)))
+              (if (eq? _%k183121%_ (macro-unused-obj))
+                  _%default183093%_
+                  (if (eq? _%k183121%_ (macro-deleted-obj))
+                      (_%loop183111%_
+                       (let ((_%next-probe183126%_
+                              (fx+ _%start183107%_
+                                   _%i183116%_
+                                   (let ((_g185828_ _%i183116%_)
+                                         (_g185829_ _%i183116%_))
+                                     (let ((_g185830_
+                                            (##fx*? _g185828_ _g185829_)))
+                                       (if _g185830_
+                                           _g185830_
+                                           (fx* _g185828_ _g185829_)))))))
+                         (fxmodulo _%next-probe183126%_ _%size183101%_))
+                       (let ((_g185831_ _%i183116%_) (_g185832_ '1))
+                         (let ((_g185833_ (##fx+? _g185831_ _g185832_)))
+                           (if _g185833_ _g185833_ (fx+ _g185831_ _g185832_))))
+                       (let ((_%$e183129%_ _%deleted183118%_))
+                         (if _%$e183129%_ _%$e183129%_ _%probe183114%_)))
+                      (if (eq? _%key183092%_ _%k183121%_)
+                          (vector-ref
+                           _%table183095%_
+                           (let ((_g185834_ _%probe183114%_) (_g185835_ '1))
+                             (let ((_g185836_ (##fx+? _g185834_ _g185835_)))
+                               (if _g185836_
+                                   _g185836_
+                                   (fx+ _g185834_ _g185835_)))))
+                          (_%loop183111%_
+                           (let ((_%next-probe183134%_
+                                  (fx+ _%start183107%_
+                                       _%i183116%_
+                                       (let ((_g185837_ _%i183116%_)
+                                             (_g185838_ _%i183116%_))
+                                         (let ((_g185839_
+                                                (##fx*? _g185837_ _g185838_)))
+                                           (if _g185839_
+                                               _g185839_
+                                               (fx* _g185837_ _g185838_)))))))
+                             (fxmodulo _%next-probe183134%_ _%size183101%_))
+                           (let ((_g185840_ _%i183116%_) (_g185841_ '1))
+                             (let ((_g185842_ (##fx+? _g185840_ _g185841_)))
+                               (if _g185842_
+                                   _g185842_
+                                   (fx+ _g185840_ _g185841_))))
+                           _%deleted183118%_))))))))))
+  (define immediate-table-ref/lock
+    (lambda (_%tab183062%_ _%key183063%_ _%default183064%_)
+      (let ((_%lock183066%_ (&raw-table-lock _%tab183062%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again183071%_ ((_%spin183074%_ '0))
+            (if (##fx= (##vector-cas! _%lock183066%_ '0 '1 '0) '0)
+                (##vector-set! _%lock183066%_ '1 (current-thread))
+                (if (##fx< _%spin183074%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again183071%_ (##fx+ _%spin183074%_ '1)))
+                    (let ((_%owner183080%_ (##vector-ref _%lock183066%_ '1)))
+                      (if (eq? _%owner183080%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner183080%_)
+                              (let () (##thread-yield!) (_%again183071%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r183086%_
+               (immediate-table-ref
+                _%tab183062%_
+                _%key183063%_
+                _%default183064%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock183066%_ '1 '#f)
+              (##vector-cas! _%lock183066%_ '0 '0 '1)))
+          _%$r183086%_))))
+  (define __immediate-table-set!
+    (lambda (_%tab183014%_ _%key183015%_ _%value183016%_)
+      (let ((_%table183018%_ (&raw-table-table _%tab183014%_))
+            (_%seed183019%_ (&raw-table-seed _%tab183014%_)))
+        (let* ((_%h183021%_
+                (fxxor (immediate-hash _%key183015%_) _%seed183019%_))
+               (_%size183024%_ (vector-length _%table183018%_))
+               (_%entries183027%_ (##fxquotient _%size183024%_ '2))
+               (_%start183030%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h183021%_ _%entries183027%_)
+                 '1)))
+          (let _%loop183034%_ ((_%probe183037%_ _%start183030%_)
+                               (_%i183039%_ '1)
+                               (_%deleted183041%_ '#f))
+            (let ((_%k183044%_ (vector-ref _%table183018%_ _%probe183037%_)))
+              (if (eq? _%k183044%_ (macro-unused-obj))
+                  (if _%deleted183041%_
+                      (begin
+                        (vector-set!
+                         _%table183018%_
+                         _%deleted183041%_
+                         _%key183015%_)
+                        (vector-set!
+                         _%table183018%_
+                         (fx+ _%deleted183041%_ '1)
+                         _%value183016%_)
+                        (&raw-table-count-set!
+                         _%tab183014%_
+                         (let ((_g185845_ (&raw-table-count _%tab183014%_))
+                               (_g185846_ '1))
+                           (let ((_g185847_ (##fx+? _g185845_ _g185846_)))
+                             (if _g185847_
+                                 _g185847_
+                                 (fx+ _g185845_ _g185846_))))))
+                      (begin
+                        (vector-set!
+                         _%table183018%_
+                         _%probe183037%_
+                         _%key183015%_)
+                        (vector-set!
+                         _%table183018%_
+                         (let ((_g185848_ _%probe183037%_) (_g185849_ '1))
+                           (let ((_g185850_ (##fx+? _g185848_ _g185849_)))
+                             (if _g185850_
+                                 _g185850_
+                                 (fx+ _g185848_ _g185849_))))
+                         _%value183016%_)
+                        (let ()
+                          (&raw-table-free-set!
+                           _%tab183014%_
+                           (let ((_g185852_ (&raw-table-free _%tab183014%_))
+                                 (_g185853_ '1))
+                             (let ((_g185854_ (##fx-? _g185852_ _g185853_)))
+                               (if _g185854_
+                                   _g185854_
+                                   (fx- _g185852_ _g185853_)))))
+                          (&raw-table-count-set!
+                           _%tab183014%_
+                           (let ((_g185856_ (&raw-table-count _%tab183014%_))
+                                 (_g185857_ '1))
+                             (let ((_g185858_ (##fx+? _g185856_ _g185857_)))
+                               (if _g185858_
+                                   _g185858_
+                                   (fx+ _g185856_ _g185857_))))))))
+                  (if (eq? _%k183044%_ (macro-deleted-obj))
+                      (_%loop183034%_
+                       (let ((_%next-probe183051%_
+                              (fx+ _%start183030%_
+                                   _%i183039%_
+                                   (let ((_g185859_ _%i183039%_)
+                                         (_g185860_ _%i183039%_))
+                                     (let ((_g185861_
+                                            (##fx*? _g185859_ _g185860_)))
+                                       (if _g185861_
+                                           _g185861_
+                                           (fx* _g185859_ _g185860_)))))))
+                         (fxmodulo _%next-probe183051%_ _%size183024%_))
+                       (let ((_g185862_ _%i183039%_) (_g185863_ '1))
+                         (let ((_g185864_ (##fx+? _g185862_ _g185863_)))
+                           (if _g185864_ _g185864_ (fx+ _g185862_ _g185863_))))
+                       (let ((_%$e183054%_ _%deleted183041%_))
+                         (if _%$e183054%_ _%$e183054%_ _%probe183037%_)))
+                      (if (eq? _%key183015%_ _%k183044%_)
+                          (let ()
+                            (vector-set!
+                             _%table183018%_
+                             _%probe183037%_
+                             _%key183015%_)
+                            (vector-set!
+                             _%table183018%_
+                             (let ((_g185865_ _%probe183037%_) (_g185866_ '1))
+                               (let ((_g185867_ (##fx+? _g185865_ _g185866_)))
+                                 (if _g185867_
+                                     _g185867_
+                                     (fx+ _g185865_ _g185866_))))
+                             _%value183016%_))
+                          (_%loop183034%_
+                           (let ((_%next-probe183059%_
+                                  (fx+ _%start183030%_
+                                       _%i183039%_
+                                       (let ((_g185868_ _%i183039%_)
+                                             (_g185869_ _%i183039%_))
+                                         (let ((_g185870_
+                                                (##fx*? _g185868_ _g185869_)))
+                                           (if _g185870_
+                                               _g185870_
+                                               (fx* _g185868_ _g185869_)))))))
+                             (fxmodulo _%next-probe183059%_ _%size183024%_))
+                           (let ((_g185871_ _%i183039%_) (_g185872_ '1))
+                             (let ((_g185873_ (##fx+? _g185871_ _g185872_)))
+                               (if _g185873_
+                                   _g185873_
+                                   (fx+ _g185871_ _g185872_))))
+                           _%deleted183041%_))))))))))
+  (define immediate-table-set!
+    (lambda (_%tab183010%_ _%key183011%_ _%value183012%_)
+      (if (##fx< (&raw-table-free _%tab183010%_)
+                 (##fxquotient
+                  (vector-length (&raw-table-table _%tab183010%_))
+                  '4))
+          (__raw-table-rehash! _%tab183010%_)
+          '#!void)
+      (__immediate-table-set! _%tab183010%_ _%key183011%_ _%value183012%_)))
+  (define immediate-table-set!/lock
+    (lambda (_%tab182980%_ _%key182981%_ _%value182982%_)
+      (let ((_%lock182985%_ (&raw-table-lock _%tab182980%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again182990%_ ((_%spin182993%_ '0))
+            (if (##fx= (##vector-cas! _%lock182985%_ '0 '1 '0) '0)
+                (##vector-set! _%lock182985%_ '1 (current-thread))
+                (if (##fx< _%spin182993%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again182990%_ (##fx+ _%spin182993%_ '1)))
+                    (let ((_%owner182999%_ (##vector-ref _%lock182985%_ '1)))
+                      (if (eq? _%owner182999%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner182999%_)
+                              (let () (##thread-yield!) (_%again182990%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r183005%_
+               (immediate-table-set!
+                _%tab182980%_
+                _%key182981%_
+                _%value182982%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock182985%_ '1 '#f)
+              (##vector-cas! _%lock182985%_ '0 '0 '1)))
+          _%$r183005%_))))
+  (define __immediate-table-update!
+    (lambda (_%tab182921%_
+             _%key182922%_
+             _%immediate-table-update!182923%_
+             _%default182924%_)
+      (let ((_%table182926%_ (&raw-table-table _%tab182921%_))
+            (_%seed182927%_ (&raw-table-seed _%tab182921%_)))
+        (let* ((_%h182929%_
+                (fxxor (immediate-hash _%key182922%_) _%seed182927%_))
+               (_%size182932%_ (vector-length _%table182926%_))
+               (_%entries182935%_ (##fxquotient _%size182932%_ '2))
+               (_%start182938%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h182929%_ _%entries182935%_)
+                 '1)))
+          (let _%loop182942%_ ((_%probe182945%_ _%start182938%_)
+                               (_%i182947%_ '1)
+                               (_%deleted182949%_ '#f))
+            (let ((_%k182952%_ (vector-ref _%table182926%_ _%probe182945%_)))
+              (if (eq? _%k182952%_ (macro-unused-obj))
+                  (let ((_%value182959%_
+                         (_%immediate-table-update!182923%_ _%default182924%_))
+                        (_%slot182961%_
+                         (let ((_%$e182956%_ _%deleted182949%_))
+                           (if _%$e182956%_ _%$e182956%_ _%probe182945%_))))
+                    (vector-set! _%table182926%_ _%slot182961%_ _%key182922%_)
+                    (vector-set!
+                     _%table182926%_
+                     (fx+ _%slot182961%_ '1)
+                     _%value182959%_)
+                    (if _%deleted182949%_
+                        (&raw-table-count-set!
+                         _%tab182921%_
+                         (let ((_g185877_ (&raw-table-count _%tab182921%_))
+                               (_g185878_ '1))
+                           (let ((_g185879_ (##fx+? _g185877_ _g185878_)))
+                             (if _g185879_
+                                 _g185879_
+                                 (fx+ _g185877_ _g185878_)))))
+                        (let ()
+                          (&raw-table-free-set!
+                           _%tab182921%_
+                           (let ((_g185881_ (&raw-table-free _%tab182921%_))
+                                 (_g185882_ '1))
+                             (let ((_g185883_ (##fx-? _g185881_ _g185882_)))
+                               (if _g185883_
+                                   _g185883_
+                                   (fx- _g185881_ _g185882_)))))
+                          (&raw-table-count-set!
+                           _%tab182921%_
+                           (let ((_g185885_ (&raw-table-count _%tab182921%_))
+                                 (_g185886_ '1))
+                             (let ((_g185887_ (##fx+? _g185885_ _g185886_)))
+                               (if _g185887_
+                                   _g185887_
+                                   (fx+ _g185885_ _g185886_))))))))
+                  (if (eq? _%k182952%_ (macro-deleted-obj))
+                      (_%loop182942%_
+                       (let ((_%next-probe182967%_
+                              (fx+ _%start182938%_
+                                   _%i182947%_
+                                   (let ((_g185888_ _%i182947%_)
+                                         (_g185889_ _%i182947%_))
+                                     (let ((_g185890_
+                                            (##fx*? _g185888_ _g185889_)))
+                                       (if _g185890_
+                                           _g185890_
+                                           (fx* _g185888_ _g185889_)))))))
+                         (fxmodulo _%next-probe182967%_ _%size182932%_))
+                       (let ((_g185891_ _%i182947%_) (_g185892_ '1))
+                         (let ((_g185893_ (##fx+? _g185891_ _g185892_)))
+                           (if _g185893_ _g185893_ (fx+ _g185891_ _g185892_))))
+                       (let ((_%$e182970%_ _%deleted182949%_))
+                         (if _%$e182970%_ _%$e182970%_ _%probe182945%_)))
+                      (if (eq? _%key182922%_ _%k182952%_)
+                          (let ((_%value182974%_
+                                 (_%immediate-table-update!182923%_
+                                  (vector-ref
+                                   _%table182926%_
+                                   (let ((_g185894_ _%probe182945%_)
+                                         (_g185895_ '1))
+                                     (let ((_g185896_
+                                            (##fx+? _g185894_ _g185895_)))
+                                       (if _g185896_
+                                           _g185896_
+                                           (fx+ _g185894_ _g185895_))))))))
+                            (vector-set!
+                             _%table182926%_
+                             _%probe182945%_
+                             _%key182922%_)
+                            (vector-set!
+                             _%table182926%_
+                             (let ((_g185897_ _%probe182945%_) (_g185898_ '1))
+                               (let ((_g185899_ (##fx+? _g185897_ _g185898_)))
+                                 (if _g185899_
+                                     _g185899_
+                                     (fx+ _g185897_ _g185898_))))
+                             _%value182974%_))
+                          (_%loop182942%_
+                           (let ((_%next-probe182977%_
+                                  (fx+ _%start182938%_
+                                       _%i182947%_
+                                       (let ((_g185900_ _%i182947%_)
+                                             (_g185901_ _%i182947%_))
+                                         (let ((_g185902_
+                                                (##fx*? _g185900_ _g185901_)))
+                                           (if _g185902_
+                                               _g185902_
+                                               (fx* _g185900_ _g185901_)))))))
+                             (fxmodulo _%next-probe182977%_ _%size182932%_))
+                           (let ((_g185903_ _%i182947%_) (_g185904_ '1))
+                             (let ((_g185905_ (##fx+? _g185903_ _g185904_)))
+                               (if _g185905_
+                                   _g185905_
+                                   (fx+ _g185903_ _g185904_))))
+                           _%deleted182949%_))))))))))
+  (define immediate-table-update!
+    (lambda (_%tab182916%_
+             _%key182917%_
+             _%immediate-table-update!182918%_
+             _%default182919%_)
+      (if (##fx< (&raw-table-free _%tab182916%_)
+                 (##fxquotient
+                  (vector-length (&raw-table-table _%tab182916%_))
+                  '4))
+          (__raw-table-rehash! _%tab182916%_)
+          '#!void)
+      (__immediate-table-update!
+       _%tab182916%_
+       _%key182917%_
+       _%immediate-table-update!182918%_
+       _%default182919%_)))
+  (define immediate-table-update!/lock
+    (lambda (_%tab182885%_
+             _%key182886%_
+             _%immediate-table-update!182887%_
+             _%default182888%_)
+      (let ((_%lock182891%_ (&raw-table-lock _%tab182885%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again182896%_ ((_%spin182899%_ '0))
+            (if (##fx= (##vector-cas! _%lock182891%_ '0 '1 '0) '0)
+                (##vector-set! _%lock182891%_ '1 (current-thread))
+                (if (##fx< _%spin182899%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again182896%_ (##fx+ _%spin182899%_ '1)))
+                    (let ((_%owner182905%_ (##vector-ref _%lock182891%_ '1)))
+                      (if (eq? _%owner182905%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner182905%_)
+                              (let () (##thread-yield!) (_%again182896%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r182911%_
+               (_%immediate-table-update!182887%_
+                _%tab182885%_
+                _%key182886%_
+                _%immediate-table-update!182887%_
+                _%default182888%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock182891%_ '1 '#f)
+              (##vector-cas! _%lock182891%_ '0 '0 '1)))
+          _%$r182911%_))))
+  (define immediate-table-delete!
+    (lambda (_%tab182842%_ _%key182843%_)
+      (let ((_%table182845%_ (&raw-table-table _%tab182842%_))
+            (_%seed182847%_ (&raw-table-seed _%tab182842%_)))
+        (let* ((_%h182850%_
+                (fxxor (immediate-hash _%key182843%_) _%seed182847%_))
+               (_%size182853%_ (vector-length _%table182845%_))
+               (_%entries182856%_ (##fxquotient _%size182853%_ '2))
+               (_%start182859%_
+                (fxarithmetic-shift-left
+                 (fxmodulo _%h182850%_ _%entries182856%_)
+                 '1)))
+          (let _%loop182863%_ ((_%probe182866%_ _%start182859%_)
+                               (_%i182868%_ '1))
+            (let ((_%k182871%_ (vector-ref _%table182845%_ _%probe182866%_)))
+              (if (eq? _%k182871%_ (macro-unused-obj))
+                  '#!void
+                  (if (eq? _%k182871%_ (macro-deleted-obj))
+                      (_%loop182863%_
+                       (let ((_%next-probe182876%_
+                              (fx+ _%start182859%_
+                                   _%i182868%_
+                                   (let ((_g185908_ _%i182868%_)
+                                         (_g185909_ _%i182868%_))
+                                     (let ((_g185910_
+                                            (##fx*? _g185908_ _g185909_)))
+                                       (if _g185910_
+                                           _g185910_
+                                           (fx* _g185908_ _g185909_)))))))
+                         (fxmodulo _%next-probe182876%_ _%size182853%_))
+                       (let ((_g185911_ _%i182868%_) (_g185912_ '1))
+                         (let ((_g185913_ (##fx+? _g185911_ _g185912_)))
+                           (if _g185913_
+                               _g185913_
+                               (fx+ _g185911_ _g185912_)))))
+                      (if (eq? _%key182843%_ _%k182871%_)
+                          (let ()
+                            (vector-set!
+                             _%table182845%_
+                             _%probe182866%_
+                             (macro-deleted-obj))
+                            (vector-set!
+                             _%table182845%_
+                             (let ((_g185914_ _%probe182866%_) (_g185915_ '1))
+                               (let ((_g185916_ (##fx+? _g185914_ _g185915_)))
+                                 (if _g185916_
+                                     _g185916_
+                                     (fx+ _g185914_ _g185915_))))
+                             (macro-absent-obj))
+                            (&raw-table-count-set!
+                             _%tab182842%_
+                             (let ((_g185918_ (&raw-table-count _%tab182842%_))
+                                   (_g185919_ '1))
+                               (let ((_g185920_ (##fx-? _g185918_ _g185919_)))
+                                 (if _g185920_
+                                     _g185920_
+                                     (fx- _g185918_ _g185919_))))))
+                          (_%loop182863%_
+                           (let ((_%next-probe182882%_
+                                  (fx+ _%start182859%_
+                                       _%i182868%_
+                                       (let ((_g185921_ _%i182868%_)
+                                             (_g185922_ _%i182868%_))
+                                         (let ((_g185923_
+                                                (##fx*? _g185921_ _g185922_)))
+                                           (if _g185923_
+                                               _g185923_
+                                               (fx* _g185921_ _g185922_)))))))
+                             (fxmodulo _%next-probe182882%_ _%size182853%_))
+                           (let ((_g185924_ _%i182868%_) (_g185925_ '1))
+                             (let ((_g185926_ (##fx+? _g185924_ _g185925_)))
+                               (if _g185926_
+                                   _g185926_
+                                   (fx+ _g185924_ _g185925_))))))))))))))
+  (define immediate-table-delete!/lock
+    (lambda (_%tab182812%_ _%key182814%_)
+      (let ((_%lock182817%_ (&raw-table-lock _%tab182812%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (let _%again182822%_ ((_%spin182825%_ '0))
+            (if (##fx= (##vector-cas! _%lock182817%_ '0 '1 '0) '0)
+                (##vector-set! _%lock182817%_ '1 (current-thread))
+                (if (##fx< _%spin182825%_ '10)
+                    (let ()
+                      (##thread-yield!)
+                      (_%again182822%_ (##fx+ _%spin182825%_ '1)))
+                    (let ((_%owner182831%_ (##vector-ref _%lock182817%_ '1)))
+                      (if (eq? _%owner182831%_ (macro-current-thread))
+                          (##thread-deadlock-action!)
+                          (if (macro-thread-end-condvar _%owner182831%_)
+                              (let () (##thread-yield!) (_%again182822%_ '0))
+                              (##thread-deadlock-action!))))))))
+        (let ((_%$r182837%_
+               (immediate-table-delete! _%tab182812%_ _%key182814%_)))
+          (let ()
+            (declare (not interrupts-enabled))
+            (begin
+              (##vector-set! _%lock182817%_ '1 '#f)
+              (##vector-cas! _%lock182817%_ '0 '0 '1)))
+          _%$r182837%_))))
   (define unused-obj (values (macro-unused-obj)))
   (define deleted-obj (values (macro-deleted-obj)))
   (define __gc-table::t.id 'gerbil#__gc-table::t)
@@ -3732,565 +3726,567 @@
      '#(gcht 5 #f immediate 5 #f lock 5 #f)))
   (define __gc-table-loads '#f64(.45 .6363961030678927 .9))
   (define &gc-table-gcht
-    (lambda (_%tab182571%_)
+    (lambda (_%tab182810%_)
       (##unchecked-structure-ref
-       _%tab182571%_
+       _%tab182810%_
        '1
        __gc-table::t
        'gc-table-gcht)))
   (define &gc-table-immediate
-    (lambda (_%tab182569%_)
+    (lambda (_%tab182808%_)
       (##unchecked-structure-ref
-       _%tab182569%_
+       _%tab182808%_
        '2
        __gc-table::t
        'gc-table-immediate)))
   (define &gc-table-lock
-    (lambda (_%tab182567%_)
+    (lambda (_%tab182806%_)
       (##unchecked-structure-ref
-       _%tab182567%_
+       _%tab182806%_
        '3
        __gc-table::t
        'gc-table-lock)))
   (define &gc-table-gcht-set!
-    (lambda (_%tab182564%_ _%val182565%_)
+    (lambda (_%tab182803%_ _%val182804%_)
       (##unchecked-structure-set!
-       _%tab182564%_
-       _%val182565%_
+       _%tab182803%_
+       _%val182804%_
        '1
        __gc-table::t
        'gc-table-gcht-set!)))
   (define &gc-table-immediate-set!
-    (lambda (_%tab182561%_ _%val182562%_)
+    (lambda (_%tab182800%_ _%val182801%_)
       (##unchecked-structure-set!
-       _%tab182561%_
-       _%val182562%_
+       _%tab182800%_
+       _%val182801%_
        '2
        __gc-table::t
        'gc-table-immediate-set!)))
   (define &gc-table-lock-set!
-    (lambda (_%tab182558%_ _%val182559%_)
+    (lambda (_%tab182797%_ _%val182798%_)
       (##unchecked-structure-set!
-       _%tab182558%_
-       _%val182559%_
+       _%tab182797%_
+       _%val182798%_
        '3
        __gc-table::t
        'gc-table-lock-set!)))
   (define make-gc-table__%
-    (lambda (_%size-hint182522%_
-             _%klass182523%_
-             _%flags182524%_
-             _%lock182525%_)
-      (let ((_%gcht182527%_
+    (lambda (_%size-hint182761%_
+             _%klass182762%_
+             _%flags182763%_
+             _%lock182764%_)
+      (let ((_%gcht182766%_
              (__gc-table-new
-              (if (fixnum? _%size-hint182522%_) _%size-hint182522%_ '16)
-              _%flags182524%_)))
-        (##structure _%klass182523%_ _%gcht182527%_ '#f _%lock182525%_))))
+              (if (fixnum? _%size-hint182761%_) _%size-hint182761%_ '16)
+              _%flags182763%_)))
+        (##structure _%klass182762%_ _%gcht182766%_ '#f _%lock182764%_))))
   (define make-gc-table__0
-    (lambda (_%size-hint182532%_)
-      (let* ((_%klass182534%_ __gc-table::t)
-             (_%flags182536%_ '0)
-             (_%lock182538%_ '#f))
+    (lambda (_%size-hint182771%_)
+      (let* ((_%klass182773%_ __gc-table::t)
+             (_%flags182775%_ '0)
+             (_%lock182777%_ '#f))
         (make-gc-table__%
-         _%size-hint182532%_
-         _%klass182534%_
-         _%flags182536%_
-         _%lock182538%_))))
+         _%size-hint182771%_
+         _%klass182773%_
+         _%flags182775%_
+         _%lock182777%_))))
   (define make-gc-table__1
-    (lambda (_%size-hint182540%_ _%klass182541%_)
-      (let* ((_%flags182543%_ '0) (_%lock182545%_ '#f))
+    (lambda (_%size-hint182779%_ _%klass182780%_)
+      (let* ((_%flags182782%_ '0) (_%lock182784%_ '#f))
         (make-gc-table__%
-         _%size-hint182540%_
-         _%klass182541%_
-         _%flags182543%_
-         _%lock182545%_))))
+         _%size-hint182779%_
+         _%klass182780%_
+         _%flags182782%_
+         _%lock182784%_))))
   (define make-gc-table__2
-    (lambda (_%size-hint182547%_ _%klass182548%_ _%flags182549%_)
-      (let ((_%lock182551%_ '#f))
+    (lambda (_%size-hint182786%_ _%klass182787%_ _%flags182788%_)
+      (let ((_%lock182790%_ '#f))
         (make-gc-table__%
-         _%size-hint182547%_
-         _%klass182548%_
-         _%flags182549%_
-         _%lock182551%_))))
+         _%size-hint182786%_
+         _%klass182787%_
+         _%flags182788%_
+         _%lock182790%_))))
   (define make-gc-table
-    (lambda (_g185715_
+    (lambda (_g185958_
              #!optional
-             (_g185716_ '#!missing-argument)
-             (_g185717_ '#!missing-argument)
-             (_g185718_ '#!missing-argument))
-      (cond ((##eq? _g185716_ '#!missing-argument)
-             (make-gc-table__0 _g185715_))
-            ((##eq? _g185717_ '#!missing-argument)
-             (make-gc-table__1 _g185715_ _g185716_))
-            ((##eq? _g185718_ '#!missing-argument)
-             (make-gc-table__2 _g185715_ _g185716_ _g185717_))
+             (_g185959_ '#!missing-argument)
+             (_g185960_ '#!missing-argument)
+             (_g185961_ '#!missing-argument))
+      (cond ((##eq? _g185959_ '#!missing-argument)
+             (make-gc-table__0 _g185958_))
+            ((##eq? _g185960_ '#!missing-argument)
+             (make-gc-table__1 _g185958_ _g185959_))
+            ((##eq? _g185961_ '#!missing-argument)
+             (make-gc-table__2 _g185958_ _g185959_ _g185960_))
             (else
-             (make-gc-table__% _g185715_ _g185716_ _g185717_ _g185718_)))))
+             (make-gc-table__% _g185958_ _g185959_ _g185960_ _g185961_)))))
   (define make-gc-table/lock__%
-    (lambda (_%size-hint182499%_ _%klass182500%_ _%flags182501%_)
+    (lambda (_%size-hint182738%_ _%klass182739%_ _%flags182740%_)
       (make-gc-table__%
-       _%size-hint182499%_
-       _%klass182500%_
-       _%flags182501%_
+       _%size-hint182738%_
+       _%klass182739%_
+       _%flags182740%_
        (vector '0 '#f))))
   (define make-gc-table/lock__0
-    (lambda (_%size-hint182506%_)
-      (let* ((_%klass182508%_ __gc-table::t) (_%flags182510%_ '0))
+    (lambda (_%size-hint182745%_)
+      (let* ((_%klass182747%_ __gc-table::t) (_%flags182749%_ '0))
         (make-gc-table/lock__%
-         _%size-hint182506%_
-         _%klass182508%_
-         _%flags182510%_))))
+         _%size-hint182745%_
+         _%klass182747%_
+         _%flags182749%_))))
   (define make-gc-table/lock__1
-    (lambda (_%size-hint182512%_ _%klass182513%_)
-      (let ((_%flags182515%_ '0))
+    (lambda (_%size-hint182751%_ _%klass182752%_)
+      (let ((_%flags182754%_ '0))
         (make-gc-table/lock__%
-         _%size-hint182512%_
-         _%klass182513%_
-         _%flags182515%_))))
+         _%size-hint182751%_
+         _%klass182752%_
+         _%flags182754%_))))
   (define make-gc-table/lock
-    (lambda (_g185719_
+    (lambda (_g185962_
              #!optional
-             (_g185720_ '#!missing-argument)
-             (_g185721_ '#!missing-argument))
-      (cond ((##eq? _g185720_ '#!missing-argument)
-             (make-gc-table/lock__0 _g185719_))
-            ((##eq? _g185721_ '#!missing-argument)
-             (make-gc-table/lock__1 _g185719_ _g185720_))
-            (else (make-gc-table/lock__% _g185719_ _g185720_ _g185721_)))))
+             (_g185963_ '#!missing-argument)
+             (_g185964_ '#!missing-argument))
+      (cond ((##eq? _g185963_ '#!missing-argument)
+             (make-gc-table/lock__0 _g185962_))
+            ((##eq? _g185964_ '#!missing-argument)
+             (make-gc-table/lock__1 _g185962_ _g185963_))
+            (else (make-gc-table/lock__% _g185962_ _g185963_ _g185964_)))))
   (define __gc-table-immediate
-    (lambda (_%tab182490%_)
-      (let ((_%$e182492%_ (&gc-table-immediate _%tab182490%_)))
-        (if _%$e182492%_
-            _%$e182492%_
-            (let ((_%immediate182496%_ (make-immediate-table__% '#f '0)))
-              (&gc-table-immediate-set! _%tab182490%_ _%immediate182496%_)
-              _%immediate182496%_)))))
+    (lambda (_%tab182729%_)
+      (let ((_%$e182731%_ (&gc-table-immediate _%tab182729%_)))
+        (if _%$e182731%_
+            _%$e182731%_
+            (let ((_%immediate182735%_ (make-immediate-table__% '#f '0)))
+              (&gc-table-immediate-set! _%tab182729%_ _%immediate182735%_)
+              _%immediate182735%_)))))
   (define __gc-table-new
-    (lambda (_%size182480%_ _%flags182481%_)
-      (let* ((_%flags182483%_
-              (fxand _%flags182481%_
+    (lambda (_%size182719%_ _%flags182720%_)
+      (let* ((_%flags182722%_
+              (fxand _%flags182720%_
                      (fxnot (macro-gc-hash-table-flag-need-rehash))))
-             (_%flags182485%_
-              (fxior _%flags182483%_
+             (_%flags182724%_
+              (fxior _%flags182722%_
                      (macro-gc-hash-table-flag-mem-alloc-keys)))
-             (_%gcht182487%_
+             (_%gcht182726%_
               (##gc-hash-table-allocate
-               _%size182480%_
-               _%flags182485%_
+               _%size182719%_
+               _%flags182724%_
                __gc-table-loads)))
-        _%gcht182487%_)))
+        _%gcht182726%_)))
   (define __gc-table-e
-    (lambda (_%tab182475%_)
+    (lambda (_%tab182714%_)
       (declare (not interrupts-enabled))
-      (let ((_%gcht182478%_ (&gc-table-gcht _%tab182475%_)))
+      (let ((_%gcht182717%_ (&gc-table-gcht _%tab182714%_)))
         (if (##fx= '0
-                   (fxand (macro-gc-hash-table-flags _%gcht182478%_)
+                   (fxand (macro-gc-hash-table-flags _%gcht182717%_)
                           (macro-gc-hash-table-flag-need-rehash)))
-            _%gcht182478%_
+            _%gcht182717%_
             (begin
-              (__gc-table-rehash! _%tab182475%_)
-              (&gc-table-gcht _%tab182475%_))))))
+              (__gc-table-rehash! _%tab182714%_)
+              (&gc-table-gcht _%tab182714%_))))))
   (define __gc-table-rehash!
-    (lambda (_%tab182466%_)
-      (let* ((_%old-table182468%_ (&gc-table-gcht _%tab182466%_))
-             (_%new-table182470%_
-              (##gc-hash-table-resize! _%old-table182468%_ __gc-table-loads))
-             (_%gcht182472%_
+    (lambda (_%tab182705%_)
+      (let* ((_%old-table182707%_ (&gc-table-gcht _%tab182705%_))
+             (_%new-table182709%_
+              (##gc-hash-table-resize! _%old-table182707%_ __gc-table-loads))
+             (_%gcht182711%_
               (##gc-hash-table-rehash!
-               _%old-table182468%_
-               _%new-table182470%_)))
-        (&gc-table-gcht-set! _%tab182466%_ _%gcht182472%_))))
+               _%old-table182707%_
+               _%new-table182709%_)))
+        (&gc-table-gcht-set! _%tab182705%_ _%gcht182711%_))))
   (define gc-table-ref
-    (lambda (_%tab182450%_ _%key182451%_ _%default182452%_)
+    (lambda (_%tab182689%_ _%key182690%_ _%default182691%_)
       (declare (not interrupts-enabled))
-      (if (##mem-allocated? _%key182451%_)
-          (let* ((_%gcht182456%_ (__gc-table-e _%tab182450%_))
-                 (_%value182458%_
-                  (##gc-hash-table-ref _%gcht182456%_ _%key182451%_)))
-            (if (eq? _%value182458%_ (macro-unused-obj))
-                _%default182452%_
-                _%value182458%_))
-          (let ((_%$e182460%_ (&gc-table-immediate _%tab182450%_)))
-            (if _%$e182460%_
-                (let ((_%immediate182463%_ _%$e182460%_))
+      (if (##mem-allocated? _%key182690%_)
+          (let* ((_%gcht182695%_ (__gc-table-e _%tab182689%_))
+                 (_%value182697%_
+                  (##gc-hash-table-ref _%gcht182695%_ _%key182690%_)))
+            (if (eq? _%value182697%_ (macro-unused-obj))
+                _%default182691%_
+                _%value182697%_))
+          (let ((_%$e182699%_ (&gc-table-immediate _%tab182689%_)))
+            (if _%$e182699%_
+                (let ((_%immediate182702%_ _%$e182699%_))
                   (immediate-table-ref
-                   _%immediate182463%_
-                   _%key182451%_
-                   _%default182452%_))
-                _%default182452%_)))))
-  (define gc-table-ref/lock
-    (lambda (_%tab182424%_ _%key182425%_ _%default182426%_)
-      (let ()
-        (declare (not interrupts-enabled))
-        (let _%again182430%_ ((_%spin182433%_ '0))
-          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182424%_) '0 '1 '0)
-                     '0)
-              (##vector-set!
-               (&gc-table-lock _%tab182424%_)
-               '1
-               (current-thread))
-              (if (##fx< _%spin182433%_ '10)
-                  (let ()
-                    (##thread-yield!)
-                    (_%again182430%_ (##fx+ _%spin182433%_ '1)))
-                  (let ((_%owner182439%_
-                         (##vector-ref (&gc-table-lock _%tab182424%_) '1)))
-                    (if (eq? _%owner182439%_ (macro-current-thread))
-                        (##thread-deadlock-action!)
-                        (if (macro-thread-end-condvar _%owner182439%_)
-                            (let () (##thread-yield!) (_%again182430%_ '0))
-                            (##thread-deadlock-action!))))))))
-      (let ((_%$r182445%_
-             (gc-table-ref _%tab182424%_ _%key182425%_ _%default182426%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (begin
-            (##vector-set! (&gc-table-lock _%tab182424%_) '1 '#f)
-            (##vector-cas! (&gc-table-lock _%tab182424%_) '0 '0 '1)))
-        _%$r182445%_)))
+                   _%immediate182702%_
+                   _%key182690%_
+                   _%default182691%_))
+                _%default182691%_)))))
   (define gc-table-set!
-    (lambda (_%tab182417%_ _%key182418%_ _%value182419%_)
+    (lambda (_%tab182682%_ _%key182683%_ _%value182684%_)
       (declare (not interrupts-enabled))
-      (if (##mem-allocated? _%key182418%_)
-          (let ((_%gcht182422%_ (__gc-table-e _%tab182417%_)))
+      (if (##mem-allocated? _%key182683%_)
+          (let ((_%gcht182687%_ (__gc-table-e _%tab182682%_)))
             (if (##gc-hash-table-set!
-                 _%gcht182422%_
-                 _%key182418%_
-                 _%value182419%_)
+                 _%gcht182687%_
+                 _%key182683%_
+                 _%value182684%_)
                 (begin
-                  (__gc-table-rehash! _%tab182417%_)
-                  (gc-table-set! _%tab182417%_ _%key182418%_ _%value182419%_))
+                  (__gc-table-rehash! _%tab182682%_)
+                  (gc-table-set! _%tab182682%_ _%key182683%_ _%value182684%_))
                 '#!void))
           (immediate-table-set!
-           (__gc-table-immediate _%tab182417%_)
-           _%key182418%_
-           _%value182419%_))))
-  (define gc-table-set/lock!
-    (lambda (_%tab182391%_ _%key182392%_ _%value182393%_)
-      (let ()
-        (declare (not interrupts-enabled))
-        (let _%again182397%_ ((_%spin182400%_ '0))
-          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182391%_) '0 '1 '0)
-                     '0)
-              (##vector-set!
-               (&gc-table-lock _%tab182391%_)
-               '1
-               (current-thread))
-              (if (##fx< _%spin182400%_ '10)
-                  (let ()
-                    (##thread-yield!)
-                    (_%again182397%_ (##fx+ _%spin182400%_ '1)))
-                  (let ((_%owner182406%_
-                         (##vector-ref (&gc-table-lock _%tab182391%_) '1)))
-                    (if (eq? _%owner182406%_ (macro-current-thread))
-                        (##thread-deadlock-action!)
-                        (if (macro-thread-end-condvar _%owner182406%_)
-                            (let () (##thread-yield!) (_%again182397%_ '0))
-                            (##thread-deadlock-action!))))))))
-      (let ((_%$r182412%_
-             (gc-table-set! _%tab182391%_ _%key182392%_ _%value182393%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (begin
-            (##vector-set! (&gc-table-lock _%tab182391%_) '1 '#f)
-            (##vector-cas! (&gc-table-lock _%tab182391%_) '0 '0 '1)))
-        _%$r182412%_)))
+           (__gc-table-immediate _%tab182682%_)
+           _%key182683%_
+           _%value182684%_))))
   (define gc-table-update!
-    (lambda (_%tab182384%_ _%key182385%_ _%update182386%_ _%default182387%_)
-      (if (##mem-allocated? _%key182385%_)
-          (let ((_%value182389%_
-                 (gc-table-ref _%tab182384%_ _%key182385%_ _%default182387%_)))
+    (lambda (_%tab182675%_ _%key182676%_ _%update182677%_ _%default182678%_)
+      (if (##mem-allocated? _%key182676%_)
+          (let ((_%value182680%_
+                 (gc-table-ref _%tab182675%_ _%key182676%_ _%default182678%_)))
             (gc-table-set!
-             _%tab182384%_
-             _%key182385%_
-             (_%update182386%_ _%value182389%_)))
+             _%tab182675%_
+             _%key182676%_
+             (_%update182677%_ _%value182680%_)))
           (immediate-table-update!
-           (__gc-table-immediate _%tab182384%_)
-           _%key182385%_
-           _%update182386%_
-           _%default182387%_))))
-  (define gc-table-update!/lock
-    (lambda (_%tab182357%_ _%key182358%_ _%update182359%_ _%default182360%_)
-      (let ()
-        (declare (not interrupts-enabled))
-        (let _%again182364%_ ((_%spin182367%_ '0))
-          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182357%_) '0 '1 '0)
-                     '0)
-              (##vector-set!
-               (&gc-table-lock _%tab182357%_)
-               '1
-               (current-thread))
-              (if (##fx< _%spin182367%_ '10)
-                  (let ()
-                    (##thread-yield!)
-                    (_%again182364%_ (##fx+ _%spin182367%_ '1)))
-                  (let ((_%owner182373%_
-                         (##vector-ref (&gc-table-lock _%tab182357%_) '1)))
-                    (if (eq? _%owner182373%_ (macro-current-thread))
-                        (##thread-deadlock-action!)
-                        (if (macro-thread-end-condvar _%owner182373%_)
-                            (let () (##thread-yield!) (_%again182364%_ '0))
-                            (##thread-deadlock-action!))))))))
-      (let ((_%$r182379%_
-             (gc-table-update!
-              _%tab182357%_
-              _%key182358%_
-              _%update182359%_
-              _%default182360%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (begin
-            (##vector-set! (&gc-table-lock _%tab182357%_) '1 '#f)
-            (##vector-cas! (&gc-table-lock _%tab182357%_) '0 '0 '1)))
-        _%$r182379%_)))
+           (__gc-table-immediate _%tab182675%_)
+           _%key182676%_
+           _%update182677%_
+           _%default182678%_))))
   (define gc-table-delete!
-    (lambda (_%tab182345%_ _%key182346%_)
+    (lambda (_%tab182663%_ _%key182664%_)
       (declare (not interrupts-enabled))
-      (if (##mem-allocated? _%key182346%_)
-          (let ((_%gcht182350%_ (__gc-table-e _%tab182345%_)))
+      (if (##mem-allocated? _%key182664%_)
+          (let ((_%gcht182668%_ (__gc-table-e _%tab182663%_)))
             (if (##gc-hash-table-set!
-                 _%gcht182350%_
-                 _%key182346%_
+                 _%gcht182668%_
+                 _%key182664%_
                  (macro-absent-obj))
                 (begin
-                  (__gc-table-rehash! _%tab182345%_)
-                  (gc-table-delete! _%tab182345%_ _%key182346%_))
+                  (__gc-table-rehash! _%tab182663%_)
+                  (gc-table-delete! _%tab182663%_ _%key182664%_))
                 '#!void))
-          (let ((_%$e182352%_ (&gc-table-immediate _%tab182345%_)))
-            (if _%$e182352%_
-                (let ((_%immediate182355%_ _%$e182352%_))
-                  (immediate-table-delete! _%immediate182355%_ _%key182346%_))
+          (let ((_%$e182670%_ (&gc-table-immediate _%tab182663%_)))
+            (if _%$e182670%_
+                (let ((_%immediate182673%_ _%$e182670%_))
+                  (immediate-table-delete! _%immediate182673%_ _%key182664%_))
                 '#!void)))))
-  (define gc-table-delete!/lock
-    (lambda (_%tab182320%_ _%key182321%_)
-      (let ()
-        (declare (not interrupts-enabled))
-        (let _%again182325%_ ((_%spin182328%_ '0))
-          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182320%_) '0 '1 '0)
-                     '0)
-              (##vector-set!
-               (&gc-table-lock _%tab182320%_)
-               '1
-               (current-thread))
-              (if (##fx< _%spin182328%_ '10)
-                  (let ()
-                    (##thread-yield!)
-                    (_%again182325%_ (##fx+ _%spin182328%_ '1)))
-                  (let ((_%owner182334%_
-                         (##vector-ref (&gc-table-lock _%tab182320%_) '1)))
-                    (if (eq? _%owner182334%_ (macro-current-thread))
-                        (##thread-deadlock-action!)
-                        (if (macro-thread-end-condvar _%owner182334%_)
-                            (let () (##thread-yield!) (_%again182325%_ '0))
-                            (##thread-deadlock-action!))))))))
-      (let ((_%$r182340%_ (gc-table-delete! _%tab182320%_ _%key182321%_)))
-        (let ()
-          (declare (not interrupts-enabled))
-          (begin
-            (##vector-set! (&gc-table-lock _%tab182320%_) '1 '#f)
-            (##vector-cas! (&gc-table-lock _%tab182320%_) '0 '0 '1)))
-        _%$r182340%_)))
   (define gc-table-for-each
-    (lambda (_%tab182309%_ _%proc182310%_)
+    (lambda (_%tab182652%_ _%proc182653%_)
       (declare (not interrupts-enabled))
       (begin
-        (let ((_%gcht182313%_ (__gc-table-e _%tab182309%_)))
-          (##gc-hash-table-for-each _%proc182310%_ _%gcht182313%_))
-        (let ((_%$e182315%_ (&gc-table-immediate _%tab182309%_)))
-          (if _%$e182315%_
-              (let ((_%immediate182318%_ _%$e182315%_))
-                (raw-table-for-each _%immediate182318%_ _%proc182310%_))
+        (let ((_%gcht182656%_ (__gc-table-e _%tab182652%_)))
+          (##gc-hash-table-for-each _%proc182653%_ _%gcht182656%_))
+        (let ((_%$e182658%_ (&gc-table-immediate _%tab182652%_)))
+          (if _%$e182658%_
+              (let ((_%immediate182661%_ _%$e182658%_))
+                (raw-table-for-each _%immediate182661%_ _%proc182653%_))
               '#!void)))))
-  (define gc-table-for-each/lock
-    (lambda (_%tab182284%_ _%proc182285%_)
+  (define gc-table-new__%
+    (lambda (_%tab182639%_ _%size-hint182640%_)
+      (make-gc-table__%
+       (if (eq? _%size-hint182640%_ '#t)
+           (macro-gc-hash-table-count (__gc-table-e _%tab182639%_))
+           _%size-hint182640%_)
+       (##structure-type _%tab182639%_)
+       (macro-gc-hash-table-flags (&gc-table-gcht _%tab182639%_))
+       (if (&gc-table-lock _%tab182639%_) '#t '#f))))
+  (define gc-table-new__0
+    (lambda (_%tab182645%_)
+      (let ((_%size-hint182647%_ '#f))
+        (gc-table-new__% _%tab182645%_ _%size-hint182647%_))))
+  (define gc-table-new
+    (lambda (_g185965_ #!optional (_g185966_ '#!missing-argument))
+      (cond ((##eq? _g185966_ '#!missing-argument) (gc-table-new__0 _g185965_))
+            (else (gc-table-new__% _g185965_ _g185966_)))))
+  (define gc-table-clear!
+    (lambda (_%tab182631%_)
+      (let* ((_%gcht182633%_ (__gc-table-e _%tab182631%_))
+             (_%new-table182635%_
+              (__gc-table-new '16 (macro-gc-hash-table-flags _%gcht182633%_))))
+        (&gc-table-gcht-set! _%tab182631%_ _%new-table182635%_)
+        (&gc-table-immediate-set! _%tab182631%_ '#f))))
+  (define gc-table-length
+    (lambda (_%tab182623%_)
+      (let ((_%gcht182625%_ (__gc-table-e _%tab182623%_)))
+        (fx+ (macro-gc-hash-table-count _%gcht182625%_)
+             (let ((_%$e182627%_ (&gc-table-immediate _%tab182623%_)))
+               (if _%$e182627%_ (&raw-table-count _%$e182627%_) '0))))))
+  (define gc-table-ref/lock
+    (lambda (_%tab182597%_ _%key182598%_ _%default182599%_)
       (let ()
         (declare (not interrupts-enabled))
-        (let _%again182289%_ ((_%spin182292%_ '0))
-          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182284%_) '0 '1 '0)
+        (let _%again182603%_ ((_%spin182606%_ '0))
+          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182597%_) '0 '1 '0)
                      '0)
               (##vector-set!
-               (&gc-table-lock _%tab182284%_)
+               (&gc-table-lock _%tab182597%_)
                '1
                (current-thread))
-              (if (##fx< _%spin182292%_ '10)
+              (if (##fx< _%spin182606%_ '10)
                   (let ()
                     (##thread-yield!)
-                    (_%again182289%_ (##fx+ _%spin182292%_ '1)))
-                  (let ((_%owner182298%_
-                         (##vector-ref (&gc-table-lock _%tab182284%_) '1)))
-                    (if (eq? _%owner182298%_ (macro-current-thread))
+                    (_%again182603%_ (##fx+ _%spin182606%_ '1)))
+                  (let ((_%owner182612%_
+                         (##vector-ref (&gc-table-lock _%tab182597%_) '1)))
+                    (if (eq? _%owner182612%_ (macro-current-thread))
                         (##thread-deadlock-action!)
-                        (if (macro-thread-end-condvar _%owner182298%_)
-                            (let () (##thread-yield!) (_%again182289%_ '0))
+                        (if (macro-thread-end-condvar _%owner182612%_)
+                            (let () (##thread-yield!) (_%again182603%_ '0))
                             (##thread-deadlock-action!))))))))
-      (let ((_%$r182304%_ (gc-table-for-each _%tab182284%_ _%proc182285%_)))
+      (let ((_%$r182618%_
+             (gc-table-ref _%tab182597%_ _%key182598%_ _%default182599%_)))
         (let ()
           (declare (not interrupts-enabled))
           (begin
-            (##vector-set! (&gc-table-lock _%tab182284%_) '1 '#f)
-            (##vector-cas! (&gc-table-lock _%tab182284%_) '0 '0 '1)))
-        _%$r182304%_)))
+            (##vector-set! (&gc-table-lock _%tab182597%_) '1 '#f)
+            (##vector-cas! (&gc-table-lock _%tab182597%_) '0 '0 '1)))
+        _%$r182618%_)))
+  (define gc-table-set/lock!
+    (lambda (_%tab182571%_ _%key182572%_ _%value182573%_)
+      (let ()
+        (declare (not interrupts-enabled))
+        (let _%again182577%_ ((_%spin182580%_ '0))
+          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182571%_) '0 '1 '0)
+                     '0)
+              (##vector-set!
+               (&gc-table-lock _%tab182571%_)
+               '1
+               (current-thread))
+              (if (##fx< _%spin182580%_ '10)
+                  (let ()
+                    (##thread-yield!)
+                    (_%again182577%_ (##fx+ _%spin182580%_ '1)))
+                  (let ((_%owner182586%_
+                         (##vector-ref (&gc-table-lock _%tab182571%_) '1)))
+                    (if (eq? _%owner182586%_ (macro-current-thread))
+                        (##thread-deadlock-action!)
+                        (if (macro-thread-end-condvar _%owner182586%_)
+                            (let () (##thread-yield!) (_%again182577%_ '0))
+                            (##thread-deadlock-action!))))))))
+      (let ((_%$r182592%_
+             (gc-table-set! _%tab182571%_ _%key182572%_ _%value182573%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (begin
+            (##vector-set! (&gc-table-lock _%tab182571%_) '1 '#f)
+            (##vector-cas! (&gc-table-lock _%tab182571%_) '0 '0 '1)))
+        _%$r182592%_)))
+  (define gc-table-update!/lock
+    (lambda (_%tab182544%_ _%key182545%_ _%update182546%_ _%default182547%_)
+      (let ()
+        (declare (not interrupts-enabled))
+        (let _%again182551%_ ((_%spin182554%_ '0))
+          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182544%_) '0 '1 '0)
+                     '0)
+              (##vector-set!
+               (&gc-table-lock _%tab182544%_)
+               '1
+               (current-thread))
+              (if (##fx< _%spin182554%_ '10)
+                  (let ()
+                    (##thread-yield!)
+                    (_%again182551%_ (##fx+ _%spin182554%_ '1)))
+                  (let ((_%owner182560%_
+                         (##vector-ref (&gc-table-lock _%tab182544%_) '1)))
+                    (if (eq? _%owner182560%_ (macro-current-thread))
+                        (##thread-deadlock-action!)
+                        (if (macro-thread-end-condvar _%owner182560%_)
+                            (let () (##thread-yield!) (_%again182551%_ '0))
+                            (##thread-deadlock-action!))))))))
+      (let ((_%$r182566%_
+             (gc-table-update!
+              _%tab182544%_
+              _%key182545%_
+              _%update182546%_
+              _%default182547%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (begin
+            (##vector-set! (&gc-table-lock _%tab182544%_) '1 '#f)
+            (##vector-cas! (&gc-table-lock _%tab182544%_) '0 '0 '1)))
+        _%$r182566%_)))
+  (define gc-table-delete!/lock
+    (lambda (_%tab182519%_ _%key182520%_)
+      (let ()
+        (declare (not interrupts-enabled))
+        (let _%again182524%_ ((_%spin182527%_ '0))
+          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182519%_) '0 '1 '0)
+                     '0)
+              (##vector-set!
+               (&gc-table-lock _%tab182519%_)
+               '1
+               (current-thread))
+              (if (##fx< _%spin182527%_ '10)
+                  (let ()
+                    (##thread-yield!)
+                    (_%again182524%_ (##fx+ _%spin182527%_ '1)))
+                  (let ((_%owner182533%_
+                         (##vector-ref (&gc-table-lock _%tab182519%_) '1)))
+                    (if (eq? _%owner182533%_ (macro-current-thread))
+                        (##thread-deadlock-action!)
+                        (if (macro-thread-end-condvar _%owner182533%_)
+                            (let () (##thread-yield!) (_%again182524%_ '0))
+                            (##thread-deadlock-action!))))))))
+      (let ((_%$r182539%_ (gc-table-delete! _%tab182519%_ _%key182520%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (begin
+            (##vector-set! (&gc-table-lock _%tab182519%_) '1 '#f)
+            (##vector-cas! (&gc-table-lock _%tab182519%_) '0 '0 '1)))
+        _%$r182539%_)))
+  (define gc-table-for-each/lock
+    (lambda (_%tab182494%_ _%proc182495%_)
+      (let ()
+        (declare (not interrupts-enabled))
+        (let _%again182499%_ ((_%spin182502%_ '0))
+          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182494%_) '0 '1 '0)
+                     '0)
+              (##vector-set!
+               (&gc-table-lock _%tab182494%_)
+               '1
+               (current-thread))
+              (if (##fx< _%spin182502%_ '10)
+                  (let ()
+                    (##thread-yield!)
+                    (_%again182499%_ (##fx+ _%spin182502%_ '1)))
+                  (let ((_%owner182508%_
+                         (##vector-ref (&gc-table-lock _%tab182494%_) '1)))
+                    (if (eq? _%owner182508%_ (macro-current-thread))
+                        (##thread-deadlock-action!)
+                        (if (macro-thread-end-condvar _%owner182508%_)
+                            (let () (##thread-yield!) (_%again182499%_ '0))
+                            (##thread-deadlock-action!))))))))
+      (let ((_%$r182514%_ (gc-table-for-each _%tab182494%_ _%proc182495%_)))
+        (let ()
+          (declare (not interrupts-enabled))
+          (begin
+            (##vector-set! (&gc-table-lock _%tab182494%_) '1 '#f)
+            (##vector-cas! (&gc-table-lock _%tab182494%_) '0 '0 '1)))
+        _%$r182514%_)))
   (define table-new__%
-    (lambda (_%tab182264%_ _%size-hint182265%_)
-      (if (table? _%tab182264%_)
+    (lambda (_%tab182468%_ _%size-hint182469%_)
+      (if (table? _%tab182468%_)
           '#!void
-          (error '"table-new: expected table" _%tab182264%_))
-      (letrec* ((_%loads182267%_ (macro-table-loads _%tab182264%_)))
+          (error '"table-new: expected table" _%tab182468%_))
+      (letrec* ((_%loads182471%_ (macro-table-loads _%tab182468%_)))
         (make-table
          'size:
-         (let ((_%$e182271%_ _%size-hint182265%_))
-           (if _%$e182271%_ _%$e182271%_ '16))
+         (let ((_%$e182475%_ _%size-hint182469%_))
+           (if _%$e182475%_ _%$e182475%_ '16))
          'init:
-         (macro-table-init _%tab182264%_)
+         (macro-table-init _%tab182468%_)
          'weak-keys:
          (##fx< '0
-                (fxand (macro-table-flags _%tab182264%_)
+                (fxand (macro-table-flags _%tab182468%_)
                        (macro-gc-hash-table-flag-weak-keys)))
          'weak-values:
          (##fx< '0
-                (fxand (macro-table-flags _%tab182264%_)
+                (fxand (macro-table-flags _%tab182468%_)
                        (macro-gc-hash-table-flag-weak-vals)))
          'test:
-         (macro-table-test _%tab182264%_)
+         (let ((_%$e182478%_ (macro-table-test _%tab182468%_)))
+           (if _%$e182478%_ _%$e182478%_ eq?))
          'hash:
-         (macro-table-hash _%tab182264%_)
+         (let ((_%$e182481%_ (macro-table-hash _%tab182468%_)))
+           (if _%$e182481%_ _%$e182481%_ eq?-hash))
          'min-load:
-         (##f64vector-ref _%loads182267%_ '0)
+         (##f64vector-ref _%loads182471%_ '0)
          'max-load:
-         (##f64vector-ref _%loads182267%_ '2)))))
+         (##f64vector-ref _%loads182471%_ '2)))))
   (define table-new__0
-    (lambda (_%tab182277%_)
-      (let ((_%size-hint182279%_ '#f))
-        (table-new__% _%tab182277%_ _%size-hint182279%_))))
+    (lambda (_%tab182487%_)
+      (let ((_%size-hint182489%_ '#f))
+        (table-new__% _%tab182487%_ _%size-hint182489%_))))
   (define table-new
-    (lambda (_g185722_ #!optional (_g185723_ '#!missing-argument))
-      (cond ((##eq? _g185723_ '#!missing-argument) (table-new__0 _g185722_))
-            (else (table-new__% _g185722_ _g185723_)))))
-  (define gc-table-new__%
-    (lambda (_%tab182250%_ _%size-hint182251%_)
-      (make-gc-table__%
-       (if (eq? _%size-hint182251%_ '#t)
-           (macro-gc-hash-table-count (__gc-table-e _%tab182250%_))
-           _%size-hint182251%_)
-       (##structure-type _%tab182250%_)
-       (macro-gc-hash-table-flags (&gc-table-gcht _%tab182250%_))
-       (if (&gc-table-lock _%tab182250%_) '#t '#f))))
-  (define gc-table-new__0
-    (lambda (_%tab182256%_)
-      (let ((_%size-hint182258%_ '#f))
-        (gc-table-new__% _%tab182256%_ _%size-hint182258%_))))
-  (define gc-table-new
-    (lambda (_g185724_ #!optional (_g185725_ '#!missing-argument))
-      (cond ((##eq? _g185725_ '#!missing-argument) (gc-table-new__0 _g185724_))
-            (else (gc-table-new__% _g185724_ _g185725_)))))
+    (lambda (_g185967_ #!optional (_g185968_ '#!missing-argument))
+      (cond ((##eq? _g185968_ '#!missing-argument) (table-new__0 _g185967_))
+            (else (table-new__% _g185967_ _g185968_)))))
   (define gc-table-copy
-    (lambda (_%tab182242%_)
-      (let ((_%result182244%_ (gc-table-new__% _%tab182242%_ '#t)))
+    (lambda (_%tab182460%_)
+      (let ((_%result182462%_ (gc-table-new__% _%tab182460%_ '#t)))
         (gc-table-for-each
-         _%tab182242%_
-         (lambda (_%k182246%_ _%v182247%_)
-           (gc-table-set! _%result182244%_ _%k182246%_ _%v182247%_)))
-        _%result182244%_)))
+         _%tab182460%_
+         (lambda (_%k182464%_ _%v182465%_)
+           (gc-table-set! _%result182462%_ _%k182464%_ _%v182465%_)))
+        _%result182462%_)))
   (define gc-table-copy/lock
-    (lambda (_%tab182218%_)
+    (lambda (_%tab182436%_)
       (let ()
         (declare (not interrupts-enabled))
-        (let _%again182222%_ ((_%spin182225%_ '0))
-          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182218%_) '0 '1 '0)
+        (let _%again182440%_ ((_%spin182443%_ '0))
+          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182436%_) '0 '1 '0)
                      '0)
               (##vector-set!
-               (&gc-table-lock _%tab182218%_)
+               (&gc-table-lock _%tab182436%_)
                '1
                (current-thread))
-              (if (##fx< _%spin182225%_ '10)
+              (if (##fx< _%spin182443%_ '10)
                   (let ()
                     (##thread-yield!)
-                    (_%again182222%_ (##fx+ _%spin182225%_ '1)))
-                  (let ((_%owner182231%_
-                         (##vector-ref (&gc-table-lock _%tab182218%_) '1)))
-                    (if (eq? _%owner182231%_ (macro-current-thread))
+                    (_%again182440%_ (##fx+ _%spin182443%_ '1)))
+                  (let ((_%owner182449%_
+                         (##vector-ref (&gc-table-lock _%tab182436%_) '1)))
+                    (if (eq? _%owner182449%_ (macro-current-thread))
                         (##thread-deadlock-action!)
-                        (if (macro-thread-end-condvar _%owner182231%_)
-                            (let () (##thread-yield!) (_%again182222%_ '0))
+                        (if (macro-thread-end-condvar _%owner182449%_)
+                            (let () (##thread-yield!) (_%again182440%_ '0))
                             (##thread-deadlock-action!))))))))
-      (let ((_%$r182237%_ (gc-table-copy _%tab182218%_)))
+      (let ((_%$r182455%_ (gc-table-copy _%tab182436%_)))
         (let ()
           (declare (not interrupts-enabled))
           (begin
-            (##vector-set! (&gc-table-lock _%tab182218%_) '1 '#f)
-            (##vector-cas! (&gc-table-lock _%tab182218%_) '0 '0 '1)))
-        _%$r182237%_)))
-  (define gc-table-clear!
-    (lambda (_%tab182211%_)
-      (let* ((_%gcht182213%_ (__gc-table-e _%tab182211%_))
-             (_%new-table182215%_
-              (__gc-table-new '16 (macro-gc-hash-table-flags _%gcht182213%_))))
-        (&gc-table-gcht-set! _%tab182211%_ _%new-table182215%_)
-        (&gc-table-immediate-set! _%tab182211%_ '#f))))
+            (##vector-set! (&gc-table-lock _%tab182436%_) '1 '#f)
+            (##vector-cas! (&gc-table-lock _%tab182436%_) '0 '0 '1)))
+        _%$r182455%_)))
   (define gc-table-clear!/lock
-    (lambda (_%tab182187%_)
+    (lambda (_%tab182412%_)
       (let ()
         (declare (not interrupts-enabled))
-        (let _%again182191%_ ((_%spin182194%_ '0))
-          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182187%_) '0 '1 '0)
+        (let _%again182416%_ ((_%spin182419%_ '0))
+          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182412%_) '0 '1 '0)
                      '0)
               (##vector-set!
-               (&gc-table-lock _%tab182187%_)
+               (&gc-table-lock _%tab182412%_)
                '1
                (current-thread))
-              (if (##fx< _%spin182194%_ '10)
+              (if (##fx< _%spin182419%_ '10)
                   (let ()
                     (##thread-yield!)
-                    (_%again182191%_ (##fx+ _%spin182194%_ '1)))
-                  (let ((_%owner182200%_
-                         (##vector-ref (&gc-table-lock _%tab182187%_) '1)))
-                    (if (eq? _%owner182200%_ (macro-current-thread))
+                    (_%again182416%_ (##fx+ _%spin182419%_ '1)))
+                  (let ((_%owner182425%_
+                         (##vector-ref (&gc-table-lock _%tab182412%_) '1)))
+                    (if (eq? _%owner182425%_ (macro-current-thread))
                         (##thread-deadlock-action!)
-                        (if (macro-thread-end-condvar _%owner182200%_)
-                            (let () (##thread-yield!) (_%again182191%_ '0))
+                        (if (macro-thread-end-condvar _%owner182425%_)
+                            (let () (##thread-yield!) (_%again182416%_ '0))
                             (##thread-deadlock-action!))))))))
-      (let ((_%$r182206%_ (gc-table-clear! _%tab182187%_)))
+      (let ((_%$r182431%_ (gc-table-clear! _%tab182412%_)))
         (let ()
           (declare (not interrupts-enabled))
           (begin
-            (##vector-set! (&gc-table-lock _%tab182187%_) '1 '#f)
-            (##vector-cas! (&gc-table-lock _%tab182187%_) '0 '0 '1)))
-        _%$r182206%_)))
-  (define gc-table-length
-    (lambda (_%tab182179%_)
-      (let ((_%gcht182181%_ (__gc-table-e _%tab182179%_)))
-        (fx+ (macro-gc-hash-table-count _%gcht182181%_)
-             (let ((_%$e182183%_ (&gc-table-immediate _%tab182179%_)))
-               (if _%$e182183%_ (&raw-table-count _%$e182183%_) '0))))))
+            (##vector-set! (&gc-table-lock _%tab182412%_) '1 '#f)
+            (##vector-cas! (&gc-table-lock _%tab182412%_) '0 '0 '1)))
+        _%$r182431%_)))
   (define gc-table-length/lock
-    (lambda (_%tab182155%_)
+    (lambda (_%tab182388%_)
       (let ()
         (declare (not interrupts-enabled))
-        (let _%again182159%_ ((_%spin182162%_ '0))
-          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182155%_) '0 '1 '0)
+        (let _%again182392%_ ((_%spin182395%_ '0))
+          (if (##fx= (##vector-cas! (&gc-table-lock _%tab182388%_) '0 '1 '0)
                      '0)
               (##vector-set!
-               (&gc-table-lock _%tab182155%_)
+               (&gc-table-lock _%tab182388%_)
                '1
                (current-thread))
-              (if (##fx< _%spin182162%_ '10)
+              (if (##fx< _%spin182395%_ '10)
                   (let ()
                     (##thread-yield!)
-                    (_%again182159%_ (##fx+ _%spin182162%_ '1)))
-                  (let ((_%owner182168%_
-                         (##vector-ref (&gc-table-lock _%tab182155%_) '1)))
-                    (if (eq? _%owner182168%_ (macro-current-thread))
+                    (_%again182392%_ (##fx+ _%spin182395%_ '1)))
+                  (let ((_%owner182401%_
+                         (##vector-ref (&gc-table-lock _%tab182388%_) '1)))
+                    (if (eq? _%owner182401%_ (macro-current-thread))
                         (##thread-deadlock-action!)
-                        (if (macro-thread-end-condvar _%owner182168%_)
-                            (let () (##thread-yield!) (_%again182159%_ '0))
+                        (if (macro-thread-end-condvar _%owner182401%_)
+                            (let () (##thread-yield!) (_%again182392%_ '0))
                             (##thread-deadlock-action!))))))))
-      (let ((_%$r182174%_ (gc-table-length _%tab182155%_)))
+      (let ((_%$r182407%_ (gc-table-length _%tab182388%_)))
         (let ()
           (declare (not interrupts-enabled))
           (begin
-            (##vector-set! (&gc-table-lock _%tab182155%_) '1 '#f)
-            (##vector-cas! (&gc-table-lock _%tab182155%_) '0 '0 '1)))
-        _%$r182174%_)))
+            (##vector-set! (&gc-table-lock _%tab182388%_) '1 '#f)
+            (##vector-cas! (&gc-table-lock _%tab182388%_) '0 '0 '1)))
+        _%$r182407%_)))
   (define __object-eq-hash-lock (vector '0 '#f))
   (define __object-eq-hash-next '0)
   (define __object-eq-hash
@@ -4299,50 +4295,50 @@
      __gc-table::t
      (macro-gc-hash-table-flag-weak-keys)))
   (define __object->eq-hash
-    (lambda (_%obj182121%_)
+    (lambda (_%obj182354%_)
       (declare (not interrupts-enabled))
-      (let ((_%val182124%_ (gc-table-ref __object-eq-hash _%obj182121%_ '#f)))
-        (if _%val182124%_
-            _%val182124%_
+      (let ((_%val182357%_ (gc-table-ref __object-eq-hash _%obj182354%_ '#f)))
+        (if _%val182357%_
+            _%val182357%_
             (begin
               (let ()
                 (declare (not interrupts-enabled))
-                (let _%again182128%_ ((_%spin182131%_ '0))
+                (let _%again182361%_ ((_%spin182364%_ '0))
                   (if (##fx= (##vector-cas! __object-eq-hash-lock '0 '1 '0) '0)
                       (##vector-set! __object-eq-hash-lock '1 (current-thread))
-                      (if (##fx< _%spin182131%_ '10)
+                      (if (##fx< _%spin182364%_ '10)
                           (let ()
                             (##thread-yield!)
-                            (_%again182128%_ (##fx+ _%spin182131%_ '1)))
-                          (let ((_%owner182137%_
+                            (_%again182361%_ (##fx+ _%spin182364%_ '1)))
+                          (let ((_%owner182370%_
                                  (##vector-ref __object-eq-hash-lock '1)))
-                            (if (eq? _%owner182137%_ (macro-current-thread))
+                            (if (eq? _%owner182370%_ (macro-current-thread))
                                 (##thread-deadlock-action!)
-                                (if (macro-thread-end-condvar _%owner182137%_)
+                                (if (macro-thread-end-condvar _%owner182370%_)
                                     (let ()
                                       (##thread-yield!)
-                                      (_%again182128%_ '0))
+                                      (_%again182361%_ '0))
                                     (##thread-deadlock-action!))))))))
-              (let ((_%$r182150%_
-                     (let ((_%val182143%_
-                            (gc-table-ref __object-eq-hash _%obj182121%_ '#f)))
-                       (if _%val182143%_
-                           _%val182143%_
-                           (let ((_%h182145%_
+              (let ((_%$r182383%_
+                     (let ((_%val182376%_
+                            (gc-table-ref __object-eq-hash _%obj182354%_ '#f)))
+                       (if _%val182376%_
+                           _%val182376%_
+                           (let ((_%h182378%_
                                   (fxand __object-eq-hash-next
                                          (macro-max-fixnum32))))
                              (set! __object-eq-hash-next
-                                   (let ((_%$e182147%_
+                                   (let ((_%$e182380%_
                                           (##fx+? __object-eq-hash-next '1)))
-                                     (if _%$e182147%_ _%$e182147%_ '0)))
+                                     (if _%$e182380%_ _%$e182380%_ '0)))
                              (gc-table-set!
                               __object-eq-hash
-                              _%obj182121%_
-                              _%h182145%_)
-                             _%h182145%_)))))
+                              _%obj182354%_
+                              _%h182378%_)
+                             _%h182378%_)))))
                 (let ()
                   (declare (not interrupts-enabled))
                   (begin
                     (##vector-set! __object-eq-hash-lock '1 '#f)
                     (##vector-cas! __object-eq-hash-lock '0 '0 '1)))
-                _%$r182150%_)))))))
+                _%$r182383%_)))))))

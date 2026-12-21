@@ -233,31 +233,36 @@ namespace: #f
         (lp (+ i 2))))))
 
 ;;; specialized tables
-(def (eq-hash obj)
-  (let (t (##type obj))
-    (cond
-     ((= (fxand t #b1) 0)
-      ;; immediate
-      (fxand
-       (##type-cast obj (macro-type-fixnum))
-       (macro-max-fixnum32)))
-     ((symbolic? obj)
-      (symbolic-hash obj))
-     ((procedure? obj)
-      (procedure-hash obj))
-     (else
-      (fxand (__eq-hash obj)
-             (macro-max-fixnum32))))))
+(cond-expand
+  (,(compilation-target? C)
+   (def (eq-hash obj)
+     (let (t (##type obj))
+       (cond
+        ((= (fxand t #b1) 0)
+         ;; immediate
+         (fxand
+          (##type-cast obj (macro-type-fixnum))
+          (macro-max-fixnum32)))
+        ((symbolic? obj)
+         (symbolic-hash obj))
+        ((procedure? obj)
+         (procedure-hash obj))
+        (else
+         (fxand (__eq-hash obj)
+                (macro-max-fixnum32))))))
 
-(def (procedure-hash obj)
-  (let (h (if (##closure? obj)
-            ;; avoid collisions for closures from the same parent
-            ;; they point to the same label, and this is particularly
-            ;; eggregious for interpreted procedures
-            (__eq-hash obj)
-            ;; top level procedure, use the pointer directly
-            (##type-cast obj 0)))
-    (fxand h (macro-max-fixnum32))))
+   (def (procedure-hash obj)
+     (let (h (if (##closure? obj)
+               ;; avoid collisions for closures from the same parent
+               ;; they point to the same label, and this is particularly
+               ;; eggregious for interpreted procedures
+               (__eq-hash obj)
+               ;; top level procedure, use the pointer directly
+               (##type-cast obj 0)))
+       (fxand h (macro-max-fixnum32)))))
+  (,(compilation-target? js))
+  (else
+   (syntax-error "unsupported compilation target")))
 
 (def (__eq-hash obj)
   (__object->eq-hash obj))
@@ -276,10 +281,15 @@ namespace: #f
       (modulo obj 331804481) ;; obj = bignum
       (combine (hash (macro-ratnum-numerator obj)) ;; obj = ratnum
                (hash (macro-ratnum-denominator obj)))
-      (combine (##u16vector-ref obj 0) ;; obj = flonum
-               (combine (##u16vector-ref obj 1)
-                        (combine (##u16vector-ref obj 2)
-                                 (##u16vector-ref obj 3))))
+      (cond-expand ;; obj = flonum
+        (,(compilation-target? C)
+         ;; flonums may have their own type tag, so we can't access the body
+         ;; as if it were a u16vector
+         (##fleqv?-hash obj))
+        (,(compilation-target? js)
+         (string-hash (##number->string obj 10)))
+        (else
+         (syntax-error "unsupported compilation target")))
       (combine (hash (macro-cpxnum-real obj)) ;; obj = cpxnum
                (hash (macro-cpxnum-imag obj)))))
 
@@ -295,7 +305,13 @@ namespace: #f
   (##string=?-hash obj))
 
 (def (immediate-hash obj)
-  (##type-cast obj (macro-type-fixnum)))
+  (cond-expand
+    (,(compilation-target? C)
+     (##type-cast obj (macro-type-fixnum)))
+    (,(compilation-target? js)
+     (eq-hash obj))
+    (else
+     (syntax-error "unsupported compilation target"))))
 
 (defsyntax (deftable stx)
   (syntax-case stx ()
@@ -523,108 +539,135 @@ namespace: #f
 (defrule (do-gc-table-lock tab expr)
   (__do-inline-lock! (&gc-table-lock tab) expr))
 
-(def (__gc-table-immediate tab)
-  (cond
-   ((&gc-table-immediate tab))
-   (else
-    (let (immediate (make-immediate-table #f 0))
-      (set! (&gc-table-immediate tab) immediate)
-      immediate))))
+(cond-expand
+  (,(compilation-target? C)
+   (def (__gc-table-immediate tab)
+     (cond
+      ((&gc-table-immediate tab))
+      (else
+       (let (immediate (make-immediate-table #f 0))
+         (set! (&gc-table-immediate tab) immediate)
+         immediate))))
 
-(def (__gc-table-new size flags)
-  (let* ((flags
-          (fxand flags (fxnot (macro-gc-hash-table-flag-need-rehash))))
-         (flags
-          (fxior flags (macro-gc-hash-table-flag-mem-alloc-keys)))
-         (gcht
-          (##gc-hash-table-allocate size flags __gc-table-loads)))
-    gcht))
+   (def (__gc-table-new size flags)
+     (let* ((flags
+             (fxand flags (fxnot (macro-gc-hash-table-flag-need-rehash))))
+            (flags
+             (fxior flags (macro-gc-hash-table-flag-mem-alloc-keys)))
+            (gcht
+             (##gc-hash-table-allocate size flags __gc-table-loads)))
+       gcht))
 
-(def (__gc-table-e tab)
-  (declare (not interrupts-enabled))
-  (let (gcht (&gc-table-gcht tab))
-    (if (= 0
-           (fxand
-            (macro-gc-hash-table-flags gcht)
-            (macro-gc-hash-table-flag-need-rehash)))
-      gcht
-      (begin
-        (__gc-table-rehash! tab)
-        (&gc-table-gcht tab)))))
+   (def (__gc-table-e tab)
+     (declare (not interrupts-enabled))
+     (let (gcht (&gc-table-gcht tab))
+       (if (fx= 0
+                (fxand
+                 (macro-gc-hash-table-flags gcht)
+                 (macro-gc-hash-table-flag-need-rehash)))
+         gcht
+         (begin
+           (__gc-table-rehash! tab)
+           (&gc-table-gcht tab)))))
 
-(def (__gc-table-rehash! tab)
-  (let* ((old-table (&gc-table-gcht tab))
-         (new-table (##gc-hash-table-resize! old-table __gc-table-loads))
-         (gcht (##gc-hash-table-rehash! old-table new-table)))
-    (set! (&gc-table-gcht tab) gcht)))
+   (def (__gc-table-rehash! tab)
+     (let* ((old-table (&gc-table-gcht tab))
+            (new-table (##gc-hash-table-resize! old-table __gc-table-loads))
+            (gcht (##gc-hash-table-rehash! old-table new-table)))
+       (set! (&gc-table-gcht tab) gcht)))
 
-(def (gc-table-ref tab key default)
-  (declare (not interrupts-enabled))
-  (cond
-   ((##mem-allocated? key)
-    (let (gcht (__gc-table-e tab))
-      (let (value (##gc-hash-table-ref gcht key))
-        (if (eq? value (macro-unused-obj))
-          default
-          value))))
-   ((&gc-table-immediate tab)
-    => (lambda (immediate)
-         (immediate-table-ref immediate key default)))
-   (else default)))
+   (def (gc-table-ref tab key default)
+     (declare (not interrupts-enabled))
+     (cond
+      ((##mem-allocated? key)
+       (let (gcht (__gc-table-e tab))
+         (let (value (##gc-hash-table-ref gcht key))
+           (if (eq? value (macro-unused-obj))
+             default
+             value))))
+      ((&gc-table-immediate tab)
+       => (lambda (immediate)
+            (immediate-table-ref immediate key default)))
+      (else default)))
+
+   (def (gc-table-set! tab key value)
+     (declare (not interrupts-enabled))
+     (if (##mem-allocated? key)
+       (let (gcht (__gc-table-e tab))
+         (when (##gc-hash-table-set! gcht key value)
+           (__gc-table-rehash! tab)
+           (gc-table-set! tab key value)))
+       (immediate-table-set! (__gc-table-immediate tab) key value)))
+
+   (def (gc-table-update! tab key update default)
+     (if (##mem-allocated? key)
+       (let (value (gc-table-ref tab key default))
+         (gc-table-set! tab key (update value)))
+       (immediate-table-update! (__gc-table-immediate tab) key update default)))
+
+   (def (gc-table-delete! tab key)
+     (declare (not interrupts-enabled))
+     (cond
+      ((##mem-allocated? key)
+       (let (gcht (__gc-table-e tab))
+         (when (##gc-hash-table-set! gcht key (macro-absent-obj))
+           (__gc-table-rehash! tab)
+           (gc-table-delete! tab key))))
+      ((&gc-table-immediate tab)
+       => (lambda (immediate)
+            (immediate-table-delete! immediate key)))))
+
+   (def (gc-table-for-each tab proc)
+     (declare (not interrupts-enabled))
+     ;; mem allocated first
+     (let (gcht (__gc-table-e tab))
+       (##gc-hash-table-for-each proc gcht))
+     ;; immediates next
+     (cond
+      ((&gc-table-immediate tab) =>
+       (lambda (immediate)
+         (raw-table-for-each immediate proc)))))
+
+   (def (gc-table-new tab (size-hint #f))
+     (make-gc-table (if (eq? size-hint #t)
+                      (macro-gc-hash-table-count (__gc-table-e tab))
+                      size-hint)
+                    (##structure-type tab)
+                    (macro-gc-hash-table-flags (&gc-table-gcht tab))
+                    (and (&gc-table-lock tab) #t)))
+
+   (def (gc-table-clear! tab)
+     (let* ((gcht (__gc-table-e tab))
+            (new-table
+             (__gc-table-new 16 (macro-gc-hash-table-flags gcht))))
+       (set! (&gc-table-gcht tab) new-table)
+       (set! (&gc-table-immediate tab) #f)))
+
+   (def (gc-table-length tab)
+     (let (gcht (__gc-table-e tab))
+       (fx+ (macro-gc-hash-table-count gcht)
+            (cond
+             ((&gc-table-immediate tab) => &raw-table-count)
+             (else 0))))))
+  (,(compilation-target? js))
+  (else
+   (syntax-error "unsupported compilation target")))
 
 (def (gc-table-ref/lock tab key default)
   (do-gc-table-lock tab
     (gc-table-ref tab key default)))
 
-(def (gc-table-set! tab key value)
-  (declare (not interrupts-enabled))
-  (if (##mem-allocated? key)
-    (let (gcht (__gc-table-e tab))
-      (when (##gc-hash-table-set! gcht key value)
-        (__gc-table-rehash! tab)
-        (gc-table-set! tab key value)))
-    (immediate-table-set! (__gc-table-immediate tab) key value)))
-
 (def (gc-table-set/lock! tab key value)
   (do-gc-table-lock tab
     (gc-table-set! tab key value)))
-
-(def (gc-table-update! tab key update default)
-  (if (##mem-allocated? key)
-    (let (value (gc-table-ref tab key default))
-      (gc-table-set! tab key (update value)))
-    (immediate-table-update! (__gc-table-immediate tab) key update default)))
 
 (def (gc-table-update!/lock tab key update default)
   (do-gc-table-lock tab
     (gc-table-update! tab key update default)))
 
-(def (gc-table-delete! tab key)
-  (declare (not interrupts-enabled))
-  (cond
-   ((##mem-allocated? key)
-    (let (gcht (__gc-table-e tab))
-      (when (##gc-hash-table-set! gcht key (macro-absent-obj))
-        (__gc-table-rehash! tab)
-        (gc-table-delete! tab key))))
-   ((&gc-table-immediate tab)
-    => (lambda (immediate)
-         (immediate-table-delete! immediate key)))))
-
 (def (gc-table-delete!/lock tab key)
   (do-gc-table-lock tab
     (gc-table-delete! tab key)))
-
-(def (gc-table-for-each tab proc)
-  (declare (not interrupts-enabled))
-  ;; mem allocated first
-  (let (gcht (__gc-table-e tab))
-    (##gc-hash-table-for-each proc gcht))
-  ;; immediates next
-  (cond
-   ((&gc-table-immediate tab) =>
-    (lambda (immediate)
-      (raw-table-for-each immediate proc)))))
 
 (def (gc-table-for-each/lock tab proc)
   (do-gc-table-lock tab
@@ -633,24 +676,22 @@ namespace: #f
 (def (table-new tab (size-hint #f))
   (unless (table? tab)
     (error "table-new: expected table" tab))
-  (def loads (macro-table-loads tab))
+  (def loads
+    (cond-expand
+      (,(compilation-target? C)
+       (macro-table-loads tab)) ; ignored; js tables have no loads
+      (,(compilation-target? js) (f64vector 0.45 0.6 0.9))
+      (else
+       (syntax-error "unsupported compilation target"))))
   (make-table
    size: (or size-hint 16)
    init: (macro-table-init tab)
    weak-keys: (< 0 (fxand (macro-table-flags tab) (macro-gc-hash-table-flag-weak-keys)))
    weak-values: (< 0 (fxand (macro-table-flags tab) (macro-gc-hash-table-flag-weak-vals)))
-   test: (macro-table-test tab)
-   hash: (macro-table-hash tab)
+   test: (or (macro-table-test tab) eq?) ; these are #f for eq? tables
+   hash: (or (macro-table-hash tab) eq?-hash)
    min-load: (##f64vector-ref loads 0)
    max-load: (##f64vector-ref loads 2)))
-
-(def (gc-table-new tab (size-hint #f))
-  (make-gc-table (if (eq? size-hint #t)
-                   (macro-gc-hash-table-count (__gc-table-e tab))
-                   size-hint)
-                 (##structure-type tab)
-                 (macro-gc-hash-table-flags (&gc-table-gcht tab))
-                 (and (&gc-table-lock tab) #t)))
 
 (def (gc-table-copy tab)
   (let ((result (gc-table-new tab #t)))
@@ -661,23 +702,9 @@ namespace: #f
   (do-gc-table-lock tab
     (gc-table-copy tab)))
 
-(def (gc-table-clear! tab)
-  (let* ((gcht (__gc-table-e tab))
-         (new-table
-          (__gc-table-new 16 (macro-gc-hash-table-flags gcht))))
-    (set! (&gc-table-gcht tab) new-table)
-    (set! (&gc-table-immediate tab) #f)))
-
 (def (gc-table-clear!/lock tab)
   (do-gc-table-lock tab
     (gc-table-clear! tab)))
-
-(def (gc-table-length tab)
-  (let (gcht (__gc-table-e tab))
-    (fx+ (macro-gc-hash-table-count gcht)
-         (cond
-          ((&gc-table-immediate tab) => &raw-table-count)
-          (else 0)))))
 
 (def (gc-table-length/lock tab)
   (do-gc-table-lock tab
@@ -686,19 +713,25 @@ namespace: #f
 ;;; object->eq-hash
 (def __object-eq-hash-lock (__make-inline-lock))
 (def __object-eq-hash-next 0)
-(def __object-eq-hash
-  (make-gc-table 1024 __gc-table::t (macro-gc-hash-table-flag-weak-keys)))
+(cond-expand
+  (,(compilation-target? C)
+   (def __object-eq-hash
+     (make-gc-table 1024 __gc-table::t (macro-gc-hash-table-flag-weak-keys)))
 
-(def (__object->eq-hash obj)
-  (declare (not interrupts-enabled))
-  (let (val (gc-table-ref __object-eq-hash obj #f))
-    (if val
-      val
-      (__do-inline-lock! __object-eq-hash-lock
-        (let (val (gc-table-ref __object-eq-hash obj #f))
-          (if val
-            val
-            (let (h (fxand __object-eq-hash-next (macro-max-fixnum32)))
-              (set! __object-eq-hash-next (or (##fx+? __object-eq-hash-next 1) 0))
-              (gc-table-set! __object-eq-hash obj h)
-              h)))))))
+   (def (__object->eq-hash obj)
+     (declare (not interrupts-enabled))
+     (let (val (gc-table-ref __object-eq-hash obj #f))
+       (if val
+         val
+         (__do-inline-lock! __object-eq-hash-lock
+           (let (val (gc-table-ref __object-eq-hash obj #f))
+             (if val
+               val
+               (let (h (fxand __object-eq-hash-next (macro-max-fixnum32)))
+                 (set! __object-eq-hash-next (or (##fx+? __object-eq-hash-next 1) 0))
+                 (gc-table-set! __object-eq-hash obj h)
+                 h))))))))
+  (,(compilation-target? js)
+   (include "js/table.ss"))
+  (else
+   (syntax-error "unsupported compilation target")))

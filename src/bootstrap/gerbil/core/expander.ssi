@@ -95,6 +95,8 @@ namespace: gerbil/core/expander
                     (current-expander-compiling?
                      gx#current-expander-compiling?)
                     (current-compilation-target gx#current-compilation-target)
+                    (current-portable-fixnums? gx#current-portable-fixnums?)
+                    (portable-fixnum? gx#portable-fixnum?)
                     (current-module-reader-path gx#current-module-reader-path)
                     (current-module-reader-args gx#current-module-reader-args)
                     (local-context? gx#local-context?)
@@ -119,6 +121,7 @@ namespace: gerbil/core/expander
                     (core-resolve-library-module-path
                      gx#core-resolve-library-module-path)
                     (core-resolve-module-path gx#core-resolve-module-path)
+                    (core-resolve-path gx#core-resolve-path)
                     (core-quote-syntax gx#core-quote-syntax)
                     (core-identifier=? gx#core-identifier=?)
                     (core-identifier-key gx#core-identifier-key)

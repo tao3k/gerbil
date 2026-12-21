@@ -163,158 +163,158 @@
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   (define gx#root-context:::init!__%
-    (lambda (_%self247732%_ _%bind?247733%_)
-      (let ((_%self247743%_ _%self247732%_))
-        (if (##fx< '2 (##structure-length _%self247743%_))
+    (lambda (_%self248515%_ _%bind?248516%_)
+      (let ((_%self248526%_ _%self248515%_))
+        (if (##fx< '2 (##structure-length _%self248526%_))
             (begin
-              (##unchecked-structure-set! _%self247743%_ 'root '1 '#f '#f)
+              (##unchecked-structure-set! _%self248526%_ 'root '1 '#f '#f)
               (##unchecked-structure-set!
-               _%self247743%_
+               _%self248526%_
                (##fast-call make-symbolic-table__% '#f '0)
                '2
                '#f
                '#f)
               '#!void)
             (error '"struct-instance-init!: too many arguments for struct"
-                   _%self247743%_
+                   _%self248526%_
                    '2
-                   (##structure-length _%self247743%_)))
-        (if _%bind?247733%_
+                   (##structure-length _%self248526%_)))
+        (if _%bind?248516%_
             (begin
-              (let ((__method247809
+              (let ((__method248592
                      (##fast-call
                       method-ref
-                      _%self247743%_
+                      _%self248526%_
                       'bind-core-syntax-expanders!)))
-                (if __method247809
-                    (__method247809 _%self247743%_)
+                (if __method248592
+                    (__method248592 _%self248526%_)
                     (begin
                       (error '"Missing method"
-                             _%self247743%_
+                             _%self248526%_
                              'bind-core-syntax-expanders!)
                       '#!void)))
-              (let ((__method247810
+              (let ((__method248593
                      (##fast-call
                       method-ref
-                      _%self247743%_
+                      _%self248526%_
                       'bind-core-macro-expanders!)))
-                (if __method247810
-                    (__method247810 _%self247743%_)
+                (if __method248593
+                    (__method248593 _%self248526%_)
                     (begin
                       (error '"Missing method"
-                             _%self247743%_
+                             _%self248526%_
                              'bind-core-macro-expanders!)
                       '#!void)))
-              (let ((__method247811
+              (let ((__method248594
                      (##fast-call
                       method-ref
-                      _%self247743%_
+                      _%self248526%_
                       'bind-core-features!)))
-                (if __method247811
-                    (__method247811 _%self247743%_)
+                (if __method248594
+                    (__method248594 _%self248526%_)
                     (begin
                       (error '"Missing method"
-                             _%self247743%_
+                             _%self248526%_
                              'bind-core-features!)
                       '#!void))))
             '#!void))))
   (define gx#root-context:::init!__0
-    (lambda (_%self247759%_)
-      (let ((_%bind?247761%_ '#t))
-        (gx#root-context:::init!__% _%self247759%_ _%bind?247761%_))))
+    (lambda (_%self248542%_)
+      (let ((_%bind?248544%_ '#t))
+        (gx#root-context:::init!__% _%self248542%_ _%bind?248544%_))))
   (define gx#root-context:::init!
-    (lambda (_g247815_ #!optional (_g247816_ '#!missing-argument))
-      (cond ((##eq? _g247816_ '#!missing-argument)
-             (gx#root-context:::init!__0 _g247815_))
-            (else (gx#root-context:::init!__% _g247815_ _g247816_)))))
+    (lambda (_g248598_ #!optional (_g248599_ '#!missing-argument))
+      (cond ((##eq? _g248599_ '#!missing-argument)
+             (gx#root-context:::init!__0 _g248598_))
+            (else (gx#root-context:::init!__% _g248598_ _g248599_)))))
   (define gx#root-context:::init!::specialize
-    (lambda (__klass247765 __method-table247766)
-      (let ((__bind-core-syntax-expanders!247767
+    (lambda (__klass248548 __method-table248549)
+      (let ((__bind-core-macro-expanders!248550
              (##fast-call
               make-promise
               (lambda ()
-                (let ((__method247770
+                (let ((__method248553
                        (##fast-call
                         symbolic-table-ref
-                        __method-table247766
-                        'bind-core-syntax-expanders!
-                        '#f)))
-                  (if __method247770
-                      __method247770
-                      (error '"Missing method"
-                             'bind-core-syntax-expanders!))))))
-            (__bind-core-features!247768
-             (##fast-call
-              make-promise
-              (lambda ()
-                (let ((__method247771
-                       (##fast-call
-                        symbolic-table-ref
-                        __method-table247766
-                        'bind-core-features!
-                        '#f)))
-                  (if __method247771
-                      __method247771
-                      (error '"Missing method" 'bind-core-features!))))))
-            (__bind-core-macro-expanders!247769
-             (##fast-call
-              make-promise
-              (lambda ()
-                (let ((__method247772
-                       (##fast-call
-                        symbolic-table-ref
-                        __method-table247766
+                        __method-table248549
                         'bind-core-macro-expanders!
                         '#f)))
-                  (if __method247772
-                      __method247772
+                  (if __method248553
+                      __method248553
                       (error '"Missing method"
-                             'bind-core-macro-expanders!)))))))
-        (let ((_%$%opt-lambda247730247756%_
-               (lambda (_%self247732%_ _%bind?247733%_)
-                 (let ((_%self247743%_ _%self247732%_))
-                   (if (##fx< '2 (##structure-length _%self247743%_))
+                             'bind-core-macro-expanders!))))))
+            (__bind-core-syntax-expanders!248551
+             (##fast-call
+              make-promise
+              (lambda ()
+                (let ((__method248554
+                       (##fast-call
+                        symbolic-table-ref
+                        __method-table248549
+                        'bind-core-syntax-expanders!
+                        '#f)))
+                  (if __method248554
+                      __method248554
+                      (error '"Missing method"
+                             'bind-core-syntax-expanders!))))))
+            (__bind-core-features!248552
+             (##fast-call
+              make-promise
+              (lambda ()
+                (let ((__method248555
+                       (##fast-call
+                        symbolic-table-ref
+                        __method-table248549
+                        'bind-core-features!
+                        '#f)))
+                  (if __method248555
+                      __method248555
+                      (error '"Missing method" 'bind-core-features!)))))))
+        (let ((_%$%opt-lambda248513248539%_
+               (lambda (_%self248515%_ _%bind?248516%_)
+                 (let ((_%self248526%_ _%self248515%_))
+                   (if (##fx< '2 (##structure-length _%self248526%_))
                        (begin
                          (##unchecked-structure-set!
-                          _%self247743%_
+                          _%self248526%_
                           'root
                           '1
                           '#f
                           '#f)
                          (##unchecked-structure-set!
-                          _%self247743%_
+                          _%self248526%_
                           (##fast-call make-symbolic-table__% '#f '0)
                           '2
                           '#f
                           '#f)
                          '#!void)
                        (error '"struct-instance-init!: too many arguments for struct"
-                              _%self247743%_
+                              _%self248526%_
                               '2
-                              (##structure-length _%self247743%_)))
-                   (if _%bind?247733%_
+                              (##structure-length _%self248526%_)))
+                   (if _%bind?248516%_
                        (begin
-                         ((force __bind-core-syntax-expanders!247767)
-                          _%self247743%_)
-                         ((force __bind-core-macro-expanders!247769)
-                          _%self247743%_)
-                         ((force __bind-core-features!247768) _%self247743%_))
+                         ((force __bind-core-syntax-expanders!248551)
+                          _%self248526%_)
+                         ((force __bind-core-macro-expanders!248550)
+                          _%self248526%_)
+                         ((force __bind-core-features!248552) _%self248526%_))
                        '#!void)))))
-          (lambda (_g247817_ #!optional (_g247818_ '#!missing-argument))
-            (cond ((##eq? _g247818_ '#!missing-argument)
-                   ((lambda (_%self247759%_)
-                      (let ((_%bind?247761%_ '#t))
-                        (_%$%opt-lambda247730247756%_
-                         _%self247759%_
-                         _%bind?247761%_)))
-                    _g247817_))
+          (lambda (_g248600_ #!optional (_g248601_ '#!missing-argument))
+            (cond ((##eq? _g248601_ '#!missing-argument)
+                   ((lambda (_%self248542%_)
+                      (let ((_%bind?248544%_ '#t))
+                        (_%$%opt-lambda248513248539%_
+                         _%self248542%_
+                         _%bind?248544%_)))
+                    _g248600_))
                   (else
-                   ((lambda (_%self247763%_ _%bind?247764%_)
-                      (_%$%opt-lambda247730247756%_
-                       _%self247763%_
-                       _%bind?247764%_))
-                    _g247817_
-                    _g247818_))))))))
+                   ((lambda (_%self248546%_ _%bind?248547%_)
+                      (_%$%opt-lambda248513248539%_
+                       _%self248546%_
+                       _%bind?248547%_))
+                    _g248600_
+                    _g248601_))))))))
   (##fast-call
    bind-specializer!
    gx#root-context:::init!
@@ -326,50 +326,50 @@
    gx#root-context:::init!
    '#f)
   (define gx#top-context:::init!__%
-    (lambda (_%self247568%_ _%super247569%_)
-      (let* ((_%self247579%_ _%self247568%_)
-             (_%super247597%_
-              (let ((_%$e247591%_ _%super247569%_))
-                (if _%$e247591%_
-                    _%$e247591%_
-                    (let ((_%$e247594%_ (##fast-call gx#core-context-root__0)))
-                      (if _%$e247594%_
-                          _%$e247594%_
-                          (let ((__obj247812
+    (lambda (_%self248351%_ _%super248352%_)
+      (let* ((_%self248362%_ _%self248351%_)
+             (_%super248380%_
+              (let ((_%$e248374%_ _%super248352%_))
+                (if _%$e248374%_
+                    _%$e248374%_
+                    (let ((_%$e248377%_ (##fast-call gx#core-context-root__0)))
+                      (if _%$e248377%_
+                          _%$e248377%_
+                          (let ((__obj248595
                                  (##structure gx#root-context::t '#f '#f)))
-                            (gx#root-context:::init!__0 __obj247812)
-                            __obj247812)))))))
-        (if (##fx< '5 (##structure-length _%self247579%_))
+                            (gx#root-context:::init!__0 __obj248595)
+                            __obj248595)))))))
+        (if (##fx< '5 (##structure-length _%self248362%_))
             (begin
-              (##unchecked-structure-set! _%self247579%_ 'top '1 '#f '#f)
+              (##unchecked-structure-set! _%self248362%_ 'top '1 '#f '#f)
               (##unchecked-structure-set!
-               _%self247579%_
+               _%self248362%_
                (##fast-call make-symbolic-table__% '#f '0)
                '2
                '#f
                '#f)
               (##unchecked-structure-set!
-               _%self247579%_
-               _%super247597%_
+               _%self248362%_
+               _%super248380%_
                '3
                '#f
                '#f)
-              (##unchecked-structure-set! _%self247579%_ '#f '4 '#f '#f)
-              (##unchecked-structure-set! _%self247579%_ '#f '5 '#f '#f)
+              (##unchecked-structure-set! _%self248362%_ '#f '4 '#f '#f)
+              (##unchecked-structure-set! _%self248362%_ '#f '5 '#f '#f)
               '#!void)
             (error '"struct-instance-init!: too many arguments for struct"
-                   _%self247579%_
+                   _%self248362%_
                    '5
-                   (##structure-length _%self247579%_))))))
+                   (##structure-length _%self248362%_))))))
   (define gx#top-context:::init!__0
-    (lambda (_%self247602%_)
-      (let ((_%super247604%_ '#f))
-        (gx#top-context:::init!__% _%self247602%_ _%super247604%_))))
+    (lambda (_%self248385%_)
+      (let ((_%super248387%_ '#f))
+        (gx#top-context:::init!__% _%self248385%_ _%super248387%_))))
   (define gx#top-context:::init!
-    (lambda (_g247819_ #!optional (_g247820_ '#!missing-argument))
-      (cond ((##eq? _g247820_ '#!missing-argument)
-             (gx#top-context:::init!__0 _g247819_))
-            (else (gx#top-context:::init!__% _g247819_ _g247820_)))))
+    (lambda (_g248602_ #!optional (_g248603_ '#!missing-argument))
+      (cond ((##eq? _g248603_ '#!missing-argument)
+             (gx#top-context:::init!__0 _g248602_))
+            (else (gx#top-context:::init!__% _g248602_ _g248603_)))))
   (##fast-call
    bind-method!__%
    gx#top-context::t
@@ -377,24 +377,24 @@
    gx#top-context:::init!
    '#f)
   (define gx#expander-context::bind-core-syntax-expanders!__%
-    (lambda (_%self247280%_ _%bindings247281%_)
-      (let ((_%self247291%_ _%self247280%_))
+    (lambda (_%self248063%_ _%bindings248064%_)
+      (let ((_%self248074%_ _%self248063%_))
         (for-each
-         (lambda (_%bind247303%_)
-           (let* ((_%$%bind247304247311%_ _%bind247303%_)
-                  (_%$%E247306247314%_
+         (lambda (_%bind248086%_)
+           (let* ((_%$%bind248087248094%_ _%bind248086%_)
+                  (_%$%E248089248097%_
                    (lambda ()
                      (error '"No clause matching"
-                            _%$%bind247304247311%_
+                            _%$%bind248087248094%_
                             '([id . rest]))
                      '#!void))
-                  (_%$%K247307247423%_
-                   (lambda (_%rest247317%_ _%id247318%_)
+                  (_%$%K248090248206%_
+                   (lambda (_%rest248100%_ _%id248101%_)
                      (##fast-call
                       gx#core-context-put!
-                      _%self247291%_
-                      _%id247318%_
-                      (let ((__obj247813
+                      _%self248074%_
+                      _%id248101%_
+                      (let ((__obj248596
                              (##structure
                               gx#syntax-binding::t
                               '#f
@@ -404,133 +404,133 @@
                               '#f)))
                         (##fast-call
                          gx#syntax-binding:::init!
-                         __obj247813
-                         _%id247318%_
-                         _%id247318%_
+                         __obj248596
+                         _%id248101%_
+                         _%id248101%_
                          '#f
-                         (let* ((_%$%rest247319247330%_ _%rest247317%_)
-                                (_%$%E247321247334%_
+                         (let* ((_%$%rest248102248113%_ _%rest248100%_)
+                                (_%$%E248104248117%_
                                  (lambda ()
                                    (error '"No clause matching"
-                                          _%$%rest247319247330%_
+                                          _%$%rest248102248113%_
                                           '([key expander compiler]))
                                    '#!void))
-                                (_%$%K247322247399%_
-                                 (lambda (_%compiler247337%_
-                                          _%expander247338%_
-                                          _%key247339%_)
-                                   ((let* ((_%$%key247340247353%_
-                                            _%key247339%_)
-                                           (_%$%E247346247357%_
+                                (_%$%K248105248182%_
+                                 (lambda (_%compiler248120%_
+                                          _%expander248121%_
+                                          _%key248122%_)
+                                   ((let* ((_%$%key248123248136%_
+                                            _%key248122%_)
+                                           (_%$%E248129248140%_
                                             (lambda ()
                                               (error '"No clause matching"
-                                                     _%$%key247340247353%_
+                                                     _%$%key248123248136%_
                                                      '(top:)
                                                      '(module:)
                                                      '(define:)
                                                      '(special:)
                                                      '(expr:))
                                               '#!void)))
-                                      (let ((_%$%K247351247393%_
+                                      (let ((_%$%K248134248176%_
                                              (lambda ()
                                                gx#make-top-special-form))
-                                            (_%$%K247350247386%_
+                                            (_%$%K248133248169%_
                                              (lambda ()
                                                gx#make-module-special-form))
-                                            (_%$%K247349247378%_
+                                            (_%$%K248132248161%_
                                              (lambda ()
                                                gx#make-definition-form))
-                                            (_%$%K247348247370%_
+                                            (_%$%K248131248153%_
                                              (lambda () gx#make-special-form))
-                                            (_%$%K247347247362%_
+                                            (_%$%K248130248145%_
                                              (lambda ()
                                                gx#make-expression-form)))
-                                        (let* ((_%$%try-match247345247365%_
+                                        (let* ((_%$%try-match248128248148%_
                                                 (lambda ()
-                                                  (if (##eq? _%$%key247340247353%_
+                                                  (if (##eq? _%$%key248123248136%_
                                                              'expr:)
-                                                      (_%$%K247347247362%_)
-                                                      (_%$%E247346247357%_))))
-                                               (_%$%try-match247344247373%_
+                                                      (_%$%K248130248145%_)
+                                                      (_%$%E248129248140%_))))
+                                               (_%$%try-match248127248156%_
                                                 (lambda ()
-                                                  (if (##eq? _%$%key247340247353%_
+                                                  (if (##eq? _%$%key248123248136%_
                                                              'special:)
-                                                      (_%$%K247348247370%_)
-                                                      (_%$%try-match247345247365%_))))
-                                               (_%$%try-match247343247381%_
+                                                      (_%$%K248131248153%_)
+                                                      (_%$%try-match248128248148%_))))
+                                               (_%$%try-match248126248164%_
                                                 (lambda ()
-                                                  (if (##eq? _%$%key247340247353%_
+                                                  (if (##eq? _%$%key248123248136%_
                                                              'define:)
-                                                      (_%$%K247349247378%_)
-                                                      (_%$%try-match247344247373%_))))
-                                               (_%$%try-match247342247389%_
+                                                      (_%$%K248132248161%_)
+                                                      (_%$%try-match248127248156%_))))
+                                               (_%$%try-match248125248172%_
                                                 (lambda ()
-                                                  (if (##eq? _%$%key247340247353%_
+                                                  (if (##eq? _%$%key248123248136%_
                                                              'module:)
-                                                      (_%$%K247350247386%_)
-                                                      (_%$%try-match247343247381%_)))))
-                                          (if (##eq? _%$%key247340247353%_
+                                                      (_%$%K248133248169%_)
+                                                      (_%$%try-match248126248164%_)))))
+                                          (if (##eq? _%$%key248123248136%_
                                                      'top:)
-                                              (_%$%K247351247393%_)
-                                              (_%$%try-match247342247389%_)))))
-                                    _%expander247338%_
-                                    _%id247318%_
-                                    (let ((_%$e247396%_ _%compiler247337%_))
-                                      (if _%$e247396%_
-                                          _%$e247396%_
+                                              (_%$%K248134248176%_)
+                                              (_%$%try-match248125248172%_)))))
+                                    _%expander248121%_
+                                    _%id248101%_
+                                    (let ((_%$e248179%_ _%compiler248120%_))
+                                      (if _%$e248179%_
+                                          _%$e248179%_
                                           gx#core-compile-top-error))))))
-                           (if (pair? _%$%rest247319247330%_)
-                               (let ((_%$%hd247323247402%_
-                                      (##car _%$%rest247319247330%_))
-                                     (_%$%tl247324247404%_
-                                      (##cdr _%$%rest247319247330%_)))
-                                 (let ((_%key247407%_ _%$%hd247323247402%_))
-                                   (if (pair? _%$%tl247324247404%_)
-                                       (let ((_%$%hd247325247409%_
-                                              (##car _%$%tl247324247404%_))
-                                             (_%$%tl247326247411%_
-                                              (##cdr _%$%tl247324247404%_)))
-                                         (let ((_%expander247414%_
-                                                _%$%hd247325247409%_))
-                                           (if (pair? _%$%tl247326247411%_)
-                                               (let ((_%$%hd247327247416%_
-                                                      (##car _%$%tl247326247411%_))
-                                                     (_%$%tl247328247418%_
-                                                      (##cdr _%$%tl247326247411%_)))
-                                                 (let ((_%compiler247421%_
-                                                        _%$%hd247327247416%_))
-                                                   (if (null? _%$%tl247328247418%_)
-                                                       (_%$%K247322247399%_
-                                                        _%compiler247421%_
-                                                        _%expander247414%_
-                                                        _%key247407%_)
-                                                       (_%$%E247321247334%_))))
-                                               (_%$%E247321247334%_))))
-                                       (_%$%E247321247334%_))))
-                               (_%$%E247321247334%_))))
-                        __obj247813)))))
-             (if (pair? _%$%bind247304247311%_)
-                 (let ((_%$%hd247308247426%_ (##car _%$%bind247304247311%_))
-                       (_%$%tl247309247428%_ (##cdr _%$%bind247304247311%_)))
-                   (let* ((_%id247431%_ _%$%hd247308247426%_)
-                          (_%rest247433%_ _%$%tl247309247428%_))
-                     (_%$%K247307247423%_ _%rest247433%_ _%id247431%_)))
-                 (_%$%E247306247314%_))))
-         _%bindings247281%_))))
+                           (if (pair? _%$%rest248102248113%_)
+                               (let ((_%$%hd248106248185%_
+                                      (##car _%$%rest248102248113%_))
+                                     (_%$%tl248107248187%_
+                                      (##cdr _%$%rest248102248113%_)))
+                                 (let ((_%key248190%_ _%$%hd248106248185%_))
+                                   (if (pair? _%$%tl248107248187%_)
+                                       (let ((_%$%hd248108248192%_
+                                              (##car _%$%tl248107248187%_))
+                                             (_%$%tl248109248194%_
+                                              (##cdr _%$%tl248107248187%_)))
+                                         (let ((_%expander248197%_
+                                                _%$%hd248108248192%_))
+                                           (if (pair? _%$%tl248109248194%_)
+                                               (let ((_%$%hd248110248199%_
+                                                      (##car _%$%tl248109248194%_))
+                                                     (_%$%tl248111248201%_
+                                                      (##cdr _%$%tl248109248194%_)))
+                                                 (let ((_%compiler248204%_
+                                                        _%$%hd248110248199%_))
+                                                   (if (null? _%$%tl248111248201%_)
+                                                       (_%$%K248105248182%_
+                                                        _%compiler248204%_
+                                                        _%expander248197%_
+                                                        _%key248190%_)
+                                                       (_%$%E248104248117%_))))
+                                               (_%$%E248104248117%_))))
+                                       (_%$%E248104248117%_))))
+                               (_%$%E248104248117%_))))
+                        __obj248596)))))
+             (if (pair? _%$%bind248087248094%_)
+                 (let ((_%$%hd248091248209%_ (##car _%$%bind248087248094%_))
+                       (_%$%tl248092248211%_ (##cdr _%$%bind248087248094%_)))
+                   (let* ((_%id248214%_ _%$%hd248091248209%_)
+                          (_%rest248216%_ _%$%tl248092248211%_))
+                     (_%$%K248090248206%_ _%rest248216%_ _%id248214%_)))
+                 (_%$%E248089248097%_))))
+         _%bindings248064%_))))
   (define gx#expander-context::bind-core-syntax-expanders!__0
-    (lambda (_%self247438%_)
-      (let ((_%bindings247440%_ gx#*core-syntax-expanders*))
+    (lambda (_%self248221%_)
+      (let ((_%bindings248223%_ gx#*core-syntax-expanders*))
         (gx#expander-context::bind-core-syntax-expanders!__%
-         _%self247438%_
-         _%bindings247440%_))))
+         _%self248221%_
+         _%bindings248223%_))))
   (define gx#expander-context::bind-core-syntax-expanders!
-    (lambda (_g247821_ #!optional (_g247822_ '#!missing-argument))
-      (cond ((##eq? _g247822_ '#!missing-argument)
-             (gx#expander-context::bind-core-syntax-expanders!__0 _g247821_))
+    (lambda (_g248604_ #!optional (_g248605_ '#!missing-argument))
+      (cond ((##eq? _g248605_ '#!missing-argument)
+             (gx#expander-context::bind-core-syntax-expanders!__0 _g248604_))
             (else
              (gx#expander-context::bind-core-syntax-expanders!__%
-              _g247821_
-              _g247822_)))))
+              _g248604_
+              _g248605_)))))
   (##fast-call
    bind-method!__%
    gx#expander-context::t
@@ -538,24 +538,24 @@
    gx#expander-context::bind-core-syntax-expanders!
    '#f)
   (define gx#expander-context::bind-core-macro-expanders!__%
-    (lambda (_%self247033%_ _%bindings247034%_)
-      (let ((_%self247044%_ _%self247033%_))
+    (lambda (_%self247816%_ _%bindings247817%_)
+      (let ((_%self247827%_ _%self247816%_))
         (for-each
-         (lambda (_%bind247056%_)
-           (let* ((_%$%bind247057247064%_ _%bind247056%_)
-                  (_%$%E247059247067%_
+         (lambda (_%bind247839%_)
+           (let* ((_%$%bind247840247847%_ _%bind247839%_)
+                  (_%$%E247842247850%_
                    (lambda ()
                      (error '"No clause matching"
-                            _%$%bind247057247064%_
+                            _%$%bind247840247847%_
                             '([id . rest]))
                      '#!void))
-                  (_%$%K247060247135%_
-                   (lambda (_%rest247070%_ _%id247071%_)
+                  (_%$%K247843247918%_
+                   (lambda (_%rest247853%_ _%id247854%_)
                      (##fast-call
                       gx#core-context-put!
-                      _%self247044%_
-                      _%id247071%_
-                      (let ((__obj247814
+                      _%self247827%_
+                      _%id247854%_
+                      (let ((__obj248597
                              (##structure
                               gx#syntax-binding::t
                               '#f
@@ -565,95 +565,95 @@
                               '#f)))
                         (##fast-call
                          gx#syntax-binding:::init!
-                         __obj247814
-                         _%id247071%_
-                         _%id247071%_
+                         __obj248597
+                         _%id247854%_
+                         _%id247854%_
                          '#f
-                         (let* ((_%$%rest247072247087%_ _%rest247070%_)
-                                (_%$%E247076247091%_
+                         (let* ((_%$%rest247855247870%_ _%rest247853%_)
+                                (_%$%E247859247874%_
                                  (lambda ()
                                    (error '"No clause matching"
-                                          _%$%rest247072247087%_
+                                          _%$%rest247855247870%_
                                           '(['=> core-id])
                                           '([proc])
                                           '([]))
                                    '#!void)))
-                           (let ((_%$%K247081247120%_
-                                  (lambda (_%core-id247118%_)
+                           (let ((_%$%K247864247903%_
+                                  (lambda (_%core-id247901%_)
                                     (##structure
                                      gx#rename-macro-expander::t
-                                     _%core-id247118%_)))
-                                 (_%$%K247078247105%_
-                                  (lambda (_%proc247103%_)
+                                     _%core-id247901%_)))
+                                 (_%$%K247861247888%_
+                                  (lambda (_%proc247886%_)
                                     (##structure
                                      gx#macro-expander::t
-                                     _%proc247103%_)))
-                                 (_%$%K247077247096%_
+                                     _%proc247886%_)))
+                                 (_%$%K247860247879%_
                                   (lambda ()
                                     (##structure
                                      gx#reserved-expander::t
-                                     _%id247071%_))))
-                             (let ((_%$%try-match247075247099%_
+                                     _%id247854%_))))
+                             (let ((_%$%try-match247858247882%_
                                     (lambda ()
-                                      (if (null? _%$%rest247072247087%_)
-                                          (_%$%K247077247096%_)
-                                          (_%$%E247076247091%_)))))
-                               (if (pair? _%$%rest247072247087%_)
-                                   (let ((_%$%tl247083247125%_
-                                          (##cdr _%$%rest247072247087%_))
-                                         (_%$%hd247082247123%_
-                                          (##car _%$%rest247072247087%_)))
-                                     (if (##eq? _%$%hd247082247123%_ '=>)
-                                         (if (pair? _%$%tl247083247125%_)
-                                             (let ((_%$%tl247085247130%_
-                                                    (##cdr _%$%tl247083247125%_))
-                                                   (_%$%hd247084247128%_
-                                                    (##car _%$%tl247083247125%_)))
-                                               (if (null? _%$%tl247085247130%_)
-                                                   (let ((_%core-id247133%_
-                                                          _%$%hd247084247128%_))
+                                      (if (null? _%$%rest247855247870%_)
+                                          (_%$%K247860247879%_)
+                                          (_%$%E247859247874%_)))))
+                               (if (pair? _%$%rest247855247870%_)
+                                   (let ((_%$%tl247866247908%_
+                                          (##cdr _%$%rest247855247870%_))
+                                         (_%$%hd247865247906%_
+                                          (##car _%$%rest247855247870%_)))
+                                     (if (##eq? _%$%hd247865247906%_ '=>)
+                                         (if (pair? _%$%tl247866247908%_)
+                                             (let ((_%$%tl247868247913%_
+                                                    (##cdr _%$%tl247866247908%_))
+                                                   (_%$%hd247867247911%_
+                                                    (##car _%$%tl247866247908%_)))
+                                               (if (null? _%$%tl247868247913%_)
+                                                   (let ((_%core-id247916%_
+                                                          _%$%hd247867247911%_))
                                                      (##structure
                                                       gx#rename-macro-expander::t
-                                                      _%core-id247133%_))
-                                                   (_%$%E247076247091%_)))
-                                             (if (null? _%$%tl247083247125%_)
-                                                 (let ((_%proc247113%_
-                                                        _%$%hd247082247123%_))
+                                                      _%core-id247916%_))
+                                                   (_%$%E247859247874%_)))
+                                             (if (null? _%$%tl247866247908%_)
+                                                 (let ((_%proc247896%_
+                                                        _%$%hd247865247906%_))
                                                    (##structure
                                                     gx#macro-expander::t
-                                                    _%proc247113%_))
-                                                 (_%$%E247076247091%_)))
-                                         (if (null? _%$%tl247083247125%_)
-                                             (let ((_%proc247113%_
-                                                    _%$%hd247082247123%_))
+                                                    _%proc247896%_))
+                                                 (_%$%E247859247874%_)))
+                                         (if (null? _%$%tl247866247908%_)
+                                             (let ((_%proc247896%_
+                                                    _%$%hd247865247906%_))
                                                (##structure
                                                 gx#macro-expander::t
-                                                _%proc247113%_))
-                                             (_%$%E247076247091%_))))
-                                   (_%$%try-match247075247099%_))))))
-                        __obj247814)))))
-             (if (pair? _%$%bind247057247064%_)
-                 (let ((_%$%hd247061247138%_ (##car _%$%bind247057247064%_))
-                       (_%$%tl247062247140%_ (##cdr _%$%bind247057247064%_)))
-                   (let* ((_%id247143%_ _%$%hd247061247138%_)
-                          (_%rest247145%_ _%$%tl247062247140%_))
-                     (_%$%K247060247135%_ _%rest247145%_ _%id247143%_)))
-                 (_%$%E247059247067%_))))
-         _%bindings247034%_))))
+                                                _%proc247896%_))
+                                             (_%$%E247859247874%_))))
+                                   (_%$%try-match247858247882%_))))))
+                        __obj248597)))))
+             (if (pair? _%$%bind247840247847%_)
+                 (let ((_%$%hd247844247921%_ (##car _%$%bind247840247847%_))
+                       (_%$%tl247845247923%_ (##cdr _%$%bind247840247847%_)))
+                   (let* ((_%id247926%_ _%$%hd247844247921%_)
+                          (_%rest247928%_ _%$%tl247845247923%_))
+                     (_%$%K247843247918%_ _%rest247928%_ _%id247926%_)))
+                 (_%$%E247842247850%_))))
+         _%bindings247817%_))))
   (define gx#expander-context::bind-core-macro-expanders!__0
-    (lambda (_%self247150%_)
-      (let ((_%bindings247152%_ gx#*core-macro-expanders*))
+    (lambda (_%self247933%_)
+      (let ((_%bindings247935%_ gx#*core-macro-expanders*))
         (gx#expander-context::bind-core-macro-expanders!__%
-         _%self247150%_
-         _%bindings247152%_))))
+         _%self247933%_
+         _%bindings247935%_))))
   (define gx#expander-context::bind-core-macro-expanders!
-    (lambda (_g247823_ #!optional (_g247824_ '#!missing-argument))
-      (cond ((##eq? _g247824_ '#!missing-argument)
-             (gx#expander-context::bind-core-macro-expanders!__0 _g247823_))
+    (lambda (_g248606_ #!optional (_g248607_ '#!missing-argument))
+      (cond ((##eq? _g248607_ '#!missing-argument)
+             (gx#expander-context::bind-core-macro-expanders!__0 _g248606_))
             (else
              (gx#expander-context::bind-core-macro-expanders!__%
-              _g247823_
-              _g247824_)))))
+              _g248606_
+              _g248607_)))))
   (##fast-call
    bind-method!__%
    gx#expander-context::t
@@ -661,129 +661,129 @@
    gx#expander-context::bind-core-macro-expanders!
    '#f)
   (define gx#expander-context::bind-core-features!
-    (lambda (_%self246755%_)
-      (let ((_%self246765%_ _%self246755%_))
-        (letrec ((_%linux-variant?246778%_
-                  (lambda (_%sys-type246878%_)
-                    (let* ((_%$%g246879246887%_
+    (lambda (_%self247538%_)
+      (let ((_%self247548%_ _%self247538%_))
+        (letrec ((_%linux-variant?247561%_
+                  (lambda (_%sys-type247661%_)
+                    (let* ((_%$%g247662247670%_
                             (##fast-call
                              __string-split
-                             (symbol->string _%sys-type246878%_)
+                             (symbol->string _%sys-type247661%_)
                              '#\-))
-                           (_%$%else246881246895%_ (lambda () '#f))
-                           (_%$%K246883246900%_
-                            (lambda (_%rest246898%_)
-                              (not (null? _%rest246898%_)))))
-                      (if (pair? _%$%g246879246887%_)
-                          (let ((_%$%hd246884246903%_
-                                 (##car _%$%g246879246887%_))
-                                (_%$%tl246885246905%_
-                                 (##cdr _%$%g246879246887%_)))
-                            (if (equal? _%$%hd246884246903%_ '"linux")
-                                (let ((_%rest246908%_ _%$%tl246885246905%_))
-                                  (_%$%K246883246900%_ _%rest246908%_))
-                                (_%$%else246881246895%_)))
-                          (_%$%else246881246895%_)))))
-                 (_%bsd-variant246779%_
-                  (lambda (_%sys-type246837%_)
-                    (let ((_%sys-type-str246839%_
-                           (symbol->string _%sys-type246837%_)))
-                      (let _%lp246841%_ ((_%rest246843%_
+                           (_%$%else247664247678%_ (lambda () '#f))
+                           (_%$%K247666247683%_
+                            (lambda (_%rest247681%_)
+                              (not (null? _%rest247681%_)))))
+                      (if (pair? _%$%g247662247670%_)
+                          (let ((_%$%hd247667247686%_
+                                 (##car _%$%g247662247670%_))
+                                (_%$%tl247668247688%_
+                                 (##cdr _%$%g247662247670%_)))
+                            (if (equal? _%$%hd247667247686%_ '"linux")
+                                (let ((_%rest247691%_ _%$%tl247668247688%_))
+                                  (_%$%K247666247683%_ _%rest247691%_))
+                                (_%$%else247664247678%_)))
+                          (_%$%else247664247678%_)))))
+                 (_%bsd-variant247562%_
+                  (lambda (_%sys-type247620%_)
+                    (let ((_%sys-type-str247622%_
+                           (symbol->string _%sys-type247620%_)))
+                      (let _%lp247624%_ ((_%rest247626%_
                                           '("openbsd"
                                             "netbsd"
                                             "freebsd"
                                             "darwin")))
-                        (let* ((_%$%rest246844246852%_ _%rest246843%_)
-                               (_%$%else246846246860%_ (lambda () '#f))
-                               (_%$%K246848246866%_
-                                (lambda (_%rest246863%_ _%sys246864%_)
+                        (let* ((_%$%rest247627247635%_ _%rest247626%_)
+                               (_%$%else247629247643%_ (lambda () '#f))
+                               (_%$%K247631247649%_
+                                (lambda (_%rest247646%_ _%sys247647%_)
                                   (if (string-prefix?
-                                       _%sys246864%_
-                                       _%sys-type-str246839%_)
-                                      _%sys246864%_
-                                      (_%lp246841%_ _%rest246863%_)))))
-                          (if (pair? _%$%rest246844246852%_)
-                              (let ((_%$%hd246849246869%_
-                                     (##car _%$%rest246844246852%_))
-                                    (_%$%tl246850246871%_
-                                     (##cdr _%$%rest246844246852%_)))
-                                (let* ((_%sys246874%_ _%$%hd246849246869%_)
-                                       (_%rest246876%_ _%$%tl246850246871%_))
-                                  (_%$%K246848246866%_
-                                   _%rest246876%_
-                                   _%sys246874%_)))
-                              (_%$%else246846246860%_))))))))
-          (##fast-call gx#core-bind-feature!__% 'gerbil '#f '0 _%self246765%_)
+                                       _%sys247647%_
+                                       _%sys-type-str247622%_)
+                                      _%sys247647%_
+                                      (_%lp247624%_ _%rest247646%_)))))
+                          (if (pair? _%$%rest247627247635%_)
+                              (let ((_%$%hd247632247652%_
+                                     (##car _%$%rest247627247635%_))
+                                    (_%$%tl247633247654%_
+                                     (##cdr _%$%rest247627247635%_)))
+                                (let* ((_%sys247657%_ _%$%hd247632247652%_)
+                                       (_%rest247659%_ _%$%tl247633247654%_))
+                                  (_%$%K247631247649%_
+                                   _%rest247659%_
+                                   _%sys247657%_)))
+                              (_%$%else247629247643%_))))))))
+          (##fast-call gx#core-bind-feature!__% 'gerbil '#f '0 _%self247548%_)
           (##fast-call
            gx#core-bind-feature!__%
            (##fast-call gerbil-system)
            '#f
            '0
-           _%self246765%_)
-          (let* ((_%$%g246780246792%_ (system-type))
-                 (_%$%else246782246800%_ (lambda () '#!void))
-                 (_%$%K246784246813%_
-                  (lambda (_%sys-type246803%_
-                           _%sys-vendor246804%_
-                           _%sys-cpu246805%_)
+           _%self247548%_)
+          (let* ((_%$%g247563247575%_ (system-type))
+                 (_%$%else247565247583%_ (lambda () '#!void))
+                 (_%$%K247567247596%_
+                  (lambda (_%sys-type247586%_
+                           _%sys-vendor247587%_
+                           _%sys-cpu247588%_)
                     (##fast-call
                      gx#core-bind-feature!__%
-                     _%sys-cpu246805%_
+                     _%sys-cpu247588%_
                      '#f
                      '0
-                     _%self246765%_)
+                     _%self247548%_)
                     (##fast-call
                      gx#core-bind-feature!__%
-                     _%sys-type246803%_
+                     _%sys-type247586%_
                      '#f
                      '0
-                     _%self246765%_)
-                    (if (_%linux-variant?246778%_ _%sys-type246803%_)
+                     _%self247548%_)
+                    (if (_%linux-variant?247561%_ _%sys-type247586%_)
                         (##fast-call
                          gx#core-bind-feature!__%
                          (##string->symbol '"linux")
                          '#f
                          '0
-                         _%self246765%_)
-                        (let ((_%$e246808%_
-                               (_%bsd-variant246779%_ _%sys-type246803%_)))
-                          (if _%$e246808%_
-                              (let ((_%sys-prefix246811%_ _%$e246808%_))
+                         _%self247548%_)
+                        (let ((_%$e247591%_
+                               (_%bsd-variant247562%_ _%sys-type247586%_)))
+                          (if _%$e247591%_
+                              (let ((_%sys-prefix247594%_ _%$e247591%_))
                                 (##fast-call
                                  gx#core-bind-feature!__%
                                  (##string->symbol '"bsd")
                                  '#f
                                  '0
-                                 _%self246765%_)
+                                 _%self247548%_)
                                 (##fast-call
                                  gx#core-bind-feature!__%
-                                 (string->symbol _%sys-prefix246811%_)
+                                 (string->symbol _%sys-prefix247594%_)
                                  '#f
                                  '0
-                                 _%self246765%_))
+                                 _%self247548%_))
                               '#!void))))))
-            (if (pair? _%$%g246780246792%_)
-                (let ((_%$%hd246785246816%_ (##car _%$%g246780246792%_))
-                      (_%$%tl246786246818%_ (##cdr _%$%g246780246792%_)))
-                  (let ((_%sys-cpu246821%_ _%$%hd246785246816%_))
-                    (if (pair? _%$%tl246786246818%_)
-                        (let ((_%$%hd246787246823%_
-                               (##car _%$%tl246786246818%_))
-                              (_%$%tl246788246825%_
-                               (##cdr _%$%tl246786246818%_)))
-                          (let ((_%sys-vendor246828%_ _%$%hd246787246823%_))
-                            (if (pair? _%$%tl246788246825%_)
-                                (let ((_%$%hd246789246830%_
-                                       (##car _%$%tl246788246825%_))
-                                      (_%$%tl246790246832%_
-                                       (##cdr _%$%tl246788246825%_)))
-                                  (let ((_%sys-type246835%_
-                                         _%$%hd246789246830%_))
-                                    (if (null? _%$%tl246790246832%_)
-                                        (_%$%K246784246813%_
-                                         _%sys-type246835%_
-                                         _%sys-vendor246828%_
-                                         _%sys-cpu246821%_)
+            (if (pair? _%$%g247563247575%_)
+                (let ((_%$%hd247568247599%_ (##car _%$%g247563247575%_))
+                      (_%$%tl247569247601%_ (##cdr _%$%g247563247575%_)))
+                  (let ((_%sys-cpu247604%_ _%$%hd247568247599%_))
+                    (if (pair? _%$%tl247569247601%_)
+                        (let ((_%$%hd247570247606%_
+                               (##car _%$%tl247569247601%_))
+                              (_%$%tl247571247608%_
+                               (##cdr _%$%tl247569247601%_)))
+                          (let ((_%sys-vendor247611%_ _%$%hd247570247606%_))
+                            (if (pair? _%$%tl247571247608%_)
+                                (let ((_%$%hd247572247613%_
+                                       (##car _%$%tl247571247608%_))
+                                      (_%$%tl247573247615%_
+                                       (##cdr _%$%tl247571247608%_)))
+                                  (let ((_%sys-type247618%_
+                                         _%$%hd247572247613%_))
+                                    (if (null? _%$%tl247573247615%_)
+                                        (_%$%K247567247596%_
+                                         _%sys-type247618%_
+                                         _%sys-vendor247611%_
+                                         _%sys-cpu247604%_)
                                         '#!void)))
                                 '#!void)))
                         '#!void)))
@@ -794,7 +794,7 @@
                'gerbil-smp
                '#f
                '0
-               _%self246765%_)
+               _%self247548%_)
               '#!void)))))
   (##fast-call
    bind-method!__%

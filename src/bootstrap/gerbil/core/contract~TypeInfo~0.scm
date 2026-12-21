@@ -1,6 +1,6 @@
 (declare (block) (standard-bindings) (extended-bindings))
 (begin
-  (define gerbil/core/contract~TypeInfo#_g157642_
+  (define gerbil/core/contract~TypeInfo#_g157871_
     (##structure
      gx#syntax-quote::t
      'restore-quantified-type
@@ -8,7 +8,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157647_
+  (define gerbil/core/contract~TypeInfo#_g157876_
     (##structure
      gx#syntax-quote::t
      'values-of
@@ -16,7 +16,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157648_
+  (define gerbil/core/contract~TypeInfo#_g157877_
     (##structure
      gx#syntax-quote::t
      'list
@@ -24,7 +24,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157651_
+  (define gerbil/core/contract~TypeInfo#_g157880_
     (##structure
      gx#syntax-quote::t
      'make-type-application-info
@@ -32,7 +32,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157652_
+  (define gerbil/core/contract~TypeInfo#_g157881_
     (##structure
      gx#syntax-quote::t
      'declaration-type-value
@@ -40,7 +40,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157653_
+  (define gerbil/core/contract~TypeInfo#_g157882_
     (##structure
      gx#syntax-quote::t
      'list
@@ -48,7 +48,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157660_
+  (define gerbil/core/contract~TypeInfo#_g157889_
     (##structure
      gx#syntax-quote::t
      'union-of
@@ -56,7 +56,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157661_
+  (define gerbil/core/contract~TypeInfo#_g157890_
     (##structure
      gx#syntax-quote::t
      'list
@@ -64,7 +64,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157669_
+  (define gerbil/core/contract~TypeInfo#_g157898_
     (##structure
      gx#syntax-quote::t
      'datum->syntax
@@ -72,7 +72,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157670_
+  (define gerbil/core/contract~TypeInfo#_g157899_
     (##structure
      gx#syntax-quote::t
      'local-signature-syntax
@@ -80,7 +80,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157671_
+  (define gerbil/core/contract~TypeInfo#_g157900_
     (##structure
      gx#syntax-quote::t
      'list
@@ -88,7 +88,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157672_
+  (define gerbil/core/contract~TypeInfo#_g157901_
     (##structure
      gx#syntax-quote::t
      'cons
@@ -96,7 +96,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157686_
+  (define gerbil/core/contract~TypeInfo#_g157915_
     (##structure
      gx#syntax-quote::t
      'restore-signature
@@ -104,7 +104,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157691_
+  (define gerbil/core/contract~TypeInfo#_g157920_
     (##structure
      gx#syntax-quote::t
      'make-slot-operation
@@ -112,7 +112,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157692_
+  (define gerbil/core/contract~TypeInfo#_g157921_
     (##structure
      gx#syntax-quote::t
      'interface-instance::t
@@ -120,7 +120,7 @@
      (gx#current-expander-context)
      '()
      #f))
-  (define gerbil/core/contract~TypeInfo#_g157696_
+  (define gerbil/core/contract~TypeInfo#_g157925_
     (##structure
      gx#syntax-quote::t
      'cast
@@ -153,10 +153,10 @@
     (define gerbil/core/contract~TypeInfo#interface-info?
       (make-class-predicate gerbil/core/contract~TypeInfo#interface-info::t))
     (define gerbil/core/contract~TypeInfo#make-interface-info
-      (lambda _%$args61980%_
+      (lambda _%$args62209%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#interface-info::t
-               _%$args61980%_)))
+               _%$args62209%_)))
     (define gerbil/core/contract~TypeInfo#interface-info-namespace
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#interface-info::t
@@ -457,10 +457,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#template-interface-info::t))
     (define gerbil/core/contract~TypeInfo#make-template-interface-info
-      (lambda _%$args61977%_
+      (lambda _%$args62206%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#template-interface-info::t
-               _%$args61977%_)))
+               _%$args62206%_)))
     (define gerbil/core/contract~TypeInfo#template-interface-info-method-signatures
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#template-interface-info::t
@@ -777,10 +777,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#instantiated-interface-info::t))
     (define gerbil/core/contract~TypeInfo#make-instantiated-interface-info
-      (lambda _%$args61974%_
+      (lambda _%$args62203%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#instantiated-interface-info::t
-               _%$args61974%_)))
+               _%$args62203%_)))
     (define gerbil/core/contract~TypeInfo#instantiated-interface-info-namespace
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#instantiated-interface-info::t
@@ -1081,10 +1081,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#procedure-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-procedure-type-info
-      (lambda _%$args61971%_
+      (lambda _%$args62200%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#procedure-type-info::t
-               _%$args61971%_)))
+               _%$args62200%_)))
     (define gerbil/core/contract~TypeInfo#procedure-formal-info::t
       (make-class-type
        'gerbil/core/contract~TypeInfo#procedure-formal-info::t
@@ -1097,10 +1097,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#procedure-formal-info::t))
     (define gerbil/core/contract~TypeInfo#make-procedure-formal-info
-      (lambda _%$args61968%_
+      (lambda _%$args62197%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#procedure-formal-info::t
-               _%$args61968%_)))
+               _%$args62197%_)))
     (define gerbil/core/contract~TypeInfo#procedure-formal-info-name
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#procedure-formal-info::t
@@ -1177,10 +1177,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#predicate-formal-info::t))
     (define gerbil/core/contract~TypeInfo#make-predicate-formal-info
-      (lambda _%$args61965%_
+      (lambda _%$args62194%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#predicate-formal-info::t
-               _%$args61965%_)))
+               _%$args62194%_)))
     (define gerbil/core/contract~TypeInfo#predicate-formal-info-helper
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#predicate-formal-info::t
@@ -1262,11 +1262,11 @@
        gerbil/core/contract~TypeInfo#predicate-formal-info::t
        'contract))
     (define gerbil/core/contract~TypeInfo#procedure-formal-helper
-      (lambda (_%formal61963%_)
+      (lambda (_%formal62192%_)
         (if (##structure-instance-of?
-             _%formal61963%_
+             _%formal62192%_
              'gerbil/core/contract~TypeInfo#predicate-formal-info::t)
-            (##unchecked-structure-ref _%formal61963%_ '5 '#f '#f)
+            (##unchecked-structure-ref _%formal62192%_ '5 '#f '#f)
             '#f)))
     (define gerbil/core/contract~TypeInfo#procedure-arm-info::t
       (make-class-type
@@ -1280,10 +1280,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#procedure-arm-info::t))
     (define gerbil/core/contract~TypeInfo#make-procedure-arm-info
-      (lambda _%$args61960%_
+      (lambda _%$args62189%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#procedure-arm-info::t
-               _%$args61960%_)))
+               _%$args62189%_)))
     (define gerbil/core/contract~TypeInfo#procedure-arm-info-formals
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#procedure-arm-info::t
@@ -1327,10 +1327,10 @@
     (define gerbil/core/contract~TypeInfo#lambda-type-info?
       (make-class-predicate gerbil/core/contract~TypeInfo#lambda-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-lambda-type-info
-      (lambda _%$args61957%_
+      (lambda _%$args62186%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#lambda-type-info::t
-               _%$args61957%_)))
+               _%$args62186%_)))
     (define gerbil/core/contract~TypeInfo#lambda-type-info-arms
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#lambda-type-info::t
@@ -1358,10 +1358,10 @@
     (define gerbil/core/contract~TypeInfo#fn-type-info?
       (make-class-predicate gerbil/core/contract~TypeInfo#fn-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-fn-type-info
-      (lambda _%$args61954%_
+      (lambda _%$args62183%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#fn-type-info::t
-               _%$args61954%_)))
+               _%$args62183%_)))
     (define gerbil/core/contract~TypeInfo#fn-type-info-arms
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#fn-type-info::t
@@ -1390,10 +1390,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#type-parameter-info::t))
     (define gerbil/core/contract~TypeInfo#make-type-parameter-info
-      (lambda _%$args61951%_
+      (lambda _%$args62180%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#type-parameter-info::t
-               _%$args61951%_)))
+               _%$args62180%_)))
     (define gerbil/core/contract~TypeInfo#variadic-parameter-info::t
       (make-class-type
        'gerbil/core/contract~TypeInfo#variadic-parameter-info::t
@@ -1406,10 +1406,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#variadic-parameter-info::t))
     (define gerbil/core/contract~TypeInfo#make-variadic-parameter-info
-      (lambda _%$args61948%_
+      (lambda _%$args62177%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#variadic-parameter-info::t
-               _%$args61948%_)))
+               _%$args62177%_)))
     (define gerbil/core/contract~TypeInfo#variadic-parameter-info-dots
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#variadic-parameter-info::t
@@ -1438,10 +1438,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#quantified-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-quantified-type-info
-      (lambda _%$args61945%_
+      (lambda _%$args62174%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#quantified-type-info::t
-               _%$args61945%_)))
+               _%$args62174%_)))
     (define gerbil/core/contract~TypeInfo#quantified-type-info-bindings
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#quantified-type-info::t
@@ -1485,10 +1485,10 @@
     (define gerbil/core/contract~TypeInfo#scoped-signature?
       (make-class-predicate gerbil/core/contract~TypeInfo#scoped-signature::t))
     (define gerbil/core/contract~TypeInfo#make-scoped-signature
-      (lambda _%$args61942%_
+      (lambda _%$args62171%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#scoped-signature::t
-               _%$args61942%_)))
+               _%$args62171%_)))
     (define gerbil/core/contract~TypeInfo#scoped-signature-bindings
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#scoped-signature::t
@@ -1524,338 +1524,338 @@
     (define gerbil/core/contract~TypeInfo#current-type-bindings
       (make-parameter '()))
     (define gerbil/core/contract~TypeInfo#type-parameter-bindings
-      (lambda (_%names61928%_)
-        (let* ((_%dots61930%_
-                (if (pair? _%names61928%_)
-                    (if (gx#ellipsis? (##last _%names61928%_))
-                        (##last _%names61928%_)
+      (lambda (_%names62157%_)
+        (let* ((_%dots62159%_
+                (if (pair? _%names62157%_)
+                    (if (gx#ellipsis? (##last _%names62157%_))
+                        (##last _%names62157%_)
                         '#f)
                     '#f))
-               (_%ids61932%_
-                (if _%dots61930%_
-                    (drop-right _%names61928%_ '1)
-                    _%names61928%_)))
-          (if (or (and _%dots61930%_ (null? _%ids61932%_))
-                  (ormap gx#ellipsis? _%ids61932%_))
+               (_%ids62161%_
+                (if _%dots62159%_
+                    (drop-right _%names62157%_ '1)
+                    _%names62157%_)))
+          (if (or (and _%dots62159%_ (null? _%ids62161%_))
+                  (ormap gx#ellipsis? _%ids62161%_))
               (gx#raise-syntax-error
                '#f
                '"Expected one trailing variadic type parameter"
-               _%names61928%_)
+               _%names62157%_)
               '#!void)
-          (let ((_%pack61938%_ (if _%dots61930%_ (last _%ids61932%_) '#f)))
-            (map (lambda (_%id61940%_)
-                   (cons _%id61940%_
-                         (if (eq? _%id61940%_ _%pack61938%_)
-                             (let ((__obj157393
+          (let ((_%pack62167%_ (if _%dots62159%_ (last _%ids62161%_) '#f)))
+            (map (lambda (_%id62169%_)
+                   (cons _%id62169%_
+                         (if (eq? _%id62169%_ _%pack62167%_)
+                             (let ((__obj157622
                                     (##structure
                                      gerbil/core/contract~TypeInfo#variadic-parameter-info::t
                                      '#f)))
                                (##unchecked-structure-set!
-                                __obj157393
-                                _%dots61930%_
+                                __obj157622
+                                _%dots62159%_
                                 '1
                                 '#f
                                 '#f)
-                               __obj157393)
-                             (let ((__obj157392
+                               __obj157622)
+                             (let ((__obj157621
                                     (##structure
                                      gerbil/core/contract~TypeInfo#type-parameter-info::t)))
-                               __obj157392))))
-                 _%ids61932%_)))))
+                               __obj157621))))
+                 _%ids62161%_)))))
     (define gerbil/core/contract~TypeInfo#variadic-binding
-      (lambda (_%bindings61924%_)
-        (find (lambda (_%p61926%_)
-                (let ((__tmp157638 (cdr _%p61926%_)))
+      (lambda (_%bindings62153%_)
+        (find (lambda (_%p62155%_)
+                (let ((__tmp157867 (cdr _%p62155%_)))
                   (declare (not safe))
                   (class-instance?
                    gerbil/core/contract~TypeInfo#variadic-parameter-info::t
-                   __tmp157638)))
-              _%bindings61924%_)))
+                   __tmp157867)))
+              _%bindings62153%_)))
     (define gerbil/core/contract~TypeInfo#parameter-syntax
-      (lambda (_%bindings61914%_)
-        (let* ((_%names61916%_ (map car _%bindings61914%_))
-               (_%$e61918%_
+      (lambda (_%bindings62143%_)
+        (let* ((_%names62145%_ (map car _%bindings62143%_))
+               (_%$e62147%_
                 (gerbil/core/contract~TypeInfo#variadic-binding
-                 _%bindings61914%_)))
-          (if _%$e61918%_
-              (append _%names61916%_
-                      (cons (let ((__obj157394 (cdr _%$e61918%_)))
+                 _%bindings62143%_)))
+          (if _%$e62147%_
+              (append _%names62145%_
+                      (cons (let ((__obj157623 (cdr _%$e62147%_)))
                               (if (##structure-direct-instance-of?
-                                   __obj157394
+                                   __obj157623
                                    'gerbil/core/contract~TypeInfo#variadic-parameter-info::t)
                                   (##unchecked-structure-ref
-                                   __obj157394
+                                   __obj157623
                                    '1
                                    '#f
                                    '#f)
                                   (class-slot-ref
                                    gerbil/core/contract~TypeInfo#variadic-parameter-info::t
-                                   __obj157394
+                                   __obj157623
                                    'dots)))
                             '()))
-              _%names61916%_))))
+              _%names62145%_))))
     (define gerbil/core/contract~TypeInfo#repeated-formal?
-      (lambda (_%f61912%_)
+      (lambda (_%f62141%_)
         (eq? (##structure-ref
-              _%f61912%_
+              _%f62141%_
               '2
               gerbil/core/contract~TypeInfo#procedure-formal-info::t
               '#f)
              'repeat)))
     (define gerbil/core/contract~TypeInfo#repeated-arm?
-      (lambda (_%arm61910%_)
+      (lambda (_%arm62139%_)
         (ormap gerbil/core/contract~TypeInfo#repeated-formal?
                (##structure-ref
-                _%arm61910%_
+                _%arm62139%_
                 '1
                 gerbil/core/contract~TypeInfo#procedure-arm-info::t
                 '#f))))
     (define gerbil/core/contract~TypeInfo#check-variadic-arm!
-      (lambda (_%stx61793%_ _%arm61794%_ _%pack61795%_)
-        (letrec ((_%contains?61797%_
-                  (lambda (_%e61905%_)
-                    (if (gx#stx-pair? _%e61905%_)
-                        (let ((_%$e61907%_
-                               (let ((__tmp157639 (gx#stx-car _%e61905%_)))
+      (lambda (_%stx62022%_ _%arm62023%_ _%pack62024%_)
+        (letrec ((_%contains?62026%_
+                  (lambda (_%e62134%_)
+                    (if (gx#stx-pair? _%e62134%_)
+                        (let ((_%$e62136%_
+                               (let ((__tmp157868 (gx#stx-car _%e62134%_)))
                                  (declare (not safe))
-                                 (_%contains?61797%_ __tmp157639))))
-                          (if _%$e61907%_
-                              _%$e61907%_
-                              (let ((__tmp157640 (gx#stx-cdr _%e61905%_)))
+                                 (_%contains?62026%_ __tmp157868))))
+                          (if _%$e62136%_
+                              _%$e62136%_
+                              (let ((__tmp157869 (gx#stx-cdr _%e62134%_)))
                                 (declare (not safe))
-                                (_%contains?61797%_ __tmp157640))))
-                        (if (gx#identifier? _%e61905%_)
+                                (_%contains?62026%_ __tmp157869))))
+                        (if (gx#identifier? _%e62134%_)
                             (gx#bound-identifier=?
-                             (gx#core-quote-syntax _%e61905%_)
-                             _%pack61795%_)
+                             (gx#core-quote-syntax _%e62134%_)
+                             _%pack62024%_)
                             '#f))))
-                 (_%check61798%_
-                  (lambda (_%e61807%_)
-                    (let* ((_%__stx145356145357%_ _%e61807%_)
-                           (_%$%g6181161831%_
+                 (_%check62027%_
+                  (lambda (_%e62036%_)
+                    (let* ((_%__stx145585145586%_ _%e62036%_)
+                           (_%$%g6204062060%_
                             (lambda ()
                               (gx#raise-syntax-error
                                '#f
                                '"Bad syntax; invalid match target"
-                               _%__stx145356145357%_))))
-                      (let ((_%__kont145358145359%_
-                             (lambda (_%$%g6181361887%_
-                                      _%$%g6181461888%_
-                                      _%$%g6181561889%_)
+                               _%__stx145585145586%_))))
+                      (let ((_%__kont145587145588%_
+                             (lambda (_%$%g6204262116%_
+                                      _%$%g6204362117%_
+                                      _%$%g6204462118%_)
                                (if (let ()
                                      (declare (not safe))
-                                     (_%contains?61797%_ _%$%g6181561889%_))
+                                     (_%contains?62026%_ _%$%g6204462118%_))
                                    '#!void
                                    (gx#raise-syntax-error
                                     '#f
                                     '"Repeated type must contain the variadic parameter"
-                                    _%stx61793%_
-                                    _%$%g6181561889%_))
+                                    _%stx62022%_
+                                    _%$%g6204462118%_))
                                (let ()
                                  (declare (not safe))
-                                 (_%check61798%_ _%$%g6181361887%_))))
-                            (_%__kont145360145361%_
-                             (lambda (_%$%g6182261851%_ _%$%g6182361852%_)
+                                 (_%check62027%_ _%$%g6204262116%_))))
+                            (_%__kont145589145590%_
+                             (lambda (_%$%g6205162080%_ _%$%g6205262081%_)
                                (let ()
                                  (declare (not safe))
-                                 (_%check61798%_ _%$%g6182361852%_))
+                                 (_%check62027%_ _%$%g6205262081%_))
                                (let ()
                                  (declare (not safe))
-                                 (_%check61798%_ _%$%g6182261851%_))))
-                            (_%__kont145362145363%_
+                                 (_%check62027%_ _%$%g6205162080%_))))
+                            (_%__kont145591145592%_
                              (lambda ()
                                (if (let ()
                                      (declare (not safe))
-                                     (_%contains?61797%_ _%e61807%_))
+                                     (_%contains?62026%_ _%e62036%_))
                                    (gx#raise-syntax-error
                                     '#f
                                     '"Variadic type parameter requires an ellipsis"
-                                    _%stx61793%_
-                                    _%e61807%_)
+                                    _%stx62022%_
+                                    _%e62036%_)
                                    '#!void))))
-                        (let ((_%__match145375145376%_
-                               (lambda (_%$%e6181661871%_
-                                        _%$%hd6181761874%_
-                                        _%$%tl6181861876%_
-                                        _%$%e6181961879%_
-                                        _%$%hd6182061882%_
-                                        _%$%tl6182161884%_)
-                                 (let ((_%$%g6181361887%_ _%$%tl6182161884%_)
-                                       (_%$%g6181461888%_ _%$%hd6182061882%_)
-                                       (_%$%g6181561889%_ _%$%hd6181761874%_))
-                                   (if (gx#ellipsis? _%$%g6181461888%_)
-                                       (_%__kont145358145359%_
-                                        _%$%g6181361887%_
-                                        _%$%g6181461888%_
-                                        _%$%g6181561889%_)
-                                       (_%__kont145360145361%_
-                                        _%$%tl6181861876%_
-                                        _%$%hd6181761874%_))))))
-                          (if (gx#stx-pair? _%__stx145356145357%_)
-                              (let ((_%$%e6181661871%_
-                                     (gx#syntax-e _%__stx145356145357%_)))
-                                (let ((_%$%tl6181861876%_
-                                       (##cdr _%$%e6181661871%_))
-                                      (_%$%hd6181761874%_
-                                       (##car _%$%e6181661871%_)))
-                                  (if (gx#stx-pair? _%$%tl6181861876%_)
-                                      (let ((_%$%e6181961879%_
-                                             (gx#syntax-e _%$%tl6181861876%_)))
-                                        (let ((_%$%tl6182161884%_
-                                               (##cdr _%$%e6181961879%_))
-                                              (_%$%hd6182061882%_
-                                               (##car _%$%e6181961879%_)))
-                                          (_%__match145375145376%_
-                                           _%$%e6181661871%_
-                                           _%$%hd6181761874%_
-                                           _%$%tl6181861876%_
-                                           _%$%e6181961879%_
-                                           _%$%hd6182061882%_
-                                           _%$%tl6182161884%_)))
-                                      (_%__kont145360145361%_
-                                       _%$%tl6181861876%_
-                                       _%$%hd6181761874%_))))
-                              (_%__kont145362145363%_))))))))
+                        (let ((_%__match145604145605%_
+                               (lambda (_%$%e6204562100%_
+                                        _%$%hd6204662103%_
+                                        _%$%tl6204762105%_
+                                        _%$%e6204862108%_
+                                        _%$%hd6204962111%_
+                                        _%$%tl6205062113%_)
+                                 (let ((_%$%g6204262116%_ _%$%tl6205062113%_)
+                                       (_%$%g6204362117%_ _%$%hd6204962111%_)
+                                       (_%$%g6204462118%_ _%$%hd6204662103%_))
+                                   (if (gx#ellipsis? _%$%g6204362117%_)
+                                       (_%__kont145587145588%_
+                                        _%$%g6204262116%_
+                                        _%$%g6204362117%_
+                                        _%$%g6204462118%_)
+                                       (_%__kont145589145590%_
+                                        _%$%tl6204762105%_
+                                        _%$%hd6204662103%_))))))
+                          (if (gx#stx-pair? _%__stx145585145586%_)
+                              (let ((_%$%e6204562100%_
+                                     (gx#syntax-e _%__stx145585145586%_)))
+                                (let ((_%$%tl6204762105%_
+                                       (##cdr _%$%e6204562100%_))
+                                      (_%$%hd6204662103%_
+                                       (##car _%$%e6204562100%_)))
+                                  (if (gx#stx-pair? _%$%tl6204762105%_)
+                                      (let ((_%$%e6204862108%_
+                                             (gx#syntax-e _%$%tl6204762105%_)))
+                                        (let ((_%$%tl6205062113%_
+                                               (##cdr _%$%e6204862108%_))
+                                              (_%$%hd6204962111%_
+                                               (##car _%$%e6204862108%_)))
+                                          (_%__match145604145605%_
+                                           _%$%e6204562100%_
+                                           _%$%hd6204662103%_
+                                           _%$%tl6204762105%_
+                                           _%$%e6204862108%_
+                                           _%$%hd6204962111%_
+                                           _%$%tl6205062113%_)))
+                                      (_%__kont145589145590%_
+                                       _%$%tl6204762105%_
+                                       _%$%hd6204662103%_))))
+                              (_%__kont145591145592%_))))))))
           (for-each
-           (lambda (_%formal61800%_)
-             (let* ((_%contract61802%_
+           (lambda (_%formal62029%_)
+             (let* ((_%contract62031%_
                      (##structure-ref
-                      _%formal61800%_
+                      _%formal62029%_
                       '4
                       gerbil/core/contract~TypeInfo#procedure-formal-info::t
                       '#f))
-                    (_%$e61804%_
+                    (_%$e62033%_
                      (##structure-ref
-                      _%formal61800%_
+                      _%formal62029%_
                       '2
                       gerbil/core/contract~TypeInfo#procedure-formal-info::t
                       '#f)))
-               (if (eq? 'repeat _%$e61804%_)
+               (if (eq? 'repeat _%$e62033%_)
                    (if (let ()
                          (declare (not safe))
-                         (_%contains?61797%_ _%contract61802%_))
+                         (_%contains?62026%_ _%contract62031%_))
                        '#!void
                        (gx#raise-syntax-error
                         '#f
                         '"Repeated type must contain the variadic parameter"
-                        _%stx61793%_
-                        _%contract61802%_))
-                   (if (eq? 'required _%$e61804%_)
+                        _%stx62022%_
+                        _%contract62031%_))
+                   (if (eq? 'required _%$e62033%_)
                        (begin
                          (if (##structure-ref
-                              _%formal61800%_
+                              _%formal62029%_
                               '3
                               gerbil/core/contract~TypeInfo#procedure-formal-info::t
                               '#f)
                              (gx#raise-syntax-error
                               '#f
                               '"Unexpected keyword in a variadic signature"
-                              _%stx61793%_)
+                              _%stx62022%_)
                              '#!void)
                          (let ()
                            (declare (not safe))
-                           (_%check61798%_ _%contract61802%_)))
+                           (_%check62027%_ _%contract62031%_)))
                        (gx#raise-syntax-error
                         '#f
                         '"Expected positional arguments in a variadic signature"
-                        _%stx61793%_)))))
+                        _%stx62022%_)))))
            (##structure-ref
-            _%arm61794%_
+            _%arm62023%_
             '1
             gerbil/core/contract~TypeInfo#procedure-arm-info::t
             '#f))
-          (let ((__tmp157641
+          (let ((__tmp157870
                  (##structure-ref
-                  _%arm61794%_
+                  _%arm62023%_
                   '2
                   gerbil/core/contract~TypeInfo#procedure-arm-info::t
                   '#f)))
             (declare (not safe))
-            (_%check61798%_ __tmp157641)))))
+            (_%check62027%_ __tmp157870)))))
     (define gerbil/core/contract~TypeInfo#restore-quantified-type
-      (lambda (_%names61790%_ _%signature61791%_)
-        (let ((__obj157395
+      (lambda (_%names62019%_ _%signature62020%_)
+        (let ((__obj157624
                (##structure
                 gerbil/core/contract~TypeInfo#quantified-type-info::t
                 '#f
                 '#f)))
           (##unchecked-structure-set!
-           __obj157395
+           __obj157624
            (gerbil/core/contract~TypeInfo#type-parameter-bindings
-            (gx#syntax->list _%names61790%_))
+            (gx#syntax->list _%names62019%_))
            '1
            '#f
            '#f)
           (##unchecked-structure-set!
-           __obj157395
-           _%signature61791%_
+           __obj157624
+           _%signature62020%_
            '2
            '#f
            '#f)
-          __obj157395)))
+          __obj157624)))
     (define gerbil/core/contract~TypeInfo#quantified-type-info:::type
-      (lambda (_%self61786%_)
-        (let ((_%bindings61788%_
-               (let ((__obj157396 _%self61786%_))
+      (lambda (_%self62015%_)
+        (let ((_%bindings62017%_
+               (let ((__obj157625 _%self62015%_))
                  (if (##structure-direct-instance-of?
-                      __obj157396
+                      __obj157625
                       'gerbil/core/contract~TypeInfo#quantified-type-info::t)
-                     (##unchecked-structure-ref __obj157396 '1 '#f '#f)
+                     (##unchecked-structure-ref __obj157625 '1 '#f '#f)
                      (class-slot-ref
                       gerbil/core/contract~TypeInfo#quantified-type-info::t
-                      __obj157396
+                      __obj157625
                       'bindings)))))
           (cons 'forall
-                (cons (map cdr _%bindings61788%_)
+                (cons (map cdr _%bindings62017%_)
                       (cons (##structure
                              gerbil/core/contract~TypeInfo#scoped-signature::t
-                             _%bindings61788%_
-                             (let ((__obj157397 _%self61786%_))
+                             _%bindings62017%_
+                             (let ((__obj157626 _%self62015%_))
                                (if (##structure-direct-instance-of?
-                                    __obj157397
+                                    __obj157626
                                     'gerbil/core/contract~TypeInfo#quantified-type-info::t)
                                    (##unchecked-structure-ref
-                                    __obj157397
+                                    __obj157626
                                     '2
                                     '#f
                                     '#f)
                                    (class-slot-ref
                                     gerbil/core/contract~TypeInfo#quantified-type-info::t
-                                    __obj157397
+                                    __obj157626
                                     'signature))))
                             '()))))))
     (define gerbil/core/contract~TypeInfo#quantified-type-info:::type::specialize
-      (lambda (__klass145095 __method-table145096)
+      (lambda (__klass145324 __method-table145325)
         (if (subclass?
-             __klass145095
+             __klass145324
              gerbil/core/contract~TypeInfo#quantified-type-info::t)
-            (let ((__signature145097
-                   (let ((__slot145099
-                          (class-slot-offset __klass145095 'signature)))
-                     (if __slot145099
-                         __slot145099
+            (let ((__signature145326
+                   (let ((__slot145328
+                          (class-slot-offset __klass145324 'signature)))
+                     (if __slot145328
+                         __slot145328
                          (error '"Unknown slot" 'signature))))
-                  (__bindings145098
-                   (let ((__slot145100
-                          (class-slot-offset __klass145095 'bindings)))
-                     (if __slot145100
-                         __slot145100
+                  (__bindings145327
+                   (let ((__slot145329
+                          (class-slot-offset __klass145324 'bindings)))
+                     (if __slot145329
+                         __slot145329
                          (error '"Unknown slot" 'bindings)))))
-              (lambda (_%self61786%_)
-                (let ((_%bindings61788%_
+              (lambda (_%self62015%_)
+                (let ((_%bindings62017%_
                        (##unchecked-structure-ref
-                        _%self61786%_
-                        __bindings145098
+                        _%self62015%_
+                        __bindings145327
                         '#f
                         '#f)))
                   (cons 'forall
-                        (cons (map cdr _%bindings61788%_)
+                        (cons (map cdr _%bindings62017%_)
                               (cons (##structure
                                      gerbil/core/contract~TypeInfo#scoped-signature::t
-                                     _%bindings61788%_
+                                     _%bindings62017%_
                                      (##unchecked-structure-ref
-                                      _%self61786%_
-                                      __signature145097
+                                      _%self62015%_
+                                      __signature145326
                                       '#f
                                       '#f))
                                     '()))))))
@@ -1869,20 +1869,20 @@
      gerbil/core/contract~TypeInfo#quantified-type-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#scoped-signature:::cast-signature
-      (lambda (_%self61660%_ _%project61661%_)
+      (lambda (_%self61889%_ _%project61890%_)
         (call-with-parameters
          (lambda ()
            (call-method
             (##structure-ref
-             _%self61660%_
+             _%self61889%_
              '2
              gerbil/core/contract~TypeInfo#scoped-signature::t
              '#f)
             ':cast-signature
-            _%project61661%_))
+            _%project61890%_))
          gerbil/core/contract~TypeInfo#current-type-bindings
          (append (##structure-ref
-                  _%self61660%_
+                  _%self61889%_
                   '1
                   gerbil/core/contract~TypeInfo#scoped-signature::t
                   '#f)
@@ -1890,37 +1890,37 @@
                    (declare (not safe))
                    (gerbil/core/contract~TypeInfo#current-type-bindings))))))
     (define gerbil/core/contract~TypeInfo#scoped-signature:::cast-signature::specialize
-      (lambda (__klass145101 __method-table145102)
+      (lambda (__klass145330 __method-table145331)
         (if (subclass?
-             __klass145101
+             __klass145330
              gerbil/core/contract~TypeInfo#scoped-signature::t)
-            (let ((__signature145103
-                   (let ((__slot145105
-                          (class-slot-offset __klass145101 'signature)))
-                     (if __slot145105
-                         __slot145105
+            (let ((__signature145332
+                   (let ((__slot145334
+                          (class-slot-offset __klass145330 'signature)))
+                     (if __slot145334
+                         __slot145334
                          (error '"Unknown slot" 'signature))))
-                  (__bindings145104
-                   (let ((__slot145106
-                          (class-slot-offset __klass145101 'bindings)))
-                     (if __slot145106
-                         __slot145106
+                  (__bindings145333
+                   (let ((__slot145335
+                          (class-slot-offset __klass145330 'bindings)))
+                     (if __slot145335
+                         __slot145335
                          (error '"Unknown slot" 'bindings)))))
-              (lambda (_%self61660%_ _%project61661%_)
+              (lambda (_%self61889%_ _%project61890%_)
                 (call-with-parameters
                  (lambda ()
                    (call-method
                     (##unchecked-structure-ref
-                     _%self61660%_
-                     __signature145103
+                     _%self61889%_
+                     __signature145332
                      '#f
                      '#f)
                     ':cast-signature
-                    _%project61661%_))
+                    _%project61890%_))
                  gerbil/core/contract~TypeInfo#current-type-bindings
                  (append (##unchecked-structure-ref
-                          _%self61660%_
-                          __bindings145104
+                          _%self61889%_
+                          __bindings145333
                           '#f
                           '#f)
                          (let ()
@@ -1936,116 +1936,116 @@
      gerbil/core/contract~TypeInfo#scoped-signature:::cast-signature
      '#f)
     (define gerbil/core/contract~TypeInfo#quantified-type-info:::repr__%
-      (lambda (_%self61525%_ _%compact?61526%_)
+      (lambda (_%self61754%_ _%compact?61755%_)
         (cons '%#call
               (cons (cons '%#ref
-                          (cons gerbil/core/contract~TypeInfo#_g157642_ '()))
+                          (cons gerbil/core/contract~TypeInfo#_g157871_ '()))
                     (cons (gerbil/core/contract~TypeInfo#signature-syntax-repr__%
                            (gerbil/core/contract~TypeInfo#parameter-syntax
-                            (let ((__obj157398 _%self61525%_))
+                            (let ((__obj157627 _%self61754%_))
                               (if (##structure-direct-instance-of?
-                                   __obj157398
+                                   __obj157627
                                    'gerbil/core/contract~TypeInfo#quantified-type-info::t)
                                   (##unchecked-structure-ref
-                                   __obj157398
+                                   __obj157627
                                    '1
                                    '#f
                                    '#f)
                                   (class-slot-ref
                                    gerbil/core/contract~TypeInfo#quantified-type-info::t
-                                   __obj157398
+                                   __obj157627
                                    'bindings))))
                            '#f)
                           (cons (call-method
-                                 (let ((__obj157399 _%self61525%_))
+                                 (let ((__obj157628 _%self61754%_))
                                    (if (##structure-direct-instance-of?
-                                        __obj157399
+                                        __obj157628
                                         'gerbil/core/contract~TypeInfo#quantified-type-info::t)
                                        (##unchecked-structure-ref
-                                        __obj157399
+                                        __obj157628
                                         '2
                                         '#f
                                         '#f)
                                        (class-slot-ref
                                         gerbil/core/contract~TypeInfo#quantified-type-info::t
-                                        __obj157399
+                                        __obj157628
                                         'signature)))
                                  ':repr
-                                 _%compact?61526%_)
+                                 _%compact?61755%_)
                                 '()))))))
     (define gerbil/core/contract~TypeInfo#quantified-type-info:::repr__0
-      (lambda (_%self61531%_)
-        (let ((_%compact?61533%_ '#t))
+      (lambda (_%self61760%_)
+        (let ((_%compact?61762%_ '#t))
           (gerbil/core/contract~TypeInfo#quantified-type-info:::repr__%
-           _%self61531%_
-           _%compact?61533%_))))
+           _%self61760%_
+           _%compact?61762%_))))
     (define gerbil/core/contract~TypeInfo#quantified-type-info:::repr
-      (lambda (_g157643_ #!optional (_g157644_ '#!missing-argument))
-        (cond ((##eq? _g157644_ '#!missing-argument)
+      (lambda (_g157872_ #!optional (_g157873_ '#!missing-argument))
+        (cond ((##eq? _g157873_ '#!missing-argument)
                (gerbil/core/contract~TypeInfo#quantified-type-info:::repr__0
-                _g157643_))
+                _g157872_))
               (else
                (gerbil/core/contract~TypeInfo#quantified-type-info:::repr__%
-                _g157643_
-                _g157644_)))))
+                _g157872_
+                _g157873_)))))
     (define gerbil/core/contract~TypeInfo#quantified-type-info:::repr::specialize
-      (lambda (__klass145107 __method-table145108)
+      (lambda (__klass145336 __method-table145337)
         (if (subclass?
-             __klass145107
+             __klass145336
              gerbil/core/contract~TypeInfo#quantified-type-info::t)
-            (let ((__signature145109
-                   (let ((__slot145111
-                          (class-slot-offset __klass145107 'signature)))
-                     (if __slot145111
-                         __slot145111
+            (let ((__signature145338
+                   (let ((__slot145340
+                          (class-slot-offset __klass145336 'signature)))
+                     (if __slot145340
+                         __slot145340
                          (error '"Unknown slot" 'signature))))
-                  (__bindings145110
-                   (let ((__slot145112
-                          (class-slot-offset __klass145107 'bindings)))
-                     (if __slot145112
-                         __slot145112
+                  (__bindings145339
+                   (let ((__slot145341
+                          (class-slot-offset __klass145336 'bindings)))
+                     (if __slot145341
+                         __slot145341
                          (error '"Unknown slot" 'bindings)))))
-              (let ((_%$%opt-lambda6152361528%_
-                     (lambda (_%self61525%_ _%compact?61526%_)
+              (let ((_%$%opt-lambda6175261757%_
+                     (lambda (_%self61754%_ _%compact?61755%_)
                        (cons '%#call
                              (cons (cons '%#ref
-                                         (cons gerbil/core/contract~TypeInfo#_g157642_
+                                         (cons gerbil/core/contract~TypeInfo#_g157871_
                                                '()))
                                    (cons (gerbil/core/contract~TypeInfo#signature-syntax-repr__%
                                           (gerbil/core/contract~TypeInfo#parameter-syntax
                                            (##unchecked-structure-ref
-                                            _%self61525%_
-                                            __bindings145110
+                                            _%self61754%_
+                                            __bindings145339
                                             '#f
                                             '#f))
                                           '#f)
                                          (cons (call-method
                                                 (##unchecked-structure-ref
-                                                 _%self61525%_
-                                                 __signature145109
+                                                 _%self61754%_
+                                                 __signature145338
                                                  '#f
                                                  '#f)
                                                 ':repr
-                                                _%compact?61526%_)
+                                                _%compact?61755%_)
                                                '())))))))
-                (lambda (_g157645_ #!optional (_g157646_ '#!missing-argument))
-                  (cond ((##eq? _g157646_ '#!missing-argument)
-                         ((lambda (_%self61531%_)
-                            (let ((_%compact?61533%_ '#t))
+                (lambda (_g157874_ #!optional (_g157875_ '#!missing-argument))
+                  (cond ((##eq? _g157875_ '#!missing-argument)
+                         ((lambda (_%self61760%_)
+                            (let ((_%compact?61762%_ '#t))
                               (declare (not safe))
-                              (_%$%opt-lambda6152361528%_
-                               _%self61531%_
-                               _%compact?61533%_)))
-                          _g157645_))
+                              (_%$%opt-lambda6175261757%_
+                               _%self61760%_
+                               _%compact?61762%_)))
+                          _g157874_))
                         (else
-                         ((lambda (_%self61535%_ _%compact?61536%_)
+                         ((lambda (_%self61764%_ _%compact?61765%_)
                             (let ()
                               (declare (not safe))
-                              (_%$%opt-lambda6152361528%_
-                               _%self61535%_
-                               _%compact?61536%_)))
-                          _g157645_
-                          _g157646_))))))
+                              (_%$%opt-lambda6175261757%_
+                               _%self61764%_
+                               _%compact?61765%_)))
+                          _g157874_
+                          _g157875_))))))
             gerbil/core/contract~TypeInfo#quantified-type-info:::repr)))
     (bind-specializer!
      gerbil/core/contract~TypeInfo#quantified-type-info:::repr
@@ -2067,10 +2067,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#interface-method-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-interface-method-type-info
-      (lambda _%$args61399%_
+      (lambda _%$args61628%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#interface-method-type-info::t
-               _%$args61399%_)))
+               _%$args61628%_)))
     (define gerbil/core/contract~TypeInfo#interface-method-type-info-meta
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#interface-method-type-info::t
@@ -2162,10 +2162,10 @@
     (define gerbil/core/contract~TypeInfo#type-macro?
       (make-class-predicate gerbil/core/contract~TypeInfo#type-macro::t))
     (define gerbil/core/contract~TypeInfo#make-type-macro
-      (lambda _%$args61396%_
+      (lambda _%$args61625%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#type-macro::t
-               _%$args61396%_)))
+               _%$args61625%_)))
     (define gerbil/core/contract~TypeInfo#type-macro-transformer
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#type-macro::t
@@ -2183,35 +2183,35 @@
        gerbil/core/contract~TypeInfo#type-macro::t
        'transformer))
     (define gerbil/core/contract~TypeInfo#type-macro::apply-type-expander
-      (lambda (_%self61393%_ _%stx61394%_)
-        ((let ((__obj157402 _%self61393%_))
+      (lambda (_%self61622%_ _%stx61623%_)
+        ((let ((__obj157631 _%self61622%_))
            (if (##structure-direct-instance-of?
-                __obj157402
+                __obj157631
                 'gerbil/core/contract~TypeInfo#type-macro::t)
-               (##unchecked-structure-ref __obj157402 '1 '#f '#f)
+               (##unchecked-structure-ref __obj157631 '1 '#f '#f)
                (class-slot-ref
                 gerbil/core/contract~TypeInfo#type-macro::t
-                __obj157402
+                __obj157631
                 'transformer)))
-         _%stx61394%_)))
+         _%stx61623%_)))
     (define gerbil/core/contract~TypeInfo#type-macro::apply-type-expander::specialize
-      (lambda (__klass145113 __method-table145114)
+      (lambda (__klass145342 __method-table145343)
         (if (subclass?
-             __klass145113
+             __klass145342
              gerbil/core/contract~TypeInfo#type-macro::t)
-            (let ((__transformer145115
-                   (let ((__slot145116
-                          (class-slot-offset __klass145113 'transformer)))
-                     (if __slot145116
-                         __slot145116
+            (let ((__transformer145344
+                   (let ((__slot145345
+                          (class-slot-offset __klass145342 'transformer)))
+                     (if __slot145345
+                         __slot145345
                          (error '"Unknown slot" 'transformer)))))
-              (lambda (_%self61393%_ _%stx61394%_)
+              (lambda (_%self61622%_ _%stx61623%_)
                 ((##unchecked-structure-ref
-                  _%self61393%_
-                  __transformer145115
+                  _%self61622%_
+                  __transformer145344
                   '#f
                   '#f)
-                 _%stx61394%_)))
+                 _%stx61623%_)))
             gerbil/core/contract~TypeInfo#type-macro::apply-type-expander)))
     (bind-specializer!
      gerbil/core/contract~TypeInfo#type-macro::apply-type-expander
@@ -2222,14 +2222,14 @@
      gerbil/core/contract~TypeInfo#type-macro::apply-type-expander
      '#f)
     (define gerbil/core/contract~TypeInfo#expand-type-value
-      (lambda (_%self61268%_ _%stx61269%_)
-        (if (gx#stx-pair? _%stx61269%_)
+      (lambda (_%self61497%_ _%stx61498%_)
+        (if (gx#stx-pair? _%stx61498%_)
             (gx#raise-syntax-error
              '#f
              '"This type takes no arguments; use its name"
-             _%stx61269%_)
+             _%stx61498%_)
             '#!void)
-        _%self61268%_))
+        _%self61497%_))
     (define gerbil/core/contract~TypeInfo#runtime-type-info::apply-type-expander
       gerbil/core/contract~TypeInfo#expand-type-value)
     (bind-method!
@@ -2252,14 +2252,14 @@
      gerbil/core/contract~TypeInfo#type-parameter-info::apply-type-expander
      '#f)
     (define gerbil/core/contract~TypeInfo#type-parameter-info:::type
-      (lambda (_%_60900%_) '(rigid)))
+      (lambda (_%_61129%_) '(rigid)))
     (bind-method!
      gerbil/core/contract~TypeInfo#type-parameter-info::t
      ':type
      gerbil/core/contract~TypeInfo#type-parameter-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#type-parameter-info:::runtime-type
-      (lambda (_%_60776%_) (gx#datum->syntax '#f ':t)))
+      (lambda (_%_61005%_) (gx#datum->syntax '#f ':t)))
     (bind-method!
      gerbil/core/contract~TypeInfo#type-parameter-info::t
      ':runtime-type
@@ -2276,10 +2276,10 @@
     (define gerbil/core/contract~TypeInfo#union-type-info?
       (make-class-predicate gerbil/core/contract~TypeInfo#union-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-union-type-info
-      (lambda _%$args60651%_
+      (lambda _%$args60880%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#union-type-info::t
-               _%$args60651%_)))
+               _%$args60880%_)))
     (define gerbil/core/contract~TypeInfo#union-type-info-members
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#union-type-info::t
@@ -2314,10 +2314,10 @@
     (define gerbil/core/contract~TypeInfo#values-type-info?
       (make-class-predicate gerbil/core/contract~TypeInfo#values-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-values-type-info
-      (lambda _%$args60526%_
+      (lambda _%$args60755%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#values-type-info::t
-               _%$args60526%_)))
+               _%$args60755%_)))
     (define gerbil/core/contract~TypeInfo#values-type-info-components
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#values-type-info::t
@@ -2342,49 +2342,49 @@
      gerbil/core/contract~TypeInfo#values-type-info::apply-type-expander
      '#f)
     (define gerbil/core/contract~TypeInfo#values-of
-      (lambda (_%components60402%_)
-        (if (and (pair? _%components60402%_)
-                 (null? (##cdr _%components60402%_)))
-            (##car _%components60402%_)
-            (let ((__obj157405
+      (lambda (_%components60631%_)
+        (if (and (pair? _%components60631%_)
+                 (null? (##cdr _%components60631%_)))
+            (##car _%components60631%_)
+            (let ((__obj157634
                    (##structure
                     gerbil/core/contract~TypeInfo#values-type-info::t
                     '#f)))
               (##unchecked-structure-set!
-               __obj157405
-               _%components60402%_
+               __obj157634
+               _%components60631%_
                '1
                '#f
                '#f)
-              __obj157405))))
+              __obj157634))))
     (define gerbil/core/contract~TypeInfo#values-type-info:::type
-      (lambda (_%self60400%_)
+      (lambda (_%self60629%_)
         (cons 'values
-              (let ((__obj157406 _%self60400%_))
+              (let ((__obj157635 _%self60629%_))
                 (if (##structure-direct-instance-of?
-                     __obj157406
+                     __obj157635
                      'gerbil/core/contract~TypeInfo#values-type-info::t)
-                    (##unchecked-structure-ref __obj157406 '1 '#f '#f)
+                    (##unchecked-structure-ref __obj157635 '1 '#f '#f)
                     (class-slot-ref
                      gerbil/core/contract~TypeInfo#values-type-info::t
-                     __obj157406
+                     __obj157635
                      'components))))))
     (define gerbil/core/contract~TypeInfo#values-type-info:::type::specialize
-      (lambda (__klass145117 __method-table145118)
+      (lambda (__klass145346 __method-table145347)
         (if (subclass?
-             __klass145117
+             __klass145346
              gerbil/core/contract~TypeInfo#values-type-info::t)
-            (let ((__components145119
-                   (let ((__slot145120
-                          (class-slot-offset __klass145117 'components)))
-                     (if __slot145120
-                         __slot145120
+            (let ((__components145348
+                   (let ((__slot145349
+                          (class-slot-offset __klass145346 'components)))
+                     (if __slot145349
+                         __slot145349
                          (error '"Unknown slot" 'components)))))
-              (lambda (_%self60400%_)
+              (lambda (_%self60629%_)
                 (cons 'values
                       (##unchecked-structure-ref
-                       _%self60400%_
-                       __components145119
+                       _%self60629%_
+                       __components145348
                        '#f
                        '#f))))
             gerbil/core/contract~TypeInfo#values-type-info:::type)))
@@ -2397,59 +2397,59 @@
      gerbil/core/contract~TypeInfo#values-type-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#values-type-info:::repr
-      (lambda (_%self60274%_)
+      (lambda (_%self60503%_)
         (cons '%#call
               (cons (cons '%#ref
-                          (cons gerbil/core/contract~TypeInfo#_g157647_ '()))
+                          (cons gerbil/core/contract~TypeInfo#_g157876_ '()))
                     (cons (cons '%#call
                                 (cons (cons '%#ref
-                                            (cons gerbil/core/contract~TypeInfo#_g157648_
+                                            (cons gerbil/core/contract~TypeInfo#_g157877_
                                                   '()))
-                                      (map (lambda (_%type60276%_)
+                                      (map (lambda (_%type60505%_)
                                              (call-method
-                                              _%type60276%_
+                                              _%type60505%_
                                               ':repr))
-                                           (let ((__obj157407 _%self60274%_))
+                                           (let ((__obj157636 _%self60503%_))
                                              (if (##structure-direct-instance-of?
-                                                  __obj157407
+                                                  __obj157636
                                                   'gerbil/core/contract~TypeInfo#values-type-info::t)
                                                  (##unchecked-structure-ref
-                                                  __obj157407
+                                                  __obj157636
                                                   '1
                                                   '#f
                                                   '#f)
                                                  (class-slot-ref
                                                   gerbil/core/contract~TypeInfo#values-type-info::t
-                                                  __obj157407
+                                                  __obj157636
                                                   'components))))))
                           '())))))
     (define gerbil/core/contract~TypeInfo#values-type-info:::repr::specialize
-      (lambda (__klass145121 __method-table145122)
+      (lambda (__klass145350 __method-table145351)
         (if (subclass?
-             __klass145121
+             __klass145350
              gerbil/core/contract~TypeInfo#values-type-info::t)
-            (let ((__components145123
-                   (let ((__slot145124
-                          (class-slot-offset __klass145121 'components)))
-                     (if __slot145124
-                         __slot145124
+            (let ((__components145352
+                   (let ((__slot145353
+                          (class-slot-offset __klass145350 'components)))
+                     (if __slot145353
+                         __slot145353
                          (error '"Unknown slot" 'components)))))
-              (lambda (_%self60274%_)
+              (lambda (_%self60503%_)
                 (cons '%#call
                       (cons (cons '%#ref
-                                  (cons gerbil/core/contract~TypeInfo#_g157647_
+                                  (cons gerbil/core/contract~TypeInfo#_g157876_
                                         '()))
                             (cons (cons '%#call
                                         (cons (cons '%#ref
-                                                    (cons gerbil/core/contract~TypeInfo#_g157648_
+                                                    (cons gerbil/core/contract~TypeInfo#_g157877_
                                                           '()))
-                                              (map (lambda (_%type60276%_)
+                                              (map (lambda (_%type60505%_)
                                                      (call-method
-                                                      _%type60276%_
+                                                      _%type60505%_
                                                       ':repr))
                                                    (##unchecked-structure-ref
-                                                    _%self60274%_
-                                                    __components145123
+                                                    _%self60503%_
+                                                    __components145352
                                                     '#f
                                                     '#f))))
                                   '())))))
@@ -2463,18 +2463,18 @@
      gerbil/core/contract~TypeInfo#values-type-info:::repr
      '#f)
     (define gerbil/core/contract~TypeInfo#values-type-info:::type-initializer
-      (lambda (_%self60150%_) (call-method _%self60150%_ ':repr)))
+      (lambda (_%self60379%_) (call-method _%self60379%_ ':repr)))
     (define gerbil/core/contract~TypeInfo#values-type-info:::type-initializer::specialize
-      (lambda (__klass145125 __method-table145126)
-        (let ((__:repr145127
+      (lambda (__klass145354 __method-table145355)
+        (let ((__:repr145356
                (make-promise
                 (lambda ()
-                  (let ((__method145128
-                         (symbolic-table-ref __method-table145126 ':repr '#f)))
-                    (if __method145128
-                        __method145128
+                  (let ((__method145357
+                         (symbolic-table-ref __method-table145355 ':repr '#f)))
+                    (if __method145357
+                        __method145357
                         (error '"Missing method" ':repr)))))))
-          (lambda (_%self60150%_) ((force __:repr145127) _%self60150%_)))))
+          (lambda (_%self60379%_) ((force __:repr145356) _%self60379%_)))))
     (bind-specializer!
      gerbil/core/contract~TypeInfo#values-type-info:::type-initializer
      gerbil/core/contract~TypeInfo#values-type-info:::type-initializer::specialize)
@@ -2484,7 +2484,7 @@
      gerbil/core/contract~TypeInfo#values-type-info:::type-initializer
      '#f)
     (define gerbil/core/contract~TypeInfo#values-type-info:::runtime-type
-      (lambda (_%_60026%_) (gx#datum->syntax '#f ':values)))
+      (lambda (_%_60255%_) (gx#datum->syntax '#f ':values)))
     (bind-method!
      gerbil/core/contract~TypeInfo#values-type-info::t
      ':runtime-type
@@ -2501,10 +2501,10 @@
     (define gerbil/core/contract~TypeInfo#type-operation?
       (make-class-predicate gerbil/core/contract~TypeInfo#type-operation::t))
     (define gerbil/core/contract~TypeInfo#make-type-operation
-      (lambda _%$args59901%_
+      (lambda _%$args60130%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#type-operation::t
-               _%$args59901%_)))
+               _%$args60130%_)))
     (define gerbil/core/contract~TypeInfo#type-operation-operator
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#type-operation::t
@@ -2597,10 +2597,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#type-constructor-info::t))
     (define gerbil/core/contract~TypeInfo#make-type-constructor-info
-      (lambda _%$args59898%_
+      (lambda _%$args60127%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#type-constructor-info::t
-               _%$args59898%_)))
+               _%$args60127%_)))
     (define gerbil/core/contract~TypeInfo#type-constructor-info-name
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#type-constructor-info::t
@@ -2708,10 +2708,10 @@
     (define gerbil/core/contract~TypeInfo#template-info?
       (make-class-predicate gerbil/core/contract~TypeInfo#template-info::t))
     (define gerbil/core/contract~TypeInfo#make-template-info
-      (lambda _%$args59895%_
+      (lambda _%$args60124%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#template-info::t
-               _%$args59895%_)))
+               _%$args60124%_)))
     (define gerbil/core/contract~TypeInfo#template-info-builder
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#template-info::t
@@ -2857,13 +2857,13 @@
        gerbil/core/contract~TypeInfo#template-info::t
        'operations))
     (define gerbil/core/contract~TypeInfo#template-check-selector
-      (lambda (_%family59892%_ _%index59893%_)
+      (lambda (_%family60121%_ _%index60122%_)
         (make-symbol
-         _%family59892%_
+         _%family60121%_
          '"::check-argument-"
-         (number->string _%index59893%_))))
+         (number->string _%index60122%_))))
     (define gerbil/core/contract~TypeInfo#slot-set-selector
-      (lambda (_%slot59890%_) (make-symbol 'slot-set! '"::" _%slot59890%_)))
+      (lambda (_%slot60119%_) (make-symbol 'slot-set! '"::" _%slot60119%_)))
     (define gerbil/core/contract~TypeInfo#construction-result::t
       (make-class-type
        'gerbil/core/contract~TypeInfo#construction-result::t
@@ -2876,10 +2876,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#construction-result::t))
     (define gerbil/core/contract~TypeInfo#make-construction-result
-      (lambda _%$args59887%_
+      (lambda _%$args60116%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#construction-result::t
-               _%$args59887%_)))
+               _%$args60116%_)))
     (define gerbil/core/contract~TypeInfo#construction-result-type
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#construction-result::t
@@ -2929,33 +2929,33 @@
        gerbil/core/contract~TypeInfo#construction-result::t
        'assertion))
     (define gerbil/core/contract~TypeInfo#construction-result::apply-type-expander
-      (lambda (_%self59884%_ _%stx59885%_)
+      (lambda (_%self60113%_ _%stx60114%_)
         (gerbil/core/contract~TypeInfo#expand-type-value
-         _%self59884%_
-         _%stx59885%_)
+         _%self60113%_
+         _%stx60114%_)
         (##structure-ref
-         _%self59884%_
+         _%self60113%_
          '1
          gerbil/core/contract~TypeInfo#construction-result::t
          '#f)))
     (define gerbil/core/contract~TypeInfo#construction-result::apply-type-expander::specialize
-      (lambda (__klass145129 __method-table145130)
+      (lambda (__klass145358 __method-table145359)
         (if (subclass?
-             __klass145129
+             __klass145358
              gerbil/core/contract~TypeInfo#construction-result::t)
-            (let ((__type145131
-                   (let ((__slot145132
-                          (class-slot-offset __klass145129 'type)))
-                     (if __slot145132
-                         __slot145132
+            (let ((__type145360
+                   (let ((__slot145361
+                          (class-slot-offset __klass145358 'type)))
+                     (if __slot145361
+                         __slot145361
                          (error '"Unknown slot" 'type)))))
-              (lambda (_%self59884%_ _%stx59885%_)
+              (lambda (_%self60113%_ _%stx60114%_)
                 (gerbil/core/contract~TypeInfo#expand-type-value
-                 _%self59884%_
-                 _%stx59885%_)
+                 _%self60113%_
+                 _%stx60114%_)
                 (##unchecked-structure-ref
-                 _%self59884%_
-                 __type145131
+                 _%self60113%_
+                 __type145360
                  '#f
                  '#f)))
             gerbil/core/contract~TypeInfo#construction-result::apply-type-expander)))
@@ -2968,209 +2968,209 @@
      gerbil/core/contract~TypeInfo#construction-result::apply-type-expander
      '#f)
     (define gerbil/core/contract~TypeInfo#construction-result::apply-macro-expander
-      (lambda (_%self59653%_ _%stx59654%_)
-        (let* ((_%$%g5965659666%_
-                (lambda (_%$%g5965759663%_)
+      (lambda (_%self59882%_ _%stx59883%_)
+        (let* ((_%$%g5988559895%_
+                (lambda (_%$%g5988659892%_)
                   (gx#raise-syntax-error
                    '#f
                    '"Bad syntax; invalid match target"
-                   _%$%g5965759663%_)))
-               (_%$%g5965559759%_
-                (lambda (_%$%g5965759669%_)
-                  (if (gx#stx-pair? _%$%g5965759669%_)
-                      (let ((_%$%e5965959671%_
-                             (gx#syntax-e _%$%g5965759669%_)))
-                        (let ((_%$%hd5966059674%_ (##car _%$%e5965959671%_))
-                              (_%$%tl5966159676%_ (##cdr _%$%e5965959671%_)))
-                          (let* ((_%$%g5969059708%_
-                                  (lambda (_%$%g5969159705%_)
+                   _%$%g5988659892%_)))
+               (_%$%g5988459988%_
+                (lambda (_%$%g5988659898%_)
+                  (if (gx#stx-pair? _%$%g5988659898%_)
+                      (let ((_%$%e5988859900%_
+                             (gx#syntax-e _%$%g5988659898%_)))
+                        (let ((_%$%hd5988959903%_ (##car _%$%e5988859900%_))
+                              (_%$%tl5989059905%_ (##cdr _%$%e5988859900%_)))
+                          (let* ((_%$%g5991959937%_
+                                  (lambda (_%$%g5992059934%_)
                                     (gx#raise-syntax-error
                                      '#f
                                      '"Bad syntax; invalid match target"
-                                     _%$%g5969159705%_)))
-                                 (_%$%g5968959756%_
-                                  (lambda (_%$%g5969159711%_)
-                                    (if (gx#stx-pair? _%$%g5969159711%_)
-                                        (let ((_%$%e5969559713%_
+                                     _%$%g5992059934%_)))
+                                 (_%$%g5991859985%_
+                                  (lambda (_%$%g5992059940%_)
+                                    (if (gx#stx-pair? _%$%g5992059940%_)
+                                        (let ((_%$%e5992459942%_
                                                (gx#syntax-e
-                                                _%$%g5969159711%_)))
-                                          (let ((_%$%hd5969659716%_
-                                                 (##car _%$%e5969559713%_))
-                                                (_%$%tl5969759718%_
-                                                 (##cdr _%$%e5969559713%_)))
+                                                _%$%g5992059940%_)))
+                                          (let ((_%$%hd5992559945%_
+                                                 (##car _%$%e5992459942%_))
+                                                (_%$%tl5992659947%_
+                                                 (##cdr _%$%e5992459942%_)))
                                             (if (gx#stx-pair?
-                                                 _%$%tl5969759718%_)
-                                                (let ((_%$%e5969859721%_
+                                                 _%$%tl5992659947%_)
+                                                (let ((_%$%e5992759950%_
                                                        (gx#syntax-e
-                                                        _%$%tl5969759718%_)))
-                                                  (let ((_%$%hd5969959724%_
-                                                         (##car _%$%e5969859721%_))
-                                                        (_%$%tl5970059726%_
-                                                         (##cdr _%$%e5969859721%_)))
+                                                        _%$%tl5992659947%_)))
+                                                  (let ((_%$%hd5992859953%_
+                                                         (##car _%$%e5992759950%_))
+                                                        (_%$%tl5992959955%_
+                                                         (##cdr _%$%e5992759950%_)))
                                                     (if (gx#stx-pair?
-                                                         _%$%tl5970059726%_)
-                                                        (let ((_%$%e5970159729%_
+                                                         _%$%tl5992959955%_)
+                                                        (let ((_%$%e5993059958%_
                                                                (gx#syntax-e
-                                                                _%$%tl5970059726%_)))
-                                                          (let ((_%$%hd5970259732%_
+                                                                _%$%tl5992959955%_)))
+                                                          (let ((_%$%hd5993159961%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         (##car _%$%e5970159729%_))
-                        (_%$%tl5970359734%_ (##cdr _%$%e5970159729%_)))
-                    (if (gx#stx-null? _%$%tl5970359734%_)
-                        (cons _%$%hd5969959724%_
-                              (cons (cons _%$%hd5969659716%_
-                                          _%$%tl5966159676%_)
-                                    (cons _%$%hd5970259732%_ '())))
+                         (##car _%$%e5993059958%_))
+                        (_%$%tl5993259963%_ (##cdr _%$%e5993059958%_)))
+                    (if (gx#stx-null? _%$%tl5993259963%_)
+                        (cons _%$%hd5992859953%_
+                              (cons (cons _%$%hd5992559945%_
+                                          _%$%tl5989059905%_)
+                                    (cons _%$%hd5993159961%_ '())))
                         (let ()
                           (declare (not safe))
-                          (_%$%g5969059708%_ _%$%g5969159711%_)))))
+                          (_%$%g5991959937%_ _%$%g5992059940%_)))))
                 (let ()
                   (declare (not safe))
-                  (_%$%g5969059708%_ _%$%g5969159711%_)))))
+                  (_%$%g5991959937%_ _%$%g5992059940%_)))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (let ()
                                                   (declare (not safe))
-                                                  (_%$%g5969059708%_
-                                                   _%$%g5969159711%_)))))
+                                                  (_%$%g5991959937%_
+                                                   _%$%g5992059940%_)))))
                                         (let ()
                                           (declare (not safe))
-                                          (_%$%g5969059708%_
-                                           _%$%g5969159711%_)))))
-                                 (__tmp157649
+                                          (_%$%g5991959937%_
+                                           _%$%g5992059940%_)))))
+                                 (__tmp157878
                                   (list (##structure-ref
-                                         _%self59653%_
+                                         _%self59882%_
                                          '2
                                          gerbil/core/contract~TypeInfo#construction-result::t
                                          '#f)
                                         (##structure-ref
-                                         _%self59653%_
+                                         _%self59882%_
                                          '3
                                          gerbil/core/contract~TypeInfo#construction-result::t
                                          '#f)
                                         (##structure-ref
-                                         _%self59653%_
+                                         _%self59882%_
                                          '1
                                          gerbil/core/contract~TypeInfo#construction-result::t
                                          '#f))))
                             (declare (not safe))
-                            (_%$%g5968959756%_ __tmp157649))))
+                            (_%$%g5991859985%_ __tmp157878))))
                       (let ()
                         (declare (not safe))
-                        (_%$%g5965659666%_ _%$%g5965759669%_))))))
+                        (_%$%g5988559895%_ _%$%g5988659898%_))))))
           (declare (not safe))
-          (_%$%g5965559759%_ _%stx59654%_))))
+          (_%$%g5988459988%_ _%stx59883%_))))
     (define gerbil/core/contract~TypeInfo#construction-result::apply-macro-expander::specialize
-      (lambda (__klass145133 __method-table145134)
+      (lambda (__klass145362 __method-table145363)
         (if (subclass?
-             __klass145133
+             __klass145362
              gerbil/core/contract~TypeInfo#construction-result::t)
-            (let ((__constructor145135
-                   (let ((__slot145138
-                          (class-slot-offset __klass145133 'constructor)))
-                     (if __slot145138
-                         __slot145138
+            (let ((__constructor145364
+                   (let ((__slot145367
+                          (class-slot-offset __klass145362 'constructor)))
+                     (if __slot145367
+                         __slot145367
                          (error '"Unknown slot" 'constructor))))
-                  (__type145136
-                   (let ((__slot145139
-                          (class-slot-offset __klass145133 'type)))
-                     (if __slot145139
-                         __slot145139
+                  (__type145365
+                   (let ((__slot145368
+                          (class-slot-offset __klass145362 'type)))
+                     (if __slot145368
+                         __slot145368
                          (error '"Unknown slot" 'type))))
-                  (__assertion145137
-                   (let ((__slot145140
-                          (class-slot-offset __klass145133 'assertion)))
-                     (if __slot145140
-                         __slot145140
+                  (__assertion145366
+                   (let ((__slot145369
+                          (class-slot-offset __klass145362 'assertion)))
+                     (if __slot145369
+                         __slot145369
                          (error '"Unknown slot" 'assertion)))))
-              (lambda (_%self59653%_ _%stx59654%_)
-                (let* ((_%$%g5965659666%_
-                        (lambda (_%$%g5965759663%_)
+              (lambda (_%self59882%_ _%stx59883%_)
+                (let* ((_%$%g5988559895%_
+                        (lambda (_%$%g5988659892%_)
                           (gx#raise-syntax-error
                            '#f
                            '"Bad syntax; invalid match target"
-                           _%$%g5965759663%_)))
-                       (_%$%g5965559759%_
-                        (lambda (_%$%g5965759669%_)
-                          (if (gx#stx-pair? _%$%g5965759669%_)
-                              (let ((_%$%e5965959671%_
-                                     (gx#syntax-e _%$%g5965759669%_)))
-                                (let ((_%$%hd5966059674%_
-                                       (##car _%$%e5965959671%_))
-                                      (_%$%tl5966159676%_
-                                       (##cdr _%$%e5965959671%_)))
-                                  (let* ((_%$%g5969059708%_
-                                          (lambda (_%$%g5969159705%_)
+                           _%$%g5988659892%_)))
+                       (_%$%g5988459988%_
+                        (lambda (_%$%g5988659898%_)
+                          (if (gx#stx-pair? _%$%g5988659898%_)
+                              (let ((_%$%e5988859900%_
+                                     (gx#syntax-e _%$%g5988659898%_)))
+                                (let ((_%$%hd5988959903%_
+                                       (##car _%$%e5988859900%_))
+                                      (_%$%tl5989059905%_
+                                       (##cdr _%$%e5988859900%_)))
+                                  (let* ((_%$%g5991959937%_
+                                          (lambda (_%$%g5992059934%_)
                                             (gx#raise-syntax-error
                                              '#f
                                              '"Bad syntax; invalid match target"
-                                             _%$%g5969159705%_)))
-                                         (_%$%g5968959756%_
-                                          (lambda (_%$%g5969159711%_)
+                                             _%$%g5992059934%_)))
+                                         (_%$%g5991859985%_
+                                          (lambda (_%$%g5992059940%_)
                                             (if (gx#stx-pair?
-                                                 _%$%g5969159711%_)
-                                                (let ((_%$%e5969559713%_
+                                                 _%$%g5992059940%_)
+                                                (let ((_%$%e5992459942%_
                                                        (gx#syntax-e
-                                                        _%$%g5969159711%_)))
-                                                  (let ((_%$%hd5969659716%_
-                                                         (##car _%$%e5969559713%_))
-                                                        (_%$%tl5969759718%_
-                                                         (##cdr _%$%e5969559713%_)))
+                                                        _%$%g5992059940%_)))
+                                                  (let ((_%$%hd5992559945%_
+                                                         (##car _%$%e5992459942%_))
+                                                        (_%$%tl5992659947%_
+                                                         (##cdr _%$%e5992459942%_)))
                                                     (if (gx#stx-pair?
-                                                         _%$%tl5969759718%_)
-                                                        (let ((_%$%e5969859721%_
+                                                         _%$%tl5992659947%_)
+                                                        (let ((_%$%e5992759950%_
                                                                (gx#syntax-e
-                                                                _%$%tl5969759718%_)))
-                                                          (let ((_%$%hd5969959724%_
+                                                                _%$%tl5992659947%_)))
+                                                          (let ((_%$%hd5992859953%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         (##car _%$%e5969859721%_))
-                        (_%$%tl5970059726%_ (##cdr _%$%e5969859721%_)))
-                    (if (gx#stx-pair? _%$%tl5970059726%_)
-                        (let ((_%$%e5970159729%_
-                               (gx#syntax-e _%$%tl5970059726%_)))
-                          (let ((_%$%hd5970259732%_ (##car _%$%e5970159729%_))
-                                (_%$%tl5970359734%_ (##cdr _%$%e5970159729%_)))
-                            (if (gx#stx-null? _%$%tl5970359734%_)
-                                (cons _%$%hd5969959724%_
-                                      (cons (cons _%$%hd5969659716%_
-                                                  _%$%tl5966159676%_)
-                                            (cons _%$%hd5970259732%_ '())))
+                         (##car _%$%e5992759950%_))
+                        (_%$%tl5992959955%_ (##cdr _%$%e5992759950%_)))
+                    (if (gx#stx-pair? _%$%tl5992959955%_)
+                        (let ((_%$%e5993059958%_
+                               (gx#syntax-e _%$%tl5992959955%_)))
+                          (let ((_%$%hd5993159961%_ (##car _%$%e5993059958%_))
+                                (_%$%tl5993259963%_ (##cdr _%$%e5993059958%_)))
+                            (if (gx#stx-null? _%$%tl5993259963%_)
+                                (cons _%$%hd5992859953%_
+                                      (cons (cons _%$%hd5992559945%_
+                                                  _%$%tl5989059905%_)
+                                            (cons _%$%hd5993159961%_ '())))
                                 (let ()
                                   (declare (not safe))
-                                  (_%$%g5969059708%_ _%$%g5969159711%_)))))
+                                  (_%$%g5991959937%_ _%$%g5992059940%_)))))
                         (let ()
                           (declare (not safe))
-                          (_%$%g5969059708%_ _%$%g5969159711%_)))))
+                          (_%$%g5991959937%_ _%$%g5992059940%_)))))
                 (let ()
                   (declare (not safe))
-                  (_%$%g5969059708%_ _%$%g5969159711%_)))))
+                  (_%$%g5991959937%_ _%$%g5992059940%_)))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 (let ()
                                                   (declare (not safe))
-                                                  (_%$%g5969059708%_
-                                                   _%$%g5969159711%_)))))
-                                         (__tmp157650
+                                                  (_%$%g5991959937%_
+                                                   _%$%g5992059940%_)))))
+                                         (__tmp157879
                                           (list (##unchecked-structure-ref
-                                                 _%self59653%_
-                                                 __constructor145135
+                                                 _%self59882%_
+                                                 __constructor145364
                                                  '#f
                                                  '#f)
                                                 (##unchecked-structure-ref
-                                                 _%self59653%_
-                                                 __assertion145137
+                                                 _%self59882%_
+                                                 __assertion145366
                                                  '#f
                                                  '#f)
                                                 (##unchecked-structure-ref
-                                                 _%self59653%_
-                                                 __type145136
+                                                 _%self59882%_
+                                                 __type145365
                                                  '#f
                                                  '#f))))
                                     (declare (not safe))
-                                    (_%$%g5968959756%_ __tmp157650))))
+                                    (_%$%g5991859985%_ __tmp157879))))
                               (let ()
                                 (declare (not safe))
-                                (_%$%g5965659666%_ _%$%g5965759669%_))))))
+                                (_%$%g5988559895%_ _%$%g5988659898%_))))))
                   (declare (not safe))
-                  (_%$%g5965559759%_ _%stx59654%_))))
+                  (_%$%g5988459988%_ _%stx59883%_))))
             gerbil/core/contract~TypeInfo#construction-result::apply-macro-expander)))
     (bind-specializer!
      gerbil/core/contract~TypeInfo#construction-result::apply-macro-expander
@@ -3192,10 +3192,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#default-type-constructor-info::t))
     (define gerbil/core/contract~TypeInfo#make-default-type-constructor-info
-      (lambda _%$args59528%_
+      (lambda _%$args59757%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#default-type-constructor-info::t
-               _%$args59528%_)))
+               _%$args59757%_)))
     (define gerbil/core/contract~TypeInfo#default-type-constructor-info-defaults
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#default-type-constructor-info::t
@@ -3320,10 +3320,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#type-application-info::t))
     (define gerbil/core/contract~TypeInfo#make-type-application-info
-      (lambda _%$args59525%_
+      (lambda _%$args59754%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#type-application-info::t
-               _%$args59525%_)))
+               _%$args59754%_)))
     (define gerbil/core/contract~TypeInfo#type-application-info-id
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#type-application-info::t
@@ -3389,37 +3389,37 @@
        gerbil/core/contract~TypeInfo#type-application-info::t
        'arguments))
     (define gerbil/core/contract~TypeInfo#applied-template?
-      (lambda (_%type59523%_)
+      (lambda (_%type59752%_)
         (if (##structure-instance-of?
-             _%type59523%_
+             _%type59752%_
              'gerbil/core/contract~TypeInfo#type-application-info::t)
             (##structure-instance-of?
-             (##unchecked-structure-ref _%type59523%_ '2 '#f '#f)
+             (##unchecked-structure-ref _%type59752%_ '2 '#f '#f)
              'gerbil/core/contract~TypeInfo#template-info::t)
             '#f)))
     (define gerbil/core/contract~TypeInfo#apply-type-constructor
-      (lambda (_%id59518%_ _%constructor59519%_ _%runtime59520%_ _%args59521%_)
+      (lambda (_%id59747%_ _%constructor59748%_ _%runtime59749%_ _%args59750%_)
         (if (and (##structure-ref
-                  _%constructor59519%_
+                  _%constructor59748%_
                   '5
                   gerbil/core/contract~TypeInfo#type-constructor-info::t
                   '#f)
                  (##structure-instance-of?
-                  (car _%args59521%_)
+                  (car _%args59750%_)
                   'gerbil/core/contract~TypeInfo#type-application-info::t)
-                 (eq? _%id59518%_
+                 (eq? _%id59747%_
                       (##structure-ref
-                       (car _%args59521%_)
+                       (car _%args59750%_)
                        '1
                        gerbil/core/contract~TypeInfo#type-application-info::t
                        '#f)))
-            (car _%args59521%_)
+            (car _%args59750%_)
             (##structure
              gerbil/core/contract~TypeInfo#type-application-info::t
-             _%id59518%_
-             _%constructor59519%_
-             _%runtime59520%_
-             _%args59521%_))))
+             _%id59747%_
+             _%constructor59748%_
+             _%runtime59749%_
+             _%args59750%_))))
     (define gerbil/core/contract~TypeInfo#type-application-info::apply-type-expander
       gerbil/core/contract~TypeInfo#expand-type-value)
     (bind-method!
@@ -3428,17 +3428,17 @@
      gerbil/core/contract~TypeInfo#type-application-info::apply-type-expander
      '#f)
     (define gerbil/core/contract~TypeInfo#type-application-info:::type
-      (lambda (_%self59391%_)
-        (let ((_%id59393%_
+      (lambda (_%self59620%_)
+        (let ((_%id59622%_
                (##structure-ref
-                _%self59391%_
+                _%self59620%_
                 '1
                 gerbil/core/contract~TypeInfo#type-application-info::t
                 '#f))
-              (_%law59394%_
+              (_%law59623%_
                (##structure-ref
                 (##structure-ref
-                 _%self59391%_
+                 _%self59620%_
                  '2
                  gerbil/core/contract~TypeInfo#type-application-info::t
                  '#f)
@@ -3446,79 +3446,79 @@
                 gerbil/core/contract~TypeInfo#type-constructor-info::t
                 '#f)))
           (cons 'application
-                (cons (if _%law59394%_
+                (cons (if _%law59623%_
                           (cons 'flatten
-                                (cons _%law59394%_ (cons _%id59393%_ '())))
-                          _%id59393%_)
+                                (cons _%law59623%_ (cons _%id59622%_ '())))
+                          _%id59622%_)
                       (cons (##structure-ref
-                             _%self59391%_
+                             _%self59620%_
                              '3
                              gerbil/core/contract~TypeInfo#type-application-info::t
                              '#f)
                             (##structure-ref
-                             _%self59391%_
+                             _%self59620%_
                              '4
                              gerbil/core/contract~TypeInfo#type-application-info::t
                              '#f)))))))
     (define gerbil/core/contract~TypeInfo#type-application-info:::type::specialize
-      (lambda (__klass145141 __method-table145142)
+      (lambda (__klass145370 __method-table145371)
         (if (subclass?
-             __klass145141
+             __klass145370
              gerbil/core/contract~TypeInfo#type-application-info::t)
-            (let ((__arguments145143
-                   (let ((__slot145147
-                          (class-slot-offset __klass145141 'arguments)))
-                     (if __slot145147
-                         __slot145147
-                         (error '"Unknown slot" 'arguments))))
-                  (__constructor145144
-                   (let ((__slot145148
-                          (class-slot-offset __klass145141 'constructor)))
-                     (if __slot145148
-                         __slot145148
+            (let ((__runtime145372
+                   (let ((__slot145376
+                          (class-slot-offset __klass145370 'runtime)))
+                     (if __slot145376
+                         __slot145376
+                         (error '"Unknown slot" 'runtime))))
+                  (__constructor145373
+                   (let ((__slot145377
+                          (class-slot-offset __klass145370 'constructor)))
+                     (if __slot145377
+                         __slot145377
                          (error '"Unknown slot" 'constructor))))
-                  (__id145145
-                   (let ((__slot145149 (class-slot-offset __klass145141 'id)))
-                     (if __slot145149
-                         __slot145149
-                         (error '"Unknown slot" 'id))))
-                  (__runtime145146
-                   (let ((__slot145150
-                          (class-slot-offset __klass145141 'runtime)))
-                     (if __slot145150
-                         __slot145150
-                         (error '"Unknown slot" 'runtime)))))
-              (lambda (_%self59391%_)
-                (let ((_%id59393%_
+                  (__arguments145374
+                   (let ((__slot145378
+                          (class-slot-offset __klass145370 'arguments)))
+                     (if __slot145378
+                         __slot145378
+                         (error '"Unknown slot" 'arguments))))
+                  (__id145375
+                   (let ((__slot145379 (class-slot-offset __klass145370 'id)))
+                     (if __slot145379
+                         __slot145379
+                         (error '"Unknown slot" 'id)))))
+              (lambda (_%self59620%_)
+                (let ((_%id59622%_
                        (##unchecked-structure-ref
-                        _%self59391%_
-                        __id145145
+                        _%self59620%_
+                        __id145375
                         '#f
                         '#f))
-                      (_%law59394%_
+                      (_%law59623%_
                        (##structure-ref
                         (##unchecked-structure-ref
-                         _%self59391%_
-                         __constructor145144
+                         _%self59620%_
+                         __constructor145373
                          '#f
                          '#f)
                         '5
                         gerbil/core/contract~TypeInfo#type-constructor-info::t
                         '#f)))
                   (cons 'application
-                        (cons (if _%law59394%_
+                        (cons (if _%law59623%_
                                   (cons 'flatten
-                                        (cons _%law59394%_
-                                              (cons _%id59393%_ '())))
-                                  _%id59393%_)
+                                        (cons _%law59623%_
+                                              (cons _%id59622%_ '())))
+                                  _%id59622%_)
                               (cons (##unchecked-structure-ref
-                                     _%self59391%_
-                                     __runtime145146
+                                     _%self59620%_
+                                     __runtime145372
                                      '#f
                                      '#f)
                                     (##unchecked-structure-ref
-                                     _%self59391%_
-                                     __arguments145143
+                                     _%self59620%_
+                                     __arguments145374
                                      '#f
                                      '#f)))))))
             gerbil/core/contract~TypeInfo#type-application-info:::type)))
@@ -3531,51 +3531,51 @@
      gerbil/core/contract~TypeInfo#type-application-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#type-application-info:::type-operation-rules
-      (lambda (_%self59261%_)
-        (let ((_%family59263%_
+      (lambda (_%self59490%_)
+        (let ((_%family59492%_
                (##structure-ref
-                _%self59261%_
+                _%self59490%_
                 '1
                 gerbil/core/contract~TypeInfo#type-application-info::t
                 '#f)))
-          (map (lambda (_%op59265%_)
-                 (let ((_%value59267%_
+          (map (lambda (_%op59494%_)
+                 (let ((_%value59496%_
                         (##structure-ref
-                         _%op59265%_
+                         _%op59494%_
                          '4
                          gerbil/core/contract~TypeInfo#type-operation::t
                          '#f)))
                    (cons (##structure-ref
-                          _%op59265%_
+                          _%op59494%_
                           '1
                           gerbil/core/contract~TypeInfo#type-operation::t
                           '#f)
-                         (cons (if _%value59267%_ 'call-argument 'call-result)
+                         (cons (if _%value59496%_ 'call-argument 'call-result)
                                (cons (##structure-ref
-                                      _%op59265%_
+                                      _%op59494%_
                                       '2
                                       gerbil/core/contract~TypeInfo#type-operation::t
                                       '#f)
                                      (cons 'component
-                                           (cons _%family59263%_
+                                           (cons _%family59492%_
                                                  (cons (##structure-ref
-                                                        _%op59265%_
+                                                        _%op59494%_
                                                         '3
                                                         gerbil/core/contract~TypeInfo#type-operation::t
                                                         '#f)
                                                        (cons (##structure-ref
-                                                              _%op59265%_
+                                                              _%op59494%_
                                                               '5
                                                               gerbil/core/contract~TypeInfo#type-operation::t
                                                               '#f)
-                                                             (if _%value59267%_
+                                                             (if _%value59496%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                         (cons _%value59267%_ '())
+                         (cons _%value59496%_ '())
                          '()))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                (##structure-ref
                 (##structure-ref
-                 _%self59261%_
+                 _%self59490%_
                  '2
                  gerbil/core/contract~TypeInfo#type-application-info::t
                  '#f)
@@ -3583,69 +3583,69 @@
                 gerbil/core/contract~TypeInfo#type-constructor-info::t
                 '#f)))))
     (define gerbil/core/contract~TypeInfo#type-application-info:::type-operation-rules::specialize
-      (lambda (__klass145151 __method-table145152)
+      (lambda (__klass145380 __method-table145381)
         (if (subclass?
-             __klass145151
+             __klass145380
              gerbil/core/contract~TypeInfo#type-application-info::t)
-            (let ((__constructor145153
-                   (let ((__slot145155
-                          (class-slot-offset __klass145151 'constructor)))
-                     (if __slot145155
-                         __slot145155
+            (let ((__constructor145382
+                   (let ((__slot145384
+                          (class-slot-offset __klass145380 'constructor)))
+                     (if __slot145384
+                         __slot145384
                          (error '"Unknown slot" 'constructor))))
-                  (__id145154
-                   (let ((__slot145156 (class-slot-offset __klass145151 'id)))
-                     (if __slot145156
-                         __slot145156
+                  (__id145383
+                   (let ((__slot145385 (class-slot-offset __klass145380 'id)))
+                     (if __slot145385
+                         __slot145385
                          (error '"Unknown slot" 'id)))))
-              (lambda (_%self59261%_)
-                (let ((_%family59263%_
+              (lambda (_%self59490%_)
+                (let ((_%family59492%_
                        (##unchecked-structure-ref
-                        _%self59261%_
-                        __id145154
+                        _%self59490%_
+                        __id145383
                         '#f
                         '#f)))
-                  (map (lambda (_%op59265%_)
-                         (let ((_%value59267%_
+                  (map (lambda (_%op59494%_)
+                         (let ((_%value59496%_
                                 (##structure-ref
-                                 _%op59265%_
+                                 _%op59494%_
                                  '4
                                  gerbil/core/contract~TypeInfo#type-operation::t
                                  '#f)))
                            (cons (##structure-ref
-                                  _%op59265%_
+                                  _%op59494%_
                                   '1
                                   gerbil/core/contract~TypeInfo#type-operation::t
                                   '#f)
-                                 (cons (if _%value59267%_
+                                 (cons (if _%value59496%_
                                            'call-argument
                                            'call-result)
                                        (cons (##structure-ref
-                                              _%op59265%_
+                                              _%op59494%_
                                               '2
                                               gerbil/core/contract~TypeInfo#type-operation::t
                                               '#f)
                                              (cons 'component
-                                                   (cons _%family59263%_
+                                                   (cons _%family59492%_
                                                          (cons (##structure-ref
-                                                                _%op59265%_
+                                                                _%op59494%_
                                                                 '3
                                                                 gerbil/core/contract~TypeInfo#type-operation::t
                                                                 '#f)
                                                                (cons (##structure-ref
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                              _%op59265%_
+                              _%op59494%_
                               '5
                               gerbil/core/contract~TypeInfo#type-operation::t
                               '#f)
-                             (if _%value59267%_
-                                 (cons _%value59267%_ '())
+                             (if _%value59496%_
+                                 (cons _%value59496%_ '())
                                  '()))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                        (##structure-ref
                         (##unchecked-structure-ref
-                         _%self59261%_
-                         __constructor145153
+                         _%self59490%_
+                         __constructor145382
                          '#f
                          '#f)
                         '6
@@ -3661,30 +3661,30 @@
      gerbil/core/contract~TypeInfo#type-application-info:::type-operation-rules
      '#f)
     (define gerbil/core/contract~TypeInfo#type-application-info:::runtime-type
-      (lambda (_%self59137%_)
+      (lambda (_%self59366%_)
         (call-method
          (##structure-ref
-          _%self59137%_
+          _%self59366%_
           '3
           gerbil/core/contract~TypeInfo#type-application-info::t
           '#f)
          ':runtime-type)))
     (define gerbil/core/contract~TypeInfo#type-application-info:::runtime-type::specialize
-      (lambda (__klass145157 __method-table145158)
+      (lambda (__klass145386 __method-table145387)
         (if (subclass?
-             __klass145157
+             __klass145386
              gerbil/core/contract~TypeInfo#type-application-info::t)
-            (let ((__runtime145159
-                   (let ((__slot145160
-                          (class-slot-offset __klass145157 'runtime)))
-                     (if __slot145160
-                         __slot145160
+            (let ((__runtime145388
+                   (let ((__slot145389
+                          (class-slot-offset __klass145386 'runtime)))
+                     (if __slot145389
+                         __slot145389
                          (error '"Unknown slot" 'runtime)))))
-              (lambda (_%self59137%_)
+              (lambda (_%self59366%_)
                 (call-method
                  (##unchecked-structure-ref
-                  _%self59137%_
-                  __runtime145159
+                  _%self59366%_
+                  __runtime145388
                   '#f
                   '#f)
                  ':runtime-type)))
@@ -3698,11 +3698,11 @@
      gerbil/core/contract~TypeInfo#type-application-info:::runtime-type
      '#f)
     (define gerbil/core/contract~TypeInfo#type-application-info:::repr
-      (lambda (_%self59009%_)
-        (let ((_%name59011%_
+      (lambda (_%self59238%_)
+        (let ((_%name59240%_
                (##structure-ref
                 (##structure-ref
-                 _%self59009%_
+                 _%self59238%_
                  '2
                  gerbil/core/contract~TypeInfo#type-application-info::t
                  '#f)
@@ -3711,77 +3711,77 @@
                 '#f)))
           (cons '%#call
                 (cons (cons '%#ref
-                            (cons gerbil/core/contract~TypeInfo#_g157651_ '()))
+                            (cons gerbil/core/contract~TypeInfo#_g157880_ '()))
                       (cons (cons '%#quote
                                   (cons (##structure-ref
-                                         _%self59009%_
+                                         _%self59238%_
                                          '1
                                          gerbil/core/contract~TypeInfo#type-application-info::t
                                          '#f)
                                         '()))
                             (cons (cons '%#call
                                         (cons (cons '%#ref
-                                                    (cons gerbil/core/contract~TypeInfo#_g157652_
+                                                    (cons gerbil/core/contract~TypeInfo#_g157881_
                                                           '()))
                                               (cons (cons '%#quote-syntax
-                                                          (cons _%name59011%_
+                                                          (cons _%name59240%_
                                                                 '()))
                                                     '())))
                                   (cons (call-method
                                          (##structure-ref
-                                          _%self59009%_
+                                          _%self59238%_
                                           '3
                                           gerbil/core/contract~TypeInfo#type-application-info::t
                                           '#f)
                                          ':repr)
                                         (cons (cons '%#call
                                                     (cons (cons '%#ref
-                                                                (cons gerbil/core/contract~TypeInfo#_g157653_
+                                                                (cons gerbil/core/contract~TypeInfo#_g157882_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                               '()))
-                  (map (lambda (_%type59013%_)
-                         (call-method _%type59013%_ ':repr))
+                  (map (lambda (_%type59242%_)
+                         (call-method _%type59242%_ ':repr))
                        (##structure-ref
-                        _%self59009%_
+                        _%self59238%_
                         '4
                         gerbil/core/contract~TypeInfo#type-application-info::t
                         '#f))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                               '())))))))))
     (define gerbil/core/contract~TypeInfo#type-application-info:::repr::specialize
-      (lambda (__klass145161 __method-table145162)
+      (lambda (__klass145390 __method-table145391)
         (if (subclass?
-             __klass145161
+             __klass145390
              gerbil/core/contract~TypeInfo#type-application-info::t)
-            (let ((__arguments145163
-                   (let ((__slot145167
-                          (class-slot-offset __klass145161 'arguments)))
-                     (if __slot145167
-                         __slot145167
-                         (error '"Unknown slot" 'arguments))))
-                  (__constructor145164
-                   (let ((__slot145168
-                          (class-slot-offset __klass145161 'constructor)))
-                     (if __slot145168
-                         __slot145168
+            (let ((__runtime145392
+                   (let ((__slot145396
+                          (class-slot-offset __klass145390 'runtime)))
+                     (if __slot145396
+                         __slot145396
+                         (error '"Unknown slot" 'runtime))))
+                  (__constructor145393
+                   (let ((__slot145397
+                          (class-slot-offset __klass145390 'constructor)))
+                     (if __slot145397
+                         __slot145397
                          (error '"Unknown slot" 'constructor))))
-                  (__id145165
-                   (let ((__slot145169 (class-slot-offset __klass145161 'id)))
-                     (if __slot145169
-                         __slot145169
-                         (error '"Unknown slot" 'id))))
-                  (__runtime145166
-                   (let ((__slot145170
-                          (class-slot-offset __klass145161 'runtime)))
-                     (if __slot145170
-                         __slot145170
-                         (error '"Unknown slot" 'runtime)))))
-              (lambda (_%self59009%_)
-                (let ((_%name59011%_
+                  (__arguments145394
+                   (let ((__slot145398
+                          (class-slot-offset __klass145390 'arguments)))
+                     (if __slot145398
+                         __slot145398
+                         (error '"Unknown slot" 'arguments))))
+                  (__id145395
+                   (let ((__slot145399 (class-slot-offset __klass145390 'id)))
+                     (if __slot145399
+                         __slot145399
+                         (error '"Unknown slot" 'id)))))
+              (lambda (_%self59238%_)
+                (let ((_%name59240%_
                        (##structure-ref
                         (##unchecked-structure-ref
-                         _%self59009%_
-                         __constructor145164
+                         _%self59238%_
+                         __constructor145393
                          '#f
                          '#f)
                         '1
@@ -3789,39 +3789,39 @@
                         '#f)))
                   (cons '%#call
                         (cons (cons '%#ref
-                                    (cons gerbil/core/contract~TypeInfo#_g157651_
+                                    (cons gerbil/core/contract~TypeInfo#_g157880_
                                           '()))
                               (cons (cons '%#quote
                                           (cons (##unchecked-structure-ref
-                                                 _%self59009%_
-                                                 __id145165
+                                                 _%self59238%_
+                                                 __id145395
                                                  '#f
                                                  '#f)
                                                 '()))
                                     (cons (cons '%#call
                                                 (cons (cons '%#ref
-                                                            (cons gerbil/core/contract~TypeInfo#_g157652_
+                                                            (cons gerbil/core/contract~TypeInfo#_g157881_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '()))
-              (cons (cons '%#quote-syntax (cons _%name59011%_ '())) '())))
+              (cons (cons '%#quote-syntax (cons _%name59240%_ '())) '())))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                           (cons (call-method
                                                  (##unchecked-structure-ref
-                                                  _%self59009%_
-                                                  __runtime145166
+                                                  _%self59238%_
+                                                  __runtime145392
                                                   '#f
                                                   '#f)
                                                  ':repr)
                                                 (cons (cons '%#call
                                                             (cons (cons '%#ref
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                                (cons gerbil/core/contract~TypeInfo#_g157653_
+                                (cons gerbil/core/contract~TypeInfo#_g157882_
                                       '()))
-                          (map (lambda (_%type59013%_)
-                                 (call-method _%type59013%_ ':repr))
+                          (map (lambda (_%type59242%_)
+                                 (call-method _%type59242%_ ':repr))
                                (##unchecked-structure-ref
-                                _%self59009%_
-                                __arguments145163
+                                _%self59238%_
+                                __arguments145394
                                 '#f
                                 '#f))))
               '())))))))))
@@ -3836,18 +3836,18 @@
      gerbil/core/contract~TypeInfo#type-application-info:::repr
      '#f)
     (define gerbil/core/contract~TypeInfo#type-application-info:::type-initializer
-      (lambda (_%self58885%_) (call-method _%self58885%_ ':repr)))
+      (lambda (_%self59114%_) (call-method _%self59114%_ ':repr)))
     (define gerbil/core/contract~TypeInfo#type-application-info:::type-initializer::specialize
-      (lambda (__klass145171 __method-table145172)
-        (let ((__:repr145173
+      (lambda (__klass145400 __method-table145401)
+        (let ((__:repr145402
                (make-promise
                 (lambda ()
-                  (let ((__method145174
-                         (symbolic-table-ref __method-table145172 ':repr '#f)))
-                    (if __method145174
-                        __method145174
+                  (let ((__method145403
+                         (symbolic-table-ref __method-table145401 ':repr '#f)))
+                    (if __method145403
+                        __method145403
                         (error '"Missing method" ':repr)))))))
-          (lambda (_%self58885%_) ((force __:repr145173) _%self58885%_)))))
+          (lambda (_%self59114%_) ((force __:repr145402) _%self59114%_)))))
     (bind-specializer!
      gerbil/core/contract~TypeInfo#type-application-info:::type-initializer
      gerbil/core/contract~TypeInfo#type-application-info:::type-initializer::specialize)
@@ -3857,398 +3857,398 @@
      gerbil/core/contract~TypeInfo#type-application-info:::type-initializer
      '#f)
     (define gerbil/core/contract~TypeInfo#runtime-type-info:::same-type?
-      (lambda (_%self58760%_ _%other58761%_)
+      (lambda (_%self58989%_ _%other58990%_)
         (gerbil/core/contract~TypeInfo#same-type?
-         _%self58760%_
-         _%other58761%_)))
+         _%self58989%_
+         _%other58990%_)))
     (bind-method!
      gerbil/core/mop~MOP-2#runtime-type-info::t
      ':same-type?
      gerbil/core/contract~TypeInfo#runtime-type-info:::same-type?
      '#f)
     (define gerbil/core/contract~TypeInfo#type-application-info:::same-type?
-      (lambda (_%self58635%_ _%other58636%_)
+      (lambda (_%self58864%_ _%other58865%_)
         (gerbil/core/contract~TypeInfo#same-type?
-         _%self58635%_
-         _%other58636%_)))
+         _%self58864%_
+         _%other58865%_)))
     (bind-method!
      gerbil/core/contract~TypeInfo#type-application-info::t
      ':same-type?
      gerbil/core/contract~TypeInfo#type-application-info:::same-type?
      '#f)
     (define gerbil/core/contract~TypeInfo#same-type?
-      (lambda (_%left58479%_ _%right58480%_)
-        (letrec ((_%same-syntax?58482%_
-                  (lambda (_%a58507%_ _%b58508%_)
-                    (if (gx#identifier? _%a58507%_)
-                        (if (gx#identifier? _%b58508%_)
-                            (gx#free-identifier=? _%a58507%_ _%b58508%_)
+      (lambda (_%left58708%_ _%right58709%_)
+        (letrec ((_%same-syntax?58711%_
+                  (lambda (_%a58736%_ _%b58737%_)
+                    (if (gx#identifier? _%a58736%_)
+                        (if (gx#identifier? _%b58737%_)
+                            (gx#free-identifier=? _%a58736%_ _%b58737%_)
                             '#f)
-                        (if (gx#stx-pair? _%a58507%_)
-                            (if (gx#stx-pair? _%b58508%_)
-                                (if (let ((__tmp157655 (gx#stx-car _%a58507%_))
-                                          (__tmp157654
-                                           (gx#stx-car _%b58508%_)))
+                        (if (gx#stx-pair? _%a58736%_)
+                            (if (gx#stx-pair? _%b58737%_)
+                                (if (let ((__tmp157884 (gx#stx-car _%a58736%_))
+                                          (__tmp157883
+                                           (gx#stx-car _%b58737%_)))
                                       (declare (not safe))
-                                      (_%same-syntax?58482%_
-                                       __tmp157655
-                                       __tmp157654))
-                                    (let ((__tmp157657 (gx#stx-cdr _%a58507%_))
-                                          (__tmp157656
-                                           (gx#stx-cdr _%b58508%_)))
+                                      (_%same-syntax?58711%_
+                                       __tmp157884
+                                       __tmp157883))
+                                    (let ((__tmp157886 (gx#stx-cdr _%a58736%_))
+                                          (__tmp157885
+                                           (gx#stx-cdr _%b58737%_)))
                                       (declare (not safe))
-                                      (_%same-syntax?58482%_
-                                       __tmp157657
-                                       __tmp157656))
+                                      (_%same-syntax?58711%_
+                                       __tmp157886
+                                       __tmp157885))
                                     '#f)
                                 '#f)
-                            (equal? (gx#stx-e _%a58507%_)
-                                    (gx#stx-e _%b58508%_)))))))
-          (let ((_%$e58484%_ (eq? _%left58479%_ _%right58480%_)))
-            (if _%$e58484%_
-                _%$e58484%_
-                (let ((_%$e58487%_
+                            (equal? (gx#stx-e _%a58736%_)
+                                    (gx#stx-e _%b58737%_)))))))
+          (let ((_%$e58713%_ (eq? _%left58708%_ _%right58709%_)))
+            (if _%$e58713%_
+                _%$e58713%_
+                (let ((_%$e58716%_
                        (if (##structure-instance-of?
-                            _%left58479%_
+                            _%left58708%_
                             'gerbil/core/contract~TypeInfo#type-application-info::t)
                            (if (##structure-instance-of?
-                                _%right58480%_
+                                _%right58709%_
                                 'gerbil/core/contract~TypeInfo#type-application-info::t)
                                (if (eq? (##unchecked-structure-ref
-                                         _%left58479%_
+                                         _%left58708%_
                                          '1
                                          '#f
                                          '#f)
                                         (##unchecked-structure-ref
-                                         _%right58480%_
+                                         _%right58709%_
                                          '1
                                          '#f
                                          '#f))
                                    (andmap gerbil/core/contract~TypeInfo#same-type?
                                            (##unchecked-structure-ref
-                                            _%left58479%_
+                                            _%left58708%_
                                             '4
                                             '#f
                                             '#f)
                                            (##unchecked-structure-ref
-                                            _%right58480%_
+                                            _%right58709%_
                                             '4
                                             '#f
                                             '#f))
                                    '#f)
                                '#f)
                            '#f)))
-                  (if _%$e58487%_
-                      _%$e58487%_
-                      (let ((_%$e58490%_
+                  (if _%$e58716%_
+                      _%$e58716%_
+                      (let ((_%$e58719%_
                              (if (let ()
                                    (declare (not safe))
                                    (class-instance?
                                     gerbil/core/mop~MOP-2#runtime-type-info::t
-                                    _%left58479%_))
+                                    _%left58708%_))
                                  (if (let ()
                                        (declare (not safe))
                                        (class-instance?
                                         gerbil/core/mop~MOP-2#runtime-type-info::t
-                                        _%right58480%_))
-                                     (eq? (let ((__obj157414 _%left58479%_))
+                                        _%right58709%_))
+                                     (eq? (let ((__obj157643 _%left58708%_))
                                             (if (##structure-direct-instance-of?
-                                                 __obj157414
+                                                 __obj157643
                                                  'gerbil/core#runtime-type-info::t)
                                                 (##unchecked-structure-ref
-                                                 __obj157414
+                                                 __obj157643
                                                  '1
                                                  '#f
                                                  '#f)
                                                 (unchecked-slot-ref
-                                                 __obj157414
+                                                 __obj157643
                                                  'id)))
-                                          (let ((__obj157415 _%right58480%_))
+                                          (let ((__obj157644 _%right58709%_))
                                             (if (##structure-direct-instance-of?
-                                                 __obj157415
+                                                 __obj157644
                                                  'gerbil/core#runtime-type-info::t)
                                                 (##unchecked-structure-ref
-                                                 __obj157415
+                                                 __obj157644
                                                  '1
                                                  '#f
                                                  '#f)
                                                 (unchecked-slot-ref
-                                                 __obj157415
+                                                 __obj157644
                                                  'id))))
                                      '#f)
                                  '#f)))
-                        (if _%$e58490%_
-                            _%$e58490%_
-                            (let ((_%$e58493%_
+                        (if _%$e58719%_
+                            _%$e58719%_
+                            (let ((_%$e58722%_
                                    (if (let ()
                                          (declare (not safe))
                                          (class-instance?
                                           gerbil/core/contract~TypeInfo#fn-type-info::t
-                                          _%left58479%_))
+                                          _%left58708%_))
                                        (if (let ()
                                              (declare (not safe))
                                              (class-instance?
                                               gerbil/core/contract~TypeInfo#fn-type-info::t
-                                              _%right58480%_))
-                                           (let ((__tmp157659
+                                              _%right58709%_))
+                                           (let ((__tmp157888
                                                   (gerbil/core/contract~TypeInfo#signature-arms-syntax__%
-                                                   _%left58479%_
+                                                   _%left58708%_
                                                    '#f))
-                                                 (__tmp157658
+                                                 (__tmp157887
                                                   (gerbil/core/contract~TypeInfo#signature-arms-syntax__%
-                                                   _%right58480%_
+                                                   _%right58709%_
                                                    '#f)))
                                              (declare (not safe))
-                                             (_%same-syntax?58482%_
-                                              __tmp157659
-                                              __tmp157658))
+                                             (_%same-syntax?58711%_
+                                              __tmp157888
+                                              __tmp157887))
                                            '#f)
                                        '#f)))
-                              (if _%$e58493%_
-                                  _%$e58493%_
-                                  (let ((_%$e58499%_
+                              (if _%$e58722%_
+                                  _%$e58722%_
+                                  (let ((_%$e58728%_
                                          (if (let ()
                                                (declare (not safe))
                                                (class-instance?
                                                 gerbil/core/contract~TypeInfo#values-type-info::t
-                                                _%left58479%_))
+                                                _%left58708%_))
                                              (if (let ()
                                                    (declare (not safe))
                                                    (class-instance?
                                                     gerbil/core/contract~TypeInfo#values-type-info::t
-                                                    _%right58480%_))
-                                                 (let ((_%a58496%_
-                                                        (let ((__obj157416
-                                                               _%left58479%_))
+                                                    _%right58709%_))
+                                                 (let ((_%a58725%_
+                                                        (let ((__obj157645
+                                                               _%left58708%_))
                                                           (if (##structure-direct-instance-of?
-                                                               __obj157416
+                                                               __obj157645
                                                                'gerbil/core/contract~TypeInfo#values-type-info::t)
                                                               (##unchecked-structure-ref
-                                                               __obj157416
+                                                               __obj157645
                                                                '1
                                                                '#f
                                                                '#f)
                                                               (unchecked-slot-ref
-                                                               __obj157416
+                                                               __obj157645
                                                                'components))))
-                                                       (_%b58497%_
-                                                        (let ((__obj157417
-                                                               _%right58480%_))
+                                                       (_%b58726%_
+                                                        (let ((__obj157646
+                                                               _%right58709%_))
                                                           (if (##structure-direct-instance-of?
-                                                               __obj157417
+                                                               __obj157646
                                                                'gerbil/core/contract~TypeInfo#values-type-info::t)
                                                               (##unchecked-structure-ref
-                                                               __obj157417
+                                                               __obj157646
                                                                '1
                                                                '#f
                                                                '#f)
                                                               (unchecked-slot-ref
-                                                               __obj157417
+                                                               __obj157646
                                                                'components)))))
-                                                   (if (##fx= (length _%a58496%_)
-                                                              (length _%b58497%_))
+                                                   (if (##fx= (length _%a58725%_)
+                                                              (length _%b58726%_))
                                                        (andmap gerbil/core/contract~TypeInfo#same-type?
-                                                               _%a58496%_
-                                                               _%b58497%_)
+                                                               _%a58725%_
+                                                               _%b58726%_)
                                                        '#f))
                                                  '#f)
                                              '#f)))
-                                    (if _%$e58499%_
-                                        _%$e58499%_
+                                    (if _%$e58728%_
+                                        _%$e58728%_
                                         (if (let ()
                                               (declare (not safe))
                                               (class-instance?
                                                gerbil/core/contract~TypeInfo#union-type-info::t
-                                               _%left58479%_))
+                                               _%left58708%_))
                                             (if (let ()
                                                   (declare (not safe))
                                                   (class-instance?
                                                    gerbil/core/contract~TypeInfo#union-type-info::t
-                                                   _%right58480%_))
-                                                (let ((_%a58502%_
-                                                       (let ((__obj157418
-                                                              _%left58479%_))
+                                                   _%right58709%_))
+                                                (let ((_%a58731%_
+                                                       (let ((__obj157647
+                                                              _%left58708%_))
                                                          (if (##structure-direct-instance-of?
-                                                              __obj157418
+                                                              __obj157647
                                                               'gerbil/core/contract~TypeInfo#union-type-info::t)
                                                              (##unchecked-structure-ref
-                                                              __obj157418
+                                                              __obj157647
                                                               '1
                                                               '#f
                                                               '#f)
                                                              (unchecked-slot-ref
-                                                              __obj157418
+                                                              __obj157647
                                                               'members))))
-                                                      (_%b58503%_
-                                                       (let ((__obj157419
-                                                              _%right58480%_))
+                                                      (_%b58732%_
+                                                       (let ((__obj157648
+                                                              _%right58709%_))
                                                          (if (##structure-direct-instance-of?
-                                                              __obj157419
+                                                              __obj157648
                                                               'gerbil/core/contract~TypeInfo#union-type-info::t)
                                                              (##unchecked-structure-ref
-                                                              __obj157419
+                                                              __obj157648
                                                               '1
                                                               '#f
                                                               '#f)
                                                              (unchecked-slot-ref
-                                                              __obj157419
+                                                              __obj157648
                                                               'members)))))
-                                                  (if (##fx= (length _%a58502%_)
-                                                             (length _%b58503%_))
-                                                      (andmap (lambda (_%t58505%_)
-                                                                (member _%t58505%_
+                                                  (if (##fx= (length _%a58731%_)
+                                                             (length _%b58732%_))
+                                                      (andmap (lambda (_%t58734%_)
+                                                                (member _%t58734%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                                _%b58503%_
+                                _%b58732%_
                                 gerbil/core/contract~TypeInfo#same-type?))
-                      _%a58502%_)
+                      _%a58731%_)
               '#f))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                 '#f)
                                             '#f))))))))))))))
     (define gerbil/core/contract~TypeInfo#union-of
-      (lambda (_%types58464%_)
+      (lambda (_%types58693%_)
         (##call-with-current-continuation
-         (lambda (_%return58466%_)
-           (letrec ((_%add58468%_
-                     (lambda (_%type58472%_ _%members58473%_)
+         (lambda (_%return58695%_)
+           (letrec ((_%add58697%_
+                     (lambda (_%type58701%_ _%members58702%_)
                        (if (let ()
                              (declare (not safe))
                              (class-instance?
                               gerbil/core/contract~TypeInfo#union-type-info::t
-                              _%type58472%_))
-                           (foldl _%add58468%_
-                                  _%members58473%_
-                                  (let ((__obj157421 _%type58472%_))
+                              _%type58701%_))
+                           (foldl _%add58697%_
+                                  _%members58702%_
+                                  (let ((__obj157650 _%type58701%_))
                                     (if (##structure-direct-instance-of?
-                                         __obj157421
+                                         __obj157650
                                          'gerbil/core/contract~TypeInfo#union-type-info::t)
                                         (##unchecked-structure-ref
-                                         __obj157421
+                                         __obj157650
                                          '1
                                          '#f
                                          '#f)
                                         (unchecked-slot-ref
-                                         __obj157421
+                                         __obj157650
                                          'members))))
                            (if (and (let ()
                                       (declare (not safe))
                                       (class-instance?
                                        gerbil/core/mop~MOP-2#class-type-info::t
-                                       _%type58472%_))
-                                    (eq? (let ((__obj157420 _%type58472%_))
+                                       _%type58701%_))
+                                    (eq? (let ((__obj157649 _%type58701%_))
                                            (if (##structure-direct-instance-of?
-                                                __obj157420
+                                                __obj157649
                                                 'gerbil/core#class-type-info::t)
                                                (##unchecked-structure-ref
-                                                __obj157420
+                                                __obj157649
                                                 '2
                                                 '#f
                                                 '#f)
                                                (unchecked-slot-ref
-                                                __obj157420
+                                                __obj157649
                                                 'id)))
                                          't))
-                               (_%return58466%_ _%type58472%_)
-                               (if (member _%type58472%_
-                                           _%members58473%_
+                               (_%return58695%_ _%type58701%_)
+                               (if (member _%type58701%_
+                                           _%members58702%_
                                            gerbil/core/contract~TypeInfo#same-type?)
-                                   _%members58473%_
-                                   (cons _%type58472%_ _%members58473%_)))))))
-             (let ((_%members58470%_ (foldl _%add58468%_ '() _%types58464%_)))
-               (if (and (pair? _%members58470%_)
-                        (null? (##cdr _%members58470%_)))
-                   (##car _%members58470%_)
-                   (let ((__obj157422
+                                   _%members58702%_
+                                   (cons _%type58701%_ _%members58702%_)))))))
+             (let ((_%members58699%_ (foldl _%add58697%_ '() _%types58693%_)))
+               (if (and (pair? _%members58699%_)
+                        (null? (##cdr _%members58699%_)))
+                   (##car _%members58699%_)
+                   (let ((__obj157651
                           (##structure
                            gerbil/core/contract~TypeInfo#union-type-info::t
                            '#f)))
                      (##unchecked-structure-set!
-                      __obj157422
-                      (reverse! _%members58470%_)
+                      __obj157651
+                      (reverse! _%members58699%_)
                       '1
                       '#f
                       '#f)
-                     __obj157422))))))))
+                     __obj157651))))))))
     (define gerbil/core/contract~TypeInfo#nullable-base-type
-      (lambda (_%type58453%_)
+      (lambda (_%type58682%_)
         (if (let ()
               (declare (not safe))
               (class-instance?
                gerbil/core/contract~TypeInfo#union-type-info::t
-               _%type58453%_))
-            (let* ((_%members58455%_
-                    (let ((__obj157423 _%type58453%_))
+               _%type58682%_))
+            (let* ((_%members58684%_
+                    (let ((__obj157652 _%type58682%_))
                       (if (##structure-direct-instance-of?
-                           __obj157423
+                           __obj157652
                            'gerbil/core/contract~TypeInfo#union-type-info::t)
-                          (##unchecked-structure-ref __obj157423 '1 '#f '#f)
-                          (unchecked-slot-ref __obj157423 'members))))
-                   (_%$%false-type5845658460%_
-                    (find (lambda (_%member58458%_)
+                          (##unchecked-structure-ref __obj157652 '1 '#f '#f)
+                          (unchecked-slot-ref __obj157652 'members))))
+                   (_%$%false-type5868558689%_
+                    (find (lambda (_%member58687%_)
                             (if (let ()
                                   (declare (not safe))
                                   (class-instance?
                                    gerbil/core/mop~MOP-2#class-type-info::t
-                                   _%member58458%_))
-                                (eq? (let ((__obj157424 _%member58458%_))
+                                   _%member58687%_))
+                                (eq? (let ((__obj157653 _%member58687%_))
                                        (if (##structure-direct-instance-of?
-                                            __obj157424
+                                            __obj157653
                                             'gerbil/core#class-type-info::t)
                                            (##unchecked-structure-ref
-                                            __obj157424
+                                            __obj157653
                                             '2
                                             '#f
                                             '#f)
                                            (unchecked-slot-ref
-                                            __obj157424
+                                            __obj157653
                                             'id)))
                                      'false)
                                 '#f))
-                          _%members58455%_)))
-              (if _%$%false-type5845658460%_
-                  (let ((_%false-type58462%_ _%$%false-type5845658460%_))
+                          _%members58684%_)))
+              (if _%$%false-type5868558689%_
+                  (let ((_%false-type58691%_ _%$%false-type5868558689%_))
                     (gerbil/core/contract~TypeInfo#union-of
-                     (remq _%false-type58462%_ _%members58455%_)))
+                     (remq _%false-type58691%_ _%members58684%_)))
                   '#f))
             '#f)))
     (define gerbil/core/contract~TypeInfo#union-type-info:::type
-      (lambda (_%self58445%_)
-        (let ((_%$e58447%_
+      (lambda (_%self58674%_)
+        (let ((_%$e58676%_
                (gerbil/core/contract~TypeInfo#nullable-base-type
-                _%self58445%_)))
-          (if _%$e58447%_
-              (cons 'nullable (cons _%$e58447%_ '()))
+                _%self58674%_)))
+          (if _%$e58676%_
+              (cons 'nullable (cons _%$e58676%_ '()))
               (cons 'union
-                    (let ((__obj157425 _%self58445%_))
+                    (let ((__obj157654 _%self58674%_))
                       (if (##structure-direct-instance-of?
-                           __obj157425
+                           __obj157654
                            'gerbil/core/contract~TypeInfo#union-type-info::t)
-                          (##unchecked-structure-ref __obj157425 '1 '#f '#f)
+                          (##unchecked-structure-ref __obj157654 '1 '#f '#f)
                           (class-slot-ref
                            gerbil/core/contract~TypeInfo#union-type-info::t
-                           __obj157425
+                           __obj157654
                            'members))))))))
     (define gerbil/core/contract~TypeInfo#union-type-info:::type::specialize
-      (lambda (__klass145175 __method-table145176)
+      (lambda (__klass145404 __method-table145405)
         (if (subclass?
-             __klass145175
+             __klass145404
              gerbil/core/contract~TypeInfo#union-type-info::t)
-            (let ((__members145177
-                   (let ((__slot145178
-                          (class-slot-offset __klass145175 'members)))
-                     (if __slot145178
-                         __slot145178
+            (let ((__members145406
+                   (let ((__slot145407
+                          (class-slot-offset __klass145404 'members)))
+                     (if __slot145407
+                         __slot145407
                          (error '"Unknown slot" 'members)))))
-              (lambda (_%self58445%_)
-                (let ((_%$e58447%_
+              (lambda (_%self58674%_)
+                (let ((_%$e58676%_
                        (gerbil/core/contract~TypeInfo#nullable-base-type
-                        _%self58445%_)))
-                  (if _%$e58447%_
-                      (cons 'nullable (cons _%$e58447%_ '()))
+                        _%self58674%_)))
+                  (if _%$e58676%_
+                      (cons 'nullable (cons _%$e58676%_ '()))
                       (cons 'union
                             (##unchecked-structure-ref
-                             _%self58445%_
-                             __members145177
+                             _%self58674%_
+                             __members145406
                              '#f
                              '#f))))))
             gerbil/core/contract~TypeInfo#union-type-info:::type)))
@@ -4261,59 +4261,59 @@
      gerbil/core/contract~TypeInfo#union-type-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#union-type-info:::repr
-      (lambda (_%self58319%_)
+      (lambda (_%self58548%_)
         (cons '%#call
               (cons (cons '%#ref
-                          (cons gerbil/core/contract~TypeInfo#_g157660_ '()))
+                          (cons gerbil/core/contract~TypeInfo#_g157889_ '()))
                     (cons (cons '%#call
                                 (cons (cons '%#ref
-                                            (cons gerbil/core/contract~TypeInfo#_g157661_
+                                            (cons gerbil/core/contract~TypeInfo#_g157890_
                                                   '()))
-                                      (map (lambda (_%type58321%_)
+                                      (map (lambda (_%type58550%_)
                                              (call-method
-                                              _%type58321%_
+                                              _%type58550%_
                                               ':repr))
-                                           (let ((__obj157426 _%self58319%_))
+                                           (let ((__obj157655 _%self58548%_))
                                              (if (##structure-direct-instance-of?
-                                                  __obj157426
+                                                  __obj157655
                                                   'gerbil/core/contract~TypeInfo#union-type-info::t)
                                                  (##unchecked-structure-ref
-                                                  __obj157426
+                                                  __obj157655
                                                   '1
                                                   '#f
                                                   '#f)
                                                  (class-slot-ref
                                                   gerbil/core/contract~TypeInfo#union-type-info::t
-                                                  __obj157426
+                                                  __obj157655
                                                   'members))))))
                           '())))))
     (define gerbil/core/contract~TypeInfo#union-type-info:::repr::specialize
-      (lambda (__klass145179 __method-table145180)
+      (lambda (__klass145408 __method-table145409)
         (if (subclass?
-             __klass145179
+             __klass145408
              gerbil/core/contract~TypeInfo#union-type-info::t)
-            (let ((__members145181
-                   (let ((__slot145182
-                          (class-slot-offset __klass145179 'members)))
-                     (if __slot145182
-                         __slot145182
+            (let ((__members145410
+                   (let ((__slot145411
+                          (class-slot-offset __klass145408 'members)))
+                     (if __slot145411
+                         __slot145411
                          (error '"Unknown slot" 'members)))))
-              (lambda (_%self58319%_)
+              (lambda (_%self58548%_)
                 (cons '%#call
                       (cons (cons '%#ref
-                                  (cons gerbil/core/contract~TypeInfo#_g157660_
+                                  (cons gerbil/core/contract~TypeInfo#_g157889_
                                         '()))
                             (cons (cons '%#call
                                         (cons (cons '%#ref
-                                                    (cons gerbil/core/contract~TypeInfo#_g157661_
+                                                    (cons gerbil/core/contract~TypeInfo#_g157890_
                                                           '()))
-                                              (map (lambda (_%type58321%_)
+                                              (map (lambda (_%type58550%_)
                                                      (call-method
-                                                      _%type58321%_
+                                                      _%type58550%_
                                                       ':repr))
                                                    (##unchecked-structure-ref
-                                                    _%self58319%_
-                                                    __members145181
+                                                    _%self58548%_
+                                                    __members145410
                                                     '#f
                                                     '#f))))
                                   '())))))
@@ -4327,18 +4327,18 @@
      gerbil/core/contract~TypeInfo#union-type-info:::repr
      '#f)
     (define gerbil/core/contract~TypeInfo#union-type-info:::type-initializer
-      (lambda (_%self58195%_) (call-method _%self58195%_ ':repr)))
+      (lambda (_%self58424%_) (call-method _%self58424%_ ':repr)))
     (define gerbil/core/contract~TypeInfo#union-type-info:::type-initializer::specialize
-      (lambda (__klass145183 __method-table145184)
-        (let ((__:repr145185
+      (lambda (__klass145412 __method-table145413)
+        (let ((__:repr145414
                (make-promise
                 (lambda ()
-                  (let ((__method145186
-                         (symbolic-table-ref __method-table145184 ':repr '#f)))
-                    (if __method145186
-                        __method145186
+                  (let ((__method145415
+                         (symbolic-table-ref __method-table145413 ':repr '#f)))
+                    (if __method145415
+                        __method145415
                         (error '"Missing method" ':repr)))))))
-          (lambda (_%self58195%_) ((force __:repr145185) _%self58195%_)))))
+          (lambda (_%self58424%_) ((force __:repr145414) _%self58424%_)))))
     (bind-specializer!
      gerbil/core/contract~TypeInfo#union-type-info:::type-initializer
      gerbil/core/contract~TypeInfo#union-type-info:::type-initializer::specialize)
@@ -4348,31 +4348,31 @@
      gerbil/core/contract~TypeInfo#union-type-info:::type-initializer
      '#f)
     (define gerbil/core/contract~TypeInfo#runtime-type-info:::runtime-type
-      (lambda (_%self58071%_)
-        (let ((__obj157427 _%self58071%_))
+      (lambda (_%self58300%_)
+        (let ((__obj157656 _%self58300%_))
           (if (##structure-direct-instance-of?
-               __obj157427
+               __obj157656
                'gerbil/core#runtime-type-info::t)
-              (##unchecked-structure-ref __obj157427 '4 '#f '#f)
+              (##unchecked-structure-ref __obj157656 '4 '#f '#f)
               (class-slot-ref
                gerbil/core/mop~MOP-2#runtime-type-info::t
-               __obj157427
+               __obj157656
                'type-identifier)))))
     (define gerbil/core/contract~TypeInfo#runtime-type-info:::runtime-type::specialize
-      (lambda (__klass145187 __method-table145188)
+      (lambda (__klass145416 __method-table145417)
         (if (subclass?
-             __klass145187
+             __klass145416
              gerbil/core/mop~MOP-2#runtime-type-info::t)
-            (let ((__type-identifier145189
-                   (let ((__slot145190
-                          (class-slot-offset __klass145187 'type-identifier)))
-                     (if __slot145190
-                         __slot145190
+            (let ((__type-identifier145418
+                   (let ((__slot145419
+                          (class-slot-offset __klass145416 'type-identifier)))
+                     (if __slot145419
+                         __slot145419
                          (error '"Unknown slot" 'type-identifier)))))
-              (lambda (_%self58071%_)
+              (lambda (_%self58300%_)
                 (##unchecked-structure-ref
-                 _%self58071%_
-                 __type-identifier145189
+                 _%self58300%_
+                 __type-identifier145418
                  '#f
                  '#f)))
             gerbil/core/contract~TypeInfo#runtime-type-info:::runtime-type)))
@@ -4385,46 +4385,46 @@
      gerbil/core/contract~TypeInfo#runtime-type-info:::runtime-type
      '#f)
     (define gerbil/core/contract~TypeInfo#procedure-type-info:::runtime-type
-      (lambda (_%self57947%_) (gx#datum->syntax '#f ':procedure)))
+      (lambda (_%self58176%_) (gx#datum->syntax '#f ':procedure)))
     (bind-method!
      gerbil/core/contract~TypeInfo#procedure-type-info::t
      ':runtime-type
      gerbil/core/contract~TypeInfo#procedure-type-info:::runtime-type
      '#f)
     (define gerbil/core/contract~TypeInfo#local-signature-syntax?
-      (lambda (_%e57814%_)
-        (letrec* ((_%anchor57816%_
+      (lambda (_%e58043%_)
+        (letrec* ((_%anchor58045%_
                    (gx#core-quote-syntax
                     'signature
                     '#f
                     (gx#current-expander-context)
                     '())))
-          (let _%recur57818%_ ((_%e57820%_ _%e57814%_))
-            (if (gx#identifier? _%e57820%_)
+          (let _%recur58047%_ ((_%e58049%_ _%e58043%_))
+            (if (gx#identifier? _%e58049%_)
                 (gx#bound-identifier=?
-                 (gx#core-quote-syntax _%e57820%_)
-                 (gx#datum->syntax _%anchor57816%_ (gx#stx-e _%e57820%_)))
-                (if (gx#stx-pair? _%e57820%_)
-                    (gx#stx-andmap _%recur57818%_ _%e57820%_)
+                 (gx#core-quote-syntax _%e58049%_)
+                 (gx#datum->syntax _%anchor58045%_ (gx#stx-e _%e58049%_)))
+                (if (gx#stx-pair? _%e58049%_)
+                    (gx#stx-andmap _%recur58047%_ _%e58049%_)
                     '#t))))))
     (define gerbil/core/contract~TypeInfo#local-signature-syntax
-      (lambda (_%datum57812%_)
+      (lambda (_%datum58041%_)
         (gx#datum->syntax
          (gx#core-quote-syntax
           'signature
           '#f
           (gx#current-expander-context)
           '())
-         _%datum57812%_)))
+         _%datum58041%_)))
     (define gerbil/core/contract~TypeInfo#capture-signature-syntax
-      (lambda (_%e57807%_)
-        (if (gx#identifier? _%e57807%_)
-            (gx#core-quote-syntax _%e57807%_)
-            (if (gx#stx-pair? _%e57807%_)
+      (lambda (_%e58036%_)
+        (if (gx#identifier? _%e58036%_)
+            (gx#core-quote-syntax _%e58036%_)
+            (if (gx#stx-pair? _%e58036%_)
                 (gx#stx-map
                  gerbil/core/contract~TypeInfo#capture-signature-syntax
-                 _%e57807%_)
-                _%e57807%_))))
+                 _%e58036%_)
+                _%e58036%_))))
     (define gerbil/core/contract~TypeInfo#source-fn-type-info::t
       (make-class-type
        'gerbil/core/contract~TypeInfo#source-fn-type-info::t
@@ -4437,10 +4437,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#source-fn-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-source-fn-type-info
-      (lambda _%$args57804%_
+      (lambda _%$args58033%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#source-fn-type-info::t
-               _%$args57804%_)))
+               _%$args58033%_)))
     (define gerbil/core/contract~TypeInfo#source-fn-type-info-publish
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#source-fn-type-info::t
@@ -4474,72 +4474,72 @@
        gerbil/core/contract~TypeInfo#source-fn-type-info::t
        'arms))
     (define gerbil/core/contract~TypeInfo#publish-binding-type
-      (lambda (_%type57779%_ _%lift57780%_)
-        (if _%lift57780%_
+      (lambda (_%type58008%_ _%lift58009%_)
+        (if _%lift58009%_
             (if (##structure-instance-of?
-                 _%type57779%_
+                 _%type58008%_
                  'gerbil/core/contract~TypeInfo#type-application-info::t)
                 (##structure
                  gerbil/core/contract~TypeInfo#type-application-info::t
-                 (##unchecked-structure-ref _%type57779%_ '1 '#f '#f)
-                 (##unchecked-structure-ref _%type57779%_ '2 '#f '#f)
-                 (##unchecked-structure-ref _%type57779%_ '3 '#f '#f)
-                 (map (lambda (_%$%g5778357785%_)
+                 (##unchecked-structure-ref _%type58008%_ '1 '#f '#f)
+                 (##unchecked-structure-ref _%type58008%_ '2 '#f '#f)
+                 (##unchecked-structure-ref _%type58008%_ '3 '#f '#f)
+                 (map (lambda (_%$%g5801258014%_)
                         (gerbil/core/contract~TypeInfo#publish-binding-type
-                         _%$%g5778357785%_
-                         _%lift57780%_))
-                      (##unchecked-structure-ref _%type57779%_ '4 '#f '#f)))
+                         _%$%g5801258014%_
+                         _%lift58009%_))
+                      (##unchecked-structure-ref _%type58008%_ '4 '#f '#f)))
                 (if (let ()
                       (declare (not safe))
                       (class-instance?
                        gerbil/core/contract~TypeInfo#quantified-type-info::t
-                       _%type57779%_))
-                    (let ((_%bindings57789%_
-                           (let ((__obj157432 _%type57779%_))
+                       _%type58008%_))
+                    (let ((_%bindings58018%_
+                           (let ((__obj157661 _%type58008%_))
                              (if (##structure-direct-instance-of?
-                                  __obj157432
+                                  __obj157661
                                   'gerbil/core/contract~TypeInfo#quantified-type-info::t)
                                  (##unchecked-structure-ref
-                                  __obj157432
+                                  __obj157661
                                   '1
                                   '#f
                                   '#f)
-                                 (unchecked-slot-ref __obj157432 'bindings)))))
+                                 (unchecked-slot-ref __obj157661 'bindings)))))
                       (call-with-parameters
                        (lambda ()
-                         (let ((__obj157434
+                         (let ((__obj157663
                                 (##structure
                                  gerbil/core/contract~TypeInfo#quantified-type-info::t
                                  '#f
                                  '#f)))
                            (##unchecked-structure-set!
-                            __obj157434
-                            _%bindings57789%_
+                            __obj157663
+                            _%bindings58018%_
                             '1
                             '#f
                             '#f)
                            (##unchecked-structure-set!
-                            __obj157434
+                            __obj157663
                             (gerbil/core/contract~TypeInfo#publish-binding-type
-                             (let ((__obj157433 _%type57779%_))
+                             (let ((__obj157662 _%type58008%_))
                                (if (##structure-direct-instance-of?
-                                    __obj157433
+                                    __obj157662
                                     'gerbil/core/contract~TypeInfo#quantified-type-info::t)
                                    (##unchecked-structure-ref
-                                    __obj157433
+                                    __obj157662
                                     '2
                                     '#f
                                     '#f)
                                    (unchecked-slot-ref
-                                    __obj157433
+                                    __obj157662
                                     'signature)))
-                             _%lift57780%_)
+                             _%lift58009%_)
                             '2
                             '#f
                             '#f)
-                           __obj157434))
+                           __obj157663))
                        gerbil/core/contract~TypeInfo#current-type-bindings
-                       (append _%bindings57789%_
+                       (append _%bindings58018%_
                                (let ()
                                  (declare (not safe))
                                  (gerbil/core/contract~TypeInfo#current-type-bindings)))))
@@ -4547,554 +4547,554 @@
                           (declare (not safe))
                           (class-instance?
                            gerbil/core/contract~TypeInfo#values-type-info::t
-                           _%type57779%_))
+                           _%type58008%_))
                         (gerbil/core/contract~TypeInfo#values-of
-                         (map (lambda (_%$%g5779257794%_)
+                         (map (lambda (_%$%g5802158023%_)
                                 (gerbil/core/contract~TypeInfo#publish-binding-type
-                                 _%$%g5779257794%_
-                                 _%lift57780%_))
-                              (let ((__obj157431 _%type57779%_))
+                                 _%$%g5802158023%_
+                                 _%lift58009%_))
+                              (let ((__obj157660 _%type58008%_))
                                 (if (##structure-direct-instance-of?
-                                     __obj157431
+                                     __obj157660
                                      'gerbil/core/contract~TypeInfo#values-type-info::t)
                                     (##unchecked-structure-ref
-                                     __obj157431
+                                     __obj157660
                                      '1
                                      '#f
                                      '#f)
                                     (unchecked-slot-ref
-                                     __obj157431
+                                     __obj157660
                                      'components)))))
                         (if (let ()
                               (declare (not safe))
                               (class-instance?
                                gerbil/core/contract~TypeInfo#source-fn-type-info::t
-                               _%type57779%_))
-                            ((let ((__obj157430 _%type57779%_))
+                               _%type58008%_))
+                            ((let ((__obj157659 _%type58008%_))
                                (if (##structure-direct-instance-of?
-                                    __obj157430
+                                    __obj157659
                                     'gerbil/core/contract~TypeInfo#source-fn-type-info::t)
                                    (##unchecked-structure-ref
-                                    __obj157430
+                                    __obj157659
                                     '2
                                     '#f
                                     '#f)
-                                   (unchecked-slot-ref __obj157430 'publish)))
-                             _%lift57780%_)
+                                   (unchecked-slot-ref __obj157659 'publish)))
+                             _%lift58009%_)
                             (if (let ()
                                   (declare (not safe))
                                   (class-instance?
                                    gerbil/core/contract~TypeInfo#union-type-info::t
-                                   _%type57779%_))
+                                   _%type58008%_))
                                 (gerbil/core/contract~TypeInfo#union-of
-                                 (map (lambda (_%$%g5779857800%_)
+                                 (map (lambda (_%$%g5802758029%_)
                                         (gerbil/core/contract~TypeInfo#publish-binding-type
-                                         _%$%g5779857800%_
-                                         _%lift57780%_))
-                                      (let ((__obj157429 _%type57779%_))
+                                         _%$%g5802758029%_
+                                         _%lift58009%_))
+                                      (let ((__obj157658 _%type58008%_))
                                         (if (##structure-direct-instance-of?
-                                             __obj157429
+                                             __obj157658
                                              'gerbil/core/contract~TypeInfo#union-type-info::t)
                                             (##unchecked-structure-ref
-                                             __obj157429
+                                             __obj157658
                                              '1
                                              '#f
                                              '#f)
                                             (unchecked-slot-ref
-                                             __obj157429
+                                             __obj157658
                                              'members)))))
-                                _%type57779%_)))))
-            _%type57779%_)))
+                                _%type58008%_)))))
+            _%type58008%_)))
     (define gerbil/core/contract~TypeInfo#declared-procedure-arm__%
-      (lambda (_%formals57726%_
-               _%result57727%_
-               _%predicate-sigil57728%_
-               _%lift57729%_
-               _%capture?57730%_)
-        (letrec ((_%capture57732%_
-                  (lambda (_%e57761%_)
-                    (if _%capture?57730%_
+      (lambda (_%formals57955%_
+               _%result57956%_
+               _%predicate-sigil57957%_
+               _%lift57958%_
+               _%capture?57959%_)
+        (letrec ((_%capture57961%_
+                  (lambda (_%e57990%_)
+                    (if _%capture?57959%_
                         (gerbil/core/contract~TypeInfo#capture-signature-syntax
-                         _%e57761%_)
-                        _%e57761%_))))
-          (let _%loop57734%_ ((_%rest57736%_ _%formals57726%_)
-                              (_%prefix57737%_ '())
-                              (_%out57738%_ '()))
-            (if (null? _%rest57736%_)
+                         _%e57990%_)
+                        _%e57990%_))))
+          (let _%loop57963%_ ((_%rest57965%_ _%formals57955%_)
+                              (_%prefix57966%_ '())
+                              (_%out57967%_ '()))
+            (if (null? _%rest57965%_)
                 (##structure
                  gerbil/core/contract~TypeInfo#procedure-arm-info::t
-                 (reverse! _%out57738%_)
-                 _%result57727%_)
-                (let* ((_%formal57740%_ (car _%rest57736%_))
-                       (_%name57742%_
+                 (reverse! _%out57967%_)
+                 _%result57956%_)
+                (let* ((_%formal57969%_ (car _%rest57965%_))
+                       (_%name57971%_
                         (##structure-ref
-                         _%formal57740%_
+                         _%formal57969%_
                          '1
                          gerbil/core/contract~TypeInfo#procedure-formal-info::t
                          '#f))
-                       (_%contract57744%_
+                       (_%contract57973%_
                         (##structure-ref
-                         _%formal57740%_
+                         _%formal57969%_
                          '4
                          gerbil/core/contract~TypeInfo#procedure-formal-info::t
                          '#f))
-                       (_%helper57746%_
-                        (if _%lift57729%_
-                            (if (gx#stx-pair? _%contract57744%_)
+                       (_%helper57975%_
+                        (if _%lift57958%_
+                            (if (gx#stx-pair? _%contract57973%_)
                                 (if (gx#free-identifier=?
-                                     (gx#stx-car _%contract57744%_)
-                                     _%predicate-sigil57728%_)
-                                    (_%lift57729%_
-                                     _%name57742%_
-                                     (reverse _%prefix57737%_)
-                                     (gx#stx-list-ref _%contract57744%_ '1))
+                                     (gx#stx-car _%contract57973%_)
+                                     _%predicate-sigil57957%_)
+                                    (_%lift57958%_
+                                     _%name57971%_
+                                     (reverse _%prefix57966%_)
+                                     (gx#stx-list-ref _%contract57973%_ '1))
                                     '#f)
                                 '#f)
                             '#f))
-                       (_%decl57751%_
-                        (if _%helper57746%_
+                       (_%decl57980%_
+                        (if _%helper57975%_
                             (##structure
                              gerbil/core/contract~TypeInfo#predicate-formal-info::t
                              (let ()
                                (declare (not safe))
-                               (_%capture57732%_ _%name57742%_))
+                               (_%capture57961%_ _%name57971%_))
                              (##structure-ref
-                              _%formal57740%_
+                              _%formal57969%_
                               '2
                               gerbil/core/contract~TypeInfo#procedure-formal-info::t
                               '#f)
                              (##structure-ref
-                              _%formal57740%_
+                              _%formal57969%_
                               '3
                               gerbil/core/contract~TypeInfo#procedure-formal-info::t
                               '#f)
                              (let ()
                                (declare (not safe))
-                               (_%capture57732%_ _%contract57744%_))
-                             _%helper57746%_)
-                            (if _%capture?57730%_
+                               (_%capture57961%_ _%contract57973%_))
+                             _%helper57975%_)
+                            (if _%capture?57959%_
                                 (##structure
                                  gerbil/core/contract~TypeInfo#procedure-formal-info::t
-                                 (if _%name57742%_
+                                 (if _%name57971%_
                                      (let ()
                                        (declare (not safe))
-                                       (_%capture57732%_ _%name57742%_))
+                                       (_%capture57961%_ _%name57971%_))
                                      '#f)
                                  (##structure-ref
-                                  _%formal57740%_
+                                  _%formal57969%_
                                   '2
                                   gerbil/core/contract~TypeInfo#procedure-formal-info::t
                                   '#f)
                                  (##structure-ref
-                                  _%formal57740%_
+                                  _%formal57969%_
                                   '3
                                   gerbil/core/contract~TypeInfo#procedure-formal-info::t
                                   '#f)
                                  (let ()
                                    (declare (not safe))
-                                   (_%capture57732%_ _%contract57744%_)))
-                                _%formal57740%_)))
-                       (_%prior57759%_
-                        (if _%lift57729%_
-                            (let ((_%id57757%_
-                                   (let ((_%$e57754%_ _%name57742%_))
-                                     (if _%$e57754%_
-                                         _%$e57754%_
+                                   (_%capture57961%_ _%contract57973%_)))
+                                _%formal57969%_)))
+                       (_%prior57988%_
+                        (if _%lift57958%_
+                            (let ((_%id57986%_
+                                   (let ((_%$e57983%_ _%name57971%_))
+                                     (if _%$e57983%_
+                                         _%$e57983%_
                                          (gx#genident 'arg)))))
-                              (cons (if (gx#stx-null? _%contract57744%_)
-                                        _%id57757%_
-                                        (cons _%id57757%_ _%contract57744%_))
-                                    _%prefix57737%_))
+                              (cons (if (gx#stx-null? _%contract57973%_)
+                                        _%id57986%_
+                                        (cons _%id57986%_ _%contract57973%_))
+                                    _%prefix57966%_))
                             '#f)))
-                  (let ((__tmp157663 (cdr _%rest57736%_))
-                        (__tmp157662 (cons _%decl57751%_ _%out57738%_)))
+                  (let ((__tmp157892 (cdr _%rest57965%_))
+                        (__tmp157891 (cons _%decl57980%_ _%out57967%_)))
                     (declare (not safe))
-                    (_%loop57734%_
-                     __tmp157663
-                     _%prior57759%_
-                     __tmp157662))))))))
+                    (_%loop57963%_
+                     __tmp157892
+                     _%prior57988%_
+                     __tmp157891))))))))
     (define gerbil/core/contract~TypeInfo#declared-procedure-arm__0
-      (lambda (_%formals57766%_
-               _%result57767%_
-               _%predicate-sigil57768%_
-               _%lift57769%_)
-        (let ((_%capture?57771%_ '#f))
+      (lambda (_%formals57995%_
+               _%result57996%_
+               _%predicate-sigil57997%_
+               _%lift57998%_)
+        (let ((_%capture?58000%_ '#f))
           (gerbil/core/contract~TypeInfo#declared-procedure-arm__%
-           _%formals57766%_
-           _%result57767%_
-           _%predicate-sigil57768%_
-           _%lift57769%_
-           _%capture?57771%_))))
+           _%formals57995%_
+           _%result57996%_
+           _%predicate-sigil57997%_
+           _%lift57998%_
+           _%capture?58000%_))))
     (define gerbil/core/contract~TypeInfo#declared-procedure-arm
-      (lambda (_g157664_
-               _g157665_
-               _g157666_
-               _g157667_
+      (lambda (_g157893_
+               _g157894_
+               _g157895_
+               _g157896_
                #!optional
-               (_g157668_ '#!missing-argument))
-        (cond ((##eq? _g157668_ '#!missing-argument)
+               (_g157897_ '#!missing-argument))
+        (cond ((##eq? _g157897_ '#!missing-argument)
                (gerbil/core/contract~TypeInfo#declared-procedure-arm__0
-                _g157664_
-                _g157665_
-                _g157666_
-                _g157667_))
+                _g157893_
+                _g157894_
+                _g157895_
+                _g157896_))
               (else
                (gerbil/core/contract~TypeInfo#declared-procedure-arm__%
-                _g157664_
-                _g157665_
-                _g157666_
-                _g157667_
-                _g157668_)))))
+                _g157893_
+                _g157894_
+                _g157895_
+                _g157896_
+                _g157897_)))))
     (define gerbil/core/contract~TypeInfo#signature-syntax-repr__%
-      (lambda (_%stx57697%_ _%compact?57698%_)
-        (let _%recur57700%_ ((_%e57702%_ _%stx57697%_))
-          (if (gx#identifier? _%e57702%_)
-              (let* ((_%id57705%_ (gx#core-quote-syntax _%e57702%_))
-                     (_%ref57707%_
-                      (cons '%#quote-syntax (cons _%id57705%_ '()))))
-                (if (and (interned-symbol? (gx#stx-e _%id57705%_))
-                         (pair? (gx#core-identifier-key _%id57705%_))
+      (lambda (_%stx57926%_ _%compact?57927%_)
+        (let _%recur57929%_ ((_%e57931%_ _%stx57926%_))
+          (if (gx#identifier? _%e57931%_)
+              (let* ((_%id57934%_ (gx#core-quote-syntax _%e57931%_))
+                     (_%ref57936%_
+                      (cons '%#quote-syntax (cons _%id57934%_ '()))))
+                (if (and (interned-symbol? (gx#stx-e _%id57934%_))
+                         (pair? (gx#core-identifier-key _%id57934%_))
                          (not (gx#syntax-binding?
-                               (gx#resolve-identifier _%id57705%_))))
+                               (gx#resolve-identifier _%id57934%_))))
                     (cons '%#call
                           (cons (cons '%#ref
-                                      (cons gerbil/core/contract~TypeInfo#_g157669_
+                                      (cons gerbil/core/contract~TypeInfo#_g157898_
                                             '()))
-                                (cons _%ref57707%_
+                                (cons _%ref57936%_
                                       (cons (cons '%#quote
-                                                  (cons (gx#stx-e _%id57705%_)
+                                                  (cons (gx#stx-e _%id57934%_)
                                                         '()))
                                             '()))))
-                    _%ref57707%_))
-              (if (gx#stx-pair? _%e57702%_)
-                  (if (and _%compact?57698%_
+                    _%ref57936%_))
+              (if (gx#stx-pair? _%e57931%_)
+                  (if (and _%compact?57927%_
                            (gerbil/core/contract~TypeInfo#local-signature-syntax?
-                            _%e57702%_))
+                            _%e57931%_))
                       (cons '%#call
                             (cons (cons '%#ref
-                                        (cons gerbil/core/contract~TypeInfo#_g157670_
+                                        (cons gerbil/core/contract~TypeInfo#_g157899_
                                               '()))
                                   (cons (cons '%#quote
                                               (cons (gx#syntax->datum
-                                                     _%e57702%_)
+                                                     _%e57931%_)
                                                     '()))
                                         '())))
-                      (if (gx#stx-list? _%e57702%_)
+                      (if (gx#stx-list? _%e57931%_)
                           (cons '%#call
                                 (cons (cons '%#ref
-                                            (cons gerbil/core/contract~TypeInfo#_g157671_
+                                            (cons gerbil/core/contract~TypeInfo#_g157900_
                                                   '()))
-                                      (gx#stx-map _%recur57700%_ _%e57702%_)))
+                                      (gx#stx-map _%recur57929%_ _%e57931%_)))
                           (cons '%#call
                                 (cons (cons '%#ref
-                                            (cons gerbil/core/contract~TypeInfo#_g157672_
+                                            (cons gerbil/core/contract~TypeInfo#_g157901_
                                                   '()))
-                                      (cons (let ((__tmp157673
-                                                   (gx#stx-car _%e57702%_)))
+                                      (cons (let ((__tmp157902
+                                                   (gx#stx-car _%e57931%_)))
                                               (declare (not safe))
-                                              (_%recur57700%_ __tmp157673))
-                                            (cons (let ((__tmp157674
+                                              (_%recur57929%_ __tmp157902))
+                                            (cons (let ((__tmp157903
                                                          (gx#stx-cdr
-                                                          _%e57702%_)))
+                                                          _%e57931%_)))
                                                     (declare (not safe))
-                                                    (_%recur57700%_
-                                                     __tmp157674))
+                                                    (_%recur57929%_
+                                                     __tmp157903))
                                                   '()))))))
-                  (cons '%#quote (cons (gx#syntax->datum _%e57702%_) '())))))))
+                  (cons '%#quote (cons (gx#syntax->datum _%e57931%_) '())))))))
     (define gerbil/core/contract~TypeInfo#signature-syntax-repr__0
-      (lambda (_%stx57718%_)
-        (let ((_%compact?57720%_ '#t))
+      (lambda (_%stx57947%_)
+        (let ((_%compact?57949%_ '#t))
           (gerbil/core/contract~TypeInfo#signature-syntax-repr__%
-           _%stx57718%_
-           _%compact?57720%_))))
+           _%stx57947%_
+           _%compact?57949%_))))
     (define gerbil/core/contract~TypeInfo#signature-syntax-repr
-      (lambda (_g157675_ #!optional (_g157676_ '#!missing-argument))
-        (cond ((##eq? _g157676_ '#!missing-argument)
+      (lambda (_g157904_ #!optional (_g157905_ '#!missing-argument))
+        (cond ((##eq? _g157905_ '#!missing-argument)
                (gerbil/core/contract~TypeInfo#signature-syntax-repr__0
-                _g157675_))
+                _g157904_))
               (else
                (gerbil/core/contract~TypeInfo#signature-syntax-repr__%
-                _g157675_
-                _g157676_)))))
+                _g157904_
+                _g157905_)))))
     (define gerbil/core/contract~TypeInfo#signature-arms-syntax__%
-      (lambda (_%sig57668%_ _%helpers?57669%_)
-        (letrec ((_%formal-e57671%_
-                  (lambda (_%formal57676%_)
-                    (let* ((_%fields57678%_
+      (lambda (_%sig57897%_ _%helpers?57898%_)
+        (letrec ((_%formal-e57900%_
+                  (lambda (_%formal57905%_)
+                    (let* ((_%fields57907%_
                             (cons (##structure-ref
-                                   _%formal57676%_
+                                   _%formal57905%_
                                    '1
                                    gerbil/core/contract~TypeInfo#procedure-formal-info::t
                                    '#f)
                                   (cons (##structure-ref
-                                         _%formal57676%_
+                                         _%formal57905%_
                                          '2
                                          gerbil/core/contract~TypeInfo#procedure-formal-info::t
                                          '#f)
                                         (cons (##structure-ref
-                                               _%formal57676%_
+                                               _%formal57905%_
                                                '3
                                                gerbil/core/contract~TypeInfo#procedure-formal-info::t
                                                '#f)
                                               (cons (##structure-ref
-                                                     _%formal57676%_
+                                                     _%formal57905%_
                                                      '4
                                                      gerbil/core/contract~TypeInfo#procedure-formal-info::t
                                                      '#f)
                                                     '())))))
-                           (_%$e57680%_
-                            (if _%helpers?57669%_
+                           (_%$e57909%_
+                            (if _%helpers?57898%_
                                 (gerbil/core/contract~TypeInfo#procedure-formal-helper
-                                 _%formal57676%_)
+                                 _%formal57905%_)
                                 '#f)))
-                      (if _%$e57680%_
-                          (append _%fields57678%_ (cons _%$e57680%_ '()))
-                          _%fields57678%_))))
-                 (_%arm-e57672%_
-                  (lambda (_%arm57674%_)
-                    (cons (map _%formal-e57671%_
+                      (if _%$e57909%_
+                          (append _%fields57907%_ (cons _%$e57909%_ '()))
+                          _%fields57907%_))))
+                 (_%arm-e57901%_
+                  (lambda (_%arm57903%_)
+                    (cons (map _%formal-e57900%_
                                (##structure-ref
-                                _%arm57674%_
+                                _%arm57903%_
                                 '1
                                 gerbil/core/contract~TypeInfo#procedure-arm-info::t
                                 '#f))
                           (cons (##structure-ref
-                                 _%arm57674%_
+                                 _%arm57903%_
                                  '2
                                  gerbil/core/contract~TypeInfo#procedure-arm-info::t
                                  '#f)
                                 '())))))
-          (map _%arm-e57672%_
-               (let ((__obj157435 _%sig57668%_))
+          (map _%arm-e57901%_
+               (let ((__obj157664 _%sig57897%_))
                  (if (##structure-direct-instance-of?
-                      __obj157435
+                      __obj157664
                       'gerbil/core/contract~TypeInfo#lambda-type-info::t)
-                     (##unchecked-structure-ref __obj157435 '1 '#f '#f)
+                     (##unchecked-structure-ref __obj157664 '1 '#f '#f)
                      (class-slot-ref
                       gerbil/core/contract~TypeInfo#lambda-type-info::t
-                      __obj157435
+                      __obj157664
                       'arms)))))))
     (define gerbil/core/contract~TypeInfo#signature-arms-syntax__0
-      (lambda (_%sig57689%_)
-        (let ((_%helpers?57691%_ '#t))
+      (lambda (_%sig57918%_)
+        (let ((_%helpers?57920%_ '#t))
           (gerbil/core/contract~TypeInfo#signature-arms-syntax__%
-           _%sig57689%_
-           _%helpers?57691%_))))
+           _%sig57918%_
+           _%helpers?57920%_))))
     (define gerbil/core/contract~TypeInfo#signature-arms-syntax
-      (lambda (_g157677_ #!optional (_g157678_ '#!missing-argument))
-        (cond ((##eq? _g157678_ '#!missing-argument)
+      (lambda (_g157906_ #!optional (_g157907_ '#!missing-argument))
+        (cond ((##eq? _g157907_ '#!missing-argument)
                (gerbil/core/contract~TypeInfo#signature-arms-syntax__0
-                _g157677_))
+                _g157906_))
               (else
                (gerbil/core/contract~TypeInfo#signature-arms-syntax__%
-                _g157677_
-                _g157678_)))))
+                _g157906_
+                _g157907_)))))
     (define gerbil/core/contract~TypeInfo#restore-procedure-arms
-      (lambda (_%arms57430%_)
-        (letrec ((_%restore-formal57432%_
-                  (lambda (_%formal57490%_)
-                    (let* ((_%__stx145384145385%_ _%formal57490%_)
-                           (_%$%g5749357535%_
+      (lambda (_%arms57659%_)
+        (letrec ((_%restore-formal57661%_
+                  (lambda (_%formal57719%_)
+                    (let* ((_%__stx145613145614%_ _%formal57719%_)
+                           (_%$%g5772257764%_
                             (lambda ()
                               (gx#raise-syntax-error
                                '#f
                                '"Bad syntax; invalid match target"
-                               _%__stx145384145385%_))))
-                      (let ((_%__kont145386145387%_
-                             (lambda (_%$%g5749557639%_
-                                      _%$%g5749657640%_
-                                      _%$%g5749757641%_
-                                      _%$%g5749857642%_
-                                      _%$%g5749957643%_)
+                               _%__stx145613145614%_))))
+                      (let ((_%__kont145615145616%_
+                             (lambda (_%$%g5772457868%_
+                                      _%$%g5772557869%_
+                                      _%$%g5772657870%_
+                                      _%$%g5772757871%_
+                                      _%$%g5772857872%_)
                                (##structure
                                 gerbil/core/contract~TypeInfo#predicate-formal-info::t
-                                _%$%g5749957643%_
-                                (gx#stx-e _%$%g5749857642%_)
-                                (gx#stx-e _%$%g5749757641%_)
-                                _%$%g5749657640%_
-                                _%$%g5749557639%_)))
-                            (_%__kont145388145389%_
-                             (lambda (_%$%g5751557572%_
-                                      _%$%g5751657573%_
-                                      _%$%g5751757574%_
-                                      _%$%g5751857575%_)
+                                _%$%g5772857872%_
+                                (gx#stx-e _%$%g5772757871%_)
+                                (gx#stx-e _%$%g5772657870%_)
+                                _%$%g5772557869%_
+                                _%$%g5772457868%_)))
+                            (_%__kont145617145618%_
+                             (lambda (_%$%g5774457801%_
+                                      _%$%g5774557802%_
+                                      _%$%g5774657803%_
+                                      _%$%g5774757804%_)
                                (##structure
                                 gerbil/core/contract~TypeInfo#procedure-formal-info::t
-                                (if (gx#identifier? _%$%g5751857575%_)
-                                    _%$%g5751857575%_
+                                (if (gx#identifier? _%$%g5774757804%_)
+                                    _%$%g5774757804%_
                                     '#f)
-                                (gx#stx-e _%$%g5751757574%_)
-                                (gx#stx-e _%$%g5751657573%_)
-                                _%$%g5751557572%_))))
-                        (let ((_%__match145445145446%_
-                               (lambda (_%$%e5751957540%_
-                                        _%$%hd5752057543%_
-                                        _%$%tl5752157545%_
-                                        _%$%e5752257548%_
-                                        _%$%hd5752357551%_
-                                        _%$%tl5752457553%_
-                                        _%$%e5752557556%_
-                                        _%$%hd5752657559%_
-                                        _%$%tl5752757561%_
-                                        _%$%e5752857564%_
-                                        _%$%hd5752957567%_
-                                        _%$%tl5753057569%_)
-                                 (if (gx#stx-null? _%$%tl5753057569%_)
-                                     (_%__kont145388145389%_
-                                      _%$%hd5752957567%_
-                                      _%$%hd5752657559%_
-                                      _%$%hd5752357551%_
-                                      _%$%hd5752057543%_)
+                                (gx#stx-e _%$%g5774657803%_)
+                                (gx#stx-e _%$%g5774557802%_)
+                                _%$%g5774457801%_))))
+                        (let ((_%__match145674145675%_
+                               (lambda (_%$%e5774857769%_
+                                        _%$%hd5774957772%_
+                                        _%$%tl5775057774%_
+                                        _%$%e5775157777%_
+                                        _%$%hd5775257780%_
+                                        _%$%tl5775357782%_
+                                        _%$%e5775457785%_
+                                        _%$%hd5775557788%_
+                                        _%$%tl5775657790%_
+                                        _%$%e5775757793%_
+                                        _%$%hd5775857796%_
+                                        _%$%tl5775957798%_)
+                                 (if (gx#stx-null? _%$%tl5775957798%_)
+                                     (_%__kont145617145618%_
+                                      _%$%hd5775857796%_
+                                      _%$%hd5775557788%_
+                                      _%$%hd5775257780%_
+                                      _%$%hd5774957772%_)
                                      (let ()
                                        (declare (not safe))
-                                       (_%$%g5749357535%_))))))
-                          (if (gx#stx-pair? _%__stx145384145385%_)
-                              (let ((_%$%e5750057599%_
-                                     (gx#syntax-e _%__stx145384145385%_)))
-                                (let ((_%$%tl5750257604%_
-                                       (##cdr _%$%e5750057599%_))
-                                      (_%$%hd5750157602%_
-                                       (##car _%$%e5750057599%_)))
-                                  (if (gx#stx-pair? _%$%tl5750257604%_)
-                                      (let ((_%$%e5750357607%_
-                                             (gx#syntax-e _%$%tl5750257604%_)))
-                                        (let ((_%$%tl5750557612%_
-                                               (##cdr _%$%e5750357607%_))
-                                              (_%$%hd5750457610%_
-                                               (##car _%$%e5750357607%_)))
-                                          (if (gx#stx-pair? _%$%tl5750557612%_)
-                                              (let ((_%$%e5750657615%_
+                                       (_%$%g5772257764%_))))))
+                          (if (gx#stx-pair? _%__stx145613145614%_)
+                              (let ((_%$%e5772957828%_
+                                     (gx#syntax-e _%__stx145613145614%_)))
+                                (let ((_%$%tl5773157833%_
+                                       (##cdr _%$%e5772957828%_))
+                                      (_%$%hd5773057831%_
+                                       (##car _%$%e5772957828%_)))
+                                  (if (gx#stx-pair? _%$%tl5773157833%_)
+                                      (let ((_%$%e5773257836%_
+                                             (gx#syntax-e _%$%tl5773157833%_)))
+                                        (let ((_%$%tl5773457841%_
+                                               (##cdr _%$%e5773257836%_))
+                                              (_%$%hd5773357839%_
+                                               (##car _%$%e5773257836%_)))
+                                          (if (gx#stx-pair? _%$%tl5773457841%_)
+                                              (let ((_%$%e5773557844%_
                                                      (gx#syntax-e
-                                                      _%$%tl5750557612%_)))
-                                                (let ((_%$%tl5750857620%_
-                                                       (##cdr _%$%e5750657615%_))
-                                                      (_%$%hd5750757618%_
-                                                       (##car _%$%e5750657615%_)))
+                                                      _%$%tl5773457841%_)))
+                                                (let ((_%$%tl5773757849%_
+                                                       (##cdr _%$%e5773557844%_))
+                                                      (_%$%hd5773657847%_
+                                                       (##car _%$%e5773557844%_)))
                                                   (if (gx#stx-pair?
-                                                       _%$%tl5750857620%_)
-                                                      (let ((_%$%e5750957623%_
+                                                       _%$%tl5773757849%_)
+                                                      (let ((_%$%e5773857852%_
                                                              (gx#syntax-e
-                                                              _%$%tl5750857620%_)))
-                                                        (let ((_%$%tl5751157628%_
-                                                               (##cdr _%$%e5750957623%_))
-                                                              (_%$%hd5751057626%_
-                                                               (##car _%$%e5750957623%_)))
+                                                              _%$%tl5773757849%_)))
+                                                        (let ((_%$%tl5774057857%_
+                                                               (##cdr _%$%e5773857852%_))
+                                                              (_%$%hd5773957855%_
+                                                               (##car _%$%e5773857852%_)))
                                                           (if (gx#stx-pair?
-                                                               _%$%tl5751157628%_)
-                                                              (let ((_%$%e5751257631%_
+                                                               _%$%tl5774057857%_)
+                                                              (let ((_%$%e5774157860%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                             (gx#syntax-e _%$%tl5751157628%_)))
-                        (let ((_%$%tl5751457636%_ (##cdr _%$%e5751257631%_))
-                              (_%$%hd5751357634%_ (##car _%$%e5751257631%_)))
-                          (if (gx#stx-null? _%$%tl5751457636%_)
-                              (_%__kont145386145387%_
-                               _%$%hd5751357634%_
-                               _%$%hd5751057626%_
-                               _%$%hd5750757618%_
-                               _%$%hd5750457610%_
-                               _%$%hd5750157602%_)
+                             (gx#syntax-e _%$%tl5774057857%_)))
+                        (let ((_%$%tl5774357865%_ (##cdr _%$%e5774157860%_))
+                              (_%$%hd5774257863%_ (##car _%$%e5774157860%_)))
+                          (if (gx#stx-null? _%$%tl5774357865%_)
+                              (_%__kont145615145616%_
+                               _%$%hd5774257863%_
+                               _%$%hd5773957855%_
+                               _%$%hd5773657847%_
+                               _%$%hd5773357839%_
+                               _%$%hd5773057831%_)
                               (let ()
                                 (declare (not safe))
-                                (_%$%g5749357535%_)))))
-                      (_%__match145445145446%_
-                       _%$%e5750057599%_
-                       _%$%hd5750157602%_
-                       _%$%tl5750257604%_
-                       _%$%e5750357607%_
-                       _%$%hd5750457610%_
-                       _%$%tl5750557612%_
-                       _%$%e5750657615%_
-                       _%$%hd5750757618%_
-                       _%$%tl5750857620%_
-                       _%$%e5750957623%_
-                       _%$%hd5751057626%_
-                       _%$%tl5751157628%_))))
-              (let () (declare (not safe)) (_%$%g5749357535%_)))))
+                                (_%$%g5772257764%_)))))
+                      (_%__match145674145675%_
+                       _%$%e5772957828%_
+                       _%$%hd5773057831%_
+                       _%$%tl5773157833%_
+                       _%$%e5773257836%_
+                       _%$%hd5773357839%_
+                       _%$%tl5773457841%_
+                       _%$%e5773557844%_
+                       _%$%hd5773657847%_
+                       _%$%tl5773757849%_
+                       _%$%e5773857852%_
+                       _%$%hd5773957855%_
+                       _%$%tl5774057857%_))))
+              (let () (declare (not safe)) (_%$%g5772257764%_)))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                               (let ()
                                                 (declare (not safe))
-                                                (_%$%g5749357535%_)))))
+                                                (_%$%g5772257764%_)))))
                                       (let ()
                                         (declare (not safe))
-                                        (_%$%g5749357535%_)))))
+                                        (_%$%g5772257764%_)))))
                               (let ()
                                 (declare (not safe))
-                                (_%$%g5749357535%_)))))))))
+                                (_%$%g5772257764%_)))))))))
           (gx#stx-map
-           (lambda (_%arm57434%_)
-             (let* ((_%$%g5743657450%_
-                     (lambda (_%$%g5743757447%_)
+           (lambda (_%arm57663%_)
+             (let* ((_%$%g5766557679%_
+                     (lambda (_%$%g5766657676%_)
                        (gx#raise-syntax-error
                         '#f
                         '"Bad syntax; invalid match target"
-                        _%$%g5743757447%_)))
-                    (_%$%g5743557487%_
-                     (lambda (_%$%g5743757453%_)
-                       (if (gx#stx-pair? _%$%g5743757453%_)
-                           (let ((_%$%e5744057455%_
-                                  (gx#syntax-e _%$%g5743757453%_)))
-                             (let ((_%$%hd5744157458%_
-                                    (##car _%$%e5744057455%_))
-                                   (_%$%tl5744257460%_
-                                    (##cdr _%$%e5744057455%_)))
-                               (if (gx#stx-pair? _%$%tl5744257460%_)
-                                   (let ((_%$%e5744357463%_
-                                          (gx#syntax-e _%$%tl5744257460%_)))
-                                     (let ((_%$%hd5744457466%_
-                                            (##car _%$%e5744357463%_))
-                                           (_%$%tl5744557468%_
-                                            (##cdr _%$%e5744357463%_)))
-                                       (if (gx#stx-null? _%$%tl5744557468%_)
+                        _%$%g5766657676%_)))
+                    (_%$%g5766457716%_
+                     (lambda (_%$%g5766657682%_)
+                       (if (gx#stx-pair? _%$%g5766657682%_)
+                           (let ((_%$%e5766957684%_
+                                  (gx#syntax-e _%$%g5766657682%_)))
+                             (let ((_%$%hd5767057687%_
+                                    (##car _%$%e5766957684%_))
+                                   (_%$%tl5767157689%_
+                                    (##cdr _%$%e5766957684%_)))
+                               (if (gx#stx-pair? _%$%tl5767157689%_)
+                                   (let ((_%$%e5767257692%_
+                                          (gx#syntax-e _%$%tl5767157689%_)))
+                                     (let ((_%$%hd5767357695%_
+                                            (##car _%$%e5767257692%_))
+                                           (_%$%tl5767457697%_
+                                            (##cdr _%$%e5767257692%_)))
+                                       (if (gx#stx-null? _%$%tl5767457697%_)
                                            (##structure
                                             gerbil/core/contract~TypeInfo#procedure-arm-info::t
                                             (gx#stx-map
-                                             _%restore-formal57432%_
-                                             _%$%hd5744157458%_)
-                                            (if (gx#stx-e _%$%hd5744457466%_)
-                                                _%$%hd5744457466%_
+                                             _%restore-formal57661%_
+                                             _%$%hd5767057687%_)
+                                            (if (gx#stx-e _%$%hd5767357695%_)
+                                                _%$%hd5767357695%_
                                                 '#f))
                                            (let ()
                                              (declare (not safe))
-                                             (_%$%g5743657450%_
-                                              _%$%g5743757453%_)))))
+                                             (_%$%g5766557679%_
+                                              _%$%g5766657682%_)))))
                                    (let ()
                                      (declare (not safe))
-                                     (_%$%g5743657450%_ _%$%g5743757453%_)))))
+                                     (_%$%g5766557679%_ _%$%g5766657682%_)))))
                            (let ()
                              (declare (not safe))
-                             (_%$%g5743657450%_ _%$%g5743757453%_))))))
+                             (_%$%g5766557679%_ _%$%g5766657682%_))))))
                (declare (not safe))
-               (_%$%g5743557487%_ _%arm57434%_)))
-           _%arms57430%_))))
+               (_%$%g5766457716%_ _%arm57663%_)))
+           _%arms57659%_))))
     (define gerbil/core/contract~TypeInfo#restore-signature__%
-      (lambda (_%arms57364%_
-               _%local?57365%_
-               _%kind57366%_
-               _%meta57367%_
-               _%method57368%_
-               _%checked?57369%_
-               _%extension?57370%_)
-        (let* ((_%arms57372%_
+      (lambda (_%arms57593%_
+               _%local?57594%_
+               _%kind57595%_
+               _%meta57596%_
+               _%method57597%_
+               _%checked?57598%_
+               _%extension?57599%_)
+        (let* ((_%arms57601%_
                 (gerbil/core/contract~TypeInfo#restore-procedure-arms
-                 (if _%local?57365%_
+                 (if _%local?57594%_
                      (gerbil/core/contract~TypeInfo#local-signature-syntax
-                      _%arms57364%_)
-                     _%arms57364%_)))
-               (_%$e57374%_ _%kind57366%_))
-          (if (eq? 'Fn _%$e57374%_)
-              (let ((__obj157438
+                      _%arms57593%_)
+                     _%arms57593%_)))
+               (_%$e57603%_ _%kind57595%_))
+          (if (eq? 'Fn _%$e57603%_)
+              (let ((__obj157667
                      (##structure
                       gerbil/core/contract~TypeInfo#fn-type-info::t
                       '#f)))
                 (##unchecked-structure-set!
-                 __obj157438
-                 _%arms57372%_
+                 __obj157667
+                 _%arms57601%_
                  '1
                  '#f
                  '#f)
-                __obj157438)
-              (if (eq? 'interface-method _%$e57374%_)
-                  (let ((__obj157437
+                __obj157667)
+              (if (eq? 'interface-method _%$e57603%_)
+                  (let ((__obj157666
                          (##structure
                           gerbil/core/contract~TypeInfo#interface-method-type-info::t
                           '#f
@@ -5103,391 +5103,391 @@
                           '#f
                           '#f)))
                     (##unchecked-structure-set!
-                     __obj157437
-                     _%arms57372%_
+                     __obj157666
+                     _%arms57601%_
                      '1
                      '#f
                      '#f)
                     (##unchecked-structure-set!
-                     __obj157437
-                     _%meta57367%_
+                     __obj157666
+                     _%meta57596%_
                      '2
                      '#f
                      '#f)
                     (##unchecked-structure-set!
-                     __obj157437
-                     _%method57368%_
+                     __obj157666
+                     _%method57597%_
                      '3
                      '#f
                      '#f)
                     (##unchecked-structure-set!
-                     __obj157437
-                     _%checked?57369%_
+                     __obj157666
+                     _%checked?57598%_
                      '4
                      '#f
                      '#f)
                     (##unchecked-structure-set!
-                     __obj157437
-                     _%extension?57370%_
+                     __obj157666
+                     _%extension?57599%_
                      '5
                      '#f
                      '#f)
-                    __obj157437)
-                  (let ((__obj157436
+                    __obj157666)
+                  (let ((__obj157665
                          (##structure
                           gerbil/core/contract~TypeInfo#lambda-type-info::t
                           '#f)))
                     (##unchecked-structure-set!
-                     __obj157436
-                     _%arms57372%_
+                     __obj157665
+                     _%arms57601%_
                      '1
                      '#f
                      '#f)
-                    __obj157436))))))
+                    __obj157665))))))
     (define gerbil/core/contract~TypeInfo#restore-signature__0
-      (lambda (_%arms57380%_ _%local?57381%_ _%kind57382%_)
-        (let* ((_%meta57384%_ '#f)
-               (_%method57386%_ '#f)
-               (_%checked?57388%_ '#f)
-               (_%extension?57390%_ '#f))
+      (lambda (_%arms57609%_ _%local?57610%_ _%kind57611%_)
+        (let* ((_%meta57613%_ '#f)
+               (_%method57615%_ '#f)
+               (_%checked?57617%_ '#f)
+               (_%extension?57619%_ '#f))
           (gerbil/core/contract~TypeInfo#restore-signature__%
-           _%arms57380%_
-           _%local?57381%_
-           _%kind57382%_
-           _%meta57384%_
-           _%method57386%_
-           _%checked?57388%_
-           _%extension?57390%_))))
+           _%arms57609%_
+           _%local?57610%_
+           _%kind57611%_
+           _%meta57613%_
+           _%method57615%_
+           _%checked?57617%_
+           _%extension?57619%_))))
     (define gerbil/core/contract~TypeInfo#restore-signature__1
-      (lambda (_%arms57392%_ _%local?57393%_ _%kind57394%_ _%meta57395%_)
-        (let* ((_%method57397%_ '#f)
-               (_%checked?57399%_ '#f)
-               (_%extension?57401%_ '#f))
+      (lambda (_%arms57621%_ _%local?57622%_ _%kind57623%_ _%meta57624%_)
+        (let* ((_%method57626%_ '#f)
+               (_%checked?57628%_ '#f)
+               (_%extension?57630%_ '#f))
           (gerbil/core/contract~TypeInfo#restore-signature__%
-           _%arms57392%_
-           _%local?57393%_
-           _%kind57394%_
-           _%meta57395%_
-           _%method57397%_
-           _%checked?57399%_
-           _%extension?57401%_))))
+           _%arms57621%_
+           _%local?57622%_
+           _%kind57623%_
+           _%meta57624%_
+           _%method57626%_
+           _%checked?57628%_
+           _%extension?57630%_))))
     (define gerbil/core/contract~TypeInfo#restore-signature__2
-      (lambda (_%arms57403%_
-               _%local?57404%_
-               _%kind57405%_
-               _%meta57406%_
-               _%method57407%_)
-        (let* ((_%checked?57409%_ '#f) (_%extension?57411%_ '#f))
+      (lambda (_%arms57632%_
+               _%local?57633%_
+               _%kind57634%_
+               _%meta57635%_
+               _%method57636%_)
+        (let* ((_%checked?57638%_ '#f) (_%extension?57640%_ '#f))
           (gerbil/core/contract~TypeInfo#restore-signature__%
-           _%arms57403%_
-           _%local?57404%_
-           _%kind57405%_
-           _%meta57406%_
-           _%method57407%_
-           _%checked?57409%_
-           _%extension?57411%_))))
+           _%arms57632%_
+           _%local?57633%_
+           _%kind57634%_
+           _%meta57635%_
+           _%method57636%_
+           _%checked?57638%_
+           _%extension?57640%_))))
     (define gerbil/core/contract~TypeInfo#restore-signature__3
-      (lambda (_%arms57413%_
-               _%local?57414%_
-               _%kind57415%_
-               _%meta57416%_
-               _%method57417%_
-               _%checked?57418%_)
-        (let ((_%extension?57420%_ '#f))
+      (lambda (_%arms57642%_
+               _%local?57643%_
+               _%kind57644%_
+               _%meta57645%_
+               _%method57646%_
+               _%checked?57647%_)
+        (let ((_%extension?57649%_ '#f))
           (gerbil/core/contract~TypeInfo#restore-signature__%
-           _%arms57413%_
-           _%local?57414%_
-           _%kind57415%_
-           _%meta57416%_
-           _%method57417%_
-           _%checked?57418%_
-           _%extension?57420%_))))
+           _%arms57642%_
+           _%local?57643%_
+           _%kind57644%_
+           _%meta57645%_
+           _%method57646%_
+           _%checked?57647%_
+           _%extension?57649%_))))
     (define gerbil/core/contract~TypeInfo#restore-signature
-      (lambda (_g157679_
-               _g157680_
-               _g157681_
+      (lambda (_g157908_
+               _g157909_
+               _g157910_
                #!optional
-               (_g157682_ '#!missing-argument)
-               (_g157683_ '#!missing-argument)
-               (_g157684_ '#!missing-argument)
-               (_g157685_ '#!missing-argument))
-        (cond ((##eq? _g157682_ '#!missing-argument)
+               (_g157911_ '#!missing-argument)
+               (_g157912_ '#!missing-argument)
+               (_g157913_ '#!missing-argument)
+               (_g157914_ '#!missing-argument))
+        (cond ((##eq? _g157911_ '#!missing-argument)
                (gerbil/core/contract~TypeInfo#restore-signature__0
-                _g157679_
-                _g157680_
-                _g157681_))
-              ((##eq? _g157683_ '#!missing-argument)
+                _g157908_
+                _g157909_
+                _g157910_))
+              ((##eq? _g157912_ '#!missing-argument)
                (gerbil/core/contract~TypeInfo#restore-signature__1
-                _g157679_
-                _g157680_
-                _g157681_
-                _g157682_))
-              ((##eq? _g157684_ '#!missing-argument)
+                _g157908_
+                _g157909_
+                _g157910_
+                _g157911_))
+              ((##eq? _g157913_ '#!missing-argument)
                (gerbil/core/contract~TypeInfo#restore-signature__2
-                _g157679_
-                _g157680_
-                _g157681_
-                _g157682_
-                _g157683_))
-              ((##eq? _g157685_ '#!missing-argument)
+                _g157908_
+                _g157909_
+                _g157910_
+                _g157911_
+                _g157912_))
+              ((##eq? _g157914_ '#!missing-argument)
                (gerbil/core/contract~TypeInfo#restore-signature__3
-                _g157679_
-                _g157680_
-                _g157681_
-                _g157682_
-                _g157683_
-                _g157684_))
+                _g157908_
+                _g157909_
+                _g157910_
+                _g157911_
+                _g157912_
+                _g157913_))
               (else
                (gerbil/core/contract~TypeInfo#restore-signature__%
-                _g157679_
-                _g157680_
-                _g157681_
-                _g157682_
-                _g157683_
-                _g157684_
-                _g157685_)))))
+                _g157908_
+                _g157909_
+                _g157910_
+                _g157911_
+                _g157912_
+                _g157913_
+                _g157914_)))))
     (define gerbil/core/contract~TypeInfo#lambda-type-info:::repr__%
-      (lambda (_%sig57340%_ _%compact?57341%_)
-        (let* ((_%arms57343%_
+      (lambda (_%sig57569%_ _%compact?57570%_)
+        (let* ((_%arms57572%_
                 (gerbil/core/contract~TypeInfo#signature-arms-syntax__0
-                 _%sig57340%_))
-               (_%local?57345%_
-                (if _%compact?57341%_
+                 _%sig57569%_))
+               (_%local?57574%_
+                (if _%compact?57570%_
                     (gerbil/core/contract~TypeInfo#local-signature-syntax?
-                     _%arms57343%_)
+                     _%arms57572%_)
                     '#f))
-               (_%kind57350%_
+               (_%kind57579%_
                 (if (let ()
                       (declare (not safe))
                       (class-instance?
                        gerbil/core/contract~TypeInfo#interface-method-type-info::t
-                       _%sig57340%_))
+                       _%sig57569%_))
                     'interface-method
                     (if (let ()
                           (declare (not safe))
                           (class-instance?
                            gerbil/core/contract~TypeInfo#fn-type-info::t
-                           _%sig57340%_))
+                           _%sig57569%_))
                         'Fn
                         'lambda))))
           (cons '%#call
                 (cons (cons '%#ref
-                            (cons gerbil/core/contract~TypeInfo#_g157686_ '()))
-                      (cons (if _%local?57345%_
+                            (cons gerbil/core/contract~TypeInfo#_g157915_ '()))
+                      (cons (if _%local?57574%_
                                 (cons '%#quote
-                                      (cons (gx#syntax->datum _%arms57343%_)
+                                      (cons (gx#syntax->datum _%arms57572%_)
                                             '()))
                                 (gerbil/core/contract~TypeInfo#signature-syntax-repr__%
-                                 _%arms57343%_
-                                 _%compact?57341%_))
-                            (cons (cons '%#quote (cons _%local?57345%_ '()))
+                                 _%arms57572%_
+                                 _%compact?57570%_))
+                            (cons (cons '%#quote (cons _%local?57574%_ '()))
                                   (cons (cons '%#quote
-                                              (cons _%kind57350%_ '()))
-                                        (if (eq? _%kind57350%_
+                                              (cons _%kind57579%_ '()))
+                                        (if (eq? _%kind57579%_
                                                  'interface-method)
                                             (cons (call-method
-                                                   (let ((__obj157439
-                                                          _%sig57340%_))
+                                                   (let ((__obj157668
+                                                          _%sig57569%_))
                                                      (if (##structure-direct-instance-of?
-                                                          __obj157439
+                                                          __obj157668
                                                           'gerbil/core/contract~TypeInfo#interface-method-type-info::t)
                                                          (##unchecked-structure-ref
-                                                          __obj157439
+                                                          __obj157668
                                                           '2
                                                           '#f
                                                           '#f)
                                                          (class-slot-ref
                                                           gerbil/core/contract~TypeInfo#interface-method-type-info::t
-                                                          __obj157439
+                                                          __obj157668
                                                           'meta)))
                                                    ':repr)
                                                   (cons (cons '%#quote
-                                                              (cons (let ((__obj157440
+                                                              (cons (let ((__obj157669
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                                   _%sig57340%_))
+                                   _%sig57569%_))
                               (if (##structure-direct-instance-of?
-                                   __obj157440
+                                   __obj157669
                                    'gerbil/core/contract~TypeInfo#interface-method-type-info::t)
                                   (##unchecked-structure-ref
-                                   __obj157440
+                                   __obj157669
                                    '3
                                    '#f
                                    '#f)
                                   (class-slot-ref
                                    gerbil/core/contract~TypeInfo#interface-method-type-info::t
-                                   __obj157440
+                                   __obj157669
                                    'method)))
                             '()))
                 (cons (cons '%#quote
-                            (cons (let ((__obj157441 _%sig57340%_))
+                            (cons (let ((__obj157670 _%sig57569%_))
                                     (if (##structure-direct-instance-of?
-                                         __obj157441
+                                         __obj157670
                                          'gerbil/core/contract~TypeInfo#interface-method-type-info::t)
                                         (##unchecked-structure-ref
-                                         __obj157441
+                                         __obj157670
                                          '4
                                          '#f
                                          '#f)
                                         (class-slot-ref
                                          gerbil/core/contract~TypeInfo#interface-method-type-info::t
-                                         __obj157441
+                                         __obj157670
                                          'checked?)))
                                   '()))
                       (cons (cons '%#quote
-                                  (cons (let ((__obj157442 _%sig57340%_))
+                                  (cons (let ((__obj157671 _%sig57569%_))
                                           (if (##structure-direct-instance-of?
-                                               __obj157442
+                                               __obj157671
                                                'gerbil/core/contract~TypeInfo#interface-method-type-info::t)
                                               (##unchecked-structure-ref
-                                               __obj157442
+                                               __obj157671
                                                '5
                                                '#f
                                                '#f)
                                               (class-slot-ref
                                                gerbil/core/contract~TypeInfo#interface-method-type-info::t
-                                               __obj157442
+                                               __obj157671
                                                'extension?)))
                                         '()))
                             '()))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                             '())))))))))
     (define gerbil/core/contract~TypeInfo#lambda-type-info:::repr__0
-      (lambda (_%sig57356%_)
-        (let ((_%compact?57358%_ '#t))
+      (lambda (_%sig57585%_)
+        (let ((_%compact?57587%_ '#t))
           (gerbil/core/contract~TypeInfo#lambda-type-info:::repr__%
-           _%sig57356%_
-           _%compact?57358%_))))
+           _%sig57585%_
+           _%compact?57587%_))))
     (define gerbil/core/contract~TypeInfo#lambda-type-info:::repr
-      (lambda (_g157687_ #!optional (_g157688_ '#!missing-argument))
-        (cond ((##eq? _g157688_ '#!missing-argument)
+      (lambda (_g157916_ #!optional (_g157917_ '#!missing-argument))
+        (cond ((##eq? _g157917_ '#!missing-argument)
                (gerbil/core/contract~TypeInfo#lambda-type-info:::repr__0
-                _g157687_))
+                _g157916_))
               (else
                (gerbil/core/contract~TypeInfo#lambda-type-info:::repr__%
-                _g157687_
-                _g157688_)))))
+                _g157916_
+                _g157917_)))))
     (define gerbil/core/contract~TypeInfo#lambda-type-info:::repr::specialize
-      (lambda (__klass145191 __method-table145192)
+      (lambda (__klass145420 __method-table145421)
         (if (subclass?
-             __klass145191
+             __klass145420
              gerbil/core/contract~TypeInfo#interface-method-type-info::t)
-            (let ((__meta145193
-                   (let ((__slot145197
-                          (class-slot-offset __klass145191 'meta)))
-                     (if __slot145197
-                         __slot145197
+            (let ((__method145422
+                   (let ((__slot145426
+                          (class-slot-offset __klass145420 'method)))
+                     (if __slot145426
+                         __slot145426
+                         (error '"Unknown slot" 'method))))
+                  (__meta145423
+                   (let ((__slot145427
+                          (class-slot-offset __klass145420 'meta)))
+                     (if __slot145427
+                         __slot145427
                          (error '"Unknown slot" 'meta))))
-                  (__extension?145194
-                   (let ((__slot145198
-                          (class-slot-offset __klass145191 'extension?)))
-                     (if __slot145198
-                         __slot145198
-                         (error '"Unknown slot" 'extension?))))
-                  (__checked?145195
-                   (let ((__slot145199
-                          (class-slot-offset __klass145191 'checked?)))
-                     (if __slot145199
-                         __slot145199
+                  (__checked?145424
+                   (let ((__slot145428
+                          (class-slot-offset __klass145420 'checked?)))
+                     (if __slot145428
+                         __slot145428
                          (error '"Unknown slot" 'checked?))))
-                  (__method145196
-                   (let ((__slot145200
-                          (class-slot-offset __klass145191 'method)))
-                     (if __slot145200
-                         __slot145200
-                         (error '"Unknown slot" 'method)))))
-              (let ((_%$%opt-lambda5733857353%_
-                     (lambda (_%sig57340%_ _%compact?57341%_)
-                       (let* ((_%arms57343%_
+                  (__extension?145425
+                   (let ((__slot145429
+                          (class-slot-offset __klass145420 'extension?)))
+                     (if __slot145429
+                         __slot145429
+                         (error '"Unknown slot" 'extension?)))))
+              (let ((_%$%opt-lambda5756757582%_
+                     (lambda (_%sig57569%_ _%compact?57570%_)
+                       (let* ((_%arms57572%_
                                (gerbil/core/contract~TypeInfo#signature-arms-syntax__0
-                                _%sig57340%_))
-                              (_%local?57345%_
-                               (if _%compact?57341%_
+                                _%sig57569%_))
+                              (_%local?57574%_
+                               (if _%compact?57570%_
                                    (gerbil/core/contract~TypeInfo#local-signature-syntax?
-                                    _%arms57343%_)
+                                    _%arms57572%_)
                                    '#f))
-                              (_%kind57350%_
+                              (_%kind57579%_
                                (if (let ()
                                      (declare (not safe))
                                      (class-instance?
                                       gerbil/core/contract~TypeInfo#interface-method-type-info::t
-                                      _%sig57340%_))
+                                      _%sig57569%_))
                                    'interface-method
                                    (if (let ()
                                          (declare (not safe))
                                          (class-instance?
                                           gerbil/core/contract~TypeInfo#fn-type-info::t
-                                          _%sig57340%_))
+                                          _%sig57569%_))
                                        'Fn
                                        'lambda))))
                          (cons '%#call
                                (cons (cons '%#ref
-                                           (cons gerbil/core/contract~TypeInfo#_g157686_
+                                           (cons gerbil/core/contract~TypeInfo#_g157915_
                                                  '()))
-                                     (cons (if _%local?57345%_
+                                     (cons (if _%local?57574%_
                                                (cons '%#quote
                                                      (cons (gx#syntax->datum
-                                                            _%arms57343%_)
+                                                            _%arms57572%_)
                                                            '()))
                                                (gerbil/core/contract~TypeInfo#signature-syntax-repr__%
-                                                _%arms57343%_
-                                                _%compact?57341%_))
+                                                _%arms57572%_
+                                                _%compact?57570%_))
                                            (cons (cons '%#quote
-                                                       (cons _%local?57345%_
+                                                       (cons _%local?57574%_
                                                              '()))
                                                  (cons (cons '%#quote
-                                                             (cons _%kind57350%_
+                                                             (cons _%kind57579%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                            '()))
-               (if (eq? _%kind57350%_ 'interface-method)
+               (if (eq? _%kind57579%_ 'interface-method)
                    (cons (call-method
                           (##unchecked-structure-ref
-                           _%sig57340%_
-                           __meta145193
+                           _%sig57569%_
+                           __meta145423
                            '#f
                            '#f)
                           ':repr)
                          (cons (cons '%#quote
                                      (cons (##unchecked-structure-ref
-                                            _%sig57340%_
-                                            __method145196
+                                            _%sig57569%_
+                                            __method145422
                                             '#f
                                             '#f)
                                            '()))
                                (cons (cons '%#quote
                                            (cons (##unchecked-structure-ref
-                                                  _%sig57340%_
-                                                  __checked?145195
+                                                  _%sig57569%_
+                                                  __checked?145424
                                                   '#f
                                                   '#f)
                                                  '()))
                                      (cons (cons '%#quote
                                                  (cons (##unchecked-structure-ref
-                                                        _%sig57340%_
-                                                        __extension?145194
+                                                        _%sig57569%_
+                                                        __extension?145425
                                                         '#f
                                                         '#f)
                                                        '()))
                                            '()))))
                    '()))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-                (lambda (_g157689_ #!optional (_g157690_ '#!missing-argument))
-                  (cond ((##eq? _g157690_ '#!missing-argument)
-                         ((lambda (_%sig57356%_)
-                            (let ((_%compact?57358%_ '#t))
+                (lambda (_g157918_ #!optional (_g157919_ '#!missing-argument))
+                  (cond ((##eq? _g157919_ '#!missing-argument)
+                         ((lambda (_%sig57585%_)
+                            (let ((_%compact?57587%_ '#t))
                               (declare (not safe))
-                              (_%$%opt-lambda5733857353%_
-                               _%sig57356%_
-                               _%compact?57358%_)))
-                          _g157689_))
+                              (_%$%opt-lambda5756757582%_
+                               _%sig57585%_
+                               _%compact?57587%_)))
+                          _g157918_))
                         (else
-                         ((lambda (_%sig57360%_ _%compact?57361%_)
+                         ((lambda (_%sig57589%_ _%compact?57590%_)
                             (let ()
                               (declare (not safe))
-                              (_%$%opt-lambda5733857353%_
-                               _%sig57360%_
-                               _%compact?57361%_)))
-                          _g157689_
-                          _g157690_))))))
+                              (_%$%opt-lambda5756757582%_
+                               _%sig57589%_
+                               _%compact?57590%_)))
+                          _g157918_
+                          _g157919_))))))
             gerbil/core/contract~TypeInfo#lambda-type-info:::repr)))
     (bind-specializer!
      gerbil/core/contract~TypeInfo#lambda-type-info:::repr
@@ -5498,18 +5498,18 @@
      gerbil/core/contract~TypeInfo#lambda-type-info:::repr
      '#f)
     (define gerbil/core/contract~TypeInfo#procedure-type-info:::type-initializer
-      (lambda (_%self57215%_) (call-method _%self57215%_ ':repr)))
+      (lambda (_%self57444%_) (call-method _%self57444%_ ':repr)))
     (define gerbil/core/contract~TypeInfo#procedure-type-info:::type-initializer::specialize
-      (lambda (__klass145201 __method-table145202)
-        (let ((__:repr145203
+      (lambda (__klass145430 __method-table145431)
+        (let ((__:repr145432
                (make-promise
                 (lambda ()
-                  (let ((__method145204
-                         (symbolic-table-ref __method-table145202 ':repr '#f)))
-                    (if __method145204
-                        __method145204
+                  (let ((__method145433
+                         (symbolic-table-ref __method-table145431 ':repr '#f)))
+                    (if __method145433
+                        __method145433
                         (error '"Missing method" ':repr)))))))
-          (lambda (_%self57215%_) ((force __:repr145203) _%self57215%_)))))
+          (lambda (_%self57444%_) ((force __:repr145432) _%self57444%_)))))
     (bind-specializer!
      gerbil/core/contract~TypeInfo#procedure-type-info:::type-initializer
      gerbil/core/contract~TypeInfo#procedure-type-info:::type-initializer::specialize)
@@ -5530,10 +5530,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#mop-procedure-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-mop-procedure-type-info
-      (lambda _%$args57090%_
+      (lambda _%$args57319%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#mop-procedure-type-info::t
-               _%$args57090%_)))
+               _%$args57319%_)))
     (define gerbil/core/contract~TypeInfo#mop-procedure-type-info-meta
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#mop-procedure-type-info::t
@@ -5562,10 +5562,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#predicate-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-predicate-type-info
-      (lambda _%$args57087%_
+      (lambda _%$args57316%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#predicate-type-info::t
-               _%$args57087%_)))
+               _%$args57316%_)))
     (define gerbil/core/contract~TypeInfo#predicate-type-info-meta
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#predicate-type-info::t
@@ -5594,10 +5594,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#instance-predicate-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-instance-predicate-type-info
-      (lambda _%$args57084%_
+      (lambda _%$args57313%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#instance-predicate-type-info::t
-               _%$args57084%_)))
+               _%$args57313%_)))
     (define gerbil/core/contract~TypeInfo#instance-predicate-type-info-meta
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#instance-predicate-type-info::t
@@ -5626,10 +5626,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#interface-satisfiability-predicate-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-interface-satisfiability-predicate-type-info
-      (lambda _%$args57081%_
+      (lambda _%$args57310%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#interface-satisfiability-predicate-type-info::t
-               _%$args57081%_)))
+               _%$args57310%_)))
     (define gerbil/core/contract~TypeInfo#interface-satisfiability-predicate-type-info-meta
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#interface-satisfiability-predicate-type-info::t
@@ -5658,10 +5658,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#accessor-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-accessor-type-info
-      (lambda _%$args57078%_
+      (lambda _%$args57307%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#accessor-type-info::t
-               _%$args57078%_)))
+               _%$args57307%_)))
     (define gerbil/core/contract~TypeInfo#accessor-type-info-slot
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#accessor-type-info::t
@@ -5722,10 +5722,10 @@
       (make-class-predicate
        gerbil/core/contract~TypeInfo#mutator-type-info::t))
     (define gerbil/core/contract~TypeInfo#make-mutator-type-info
-      (lambda _%$args57075%_
+      (lambda _%$args57304%_
         (apply make-instance
                gerbil/core/contract~TypeInfo#mutator-type-info::t
-               _%$args57075%_)))
+               _%$args57304%_)))
     (define gerbil/core/contract~TypeInfo#mutator-type-info-slot
       (make-class-slot-accessor
        gerbil/core/contract~TypeInfo#mutator-type-info::t
@@ -5791,34 +5791,34 @@
        gerbil/core/contract~TypeInfo#mutator-type-info::t
        'meta))
     (define gerbil/core/contract~TypeInfo#predicate-type-info:::type
-      (lambda (_%self57073%_)
+      (lambda (_%self57302%_)
         (cons 'predicate
-              (cons (let ((__obj157449 _%self57073%_))
+              (cons (let ((__obj157678 _%self57302%_))
                       (if (##structure-direct-instance-of?
-                           __obj157449
+                           __obj157678
                            'gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
-                          (##unchecked-structure-ref __obj157449 '1 '#f '#f)
+                          (##unchecked-structure-ref __obj157678 '1 '#f '#f)
                           (class-slot-ref
                            gerbil/core/contract~TypeInfo#mop-procedure-type-info::t
-                           __obj157449
+                           __obj157678
                            'meta)))
                     '()))))
     (define gerbil/core/contract~TypeInfo#predicate-type-info:::type::specialize
-      (lambda (__klass145205 __method-table145206)
+      (lambda (__klass145434 __method-table145435)
         (if (subclass?
-             __klass145205
+             __klass145434
              gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
-            (let ((__meta145207
-                   (let ((__slot145208
-                          (class-slot-offset __klass145205 'meta)))
-                     (if __slot145208
-                         __slot145208
+            (let ((__meta145436
+                   (let ((__slot145437
+                          (class-slot-offset __klass145434 'meta)))
+                     (if __slot145437
+                         __slot145437
                          (error '"Unknown slot" 'meta)))))
-              (lambda (_%self57073%_)
+              (lambda (_%self57302%_)
                 (cons 'predicate
                       (cons (##unchecked-structure-ref
-                             _%self57073%_
-                             __meta145207
+                             _%self57302%_
+                             __meta145436
                              '#f
                              '#f)
                             '()))))
@@ -5832,34 +5832,34 @@
      gerbil/core/contract~TypeInfo#predicate-type-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#instance-predicate-type-info:::type
-      (lambda (_%self56949%_)
+      (lambda (_%self57178%_)
         (cons 'instance-predicate
-              (cons (let ((__obj157450 _%self56949%_))
+              (cons (let ((__obj157679 _%self57178%_))
                       (if (##structure-direct-instance-of?
-                           __obj157450
+                           __obj157679
                            'gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
-                          (##unchecked-structure-ref __obj157450 '1 '#f '#f)
+                          (##unchecked-structure-ref __obj157679 '1 '#f '#f)
                           (class-slot-ref
                            gerbil/core/contract~TypeInfo#mop-procedure-type-info::t
-                           __obj157450
+                           __obj157679
                            'meta)))
                     '()))))
     (define gerbil/core/contract~TypeInfo#instance-predicate-type-info:::type::specialize
-      (lambda (__klass145209 __method-table145210)
+      (lambda (__klass145438 __method-table145439)
         (if (subclass?
-             __klass145209
+             __klass145438
              gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
-            (let ((__meta145211
-                   (let ((__slot145212
-                          (class-slot-offset __klass145209 'meta)))
-                     (if __slot145212
-                         __slot145212
+            (let ((__meta145440
+                   (let ((__slot145441
+                          (class-slot-offset __klass145438 'meta)))
+                     (if __slot145441
+                         __slot145441
                          (error '"Unknown slot" 'meta)))))
-              (lambda (_%self56949%_)
+              (lambda (_%self57178%_)
                 (cons 'instance-predicate
                       (cons (##unchecked-structure-ref
-                             _%self56949%_
-                             __meta145211
+                             _%self57178%_
+                             __meta145440
                              '#f
                              '#f)
                             '()))))
@@ -5873,34 +5873,34 @@
      gerbil/core/contract~TypeInfo#instance-predicate-type-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#interface-satisfiability-predicate-type-info:::type
-      (lambda (_%self56825%_)
+      (lambda (_%self57054%_)
         (cons 'interface-satisfiability-predicate
-              (cons (let ((__obj157451 _%self56825%_))
+              (cons (let ((__obj157680 _%self57054%_))
                       (if (##structure-direct-instance-of?
-                           __obj157451
+                           __obj157680
                            'gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
-                          (##unchecked-structure-ref __obj157451 '1 '#f '#f)
+                          (##unchecked-structure-ref __obj157680 '1 '#f '#f)
                           (class-slot-ref
                            gerbil/core/contract~TypeInfo#mop-procedure-type-info::t
-                           __obj157451
+                           __obj157680
                            'meta)))
                     '()))))
     (define gerbil/core/contract~TypeInfo#interface-satisfiability-predicate-type-info:::type::specialize
-      (lambda (__klass145213 __method-table145214)
+      (lambda (__klass145442 __method-table145443)
         (if (subclass?
-             __klass145213
+             __klass145442
              gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
-            (let ((__meta145215
-                   (let ((__slot145216
-                          (class-slot-offset __klass145213 'meta)))
-                     (if __slot145216
-                         __slot145216
+            (let ((__meta145444
+                   (let ((__slot145445
+                          (class-slot-offset __klass145442 'meta)))
+                     (if __slot145445
+                         __slot145445
                          (error '"Unknown slot" 'meta)))))
-              (lambda (_%self56825%_)
+              (lambda (_%self57054%_)
                 (cons 'interface-satisfiability-predicate
                       (cons (##unchecked-structure-ref
-                             _%self56825%_
-                             __meta145215
+                             _%self57054%_
+                             __meta145444
                              '#f
                              '#f)
                             '()))))
@@ -5914,85 +5914,85 @@
      gerbil/core/contract~TypeInfo#interface-satisfiability-predicate-type-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#accessor-type-info:::type
-      (lambda (_%self56701%_)
+      (lambda (_%self56930%_)
         (cons 'accessor
-              (cons (let ((__obj157452 _%self56701%_))
+              (cons (let ((__obj157681 _%self56930%_))
                       (if (##structure-direct-instance-of?
-                           __obj157452
+                           __obj157681
                            'gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
-                          (##unchecked-structure-ref __obj157452 '1 '#f '#f)
+                          (##unchecked-structure-ref __obj157681 '1 '#f '#f)
                           (class-slot-ref
                            gerbil/core/contract~TypeInfo#mop-procedure-type-info::t
-                           __obj157452
+                           __obj157681
                            'meta)))
-                    (cons (let ((__obj157453 _%self56701%_))
+                    (cons (let ((__obj157682 _%self56930%_))
                             (if (##structure-direct-instance-of?
-                                 __obj157453
+                                 __obj157682
                                  'gerbil/core/contract~TypeInfo#accessor-type-info::t)
                                 (##unchecked-structure-ref
-                                 __obj157453
+                                 __obj157682
                                  '2
                                  '#f
                                  '#f)
                                 (class-slot-ref
                                  gerbil/core/contract~TypeInfo#accessor-type-info::t
-                                 __obj157453
+                                 __obj157682
                                  'slot)))
-                          (cons (let ((__obj157454 _%self56701%_))
+                          (cons (let ((__obj157683 _%self56930%_))
                                   (if (##structure-direct-instance-of?
-                                       __obj157454
+                                       __obj157683
                                        'gerbil/core/contract~TypeInfo#accessor-type-info::t)
                                       (##unchecked-structure-ref
-                                       __obj157454
+                                       __obj157683
                                        '3
                                        '#f
                                        '#f)
                                       (class-slot-ref
                                        gerbil/core/contract~TypeInfo#accessor-type-info::t
-                                       __obj157454
+                                       __obj157683
                                        'checked?)))
                                 '()))))))
     (define gerbil/core/contract~TypeInfo#accessor-type-info:::type::specialize
-      (lambda (__klass145217 __method-table145218)
+      (lambda (__klass145446 __method-table145447)
         (if (subclass?
-             __klass145217
-             gerbil/core/contract~TypeInfo#accessor-type-info::t)
+             __klass145446
+             gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
             (if (subclass?
-                 __klass145217
-                 gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
-                (let ((__slot145219
-                       (let ((__slot145222
-                              (class-slot-offset __klass145217 'slot)))
-                         (if __slot145222
-                             __slot145222
+                 __klass145446
+                 gerbil/core/contract~TypeInfo#accessor-type-info::t)
+                (let ((__slot145448
+                       (let ((__slot145451
+                              (class-slot-offset __klass145446 'slot)))
+                         (if __slot145451
+                             __slot145451
                              (error '"Unknown slot" 'slot))))
-                      (__meta145220
-                       (let ((__slot145223
-                              (class-slot-offset __klass145217 'meta)))
-                         (if __slot145223
-                             __slot145223
+                      (__meta145449
+                       (let ((__slot145452
+                              (class-slot-offset __klass145446 'meta)))
+                         (if __slot145452
+                             __slot145452
                              (error '"Unknown slot" 'meta))))
-                      (__checked?145221
-                       (let ((__slot145224
-                              (class-slot-offset __klass145217 'checked?)))
-                         (if __slot145224
-                             __slot145224
+                      (__checked?145450
+                       (let ((__slot145453
+                              (class-slot-offset __klass145446 'checked?)))
+                         (if __slot145453
+                             __slot145453
                              (error '"Unknown slot" 'checked?)))))
-                  (lambda (_%self56701%_)
+                  (lambda (_%self56930%_)
                     (cons 'accessor
                           (cons (##unchecked-structure-ref
-                                 _%self56701%_
-                                 __meta145220
+                                 _%self56930%_
+                                 __meta145449
                                  '#f
                                  '#f)
                                 (cons (##unchecked-structure-ref
-                                       _%self56701%_
-                                       __slot145219
+                                       _%self56930%_
+                                       __slot145448
                                        '#f
                                        '#f)
                                       (cons (##unchecked-structure-ref
-                                             _%self56701%_
-                                             __checked?145221
+                                             _%self56930%_
+                                             __checked?145450
                                              '#f
                                              '#f)
                                             '()))))))
@@ -6007,109 +6007,109 @@
      gerbil/core/contract~TypeInfo#accessor-type-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#mutator-type-info:::type
-      (lambda (_%self56577%_)
+      (lambda (_%self56806%_)
         (cons 'mutator
-              (cons (let ((__obj157455 _%self56577%_))
+              (cons (let ((__obj157684 _%self56806%_))
                       (if (##structure-direct-instance-of?
-                           __obj157455
+                           __obj157684
                            'gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
-                          (##unchecked-structure-ref __obj157455 '1 '#f '#f)
+                          (##unchecked-structure-ref __obj157684 '1 '#f '#f)
                           (class-slot-ref
                            gerbil/core/contract~TypeInfo#mop-procedure-type-info::t
-                           __obj157455
+                           __obj157684
                            'meta)))
-                    (cons (let ((__obj157456 _%self56577%_))
+                    (cons (let ((__obj157685 _%self56806%_))
                             (if (##structure-direct-instance-of?
-                                 __obj157456
+                                 __obj157685
                                  'gerbil/core/contract~TypeInfo#mutator-type-info::t)
                                 (##unchecked-structure-ref
-                                 __obj157456
+                                 __obj157685
                                  '2
                                  '#f
                                  '#f)
                                 (class-slot-ref
                                  gerbil/core/contract~TypeInfo#mutator-type-info::t
-                                 __obj157456
+                                 __obj157685
                                  'slot)))
-                          (cons (let ((__obj157457 _%self56577%_))
+                          (cons (let ((__obj157686 _%self56806%_))
                                   (if (##structure-direct-instance-of?
-                                       __obj157457
+                                       __obj157686
                                        'gerbil/core/contract~TypeInfo#mutator-type-info::t)
                                       (##unchecked-structure-ref
-                                       __obj157457
+                                       __obj157686
                                        '3
                                        '#f
                                        '#f)
                                       (class-slot-ref
                                        gerbil/core/contract~TypeInfo#mutator-type-info::t
-                                       __obj157457
+                                       __obj157686
                                        'checked?)))
-                                (cons (let ((__obj157458 _%self56577%_))
+                                (cons (let ((__obj157687 _%self56806%_))
                                         (if (##structure-direct-instance-of?
-                                             __obj157458
+                                             __obj157687
                                              'gerbil/core/contract~TypeInfo#mutator-type-info::t)
                                             (##unchecked-structure-ref
-                                             __obj157458
+                                             __obj157687
                                              '4
                                              '#f
                                              '#f)
                                             (class-slot-ref
                                              gerbil/core/contract~TypeInfo#mutator-type-info::t
-                                             __obj157458
+                                             __obj157687
                                              'contract?)))
                                       '())))))))
     (define gerbil/core/contract~TypeInfo#mutator-type-info:::type::specialize
-      (lambda (__klass145225 __method-table145226)
+      (lambda (__klass145454 __method-table145455)
         (if (subclass?
-             __klass145225
+             __klass145454
              gerbil/core/contract~TypeInfo#mop-procedure-type-info::t)
             (if (subclass?
-                 __klass145225
+                 __klass145454
                  gerbil/core/contract~TypeInfo#mutator-type-info::t)
-                (let ((__slot145227
-                       (let ((__slot145231
-                              (class-slot-offset __klass145225 'slot)))
-                         (if __slot145231
-                             __slot145231
+                (let ((__slot145456
+                       (let ((__slot145460
+                              (class-slot-offset __klass145454 'slot)))
+                         (if __slot145460
+                             __slot145460
                              (error '"Unknown slot" 'slot))))
-                      (__meta145228
-                       (let ((__slot145232
-                              (class-slot-offset __klass145225 'meta)))
-                         (if __slot145232
-                             __slot145232
+                      (__meta145457
+                       (let ((__slot145461
+                              (class-slot-offset __klass145454 'meta)))
+                         (if __slot145461
+                             __slot145461
                              (error '"Unknown slot" 'meta))))
-                      (__contract?145229
-                       (let ((__slot145233
-                              (class-slot-offset __klass145225 'contract?)))
-                         (if __slot145233
-                             __slot145233
-                             (error '"Unknown slot" 'contract?))))
-                      (__checked?145230
-                       (let ((__slot145234
-                              (class-slot-offset __klass145225 'checked?)))
-                         (if __slot145234
-                             __slot145234
-                             (error '"Unknown slot" 'checked?)))))
-                  (lambda (_%self56577%_)
+                      (__checked?145458
+                       (let ((__slot145462
+                              (class-slot-offset __klass145454 'checked?)))
+                         (if __slot145462
+                             __slot145462
+                             (error '"Unknown slot" 'checked?))))
+                      (__contract?145459
+                       (let ((__slot145463
+                              (class-slot-offset __klass145454 'contract?)))
+                         (if __slot145463
+                             __slot145463
+                             (error '"Unknown slot" 'contract?)))))
+                  (lambda (_%self56806%_)
                     (cons 'mutator
                           (cons (##unchecked-structure-ref
-                                 _%self56577%_
-                                 __meta145228
+                                 _%self56806%_
+                                 __meta145457
                                  '#f
                                  '#f)
                                 (cons (##unchecked-structure-ref
-                                       _%self56577%_
-                                       __slot145227
+                                       _%self56806%_
+                                       __slot145456
                                        '#f
                                        '#f)
                                       (cons (##unchecked-structure-ref
-                                             _%self56577%_
-                                             __checked?145230
+                                             _%self56806%_
+                                             __checked?145458
                                              '#f
                                              '#f)
                                             (cons (##unchecked-structure-ref
-                                                   _%self56577%_
-                                                   __contract?145229
+                                                   _%self56806%_
+                                                   __contract?145459
                                                    '#f
                                                    '#f)
                                                   '())))))))
@@ -6124,76 +6124,76 @@
      gerbil/core/contract~TypeInfo#mutator-type-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#make-slot-operation
-      (lambda (_%kind56446%_
-               _%meta56447%_
-               _%slot56448%_
-               _%checked?56449%_
-               _%contract?56450%_)
-        (let ((_%$e56452%_ _%kind56446%_))
-          (if (eq? 'predicate _%$e56452%_)
-              (let ((__obj157463
+      (lambda (_%kind56675%_
+               _%meta56676%_
+               _%slot56677%_
+               _%checked?56678%_
+               _%contract?56679%_)
+        (let ((_%$e56681%_ _%kind56675%_))
+          (if (eq? 'predicate _%$e56681%_)
+              (let ((__obj157692
                      (##structure
                       gerbil/core/contract~TypeInfo#predicate-type-info::t
                       '#f)))
                 (##unchecked-structure-set!
-                 __obj157463
-                 _%meta56447%_
+                 __obj157692
+                 _%meta56676%_
                  '1
                  '#f
                  '#f)
-                __obj157463)
-              (if (eq? 'instance-predicate _%$e56452%_)
-                  (let ((__obj157462
+                __obj157692)
+              (if (eq? 'instance-predicate _%$e56681%_)
+                  (let ((__obj157691
                          (##structure
                           gerbil/core/contract~TypeInfo#instance-predicate-type-info::t
                           '#f)))
                     (##unchecked-structure-set!
-                     __obj157462
-                     _%meta56447%_
+                     __obj157691
+                     _%meta56676%_
                      '1
                      '#f
                      '#f)
-                    __obj157462)
-                  (if (eq? 'interface-satisfiability-predicate _%$e56452%_)
-                      (let ((__obj157461
+                    __obj157691)
+                  (if (eq? 'interface-satisfiability-predicate _%$e56681%_)
+                      (let ((__obj157690
                              (##structure
                               gerbil/core/contract~TypeInfo#interface-satisfiability-predicate-type-info::t
                               '#f)))
                         (##unchecked-structure-set!
-                         __obj157461
-                         _%meta56447%_
+                         __obj157690
+                         _%meta56676%_
                          '1
                          '#f
                          '#f)
-                        __obj157461)
-                      (if (eq? 'accessor _%$e56452%_)
-                          (let ((__obj157460
+                        __obj157690)
+                      (if (eq? 'accessor _%$e56681%_)
+                          (let ((__obj157689
                                  (##structure
                                   gerbil/core/contract~TypeInfo#accessor-type-info::t
                                   '#f
                                   '#f
                                   '#f)))
                             (##unchecked-structure-set!
-                             __obj157460
-                             _%meta56447%_
+                             __obj157689
+                             _%meta56676%_
                              '1
                              '#f
                              '#f)
                             (##unchecked-structure-set!
-                             __obj157460
-                             _%slot56448%_
+                             __obj157689
+                             _%slot56677%_
                              '2
                              '#f
                              '#f)
                             (##unchecked-structure-set!
-                             __obj157460
-                             _%checked?56449%_
+                             __obj157689
+                             _%checked?56678%_
                              '3
                              '#f
                              '#f)
-                            __obj157460)
-                          (if (eq? 'mutator _%$e56452%_)
-                              (let ((__obj157459
+                            __obj157689)
+                          (if (eq? 'mutator _%$e56681%_)
+                              (let ((__obj157688
                                      (##structure
                                       gerbil/core/contract~TypeInfo#mutator-type-info::t
                                       '#f
@@ -6201,99 +6201,99 @@
                                       '#f
                                       '#f)))
                                 (##unchecked-structure-set!
-                                 __obj157459
-                                 _%meta56447%_
+                                 __obj157688
+                                 _%meta56676%_
                                  '1
                                  '#f
                                  '#f)
                                 (##unchecked-structure-set!
-                                 __obj157459
-                                 _%slot56448%_
+                                 __obj157688
+                                 _%slot56677%_
                                  '2
                                  '#f
                                  '#f)
                                 (##unchecked-structure-set!
-                                 __obj157459
-                                 _%checked?56449%_
+                                 __obj157688
+                                 _%checked?56678%_
                                  '3
                                  '#f
                                  '#f)
                                 (##unchecked-structure-set!
-                                 __obj157459
-                                 _%contract?56450%_
+                                 __obj157688
+                                 _%contract?56679%_
                                  '4
                                  '#f
                                  '#f)
-                                __obj157459)
+                                __obj157688)
                               '#!void))))))))
     (define gerbil/core/contract~TypeInfo#mop-procedure-type-info:::repr
-      (lambda (_%self56435%_)
-        (let* ((_%decl56437%_ (call-method _%self56435%_ ':type))
-               (_%kind56439%_ (car _%decl56437%_))
-               (_%meta56441%_ (cadr _%decl56437%_))
-               (_%args56443%_ (cddr _%decl56437%_)))
+      (lambda (_%self56664%_)
+        (let* ((_%decl56666%_ (call-method _%self56664%_ ':type))
+               (_%kind56668%_ (car _%decl56666%_))
+               (_%meta56670%_ (cadr _%decl56666%_))
+               (_%args56672%_ (cddr _%decl56666%_)))
           (cons '%#call
                 (cons (cons '%#ref
-                            (cons gerbil/core/contract~TypeInfo#_g157691_ '()))
-                      (cons (cons '%#quote (cons _%kind56439%_ '()))
-                            (cons (call-method _%meta56441%_ ':repr)
+                            (cons gerbil/core/contract~TypeInfo#_g157920_ '()))
+                      (cons (cons '%#quote (cons _%kind56668%_ '()))
+                            (cons (call-method _%meta56670%_ ':repr)
                                   (cons (cons '%#quote
-                                              (cons (if (pair? _%args56443%_)
-                                                        (##car _%args56443%_)
+                                              (cons (if (pair? _%args56672%_)
+                                                        (##car _%args56672%_)
                                                         '#f)
                                                     '()))
                                         (cons (cons '%#quote
-                                                    (cons (if (pair? _%args56443%_)
-                                                              (cadr _%args56443%_)
+                                                    (cons (if (pair? _%args56672%_)
+                                                              (cadr _%args56672%_)
                                                               '#f)
                                                           '()))
                                               (cons (cons '%#quote
-                                                          (cons (if (eq? _%kind56439%_
+                                                          (cons (if (eq? _%kind56668%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                                  'mutator)
-                            (caddr _%args56443%_)
+                            (caddr _%args56672%_)
                             '#f)
                         '()))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                     '()))))))))))
     (define gerbil/core/contract~TypeInfo#mop-procedure-type-info:::repr::specialize
-      (lambda (__klass145235 __method-table145236)
-        (let ((__:type145237
+      (lambda (__klass145464 __method-table145465)
+        (let ((__:type145466
                (make-promise
                 (lambda ()
-                  (let ((__method145238
-                         (symbolic-table-ref __method-table145236 ':type '#f)))
-                    (if __method145238
-                        __method145238
+                  (let ((__method145467
+                         (symbolic-table-ref __method-table145465 ':type '#f)))
+                    (if __method145467
+                        __method145467
                         (error '"Missing method" ':type)))))))
-          (lambda (_%self56435%_)
-            (let* ((_%decl56437%_ ((force __:type145237) _%self56435%_))
-                   (_%kind56439%_ (car _%decl56437%_))
-                   (_%meta56441%_ (cadr _%decl56437%_))
-                   (_%args56443%_ (cddr _%decl56437%_)))
+          (lambda (_%self56664%_)
+            (let* ((_%decl56666%_ ((force __:type145466) _%self56664%_))
+                   (_%kind56668%_ (car _%decl56666%_))
+                   (_%meta56670%_ (cadr _%decl56666%_))
+                   (_%args56672%_ (cddr _%decl56666%_)))
               (cons '%#call
                     (cons (cons '%#ref
-                                (cons gerbil/core/contract~TypeInfo#_g157691_
+                                (cons gerbil/core/contract~TypeInfo#_g157920_
                                       '()))
-                          (cons (cons '%#quote (cons _%kind56439%_ '()))
-                                (cons (call-method _%meta56441%_ ':repr)
+                          (cons (cons '%#quote (cons _%kind56668%_ '()))
+                                (cons (call-method _%meta56670%_ ':repr)
                                       (cons (cons '%#quote
-                                                  (cons (if (pair? _%args56443%_)
-                                                            (##car _%args56443%_)
+                                                  (cons (if (pair? _%args56672%_)
+                                                            (##car _%args56672%_)
                                                             '#f)
                                                         '()))
                                             (cons (cons '%#quote
-                                                        (cons (if (pair? _%args56443%_)
+                                                        (cons (if (pair? _%args56672%_)
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                          (cadr _%args56443%_)
+                          (cadr _%args56672%_)
                           '#f)
                       '()))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                   (cons (cons '%#quote
-                                                              (cons (if (eq? _%kind56439%_
+                                                              (cons (if (eq? _%kind56668%_
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                                      'mutator)
-                                (caddr _%args56443%_)
+                                (caddr _%args56672%_)
                                 '#f)
                             '()))
                 '()))))))))))))
@@ -6307,49 +6307,49 @@
      gerbil/core/contract~TypeInfo#mop-procedure-type-info:::repr
      '#f)
     (define gerbil/core/contract~TypeInfo#interface-info:::type
-      (lambda (_%self56307%_)
-        (let ((_%id56309%_
-               (let ((__obj157464 _%self56307%_))
+      (lambda (_%self56536%_)
+        (let ((_%id56538%_
+               (let ((__obj157693 _%self56536%_))
                  (if (##structure-direct-instance-of?
-                      __obj157464
+                      __obj157693
                       'gerbil/core#runtime-type-info::t)
-                     (##unchecked-structure-ref __obj157464 '1 '#f '#f)
+                     (##unchecked-structure-ref __obj157693 '1 '#f '#f)
                      (class-slot-ref
                       gerbil/core/mop~MOP-2#runtime-type-info::t
-                      __obj157464
+                      __obj157693
                       'id))))
-              (_%wrapper56310%_
-               (let ((__obj157465 _%self56307%_))
+              (_%wrapper56539%_
+               (let ((__obj157694 _%self56536%_))
                  (if (##structure-direct-instance-of?
-                      __obj157465
+                      __obj157694
                       'gerbil/core#runtime-type-info::t)
-                     (##unchecked-structure-ref __obj157465 '3 '#f '#f)
+                     (##unchecked-structure-ref __obj157694 '3 '#f '#f)
                      (class-slot-ref
                       gerbil/core/mop~MOP-2#runtime-type-info::t
-                      __obj157465
+                      __obj157694
                       'type-descriptor))))
-              (_%methods56311%_
+              (_%methods56540%_
                (map car
-                    (let ((__obj157466 _%self56307%_))
+                    (let ((__obj157695 _%self56536%_))
                       (if (##structure-direct-instance-of?
-                           __obj157466
+                           __obj157695
                            'gerbil/core/contract~TypeInfo#interface-info::t)
-                          (##unchecked-structure-ref __obj157466 '7 '#f '#f)
+                          (##unchecked-structure-ref __obj157695 '7 '#f '#f)
                           (class-slot-ref
                            gerbil/core/contract~TypeInfo#interface-info::t
-                           __obj157466
+                           __obj157695
                            'interface-methods))))))
           (if (let ()
                 (declare (not safe))
                 (class-instance?
                  gerbil/core/contract~TypeInfo#template-interface-info::t
-                 _%self56307%_))
+                 _%self56536%_))
               (cons 'class
-                    (cons _%id56309%_
-                          (cons _%wrapper56310%_
-                                (cons (cons gerbil/core/contract~TypeInfo#_g157692_
+                    (cons _%id56538%_
+                          (cons _%wrapper56539%_
+                                (cons (cons gerbil/core/contract~TypeInfo#_g157921_
                                             '())
-                                      (cons _%methods56311%_
+                                      (cons _%methods56540%_
                                             (cons '#f
                                                   (cons '#t
                                                         (cons '#f
@@ -6358,142 +6358,142 @@
                             (cons '#f '()))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
               (cons 'interface
-                    (cons _%id56309%_
-                          (cons _%wrapper56310%_
-                                (cons (let ((__obj157467 _%self56307%_))
+                    (cons _%id56538%_
+                          (cons _%wrapper56539%_
+                                (cons (let ((__obj157696 _%self56536%_))
                                         (if (##structure-direct-instance-of?
-                                             __obj157467
+                                             __obj157696
                                              'gerbil/core/contract~TypeInfo#interface-info::t)
                                             (##unchecked-structure-ref
-                                             __obj157467
+                                             __obj157696
                                              '9
                                              '#f
                                              '#f)
                                             (class-slot-ref
                                              gerbil/core/contract~TypeInfo#interface-info::t
-                                             __obj157467
+                                             __obj157696
                                              'interface-descriptor)))
                                       (cons (if (let ()
                                                   (declare (not safe))
                                                   (class-instance?
                                                    gerbil/core/contract~TypeInfo#instantiated-interface-info::t
-                                                   _%self56307%_))
-                                                (let ((__obj157469
+                                                   _%self56536%_))
+                                                (let ((__obj157698
                                                        (gx#syntax-local-value
-                                                        (car (let ((__obj157468
+                                                        (car (let ((__obj157697
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                            _%self56307%_))
+                            _%self56536%_))
                        (if (##structure-direct-instance-of?
-                            __obj157468
+                            __obj157697
                             'gerbil/core/contract~TypeInfo#interface-info::t)
-                           (##unchecked-structure-ref __obj157468 '6 '#f '#f)
+                           (##unchecked-structure-ref __obj157697 '6 '#f '#f)
                            (unchecked-slot-ref
-                            __obj157468
+                            __obj157697
                             'interface-mixin)))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                   (if (##structure-direct-instance-of?
-                                                       __obj157469
+                                                       __obj157698
                                                        'gerbil/core#runtime-type-info::t)
                                                       (##unchecked-structure-ref
-                                                       __obj157469
+                                                       __obj157698
                                                        '3
                                                        '#f
                                                        '#f)
                                                       (class-slot-ref
                                                        gerbil/core/mop~MOP-2#runtime-type-info::t
-                                                       __obj157469
+                                                       __obj157698
                                                        'type-descriptor)))
-                                                gerbil/core/contract~TypeInfo#_g157692_)
-                                            (cons _%methods56311%_
+                                                gerbil/core/contract~TypeInfo#_g157921_)
+                                            (cons _%methods56540%_
                                                   '()))))))))))
     (define gerbil/core/contract~TypeInfo#interface-info:::type::specialize
-      (lambda (__klass145239 __method-table145240)
+      (lambda (__klass145468 __method-table145469)
         (if (subclass?
-             __klass145239
+             __klass145468
              gerbil/core/contract~TypeInfo#interface-info::t)
             (if (subclass?
-                 __klass145239
+                 __klass145468
                  gerbil/core/mop~MOP-2#runtime-type-info::t)
-                (let ((__interface-mixin145241
-                       (let ((__slot145246
+                (let ((__type-descriptor145470
+                       (let ((__slot145475
                               (class-slot-offset
-                               __klass145239
-                               'interface-mixin)))
-                         (if __slot145246
-                             __slot145246
-                             (error '"Unknown slot" 'interface-mixin))))
-                      (__interface-descriptor145242
-                       (let ((__slot145247
-                              (class-slot-offset
-                               __klass145239
-                               'interface-descriptor)))
-                         (if __slot145247
-                             __slot145247
-                             (error '"Unknown slot" 'interface-descriptor))))
-                      (__interface-methods145243
-                       (let ((__slot145248
-                              (class-slot-offset
-                               __klass145239
-                               'interface-methods)))
-                         (if __slot145248
-                             __slot145248
-                             (error '"Unknown slot" 'interface-methods))))
-                      (__id145244
-                       (let ((__slot145249
-                              (class-slot-offset __klass145239 'id)))
-                         (if __slot145249
-                             __slot145249
-                             (error '"Unknown slot" 'id))))
-                      (__type-descriptor145245
-                       (let ((__slot145250
-                              (class-slot-offset
-                               __klass145239
+                               __klass145468
                                'type-descriptor)))
-                         (if __slot145250
-                             __slot145250
-                             (error '"Unknown slot" 'type-descriptor)))))
-                  (lambda (_%self56307%_)
-                    (let ((_%id56309%_
+                         (if __slot145475
+                             __slot145475
+                             (error '"Unknown slot" 'type-descriptor))))
+                      (__interface-methods145471
+                       (let ((__slot145476
+                              (class-slot-offset
+                               __klass145468
+                               'interface-methods)))
+                         (if __slot145476
+                             __slot145476
+                             (error '"Unknown slot" 'interface-methods))))
+                      (__id145472
+                       (let ((__slot145477
+                              (class-slot-offset __klass145468 'id)))
+                         (if __slot145477
+                             __slot145477
+                             (error '"Unknown slot" 'id))))
+                      (__interface-descriptor145473
+                       (let ((__slot145478
+                              (class-slot-offset
+                               __klass145468
+                               'interface-descriptor)))
+                         (if __slot145478
+                             __slot145478
+                             (error '"Unknown slot" 'interface-descriptor))))
+                      (__interface-mixin145474
+                       (let ((__slot145479
+                              (class-slot-offset
+                               __klass145468
+                               'interface-mixin)))
+                         (if __slot145479
+                             __slot145479
+                             (error '"Unknown slot" 'interface-mixin)))))
+                  (lambda (_%self56536%_)
+                    (let ((_%id56538%_
                            (##unchecked-structure-ref
-                            _%self56307%_
-                            __id145244
+                            _%self56536%_
+                            __id145472
                             '#f
                             '#f))
-                          (_%wrapper56310%_
+                          (_%wrapper56539%_
                            (##unchecked-structure-ref
-                            _%self56307%_
-                            __type-descriptor145245
+                            _%self56536%_
+                            __type-descriptor145470
                             '#f
                             '#f))
-                          (_%methods56311%_
+                          (_%methods56540%_
                            (map car
                                 (##unchecked-structure-ref
-                                 _%self56307%_
-                                 __interface-methods145243
+                                 _%self56536%_
+                                 __interface-methods145471
                                  '#f
                                  '#f))))
                       (if (let ()
                             (declare (not safe))
                             (class-instance?
                              gerbil/core/contract~TypeInfo#template-interface-info::t
-                             _%self56307%_))
+                             _%self56536%_))
                           (cons 'class
-                                (cons _%id56309%_
-                                      (cons _%wrapper56310%_
-                                            (cons (cons gerbil/core/contract~TypeInfo#_g157692_
+                                (cons _%id56538%_
+                                      (cons _%wrapper56539%_
+                                            (cons (cons gerbil/core/contract~TypeInfo#_g157921_
                                                         '())
-                                                  (cons _%methods56311%_
+                                                  (cons _%methods56540%_
                                                         (cons '#f
                                                               (cons '#t
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                             (cons '#f (cons '#f (cons '#f '()))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                           (cons 'interface
-                                (cons _%id56309%_
-                                      (cons _%wrapper56310%_
+                                (cons _%id56538%_
+                                      (cons _%wrapper56539%_
                                             (cons (##unchecked-structure-ref
-                                                   _%self56307%_
-                                                   __interface-descriptor145242
+                                                   _%self56536%_
+                                                   __interface-descriptor145473
                                                    '#f
                                                    '#f)
                                                   (cons (if (let ()
@@ -6501,25 +6501,25 @@
                                                                 (not safe))
                                                               (class-instance?
                                                                gerbil/core/contract~TypeInfo#instantiated-interface-info::t
-                                                               _%self56307%_))
-                                                            (let ((__obj157470
+                                                               _%self56536%_))
+                                                            (let ((__obj157699
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                            (gx#syntax-local-value
                             (car (##unchecked-structure-ref
-                                  _%self56307%_
-                                  __interface-mixin145241
+                                  _%self56536%_
+                                  __interface-mixin145474
                                   '#f
                                   '#f)))))
                       (if (##structure-direct-instance-of?
-                           __obj157470
+                           __obj157699
                            'gerbil/core#runtime-type-info::t)
-                          (##unchecked-structure-ref __obj157470 '3 '#f '#f)
+                          (##unchecked-structure-ref __obj157699 '3 '#f '#f)
                           (class-slot-ref
                            gerbil/core/mop~MOP-2#runtime-type-info::t
-                           __obj157470
+                           __obj157699
                            'type-descriptor)))
-                    gerbil/core/contract~TypeInfo#_g157692_)
-                (cons _%methods56311%_ '()))))))))))
+                    gerbil/core/contract~TypeInfo#_g157921_)
+                (cons _%methods56540%_ '()))))))))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                 gerbil/core/contract~TypeInfo#interface-info:::type)
             gerbil/core/contract~TypeInfo#interface-info:::type)))
@@ -6532,180 +6532,180 @@
      gerbil/core/contract~TypeInfo#interface-info:::type
      '#f)
     (define gerbil/core/contract~TypeInfo#interface-info::apply-macro-expander
-      (let* ((_%$%g5601956026%_
-              (lambda (_%$%g5602056023%_)
+      (let* ((_%$%g5624856255%_
+              (lambda (_%$%g5624956252%_)
                 (gx#raise-syntax-error
                  '#f
                  '"Bad syntax; invalid match target"
-                 _%$%g5602056023%_)))
-             (_%$%g5601856182%_
-              (lambda (_%$%g5602056029%_)
-                (lambda (_%self56040%_ _%stx56041%_)
-                  (let* ((_%__stx145450145451%_ _%stx56041%_)
-                         (_%$%g5604456057%_
+                 _%$%g5624956252%_)))
+             (_%$%g5624756411%_
+              (lambda (_%$%g5624956258%_)
+                (lambda (_%self56269%_ _%stx56270%_)
+                  (let* ((_%__stx145679145680%_ _%stx56270%_)
+                         (_%$%g5627356286%_
                           (lambda ()
                             (gx#raise-syntax-error
                              '#f
                              '"Bad syntax; invalid match target"
-                             _%__stx145450145451%_))))
-                    (let ((_%__kont145452145453%_
-                           (lambda (_%$%g5604656115%_)
-                             (let* ((_%$%g5612656140%_
-                                     (lambda (_%$%g5612756137%_)
+                             _%__stx145679145680%_))))
+                    (let ((_%__kont145681145682%_
+                           (lambda (_%$%g5627556344%_)
+                             (let* ((_%$%g5635556369%_
+                                     (lambda (_%$%g5635656366%_)
                                        (gx#raise-syntax-error
                                         '#f
                                         '"Bad syntax; invalid match target"
-                                        _%$%g5612756137%_)))
-                                    (_%$%g5612556176%_
-                                     (lambda (_%$%g5612756143%_)
-                                       (if (gx#stx-pair? _%$%g5612756143%_)
-                                           (let ((_%$%e5613056145%_
+                                        _%$%g5635656366%_)))
+                                    (_%$%g5635456405%_
+                                     (lambda (_%$%g5635656372%_)
+                                       (if (gx#stx-pair? _%$%g5635656372%_)
+                                           (let ((_%$%e5635956374%_
                                                   (gx#syntax-e
-                                                   _%$%g5612756143%_)))
-                                             (let ((_%$%hd5613156148%_
-                                                    (##car _%$%e5613056145%_))
-                                                   (_%$%tl5613256150%_
-                                                    (##cdr _%$%e5613056145%_)))
+                                                   _%$%g5635656372%_)))
+                                             (let ((_%$%hd5636056377%_
+                                                    (##car _%$%e5635956374%_))
+                                                   (_%$%tl5636156379%_
+                                                    (##cdr _%$%e5635956374%_)))
                                                (if (gx#stx-pair?
-                                                    _%$%tl5613256150%_)
-                                                   (let ((_%$%e5613356153%_
+                                                    _%$%tl5636156379%_)
+                                                   (let ((_%$%e5636256382%_
                                                           (gx#syntax-e
-                                                           _%$%tl5613256150%_)))
-                                                     (let ((_%$%hd5613456156%_
-                                                            (##car _%$%e5613356153%_))
-                                                           (_%$%tl5613556158%_
-                                                            (##cdr _%$%e5613356153%_)))
+                                                           _%$%tl5636156379%_)))
+                                                     (let ((_%$%hd5636356385%_
+                                                            (##car _%$%e5636256382%_))
+                                                           (_%$%tl5636456387%_
+                                                            (##cdr _%$%e5636256382%_)))
                                                        (if (gx#stx-null?
-                                                            _%$%tl5613556158%_)
+                                                            _%$%tl5636456387%_)
                                                            (cons (gx#datum->syntax
 ;;<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
                           '#f
                           'begin-annotation)
                          (cons (cons (gx#datum->syntax '#f '@type)
-                                     (cons _%$%hd5613456156%_ '()))
-                               (cons (cons _%$%g5602056029%_
-                                           (cons _%$%hd5613156148%_
-                                                 (cons _%$%g5604656115%_ '())))
+                                     (cons _%$%hd5636356385%_ '()))
+                               (cons (cons _%$%g5624956258%_
+                                           (cons _%$%hd5636056377%_
+                                                 (cons _%$%g5627556344%_ '())))
                                      '())))
                    (let ()
                      (declare (not safe))
-                     (_%$%g5612656140%_ _%$%g5612756143%_)))))
+                     (_%$%g5635556369%_ _%$%g5635656372%_)))))
 ;;>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                                                    (let ()
                                                      (declare (not safe))
-                                                     (_%$%g5612656140%_
-                                                      _%$%g5612756143%_)))))
+                                                     (_%$%g5635556369%_
+                                                      _%$%g5635656372%_)))))
                                            (let ()
                                              (declare (not safe))
-                                             (_%$%g5612656140%_
-                                              _%$%g5612756143%_)))))
-                                    (__tmp157693
-                                     (list (let ((__obj157471 _%self56040%_))
+                                             (_%$%g5635556369%_
+                                              _%$%g5635656372%_)))))
+                                    (__tmp157922
+                                     (list (let ((__obj157700 _%self56269%_))
                                              (if (##structure-direct-instance-of?
-                                                  __obj157471
+                                                  __obj157700
                                                   'gerbil/core/contract~TypeInfo#interface-info::t)
                                                  (##unchecked-structure-ref
-                                                  __obj157471
+                                                  __obj157700
                                                   '9
                                                   '#f
                                                   '#f)
                                                  (class-slot-ref
                                                   gerbil/core/contract~TypeInfo#interface-info::t
-                                                  __obj157471
+                                                  __obj157700
                                                   'interface-descriptor)))
-                                           _%self56040%_)))
+                                           _%self56269%_)))
                                (declare (not safe))
-                               (_%$%g5612556176%_ __tmp157693))))
-                          (_%__kont145454145455%_
+                               (_%$%g5635456405%_ __tmp157922))))
+                          (_%__kont145683145684%_
                            (lambda ()
-                             (let* ((_%$%g5606456071%_
-                                     (lambda (_%$%g5606556068%_)
+                             (let* ((_%$%g5629356300%_
+                                     (lambda (_%$%g5629456297%_)
                                        (gx#raise-syntax-error
                                         '#f
                                         '"Bad syntax; invalid match target"
-                                        _%$%g5606556068%_)))
-                                    (_%$%g5606356091%_
-                                     (lambda (_%$%g5606556074%_)
-                                       _%$%g5606556074%_))
-                                    (__tmp157694
-                                     (let ((__obj157472 _%self56040%_))
+                                        _%$%g5629456297%_)))
+                                    (_%$%g5629256320%_
+                                     (lambda (_%$%g5629456303%_)
+                                       _%$%g5629456303%_))
+                                    (__tmp157923
+                                     (let ((__obj157701 _%self56269%_))
                                        (if (##structure-direct-instance-of?
-                                            __obj157472
+                                            __obj157701
                                             'gerbil/core/contract~TypeInfo#interface-info::t)
                                            (##unchecked-structure-ref
-                                            __obj157472
+                                            __obj157701
                                             '9
                                             '#f
                                             '#f)
                                            (class-slot-ref
                                             gerbil/core/contract~TypeInfo#interface-info::t
-                                            __obj157472
+                                            __obj157701
                                             'interface-descriptor)))))
                                (declare (not safe))
-                               (_%$%g5606356091%_ __tmp157694)))))
-                      (let ((_%$%g5604356094%_
+                               (_%$%g5629256320%_ __tmp157923)))))
+                      (let ((_%$%g5627256323%_
                              (lambda ()
-                               (if (gx#identifier? _%stx56041%_)
+                               (if (gx#identifier? _%stx56270%_)
                                    (let ()
                                      (declare (not safe))
-                                     (_%__kont145454145455%_))
+                                     (_%__kont145683145684%_))
                                    (let ()
                                      (declare (not safe))
-                                     (_%$%g5604456057%_))))))
-                        (if (gx#stx-pair? _%__stx145450145451%_)
-                            (let ((_%$%e5604756099%_
-                                   (gx#syntax-e _%__stx145450145451%_)))
-                              (let ((_%$%tl5604956104%_
-                                     (##cdr _%$%e5604756099%_))
-                                    (_%$%hd5604856102%_
-                                     (##car _%$%e5604756099%_)))
-                                (if (gx#stx-pair? _%$%tl5604956104%_)
-                                    (let ((_%$%e5605056107%_
-                                           (gx#syntax-e _%$%tl5604956104%_)))
-                                      (let ((_%$%tl5605256112%_
-                                             (##cdr _%$%e5605056107%_))
-                                            (_%$%hd5605156110%_
-                                             (##car _%$%e5605056107%_)))
-                                        (if (gx#stx-null? _%$%tl5605256112%_)
+                                     (_%$%g5627356286%_))))))
+                        (if (gx#stx-pair? _%__stx145679145680%_)
+                            (let ((_%$%e5627656328%_
+                                   (gx#syntax-e _%__stx145679145680%_)))
+                              (let ((_%$%tl5627856333%_
+                                     (##cdr _%$%e5627656328%_))
+                                    (_%$%hd5627756331%_
+                                     (##car _%$%e5627656328%_)))
+                                (if (gx#stx-pair? _%$%tl5627856333%_)
+                                    (let ((_%$%e5627956336%_
+                                           (gx#syntax-e _%$%tl5627856333%_)))
+                                      (let ((_%$%tl5628156341%_
+                                             (##cdr _%$%e5627956336%_))
+                                            (_%$%hd5628056339%_
+                                             (##car _%$%e5627956336%_)))
+                                        (if (gx#stx-null? _%$%tl5628156341%_)
                                             (let ()
                                               (declare (not safe))
-                                              (_%__kont145452145453%_
-                                               _%$%hd5605156110%_))
+                                              (_%__kont145681145682%_
+                                               _%$%hd5628056339%_))
                                             (let ()
                                               (declare (not safe))
-                                              (_%$%g5604356094%_)))))
+                                              (_%$%g5627256323%_)))))
                                     (let ()
                                       (declare (not safe))
-                                      (_%$%g5604356094%_)))))
+                                      (_%$%g5627256323%_)))))
                             (let ()
                               (declare (not safe))
-                              (_%$%g5604356094%_)))))))))
-             (__tmp157695 gerbil/core/contract~TypeInfo#_g157696_))
+                              (_%$%g5627256323%_)))))))))
+             (__tmp157924 gerbil/core/contract~TypeInfo#_g157925_))
         (declare (not safe))
-        (_%$%g5601856182%_ __tmp157695)))
+        (_%$%g5624756411%_ __tmp157924)))
     (bind-method!
      gerbil/core/contract~TypeInfo#interface-info::t
      'apply-macro-expander
      gerbil/core/contract~TypeInfo#interface-info::apply-macro-expander
      '#f)
     (define gerbil/core/contract~TypeInfo#interface-identifier->precedence-list
-      (lambda (_%id55895%_)
-        (cons _%id55895%_
-              (let ((__obj157473 (gx#syntax-local-value _%id55895%_)))
+      (lambda (_%id56124%_)
+        (cons _%id56124%_
+              (let ((__obj157702 (gx#syntax-local-value _%id56124%_)))
                 (if (##structure-direct-instance-of?
-                     __obj157473
+                     __obj157702
                      'gerbil/core/contract~TypeInfo#interface-info::t)
-                    (##unchecked-structure-ref __obj157473 '8 '#f '#f)
+                    (##unchecked-structure-ref __obj157702 '8 '#f '#f)
                     (class-slot-ref
                      gerbil/core/contract~TypeInfo#interface-info::t
-                     __obj157473
+                     __obj157702
                      'interface-precedence-list))))))
     (define gerbil/core/contract~TypeInfo#interface-mixin->precedence-list
-      (lambda (_%lst55890%_)
-        (let ((_g157697_
+      (lambda (_%lst56119%_)
+        (let ((_g157926_
                (c4-linearize
                 '()
-                _%lst55890%_
+                _%lst56119%_
                 'get-precedence-list:
                 gerbil/core/contract~TypeInfo#interface-identifier->precedence-list
                 'struct:
@@ -6715,153 +6715,153 @@
                 'get-name:
                 gx#stx-e)))
           (begin
-            (let ((_g157698_
-                   (if (##values? _g157697_) (##values-length _g157697_) 1)))
-              (if (not (##fx= _g157698_ 2))
-                  (error "Context expects 2 values" _g157698_)))
-            (let ((_%linearized55892%_ (##values-ref _g157697_ 0))
-                  (_%_55893%_ (##values-ref _g157697_ 1)))
-              _%linearized55892%_)))))
+            (let ((_g157927_
+                   (if (##values? _g157926_) (##values-length _g157926_) 1)))
+              (if (not (##fx= _g157927_ 2))
+                  (error "Context expects 2 values" _g157927_)))
+            (let ((_%linearized56121%_ (##values-ref _g157926_ 0))
+                  (_%_56122%_ (##values-ref _g157926_ 1)))
+              _%linearized56121%_)))))
     (define gerbil/core/contract~TypeInfo#make-interface-method-specs
-      (lambda (_%specs55831%_)
-        (letrec ((_%formal55833%_
-                  (lambda (_%arg55885%_)
-                    (if (gx#stx-pair? _%arg55885%_)
-                        (gx#syntax->list _%arg55885%_)
-                        (if (gx#stx-keyword? _%arg55885%_)
-                            (gx#stx-e _%arg55885%_)
-                            _%arg55885%_)))))
+      (lambda (_%specs56060%_)
+        (letrec ((_%formal56062%_
+                  (lambda (_%arg56114%_)
+                    (if (gx#stx-pair? _%arg56114%_)
+                        (gx#syntax->list _%arg56114%_)
+                        (if (gx#stx-keyword? _%arg56114%_)
+                            (gx#stx-e _%arg56114%_)
+                            _%arg56114%_)))))
           (gx#stx-map
-           (lambda (_%spec55835%_)
-             (let* ((_%$%g5583655847%_ (gx#syntax->list _%spec55835%_))
-                    (_%$%E5583855851%_
+           (lambda (_%spec56064%_)
+             (let* ((_%$%g5606556076%_ (gx#syntax->list _%spec56064%_))
+                    (_%$%E5606756080%_
                      (lambda ()
                        (error '"No clause matching"
-                              _%$%g5583655847%_
+                              _%$%g5606556076%_
                               '([name args result . binders]))
                        (void)))
-                    (_%$%K5583955859%_
-                     (lambda (_%binders55854%_
-                              _%result55855%_
-                              _%args55856%_
-                              _%name55857%_)
-                       (cons (gx#stx-e _%name55857%_)
-                             (cons (gx#stx-map _%formal55833%_ _%args55856%_)
-                                   (cons _%result55855%_ _%binders55854%_))))))
-               (if (pair? _%$%g5583655847%_)
-                   (let ((_%$%hd5584055862%_ (##car _%$%g5583655847%_))
-                         (_%$%tl5584155864%_ (##cdr _%$%g5583655847%_)))
-                     (let ((_%name55867%_ _%$%hd5584055862%_))
-                       (if (pair? _%$%tl5584155864%_)
-                           (let ((_%$%hd5584255869%_
-                                  (##car _%$%tl5584155864%_))
-                                 (_%$%tl5584355871%_
-                                  (##cdr _%$%tl5584155864%_)))
-                             (let ((_%args55874%_ _%$%hd5584255869%_))
-                               (if (pair? _%$%tl5584355871%_)
-                                   (let ((_%$%hd5584455876%_
-                                          (##car _%$%tl5584355871%_))
-                                         (_%$%tl5584555878%_
-                                          (##cdr _%$%tl5584355871%_)))
-                                     (let* ((_%result55881%_
-                                             _%$%hd5584455876%_)
-                                            (_%binders55883%_
-                                             _%$%tl5584555878%_))
+                    (_%$%K5606856088%_
+                     (lambda (_%binders56083%_
+                              _%result56084%_
+                              _%args56085%_
+                              _%name56086%_)
+                       (cons (gx#stx-e _%name56086%_)
+                             (cons (gx#stx-map _%formal56062%_ _%args56085%_)
+                                   (cons _%result56084%_ _%binders56083%_))))))
+               (if (pair? _%$%g5606556076%_)
+                   (let ((_%$%hd5606956091%_ (##car _%$%g5606556076%_))
+                         (_%$%tl5607056093%_ (##cdr _%$%g5606556076%_)))
+                     (let ((_%name56096%_ _%$%hd5606956091%_))
+                       (if (pair? _%$%tl5607056093%_)
+                           (let ((_%$%hd5607156098%_
+                                  (##car _%$%tl5607056093%_))
+                                 (_%$%tl5607256100%_
+                                  (##cdr _%$%tl5607056093%_)))
+                             (let ((_%args56103%_ _%$%hd5607156098%_))
+                               (if (pair? _%$%tl5607256100%_)
+                                   (let ((_%$%hd5607356105%_
+                                          (##car _%$%tl5607256100%_))
+                                         (_%$%tl5607456107%_
+                                          (##cdr _%$%tl5607256100%_)))
+                                     (let* ((_%result56110%_
+                                             _%$%hd5607356105%_)
+                                            (_%binders56112%_
+                                             _%$%tl5607456107%_))
                                        (declare (not safe))
-                                       (_%$%K5583955859%_
-                                        _%binders55883%_
-                                        _%result55881%_
-                                        _%args55874%_
-                                        _%name55867%_)))
+                                       (_%$%K5606856088%_
+                                        _%binders56112%_
+                                        _%result56110%_
+                                        _%args56103%_
+                                        _%name56096%_)))
                                    (let ()
                                      (declare (not safe))
-                                     (_%$%E5583855851%_)))))
-                           (let () (declare (not safe)) (_%$%E5583855851%_)))))
-                   (let () (declare (not safe)) (_%$%E5583855851%_)))))
-           _%specs55831%_))))
+                                     (_%$%E5606756080%_)))))
+                           (let () (declare (not safe)) (_%$%E5606756080%_)))))
+                   (let () (declare (not safe)) (_%$%E5606756080%_)))))
+           _%specs56060%_))))
     (define gerbil/core/contract~TypeInfo#interface-info-method-signature
-      (lambda (_%info55821%_ _%method55822%_)
-        (let ((_%$%sig5582355827%_
-               (find (lambda (_%sig55825%_)
-                       (eq? _%method55822%_ (car _%sig55825%_)))
-                     (let ((__obj157474 _%info55821%_))
+      (lambda (_%info56050%_ _%method56051%_)
+        (let ((_%$%sig5605256056%_
+               (find (lambda (_%sig56054%_)
+                       (eq? _%method56051%_ (car _%sig56054%_)))
+                     (let ((__obj157703 _%info56050%_))
                        (if (##structure-direct-instance-of?
-                            __obj157474
+                            __obj157703
                             'gerbil/core/contract~TypeInfo#interface-info::t)
-                           (##unchecked-structure-ref __obj157474 '7 '#f '#f)
+                           (##unchecked-structure-ref __obj157703 '7 '#f '#f)
                            (class-slot-ref
                             gerbil/core/contract~TypeInfo#interface-info::t
-                            __obj157474
+                            __obj157703
                             'interface-methods))))))
-          (if _%$%sig5582355827%_
-              (let ((_%sig55829%_ _%$%sig5582355827%_)) (cdr _%sig55829%_))
+          (if _%$%sig5605256056%_
+              (let ((_%sig56058%_ _%$%sig5605256056%_)) (cdr _%sig56058%_))
               '#f))))
     (define gerbil/core/contract~TypeInfo#interface-info-method-offset
-      (lambda (_%info55778%_ _%method55779%_)
-        (let ((_%methods55781%_
-               (let ((__obj157475 _%info55778%_))
+      (lambda (_%info56007%_ _%method56008%_)
+        (let ((_%methods56010%_
+               (let ((__obj157704 _%info56007%_))
                  (if (##structure-direct-instance-of?
-                      __obj157475
+                      __obj157704
                       'gerbil/core/contract~TypeInfo#interface-info::t)
-                     (##unchecked-structure-ref __obj157475 '7 '#f '#f)
+                     (##unchecked-structure-ref __obj157704 '7 '#f '#f)
                      (class-slot-ref
                       gerbil/core/contract~TypeInfo#interface-info::t
-                      __obj157475
+                      __obj157704
                       'interface-methods)))))
-          (let _%loop55783%_ ((_%rest55785%_ _%methods55781%_)
-                              (_%index55786%_ '2))
-            (let* ((_%$%rest5578755795%_ _%rest55785%_)
-                   (_%$%else5578955803%_ (lambda () '#f))
-                   (_%$%K5579155809%_
-                    (lambda (_%rest55806%_ _%method-sig55807%_)
-                      (if (eq? _%method55779%_ (car _%method-sig55807%_))
-                          _%index55786%_
-                          (let ((__tmp157699
-                                 (let ((_g145327_ _%index55786%_)
-                                       (_g145328_ '1))
-                                   (let ((_g145329_
-                                          (##fx+? _g145327_ _g145328_)))
-                                     (if _g145329_
-                                         _g145329_
-                                         (fx+ _g145327_ _g145328_))))))
+          (let _%loop56012%_ ((_%rest56014%_ _%methods56010%_)
+                              (_%index56015%_ '2))
+            (let* ((_%$%rest5601656024%_ _%rest56014%_)
+                   (_%$%else5601856032%_ (lambda () '#f))
+                   (_%$%K5602056038%_
+                    (lambda (_%rest56035%_ _%method-sig56036%_)
+                      (if (eq? _%method56008%_ (car _%method-sig56036%_))
+                          _%index56015%_
+                          (let ((__tmp157928
+                                 (let ((_g145556_ _%index56015%_)
+                                       (_g145557_ '1))
+                                   (let ((_g145558_
+                                          (##fx+? _g145556_ _g145557_)))
+                                     (if _g145558_
+                                         _g145558_
+                                         (fx+ _g145556_ _g145557_))))))
                             (declare (not safe))
-                            (_%loop55783%_ _%rest55806%_ __tmp157699))))))
-              (if (pair? _%$%rest5578755795%_)
-                  (let ((_%$%hd5579255812%_ (##car _%$%rest5578755795%_))
-                        (_%$%tl5579355814%_ (##cdr _%$%rest5578755795%_)))
-                    (let* ((_%method-sig55817%_ _%$%hd5579255812%_)
-                           (_%rest55819%_ _%$%tl5579355814%_))
+                            (_%loop56012%_ _%rest56035%_ __tmp157928))))))
+              (if (pair? _%$%rest5601656024%_)
+                  (let ((_%$%hd5602156041%_ (##car _%$%rest5601656024%_))
+                        (_%$%tl5602256043%_ (##cdr _%$%rest5601656024%_)))
+                    (let* ((_%method-sig56046%_ _%$%hd5602156041%_)
+                           (_%rest56048%_ _%$%tl5602256043%_))
                       (declare (not safe))
-                      (_%$%K5579155809%_ _%rest55819%_ _%method-sig55817%_)))
-                  (let () (declare (not safe)) (_%$%else5578955803%_))))))))
+                      (_%$%K5602056038%_ _%rest56048%_ _%method-sig56046%_)))
+                  (let () (declare (not safe)) (_%$%else5601856032%_))))))))
     (define gerbil/core/contract~TypeInfo#syntax-local-interface-info?__%
-      (lambda (_%stx55760%_ _%is?55761%_)
-        (if (gx#identifier? _%stx55760%_)
-            (let ((_%$%e5576255764%_
-                   (gx#syntax-local-value _%stx55760%_ false)))
-              (if _%$%e5576255764%_
-                  (let ((_%e55766%_ _%$%e5576255764%_))
+      (lambda (_%stx55989%_ _%is?55990%_)
+        (if (gx#identifier? _%stx55989%_)
+            (let ((_%$%e5599155993%_
+                   (gx#syntax-local-value _%stx55989%_ false)))
+              (if _%$%e5599155993%_
+                  (let ((_%e55995%_ _%$%e5599155993%_))
                     (if (let ()
                           (declare (not safe))
                           (class-instance?
                            gerbil/core/contract~TypeInfo#interface-info::t
-                           _%e55766%_))
-                        (_%is?55761%_ _%e55766%_)
+                           _%e55995%_))
+                        (_%is?55990%_ _%e55995%_)
                         '#f))
                   '#f))
             '#f)))
     (define gerbil/core/contract~TypeInfo#syntax-local-interface-info?__0
-      (lambda (_%stx55771%_)
-        (let ((_%is?55773%_ true))
+      (lambda (_%stx56000%_)
+        (let ((_%is?56002%_ true))
           (gerbil/core/contract~TypeInfo#syntax-local-interface-info?__%
-           _%stx55771%_
-           _%is?55773%_))))
+           _%stx56000%_
+           _%is?56002%_))))
     (define gerbil/core/contract~TypeInfo#syntax-local-interface-info?
-      (lambda (_g157700_ #!optional (_g157701_ '#!missing-argument))
-        (cond ((##eq? _g157701_ '#!missing-argument)
+      (lambda (_g157929_ #!optional (_g157930_ '#!missing-argument))
+        (cond ((##eq? _g157930_ '#!missing-argument)
                (gerbil/core/contract~TypeInfo#syntax-local-interface-info?__0
-                _g157700_))
+                _g157929_))
               (else
                (gerbil/core/contract~TypeInfo#syntax-local-interface-info?__%
-                _g157700_
-                _g157701_)))))))
+                _g157929_
+                _g157930_)))))))

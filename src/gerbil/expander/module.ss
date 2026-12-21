@@ -10,6 +10,9 @@ namespace: gx
         (only-in "index" current-local-index make-local-index context-table->list))
 (declare (not safe))
 
+;; internal to the runtime; see runtime/loader.ss
+(extern namespace: #f fetch-library-module)
+
 (def __module-registry (make-hash-table))
 (def __module-pkg-cache (make-hash-table))
 
@@ -433,7 +436,9 @@ namespace: gx
 
 ;; for each path in load-path look for subpath with .ssi
 ;; (compiled module interface), then .ss, .sld or .scm source.
-(def (core-resolve-library-module-path libpath)
+;; A module that isn't on the load path can be fetched; as in the runtime's loader, it is
+;; fetched once, and if it is still missing after that, it is an error.
+(def (core-resolve-library-module-path libpath (fetch? #t))
   (let* ((spath (symbol->string (stx-e libpath)))
          (spath (substring spath 1 (string-length spath)))
          (ext (path-extension spath))
@@ -471,7 +476,10 @@ namespace: gx
                   (lp rest))))
           (else
            (resolve ssi srcs))))
-        ([] (raise-syntax-error #f "cannot find library module" libpath))))))
+        ([]
+         (if (and fetch? (fetch-library-module (path-strip-extension ssi) #t))
+           (core-resolve-library-module-path libpath #f)
+           (raise-syntax-error #f "cannot find library module" libpath)))))))
 
 (def (core-resolve-library-relative-module-path modpath)
   (def (resolve path base)

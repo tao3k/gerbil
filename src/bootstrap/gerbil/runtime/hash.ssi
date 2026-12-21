@@ -124,30 +124,30 @@ namespace: #f
                   (%#quote #f)
                   (%#quote #f)))
          (%#define-syntax Table::instantiate |[:0:]#Table::instantiate|)
-         (%#define-syntax $%K205556 |[:0:]#$%K205556|)
-         (%#define-syntax $%V205557 |[:0:]#$%V205557|)
+         (%#define-syntax $%K205807 |[:0:]#$%K205807|)
+         (%#define-syntax $%V205808 |[:0:]#$%V205808|)
          (%#define-syntax Table |[:0:]#Table|)
-         (%#define-syntax $%K205559 |[:0:]#$%K205559|)
-         (%#define-syntax $%V205560 |[:0:]#$%V205560|)
+         (%#define-syntax $%K205810 |[:0:]#$%K205810|)
+         (%#define-syntax $%V205811 |[:0:]#$%V205811|)
          (%#define-syntax
-          _%$%self205561205896%_
-          |[:0:]#_%$%self205561205895%_|)
-         (%#define-syntax _%K205898%_ |[:0:]#_%K205897%_|)
-         (%#define-syntax _%V205900%_ |[:0:]#_%V205899%_|)
-         (%#define-syntax _%self205902%_ |[:0:]#_%self205901%_|)
-         (%#define-syntax _%Table206004%_ |[:0:]#_%Table206003%_|)
-         (%#define-syntax _%$%D206005206007%_ |[:0:]#_%$%D206005206006%_|)
-         (%#define-syntax _%$%D206008206010%_ |[:0:]#_%$%D206008206009%_|)
+          _%$%self205812206147%_
+          |[:0:]#_%$%self205812206146%_|)
+         (%#define-syntax _%K206149%_ |[:0:]#_%K206148%_|)
+         (%#define-syntax _%V206151%_ |[:0:]#_%V206150%_|)
+         (%#define-syntax _%self206153%_ |[:0:]#_%self206152%_|)
+         (%#define-syntax _%Table206255%_ |[:0:]#_%Table206254%_|)
+         (%#define-syntax _%$%D206256206258%_ |[:0:]#_%$%D206256206257%_|)
+         (%#define-syntax _%$%D206259206261%_ |[:0:]#_%$%D206259206260%_|)
          (%#begin-syntax
           (%#define-runtime
-           _%$%template-methods205558206012%_
-           |[1]#_%$%template-methods205558206011%_|))
-         (%#define-syntax _%K206018%_ |[:0:]#_%K206017%_|)
-         (%#define-syntax _%V206020%_ |[:0:]#_%V206019%_|)
-         (%#define-syntax _%self206022%_ |[:0:]#_%self206021%_|)
-         (%#define-syntax _%Table206124%_ |[:0:]#_%Table206123%_|)
-         (%#define-syntax _%$%D206125206127%_ |[:0:]#_%$%D206125206126%_|)
-         (%#define-syntax _%$%D206128206130%_ |[:0:]#_%$%D206128206129%_|)
+           _%$%template-methods205809206263%_
+           |[1]#_%$%template-methods205809206262%_|))
+         (%#define-syntax _%K206269%_ |[:0:]#_%K206268%_|)
+         (%#define-syntax _%V206271%_ |[:0:]#_%V206270%_|)
+         (%#define-syntax _%self206273%_ |[:0:]#_%self206272%_|)
+         (%#define-syntax _%Table206375%_ |[:0:]#_%Table206374%_|)
+         (%#define-syntax _%$%D206376206378%_ |[:0:]#_%$%D206376206377%_|)
+         (%#define-syntax _%$%D206379206381%_ |[:0:]#_%$%D206379206380%_|)
          (%#define-runtime Table::template::t Table::template::t abstract: '#t)
          (%#define-runtime
           Table::template::interface
@@ -369,12 +369,12 @@ namespace: #f
           macro:
           Table::template-update!)
          (%#define-runtime Table::instance? Table::instance?)
-         (%#define-syntax _%K206181%_ |[:0:]#_%K206180%_|)
-         (%#define-syntax _%V206183%_ |[:0:]#_%V206182%_|)
-         (%#define-syntax _%self206185%_ |[:0:]#_%self206184%_|)
-         (%#define-syntax _%Table206287%_ |[:0:]#_%Table206286%_|)
-         (%#define-syntax _%$%D206288206290%_ |[:0:]#_%$%D206288206289%_|)
-         (%#define-syntax _%$%D206291206293%_ |[:0:]#_%$%D206291206292%_|)
+         (%#define-syntax _%K206432%_ |[:0:]#_%K206431%_|)
+         (%#define-syntax _%V206434%_ |[:0:]#_%V206433%_|)
+         (%#define-syntax _%self206436%_ |[:0:]#_%self206435%_|)
+         (%#define-syntax _%Table206538%_ |[:0:]#_%Table206537%_|)
+         (%#define-syntax _%$%D206539206541%_ |[:0:]#_%$%D206539206540%_|)
+         (%#define-syntax _%$%D206542206544%_ |[:0:]#_%$%D206542206543%_|)
          (%#define-runtime
           HashTable::t
           HashTable::t
@@ -390,7 +390,7 @@ namespace: #f
                   (%#call (%#ref list)
                           (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
                                   (%#let-values
-                                   (((_g223338_)
+                                   (((_g223589_)
                                      (%#call (%#ref ##structure)
                                              (%#ref gx#syntax-quote::t)
                                              (%#quote :t)
@@ -400,10 +400,10 @@ namespace: #f
                                                                MOP-system-classes)))
                                              (%#quote ())
                                              (%#quote #f))))
-                                   (%#ref _g223338_)))
+                                   (%#ref _g223589_)))
                           (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
                                   (%#let-values
-                                   (((_g223339_)
+                                   (((_g223590_)
                                      (%#call (%#ref ##structure)
                                              (%#ref gx#syntax-quote::t)
                                              (%#quote :t)
@@ -413,7 +413,7 @@ namespace: #f
                                                                MOP-system-classes)))
                                              (%#quote ())
                                              (%#quote #f))))
-                                   (%#ref _g223339_))))))
+                                   (%#ref _g223590_))))))
          (%#define-runtime HashTable::interface HashTable::interface)
          (%#define-runtime make-HashTable make-HashTable)
          (%#define-runtime try-HashTable try-HashTable)
@@ -607,12 +607,12 @@ namespace: #f
           (%#ref gerbil/runtime/hash~0~types#::HashTable-update!)
           macro:
           HashTable-update!)
-         (%#define-syntax _%K206344%_ |[:0:]#_%K206343%_|)
-         (%#define-syntax _%V206346%_ |[:0:]#_%V206345%_|)
-         (%#define-syntax _%self206348%_ |[:0:]#_%self206347%_|)
-         (%#define-syntax _%Table206450%_ |[:0:]#_%Table206449%_|)
-         (%#define-syntax _%$%D206451206453%_ |[:0:]#_%$%D206451206452%_|)
-         (%#define-syntax _%$%D206454206456%_ |[:0:]#_%$%D206454206455%_|)
+         (%#define-syntax _%K206595%_ |[:0:]#_%K206594%_|)
+         (%#define-syntax _%V206597%_ |[:0:]#_%V206596%_|)
+         (%#define-syntax _%self206599%_ |[:0:]#_%self206598%_|)
+         (%#define-syntax _%Table206701%_ |[:0:]#_%Table206700%_|)
+         (%#define-syntax _%$%D206702206704%_ |[:0:]#_%$%D206702206703%_|)
+         (%#define-syntax _%$%D206705206707%_ |[:0:]#_%$%D206705206706%_|)
          (%#define-runtime
           StringTable::t
           StringTable::t
@@ -628,7 +628,7 @@ namespace: #f
                   (%#call (%#ref list)
                           (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
                                   (%#let-values
-                                   (((_g223340_)
+                                   (((_g223591_)
                                      (%#call (%#ref ##structure)
                                              (%#ref gx#syntax-quote::t)
                                              (%#quote :string)
@@ -638,10 +638,10 @@ namespace: #f
                                                                MOP-system-classes)))
                                              (%#quote ())
                                              (%#quote #f))))
-                                   (%#ref _g223340_)))
+                                   (%#ref _g223591_)))
                           (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
                                   (%#let-values
-                                   (((_g223341_)
+                                   (((_g223592_)
                                      (%#call (%#ref ##structure)
                                              (%#ref gx#syntax-quote::t)
                                              (%#quote :t)
@@ -651,7 +651,7 @@ namespace: #f
                                                                MOP-system-classes)))
                                              (%#quote ())
                                              (%#quote #f))))
-                                   (%#ref _g223341_))))))
+                                   (%#ref _g223592_))))))
          (%#define-runtime StringTable::interface StringTable::interface)
          (%#define-runtime make-StringTable make-StringTable)
          (%#define-runtime try-StringTable try-StringTable)
@@ -845,12 +845,12 @@ namespace: #f
           (%#ref gerbil/runtime/hash~0~types#::StringTable-update!)
           macro:
           StringTable-update!)
-         (%#define-syntax _%K206507%_ |[:0:]#_%K206506%_|)
-         (%#define-syntax _%V206509%_ |[:0:]#_%V206508%_|)
-         (%#define-syntax _%self206511%_ |[:0:]#_%self206510%_|)
-         (%#define-syntax _%Table206613%_ |[:0:]#_%Table206612%_|)
-         (%#define-syntax _%$%D206614206616%_ |[:0:]#_%$%D206614206615%_|)
-         (%#define-syntax _%$%D206617206619%_ |[:0:]#_%$%D206617206618%_|)
+         (%#define-syntax _%K206758%_ |[:0:]#_%K206757%_|)
+         (%#define-syntax _%V206760%_ |[:0:]#_%V206759%_|)
+         (%#define-syntax _%self206762%_ |[:0:]#_%self206761%_|)
+         (%#define-syntax _%Table206864%_ |[:0:]#_%Table206863%_|)
+         (%#define-syntax _%$%D206865206867%_ |[:0:]#_%$%D206865206866%_|)
+         (%#define-syntax _%$%D206868206870%_ |[:0:]#_%$%D206868206869%_|)
          (%#define-runtime
           SymbolicTable::t
           SymbolicTable::t
@@ -866,7 +866,7 @@ namespace: #f
                   (%#call (%#ref list)
                           (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
                                   (%#let-values
-                                   (((_g223342_)
+                                   (((_g223593_)
                                      (%#call (%#ref ##structure)
                                              (%#ref gx#syntax-quote::t)
                                              (%#quote :symbolic)
@@ -876,10 +876,10 @@ namespace: #f
                                                                MOP-system-classes)))
                                              (%#quote ())
                                              (%#quote #f))))
-                                   (%#ref _g223342_)))
+                                   (%#ref _g223593_)))
                           (%#call (%#ref gerbil/core/mop~MOP-2#declaration-type-value)
                                   (%#let-values
-                                   (((_g223343_)
+                                   (((_g223594_)
                                      (%#call (%#ref ##structure)
                                              (%#ref gx#syntax-quote::t)
                                              (%#quote :t)
@@ -889,7 +889,7 @@ namespace: #f
                                                                MOP-system-classes)))
                                              (%#quote ())
                                              (%#quote #f))))
-                                   (%#ref _g223343_))))))
+                                   (%#ref _g223594_))))))
          (%#define-runtime SymbolicTable::interface SymbolicTable::interface)
          (%#define-runtime make-SymbolicTable make-SymbolicTable)
          (%#define-runtime try-SymbolicTable try-SymbolicTable)
@@ -1324,29 +1324,29 @@ namespace: #f
           locked-hash-table::Table::template::ref
           locked-hash-table::Table::template::ref)
          (%#define-runtime
-          _%locked-hash-table::Table::template::set!206933%_
-          _%locked-hash-table::Table::template::set!206932%_)
+          _%locked-hash-table::Table::template::set!207184%_
+          _%locked-hash-table::Table::template::set!207183%_)
          (%#define-runtime
-          _%locked-hash-table::Table::template::update!206935%_
-          _%locked-hash-table::Table::template::update!206934%_)
+          _%locked-hash-table::Table::template::update!207186%_
+          _%locked-hash-table::Table::template::update!207185%_)
          (%#define-runtime
-          _%locked-hash-table::Table::template::delete!206937%_
-          _%locked-hash-table::Table::template::delete!206936%_)
+          _%locked-hash-table::Table::template::delete!207188%_
+          _%locked-hash-table::Table::template::delete!207187%_)
          (%#define-runtime
-          _%locked-hash-table::Table::template::for-each206939%_
-          _%locked-hash-table::Table::template::for-each206938%_)
+          _%locked-hash-table::Table::template::for-each207190%_
+          _%locked-hash-table::Table::template::for-each207189%_)
          (%#define-runtime
-          _%locked-hash-table::Table::template::length206941%_
-          _%locked-hash-table::Table::template::length206940%_)
+          _%locked-hash-table::Table::template::length207192%_
+          _%locked-hash-table::Table::template::length207191%_)
          (%#define-runtime
-          _%locked-hash-table::Table::template::copy206943%_
-          _%locked-hash-table::Table::template::copy206942%_)
+          _%locked-hash-table::Table::template::copy207194%_
+          _%locked-hash-table::Table::template::copy207193%_)
          (%#define-runtime
-          _%locked-hash-table::Table::template::new206945%_
-          _%locked-hash-table::Table::template::new206944%_)
+          _%locked-hash-table::Table::template::new207196%_
+          _%locked-hash-table::Table::template::new207195%_)
          (%#define-runtime
-          _%locked-hash-table::Table::template::clear!206947%_
-          _%locked-hash-table::Table::template::clear!206946%_)
+          _%locked-hash-table::Table::template::clear!207198%_
+          _%locked-hash-table::Table::template::clear!207197%_)
          (%#begin (%#define-runtime
                    make-generic-hash-table__%
                    make-generic-hash-table__%)
@@ -1373,9 +1373,9 @@ namespace: #f
          (%#define-syntax
           make-hash-table::select
           |[:0:]#make-hash-table::select|)
-         (%#define-syntax _%K207036%_ |[:0:]#_%K207035%_|)
-         (%#define-syntax _%V207038%_ |[:0:]#_%V207037%_|)
-         (%#define-alias _%Result207040%_ HashTable)
+         (%#define-syntax _%K207287%_ |[:0:]#_%K207286%_|)
+         (%#define-syntax _%V207289%_ |[:0:]#_%V207288%_|)
+         (%#define-alias _%Result207291%_ HashTable)
          (%#begin (%#define-runtime make-hash-table__% make-hash-table__%)
                   (%#define-runtime make-hash-table__@ make-hash-table__@)
                   (%#define-runtime
@@ -1394,9 +1394,9 @@ namespace: #f
          (%#define-syntax
           make-hash-table-eq::select
           |[:0:]#make-hash-table-eq::select|)
-         (%#define-syntax _%K207349%_ |[:0:]#_%K207348%_|)
-         (%#define-syntax _%V207351%_ |[:0:]#_%V207350%_|)
-         (%#define-alias _%Result207353%_ HashTable)
+         (%#define-syntax _%K207600%_ |[:0:]#_%K207599%_|)
+         (%#define-syntax _%V207602%_ |[:0:]#_%V207601%_|)
+         (%#define-alias _%Result207604%_ HashTable)
          (%#define-runtime
           make-hash-table-eq
           make-hash-table-eq
@@ -1412,9 +1412,9 @@ namespace: #f
          (%#define-syntax
           make-hash-table-eqv::select
           |[:0:]#make-hash-table-eqv::select|)
-         (%#define-syntax _%K207442%_ |[:0:]#_%K207441%_|)
-         (%#define-syntax _%V207444%_ |[:0:]#_%V207443%_|)
-         (%#define-alias _%Result207446%_ HashTable)
+         (%#define-syntax _%K207693%_ |[:0:]#_%K207692%_|)
+         (%#define-syntax _%V207695%_ |[:0:]#_%V207694%_|)
+         (%#define-alias _%Result207697%_ HashTable)
          (%#define-runtime
           make-hash-table-eqv
           make-hash-table-eqv
@@ -1430,9 +1430,9 @@ namespace: #f
          (%#define-syntax
           make-hash-table-immediate::select
           |[:0:]#make-hash-table-immediate::select|)
-         (%#define-syntax _%K207535%_ |[:0:]#_%K207534%_|)
-         (%#define-syntax _%V207537%_ |[:0:]#_%V207536%_|)
-         (%#define-alias _%Result207539%_ HashTable)
+         (%#define-syntax _%K207786%_ |[:0:]#_%K207785%_|)
+         (%#define-syntax _%V207788%_ |[:0:]#_%V207787%_|)
+         (%#define-alias _%Result207790%_ HashTable)
          (%#define-runtime
           make-hash-table-immediate
           make-hash-table-immediate
@@ -1448,8 +1448,8 @@ namespace: #f
          (%#define-syntax
           make-hash-table-symbolic::select
           |[:0:]#make-hash-table-symbolic::select|)
-         (%#define-syntax _%V207628%_ |[:0:]#_%V207627%_|)
-         (%#define-alias _%Result207630%_ SymbolicTable)
+         (%#define-syntax _%V207879%_ |[:0:]#_%V207878%_|)
+         (%#define-alias _%Result207881%_ SymbolicTable)
          (%#define-runtime
           make-hash-table-symbolic
           make-hash-table-symbolic
@@ -1465,8 +1465,8 @@ namespace: #f
          (%#define-syntax
           make-hash-table-string::select
           |[:0:]#make-hash-table-string::select|)
-         (%#define-syntax _%V207719%_ |[:0:]#_%V207718%_|)
-         (%#define-alias _%Result207721%_ StringTable)
+         (%#define-syntax _%V207970%_ |[:0:]#_%V207969%_|)
+         (%#define-alias _%Result207972%_ StringTable)
          (%#define-runtime
           make-hash-table-string
           make-hash-table-string
@@ -1493,22 +1493,22 @@ namespace: #f
           @list->hash-table!)
          (%#define-syntax fill-typed-alist! |[:0:]#fill-typed-alist!|)
          (%#define-syntax
-          _%@$%fill-typed-alist!208022208038%_
-          |[:0:]#_%@$%fill-typed-alist!208022208037%_|)
+          _%@$%fill-typed-alist!208273208289%_
+          |[:0:]#_%@$%fill-typed-alist!208273208288%_|)
          (%#define-runtime
-          _%__$%fill-typed-alist!208022208040%_
-          _%__$%fill-typed-alist!208022208039%_
+          _%__$%fill-typed-alist!208273208291%_
+          _%__$%fill-typed-alist!208273208290%_
           checked-entry:
-          (%#quote-syntax _%$%fill-typed-alist!208022208042%_)
+          (%#quote-syntax _%$%fill-typed-alist!208273208293%_)
           type:
-          (%#ref gerbil/runtime/hash~0~types#_%__$%fill-typed-alist!208022208040%_))
+          (%#ref gerbil/runtime/hash~0~types#_%__$%fill-typed-alist!208273208291%_))
          (%#define-runtime
-          _%$%fill-typed-alist!208022208042%_
-          _%$%fill-typed-alist!208022208041%_
+          _%$%fill-typed-alist!208273208293%_
+          _%$%fill-typed-alist!208273208292%_
           type:
-          (%#ref gerbil/runtime/hash~0~types#_%$%fill-typed-alist!208022208042%_)
+          (%#ref gerbil/runtime/hash~0~types#_%$%fill-typed-alist!208273208293%_)
           macro:
-          _%@$%fill-typed-alist!208022208038%_)
+          _%@$%fill-typed-alist!208273208289%_)
          (%#define-syntax @plist->hash-table! |[:0:]#@plist->hash-table!|)
          (%#define-runtime
           __plist->hash-table!
@@ -1526,31 +1526,31 @@ namespace: #f
           @plist->hash-table!)
          (%#define-syntax fill-typed-plist! |[:0:]#fill-typed-plist!|)
          (%#define-syntax
-          _%@$%fill-typed-plist!208043208059%_
-          |[:0:]#_%@$%fill-typed-plist!208043208058%_|)
+          _%@$%fill-typed-plist!208294208310%_
+          |[:0:]#_%@$%fill-typed-plist!208294208309%_|)
          (%#define-runtime
-          _%__$%fill-typed-plist!208043208061%_
-          _%__$%fill-typed-plist!208043208060%_
+          _%__$%fill-typed-plist!208294208312%_
+          _%__$%fill-typed-plist!208294208311%_
           checked-entry:
-          (%#quote-syntax _%$%fill-typed-plist!208043208063%_)
+          (%#quote-syntax _%$%fill-typed-plist!208294208314%_)
           type:
-          (%#ref gerbil/runtime/hash~0~types#_%__$%fill-typed-plist!208043208061%_))
+          (%#ref gerbil/runtime/hash~0~types#_%__$%fill-typed-plist!208294208312%_))
          (%#define-runtime
-          _%$%fill-typed-plist!208043208063%_
-          _%$%fill-typed-plist!208043208062%_
+          _%$%fill-typed-plist!208294208314%_
+          _%$%fill-typed-plist!208294208313%_
           type:
-          (%#ref gerbil/runtime/hash~0~types#_%$%fill-typed-plist!208043208063%_)
+          (%#ref gerbil/runtime/hash~0~types#_%$%fill-typed-plist!208294208314%_)
           macro:
-          _%@$%fill-typed-plist!208043208059%_)
+          _%@$%fill-typed-plist!208294208310%_)
          (%#define-syntax
           defhash-list-constructor
           |[:0:]#defhash-list-constructor|)
          (%#define-syntax
           list->hash-table::select
           |[:0:]#list->hash-table::select|)
-         (%#define-syntax _%K208426%_ |[:0:]#_%K208425%_|)
-         (%#define-syntax _%V208428%_ |[:0:]#_%V208427%_|)
-         (%#define-alias _%Result208430%_ HashTable)
+         (%#define-syntax _%K208677%_ |[:0:]#_%K208676%_|)
+         (%#define-syntax _%V208679%_ |[:0:]#_%V208678%_|)
+         (%#define-alias _%Result208681%_ HashTable)
          (%#define-syntax @list->hash-table |[:0:]#@list->hash-table|)
          (%#define-runtime __list->hash-table __list->hash-table)
          (%#define-runtime
@@ -1565,9 +1565,9 @@ namespace: #f
          (%#define-syntax
           list->hash-table-eq::select
           |[:0:]#list->hash-table-eq::select|)
-         (%#define-syntax _%K208519%_ |[:0:]#_%K208518%_|)
-         (%#define-syntax _%V208521%_ |[:0:]#_%V208520%_|)
-         (%#define-alias _%Result208523%_ HashTable)
+         (%#define-syntax _%K208770%_ |[:0:]#_%K208769%_|)
+         (%#define-syntax _%V208772%_ |[:0:]#_%V208771%_|)
+         (%#define-alias _%Result208774%_ HashTable)
          (%#define-syntax @list->hash-table-eq |[:0:]#@list->hash-table-eq|)
          (%#define-runtime __list->hash-table-eq __list->hash-table-eq)
          (%#define-runtime
@@ -1582,9 +1582,9 @@ namespace: #f
          (%#define-syntax
           list->hash-table-eqv::select
           |[:0:]#list->hash-table-eqv::select|)
-         (%#define-syntax _%K208612%_ |[:0:]#_%K208611%_|)
-         (%#define-syntax _%V208614%_ |[:0:]#_%V208613%_|)
-         (%#define-alias _%Result208616%_ HashTable)
+         (%#define-syntax _%K208863%_ |[:0:]#_%K208862%_|)
+         (%#define-syntax _%V208865%_ |[:0:]#_%V208864%_|)
+         (%#define-alias _%Result208867%_ HashTable)
          (%#define-syntax @list->hash-table-eqv |[:0:]#@list->hash-table-eqv|)
          (%#define-runtime __list->hash-table-eqv __list->hash-table-eqv)
          (%#define-runtime
@@ -1599,8 +1599,8 @@ namespace: #f
          (%#define-syntax
           list->hash-table-symbolic::select
           |[:0:]#list->hash-table-symbolic::select|)
-         (%#define-syntax _%V208705%_ |[:0:]#_%V208704%_|)
-         (%#define-alias _%Result208707%_ SymbolicTable)
+         (%#define-syntax _%V208956%_ |[:0:]#_%V208955%_|)
+         (%#define-alias _%Result208958%_ SymbolicTable)
          (%#define-syntax
           @list->hash-table-symbolic
           |[:0:]#@list->hash-table-symbolic|)
@@ -1619,8 +1619,8 @@ namespace: #f
          (%#define-syntax
           list->hash-table-string::select
           |[:0:]#list->hash-table-string::select|)
-         (%#define-syntax _%V208796%_ |[:0:]#_%V208795%_|)
-         (%#define-alias _%Result208798%_ StringTable)
+         (%#define-syntax _%V209047%_ |[:0:]#_%V209046%_|)
+         (%#define-alias _%Result209049%_ StringTable)
          (%#define-syntax
           @list->hash-table-string
           |[:0:]#@list->hash-table-string|)
@@ -1637,9 +1637,9 @@ namespace: #f
          (%#define-syntax
           list->hash-table-immediate::select
           |[:0:]#list->hash-table-immediate::select|)
-         (%#define-syntax _%K208887%_ |[:0:]#_%K208886%_|)
-         (%#define-syntax _%V208889%_ |[:0:]#_%V208888%_|)
-         (%#define-alias _%Result208891%_ HashTable)
+         (%#define-syntax _%K209138%_ |[:0:]#_%K209137%_|)
+         (%#define-syntax _%V209140%_ |[:0:]#_%V209139%_|)
+         (%#define-alias _%Result209142%_ HashTable)
          (%#define-syntax
           @list->hash-table-immediate
           |[:0:]#@list->hash-table-immediate|)
@@ -1658,9 +1658,9 @@ namespace: #f
          (%#define-syntax
           plist->hash-table::select
           |[:0:]#plist->hash-table::select|)
-         (%#define-syntax _%K208980%_ |[:0:]#_%K208979%_|)
-         (%#define-syntax _%V208982%_ |[:0:]#_%V208981%_|)
-         (%#define-alias _%Result208984%_ HashTable)
+         (%#define-syntax _%K209231%_ |[:0:]#_%K209230%_|)
+         (%#define-syntax _%V209233%_ |[:0:]#_%V209232%_|)
+         (%#define-alias _%Result209235%_ HashTable)
          (%#define-syntax @plist->hash-table |[:0:]#@plist->hash-table|)
          (%#define-runtime __plist->hash-table __plist->hash-table)
          (%#define-runtime
@@ -1675,9 +1675,9 @@ namespace: #f
          (%#define-syntax
           plist->hash-table-eq::select
           |[:0:]#plist->hash-table-eq::select|)
-         (%#define-syntax _%K209073%_ |[:0:]#_%K209072%_|)
-         (%#define-syntax _%V209075%_ |[:0:]#_%V209074%_|)
-         (%#define-alias _%Result209077%_ HashTable)
+         (%#define-syntax _%K209324%_ |[:0:]#_%K209323%_|)
+         (%#define-syntax _%V209326%_ |[:0:]#_%V209325%_|)
+         (%#define-alias _%Result209328%_ HashTable)
          (%#define-syntax @plist->hash-table-eq |[:0:]#@plist->hash-table-eq|)
          (%#define-runtime __plist->hash-table-eq __plist->hash-table-eq)
          (%#define-runtime
@@ -1692,9 +1692,9 @@ namespace: #f
          (%#define-syntax
           plist->hash-table-eqv::select
           |[:0:]#plist->hash-table-eqv::select|)
-         (%#define-syntax _%K209166%_ |[:0:]#_%K209165%_|)
-         (%#define-syntax _%V209168%_ |[:0:]#_%V209167%_|)
-         (%#define-alias _%Result209170%_ HashTable)
+         (%#define-syntax _%K209417%_ |[:0:]#_%K209416%_|)
+         (%#define-syntax _%V209419%_ |[:0:]#_%V209418%_|)
+         (%#define-alias _%Result209421%_ HashTable)
          (%#define-syntax
           @plist->hash-table-eqv
           |[:0:]#@plist->hash-table-eqv|)
@@ -1711,8 +1711,8 @@ namespace: #f
          (%#define-syntax
           plist->hash-table-symbolic::select
           |[:0:]#plist->hash-table-symbolic::select|)
-         (%#define-syntax _%V209259%_ |[:0:]#_%V209258%_|)
-         (%#define-alias _%Result209261%_ SymbolicTable)
+         (%#define-syntax _%V209510%_ |[:0:]#_%V209509%_|)
+         (%#define-alias _%Result209512%_ SymbolicTable)
          (%#define-syntax
           @plist->hash-table-symbolic
           |[:0:]#@plist->hash-table-symbolic|)
@@ -1731,8 +1731,8 @@ namespace: #f
          (%#define-syntax
           plist->hash-table-string::select
           |[:0:]#plist->hash-table-string::select|)
-         (%#define-syntax _%V209350%_ |[:0:]#_%V209349%_|)
-         (%#define-alias _%Result209352%_ StringTable)
+         (%#define-syntax _%V209601%_ |[:0:]#_%V209600%_|)
+         (%#define-alias _%Result209603%_ StringTable)
          (%#define-syntax
           @plist->hash-table-string
           |[:0:]#@plist->hash-table-string|)
@@ -1751,9 +1751,9 @@ namespace: #f
          (%#define-syntax
           plist->hash-table-immediate::select
           |[:0:]#plist->hash-table-immediate::select|)
-         (%#define-syntax _%K209441%_ |[:0:]#_%K209440%_|)
-         (%#define-syntax _%V209443%_ |[:0:]#_%V209442%_|)
-         (%#define-alias _%Result209445%_ HashTable)
+         (%#define-syntax _%K209692%_ |[:0:]#_%K209691%_|)
+         (%#define-syntax _%V209694%_ |[:0:]#_%V209693%_|)
+         (%#define-alias _%Result209696%_ HashTable)
          (%#define-syntax
           @plist->hash-table-immediate
           |[:0:]#@plist->hash-table-immediate|)

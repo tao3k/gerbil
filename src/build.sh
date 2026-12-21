@@ -144,6 +144,13 @@ build_gambit() {
           cp -v gambit/$f "${GERBIL_BUILD_PREFIX}/lib"
       fi
   done
+
+  # with --enable-targets=js
+  if grep -q '^BUILD_TARGETS = .*js' gambit/lib/makefile; then
+      (cd gambit/lib && make _gambit.js) || die
+      cp -v gambit/lib/_gambit.js "${GERBIL_BUILD_PREFIX}/lib"
+      cp -v gambit/bin/gambuild-js "${GERBIL_BUILD_PREFIX}/bin"
+  fi
 }
 
 build_boot_gxi () {

@@ -251,6 +251,25 @@ package: gerbil/core
 
 ;; Run the expression for its effect only during compilation. The expanded
 ;; program receives a void expression.
+;; The value of the JavaScript expression in a file next to the module, as a foreign
+;; object, for the js target. The file is read when the module is compiled, so the
+;; JavaScript stays in a file of its own, as in (def lib (include-js "lib.js")).
+;; For another target it is a syntax error, also when a C Gerbil compiles for js.
+(defsyntax (include-js stx)
+  (syntax-case stx ()
+    ((_ path)
+     (stx-string? #'path)
+     (if (compilation-target? js)
+       (let* ((file (core-resolve-path #'path (stx-source stx)))
+              (text (read-file-string file))
+              ;; @ starts a substitution in inline host code
+              (text (string-join (string-split text #\@) "@@"))
+              ;; the newline ends a // comment on the last line of the file
+              (expr (string-append "@host2foreign@(\n" text "\n)")))
+         (with-syntax ((expr expr))
+           #'(##inline-host-expression expr)))
+       (raise-syntax-error #f "include-js needs the js compilation target" stx)))))
+
 (defsyntax (eval-when-compile stx)
   (syntax-case stx ()
     ((_ expr)

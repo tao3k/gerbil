@@ -11,7 +11,7 @@
 (declare-type gxc#current-compile-verbose (@type procedure::t))
 (declare-type gxc#current-compile-optimize (@type procedure::t))
 (declare-type gxc#native-fixnum-bounds (@type (application |gerbil/core/contract~TypeReference[:0:]#Pair| pair::t t::t t::t)))
-(declare-type gxc#portable-fixnum-bounds (@type pair::t))
+(declare-type gxc#portable-fixnum-bounds (@type (application |gerbil/core/contract~TypeReference[:0:]#Pair| pair::t fixnum::t t::t)))
 (declare-type gxc#current-compile-fixnum-bounds (@type procedure::t))
 (declare-type gxc#compile-target-fixnum? (@lambda 1 #f signature: (return: boolean::t effect: #f arguments: #f unchecked: #f origin: gerbil/compiler/base)) 1)
 (declare-type gxc#current-compile-debug (@type procedure::t))
