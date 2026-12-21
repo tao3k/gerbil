@@ -67,50 +67,50 @@ Writes HTML to a `:std/io` output: a writer, buffered writer, port, pathname, fi
 
 ## Syntax tree
 
-Nodes are transparent typed structs. Constructors, predicates, accessors, and setters are exported. Constructors take inherited fields first. Use `djot-container-children` for child nodes and `djot-textual-text` for text.
+Nodes are transparent typed structs. Constructors, predicates, accessors, and setters are exported. Constructors take inherited fields first. Use `markup-container-children` for child nodes and `markup-textual-text` for text.
 
 A document-level heading starts a section containing the heading and its body. For example, to inspect an attributed heading:
 
 ```scheme
 > (def document (string->djot "{type=module}\n# Example"))
-> (def section (car (djot-container-children document)))
-> (def heading (car (djot-container-children section)))
+> (def section (car (markup-container-children document)))
+> (def heading (car (markup-container-children section)))
 > (djot-heading-level heading)
 1
-> (def attribute (car (djot-node-attributes heading)))
-> (list (djot-attribute-name attribute) (djot-attribute-value attribute))
+> (def attribute (car (markup-node-attributes heading)))
+> (list (markup-attribute-name attribute) (markup-attribute-value attribute))
 ("type" "module")
 ```
 
-`attributes` and `auto-attributes` are ordered lists of `djot-attribute`, separating explicit attributes from generated ones. Attribute names, reference keys, and footnote labels are strings; rendering writes attribute names in ASCII lower case, as HTML parsers read them, and rejects a name that is not an HTML attribute name with ContractViolation.
+`attributes` and `auto-attributes` are ordered lists of `markup-attribute`, separating explicit attributes from generated ones. Attribute names, reference keys, and footnote labels are strings; rendering writes attribute names in ASCII lower case, as HTML parsers read them, and rejects a name that is not an HTML attribute name with ContractViolation.
 
 Within one attribute specifier, `class=` replaces earlier classes and `.class` appends; stacked specifiers accumulate classes. Quoted values collapse runs of ASCII spaces and line endings but preserve tabs.
 
 | Record | Base | Own fields |
 | --- | --- | --- |
-| `djot-attribute` | — | `name value`: strings |
-| `djot-node` | — | `attributes auto-attributes`: attribute lists; `source`: range or `#f` |
-| `djot-container` | `djot-node` | `children`: node list |
-| `djot-textual` | `djot-node` | `text`: string |
-| `djot-document` | `djot-container` | `references auto-references footnotes`: string-keyed association lists |
-| `djot-heading` | `djot-container` | `level`: fixnum, not capped at six |
-| `djot-code-block` | `djot-textual` | `language`: string or `#f` |
-| `djot-raw-block`, `djot-raw-inline` | `djot-textual` | `format`: string |
-| `djot-bullet-list` | `djot-container` | `tight?`: boolean; `style`: marker string |
-| `djot-ordered-list` | `djot-container` | `tight?`: boolean; `style`: marker string; `start`: integer |
-| `djot-task-list` | `djot-container` | `tight?`: boolean |
-| `djot-task-list-item` | `djot-container` | `checked?`: boolean |
-| `djot-row` | `djot-container` | `head?`: boolean |
-| `djot-cell` | `djot-container` | `head?`: boolean; `alignment`: `default`, `left`, `right`, or `center` |
-| `djot-symbol` | `djot-node` | `alias`: string |
-| `djot-smart-punctuation` | `djot-textual` | `kind`: punctuation symbol |
-| `djot-link`, `djot-image` | `djot-container` | `destination reference`: string or `#f` |
-| `djot-reference` | `djot-node` | `label destination`: strings |
-| `djot-footnote` | `djot-container` | `label`: string |
+| `markup-attribute` | — | `name value`: strings |
+| `markup-node` | — | `attributes auto-attributes`: attribute lists; `source`: range or `#f` |
+| `markup-container` | `markup-node` | `children`: node list |
+| `markup-textual` | `markup-node` | `text`: string |
+| `djot-document` | `markup-container` | `references auto-references footnotes`: string-keyed association lists |
+| `djot-heading` | `markup-container` | `level`: fixnum, not capped at six |
+| `djot-code-block` | `markup-textual` | `language`: string or `#f` |
+| `djot-raw-block`, `djot-raw-inline` | `markup-textual` | `format`: string |
+| `djot-bullet-list` | `markup-container` | `tight?`: boolean; `style`: marker string |
+| `djot-ordered-list` | `markup-container` | `tight?`: boolean; `style`: marker string; `start`: integer |
+| `djot-task-list` | `markup-container` | `tight?`: boolean |
+| `djot-task-list-item` | `markup-container` | `checked?`: boolean |
+| `djot-row` | `markup-container` | `head?`: boolean |
+| `djot-cell` | `markup-container` | `head?`: boolean; `alignment`: `default`, `left`, `right`, or `center` |
+| `djot-symbol` | `markup-node` | `alias`: string |
+| `djot-smart-punctuation` | `markup-textual` | `kind`: punctuation symbol |
+| `djot-link`, `djot-image` | `markup-container` | `destination reference`: string or `#f` |
+| `djot-reference` | `markup-node` | `label destination`: strings |
+| `djot-footnote` | `markup-container` | `label`: string |
 
-These `djot-container` subtypes add no fields: `djot-paragraph`, `djot-section`, `djot-div`, `djot-block-quote`, `djot-list-item`, `djot-definition-list`, `djot-definition-list-item`, `djot-term`, `djot-definition`, `djot-table`, `djot-caption`, `djot-emph`, `djot-strong`, `djot-span`, `djot-mark`, `djot-superscript`, `djot-subscript`, `djot-insert`, `djot-delete`, `djot-double-quoted`, and `djot-single-quoted`.
+These `markup-container` subtypes add no fields: `djot-paragraph`, `djot-section`, `djot-div`, `djot-block-quote`, `djot-list-item`, `djot-definition-list`, `djot-definition-list-item`, `djot-term`, `djot-definition`, `djot-table`, `djot-caption`, `djot-emph`, `djot-strong`, `djot-span`, `djot-mark`, `djot-superscript`, `djot-subscript`, `djot-insert`, `djot-delete`, `djot-double-quoted`, and `djot-single-quoted`.
 
-These `djot-textual` subtypes add no fields: `djot-text`, `djot-verbatim`, `djot-inline-math`, `djot-display-math`, `djot-url`, `djot-email`, and `djot-footnote-reference`. The last stores its label in `text`. `djot-thematic-break`, `djot-soft-break`, `djot-hard-break`, and `djot-nonbreaking-space` inherit directly from `djot-node`.
+These `markup-textual` subtypes add no fields: `djot-text`, `djot-verbatim`, `djot-inline-math`, `djot-display-math`, `djot-url`, `djot-email`, and `djot-footnote-reference`. The last stores its label in `text`. `djot-thematic-break`, `djot-soft-break`, `djot-hard-break`, and `djot-nonbreaking-space` inherit directly from `markup-node`.
 
 A table contains a caption followed by rows of cells; an absent caption has no children. A definition-list item contains a term and a definition. Ordered-list styles include the numbering family and delimiters, such as `"1."`, `"(a)"`, or `"I)"`.
 
@@ -118,7 +118,7 @@ Smart-punctuation kinds are `left-single-quote`, `right-single-quote`, `left-dou
 
 ## Source locations
 
-With `source-locations: #t`, nodes with a source span have a `djot-source-range` in `djot-node-source`; otherwise it is `#f`. Its six fixnum fields are `start`, `end`, `start-line`, `start-column`, `end-line`, and `end-column`.
+With `source-locations: #t`, nodes with a source span have a `markup-source-range` in `markup-node-source`; otherwise it is `#f`. Its six fixnum fields are `start`, `end`, `start-line`, `start-column`, `end-line`, and `end-column`.
 
 Offsets are zero-based, half-open character ranges in the original string, not byte offsets. Lines and columns are one-based; tabs count as one character. CRLF occupies two characters but advances one line; lone CR and LF each advance one line. An offset just after a line ending has column 1 of the next line.
 

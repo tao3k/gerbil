@@ -9,10 +9,10 @@
 (export parse-blocks
         document-source)
 
-(def (document-source (input : :string)) => djot-source-range
-  (let loop ((index 0) (line 1) (column 1)) => djot-source-range
+(def (document-source (input : :string)) => markup-source-range
+  (let loop ((index 0) (line 1) (column 1)) => markup-source-range
     (if (= index (string-length input))
-      (make-djot-source-range 0 index 1 1 line column)
+      (make-markup-source-range 0 index 1 1 line column)
       (case (string-ref input index)
         ((#\return)
          (loop (if (and (< (+ index 1) (string-length input))
@@ -68,8 +68,8 @@
                      slice.next))
 
 (def (block-range (first : source-slice)
-                  (last  : source-slice)) => djot-source-range
-  (make-djot-source-range
+                  (last  : source-slice)) => markup-source-range
+  (make-markup-source-range
    first.start last.next
    first.line (+ 1 (- first.start first.line-start))
    (if (> last.next last.end)
@@ -247,7 +247,7 @@
   (fx- parser.position (source-slice-line-start (:- parser.line source-slice))))
 
 (def (touch-frames! (parser : block-parser)) => :void
-  (let (slice parser.line :- source-slice)
+  (let (slice (:- parser.line source-slice))
     (for-each (lambda ((frame :- block-frame)) => :void
                 (set! frame.last slice))
               parser.frames)))
@@ -257,7 +257,7 @@
                            (target : block-frame)) => :void
   (let loop ((frames parser.frames) (inside? #t)) => :void
     (when (pair? frames)
-      (let* ((frame (car frames) :- block-frame)
+      (let* ((frame (:- (car frames) block-frame))
              (inside? (and inside? (not (eq? frame target)))))
         (unless inside? (block-frame-last-set! frame (:- parser.line source-slice)))
         (loop (cdr frames) inside?)))))
@@ -278,7 +278,7 @@
          (near (near-list parser))
          (frame (new-frame kind (current-slice parser) (indentation parser))))
     (when (and (pair? near) (not (eq? kind 'item)))
-      (let (list-frame (car near) :- block-frame)
+      (let (list-frame (:- (car near) block-frame))
         (when (and (block-frame-blank? list-frame) (not (eq? kind 'list)))
           (block-frame-tight?-set! list-frame #f))
         (block-frame-blank?-set! list-frame #f)))
@@ -308,7 +308,7 @@
                (loop (- p 1) value (+ total (if (< value next) (- value) value))))))))))
 
 (def (frame-node (parser : block-parser)
-                 (frame  : block-frame)) => djot-node
+                 (frame  : block-frame)) => markup-node
   (let* ((kind frame.kind)
          (attrs frame.attributes)
          (source (and parser.locations?
@@ -336,7 +336,7 @@
            (make-djot-code-block attrs [] source text (and (not (string=? info "")) info)))))
       ((table) (make-djot-table attrs [] source (cons (make-djot-caption [] [] #f []) children)))
       ((list)
-       (let (style (car frame.styles) :- :string)
+       (let (style (:- (car frame.styles) :string))
          (cond ((string=? style ":") (make-djot-definition-list attrs [] source children))
                ((char=? (string-ref style (- (string-length style) 1)) #\X)
                 (make-djot-task-list attrs [] source children frame.tight?))
@@ -345,15 +345,15 @@
                (else (make-djot-ordered-list attrs [] source children frame.tight?
                                              style (list-start frame.text style))))))
       ((item)
-       (let (style (car frame.styles) :- :string)
+       (let (style (:- (car frame.styles) :string))
          (cond
           ((string=? style ":")
-           (let skip-definitions ((rest children) (hidden [])) => djot-definition-list-item
-             (if (and (pair? rest) (or (djot-reference? (car rest)) (djot-footnote? (car rest))))
+           (let skip-definitions ((rest children) (hidden [])) => markup-definition-list-item
+             (if (and (pair? rest) (or (markup-reference? (car rest)) (djot-footnote? (car rest))))
                (skip-definitions (cdr rest) (cons (car rest) hidden))
-               (let* ((term? (and (pair? rest) (djot-paragraph? (car rest))))
-                      (term (make-djot-term [] [] (and term? (djot-node-source (car rest)))
-                                            (if term? (djot-container-children (car rest)) [])))
+               (let* ((term? (and (pair? rest) (markup-paragraph? (car rest))))
+                      (term (make-djot-term [] [] (and term? (markup-node-source (car rest)))
+                                            (if term? (markup-container-children (car rest)) [])))
                       (definition (make-djot-definition [] [] source
                                                         (append (reverse hidden) (if term? (cdr rest) rest)))))
                  (make-djot-definition-list-item attrs [] source [term definition])))))
@@ -378,18 +378,18 @@
             (block-frame-attributes-set! frame (merge-attribute-groups (reverse (block-frame-pending parent))))
             (block-frame-pending-set! parent []))
           (let (node (frame-node parser frame))
-            (if (and (djot-caption? node) (pair? (block-frame-children parent))
-                     (djot-table? (car (block-frame-children parent))))
-              (let* ((table (car (block-frame-children parent)) :- djot-table)
-                     (table-source (djot-node-source table))
-                     (caption-source (djot-node-source node)))
-                (djot-container-children-set! table (cons node (cdr (djot-container-children table))))
+            (if (and (markup-caption? node) (pair? (block-frame-children parent))
+                     (markup-table? (car (block-frame-children parent))))
+              (let* ((table (:- (car (block-frame-children parent)) markup-table))
+                     (table-source (markup-node-source table))
+                     (caption-source (markup-node-source node)))
+                (markup-container-children-set! table (cons node (cdr (markup-container-children table))))
                 (when (and table-source caption-source)
-                  (djot-node-source-set! table
-                                         (make-djot-source-range
-                                          (djot-source-range-start table-source) (djot-source-range-end caption-source)
-                                          (djot-source-range-start-line table-source) (djot-source-range-start-column table-source)
-                                          (djot-source-range-end-line caption-source) (djot-source-range-end-column caption-source)))))
+                  (markup-node-source-set! table
+                                         (make-markup-source-range
+                                          (markup-source-range-start table-source) (markup-source-range-end caption-source)
+                                          (markup-source-range-start-line table-source) (markup-source-range-start-column table-source)
+                                          (markup-source-range-end-line caption-source) (markup-source-range-end-column caption-source)))))
               (block-frame-children-set! parent (cons node (block-frame-children parent))))))))))
 
 (def (close-to! (parser : block-parser)
@@ -433,14 +433,14 @@
       (cond ((and left? right?) 'center) (left? 'left) (right? 'right) (else 'default))
       'none)))
 
-(def (align-row! (row        : djot-row)
+(def (align-row! (row        : markup-row)
                  (alignments : List)
                  (head?      : :boolean)) => :void
   (set! row.head? head?)
   (let loop ((cells row.children) (aligns alignments)) => :void
     (when (pair? cells)
-      (djot-cell-head?-set! (car cells) head?)
-      (djot-cell-alignment-set! (car cells) (if (pair? aligns) (car aligns) 'default))
+      (markup-cell-head?-set! (car cells) head?)
+      (markup-cell-alignment-set! (car cells) (if (pair? aligns) (car aligns) 'default))
       (loop (cdr cells) (if (pair? aligns) (cdr aligns) [])))))
 
 (def (add-table-row! (parser : block-parser)
@@ -460,7 +460,7 @@
         (set! frame.alignments alignments)
         (when (pair? frame.children)
           (align-row! (car frame.children) alignments #t)))
-      (let* ((cells (map (lambda ((s : source-slice)) => djot-cell
+      (let* ((cells (map (lambda ((s : source-slice)) => markup-cell
                            (let* ((start (skip-horizontal input s.start s.end))
                                   (content (subslice s start s.end)))
                              (make-djot-cell [] [] (and parser.locations? (slice-source s))
@@ -488,7 +488,7 @@
 
 (def (recover-attributes! (parser : block-parser)
                           (frame  : block-frame)) => :void
-  (let (parent (cadr parser.frames) :- block-frame)
+  (let (parent (:- (cadr parser.frames) block-frame))
     (set! frame.kind 'paragraph)
     (set! frame.attributes (merge-attribute-groups (reverse (block-frame-pending parent))))
     (block-frame-pending-set! parent [])))
@@ -560,7 +560,7 @@
                 (set! parser.finished? #t)
                 #t))))
       ((attributes)
-       (let (attributes frame.attribute-state :- attribute-parser)
+       (let (attributes (:- frame.attribute-state attribute-parser))
          (cond
           ((eq? (attribute-parser-state attributes) 'done) #f)
           ((> (indentation parser) frame.indent)
@@ -598,7 +598,7 @@
           (make-block-token 'heading stop (- stop p) "" [] #f) (no-token p))))
      ((and (char=? (string-ref input p) #\^) (< (+ p 1) end)
            (ascii-space? (string-ref input (+ p 1)))
-           (pair? parent.children) (djot-table? (car parent.children)))
+           (pair? parent.children) (markup-table? (car parent.children)))
       (make-block-token 'caption (+ p 1) 0 "" [] #f))
      ((char=? (string-ref input p) #\[) (definition-token input p end))
      ((thematic? input p end) (make-block-token 'thematic end 0 "" [] #f))
@@ -646,7 +646,7 @@
         (block-frame-checked?-set! frame token.checked?)
         (when (and (eq? kind 'div) (not (string=? token.text "")))
           (block-frame-attributes-set! frame
-                                       (merge-attributes (block-frame-attributes frame) [(make-djot-attribute "class" token.text)])))
+                                       (merge-attributes (block-frame-attributes frame) [(make-markup-attribute "class" token.text)])))
         (set! parser.position token.end)
         (case kind
           ((code div thematic)
@@ -665,7 +665,7 @@
   (skip-space! parser)
   (let* ((input parser.input)
          (p parser.position)
-         (slice parser.line :- source-slice)
+         (slice (:- parser.line source-slice))
          (end (source-slice-end slice))
          (blank? (= p end)))
     (when (and (block-parent? (tip parser)) (not blank?)) (open-frame! parser 'paragraph))
@@ -718,9 +718,9 @@
               (close-to! parser matched)
               (let start ((matched matched) (new-start? #f)) => :void
                 (skip-space! parser)
-                (let* ((parent (list-ref (block-parser-frames parser)
-                                         (- (block-parser-depth parser) matched))
-                               :- block-frame)
+                (let* ((parent (:- (list-ref (block-parser-frames parser)
+                                             (- (block-parser-depth parser) matched))
+                                   block-frame))
                        (token (if (or (block-parent? parent) (eq? (block-frame-kind parent) 'list))
                                 (classify-block parser parent) (no-token (block-parser-position parser)))))
                   (if (not (eq? (block-token-kind token) 'none))

@@ -1,6 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil contributors
-;;; Rendering semantics adapted from jgm/djot.js; MIT notice: testdata/LICENSE.
+;;; Markup documents as HTML. The rendering follows jgm/djot.js (MIT; djot/testdata/LICENSE),
+;;; as Djot has the most kinds of nodes.
 (import :std/interface
         (only-in :std/error raise/context)
         (only-in ../xml/node unchecked-node XML XMLName XMLAttribute XMLElement XMLElement?
@@ -11,11 +12,11 @@
         (only-in ../html/types make-html-attribute)
         (only-in ../html/writer html->string)
         ./ast
-        (only-in ./inline inline-string-content))
-(export djot->html-fragment
-        djot->html)
+        ./text)
+(export markup->html-fragment
+        markup->html)
 
-;;; The attributes and text Djot writes itself, shared by every rendering;
+;;; The attributes and text the renderer writes itself, shared by every rendering;
 ;;; tag and attribute names are the parser's (known-name).
 (def role-backlink (unchecked-node XMLAttribute (known-name atom-role) "doc-backlink"))
 (def role-endnotes (unchecked-node XMLAttribute (known-name atom-role) "doc-endnotes"))
@@ -67,10 +68,10 @@
 (def (render-text-node (str : :string)) => XMLText
   (XMLText (render-string str)))
 
-(definstance References (Table :string djot-reference))
-(definstance Footnotes (Table :string djot-footnote))
+(definstance References (Table :string markup-reference))
+(definstance Footnotes (Table :string markup-footnote))
 (definstance NoteNumbers (Table :string :fixnum))
-(definstance AttributeEntries (Table :string (Pair djot-attribute :null)))
+(definstance AttributeEntries (Table :string (Pair markup-attribute :null)))
 (definstance NameSet (Table :string :boolean))
 
 ;;; All mutable state belongs to one rendering, never to the public document.
@@ -85,16 +86,16 @@
                       (name       : :string)) => (Maybe :string)
   (let loop ((rest attributes)) => (Maybe :string)
     (and (pair? rest)
-         (let (attribute (car rest) :- djot-attribute)
-           (if (string=? name (djot-attribute-name attribute))
-             (djot-attribute-value attribute) (loop (cdr rest)))))))
+         (let (attribute (:- (car rest) markup-attribute))
+           (if (string=? name (markup-attribute-name attribute))
+             (markup-attribute-value attribute) (loop (cdr rest)))))))
 
 ;;; Replacement retains the original key's position, like ordered Djot attributes.
 (def (overlay-attributes (base      : List)
                          (overrides : List)) => List
   (let ((index (:> AttributeEntries (make-hash-table-string))) (result []))
     (for-each
-      (lambda ((attribute : djot-attribute)) => :void
+      (lambda ((attribute : markup-attribute)) => :void
         (let* ((key attribute.name)
                (entry (index.ref key #f)))
           (if entry (set-car! entry attribute)
@@ -104,23 +105,23 @@
       (append base overrides))
     (map car (reverse result))))
 
-(def (render-attributes (node  : djot-node)
+(def (render-attributes (node  : markup-node)
                         (extra : List)) => List
   (if (and (null? node.attributes) (null? node.auto-attributes) (null? extra))
     []
     (render-attribute-list node extra)))
 
-(def (render-attribute-list (node  : djot-node)
+(def (render-attribute-list (node  : markup-node)
                             (extra : List)) => List
   (let* ((explicit node.attributes)
          (explicit-keys (:> NameSet (make-hash-table-string)))
          (attributes
           (begin
             (for-each
-              (lambda ((a : djot-attribute)) => :void
+              (lambda ((a : markup-attribute)) => :void
                 (explicit-keys.set! a.name #t))
               explicit)
-            (append (filter (lambda ((a : djot-attribute)) => :boolean
+            (append (filter (lambda ((a : markup-attribute)) => :boolean
                               (not (explicit-keys.ref a.name #f)))
                             node.auto-attributes)
                     explicit)))
@@ -128,7 +129,7 @@
          (own-class (attribute-value explicit "class"))
          (seen-keys (:> NameSet (make-hash-table-string))))
     (filter-map
-     (lambda ((a :- djot-attribute)) => (Maybe XMLAttribute)
+     (lambda ((a :- markup-attribute)) => (Maybe XMLAttribute)
        (let (key (string-map
                   (lambda ((c : :char)) => :char
                     (if (char<=? #\A c #\Z)
@@ -146,7 +147,7 @@
      (append extra attributes))))
 
 (def (render-element (tag      : XMLName)
-                     (node     : djot-node)
+                     (node     : markup-node)
                      (extra    : List)
                      (children : List)
                      (newlines : :fixnum)) => List
@@ -154,7 +155,7 @@
                                             (if (>= newlines 2) (cons text-newline children) children)))
     (if (> newlines 0) [element text-newline] [element])))
 
-(def (render-children (node    : djot-container)
+(def (render-children (node    : markup-container)
                       (context : render-context)
                       (tight?  : :boolean)
                       (depth   : :fixnum)) => List
@@ -166,23 +167,23 @@
 ;;; The reference definition label names, or #f when label is #f or names
 ;;; none.
 (def (reference-of (context : render-context)
-                   (label   :? :string)) => (Maybe djot-reference)
+                   (label   :? :string)) => (Maybe markup-reference)
   (and label (context.references.ref label #f)))
 
 ;;; A link or image: an element tag with node's own attributes, then the
 ;;; attributes extra gives for its destination and those of the reference
 ;;; definition it uses, unless node has them, and children.
 (def (render-reference (tag       : XMLName)
-                       (node      : djot-container)
-                       (reference :? djot-reference)
+                       (node      : markup-container)
+                       (reference :? markup-reference)
                        (extra     : List)
                        (children  : List)) => List
   (let (own-keys (:> NameSet (make-hash-table-string)))
     (for-each
-      (lambda ((a : djot-attribute)) => :void
+      (lambda ((a : markup-attribute)) => :void
         (own-keys.set! a.name #t))
       (append node.auto-attributes node.attributes))
-    (def (not-own? (a :- djot-attribute)) => :boolean
+    (def (not-own? (a :- markup-attribute)) => :boolean
       (not (own-keys.ref a.name #f)))
     (let* ((extra (filter not-own? extra))
            (extra (if reference
@@ -193,7 +194,7 @@
                     extra)))
       (render-element tag node extra children 0))))
 
-(def (render-note-reference (node    : djot-footnote-reference)
+(def (render-note-reference (node    : markup-footnote-reference)
                             (context : render-context)) => List
   (let* ((label node.text)
          (index (or (context.notes.ref label #f)
@@ -204,64 +205,64 @@
                       index)))
          (number (number->string index))
          (extra (if (context.emitted.ref label #f) []
-                    [(make-djot-attribute "id" (string-append "fnref" number))])))
+                    [(make-markup-attribute "id" (string-append "fnref" number))])))
     (context.emitted.set! label #t)
     (render-element (known-name atom-a) node
-                    (append extra [(make-djot-attribute "href" (string-append "#fn" number))
-                                   (make-djot-attribute "role" "doc-noteref")])
+                    (append extra [(make-markup-attribute "href" (string-append "#fn" number))
+                                   (make-markup-attribute "role" "doc-noteref")])
                     [(unchecked-node XMLElement (known-name atom-sup) [] [(XMLText number)])] 0)))
 
 ;;; Internal HTML node rendering operation; public AST objects never hold
 ;;; render state.
-(interface DjotRender
+(interface MarkupRender
   (render (context : render-context)
           (tight?  : :boolean)
           (depth   : :fixnum))
   => List)
 
-(def (render-node (node    : djot-node)
+(def (render-node (node    : markup-node)
                   (context : render-context)
                   (tight?  : :boolean)
                   (depth   : :fixnum)) => List
-  (when (and (djot-container? node) (> depth 512))
-    (raise/context (DjotResourceError "Djot rendering nesting limit exceeded"
+  (when (and (markup-container? node) (> depth 512))
+    (raise/context (MarkupResourceError "markup rendering nesting limit exceeded"
                                       irritants: [depth: depth limit: 512])
                    where: render-node))
 
-  (using (renderer node : DjotRender)
+  (using (renderer node : MarkupRender)
     (renderer.render context tight? depth)))
 
-(def (render-paragraph (node    : djot-paragraph)
+(def (render-paragraph (node    : markup-paragraph)
                        (context : render-context)
                        (tight?  : :boolean)
                        (depth   : :fixnum)) => List
   (if tight? (append (render-children node context tight? depth) [text-newline]) (render-element (known-name atom-p) node [] (render-children node context tight? depth) 1)))
 
-(def (render-section (node    : djot-section)
+(def (render-section (node    : markup-section)
                      (context : render-context)
                      (tight?  : :boolean)
                      (depth   : :fixnum)) => List
   (render-element (known-name atom-section) node [] (render-children node context tight? depth) 2))
 
-(def (render-div (node    : djot-div)
+(def (render-div (node    : markup-div)
                  (context : render-context)
                  (tight?  : :boolean)
                  (depth   : :fixnum)) => List
   (render-element (known-name atom-div) node [] (render-children node context tight? depth) 2))
 
-(def (render-block-quote (node    : djot-block-quote)
+(def (render-block-quote (node    : markup-block-quote)
                          (context : render-context)
                          (tight?  : :boolean)
                          (depth   : :fixnum)) => List
   (render-element (known-name atom-blockquote) node [] (render-children node context tight? depth) 2))
 
-(def (render-list-item (node    : djot-list-item)
+(def (render-list-item (node    : markup-list-item)
                        (context : render-context)
                        (tight?  : :boolean)
                        (depth   : :fixnum)) => List
   (render-element (known-name atom-li) node [] (render-children node context tight? depth) 2))
 
-(def (render-task-list-item (node    : djot-task-list-item)
+(def (render-task-list-item (node    : markup-task-list-item)
                             (context : render-context)
                             (tight?  : :boolean)
                             (depth   : :fixnum)) => List
@@ -269,55 +270,55 @@
     (render-element (known-name atom-li) node []
                     (append [(unchecked-node XMLElement (known-name atom-input) attributes []) text-newline] (render-children node context tight? depth)) 2)))
 
-(def (render-definition-list-item (node    : djot-definition-list-item)
+(def (render-definition-list-item (node    : markup-definition-list-item)
                                   (context : render-context)
                                   (tight?  : :boolean)
                                   (depth   : :fixnum)) => List
   (render-children node context tight? depth))
 
-(def (render-definition (node    : djot-definition)
+(def (render-definition (node    : markup-definition)
                         (context : render-context)
                         (tight?  : :boolean)
                         (depth   : :fixnum)) => List
   (render-element (known-name atom-dd) node [] (render-children node context tight? depth) 2))
 
-(def (render-term (node    : djot-term)
+(def (render-term (node    : markup-term)
                   (context : render-context)
                   (tight?  : :boolean)
                   (depth   : :fixnum)) => List
   (render-element (known-name atom-dt) node [] (render-children node context tight? depth) 1))
 
-(def (render-definition-list (node    : djot-definition-list)
+(def (render-definition-list (node    : markup-definition-list)
                              (context : render-context)
                              (tight?  : :boolean)
                              (depth   : :fixnum)) => List
   (render-element (known-name atom-dl) node [] (render-children node context tight? depth) 2))
 
-(def (render-bullet-list (node    : djot-bullet-list)
+(def (render-bullet-list (node    : markup-bullet-list)
                          (context : render-context)
                          (tight?  : :boolean)
                          (depth   : :fixnum)) => List
   (render-element (known-name atom-ul) node [] (render-children node context node.tight? depth) 2))
 
-(def (render-task-list (node    : djot-task-list)
+(def (render-task-list (node    : markup-task-list)
                        (context : render-context)
                        (tight?  : :boolean)
                        (depth   : :fixnum)) => List
-  (render-element (known-name atom-ul) node [(make-djot-attribute "class" "task-list")]
+  (render-element (known-name atom-ul) node [(make-markup-attribute "class" "task-list")]
                   (render-children node context node.tight? depth) 2))
 
-(def (render-ordered-list (node    : djot-ordered-list)
+(def (render-ordered-list (node    : markup-ordered-list)
                           (context : render-context)
                           (tight?  : :boolean)
                           (depth   : :fixnum)) => List
   (let ((extra (if (= node.start 1) []
-                   [(make-djot-attribute "start" (number->string node.start))]))
+                   [(make-markup-attribute "start" (number->string node.start))]))
         (style (list->string (filter char-alphabetic? (string->list node.style)))))
     (unless (string=? style "")
-      (set! extra (append extra [(make-djot-attribute "type" style)])))
+      (set! extra (append extra [(make-markup-attribute "type" style)])))
     (render-element (known-name atom-ol) node extra (render-children node context node.tight? depth) 2)))
 
-(def (render-heading (node    : djot-heading)
+(def (render-heading (node    : markup-heading)
                      (context : render-context)
                      (tight?  : :boolean)
                      (depth   : :fixnum)) => List
@@ -326,39 +327,39 @@
                     (else (unchecked-node XMLName
                                           (string-append "h" (number->string node.level)) "" ""))) node [] (render-children node context tight? depth) 1))
 
-(def (render-table (node    : djot-table)
+(def (render-table (node    : markup-table)
                    (context : render-context)
                    (tight?  : :boolean)
                    (depth   : :fixnum)) => List
   (render-element (known-name atom-table) node [] (render-children node context tight? depth) 2))
 
-(def (render-caption (node    : djot-caption)
+(def (render-caption (node    : markup-caption)
                      (context : render-context)
                      (tight?  : :boolean)
                      (depth   : :fixnum)) => List
   (if (null? node.children) [] (render-element (known-name atom-caption) node [] (render-children node context tight? depth) 1)))
 
-(def (render-row (node    : djot-row)
+(def (render-row (node    : markup-row)
                  (context : render-context)
                  (tight?  : :boolean)
                  (depth   : :fixnum)) => List
   (render-element (known-name atom-tr) node [] (render-children node context tight? depth) 2))
 
-(def (render-cell (node    : djot-cell)
+(def (render-cell (node    : markup-cell)
                   (context : render-context)
                   (tight?  : :boolean)
                   (depth   : :fixnum)) => List
   (render-element (if node.head? (known-name atom-th) (known-name atom-td)) node (if (eq? node.alignment 'default) []
-                                                   [(make-djot-attribute "style"
+                                                   [(make-markup-attribute "style"
                                                                          (string-append "text-align: " (symbol->string node.alignment) ";"))]) (render-children node context tight? depth) 1))
 
-(def (render-thematic-break (node    : djot-thematic-break)
+(def (render-thematic-break (node    : markup-thematic-break)
                             (context : render-context)
                             (tight?  : :boolean)
                             (depth   : :fixnum)) => List
   (render-element (known-name atom-hr) node [] [] 1))
 
-(def (render-code-block (node    : djot-code-block)
+(def (render-code-block (node    : markup-code-block)
                         (context : render-context)
                         (tight?  : :boolean)
                         (depth   : :fixnum)) => List
@@ -371,19 +372,19 @@
                                                    [])
                                                  [(render-text-node node.text)])] 1)))
 
-(def (render-raw-block (node    : djot-raw-block)
+(def (render-raw-block (node    : markup-raw-block)
                        (context : render-context)
                        (tight?  : :boolean)
                        (depth   : :fixnum)) => List
   (if (string=? node.format "html") [(HTMLRaw node.text)] []))
 
-(def (render-raw-inline (node    : djot-raw-inline)
+(def (render-raw-inline (node    : markup-raw-inline)
                         (context : render-context)
                         (tight?  : :boolean)
                         (depth   : :fixnum)) => List
   (if (string=? node.format "html") [(HTMLRaw node.text)] []))
 
-(def (render-text (node    : djot-text)
+(def (render-text (node    : markup-text)
                   (context : render-context)
                   (tight?  : :boolean)
                   (depth   : :fixnum)) => List
@@ -391,7 +392,7 @@
     [(render-text-node node.text)]
     (render-element (known-name atom-span) node [] [(render-text-node node.text)] 0)))
 
-(def (render-smart-punctuation (node    : djot-smart-punctuation)
+(def (render-smart-punctuation (node    : markup-smart-punctuation)
                                (context : render-context)
                                (tight?  : :boolean)
                                (depth   : :fixnum)) => List
@@ -401,301 +402,301 @@
      ((ellipses) text-ellipses) ((en-dash) text-en-dash) ((em-dash) text-em-dash)
      (else (render-text-node node.text)))])
 
-(def (render-double-quoted (node    : djot-double-quoted)
+(def (render-double-quoted (node    : markup-double-quoted)
                            (context : render-context)
                            (tight?  : :boolean)
                            (depth   : :fixnum)) => List
   (append [text-left-double-quote] (render-children node context tight? depth)
           [text-right-double-quote]))
 
-(def (render-single-quoted (node    : djot-single-quoted)
+(def (render-single-quoted (node    : markup-single-quoted)
                            (context : render-context)
                            (tight?  : :boolean)
                            (depth   : :fixnum)) => List
   (append [text-left-single-quote] (render-children node context tight? depth)
           [text-right-single-quote]))
 
-(def (render-symbol (node    : djot-symbol)
+(def (render-symbol (node    : markup-symbol)
                     (context : render-context)
                     (tight?  : :boolean)
                     (depth   : :fixnum)) => List
   [(render-text-node (string-append ":" node.alias ":"))])
 
-(def (render-inline-math (node    : djot-inline-math)
+(def (render-inline-math (node    : markup-inline-math)
                          (context : render-context)
                          (tight?  : :boolean)
                          (depth   : :fixnum)) => List
-  (render-element (known-name atom-span) node [(make-djot-attribute "class" "math inline")]
+  (render-element (known-name atom-span) node [(make-markup-attribute "class" "math inline")]
     [text-inline-math-open (render-text-node node.text) text-inline-math-close] 0))
 
-(def (render-display-math (node    : djot-display-math)
+(def (render-display-math (node    : markup-display-math)
                           (context : render-context)
                           (tight?  : :boolean)
                           (depth   : :fixnum)) => List
-  (render-element (known-name atom-span) node [(make-djot-attribute "class" "math display")]
+  (render-element (known-name atom-span) node [(make-markup-attribute "class" "math display")]
     [text-display-math-open (render-text-node node.text) text-display-math-close] 0))
 
-(def (render-verbatim (node    : djot-verbatim)
+(def (render-verbatim (node    : markup-verbatim)
                       (context : render-context)
                       (tight?  : :boolean)
                       (depth   : :fixnum)) => List
   (render-element (known-name atom-code) node [] [(render-text-node node.text)] 0))
 
-(def (render-soft-break (node    : djot-soft-break)
+(def (render-soft-break (node    : markup-soft-break)
                         (context : render-context)
                         (tight?  : :boolean)
                         (depth   : :fixnum)) => List
   [text-newline])
 
-(def (render-hard-break (node    : djot-hard-break)
+(def (render-hard-break (node    : markup-hard-break)
                         (context : render-context)
                         (tight?  : :boolean)
                         (depth   : :fixnum)) => List
   [(unchecked-node XMLElement (known-name atom-br) [] []) text-newline])
 
-(def (render-nonbreaking-space (node    : djot-nonbreaking-space)
+(def (render-nonbreaking-space (node    : markup-nonbreaking-space)
                                (context : render-context)
                                (tight?  : :boolean)
                                (depth   : :fixnum)) => List
   [raw-nbsp])
 
-(def (render-link (node    : djot-link)
+(def (render-link (node    : markup-link)
                   (context : render-context)
                   (tight?  : :boolean)
                   (depth   : :fixnum)) => List
-  (using (reference (reference-of context node.reference) :? djot-reference)
+  (using (reference (reference-of context node.reference) :? markup-reference)
     (let (destination (if reference reference.destination node.destination))
       (render-reference (known-name atom-a) node reference
-                        (if destination [(make-djot-attribute "href" destination)] [])
+                        (if destination [(make-markup-attribute "href" destination)] [])
                         (render-children node context tight? depth)))))
 
 ;;; An image whose reference names no definition has no alt or src.
-(def (render-image (node    : djot-image)
+(def (render-image (node    : markup-image)
                    (context : render-context)
                    (tight?  : :boolean)
                    (depth   : :fixnum)) => List
-  (using (reference (reference-of context node.reference) :? djot-reference)
+  (using (reference (reference-of context node.reference) :? markup-reference)
     (let (destination (if reference reference.destination node.destination))
       (render-reference (known-name atom-img) node reference
                         (if (and node.reference (not reference))
                           []
-                          (cons (make-djot-attribute "alt" (inline-string-content node.children))
-                                (if destination [(make-djot-attribute "src" destination)] [])))
+                          (cons (make-markup-attribute "alt" (inline-string-content node.children))
+                                (if destination [(make-markup-attribute "src" destination)] [])))
                         []))))
 
-(def (render-url (node    : djot-url)
+(def (render-url (node    : markup-url)
                  (context : render-context)
                  (tight?  : :boolean)
                  (depth   : :fixnum)) => List
-  (render-element (known-name atom-a) node [(make-djot-attribute "href" node.text)]
+  (render-element (known-name atom-a) node [(make-markup-attribute "href" node.text)]
     [(render-text-node node.text)] 0))
 
-(def (render-email (node    : djot-email)
+(def (render-email (node    : markup-email)
                    (context : render-context)
                    (tight?  : :boolean)
                    (depth   : :fixnum)) => List
-  (render-element (known-name atom-a) node [(make-djot-attribute "href" (string-append "mailto:" node.text))]
+  (render-element (known-name atom-a) node [(make-markup-attribute "href" (string-append "mailto:" node.text))]
     [(render-text-node node.text)] 0))
 
-(def (render-footnote-reference (node    : djot-footnote-reference)
+(def (render-footnote-reference (node    : markup-footnote-reference)
                                 (context : render-context)
                                 (tight?  : :boolean)
                                 (depth   : :fixnum)) => List
   (render-note-reference node context))
 
-(def (render-strong (node    : djot-strong)
+(def (render-strong (node    : markup-strong)
                     (context : render-context)
                     (tight?  : :boolean)
                     (depth   : :fixnum)) => List
   (render-element (known-name atom-strong) node [] (render-children node context tight? depth) 0))
 
-(def (render-emph (node    : djot-emph)
+(def (render-emph (node    : markup-emph)
                   (context : render-context)
                   (tight?  : :boolean)
                   (depth   : :fixnum)) => List
   (render-element (known-name atom-em) node [] (render-children node context tight? depth) 0))
 
-(def (render-span (node    : djot-span)
+(def (render-span (node    : markup-span)
                   (context : render-context)
                   (tight?  : :boolean)
                   (depth   : :fixnum)) => List
   (render-element (known-name atom-span) node [] (render-children node context tight? depth) 0))
 
-(def (render-mark (node    : djot-mark)
+(def (render-mark (node    : markup-mark)
                   (context : render-context)
                   (tight?  : :boolean)
                   (depth   : :fixnum)) => List
   (render-element (known-name atom-mark) node [] (render-children node context tight? depth) 0))
 
-(def (render-insert (node    : djot-insert)
+(def (render-insert (node    : markup-insert)
                     (context : render-context)
                     (tight?  : :boolean)
                     (depth   : :fixnum)) => List
   (render-element (known-name atom-ins) node [] (render-children node context tight? depth) 0))
 
-(def (render-delete (node    : djot-delete)
+(def (render-delete (node    : markup-delete)
                     (context : render-context)
                     (tight?  : :boolean)
                     (depth   : :fixnum)) => List
   (render-element (known-name atom-del) node [] (render-children node context tight? depth) 0))
 
-(def (render-superscript (node    : djot-superscript)
+(def (render-superscript (node    : markup-superscript)
                          (context : render-context)
                          (tight?  : :boolean)
                          (depth   : :fixnum)) => List
   (render-element (known-name atom-sup) node [] (render-children node context tight? depth) 0))
 
-(def (render-subscript (node    : djot-subscript)
+(def (render-subscript (node    : markup-subscript)
                        (context : render-context)
                        (tight?  : :boolean)
                        (depth   : :fixnum)) => List
   (render-element (known-name atom-sub) node [] (render-children node context tight? depth) 0))
 
-(def (render-invalid-node (node    : djot-node)
+(def (render-invalid-node (node    : markup-node)
                           (context : render-context)
                           (tight?  : :boolean)
                           (depth   : :fixnum)) => List
-  (error "Invalid visible Djot node" node))
+  (error "Invalid visible markup node" node))
 
-(implement DjotRender djot-paragraph
+(implement MarkupRender markup-paragraph
            (render __render-paragraph))
 
-(implement DjotRender djot-section
+(implement MarkupRender markup-section
            (render __render-section))
 
-(implement DjotRender djot-div
+(implement MarkupRender markup-div
            (render __render-div))
 
-(implement DjotRender djot-block-quote
+(implement MarkupRender markup-block-quote
            (render __render-block-quote))
 
-(implement DjotRender djot-list-item
+(implement MarkupRender markup-list-item
            (render __render-list-item))
 
-(implement DjotRender djot-task-list-item
+(implement MarkupRender markup-task-list-item
            (render __render-task-list-item))
 
-(implement DjotRender djot-definition-list-item
+(implement MarkupRender markup-definition-list-item
            (render __render-definition-list-item))
 
-(implement DjotRender djot-definition
+(implement MarkupRender markup-definition
            (render __render-definition))
 
-(implement DjotRender djot-term
+(implement MarkupRender markup-term
            (render __render-term))
 
-(implement DjotRender djot-definition-list
+(implement MarkupRender markup-definition-list
            (render __render-definition-list))
 
-(implement DjotRender djot-bullet-list
+(implement MarkupRender markup-bullet-list
            (render __render-bullet-list))
 
-(implement DjotRender djot-task-list
+(implement MarkupRender markup-task-list
            (render __render-task-list))
 
-(implement DjotRender djot-ordered-list
+(implement MarkupRender markup-ordered-list
            (render __render-ordered-list))
 
-(implement DjotRender djot-heading
+(implement MarkupRender markup-heading
            (render __render-heading))
 
-(implement DjotRender djot-table
+(implement MarkupRender markup-table
            (render __render-table))
 
-(implement DjotRender djot-caption
+(implement MarkupRender markup-caption
            (render __render-caption))
 
-(implement DjotRender djot-row
+(implement MarkupRender markup-row
            (render __render-row))
 
-(implement DjotRender djot-cell
+(implement MarkupRender markup-cell
            (render __render-cell))
 
-(implement DjotRender djot-thematic-break
+(implement MarkupRender markup-thematic-break
            (render __render-thematic-break))
 
-(implement DjotRender djot-code-block
+(implement MarkupRender markup-code-block
            (render __render-code-block))
 
-(implement DjotRender djot-raw-block
+(implement MarkupRender markup-raw-block
            (render __render-raw-block))
 
-(implement DjotRender djot-raw-inline
+(implement MarkupRender markup-raw-inline
            (render __render-raw-inline))
 
-(implement DjotRender djot-text
+(implement MarkupRender markup-text
            (render __render-text))
 
-(implement DjotRender djot-smart-punctuation
+(implement MarkupRender markup-smart-punctuation
            (render __render-smart-punctuation))
 
-(implement DjotRender djot-double-quoted
+(implement MarkupRender markup-double-quoted
            (render __render-double-quoted))
 
-(implement DjotRender djot-single-quoted
+(implement MarkupRender markup-single-quoted
            (render __render-single-quoted))
 
-(implement DjotRender djot-symbol
+(implement MarkupRender markup-symbol
            (render __render-symbol))
 
-(implement DjotRender djot-inline-math
+(implement MarkupRender markup-inline-math
            (render __render-inline-math))
 
-(implement DjotRender djot-display-math
+(implement MarkupRender markup-display-math
            (render __render-display-math))
 
-(implement DjotRender djot-verbatim
+(implement MarkupRender markup-verbatim
            (render __render-verbatim))
 
-(implement DjotRender djot-soft-break
+(implement MarkupRender markup-soft-break
            (render __render-soft-break))
 
-(implement DjotRender djot-hard-break
+(implement MarkupRender markup-hard-break
            (render __render-hard-break))
 
-(implement DjotRender djot-nonbreaking-space
+(implement MarkupRender markup-nonbreaking-space
            (render __render-nonbreaking-space))
 
-(implement DjotRender djot-link
+(implement MarkupRender markup-link
            (render __render-link))
 
-(implement DjotRender djot-image
+(implement MarkupRender markup-image
            (render __render-image))
 
-(implement DjotRender djot-url
+(implement MarkupRender markup-url
            (render __render-url))
 
-(implement DjotRender djot-email
+(implement MarkupRender markup-email
            (render __render-email))
 
-(implement DjotRender djot-footnote-reference
+(implement MarkupRender markup-footnote-reference
            (render __render-footnote-reference))
 
-(implement DjotRender djot-strong
+(implement MarkupRender markup-strong
            (render __render-strong))
 
-(implement DjotRender djot-emph
+(implement MarkupRender markup-emph
            (render __render-emph))
 
-(implement DjotRender djot-span
+(implement MarkupRender markup-span
            (render __render-span))
 
-(implement DjotRender djot-mark
+(implement MarkupRender markup-mark
            (render __render-mark))
 
-(implement DjotRender djot-insert
+(implement MarkupRender markup-insert
            (render __render-insert))
 
-(implement DjotRender djot-delete
+(implement MarkupRender markup-delete
            (render __render-delete))
 
-(implement DjotRender djot-superscript
+(implement MarkupRender markup-superscript
            (render __render-superscript))
 
-(implement DjotRender djot-subscript
+(implement MarkupRender markup-subscript
            (render __render-subscript))
 
-(implement DjotRender djot-node
+(implement MarkupRender markup-node
            (render __render-invalid-node))
 
 ;;; The "\n" text after a block element.
@@ -726,7 +727,7 @@
                              (cddr reversed)))))
       (append content [(unchecked-node XMLElement (known-name atom-p) [] [backlink]) text-newline]))))
 
-(def (render-notes (document : djot-document)
+(def (render-notes (document : markup-document)
                    (context  : render-context)) => List
   (let (definitions (:> Footnotes (list->hash-table-string document.footnotes)))
     ;; References are indexed before being queued, so cycles never requeue a note.
@@ -758,11 +759,11 @@
 (def (check-render-nesting! (nodes : List)
                             (depth : :fixnum)) => :void
   (for-each
-    (lambda ((node : djot-node)) => :void
-      (when (djot-container? node)
-        (using (node :- djot-container)
+    (lambda ((node : markup-node)) => :void
+      (when (markup-container? node)
+        (using (node :- markup-container)
           (when (>= depth 512)
-            (raise/context (DjotResourceError "Djot rendering nesting limit exceeded"
+            (raise/context (MarkupResourceError "markup rendering nesting limit exceeded"
                                               irritants: [depth: (fx+ depth 1) limit: 512])
                            where: check-render-nesting!))
           (check-render-nesting! node.children (+ depth 1)))))
@@ -770,7 +771,7 @@
 
 ;;; The HTML nodes of document, in order; text is unescaped, raw HTML is
 ;;; HTMLRaw.
-(def (djot->html-fragment (document : djot-document)) => List
+(def (markup->html-fragment (document : markup-document)) => List
   (check-render-nesting! document.children 0)
   (check-render-nesting! (map cdr document.footnotes) 0)
   (let* ((references (:> References
@@ -786,5 +787,5 @@
         (append content (render-notes document context))
         content))))
 
-(def (djot->html (document : djot-document)) => :string
-  (html->string (djot->html-fragment document)))
+(def (markup->html (document : markup-document)) => :string
+  (html->string (markup->html-fragment document)))

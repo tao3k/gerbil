@@ -76,7 +76,7 @@
 
 ;;; Only fields present in the six upstream AST examples are projected. This is
 ;;; semantic test data, not an implementation of the upstream pretty-printer.
-(def (project-node (node : djot-node) (positions? : :boolean)) => List
+(def (project-node (node : markup-node) (positions? : :boolean)) => List
   (def tag
     (cond ((djot-document? node) 'doc) ((djot-block-quote? node) 'block-quote)
           ((djot-paragraph? node) 'para) ((djot-text? node) 'str)
@@ -86,24 +86,24 @@
           ((djot-list-item? node) 'list-item)
           (else (error "Unexpected node in Djot AST fixture" node))))
   (def fields
-    (cond ((djot-text? node) [[text: (djot-textual-text node)]])
+    (cond ((djot-text? node) [[text: (markup-textual-text node)]])
           ((djot-symbol? node) [[alias: (djot-symbol-alias node)]])
           ((djot-row? node) [[head: (djot-row-head? node)]])
           ((djot-cell? node) [[head: (djot-cell-head? node)] [align: (djot-cell-alignment node)]])
           ((djot-bullet-list? node) [[tight: (djot-bullet-list-tight? node)]
                                     [style: (djot-bullet-list-style node)]])
           (else [])))
-  (def source (djot-node-source node))
+  (def source (markup-node-source node))
   (list tag
-        (map (lambda ((attribute : djot-attribute)) => List
-               [(djot-attribute-name attribute) (djot-attribute-value attribute)])
-             (djot-node-attributes node))
+        (map (lambda ((attribute : markup-attribute)) => List
+               [(markup-attribute-name attribute) (markup-attribute-value attribute)])
+             (markup-node-attributes node))
         (if (and positions? source (not (djot-document? node)))
-          (cons [source: (djot-source-range-start source) (djot-source-range-end source)] fields)
+          (cons [source: (markup-source-range-start source) (markup-source-range-end source)] fields)
           fields)
-        (if (djot-container? node)
-          (map (lambda ((child : djot-node)) => List (project-node child positions?))
-               (djot-container-children node))
+        (if (markup-container? node)
+          (map (lambda ((child : markup-node)) => List (project-node child positions?))
+               (markup-container-children node))
           [])))
 
 (def (ast-expectation (fixture : djot-fixture)) => List

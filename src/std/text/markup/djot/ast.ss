@@ -1,13 +1,10 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil contributors
-;;; Semantic Djot nodes; no delimiter spelling or renderer state.
-(import :std/error)
-(export (struct-out
-  djot-source-range
-  djot-attribute
-  djot-node
-  djot-container
-  djot-textual
+;;; Djot nodes: a final subclass of each kind of markup node.
+(import :std/error
+        ../base/ast)
+(export (import: ../base/ast)
+        (struct-out
   djot-document
   djot-paragraph
   djot-section
@@ -57,234 +54,204 @@
   djot-image
   djot-reference
   djot-footnote)
-  DjotResourceError
-  DjotResourceError?)
+        DjotResourceError
+        DjotResourceError?)
 
-;;; Ranges are zero-based, half-open character offsets into the original input.
-;;; Lines and columns are one-based; CRLF is one line ending, two characters.
-;;; Attributes are ordered lists of djot-attribute; metadata maps are string-keyed alists.
-(defstruct djot-source-range
-  ((start        : :fixnum)
-   (end          : :fixnum)
-   (start-line   : :fixnum)
-   (start-column : :fixnum)
-   (end-line     : :fixnum)
-   (end-column   : :fixnum))
-  final: #t)
-
-(defstruct djot-attribute
-  ((name : :string) (value : :string))
-  final: #t)
-
-(defstruct djot-node
-  ((attributes      : List)
-   (auto-attributes : List)
-   (source          :? djot-source-range)))
-
-(defstruct (djot-container djot-node)
-  ((children : List)))
-
-(defstruct (djot-textual djot-node)
-  ((text : :string)))
-
-(defstruct (djot-document djot-container)
-  ((references      : List)
-   (auto-references : List)
-   (footnotes       : List))
-  final: #t)
-
-(defstruct (djot-paragraph djot-container)
+(defstruct (djot-document markup-document)
   ()
   final: #t)
 
-(defstruct (djot-section djot-container)
+(defstruct (djot-paragraph markup-paragraph)
   ()
   final: #t)
 
-(defstruct (djot-div djot-container)
+(defstruct (djot-section markup-section)
   ()
   final: #t)
 
-(defstruct (djot-block-quote djot-container)
+(defstruct (djot-div markup-div)
   ()
   final: #t)
 
-(defstruct (djot-list-item djot-container)
+(defstruct (djot-block-quote markup-block-quote)
   ()
   final: #t)
 
-(defstruct (djot-definition-list djot-container)
+(defstruct (djot-list-item markup-list-item)
   ()
   final: #t)
 
-(defstruct (djot-definition-list-item djot-container)
+(defstruct (djot-definition-list markup-definition-list)
   ()
   final: #t)
 
-(defstruct (djot-term djot-container)
+(defstruct (djot-definition-list-item markup-definition-list-item)
   ()
   final: #t)
 
-(defstruct (djot-definition djot-container)
+(defstruct (djot-term markup-term)
   ()
   final: #t)
 
-(defstruct (djot-table djot-container)
+(defstruct (djot-definition markup-definition)
   ()
   final: #t)
 
-(defstruct (djot-caption djot-container)
+(defstruct (djot-table markup-table)
   ()
   final: #t)
 
-(defstruct (djot-emph djot-container)
+(defstruct (djot-caption markup-caption)
   ()
   final: #t)
 
-(defstruct (djot-strong djot-container)
+(defstruct (djot-emph markup-emph)
   ()
   final: #t)
 
-(defstruct (djot-span djot-container)
+(defstruct (djot-strong markup-strong)
   ()
   final: #t)
 
-(defstruct (djot-mark djot-container)
+(defstruct (djot-span markup-span)
   ()
   final: #t)
 
-(defstruct (djot-superscript djot-container)
+(defstruct (djot-mark markup-mark)
   ()
   final: #t)
 
-(defstruct (djot-subscript djot-container)
+(defstruct (djot-superscript markup-superscript)
   ()
   final: #t)
 
-(defstruct (djot-insert djot-container)
+(defstruct (djot-subscript markup-subscript)
   ()
   final: #t)
 
-(defstruct (djot-delete djot-container)
+(defstruct (djot-insert markup-insert)
   ()
   final: #t)
 
-(defstruct (djot-double-quoted djot-container)
+(defstruct (djot-delete markup-delete)
   ()
   final: #t)
 
-(defstruct (djot-single-quoted djot-container)
+(defstruct (djot-double-quoted markup-double-quoted)
   ()
   final: #t)
 
-(defstruct (djot-text djot-textual)
+(defstruct (djot-single-quoted markup-single-quoted)
   ()
   final: #t)
 
-(defstruct (djot-verbatim djot-textual)
+(defstruct (djot-text markup-text)
   ()
   final: #t)
 
-(defstruct (djot-inline-math djot-textual)
+(defstruct (djot-verbatim markup-verbatim)
   ()
   final: #t)
 
-(defstruct (djot-display-math djot-textual)
+(defstruct (djot-inline-math markup-inline-math)
   ()
   final: #t)
 
-(defstruct (djot-url djot-textual)
+(defstruct (djot-display-math markup-display-math)
   ()
   final: #t)
 
-(defstruct (djot-email djot-textual)
+(defstruct (djot-url markup-url)
   ()
   final: #t)
 
-(defstruct (djot-footnote-reference djot-textual)
+(defstruct (djot-email markup-email)
   ()
   final: #t)
 
-(defstruct (djot-thematic-break djot-node)
+(defstruct (djot-footnote-reference markup-footnote-reference)
   ()
   final: #t)
 
-(defstruct (djot-soft-break djot-node)
+(defstruct (djot-thematic-break markup-thematic-break)
   ()
   final: #t)
 
-(defstruct (djot-hard-break djot-node)
+(defstruct (djot-soft-break markup-soft-break)
   ()
   final: #t)
 
-(defstruct (djot-nonbreaking-space djot-node)
+(defstruct (djot-hard-break markup-hard-break)
   ()
   final: #t)
 
-(defstruct (djot-heading djot-container)
-  ((level : :fixnum))
+(defstruct (djot-nonbreaking-space markup-nonbreaking-space)
+  ()
   final: #t)
 
-(defstruct (djot-code-block djot-textual)
-  ((language :? :string))
+(defstruct (djot-heading markup-heading)
+  ()
   final: #t)
 
-(defstruct (djot-raw-block djot-textual)
-  ((format : :string))
+(defstruct (djot-code-block markup-code-block)
+  ()
   final: #t)
 
-(defstruct (djot-raw-inline djot-textual)
-  ((format : :string))
+(defstruct (djot-raw-block markup-raw-block)
+  ()
   final: #t)
 
-(defstruct (djot-bullet-list djot-container)
-  ((tight? : :boolean) (style : :string))
+(defstruct (djot-raw-inline markup-raw-inline)
+  ()
   final: #t)
 
-(defstruct (djot-ordered-list djot-container)
-  ((tight? : :boolean)
-   (style  : :string)
-   (start  : :integer))
+(defstruct (djot-bullet-list markup-bullet-list)
+  ()
   final: #t)
 
-(defstruct (djot-task-list djot-container)
-  ((tight? : :boolean))
+(defstruct (djot-ordered-list markup-ordered-list)
+  ()
   final: #t)
 
-(defstruct (djot-task-list-item djot-container)
-  ((checked? : :boolean))
+(defstruct (djot-task-list markup-task-list)
+  ()
   final: #t)
 
-(defstruct (djot-row djot-container)
-  ((head? : :boolean))
+(defstruct (djot-task-list-item markup-task-list-item)
+  ()
   final: #t)
 
-(defstruct (djot-cell djot-container)
-  ((head? : :boolean) (alignment : :symbol))
+(defstruct (djot-row markup-row)
+  ()
   final: #t)
 
-(defstruct (djot-symbol djot-node)
-  ((alias : :string))
+(defstruct (djot-cell markup-cell)
+  ()
   final: #t)
 
-(defstruct (djot-smart-punctuation djot-textual)
-  ((kind : :symbol))
+(defstruct (djot-symbol markup-symbol)
+  ()
   final: #t)
 
-(defstruct (djot-link djot-container)
-  ((destination :? :string) (reference :? :string))
+(defstruct (djot-smart-punctuation markup-smart-punctuation)
+  ()
   final: #t)
 
-(defstruct (djot-image djot-container)
-  ((destination :? :string) (reference :? :string))
+(defstruct (djot-link markup-link)
+  ()
   final: #t)
 
-(defstruct (djot-reference djot-node)
-  ((label : :string) (destination : :string))
+(defstruct (djot-image markup-image)
+  ()
   final: #t)
 
-(defstruct (djot-footnote djot-container)
-  ((label : :string))
+(defstruct (djot-reference markup-reference)
+  ()
   final: #t)
 
-(deferror-class DjotResourceError ())
+(defstruct (djot-footnote markup-footnote)
+  ()
+  final: #t)
+
+(defalias DjotResourceError MarkupResourceError)
+(defalias DjotResourceError? MarkupResourceError?)

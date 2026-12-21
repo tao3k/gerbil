@@ -4,13 +4,20 @@
         (only-in ../html/writer html->u8vector)
         ./ast
         ./parse
-        ./html)
+        ../base/render)
 (export (import: ./ast)
         string->djot
         read-djot
         djot->html-fragment
         djot->html
         write-djot-html)
+
+;;; The renderer of all markup documents, for djot-document.
+(def (djot->html-fragment (document : djot-document)) => :list
+  (markup->html-fragment document))
+
+(def (djot->html (document : djot-document)) => :string
+  (markup->html document))
 
 (def (read-djot (input : :t)
                 source-locations: (locations? : :boolean := #f))

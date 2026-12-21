@@ -8,6 +8,7 @@
         (only-in :std/text/markup/html/types HTMLRaw HTMLRaw?)
         (only-in :std/text/markup/html/writer html->string)
         ./djot
+        (only-in ./md string->md)
         (only-in ./djot/inline parse-inlines make-source-slice)
         (only-in ./djot/attributes merge-attribute-groups new-attribute-parser
                  feed-attributes! attribute-parser-attributes attribute-parser-state)
@@ -18,29 +19,29 @@
         djot-render-test)
 
 (def (first-text (document : djot-document)) => djot-text
-  (car (djot-container-children (car (djot-container-children document)))))
+  (car (markup-container-children (car (markup-container-children document)))))
 
-(def (first-block (input : :string)) => djot-node
-  (car (djot-container-children (string->djot input))))
+(def (first-block (input : :string)) => markup-node
+  (car (markup-container-children (string->djot input))))
 
-(def (plain-inline-text (node : djot-container)) => :string
+(def (plain-inline-text (node : markup-container)) => :string
   (apply string-append
-         (map (lambda ((child : djot-node)) => :string
-                (cond ((djot-textual? child) (djot-textual-text child))
+         (map (lambda ((child : markup-node)) => :string
+                (cond ((markup-textual? child) (markup-textual-text child))
                       ((djot-soft-break? child) "\n")
                       (else (plain-inline-text child))))
-              (djot-container-children node))))
+              (markup-container-children node))))
 
 (def (inline-children (input : :string)) => List
-  (djot-container-children (first-block input)))
+  (markup-container-children (first-block input)))
 
-(def (first-inline (input : :string)) => djot-node
+(def (first-inline (input : :string)) => markup-node
   (car (inline-children input)))
 
-(def (attribute-values (node : djot-node)) => List
-  (map (lambda ((a : djot-attribute)) => List
-         [(djot-attribute-name a) (djot-attribute-value a)])
-       (djot-node-attributes node)))
+(def (attribute-values (node : markup-node)) => List
+  (map (lambda ((a : markup-attribute)) => List
+         [(markup-attribute-name a) (markup-attribute-value a)])
+       (markup-node-attributes node)))
 
 (def (resource-error-details? (thunk   : :procedure)
                               (message : :string)) => :boolean
@@ -125,22 +126,22 @@
       (check (djot->html (string->djot "_a [a](x_(y_z)_w_q){title=\"v\"}"))
              => "<p>_a <a href=\"x_(y_z)_w_q\" title=\"v\">a</a></p>\n")
       (let* ((document (string->djot "_é[名](x_(y_z))_" source-locations: #t))
-             (emphasis (car (djot-container-children (car (djot-container-children document)))))
-             (link (cadr (djot-container-children emphasis)))
-             (source (djot-node-source link)))
+             (emphasis (car (markup-container-children (car (markup-container-children document)))))
+             (link (cadr (markup-container-children emphasis)))
+             (source (markup-node-source link)))
         (check (djot-link-destination link) => "x_(y_z)")
-        (check [(djot-source-range-start source) (djot-source-range-end source)] => [2 14])))
+        (check [(markup-source-range-start source) (markup-source-range-end source)] => [2 14])))
     (test-case "link literal spans preserve escapes and destination normalization"
       (for-each
        (lambda ((example : List)) => :void
          (for-each
           (lambda ((located? : :boolean)) => :void
             (let* ((doc (string->djot (car example) source-locations: located?))
-                   (link (car (djot-container-children (car (djot-container-children doc))))))
+                   (link (car (markup-container-children (car (markup-container-children doc))))))
               (check (djot-link-destination link) => (cadr example))
               (check (djot-link-reference link) => (caddr example))
               (when located?
-                (check (djot-source-range-end (djot-node-source link))
+                (check (markup-source-range-end (markup-node-source link))
                   => (string-length (car example))))))
           '(#f #t)))
        '(("[x](a_(b)_c)" "a_(b)_c" #f)
@@ -177,14 +178,14 @@
                       [(make-source-slice 2 5 1 0 7)
                        (make-source-slice 9 11 2 7 12)
                        (make-source-slice 14 17 3 12 17)] #t)))
-        (check (map (lambda ((node : djot-node)) => :string
-                      (if (djot-soft-break? node) "\n" (djot-textual-text node))) nodes)
+        (check (map (lambda ((node : markup-node)) => :string
+                      (if (djot-soft-break? node) "\n" (markup-textual-text node))) nodes)
                => ["α \t" "\n" "β " "\n" "😀"])
-        (check (map (lambda ((node : djot-node)) => List
-                      (let (source (djot-node-source node))
-                        [(djot-source-range-start source) (djot-source-range-end source)
-                         (djot-source-range-start-line source) (djot-source-range-start-column source)
-                         (djot-source-range-end-line source) (djot-source-range-end-column source)])) nodes)
+        (check (map (lambda ((node : markup-node)) => List
+                      (let (source (markup-node-source node))
+                        [(markup-source-range-start source) (markup-source-range-end source)
+                         (markup-source-range-start-line source) (markup-source-range-start-column source)
+                         (markup-source-range-end-line source) (markup-source-range-end-column source)])) nodes)
                => [[2 5 1 3 1 6] [5 7 1 6 2 1] [9 11 2 3 2 5]
                    [11 12 2 5 3 1] [14 15 3 3 3 4]])))
 
@@ -192,18 +193,18 @@
       (let* ((unit "[α](url){#i} ")
              (input (apply string-append (make-list 100 unit)))
              (document (string->djot input source-locations: #t))
-             (nodes (djot-container-children (car (djot-container-children document))))
+             (nodes (markup-container-children (car (markup-container-children document))))
              (links (filter djot-link? nodes)))
         (check (length nodes) => 199)
         (check (length links) => 100)
         (let loop ((rest links) (offset 0 : :fixnum)) => :void
           (unless (null? rest)
-            (let* ((link (car rest) :- djot-link)
-                   (source (djot-node-source link)))
+            (let* ((link (:- (car rest) djot-link))
+                   (source (markup-node-source link)))
               (check (djot-link-destination link) => "url")
               (check (plain-inline-text link) => "α")
               (check (attribute-values link) => [["id" "i"]])
-              (check [(djot-source-range-start source) (djot-source-range-end source)]
+              (check [(markup-source-range-start source) (markup-source-range-end source)]
                      => [offset (+ offset 8)]))
             (loop (cdr rest) (+ offset (string-length unit)))))))
 
@@ -213,14 +214,14 @@
                       [(make-source-slice 0 1 1 0 3)
                        (make-source-slice 3 3 2 3 5)
                        (make-source-slice 5 8 3 5 10)] #t)))
-        (check (map (lambda ((node : djot-node)) => :string
-                      (if (djot-soft-break? node) "\n" (djot-textual-text node))) nodes)
+        (check (map (lambda ((node : markup-node)) => :string
+                      (if (djot-soft-break? node) "\n" (markup-textual-text node))) nodes)
                => ["α" "\n" "\n" "β"])
-        (check (map (lambda ((node : djot-node)) => List
-                      (let (source (djot-node-source node))
-                        [(djot-source-range-start source) (djot-source-range-end source)
-                         (djot-source-range-start-line source) (djot-source-range-start-column source)
-                         (djot-source-range-end-line source) (djot-source-range-end-column source)])) nodes)
+        (check (map (lambda ((node : markup-node)) => List
+                      (let (source (markup-node-source node))
+                        [(markup-source-range-start source) (markup-source-range-end source)
+                         (markup-source-range-start-line source) (markup-source-range-start-column source)
+                         (markup-source-range-end-line source) (markup-source-range-end-column source)])) nodes)
                => [[0 1 1 1 1 2] [1 3 1 2 2 1] [3 5 2 1 3 1] [5 6 3 1 3 2]])))
 
     (test-case "attribute slice chunks preserve continuation, CRLF failure and trimming"
@@ -230,12 +231,12 @@
                => [["title" (string-append (apply string-append (make-list 1000 "a ")) "z")]])
         (check (djot-emph? (last nodes)) => #t))
       (let* ((document (string->djot "x{k=\r\n_yes_" source-locations: #t))
-             (paragraph (car (djot-container-children document)))
-             (nodes (djot-container-children paragraph))
-             (source (djot-node-source (cadr nodes))))
+             (paragraph (car (markup-container-children document)))
+             (nodes (markup-container-children paragraph))
+             (source (markup-node-source (cadr nodes))))
         (check (plain-inline-text paragraph) => "x{k=\nyes")
         (check (djot-emph? (last nodes)) => #t)
-        (check [(djot-source-range-start source) (djot-source-range-end source)] => [4 6]))
+        (check [(markup-source-range-start source) (markup-source-range-end source)] => [4 6]))
       (check (plain-inline-text (first-block "x{title=\"a   \t\r\n")) => "x{title=\"a"))
 
     (test-case "inline classification preserves ordinary ASCII and Unicode text"
@@ -251,7 +252,7 @@
       (let* ((prefix (apply string-append (make-list 2000 "[a ")))
              (input (string-append prefix (apply string-append (make-list 2000 "_x_ "))))
              (nodes (inline-children input)))
-        (check (djot-textual-text (car nodes)) => prefix)
+        (check (markup-textual-text (car nodes)) => prefix)
         (check (length (filter djot-emph? nodes)) => 2000)
         (check (plain-inline-text (first-block input))
                => (string-append prefix (apply string-append (make-list 1999 "x ")) "x"))))
@@ -260,18 +261,18 @@
       (let (nodes (inline-children "_a *b_ c*"))
         (check (djot-emph? (car nodes)) => #t)
         (check (plain-inline-text (car nodes)) => "a *b")
-        (check (djot-textual-text (cadr nodes)) => " c*"))
+        (check (markup-textual-text (cadr nodes)) => " c*"))
       (check (djot-link? (first-inline "[a *](url)*")) => #t)
       (check (djot-strong? (first-inline "*a [*](url)")) => #t))
 
     (test-case "closest opener wins and empty emphasis is literal"
       (let (nodes (inline-children "*a *b*"))
-        (check (djot-textual-text (car nodes)) => "*a ")
+        (check (markup-textual-text (car nodes)) => "*a ")
         (check (djot-strong? (cadr nodes)) => #t))
-      (check (djot-textual-text (first-inline "___")) => "___"))
+      (check (markup-textual-text (first-inline "___")) => "___"))
 
     (test-case "nested formats and explicit markers are distinct"
-      (check (djot-strong? (cadr (djot-container-children (first-inline "_a *b* c_")))) => #t)
+      (check (djot-strong? (cadr (markup-container-children (first-inline "_a *b* c_")))) => #t)
       (check (djot-emph? (first-inline "{_ a _}")) => #t)
       (check (plain-inline-text (first-block "{_a_")) => "{_a_")
       (check (plain-inline-text (first-block "_a_}")) => "_a_}"))
@@ -289,7 +290,7 @@
 
     (test-case "braced and plain stacks coexist with links and destination parentheses"
       (let* ((node (first-inline "{_a _b_ [c](u(v)) d_}"))
-             (children (djot-container-children node))
+             (children (markup-container-children node))
              (link (car (filter djot-link? children))))
         (check (djot-emph? node) => #t)
         (check (djot-emph? (cadr children)) => #t)
@@ -309,20 +310,20 @@
       (check (djot-delete? (first-inline "{-x-}")) => #t)
       (check (djot-superscript? (first-inline "^x^")) => #t)
       (check (djot-subscript? (first-inline "~x~")) => #t)
-      (check (djot-textual-text (first-inline "+x+ =x=")) => "+x+ =x="))
+      (check (markup-textual-text (first-inline "+x+ =x=")) => "+x+ =x="))
 
     (test-case "verbatim delimiters and unclosed recovery"
-      (check (djot-textual-text (first-inline "`` `a` ``")) => "`a`")
-      (check (djot-textual-text (first-inline "`a `` b`")) => "a `` b")
-      (check (djot-textual-text (first-inline "`a _b_\\c\n")) => "a _b_\\c")
-      (check (djot-textual-text (first-inline "`a\nb`")) => "a\nb"))
+      (check (markup-textual-text (first-inline "`` `a` ``")) => "`a`")
+      (check (markup-textual-text (first-inline "`a `` b`")) => "a `` b")
+      (check (markup-textual-text (first-inline "`a _b_\\c\n")) => "a _b_\\c")
+      (check (markup-textual-text (first-inline "`a\nb`")) => "a\nb"))
 
     (test-case "math and raw formats retain text and format"
       (check (djot-inline-math? (first-inline "$`x`")) => #t)
       (check (djot-display-math? (first-inline "$$`x`")) => #t)
       (let (node (first-inline "`<b>x</b>`{=html}"))
         (check (djot-raw-inline-format node) => "html")
-        (check (djot-textual-text node) => "<b>x</b>"))
+        (check (markup-textual-text node) => "<b>x</b>"))
       (check (djot-verbatim? (cadr (inline-children "\\$`x`"))) => #t))
 
     (test-case "all ASCII punctuation escapes and nonpunctuation preservation"
@@ -332,9 +333,9 @@
 
     (test-case "hard breaks consume neighboring horizontal space and CRLF"
       (let (nodes (inline-children "a  \t\\ \t\r\nb"))
-        (check (djot-textual-text (car nodes)) => "a")
+        (check (markup-textual-text (car nodes)) => "a")
         (check (djot-hard-break? (cadr nodes)) => #t)
-        (check (djot-textual-text (caddr nodes)) => "b"))
+        (check (markup-textual-text (caddr nodes)) => "b"))
       (check (djot-hard-break? (cadr (inline-children "a\\\n"))) => #t)
       (check (length (inline-children "a\n")) => 1))
 
@@ -358,13 +359,13 @@
     (test-case "symbols remain distinct and do not consume following colon text"
       (let (nodes (inline-children ":ice:scream:"))
         (check (djot-symbol-alias (car nodes)) => "ice")
-        (check (djot-textual-text (cadr nodes)) => "scream:"))
+        (check (markup-textual-text (cadr nodes)) => "scream:"))
       (check (djot-symbol-alias (first-inline ":+1:")) => "+1"))
 
     (test-case "inline links preserve nested parentheses and escaped punctuation"
       (let (node (first-inline "[a _b_](a(b)\\)c)"))
         (check (djot-link-destination node) => "a(b))c")
-        (check (djot-emph? (cadr (djot-container-children node))) => #t))
+        (check (djot-emph? (cadr (markup-container-children node))) => #t))
       (check (djot-link-destination (first-inline "[x](a*b*)")) => "a*b*")
       (check (plain-inline-text (first-block "[x](broken")) => "[x](broken"))
 
@@ -381,17 +382,17 @@
 
     (test-case "escaped image markers do not create images"
       (let (nodes (inline-children "\\![x](url)"))
-        (check (djot-textual-text (car nodes)) => "!")
+        (check (markup-textual-text (car nodes)) => "!")
         (check (djot-link? (cadr nodes)) => #t))
       (check (djot-image? (cadr (inline-children "a![x](url)"))) => #t))
 
     (test-case "autolinks are literal and require an address"
-      (check (djot-textual-text (first-inline "<https://a/\\b>")) => "https://a/\\b")
+      (check (markup-textual-text (first-inline "<https://a/\\b>")) => "https://a/\\b")
       (check (djot-email? (first-inline "<a@b>")) => #t)
       (check (plain-inline-text (first-block "<no> <a b>")) => "<no> <a b>"))
 
     (test-case "footnotes retain normalized labels and local recognition"
-      (check (djot-textual-text (first-inline "[^ A\n B ]")) => "A B")
+      (check (markup-textual-text (first-inline "[^ A\n B ]")) => "A B")
       (check (djot-footnote-reference? (first-inline "[^missing]")) => #t))
 
     (test-case "empty footnote references remain literal"
@@ -402,7 +403,7 @@
            (check (djot-document-footnotes document) => [])))
        '(#f #t))
       (check (djot-footnote-reference? (first-inline "[^n]")) => #t)
-      (check (djot-textual-text (first-inline "[^n]")) => "n"))
+      (check (markup-textual-text (first-inline "[^n]")) => "n"))
 
     (test-case "bracket spans require valid attributes"
       (let (node (first-inline "[a _b_]{.x}"))
@@ -414,23 +415,23 @@
     (test-case "attributes include escaped punctuation with following text"
       (let* ((input "a\\*b{.c}")
              (document (string->djot input source-locations: #t))
-             (nodes (djot-container-children (car (djot-container-children document))))
+             (nodes (markup-container-children (car (markup-container-children document))))
              (word (cadr nodes))
-             (source (djot-node-source word)))
+             (source (markup-node-source word)))
         (check (length nodes) => 2)
         (check (djot-text? word) => #t)
-        (check (djot-textual-text (car nodes)) => "a")
-        (check (djot-textual-text word) => "*b")
+        (check (markup-textual-text (car nodes)) => "a")
+        (check (markup-textual-text word) => "*b")
         (check (attribute-values word) => [["class" "c"]])
-        (check [(djot-source-range-start source) (djot-source-range-end source)
-                (djot-source-range-start-line source) (djot-source-range-start-column source)
-                (djot-source-range-end-line source) (djot-source-range-end-column source)]
+        (check [(markup-source-range-start source) (markup-source-range-end source)
+                (markup-source-range-start-line source) (markup-source-range-start-column source)
+                (markup-source-range-end-line source) (markup-source-range-end-column source)]
                => [2 4 1 3 1 5])
         (check (djot->html document) => "<p>a<span class=\"c\">*b</span></p>\n")))
 
     (test-case "attributes attach to trailing word and stack in order"
       (let (nodes (inline-children "a word{#x .a}{.b title=t}"))
-        (check (djot-textual-text (car nodes)) => "a ")
+        (check (markup-textual-text (car nodes)) => "a ")
         (check (attribute-values (cadr nodes)) => [["id" "x"] ["class" "a b"] ["title" "t"]]))
       (check (attribute-values (first-inline "_x_{class=a .b}")) => [["class" "a b"]]))
 
@@ -447,46 +448,46 @@
     (test-case "failed block attributes stay literal without suppressing later inline attributes"
       (let (node (first-block "{%\nunindented\n%} later{.ok}"))
         (check (plain-inline-text node) => "{%\nunindented\n%} later")
-        (check (attribute-values (last (djot-container-children node))) => [["class" "ok"]]))
+        (check (attribute-values (last (markup-container-children node))) => [["class" "ok"]]))
       (check (djot->html (string->djot "{%\nSPDX-FileCopyrightText: 2025\n%}\n"))
              => "<p>{%\nSPDX-FileCopyrightText: 2025\n%}</p>\n"))
 
     (test-case "formatting spans prefixed original slices"
       (let* ((doc (string->djot "> _a\r\n> b_" source-locations: #t))
-             (quote (car (djot-container-children doc)))
-             (para (car (djot-container-children quote)))
-             (emph (car (djot-container-children para)))
-             (source (djot-node-source emph))
-             (soft (djot-node-source (cadr (djot-container-children emph)))))
+             (quote (car (markup-container-children doc)))
+             (para (car (markup-container-children quote)))
+             (emph (car (markup-container-children para)))
+             (source (markup-node-source emph))
+             (soft (markup-node-source (cadr (markup-container-children emph)))))
         (check (djot-emph? emph) => #t)
-        (check [(djot-source-range-start source) (djot-source-range-end source)] => [2 10])
-        (check [(djot-source-range-start soft) (djot-source-range-end soft)] => [4 6])
-        (check [(djot-source-range-end-line source) (djot-source-range-end-column source)] => [2 5])))
+        (check [(markup-source-range-start source) (markup-source-range-end source)] => [2 10])
+        (check [(markup-source-range-start soft) (markup-source-range-end soft)] => [4 6])
+        (check [(markup-source-range-end-line source) (markup-source-range-end-column source)] => [2 5])))
 
     (test-case "non-BMP character spans remain original-character offsets"
       (let* ((input (string-append "_" (string (integer->char 128512)) "_{#x}"))
-             (node (car (djot-container-children
-                         (car (djot-container-children
+             (node (car (markup-container-children
+                         (car (markup-container-children
                                 (string->djot input source-locations: #t))))))
-             (source (djot-node-source node)))
-        (check [(djot-source-range-start source) (djot-source-range-end source)] => [0 3])
+             (source (markup-node-source node)))
+        (check [(markup-source-range-start source) (markup-source-range-end source)] => [0 3])
         (check (attribute-values node) => [["id" "x"]])))
 
     (test-case "table cells and captions use inline semantics"
       (let* ((table (first-block "| _a_ | [x](u) |\n^ *caption*"))
-             (caption (car (djot-container-children table)))
-             (row (cadr (djot-container-children table))))
-        (check (djot-strong? (car (djot-container-children caption))) => #t)
+             (caption (car (markup-container-children table)))
+             (row (cadr (markup-container-children table))))
+        (check (djot-strong? (car (markup-container-children caption))) => #t)
         (check (djot-emph?
-                (car (djot-container-children (car (djot-container-children row)))))
+                (car (markup-container-children (car (markup-container-children row)))))
                => #t)))
 
     (test-case "empty and stacked attribute groups preserve merging semantics"
       (check (merge-attribute-groups []) => [])
       (check (merge-attribute-groups [[] []]) => [])
       (let (attributes (merge-attribute-groups
-                         [[(make-djot-attribute "class" "a") (make-djot-attribute "id" "first")]
-                          [(make-djot-attribute "class" "b") (make-djot-attribute "id" "last")]]))
+                         [[(make-markup-attribute "class" "a") (make-markup-attribute "id" "first")]
+                          [(make-markup-attribute "class" "b") (make-markup-attribute "id" "last")]]))
         (check (attribute-values (make-djot-text attributes [] #f "x"))
                => [["class" "a b"] ["id" "last"]])))
 
@@ -507,16 +508,16 @@
                (lambda ()
                  (string->djot
                   (string-append (apply string-append (make-list 511 "> ")) "_x_")))
-               "Djot nesting limit exceeded")
+               "markup nesting limit exceeded")
              => #t)
       (let* ((node (let wrap ((remaining 513 : :fixnum)
-                             (node (make-djot-text [] [] #f "x") : djot-node))
-                     => djot-node
+                             (node (make-djot-text [] [] #f "x") : markup-node))
+                     => markup-node
                      (if (fxzero? remaining) node
                        (wrap (fx- remaining 1) (make-djot-emph [] [] #f [node])))))
              (document (make-djot-document [] [] #f [node] [] [] [])))
         (check (resource-error-details? (lambda () (djot->html-fragment document))
-                                       "Djot rendering nesting limit exceeded") => #t)))
+                                       "markup rendering nesting limit exceeded") => #t)))
 
     (test-case "pure inline nesting is bounded without rejecting unmatched openers"
       (let ((allowed (string-append (make-string 511 #\*) "x" (make-string 511 #\*)))
@@ -542,52 +543,52 @@
         (check (plain-inline-text node) => "a\n# b\n- c\n> d\n| e |")))
 
     (test-case "arbitrary heading levels and prefixed or lazy continuation"
-      (let (node (car (djot-container-children
+      (let (node (car (markup-container-children
                        (first-block "######## heading\n######## more\nlazy\n\ntext"))))
         (check (djot-heading-level node) => 8)
         (check (plain-inline-text node) => "heading\nmore\nlazy")))
 
     (test-case "quote nesting and lazy continuation"
       (let* ((quote (first-block "> > one\nlazy\n> >\n> > two"))
-             (inner (car (djot-container-children quote))))
+             (inner (car (markup-container-children quote))))
         (check (djot-block-quote? inner) => #t)
-        (check (map plain-inline-text (djot-container-children inner)) => ["one\nlazy" "two"])))
+        (check (map plain-inline-text (markup-container-children inner)) => ["one\nlazy" "two"])))
 
     (test-case "blank line ends lazy quote continuation"
-      (let (nodes (djot-container-children (string->djot "> a\n\nb")))
+      (let (nodes (markup-container-children (string->djot "> a\n\nb")))
         (check (map djot-block-quote? nodes) => [#t #f])
         (check (plain-inline-text (cadr nodes)) => "b")))
 
     (test-case "mixed thematic marker characters and indentation"
-      (let (nodes (djot-container-children (string->djot "  * - *\ntext\n\n--")))
+      (let (nodes (markup-container-children (string->djot "  * - *\ntext\n\n--")))
         (check (djot-thematic-break? (car nodes)) => #t)
         (check (plain-inline-text (caddr nodes)) => "--")))
 
     (test-case "code fence preserves relative indentation and closes with longer fence"
       (let (node (first-block "  ``` scheme\n    x\n  y\n  ````\ntail"))
         (check (djot-code-block-language node) => "scheme")
-        (check (djot-textual-text node) => "  x\ny\n")))
+        (check (markup-textual-text node) => "  x\ny\n")))
 
     (test-case "fenced blocks exceed procedure argument limits"
       (let (text (string-concatenate (make-list 10000 "a\nb\n")))
         (for-each
          (lambda ((info : :string)) => :void
            (let (node (first-block (string-append "``` " info "\n" text "```\n")))
-             (check (djot-textual-text node) => text)))
+             (check (markup-textual-text node) => text)))
          ["scheme" "=html"])))
 
     (test-case "unclosed code fence stops when quote closes"
-      (let (nodes (djot-container-children (string->djot "> ```\n> code\n\npara")))
-        (check (djot-textual-text (car (djot-container-children (car nodes)))) => "code\n")
+      (let (nodes (markup-container-children (string->djot "> ```\n> code\n\npara")))
+        (check (markup-textual-text (car (markup-container-children (car nodes)))) => "code\n")
         (check (plain-inline-text (cadr nodes)) => "para")))
 
     (test-case "raw format remains semantic and EOF supplies text newline"
       (let (node (first-block "~~~ =html\n<b>"))
         (check (djot-raw-block-format node) => "html")
-        (check (djot-textual-text node) => "<b>\n")))
+        (check (markup-textual-text node) => "<b>\n")))
 
     (test-case "code preserves original CRLF and lone CR line endings"
-      (check (djot-textual-text (first-block "```\r\na\r\nb\r```\r")) => "a\r\nb\r"))
+      (check (markup-textual-text (first-block "```\r\na\r\nb\r```\r")) => "a\r\nb\r"))
 
     (test-case "div classes do not inherit attribute-key colon syntax"
       (check (djot-div? (first-block "::: note_1-x\na\n:::")) => #t)
@@ -595,35 +596,35 @@
 
     (test-case "div closing fence does not terminate code"
       (let* ((div (first-block "::: note\n```\n:::\n```\n:::"))
-             (code (car (djot-container-children div))))
+             (code (car (markup-container-children div))))
         (check (djot-div? div) => #t)
-        (check (djot-attribute-value (car (djot-node-attributes div))) => "note")
-        (check (djot-textual-text code) => ":::\n")))
+        (check (markup-attribute-value (car (markup-node-attributes div))) => "note")
+        (check (markup-textual-text code) => ":::\n")))
 
     (test-case "bullet style changes split lists"
-      (let (nodes (djot-container-children (string->djot "- a\n- b\n+ c\n* d")))
+      (let (nodes (markup-container-children (string->djot "- a\n- b\n+ c\n* d")))
         (check (map djot-bullet-list-style nodes) => ["-" "+" "*"])
-        (check (map (lambda ((n : djot-container)) => :fixnum
-                      (length (djot-container-children n)))
+        (check (map (lambda ((n : markup-container)) => :fixnum
+                      (length (markup-container-children n)))
                     nodes)
                => [2 1 1])))
 
     (test-case "list lazy continuation versus blank-delimited sublist"
       (let* ((list (first-block "- a\n  - literal\n\n  - nested\n- b"))
-             (item (car (djot-container-children list))))
-        (check (plain-inline-text (car (djot-container-children item))) => "a\n- literal")
-        (check (djot-bullet-list? (cadr (djot-container-children item))) => #t)
+             (item (car (markup-container-children list))))
+        (check (plain-inline-text (car (markup-container-children item))) => "a\n- literal")
+        (check (djot-bullet-list? (cadr (markup-container-children item))) => #t)
         (check (djot-bullet-list-tight? list) => #t)))
 
     (test-case "loose list applies to all items and does not contaminate previous lists"
-      (let (nodes (djot-container-children (string->djot "- a\n- b\n\ntext\n\n- x\n\n- y")))
+      (let (nodes (markup-container-children (string->djot "- a\n- b\n\ntext\n\n- x\n\n- y")))
         (check (djot-bullet-list-tight? (car nodes)) => #t)
         (check (djot-bullet-list-tight? (caddr nodes)) => #f)))
 
     (test-case "blank between item blocks makes the list loose"
       (let (list (first-block "- a\n\n  b\n- c"))
         (check (djot-bullet-list-tight? list) => #f)
-        (check (length (djot-container-children (car (djot-container-children list)))) => 2)))
+        (check (length (markup-container-children (car (markup-container-children list)))) => 2)))
 
     (test-case "blank before first list content does not make list loose"
       (check (djot-bullet-list-tight? (first-block "-\n\n  a")) => #t))
@@ -642,45 +643,45 @@
         (check (djot-ordered-list-style node) => "1)")))
 
     (test-case "task lists retain checked state and split on bullet change"
-      (let (nodes (djot-container-children (string->djot "- [ ] a\n- [x] b\n+ [X] c")))
+      (let (nodes (markup-container-children (string->djot "- [ ] a\n- [x] b\n+ [X] c")))
         (check (length nodes) => 2)
-        (check (map djot-task-list-item-checked? (djot-container-children (car nodes))) => [#f #t])))
+        (check (map djot-task-list-item-checked? (markup-container-children (car nodes))) => [#f #t])))
 
     (test-case "definition list separates term from definition blocks"
       (let* ((list (first-block ": orange\n\n  a fruit\n: banana"))
-             (items (djot-container-children list))
-             (first (djot-container-children (car items)))
-             (second (djot-container-children (cadr items))))
+             (items (markup-container-children list))
+             (first (markup-container-children (car items)))
+             (second (markup-container-children (cadr items))))
         (check (djot-definition-list? list) => #t)
         (check (plain-inline-text (car first)) => "orange")
-        (check (plain-inline-text (car (djot-container-children (cadr first)))) => "a fruit")
-        (check (djot-container-children (cadr second)) => []))
+        (check (plain-inline-text (car (markup-container-children (cadr first)))) => "a fruit")
+        (check (markup-container-children (cadr second)) => []))
       (let* ((doc (string->djot ": [x]: /url\n\n  term\n\n  definition"))
-             (parts (djot-container-children
-                     (car (djot-container-children
-                            (car (djot-container-children doc)))))))
+             (parts (markup-container-children
+                     (car (markup-container-children
+                            (car (markup-container-children doc)))))))
         (check (plain-inline-text (car parts)) => "term")
-        (check (plain-inline-text (car (djot-container-children (cadr parts)))) => "definition")
+        (check (plain-inline-text (car (markup-container-children (cadr parts)))) => "definition")
         (check (length (djot-document-references doc)) => 1)))
 
     (test-case "bare definition marker has empty term and definition"
-      (let (parts (djot-container-children (car (djot-container-children (first-block ":")))))
-        (check (map djot-container-children parts) => [[] []])))
+      (let (parts (markup-container-children (car (markup-container-children (first-block ":")))))
+        (check (map markup-container-children parts) => [[] []])))
 
     (test-case "table header separator updates previous and subsequent rows"
       (let* ((table (first-block "|a|b|\n|:-|---:|\n|c|d|\n|-:|:-:|\n|e|f|"))
-             (rows (cdr (djot-container-children table))))
+             (rows (cdr (markup-container-children table))))
         (check (map djot-row-head? rows) => [#t #t #f])
-        (check (map djot-cell-alignment (djot-container-children (car rows))) => ['left 'right])
-        (check (map djot-cell-alignment (djot-container-children (caddr rows))) => ['right 'center])))
+        (check (map djot-cell-alignment (markup-container-children (car rows))) => ['left 'right])
+        (check (map djot-cell-alignment (markup-container-children (caddr rows))) => ['right 'center])))
 
     (test-case "space after leading pipe prevents separator recognition"
-      (let (rows (cdr (djot-container-children (first-block "|a|\n| --- |"))))
+      (let (rows (cdr (markup-container-children (first-block "|a|\n| --- |"))))
         (check (map djot-row-head? rows) => [#f #f])))
 
     (test-case "escaped and verbatim pipes do not split cells"
-      (let (row (cadr (djot-container-children (first-block "| just \\| `|` | two |"))))
-        (check (length (djot-container-children row)) => 2)))
+      (let (row (cadr (markup-container-children (first-block "| just \\| `|` | two |"))))
+        (check (length (markup-container-children row)) => 2)))
 
     (test-case "unclosed verbatim consuming final pipe prevents table recognition"
       (check (djot-paragraph? (first-block "| `a |")) => #t))
@@ -689,31 +690,31 @@
       (for-each
        (lambda ((gap : :string)) => :void
          (let* ((table (first-block (string-append "|a|\n" gap "^ caption\nlazy")))
-                (caption (car (djot-container-children table))))
+                (caption (car (markup-container-children table))))
            (check (djot-caption? caption) => #t)
            (check (plain-inline-text caption) => "caption\nlazy")))
        ["" "\n"]))
 
     (test-case "unattached caption is a literal paragraph in its own container"
       (check (plain-inline-text (first-block "^ keep me")) => "^ keep me")
-      (let (nodes (djot-container-children (string->djot "> |a|\n\n^ outside")))
+      (let (nodes (markup-container-children (string->djot "> |a|\n\n^ outside")))
         (check (plain-inline-text (cadr nodes)) => "^ outside")))
 
     (test-case "references collect attributes and concatenate indented URL chunks"
       (let* ((doc (string->djot "{title=hello}\n[ foo  bar ]: /one\n  two\n\n[foo bar]: /last\n"))
              (entry (car (djot-document-references doc))))
-        (check (djot-container-children doc) => [])
+        (check (markup-container-children doc) => [])
         (check (car entry) => "foo bar")
         (check (djot-reference-destination (cdr entry)) => "/last"))
       (let (ref (cdar (djot-document-references (string->djot "{title=hello}\n[x]: /one\n  two"))))
         (check (djot-reference-destination ref) => "/onetwo")
-        (check (djot-attribute-value (car (djot-node-attributes ref))) => "hello")))
+        (check (markup-attribute-value (car (markup-node-attributes ref))) => "hello")))
 
     (test-case "reference URL chunks trim horizontal trailing whitespace only"
       (let* ((doc (string->djot "[a]: /one \t\r\n  two\t \r\n" source-locations: #t))
              (ref (cdar (djot-document-references doc))))
         (check (djot-reference-destination ref) => "/onetwo")
-        (check (djot-source-range-end (djot-node-source ref)) => 22))
+        (check (markup-source-range-end (markup-node-source ref)) => 22))
       (check (djot-paragraph? (first-block "[a]: /one two")) => #t)
       (check (djot-reference-destination
               (cdar (djot-document-references (string->djot "[a]: /one  "))))
@@ -730,31 +731,31 @@
       (let* ((doc (string->djot "[^n]: first\nlazy\n\n  > second\n\nbody"))
              (note (cdar (djot-document-footnotes doc))))
         (check (djot-footnote-label note) => "n")
-        (check (plain-inline-text (car (djot-container-children note))) => "first\nlazy")
-        (check (djot-block-quote? (cadr (djot-container-children note))) => #t)
-        (check (plain-inline-text (car (djot-container-children doc))) => "body")))
+        (check (plain-inline-text (car (markup-container-children note))) => "first\nlazy")
+        (check (djot-block-quote? (cadr (markup-container-children note))) => #t)
+        (check (plain-inline-text (car (markup-container-children doc))) => "body")))
 
     (test-case "block attributes accumulate in stable order and reset on blank"
-      (let (attrs (djot-node-attributes (first-block "{#one .a}\n{k=v}\n{#two .b}\ntext")))
-        (check (map djot-attribute-name attrs) => ["id" "class" "k"])
-        (check (map djot-attribute-value attrs) => ["two" "a b" "v"]))
-      (check (djot-node-attributes (first-block "{#id}\n\ntext")) => []))
+      (let (attrs (markup-node-attributes (first-block "{#one .a}\n{k=v}\n{#two .b}\ntext")))
+        (check (map markup-attribute-name attrs) => ["id" "class" "k"])
+        (check (map markup-attribute-value attrs) => ["two" "a b" "v"]))
+      (check (markup-node-attributes (first-block "{#id}\n\ntext")) => []))
 
     (test-case "multiline attributes and malformed attribute recovery"
-      (let (attrs (djot-node-attributes (first-block "{#id\n  title=\"two words\"}\ntext")))
-        (check (map djot-attribute-value attrs) => ["id" "two words"]))
+      (let (attrs (markup-node-attributes (first-block "{#id\n  title=\"two words\"}\ntext")))
+        (check (map markup-attribute-value attrs) => ["id" "two words"]))
       (check (plain-inline-text (first-block "{#id\nnot indented")) => "{#id\nnot indented")
       (check (plain-inline-text (first-block "{a=x\n# non-heading")) => "{a=x\n# non-heading")
       (check (plain-inline-text (first-block "{.bad*}\ntext")) => "{.bad*}\ntext")
-      (check (djot-attribute-value
-              (car (djot-node-attributes (first-block "{#kept}\n{bad\n# text"))))
+      (check (markup-attribute-value
+              (car (markup-node-attributes (first-block "{#kept}\n{bad\n# text"))))
              => "kept"))
 
     (test-case "attribute key assignment, shorthand merging, and quoted normalization"
       (for-each
        (lambda ((example : List)) => :void
          (let (node (first-block (string-append (car example) "\ntext")))
-           (check (map djot-attribute-value (djot-node-attributes node)) => (cadr example))))
+           (check (map markup-attribute-value (markup-node-attributes node)) => (cadr example))))
        '(("{.a class=b}" ("b"))
          ("{class=a .b}" ("a b"))
          ("{.a}\n{class=b}" ("a b"))
@@ -766,49 +767,49 @@
 
     (test-case "attribute class fragments and stacked blocks have bounded accumulation"
       (let* ((input (string-append (apply string-append (make-list 100 "{.x}\n")) "text"))
-             (attrs (djot-node-attributes (first-block input))))
+             (attrs (markup-node-attributes (first-block input))))
         (check (length attrs) => 1)
-        (check (string-length (djot-attribute-value (car attrs))) => 199)))
+        (check (string-length (markup-attribute-value (car attrs))) => 199)))
 
     (test-case "lone CR is an original one-character line ending"
       (let* ((doc (string->djot "a\rb\r\r# c" source-locations: #t))
-             (nodes (djot-container-children doc)))
+             (nodes (markup-container-children doc)))
         (check (plain-inline-text (car nodes)) => "a\nb")
         (check (djot-section? (cadr nodes)) => #t)
-        (check (djot-heading? (car (djot-container-children (cadr nodes)))) => #t)
-        (check (djot-source-range-start-line (djot-node-source (cadr nodes))) => 4)
-        (check (djot-source-range-end-line (djot-node-source doc)) => 4)))
+        (check (djot-heading? (car (markup-container-children (cadr nodes)))) => #t)
+        (check (markup-source-range-start-line (markup-node-source (cadr nodes))) => 4)
+        (check (markup-source-range-end-line (markup-node-source doc)) => 4)))
 
     (test-case "nested original character ranges survive prefixes and CRLF"
       (let* ((input (string-append "> - " (string (integer->char 128512)) "é\r\n>   next\r\n"))
              (doc (string->djot input source-locations: #t))
-             (quote (car (djot-container-children doc)))
-             (list (car (djot-container-children quote)))
-             (item (car (djot-container-children list)))
-             (para (car (djot-container-children item)))
-             (children (djot-container-children para))
+             (quote (car (markup-container-children doc)))
+             (list (car (markup-container-children quote)))
+             (item (car (markup-container-children list)))
+             (para (car (markup-container-children item)))
+             (children (markup-container-children para))
              (text (car children))
              (next (caddr children)))
-        (check (djot-source-range-start (djot-node-source quote)) => 0)
-        (check (djot-source-range-start (djot-node-source list)) => 2)
-        (check (djot-source-range-start (djot-node-source text)) => 4)
-        (check (djot-source-range-end (djot-node-source text)) => 6)
-        (check (djot-source-range-start (djot-node-source next)) => 12)
-        (check (djot-source-range-start-column (djot-node-source next)) => 5)
-        (check (djot-source-range-end (djot-node-source quote)) => (string-length input))))
+        (check (markup-source-range-start (markup-node-source quote)) => 0)
+        (check (markup-source-range-start (markup-node-source list)) => 2)
+        (check (markup-source-range-start (markup-node-source text)) => 4)
+        (check (markup-source-range-end (markup-node-source text)) => 6)
+        (check (markup-source-range-start (markup-node-source next)) => 12)
+        (check (markup-source-range-start-column (markup-node-source next)) => 5)
+        (check (markup-source-range-end (markup-node-source quote)) => (string-length input))))
 
     (test-case "closing fence belongs to div but not its implicitly closed leaf"
-      (let* ((div (car (djot-container-children (string->djot "::: note\ntext\n:::" source-locations: #t))))
-             (para (car (djot-container-children div))))
-        (check (djot-source-range-end (djot-node-source para)) => 14)
-        (check (djot-source-range-end (djot-node-source div)) => 17)))
+      (let* ((div (car (markup-container-children (string->djot "::: note\ntext\n:::" source-locations: #t))))
+             (para (car (markup-container-children div))))
+        (check (markup-source-range-end (markup-node-source para)) => 14)
+        (check (markup-source-range-end (markup-node-source div)) => 17)))
 
     (test-case "table span includes attached caption and empty quote includes consumed prefixes"
       (let* ((input "|a|\n\n^ caption")
-             (table (car (djot-container-children (string->djot input source-locations: #t))))
-             (quote (car (djot-container-children (string->djot ">\n>\n>" source-locations: #t)))))
-        (check (djot-source-range-end (djot-node-source table)) => (string-length input))
-        (check (djot-source-range-end (djot-node-source quote)) => 5)))
+             (table (car (markup-container-children (string->djot input source-locations: #t))))
+             (quote (car (markup-container-children (string->djot ">\n>\n>" source-locations: #t)))))
+        (check (markup-source-range-end (markup-node-source table)) => (string-length input))
+        (check (markup-source-range-end (markup-node-source quote)) => 5)))
 
     (test-case "empty definition labels do not create empty footnotes"
       (let (doc (string->djot "[^]: /caret\n\n[]: /empty"))
@@ -823,18 +824,18 @@
     (test-case "combined block document retains all visible structures and metadata"
       (let (doc (string->djot
                  "# Title\n\n::: note\n> quote\n\n- [x] task\n\n|a|\n|--|\n\n^ caption\n:::\n\n[x]: /url\n\n[^n]: note"))
-        (check (length (djot-container-children doc)) => 1)
-        (let (section (car (djot-container-children doc)))
+        (check (length (markup-container-children doc)) => 1)
+        (let (section (car (markup-container-children doc)))
           (check (djot-section? section) => #t)
-          (check (length (djot-container-children section)) => 2)
-          (check (length (djot-container-children (cadr (djot-container-children section)))) => 3))
+          (check (length (markup-container-children section)) => 2)
+          (check (length (markup-container-children (cadr (markup-container-children section)))) => 3))
         (check (length (djot-document-references doc)) => 1)
         (check (length (djot-document-footnotes doc)) => 1)))))
 
 (def djot-test
   (test-suite "Djot foundation"
     (test-case "empty document"
-      (check (djot-container-children (string->djot "")) => [])
+      (check (markup-container-children (string->djot "")) => [])
       (check (djot->html (string->djot "")) => "")
       (check (djot->html-fragment (string->djot "")) => []))
 
@@ -881,44 +882,44 @@
 
     (test-case "constructed attribute names must be HTML attribute names"
       (let (document (string->djot "x"))
-        (djot-node-attributes-set!
-         (car (djot-container-children (car (djot-container-children document))))
-         [(make-djot-attribute "a b" "v")])
+        (markup-node-attributes-set!
+         (car (markup-container-children (car (markup-container-children document))))
+         [(make-markup-attribute "a b" "v")])
         (check-exception (djot->html document) contract-violation-error?)
         (check-exception (write-djot-html 'string document) contract-violation-error?)))
 
     (test-case "semantic text and metadata"
       (let (document (string->djot "text"))
-        (check (djot-textual-text (first-text document)) => "text")
+        (check (markup-textual-text (first-text document)) => "text")
         (check (djot-document-references document) => [])
         (check (djot-document-auto-references document) => [])
         (check (djot-document-footnotes document) => [])
-        (check (djot-node-source document) => #f)
-        (check (djot-node-source (first-text document)) => #f)))
+        (check (markup-node-source document) => #f)
+        (check (markup-node-source (first-text document)) => #f)))
 
     (test-case "source offsets count characters, not bytes or UTF-16 units"
       (let* ((emoji (string (integer->char 128512)))
              (input (string-append "  " emoji "é\r\n  x"))
              (document (string->djot input source-locations: #t))
              (text (first-text document))
-             (source (djot-node-source text)))
-        (check (djot-textual-text text) => (string-append emoji "é"))
-        (check (djot-source-range-start source) => 2)
-        (check (djot-source-range-end source) => 4)
-        (check (djot-source-range-start-line source) => 1)
-        (check (djot-source-range-start-column source) => 3)
-        (check (djot-source-range-end-column source) => 5)
-        (check (djot-source-range-end (djot-node-source document)) => 9)
-        (check (djot-source-range-end-line (djot-node-source document)) => 2)
-        (check (djot-source-range-end-column (djot-node-source document)) => 4)))
+             (source (markup-node-source text)))
+        (check (markup-textual-text text) => (string-append emoji "é"))
+        (check (markup-source-range-start source) => 2)
+        (check (markup-source-range-end source) => 4)
+        (check (markup-source-range-start-line source) => 1)
+        (check (markup-source-range-start-column source) => 3)
+        (check (markup-source-range-end-column source) => 5)
+        (check (markup-source-range-end (markup-node-source document)) => 9)
+        (check (markup-source-range-end-line (markup-node-source document)) => 2)
+        (check (markup-source-range-end-column (markup-node-source document)) => 4)))
 
     (test-case "UTF-8 bytes and binary input port preserve non-BMP source locations"
       (let* ((input (string-append (string (integer->char 128512)) "é"))
              (bytes (string->utf8 input)))
         (for-each
          (lambda ((document : djot-document))
-           (check (djot-textual-text (first-text document)) => input)
-           (check (djot-source-range-end (djot-node-source (first-text document))) => 2)
+           (check (markup-textual-text (first-text document)) => input)
+           (check (markup-source-range-end (markup-node-source (first-text document))) => 2)
            (check (string->utf8 (djot->html document))
                   => (string->utf8 (string-append "<p>" input "</p>\n"))))
          [(read-djot bytes source-locations: #t)
@@ -931,19 +932,19 @@
          (let (input (string-append (string (integer->char 128512)) "é"))
            (with-buffered-writer (writer path) (writer.write-string-utf8 input))
            (let (document (read-djot [path: path] source-locations: #t))
-             (check (djot-textual-text (first-text document)) => input)
-             (check (djot-source-range-end (djot-node-source document)) => 2)))
+             (check (markup-textual-text (first-text document)) => input)
+             (check (markup-source-range-end (markup-node-source document)) => 2)))
          path)))
 
     (test-case "locations never enter HTML nodes or HTML and rendering is repeatable"
       (let* ((input "  one\r\n two\n\nthree")
              (plain (string->djot input))
              (located (string->djot input source-locations: #t))
-             (before (djot-node-source (first-text located))))
+             (before (markup-node-source (first-text located))))
         (check (fragment-sexp located) => (fragment-sexp plain))
         (check (djot->html located) => (djot->html plain))
         (check (djot->html located) => (djot->html located))
-        (check (djot-node-source (first-text located)) => before)))
+        (check (markup-node-source (first-text located)) => before)))
 
     (test-case "std/io string and textual port input"
       (check (djot->html (read-djot "one")) => "<p>one</p>\n")
@@ -975,6 +976,11 @@
         (display "tail" port)
         (check (get-output-string port) => "<p>hello</p>\ntail")))
 
+    (test-case "only a djot document is written as djot"
+      (let (port (open-output-string))
+        (check-exception (write-djot-html port (string->md "hello")) contract-violation-error?)
+        (check (get-output-string port) => "")))
+
     (test-case "a rendering error writes nothing"
       ;; the lone surrogate fails after more than a Writer chunk of output
       (let ((document (string->djot (string-append (make-string 200000 #\a) "\n\nb"
@@ -988,13 +994,13 @@
 
     (test-case "ordered string-keyed attributes and explicit override"
       (let* ((paragraph (make-djot-paragraph
-                         [(make-djot-attribute "id" "explicit") (make-djot-attribute "title" "a<&\"")]
-                         [(make-djot-attribute "id" "generated") (make-djot-attribute "class" "auto")]
+                         [(make-markup-attribute "id" "explicit") (make-markup-attribute "title" "a<&\"")]
+                         [(make-markup-attribute "id" "generated") (make-markup-attribute "class" "auto")]
                          #f [(make-djot-text [] [] #f "text")]))
              (document (make-djot-document [] [] #f [paragraph] [] [] [])))
         (check (djot->html document)
                => "<p class=\"auto\" id=\"explicit\" title=\"a&lt;&amp;&quot;\">text</p>\n")
-        (check (length (djot-node-auto-attributes paragraph)) => 2)))
+        (check (length (markup-node-auto-attributes paragraph)) => 2)))
 
     (test-case "thematic breaks render as HTML void elements"
       (let (document (make-djot-document [] [] #f [(make-djot-thematic-break [] [] #f)] [] [] []))
@@ -1014,21 +1020,21 @@
       (let* ((text (make-string 20000 #\a))
              (input (apply string-append (make-list 100 "a\n\n"))))
         (check (djot->html (string->djot text)) => (string-append "<p>" text "</p>\n"))
-        (check (length (djot-container-children (string->djot input))) => 100)))
+        (check (length (markup-container-children (string->djot input))) => 100)))
 
     (test-case "CRLF break ranges point into original input"
       (let* ((document (string->djot "a\r\nb\r\n" source-locations: #t))
-             (paragraph (car (djot-container-children document)))
-             (break (cadr (djot-container-children paragraph)))
-             (source (djot-node-source break)))
-        (check (djot-source-range-start source) => 1)
-        (check (djot-source-range-end source) => 3)
-        (check (djot-source-range-end-line source) => 2)
-        (check (djot-source-range-end-column source) => 1)
-        (check (djot-source-range-end-line (djot-node-source document)) => 3)))))
+             (paragraph (car (markup-container-children document)))
+             (break (cadr (markup-container-children paragraph)))
+             (source (markup-node-source break)))
+        (check (markup-source-range-start source) => 1)
+        (check (markup-source-range-end source) => 3)
+        (check (markup-source-range-end-line source) => 2)
+        (check (markup-source-range-end-column source) => 1)
+        (check (markup-source-range-end-line (markup-node-source document)) => 3)))))
 
 (def (generated-id (input : :string)) => :string
-  (djot-attribute-value (car (djot-node-auto-attributes (first-block input)))))
+  (markup-attribute-value (car (markup-node-auto-attributes (first-block input)))))
 
 (def (document-snapshot (document : djot-document)) => :string
   (let (port (open-output-string))
@@ -1044,8 +1050,8 @@
       (check-exception (char-set-contains? #f #\!) type-exception?))
     (test-case "Djot HTML escapes public ASTs and keeps raw HTML"
       (let* ((payload "<&>\"'é🙂")
-             (attributes [(make-djot-attribute "123" payload)
-                          (make-djot-attribute "title" payload)])
+             (attributes [(make-markup-attribute "123" payload)
+                          (make-markup-attribute "title" payload)])
              (document (make-djot-document [] [] #f
                          [(make-djot-paragraph [] [] #f
                             [(make-djot-text attributes [] #f payload)
@@ -1075,7 +1081,7 @@
              => "<p><span title=\"é🙂 a&quot;b\\c d\">x</span></p>\n")
       (let* ((value (make-string 20000 #\a))
              (document (string->djot (string-append "[x]{title=\"" value "\"}"))))
-        (check (djot-attribute-value (car (djot-node-attributes (first-inline
+        (check (markup-attribute-value (car (markup-node-attributes (first-inline
                    (string-append "[x]{title=\"" value "\"}"))))) => value)
         (check (djot->html document)
                => (string-append "<p><span title=\"" value "\">x</span></p>\n"))))
@@ -1114,11 +1120,11 @@
 
     (test-case "heading collisions empty identifiers and explicit identifiers"
       (let* ((doc (string->djot "# a+b\n\n# ab\n\n# !!!\n\n# !!!\n\n{#Keep:Me}\n# ab"))
-             (sections (djot-container-children doc)))
-        (check (map (lambda ((node : djot-node)) => :string
-                      (djot-attribute-value (car (djot-node-auto-attributes node))))
+             (sections (markup-container-children doc)))
+        (check (map (lambda ((node : markup-node)) => :string
+                      (markup-attribute-value (car (markup-node-auto-attributes node))))
                     (take sections 4)) => ["ab" "ab-1" "s-1" "s-2"])
-        (check (djot-attribute-value (car (djot-node-attributes (list-ref sections 4)))) => "Keep:Me")
+        (check (markup-attribute-value (car (markup-node-attributes (list-ref sections 4)))) => "Keep:Me")
         (check (djot-reference-destination
                 (cdr (assoc "ab" (djot-document-auto-references doc))))
                => "#ab-1")))
@@ -1130,12 +1136,12 @@
     (test-case "section character ranges contain children without synthetic characters"
       (let* ((input (string-append "# " (string (integer->char 128512)) "\r\n\r\n## B\r\n\r\ntail"))
              (doc (string->djot input source-locations: #t))
-             (section (car (djot-container-children doc)))
-             (subsection (cadr (djot-container-children section))))
-        (check (djot-source-range-start (djot-node-source section)) => 0)
-        (check (djot-source-range-end (djot-node-source section)) => (string-length input))
-        (check (djot-source-range-start (djot-node-source subsection)) => 7)
-        (check (djot-source-range-start-line (djot-node-source subsection)) => 3)
+             (section (car (markup-container-children doc)))
+             (subsection (cadr (markup-container-children section))))
+        (check (markup-source-range-start (markup-node-source section)) => 0)
+        (check (markup-source-range-end (markup-node-source section)) => (string-length input))
+        (check (markup-source-range-start (markup-node-source subsection)) => 7)
+        (check (markup-source-range-start-line (markup-node-source subsection)) => 3)
         (check (djot->html doc) => (djot->html (string->djot input)))))
 
     (test-case "explicit references override automatic references and node attrs override definitions"
@@ -1215,9 +1221,9 @@
 
     (test-case "HTML attribute case folding preserves distinct non-ASCII constructed names"
       (let* ((doc (string->djot "x"))
-             (node (car (djot-container-children (car (djot-container-children doc))))))
-        (djot-node-attributes-set! node
-          [(make-djot-attribute "Ä" "first") (make-djot-attribute "ä" "second")])
+             (node (car (markup-container-children (car (markup-container-children doc))))))
+        (markup-node-attributes-set! node
+          [(make-markup-attribute "Ä" "first") (make-markup-attribute "ä" "second")])
         (let (before (document-snapshot doc))
           (check (djot->html doc) => "<p><span Ä=\"first\" ä=\"second\">x</span></p>\n")
           (check (attribute-sexps "span" #f doc) => '((Ä "first") (ä "second")))
@@ -1254,7 +1260,7 @@
         (check (fragment-sexp (string->djot input source-locations: #t)) => nodes)
         (check (djot->html doc)
           => "<p id=\"example\" class=\"note\" title=\"hello\" data-custom=\"value\">text</p>\n")
-        (check (attribute-values (car (djot-container-children doc)))
+        (check (attribute-values (car (markup-container-children doc)))
           => '(("id" "example") ("class" "note") ("title" "hello") ("data-Custom" "value")))
         (check (document-snapshot doc) => before)))
 
@@ -1279,7 +1285,7 @@
            (check (djot->html doc) => html)
            (check (djot->html located) => html)
            (check (djot->html located) => html)
-           (check (attribute-values (car (djot-container-children (car (djot-container-children doc)))))
+           (check (attribute-values (car (markup-container-children (car (markup-container-children doc)))))
              => [[name "v"]])
            (check (document-snapshot doc) => before)
            (check (document-snapshot located) => located-before)))
@@ -1416,11 +1422,11 @@
              (notes (djot-document-footnotes doc)))
         (check (map car notes) => ["A B" "z"])
         (check (map (lambda ((entry : :pair)) => :string
-                      (let (heading (car (djot-container-children (cdr entry))))
-                        (djot-attribute-value (car (djot-node-auto-attributes heading)))))
+                      (let (heading (car (markup-container-children (cdr entry))))
+                        (markup-attribute-value (car (markup-node-auto-attributes heading)))))
                     notes) => ["x-1" "x-2"])
         (check (map (lambda ((entry : :pair)) => :fixnum
-                      (djot-source-range-start (djot-node-source (cdr entry)))) notes)
+                      (markup-source-range-start (markup-node-source (cdr entry)))) notes)
           => [29 18])
         (check (map car (djot-document-auto-references doc)) => ["x"])))
 
@@ -1428,31 +1434,31 @@
       (let* ((input "{#x-1}\n[^a]: # x\n\n  [^b]: # x\n\n[^a]: replacement\n\n# x")
              (doc (string->djot input))
              (notes (djot-document-footnotes doc))
-             (heading (car (djot-container-children (cdar notes)))))
+             (heading (car (markup-container-children (cdar notes)))))
         (check (map car notes) => ["b" "a"])
-        (check (djot-attribute-value (car (djot-node-auto-attributes heading))) => "x-1")
-        (check (plain-inline-text (car (djot-container-children (cdadr notes)))) => "replacement")
-        (check (length (djot-container-children (cdadr notes))) => 1)))
+        (check (markup-attribute-value (car (markup-node-auto-attributes heading))) => "x-1")
+        (check (plain-inline-text (car (markup-container-children (cdadr notes)))) => "replacement")
+        (check (length (markup-container-children (cdadr notes))) => 1)))
 
     (test-case "visible headings precede winning footnote root IDs and descendant headings"
       (let* ((input "{#x-1}\n[^a]: # x\n\n# x")
              (doc (string->djot input))
              (note (cdar (djot-document-footnotes doc)))
-             (heading (car (djot-container-children note))))
+             (heading (car (markup-container-children note))))
         (check (attribute-values note) => [["id" "x-1"]])
-        (check (djot-attribute-value (car (djot-node-auto-attributes heading))) => "x-2")
+        (check (markup-attribute-value (car (markup-node-auto-attributes heading))) => "x-2")
         (check (generated-id input) => "x")))
 
     (test-case "definition finalization preserves Unicode ranges and caller-owned AST on reuse"
       (let* ((input "# [é🙂]{#é🙂}\r\n\r\n[^n]: # é🙂\r\n")
              (doc (string->djot input source-locations: #t))
              (before (document-snapshot doc))
-             (section (car (djot-container-children doc)))
-             (heading (car (djot-container-children section)))
-             (span (car (djot-container-children heading)))
-             (source (djot-node-source span)))
-        (check [(djot-source-range-start source) (djot-source-range-end source)] => [2 6])
-        (check (djot-source-range-end (djot-node-source doc)) => (string-length input))
+             (section (car (markup-container-children doc)))
+             (heading (car (markup-container-children section)))
+             (span (car (markup-container-children heading)))
+             (source (markup-node-source span)))
+        (check [(markup-source-range-start source) (markup-source-range-end source)] => [2 6])
+        (check (markup-source-range-end (markup-node-source doc)) => (string-length input))
         (check (djot->html doc) => (djot->html (string->djot input)))
         (djot->html-fragment doc)
         (string->djot input)
@@ -1465,12 +1471,12 @@
                       (apply string-append (make-list 510 "> ")) "_x_\n\n[^n]: replacement")))
         (check (djot-document? (string->djot allowed)) => #t)
         (check (resource-error-details? (lambda () (string->djot excess))
-                 "Djot nesting limit exceeded") => #t)))
+                 "markup nesting limit exceeded") => #t)))
 
     (test-case "unknown headings preserve HTML structure and following output"
       (let* ((document (string->djot "_before_\n\n# head\n\n_after_"))
-             (section (cadr (djot-container-children document)))
-             (heading (car (djot-container-children section))))
+             (section (cadr (markup-container-children document)))
+             (heading (car (markup-container-children section))))
         (djot-heading-level-set! heading 9)
         (check (djot->html document)
                => "<p><em>before</em></p>\n<section id=\"head\">\n<h9>head</h9>\n<p><em>after</em></p>\n</section>\n")))
@@ -1479,8 +1485,8 @@
       (let* ((document (string->djot "good\n\nbad"))
              (port (open-output-string)))
         (display "prefix" port)
-        (djot-container-children-set! document
-          (append (djot-container-children document) [(make-djot-reference [] [] #f "x" "y")]))
+        (markup-container-children-set! document
+          (append (markup-container-children document) [(make-djot-reference [] [] #f "x" "y")]))
         (check-exception (write-djot-html port document) error-object?)
         (check (get-output-string port) => "prefix")))
 
@@ -1581,19 +1587,19 @@
 
     (test-case "renderer enforces public constructed-AST nesting without rejecting boundary"
       (let* ((doc (string->djot (string-append (apply string-append (make-list 511 "> ")) "x")))
-             (children (djot-container-children doc)))
+             (children (markup-container-children doc)))
         (check (string? (djot->html doc)) => #t)
-        (djot-container-children-set! doc [(make-djot-block-quote [] [] #f children)])
+        (markup-container-children-set! doc [(make-djot-block-quote [] [] #f children)])
         (check-exception (djot->html doc) DjotResourceError?)))
 
     (test-case "image alternative text and unreferenced notes obey rendering resource limits"
       (let* ((doc (string->djot "![x](url)"))
-             (image (car (djot-container-children (car (djot-container-children doc))))))
-        (djot-container-children-set! image [image])
+             (image (car (markup-container-children (car (markup-container-children doc))))))
+        (markup-container-children-set! image [image])
         (check-exception (djot->html doc) DjotResourceError?))
       (let* ((doc (string->djot "[^n]: note"))
              (note (cdar (djot-document-footnotes doc))))
-        (djot-container-children-set! note [note])
+        (markup-container-children-set! note [note])
         (check-exception (djot->html doc) DjotResourceError?)))
 
     (test-case "standard input and output follow current ports without closing them"
@@ -1617,6 +1623,6 @@
     (test-case "many duplicate headings and references resolve without suffix rescanning"
       (let* ((input (apply string-append (make-list 200 "# Heading\n\n[Heading][]\n\n")))
              (doc (string->djot input)))
-        (check (length (djot-container-children doc)) => 200)
+        (check (length (markup-container-children doc)) => 200)
         (check (length (djot-document-auto-references doc)) => 1)
         (check (string? (djot->html doc)) => #t)))))

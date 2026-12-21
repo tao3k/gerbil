@@ -1,0 +1,93 @@
+;;; -*- Gerbil -*-
+;;; © Gerbil contributors
+(import :std/test
+        (only-in ./base/ast markup-document? markup-paragraph?)
+        (only-in ./djot djot-document?)
+        ./md)
+(export md-test)
+
+(def (html (input : :string)
+            dialect: (dialect : md-dialect := gerbil-docs)) => :string
+  (md->html (string->md input dialect: dialect)))
+
+(def md-test
+  (test-suite "Markdown"
+    (test-case "inlines"
+      (check (html "Hello & *welcome*.") => "<p>Hello &amp; <em>welcome</em>.</p>\n")
+      (check (html "**strong** and __strong__") => "<p><strong>strong</strong> and <strong>strong</strong></p>\n")
+      (check (html "***both***") => "<p><em><strong>both</strong></em></p>\n")
+      (check (html "snake_case_name") => "<p>snake_case_name</p>\n")
+      (check (html "a * b * c") => "<p>a * b * c</p>\n")
+      (check (html "~~gone~~") => "<p><del>gone</del></p>\n")
+      (check (html "`(def x 1)` and `` a`b ``") => "<p><code>(def x 1)</code> and <code>a`b</code></p>\n")
+      (check (html "\\*not em\\*") => "<p>*not em*</p>\n")
+      (check (html "a  \nb") => "<p>a<br>\nb</p>\n")
+      (check (html "&lt;tag&gt; &#65;") => "<p>&lt;tag&gt; A</p>\n")
+      (check (html "x <kbd>C-c</kbd> y") => "<p>x <kbd>C-c</kbd> y</p>\n")
+      (check (html "<https://cons.io>") => "<p><a href=\"https://cons.io\">https://cons.io</a></p>\n")
+      (check (html "a < b") => "<p>a &lt; b</p>\n"))
+    (test-case "links"
+      (check (html "[Gerbil](https://cons.io)") => "<p><a href=\"https://cons.io\">Gerbil</a></p>\n")
+      (check (html "[a *b*](x.md \"T\")") => "<p><a href=\"x.md\" title=\"T\">a <em>b</em></a></p>\n")
+      (check (html "[ref] and [text][Ref]\n\n[ref]: /r") => "<p><a href=\"/r\">ref</a> and <a href=\"/r\">text</a></p>\n")
+      (check (html "[not a link] (here)") => "<p>[not a link] (here)</p>\n")
+      (check (html "![logo](g.png)") => "<p><img alt=\"logo\" src=\"g.png\"></p>\n"))
+    (test-case "blocks"
+      (check (html "# Title\n\ntext") => "<section id=\"title\">\n<h1>Title</h1>\n<p>text</p>\n</section>\n")
+      (check (html "Title\n=====") => "<section id=\"title\">\n<h1>Title</h1>\n</section>\n")
+      (check (html "```scheme\n(+ 1 2)\n```") => "<pre><code class=\"language-scheme\">(+ 1 2)\n</code></pre>\n")
+      (check (html "    (+ 1 2)\n\n    x") => "<pre><code>(+ 1 2)\n\nx\n</code></pre>\n")
+      (check (html "> quoted\nlazy") => "<blockquote>\n<p>quoted\nlazy</p>\n</blockquote>\n")
+      (check (html "---") => "<hr>\n")
+      (check (html "<div class=\"x\">\nraw\n</div>") => "<div class=\"x\">\nraw\n</div>\n"))
+    (test-case "lists"
+      (check (html "- a\n- b") => "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n")
+      (check (html "- a\n\n- b") => "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n")
+      (check (html "3. a\n4. b") => "<ol start=\"3\">\n<li>\na\n</li>\n<li>\nb\n</li>\n</ol>\n")
+      (check (html "- a\n  - b") => "<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n")
+      (check (html "- [x] done") => "<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\" checked=\"\">\ndone\n</li>\n</ul>\n"))
+    (test-case "tables and containers"
+      (check (html "| a | b |\n|:--|--:|\n| 1 | `x\\|y` |")
+             => "<table>\n<tr>\n<th style=\"text-align: left;\">a</th>\n<th style=\"text-align: right;\">b</th>\n</tr>\n<tr>\n<td style=\"text-align: left;\">1</td>\n<td style=\"text-align: right;\"><code>x\\|y</code></td>\n</tr>\n</table>\n")
+      (check (html "::: tip Examples:\nbody\n:::")
+             => "<div class=\"custom-block tip\">\n<p class=\"custom-block-title\">Examples:</p>\n<p>body</p>\n</div>\n")
+      (check (html "---\ntitle: x\n---\ntext") => "<p>text</p>\n"))
+    (test-case "heading ids, as GitHub makes them"
+      (check (html "## Syntax and Running") => "<section id=\"syntax-and-running\">\n<h2>Syntax and Running</h2>\n</section>\n")
+      (check (html "## `do-parsec` & more!") => "<section id=\"do-parsec--more\">\n<h2><code>do-parsec</code> &amp; more!</h2>\n</section>\n")
+      (check (html "See [try](#try).\n\n## try") => "<p>See <a href=\"#try\">try</a>.</p>\n<section id=\"try\">\n<h2>try</h2>\n</section>\n"))
+    (test-case "md-document"
+      (let (document (string->md "---\ntitle: x\n---\ntext"))
+        (check (md-document? document) => #t)
+        (check (markup-document? document) => #t)
+        (check (djot-document? document) => #f)
+        (check (md-document-front-matter document) => "title: x\n"))
+      (check (md-document-front-matter (string->md "no front matter")) => #f))
+    (test-case "dialects"
+      ;; CommonMark has none of the extensions
+      (check (html "~~a~~ | b |\n|---|\n" dialect: commonmark) => "<p>~~a~~ | b |\n|---|</p>\n")
+      (check (html "# T" dialect: commonmark) => "<h1>T</h1>\n")
+      (check (html "::: tip\nx\n:::" dialect: commonmark) => "<p>::: tip\nx\n:::</p>\n")
+      (check (html "<b>x</b>" dialect: (new-md-dialect raw-html?: #f)) => "<p>&lt;b&gt;x&lt;/b&gt;</p>\n")
+      ;; new-md-dialect changes only what it is given
+      (check (md-dialect-tables? (new-md-dialect base: gfm math?: #f)) => #t)
+      (check (md-dialect-math? (new-md-dialect base: gfm math?: #f)) => #f))
+    (test-case "extensions"
+      (check (html "see https://cons.io. and www.cons.io" dialect: gfm)
+             => "<p>see <a href=\"https://cons.io\">https://cons.io</a>. and <a href=\"http://www.cons.io\">www.cons.io</a></p>\n")
+      (check (html "a[^n]\n\n[^n]: The note." dialect: gfm)
+             => "<p>a<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>The note.<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n")
+      (check (html "$x^2$ and $5 or $6" dialect: gfm)
+             => "<p><span class=\"math inline\">\\(x^2\\)</span> and $5 or $6</p>\n")
+      (check (html "H~2~O, x^2^, ~~no~~" dialect: pandoc)
+             => "<p>H<sub>2</sub>O, x<sup>2</sup>, <del>no</del></p>\n")
+      (check (html "==marked== [[Page|the page]]" dialect: obsidian)
+             => "<p><mark>marked</mark> <a href=\"Page\">the page</a></p>\n")
+      (check (html "\"Hi\" -- it's... ---" dialect: pandoc)
+             => "<p>“Hi” – it’s… —</p>\n")
+      (check (html "# Title {#top .big .red}" dialect: pandoc)
+             => "<h1 id=\"top\" class=\"big red\">Title</h1>\n")
+      (check (html "## 1. Getting Started" dialect: pandoc)
+             => "<h2 id=\"getting-started\">1. Getting Started</h2>\n")
+      (check (html "Term\n: Its definition." dialect: markdown-extra)
+             => "<dl>\n<dt>Term</dt>\n<dd>\n<p>Its definition.</p>\n</dd>\n</dl>\n"))))

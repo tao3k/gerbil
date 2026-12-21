@@ -4,7 +4,8 @@
 (import (only-in :std/error raise/context)
         (only-in :std/string/misc string-concatenate-reverse)
         ./ast
-        ./attributes)
+        ./attributes
+        ../base/text)
 (export (struct-out source-slice)
         slice-source
         parse-inlines
@@ -19,8 +20,8 @@
    (line-start : :fixnum)
    (next       : :fixnum)))
 
-(def (slice-source (slice : source-slice)) => djot-source-range
-  (make-djot-source-range
+(def (slice-source (slice : source-slice)) => markup-source-range
+  (make-markup-source-range
    slice.start slice.end
    slice.line
    (+ 1 (- slice.start slice.line-start))
@@ -83,7 +84,7 @@
   (let* ((final-end 0)
          (size (let count ((rest slices) (size 0 : :fixnum)) => :fixnum
                  (if (null? rest) size
-                     (let* ((s (car rest) :- source-slice)
+                     (let* ((s (:- (car rest) source-slice))
                             (last? (null? (cdr rest)))
                             (end (inline-slice-end input s last?)))
                        ;; Keep the final trim boundary for the fill pass.
@@ -98,7 +99,7 @@
       (if (null? rest)
         (make-inline-parser input text slice-starts sources (make-vector (min 32 (+ 1 (* 2 size))))
                             0 (make-vector inline-opener-slot-count []) #f locations?)
-        (let* ((s (car rest) :- source-slice)
+        (let* ((s (:- (car rest) source-slice))
                (last? (null? (cdr rest)))
                (end (if last? final-end (source-slice-end s)))
                (next (fx+ index (fx- end (source-slice-start s)))))
@@ -137,13 +138,13 @@
 (def (inline-range (parser : inline-parser)
                    (start  : :fixnum)
                    (end    : :fixnum))
-  => (Maybe djot-source-range)
+  => (Maybe markup-source-range)
   (and parser.locations? (< start end)
        (let* ((last (fx- end 1))
               (a (inline-slice-index parser start))
               (b (inline-slice-index parser last))
-              (sa (vector-ref parser.slices a) :- source-slice)
-              (sb (vector-ref parser.slices b) :- source-slice)
+              (sa (:- (vector-ref parser.slices a) source-slice))
+              (sb (:- (vector-ref parser.slices b) source-slice))
               (starts parser.slice-starts)
               (newline? (char=? (inline-char parser last) #\newline))
               (source-start
@@ -152,7 +153,7 @@
               (source-end
                (if newline? (source-slice-next sb)
                    (fx+ (source-slice-start sb) (fx- end (:- (vector-ref starts b) :fixnum))))))
-         (make-djot-source-range
+         (make-markup-source-range
           source-start source-end
           (source-slice-line sa) (+ 1 (- source-start (source-slice-line-start sa)))
           (if newline? (+ 1 (source-slice-line sb)) (source-slice-line sb))
@@ -194,7 +195,7 @@
 (def (inline-openers (parser : inline-parser)
                      (slot   : :fixnum)) => List
   ;; Entries are only empty lists, consed openers, or tails of those lists.
-  (:- (vector-ref parser.openers slot) List))
+  (:- (vector-ref parser.openers slot) :list))
 
 (def (add-inline-opener! (parser : inline-parser)
                          (slot   : :fixnum)
@@ -211,12 +212,12 @@
   (let (stacks parser.openers)
     (let slots ((slot 0 : :fixnum)) => :void
       (when (fx< slot inline-opener-slot-count)
-        (let loop ((rest (vector-ref stacks slot) :- List)) => :void
+        (let loop ((rest (:- (vector-ref stacks slot) :list))) => :void
           (cond ((null? rest) (vector-set! stacks slot []))
                 ((>= (inline-opener-start (:- (car rest) inline-opener)) start)
                  (loop (cdr rest)))
                 (else
-                 (let (opener (car rest) :- inline-opener)
+                 (let (opener (:- (car rest) inline-opener))
                    (when (and (>= (inline-opener-middle opener) 0)
                               (>= (inline-token-start (inline-token-at parser (inline-opener-middle opener))) start))
                      (inline-opener-mode-set! opener 'plain)
@@ -292,30 +293,6 @@
           (add-inline-opener! parser (delimiter-opener-slot c marked?) start (+ p 1) default)
           (emit-inline! parser start end default))
         end))))
-
-(def (normalize-reference-label (label : :string)) => :string
-  (let loop ((p 0) (space? #f) (characters [])) => :string
-    (if (= p (string-length label)) (list->string (reverse characters))
-        (let (c (string-ref label p))
-          (if (ascii-space? c) (loop (+ p 1) (pair? characters) characters)
-              (loop (+ p 1) #f (cons c (if space? (cons #\space characters) characters))))))))
-
-(def (inline-string-content (nodes : List)) => :string
-  (let (fragments [])
-    (def (visit (nodes : List)) => :void
-      (for-each
-        (lambda ((node : djot-node)) => :void
-          (cond ((djot-footnote-reference? node)
-                 (void))
-                ((djot-textual? node)
-                 (using (node :- djot-textual) (set! fragments (cons node.text fragments))))
-                ((or (djot-soft-break? node) (djot-hard-break? node)) (set! fragments (cons "\n" fragments)))
-                ((djot-container? node)
-                 (using (node :- djot-container) (visit node.children)))))
-        nodes))
-
-    (visit nodes)
-    (string-concatenate-reverse fragments)))
 
 (def (scan-inline-attribute-end (parser : inline-parser)
                                 (start  : :fixnum)
@@ -407,7 +384,7 @@
                   (if (and (fx< next-slot (vector-length starts))
                            (fx>= p (:- (vector-ref starts next-slot) :fixnum)))
                     (scan p next-slot)
-                    (let* ((slice (vector-ref parser.slices slot) :- source-slice)
+                    (let* ((slice (:- (vector-ref parser.slices slot) source-slice))
                            (offset (if (char=? (inline-char parser p) #\newline) (source-slice-end slice)
                                        (fx+ (source-slice-start slice)
                                             (fx- p (:- (vector-ref starts slot) :fixnum))))))
@@ -607,8 +584,8 @@
           (loop end no-attrs-before))))))
 
 (def (inline-container (kind     : :symbol)
-                       (source   :? djot-source-range)
-                       (children : List)) => djot-container
+                       (source   :? markup-source-range)
+                       (children : List)) => markup-container
   (case kind
     ((emph) (make-djot-emph [] [] source children))
     ((strong) (make-djot-strong [] [] source children))
@@ -656,7 +633,7 @@
           (loop (+ p 1) start fragments)))))
 
 (def (inline-atom (parser : inline-parser)
-                  (token  : inline-token)) => djot-node
+                  (token  : inline-token)) => markup-node
   (let* ((start token.start)
          (end token.end)
          (source (inline-range parser start end))
@@ -688,10 +665,10 @@
 (def (attach-inline-attributes (nodes      : List)
                                (attributes : List)) => List
   (if (or (null? nodes) (null? attributes)) nodes
-      (let (node (car nodes) :- djot-node)
+      (let (node (:- (car nodes) markup-node))
         (cond
-         ((djot-text? node)
-          (using (node :- djot-text)
+         ((markup-text? node)
+          (using (node :- markup-text)
             (let* ((text node.text)
                    (n (string-length text))
                    (start (let word ((p n : :fixnum)) => :fixnum
@@ -703,23 +680,23 @@
                      nodes)
                     (else
                      (let* ((source node.source)
-                            (split (and source (- (djot-source-range-end source) (- n start))))
-                            (word-source (and source (make-djot-source-range split (djot-source-range-end source)
-                                                                             (djot-source-range-end-line source)
-                                                                             (- (djot-source-range-end-column source) (- n start))
-                                                                             (djot-source-range-end-line source) (djot-source-range-end-column source))))
+                            (split (and source (- (markup-source-range-end source) (- n start))))
+                            (word-source (and source (make-markup-source-range split (markup-source-range-end source)
+                                                                             (markup-source-range-end-line source)
+                                                                             (- (markup-source-range-end-column source) (- n start))
+                                                                             (markup-source-range-end-line source) (markup-source-range-end-column source))))
                             (word (make-djot-text attributes [] word-source (substring text start n))))
                        (set! node.text (substring text 0 start))
                        (when source
-                         (set! node.source (make-djot-source-range (djot-source-range-start source) split
-                                                                   (djot-source-range-start-line source) (djot-source-range-start-column source)
-                                                                   (djot-source-range-end-line source) (- (djot-source-range-end-column source) (- n start)))))
+                         (set! node.source (make-markup-source-range (markup-source-range-start source) split
+                                                                   (markup-source-range-start-line source) (markup-source-range-start-column source)
+                                                                   (markup-source-range-end-line source) (- (markup-source-range-end-column source) (- n start)))))
                        (cons word nodes)))))))
-         ((or (djot-soft-break? node) (djot-hard-break? node)) nodes)
+         ((or (markup-soft-break? node) (markup-hard-break? node)) nodes)
          (else
-          (djot-node-attributes-set! node
-                                     (if (null? (djot-node-attributes node)) attributes
-                                         (merge-attributes (djot-node-attributes node) attributes)))
+          (markup-node-attributes-set! node
+                                     (if (null? (markup-node-attributes node)) attributes
+                                         (merge-attributes (markup-node-attributes node) attributes)))
           nodes)))))
 
 (def (inline-nodes (parser : inline-parser)

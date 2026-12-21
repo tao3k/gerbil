@@ -44,7 +44,7 @@
     (if index (index.ref name #f)
         (let loop ((entries parser.entries)) => (Maybe attribute-entry)
           (and (pair? entries)
-               (let (entry (car entries) :- attribute-entry)
+               (let (entry (:- (car entries) attribute-entry))
                  (if (string=? name (attribute-entry-name entry)) entry
                      (loop (cdr entries)))))))))
 
@@ -79,8 +79,8 @@
       (add-attribute! parser name ""))))
 
 (def (attribute-parser-attributes (parser : attribute-parser)) => List
-  (map (lambda ((entry : attribute-entry)) => djot-attribute
-         (make-djot-attribute entry.name
+  (map (lambda ((entry : attribute-entry)) => markup-attribute
+         (make-markup-attribute entry.name
                               (string-concatenate-reverse entry.values)))
        (reverse parser.entries)))
 
@@ -91,7 +91,7 @@
         (for-each
           (lambda ((group : List)) => :void
             (for-each
-              (lambda ((a : djot-attribute)) => :void
+              (lambda ((a : markup-attribute)) => :void
                 (add-attribute! parser
                                 a.name
                                 a.value))
