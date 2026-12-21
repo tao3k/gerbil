@@ -3,6 +3,14 @@
 ;; TODO: support each case of each builtin call shape. Maybe get them generated with Claude Code?
 
 (def (main)
+  (let (parent (create-temporary-directory))
+    (unwind-protect
+      (let (child (create-temporary-directory
+                   [path: (path-expand "child" parent) permissions: #o700]))
+        (unwind-protect
+          (check (file-exists? child) => #t)
+          (delete-directory child)))
+      (delete-directory parent)))
   (check-equal? (gcd) 0)
   (check-equal? (lcm 2 3 4) 12)
   (check-equal? (log 8 2) 3)
