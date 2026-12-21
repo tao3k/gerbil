@@ -5,8 +5,12 @@
 (import :std/test
         :std/error
         :std/encoding/hex
-        ./libcrypto
         ./pkey)
+(cond-expand
+  (,(compilation-target? C)
+   (import ./libcrypto))
+  (,(compilation-target? js)
+   (import ./evp)))
 (export pkey-test)
 
 (defrule (test-signature-vector type priv pub msg sig)

@@ -101,7 +101,8 @@
   (define __unwrap-syntax
     (lambda (_%re229441%_ _%e229442%_) (__AST-e _%e229442%_)))
   (define __pp-syntax
-    (lambda (_%stx229439%_) (pp (__AST->datum _%stx229439%_))))
+    (lambda (_%stx229439%_)
+      (pp (__AST->datum _%stx229439%_) (current-output-port))))
   (define source-location? ##locat?)
   (define source-location-path?
     (lambda (_%obj229437%_)

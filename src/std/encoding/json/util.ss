@@ -16,6 +16,10 @@
         ./io
         ./writer
         ./reader)
+(cond-expand
+  (,(compilation-target? C))
+  (,(compilation-target? js)
+   (import (only-in :std/serde/util ##find-interned-symbol))))
 (export #t)
 
 ;;; BufferedReader / BufferedWriter (direct, efficient)

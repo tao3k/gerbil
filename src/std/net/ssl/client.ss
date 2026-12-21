@@ -3,7 +3,6 @@
 ;;; SSL Client
 (export #t)
 (import :std/error
-        :std/ffi
         :std/os/device
         :std/io/interface
         :std/io/socket/types
@@ -16,6 +15,11 @@
         ./libssl
         ./socket
         ./error)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi))
+  (,(compilation-target? js)
+   (import (only-in :std/crypto/evp check-pointer))))
 
 (def (ssl-connect (addr : Address)
                   timeout: (timeo   : IOTimeout := default-connect-timeout)

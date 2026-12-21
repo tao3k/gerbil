@@ -1,0 +1,8 @@
+packages:
+  - gambit/*
+  - gerbil-*
+  - socket-proxy
+allowBuilds:
+  '@swc/core': false # it only checks that its binary works
+minimumReleaseAgeExclude:
+  - ws@8.23.3

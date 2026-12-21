@@ -1,9 +1,11 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; SQLite3 DB ffi driver
-(import :std/ffi)
 (export #t)
 
+(cond-expand
+  (,(compilation-target? C)
+(import :std/ffi)
 (C-ffi-macrology)
 (C-include "<stdlib.h>"
            "<stdio.h>"
@@ -151,4 +153,179 @@ END-C
 (def-C-lambda sqlite3_finalize (sqlite3_stmt*) int
   "sqlite3_finalize")
 (def-C-lambda sqlite3_reset (sqlite3_stmt*) int
-  "sqlite3_reset")
+  "sqlite3_reset"))
+
+  (,(compilation-target? js)
+   (import :std/error)
+
+   (def sqlite
+     (##inline-host-expression
+      "@host2foreign@(@foreign2host@(@1@)(@os_fs@))" (include-js "sqlite.js")))
+
+   (def SQLITE_OPEN_READONLY 1)
+   (def SQLITE_OPEN_READWRITE 2)
+   (def SQLITE_OPEN_CREATE 4)
+   (def SQLITE_OPEN_URI 64)
+   (def SQLITE_OPEN_MEMORY 128)
+   (def SQLITE_OPEN_NOMUTEX 32768)
+   (def SQLITE_OPEN_FULLMUTEX 65536)
+   (def SQLITE_OPEN_SHAREDCACHE 131072)
+   (def SQLITE_OPEN_PRIVATECACHE 262144)
+   (def SQLITE_OK 0)
+   (def SQLITE_ROW 100)
+   (def SQLITE_DONE 101)
+   (def SQLITE_INTEGER 1)
+   (def SQLITE_FLOAT 2)
+   (def SQLITE_TEXT 3)
+   (def SQLITE_BLOB 4)
+   (def SQLITE_NULL 5)
+   (def SQLITE_PREPARE_PERSISTENT 1)
+   (def SQLITE_PREPARE_NORMALIZE 2)
+   (def SQLITE_PREPARE_NO_VTAB 4)
+
+   ;; This loads SQLite the first time; only the current thread waits.
+   (def (make_sqlite3_ptr_ptr)
+     (let (message (load-sqlite))
+       (when message
+         (raise-context-error sqlite-open "cannot load @sqlite.org/sqlite-wasm" message)))
+     (make-pointer))
+   (def (make_sqlite3_stmt_ptr_ptr)
+     (make-pointer))
+   (def load-sqlite
+     (##inline-host-expression
+      "@host2scm@(() => @foreign2host@(@1@).load())" sqlite))
+   (def (make-pointer)
+     (##inline-host-expression "@host2foreign@({})"))
+
+   ;; => #f for a null pointer
+   (def (sqlite3_ptr target)
+     (##inline-host-expression
+      "((ptr) => ptr ? @host2foreign@({ ptr }) : @host2scm@(false))(@foreign2host@(@1@).ptr)" target))
+   (def sqlite3_stmt_ptr sqlite3_ptr)
+
+   (def (sqlite3_errstr code)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).errstr(@scm2host@(@2@)))"
+      sqlite code))
+   (def (sqlite3_open target path flags)
+     (open-database target
+                    (if (or (string-empty? path)
+                            (string-prefix? ":" path)
+                            (string-prefix? "file:" path))
+                      path
+                      (path-expand path))
+                    flags))
+   (def (open-database target path flags)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).open(@foreign2host@(@2@), @scm2host@(@3@), @scm2host@(@4@)))"
+      sqlite target path flags))
+   (def (sqlite3_close db)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).close(@foreign2host@(@2@)))"
+      sqlite db))
+   (def (sqlite3_prepare target db sql flags)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).prepare(@foreign2host@(@2@), @foreign2host@(@3@), @scm2host@(@4@), @scm2host@(@5@)))"
+      sqlite target db sql flags))
+   (def (sqlite3_stmt_readonly stmt)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).readonly(@foreign2host@(@2@)))"
+      sqlite stmt))
+   (def (sqlite3_stmt_busy stmt)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).busy(@foreign2host@(@2@)))"
+      sqlite stmt))
+   (def (sqlite3_bind_blob stmt index bytes)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).bindBlob(@foreign2host@(@2@), @scm2host@(@3@), @4@.@elems@))"
+      sqlite stmt index bytes))
+   (def (sqlite3_bind_int stmt index value)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).bindInt(@foreign2host@(@2@), @scm2host@(@3@), @scm2host@(@4@)))"
+      sqlite stmt index value))
+   (def (sqlite3_bind_int64 stmt index integer)
+     (unless (<= (- (expt 2 63)) integer (- (expt 2 63) 1))
+       (raise-bad-argument sqlite3_bind_int64 "64 bit integer" integer))
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).bindInt64(@foreign2host@(@2@), @scm2host@(@3@), @scm2host@(@4@)))"
+      sqlite stmt index (number->string integer)))
+   (def (sqlite3_bind_double stmt index value)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).bindDouble(@foreign2host@(@2@), @scm2host@(@3@), @scm2host@(@4@)))"
+      sqlite stmt index value))
+   (def (sqlite3_bind_null stmt index)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).bindNull(@foreign2host@(@2@), @scm2host@(@3@)))"
+      sqlite stmt index))
+   (def (sqlite3_bind_text stmt index string)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).bindText(@foreign2host@(@2@), @scm2host@(@3@), @scm2host@(@4@)))"
+      sqlite stmt index string))
+   (def (sqlite3_bind_zeroblob stmt index size)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).bindZeroblob(@foreign2host@(@2@), @scm2host@(@3@), @scm2host@(@4@)))"
+      sqlite stmt index size))
+   (def (sqlite3_bind_parameter_count stmt)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).parameterCount(@foreign2host@(@2@)))"
+      sqlite stmt))
+   (def (sqlite3_clear_bindings stmt)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).clearBindings(@foreign2host@(@2@)))"
+      sqlite stmt))
+   (def (sqlite3_column_count stmt)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).columnCount(@foreign2host@(@2@)))"
+      sqlite stmt))
+   (def (sqlite3_column_name stmt index)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).columnName(@foreign2host@(@2@), @scm2host@(@3@)))"
+      sqlite stmt index))
+   (def (sqlite3_column_decltype stmt index)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).columnDecltype(@foreign2host@(@2@), @scm2host@(@3@)))"
+      sqlite stmt index))
+   (def (sqlite3_step stmt)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).step(@foreign2host@(@2@)))"
+      sqlite stmt))
+   (def (sqlite3_data_count stmt)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).dataCount(@foreign2host@(@2@)))"
+      sqlite stmt))
+   (def (sqlite3_column_type stmt index)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).columnType(@foreign2host@(@2@), @scm2host@(@3@)))"
+      sqlite stmt index))
+   (def (sqlite3_column_bytes stmt index)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).columnBytes(@foreign2host@(@2@), @scm2host@(@3@)))"
+      sqlite stmt index))
+   (def (sqlite3_column_blob stmt index bytes)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).columnBlob(@foreign2host@(@2@), @scm2host@(@3@), @4@.@elems@))"
+      sqlite stmt index bytes))
+   (def (sqlite3_column_text stmt index)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).columnText(@foreign2host@(@2@), @scm2host@(@3@)))"
+      sqlite stmt index))
+   (def (sqlite3_column_int stmt index)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).columnInt(@foreign2host@(@2@), @scm2host@(@3@)))"
+      sqlite stmt index))
+   (def (sqlite3_column_int64 stmt index)
+     (string->number (##inline-host-expression
+       "@host2scm@(@foreign2host@(@1@).columnInt64(@foreign2host@(@2@), @scm2host@(@3@)))"
+       sqlite stmt index)))
+   (def (sqlite3_column_double stmt index)
+     (##inline-host-expression
+      "new @Flonum@(@foreign2host@(@1@).columnDouble(@foreign2host@(@2@), @scm2host@(@3@)))"
+      sqlite stmt index))
+   (def (sqlite3_finalize stmt)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).finalize(@foreign2host@(@2@)))"
+      sqlite stmt))
+   (def (sqlite3_reset stmt)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).reset(@foreign2host@(@2@)))"
+      sqlite stmt))))

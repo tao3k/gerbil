@@ -21,4 +21,10 @@
            (def config-enable-feature #f))))))
 
 ;;; Build Configuration
-(include "build-features.ss")
+;; In JavaScript encoding/zlib has its own zlib, and db/sqlite needs @sqlite.org/sqlite-wasm
+(cond-expand
+  (,(compilation-target? C)
+   (include "build-features.ss"))
+  (,(compilation-target? js)
+   (enable zlib #t)
+   (enable sqlite #t)))

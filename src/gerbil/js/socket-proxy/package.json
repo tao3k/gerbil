@@ -1,0 +1,13 @@
+{
+  "name": "gerbil-socket-proxy",
+  "version": "0.19.0-dev.0",
+  "private": true,
+  "description": "Connects Gerbil in a browser to the hosts on a list",
+  "license": "LGPL-2.1-or-later OR Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "gerbil-socket-proxy": "./cli.js" },
+  "exports": "./proxy.js",
+  "scripts": { "test": "node --test test.mjs" },
+  "dependencies": { "ws": "^8.23.3" }
+}

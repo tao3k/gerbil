@@ -17,7 +17,6 @@
           (only-in :std/os/device DIRECTION-IN)
           :std/os/error
           (only-in :std/os/socket SocketConnectError? raise-socket-connect-error)
-          :std/ffi
           :std/sync/threads
           :std/time/time
           :std/time/timeout
@@ -35,6 +34,11 @@
           ./network
           ./tls
           ./wire)
+  (cond-expand
+   (,(compilation-target? C)
+    (import :std/ffi))
+   (,(compilation-target? js)
+    (import (only-in :std/crypto/evp check-pointer raise-allocation-error))))
   (export connector-test)
 
   ;; A resolver backend can fail with any exception. The connector must retire

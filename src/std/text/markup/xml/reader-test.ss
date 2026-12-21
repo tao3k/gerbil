@@ -44,12 +44,13 @@
   (with-catch (lambda (e) (and (xml-parse-error? e) [(XMLParseError-offset e) (error-message e)]))
               (lambda () (read-xml input) #f)))
 
-;;; FNV-1a of an ASCII string, as the scanner hashes names.
-(def (name-hash (str : :string)) => :fixnum
+;;; FNV-1a of an ASCII string, as the scanner hashes names. The scanner may keep
+;;; fewer bits. This isn't always a fixnum, as they have 30 bits in JavaScript.
+(def (name-hash (str : :string))
   (let loop ((k 0) (h 2166136261))
     (if (fx< k (string-length str))
       (loop (fx+ k 1)
-            (fxand (fx* (fxxor h (char->integer (string-ref str k))) 16777619) #xffffffff))
+            (bitwise-and (* (bitwise-xor h (char->integer (string-ref str k))) 16777619) #xffffffff))
       h)))
 
 (def (repeat (str : :string)
@@ -432,13 +433,13 @@
         (check (round-trip? input) => #t))
       ;; names whose hashes share their low 13 bits probe one chain of the
       ;; table at every size up to the cap
-      (let* ((bucket (fxand (name-hash "c0") #x1fff))
+      (let* ((bucket (bitwise-and (name-hash "c0") #x1fff))
              (names (let loop ((k 0) (found '()))
                       (if (fx= (length found) 40)
                         (reverse found)
                         (let (n (string-append "c" (number->string k)))
                           (loop (fx+ k 1)
-                                (if (fx= (fxand (name-hash n) #x1fff) bucket) (cons n found) found))))))
+                                (if (fx= (bitwise-and (name-hash n) #x1fff) bucket) (cons n found) found))))))
              (input (string-append
                      "<r>"
                      (repeat

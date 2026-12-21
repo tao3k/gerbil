@@ -1,0 +1,435 @@
+<h1>Gerbil in JavaScript</h1>
+
+<p>The prompt next to this page is <a href="https://cons.io">Gerbil Scheme</a>, compiled to
+JavaScript and running entirely in your browser. It can use everything the page can: the DOM,
+<code>fetch</code>, timers and any JavaScript library. This tutorial starts with a little
+Gerbil and then shows the ways to use JavaScript from it.</p>
+
+<p>Press <b>run</b> on an example to send it to the prompt. The lines without a
+<code>&gt;</code> are the results. Go from top to bottom, as later examples use the
+definitions in earlier ones.</p>
+
+<ol>
+<li>A little Gerbil</li>
+<li>JavaScript with a backslash: SIX</li>
+<li>Strings of JavaScript: <code>##host-eval</code>, <code>##host-exec</code>,
+    <code>##host-decl</code></li>
+<li>Callbacks, promises and errors</li>
+<li>How values convert</li>
+<li>Example: a counter</li>
+<li>Compile a module</li>
+<li>The standard library and the network</li>
+<li>Reference: all the <code>##host-</code> forms</li>
+<li>Keys and limits</li>
+</ol>
+
+<h2>1. A little Gerbil</h2>
+
+<p>A call is a list with the procedure first, so JavaScript's <code>f(x, y)</code> is
+<code>(f x y)</code>, and operators are ordinary procedures. <code>def</code> defines
+variables and procedures, and everything is an expression.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (+ 1 2 3)
+6
+&gt; (def (square x) (* x x))
+&gt; (square 12)
+144
+&gt; (map square [1 2 3])
+(1 4 9)
+&gt; (if (&gt; 2 1) "yes" "no")
+"yes"</code></pre>
+
+<p><code>lambda</code> is JavaScript's <code>=&gt;</code>, and <code>let</code> makes local
+variables. Integers are as large as they need to be.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (map (lambda (x) (+ x 1)) [1 2 3])
+(2 3 4)
+&gt; (let ((a 3) (b 4)) (+ (square a) (square b)))
+25
+&gt; (expt 2 100)
+1267650600228229401496703205376</code></pre>
+
+<p>There are hash tables, pattern matching, classes with methods, and macros, which add new
+syntax to the language.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (def ages (hash (ann 31) (bob 27)))
+&gt; (hash-get ages 'bob)
+27
+&gt; (match [1 2 3] ([first . rest] (list first rest)))
+(1 (2 3))
+&gt; (defclass Point (x y))
+&gt; (defmethod {sum Point} (lambda (self) (+ (Point-x self) (Point-y self))))
+&gt; {sum (Point x: 3 y: 4)}
+7
+&gt; (defrules unless* () ((_ test body) (if test #f body)))
+&gt; (unless* (= 1 2) "different")
+"different"</code></pre>
+
+<h2>2. JavaScript with a backslash: SIX</h2>
+
+<p>A backslash switches to <em>SIX</em>, the Scheme Infix eXtension, until the end of the
+expression. It is JavaScript syntax, and it runs as JavaScript.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; \1+2*3
+7
+&gt; \Math.max(3,10,7)
+10
+&gt; \"gerbil".toUpperCase()
+"GERBIL"
+&gt; \[1,2,3].map(n =&gt; n*n)
+#(1 4 9)</code></pre>
+
+<p>Inside it, another backslash switches back to Scheme, for one expression. This is how to
+pass values to JavaScript, and it works in procedures and macros too.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (def x 20)
+&gt; \Math.sqrt(\(* x 5))
+10
+&gt; (def (root n) \Math.sqrt(\n))
+&gt; (map root [1 4 9])
+(1 2 3)</code></pre>
+
+<p>JavaScript functions are procedures in Gerbil, so they can be given a name.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (def js-max \Math.max)
+&gt; (js-max 1 5 3)
+5</code></pre>
+
+<p>Objects, arrow functions, spread, optional chaining, <code>??</code> and regular
+expressions are as in JavaScript. An object that comes back to Gerbil is a
+<code>#&lt;foreign&gt;</code>, so take what you need from it in JavaScript.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; \({name: "gerbil", legs: 4}).legs
+4
+&gt; \({x: \x}).x
+20
+&gt; \[1,2,3].map((n, i) =&gt; n*i)
+#(0 2 6)
+&gt; \Math.max(...[3,10,7])
+10
+&gt; \(undefined?.length ?? 0)
+0
+&gt; \"a-b-c".replace(/-/g,"+")
+"a+b+c"</code></pre>
+
+<p>A template literal is in backquotes, as in JavaScript. Inside it, <code>${…}</code> is
+JavaScript, so <code>${\x}</code> is the value of a Scheme expression.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (def name "gerbil")
+&gt; \(`Hello, ${\name}!`)
+"Hello, gerbil!"
+&gt; \(`x is ${\x}, and twice that is ${\(* 2 x)}`)
+"x is 20, and twice that is 40"
+&gt; \(`${(\name).toUpperCase()} is ${\x} years old`)
+"GERBIL is 20 years old"</code></pre>
+
+<p>SIX is a subset of JavaScript. Keep these rules in mind:</p>
+
+<ul>
+<li><b>Spaces end the expression</b>, except in brackets. Write <code>\a+b</code> or
+    <code>\(a + b)</code>, not <code>\a + b</code>.</li>
+<li>The backslash inside reads one Scheme datum, which ends at a space or a bracket, so
+    <code>\x*2</code> is a variable with the name <code>x*2</code>, and <code>\a.b</code>
+    one with the name <code>a.b</code>. Write <code>\(\x)*2</code> and
+    <code>(\a).b</code>.</li>
+<li>Write <code>\typeof(x)</code>, with brackets.</li>
+<li>The body of an arrow function in braces has the statements of SIX, such as
+    <code>return</code>, but not <code>const</code>, <code>let</code> or <code>class</code>,
+    and there is no <code>import</code>. For these, use a string, as in the next
+    section.</li>
+</ul>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; \(1 &lt; 2 ? "less" : "more")
+"less"
+&gt; \(\x)*2
+40
+&gt; \typeof(1)
+"number"
+&gt; \((n =&gt; { return n + 1; })(41))
+42</code></pre>
+
+<h2>3. Strings of JavaScript</h2>
+
+<p><code>##host-eval</code> takes any JavaScript expression as a string and returns its value.
+<code>@1@</code> stands for the first argument after the string, <code>@2@</code> for the
+second and so on. The arguments are Scheme expressions.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (##host-eval "@1@ + @2@" 1 2)
+3
+&gt; (##host-eval "[...@1@].reverse().join('')" "gerbil")
+"libreg"
+&gt; (map (##host-eval "(n) =&gt; n ** 2") [1 2 3])
+(1 4 9)
+&gt; (##host-eval "JSON.stringify({name: @1@, tags: @2@})" "x" ["a" "b"])
+"{\"name\":\"x\",\"tags\":[\"a\",\"b\"]}"</code></pre>
+
+<p><code>##host-exec</code> is for statements. It returns nothing, and its variables are local.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (##host-exec "for (let i = 0; i &lt; @1@; i++) console.log('line ' + i);" 3)
+&gt; (##host-exec "document.title = @1@;" "Hello from Gerbil")
+&gt; \document.title
+"Hello from Gerbil"</code></pre>
+
+<p><code>##host-decl</code> adds declarations to the page, for use in all the other
+forms. It takes no arguments.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (##host-decl "function greet(name) { return `Hello, ${name}!`; }")
+&gt; \greet("world")
+"Hello, world!"
+&gt; (##host-eval "greet(@1@)" "Gerbil")
+"Hello, Gerbil!"</code></pre>
+
+<p>These three also have names without the <code>##</code>: <code>host-eval</code>,
+<code>host-exec</code> and <code>host-decl</code>.</p>
+
+<h2>4. Callbacks, promises and errors</h2>
+
+<p>A Scheme procedure can be used wherever JavaScript wants a function.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (def clicks 0)
+&gt; (def button \document.createElement("button"))
+&gt; \(\button).addEventListener("click", \(lambda (event) (set! clicks (+ clicks 1))))
+&gt; \(\button).click()
+&gt; \(\button).click()
+&gt; clicks
+2</code></pre>
+
+<p>In JavaScript such a function always returns a promise, so methods that need the
+answer at once, like <code>sort</code> or <code>filter</code>, can't use it. Use a
+JavaScript function for those, or <code>await</code> the result.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (##host-eval "await @1@(5)" square)
+25</code></pre>
+
+<p>In the other direction there is nothing to do: Gerbil waits for a promise and
+returns its value. Other Scheme threads run in the meantime.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; \fetch("index.html").then(function (r) { return r.status; })
+200
+&gt; (##host-eval "new Promise((resolve) =&gt; setTimeout(() =&gt; resolve('done'), 200))")
+"done"</code></pre>
+
+<p>A JavaScript exception, or a promise that fails, is an error in Gerbil. If nothing
+catches it, the prompt shows a number, such as <code>1&gt;</code>; type <code>,t</code> to
+get back to the top.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (with-catch error-message (lambda () (##host-eval "nope.x")))
+"ReferenceError: nope is not defined"
+&gt; (with-catch error-message (lambda () (##host-exec "throw new Error('boom');")))
+"Error: boom"</code></pre>
+
+<h2>5. How values convert</h2>
+
+<table border="1" cellpadding="4" style="border-collapse: collapse">
+<tr><th>Gerbil</th><th>to JavaScript</th><th>and back</th></tr>
+<tr><td>fixnum, flonum</td><td>number</td><td>an exact integer if it is whole and within
+    ±2<sup>29</sup>, or else a flonum</td></tr>
+<tr><td>larger integer</td><td>number, so it loses digits</td><td>a <code>BigInt</code> becomes
+    an exact integer</td></tr>
+<tr><td>fraction, <code>1/2</code></td><td>number</td><td>flonum</td></tr>
+<tr><td><code>#t</code>, <code>#f</code></td><td>boolean</td><td>the same</td></tr>
+<tr><td>string</td><td>string</td><td>string</td></tr>
+<tr><td>symbol, keyword</td><td>string</td><td>string</td></tr>
+<tr><td>character</td><td>number, its code</td><td>integer</td></tr>
+<tr><td>vector, list</td><td>array</td><td>vector</td></tr>
+<tr><td><code>u8vector</code>, <code>f64vector</code> and so on</td>
+    <td><code>Uint8Array</code>, <code>Float64Array</code> and so on</td><td>the same</td></tr>
+<tr><td><code>(void)</code></td><td><code>undefined</code></td><td><code>(void)</code></td></tr>
+<tr><td><code>#&lt;absent&gt;</code></td><td><code>null</code></td><td><code>#&lt;absent&gt;</code></td></tr>
+<tr><td>procedure</td><td>function that returns a promise</td><td>procedure</td></tr>
+<tr><td>class instance, Gerbil hash table</td><td>the Scheme object itself</td><td>the same object</td></tr>
+<tr><td><code>#&lt;foreign&gt;</code></td><td>the JavaScript object in it</td><td>any other object,
+    such as a DOM element, becomes a <code>#&lt;foreign&gt;</code></td></tr>
+</table>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (##host-eval "@1@" '(1 "two" three))
+#(1 "two" "three")
+&gt; (##host-eval "[true, undefined, 1.5, 2n ** 70n]")
+#(#t #!void 1.5 1180591620717411303424)
+&gt; (##host-eval "new Uint8Array([1, 2])")
+#u8(1 2)</code></pre>
+
+<p>Two procedures stop the conversion. <code>(scheme obj)</code> passes a Scheme object through
+JavaScript unchanged, and in JavaScript <code>foreign(obj)</code> returns an object to Gerbil
+unchanged.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (##host-eval "@1@" (scheme '(1 2)))
+(1 2)
+&gt; (def js-array (##host-eval "foreign([1, 2, 3])"))
+&gt; (##host-exec "@1@.push(4);" js-array)
+&gt; \(\js-array).length
+4</code></pre>
+
+<h2>6. Example: a counter</h2>
+
+<p>This puts a button in the box below. Try it, then change it.</p>
+
+<div id="playground" style="border: 1px dashed; padding: 1rem; margin-left: 2rem; min-height: 1.5rem"></div>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (def count 0)
+&gt; (def (element tag) \document.createElement(\tag))
+&gt; (def (text! node str) \(\node).textContent=\str)
+&gt; (def counter (element "button"))
+&gt; (def (show!)
+    (text! counter (string-append "clicked " (number-&gt;string count) " times")))
+&gt; (def (clicked! event)
+    (set! count (+ count 1))
+    (show!))
+&gt; (show!)
+"clicked 0 times"
+&gt; \(\counter).addEventListener("click", \clicked!)
+&gt; \document.getElementById("playground").replaceChildren(\counter)</code></pre>
+
+<h2>7. Compile a module</h2>
+
+<p>The Gerbil compiler is here too. Modules are files, and you can make one in the editor with
+the <b>+</b> tab or write it from the prompt:</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (call-with-output-file "/hello.ss"
+    (lambda (port)
+      (display "package: demo
+  (export greet twice)
+  (def (greet name) (string-append \"Hello, \" name \"!\"))
+  (defrules twice () ((_ expr) (begin expr expr)))" port)))</code></pre>
+
+<p>Import the compiler, which takes a moment the first time, then compile the module to the
+directory <code>/lib</code> and import the result.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (import :gerbil/compiler)
+&gt; (compile-module "/hello.ss" [target: 'js output-dir: "/lib"])
+&gt; (add-load-path! "/lib")
+&gt; (import :demo/hello)
+&gt; (greet "module")
+"Hello, module!"
+&gt; (twice (displayln "ha"))
+ha
+ha</code></pre>
+
+<p>The compiler turns Gerbil into the Scheme that Gambit understands, which you can read in
+<code>/lib/demo/hello~0.scm</code>, also from the <b>+</b> tab. Here that Scheme is
+interpreted. Add <code>optimize: #t</code> to the options for the optimizer, which takes
+longer.</p>
+
+<p>If a module has an error, type <code>,t</code> before you go on. Until then the prompt is
+still inside that module, where even <code>+</code> may be undefined.</p>
+
+<h2>8. The standard library and the network</h2>
+
+<p>The modules of <code>:std</code> load when you import them, which takes a moment the first
+time.</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (import :std/encoding/json)
+&gt; (json-&gt;string (hash (name "gerbil") (tags ["a" "b"])))
+"{\"name\":\"gerbil\",\"tags\":[\"a\",\"b\"]}"</code></pre>
+
+<p>A page can't open sockets. With a <em>socket proxy</em> that you can use, Gerbil can:
+choose <b>Network&hellip;</b> in the <b>+</b> tab of the prompt, and type its address and your
+token. The proxy connects to the hosts on its list, and it <b>can read everything</b>, also with
+HTTPS, so only use one that you trust. Then this works, if <code>example.com:443</code> is on
+the list:</p>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (import :std/net/http/client)
+&gt; (Request-status (http-get "https://example.com/"))
+200</code></pre>
+
+<h2>9. Reference: all the ##host- forms</h2>
+
+<h3>Forms to use at the prompt</h3>
+
+<table border="1" cellpadding="4" style="border-collapse: collapse">
+<tr><td><code>\expression</code></td><td>SIX: evaluate infix JavaScript, with
+    <code>\expr</code> inside for Scheme values</td></tr>
+<tr><td><code>(##host-eval "expression" arg ...)</code></td><td>evaluate any JavaScript
+    expression, with <code>@1@</code> for the first argument and so on</td></tr>
+<tr><td><code>(##host-exec "statements" arg ...)</code></td><td>run statements; returns nothing</td></tr>
+<tr><td><code>(##host-decl "declarations")</code></td><td>declare global functions and
+    variables</td></tr>
+</table>
+
+<p>In all of these, the JavaScript has to be a literal string. To run a string that you
+computed, use a procedure from the next table.</p>
+
+<h3>Procedures underneath</h3>
+
+<p>These are Gambit's primitives. They take computed strings, but they are sharp: <b>a
+JavaScript error in them stops the prompt for good</b>, and you have to reload the page. They
+also don't wait for promises, except where noted.</p>
+
+<table border="1" cellpadding="4" style="border-collapse: collapse">
+<tr><td><code>(##host-eval-dynamic str)</code></td><td>evaluate an expression in the global
+    scope. If it is a function you get a procedure, and calling that is safe and waits for
+    promises.</td></tr>
+<tr><td><code>(##host-exec-dynamic str)</code></td><td>run statements in the global scope</td></tr>
+<tr><td><code>(##host-define-function-dynamic name params expr)</code></td><td>define a global
+    JavaScript function that returns the value of <code>expr</code>; <code>params</code> is a list
+    of strings</td></tr>
+<tr><td><code>(##host-define-procedure-dynamic name params stmts)</code></td><td>the same, for
+    statements</td></tr>
+<tr><td><code>(##host-function-call name args)</code></td><td>call a function made with
+    <code>##host-define-function-dynamic</code>; <code>args</code> is a vector</td></tr>
+<tr><td><code>(##host-procedure-call name args)</code></td><td>the same, for
+    <code>##host-define-procedure-dynamic</code></td></tr>
+<tr><td><code>(##host-function-memoized box)</code></td><td>the box holds a string with a
+    function; returns it as a procedure, and evaluates the string only the first time</td></tr>
+</table>
+
+<pre class="g-code-example"><button onclick="runExample(event)">run</button><code>&gt; (##host-eval-dynamic (string-append "6" "*" "7"))
+42
+&gt; (def add (##host-eval-dynamic "(a, b) =&gt; a + b"))
+&gt; (add 1 2)
+3
+&gt; (##host-exec-dynamic "globalThis.answer = 42;")
+&gt; \answer
+42
+&gt; (##host-define-function-dynamic "area" ["w" "h"] "w * h")
+&gt; (##host-function-call "area" (vector 3 4))
+12
+&gt; (##host-define-procedure-dynamic "log2" ["a" "b"] "console.log(a, b);")
+&gt; (##host-procedure-call "log2" (vector "one" "two"))
+&gt; (def double (##host-function-memoized (box "(n) =&gt; 2 * n")))
+&gt; (double 21)
+42</code></pre>
+
+<h3>Internals</h3>
+
+<p><code>##host-eval-expand</code>, <code>##host-exec-expand</code>,
+<code>##host-decl-expand</code>, <code>##host-create-header</code>,
+<code>##host-convert-param</code> and the counter <code>##host-fn-counter</code> are parts of
+Gambit's own versions of the macros. You don't need them.</p>
+
+<h3>In compiled code only</h3>
+
+<p>These put JavaScript directly in the output of the compiler, so they don't exist at the
+prompt. They need a module that is compiled with <code>gxc -target js</code>. They are the
+fastest, but nothing is converted for you: the arguments are the runtime's own objects.</p>
+
+<table border="1" cellpadding="4" style="border-collapse: collapse">
+<tr><td><code>(##inline-host-expression "expression" arg ...)</code></td><td>an expression</td></tr>
+<tr><td><code>(##inline-host-statement "statements" arg ...)</code></td><td>statements</td></tr>
+<tr><td><code>(##inline-host-declaration "declarations")</code></td><td>code for the top level
+    of the program</td></tr>
+</table>
+
+<p>In them, convert with <code>@scm2host@(@1@)</code> for an argument and
+<code>@host2scm@(...)</code> for the result:</p>
+
+<pre class="g-code-example"><code>(def (js-upper str)
+  (##inline-host-expression
+   "@host2scm@(@scm2host@(@1@).toUpperCase())" str))</code></pre>
+
+<h2>10. Keys and limits</h2>
+
+<table>
+<tr><td><kbd>Enter</kbd></td><td>send the line to the prompt</td></tr>
+<tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>earlier and later input</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>L</kbd></td><td>clear the prompt</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>S</kbd></td><td>in the editor: save the file</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Enter</kbd></td><td>in the editor: save the file and load it</td></tr>
+</table>
+
+<ul>
+<li>The <b>+</b> tab in this pane makes new files. <b>Files are only in memory</b>, so
+    reloading the page deletes them.</li>
+<li>SIX and the <code>##host-</code> forms in sections 2 and 3 only work at the prompt and in
+    files that you load there, not yet in compiled modules.</li>
+</ul>

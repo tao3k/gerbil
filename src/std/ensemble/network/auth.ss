@@ -5,7 +5,6 @@
         :std/interface
         :std/io/interface
         :std/io/bio/api
-        :std/crypto/libcrypto
         :std/crypto/pkey
         :std/number/misc
         :std/serde/marshal
@@ -16,6 +15,11 @@
         ../ucan/ext
         ../ucan/util
         ./wire)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/crypto/libcrypto))
+  (,(compilation-target? js)
+   (import :std/crypto/evp)))
 (export (struct-out AuthCandidate
                     AuthSelection)
         TokenSet

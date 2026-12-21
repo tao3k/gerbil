@@ -5,11 +5,14 @@
         :std/error
         :std/io/interface
         :std/crypto/pkey
-        :std/crypto/libcrypto
         :std/encoding/multibase
         :std/ensemble/ucan/did
         :std/ensemble/keystore
         ./crypto)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/crypto/libcrypto))
+  (,(compilation-target? js)))
 (export memory-test)
 
 (def memory-test
@@ -67,8 +70,12 @@
                 ["" "did:web:example.org" "did:key:z" "did:key:uAA" "did:key:z0"])
               (check-exception (Keystore-put-private-key! store #f) ContractViolation?)
               ;; X25519 is a valid native private key, but not a supported identity.
-              (let (other (own (bytes->private-key EVP_PKEY_X25519 seed)))
-                (check-exception (Keystore-put-private-key! store other) ContractViolation?))
+              ;; JavaScript only has Ed25519.
+              (cond-expand
+                (,(compilation-target? C)
+                 (let (other (own (bytes->private-key EVP_PKEY_X25519 seed)))
+                   (check-exception (Keystore-put-private-key! store other) ContractViolation?)))
+                (,(compilation-target? js)))
               (let* ((generated (Keystore-generate-key! store))
                      (key (own (Keystore-get-private-key store generated))))
                 (check (private-key->did key) => generated)

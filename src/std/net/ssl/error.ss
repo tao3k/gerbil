@@ -3,10 +3,14 @@
 ;;; SSL errors
 (export #t)
 (import :std/error
-        (only-in :std/ffi raise-allocation-error)
         :std/os/error
-        :std/crypto/libcrypto
         ./libssl)
+(cond-expand
+  (,(compilation-target? C)
+   (import (only-in :std/ffi raise-allocation-error)
+           :std/crypto/libcrypto))
+  (,(compilation-target? js)
+   (import (only-in :std/crypto/evp raise-allocation-error))))
 
 (defrule (with-ssl-result (proc arg ...))
   (let (result (proc arg ...))

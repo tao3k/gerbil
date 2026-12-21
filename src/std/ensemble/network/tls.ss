@@ -3,12 +3,16 @@
 ;;; ensemble tls contexts
 (import :std/error
         :std/net/ssl/libssl
-        :std/crypto/libcrypto
         :std/crypto/pkey
         :std/encoding/base32
-        :std/ffi
         ../ucan/did
         ./error)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi
+           :std/crypto/libcrypto))
+  (,(compilation-target? js)
+   (import :std/crypto/evp)))
 (export #t)
 
 ;; A remote certificate cannot establish an ensemble peer identity. Keep this

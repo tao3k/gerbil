@@ -1,12 +1,10 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; OS Socket Devices
-(import :std/ffi
-        :std/error
+(import :std/error
         ./error
         ./device
-        ./socket
-        ./time)
+        ./socket)
 (export #t)
 
 (defclass SockOpt
@@ -43,6 +41,25 @@
       (raise-contract-violation getsockopt "settable sockopt" opt
                                 device: dev)))))
 
+(defsyntax-case defsockopt ()
+  ((_ level name type get set)
+   (with-identifiers ((opt #'name #'level "." #'name)
+                      (type::size #'type "sockopt::" #'type "::size")
+                      (type::get  #'type "sockopt::" #'type "::get")
+                      (type::set  #'type "sockopt::" #'type "::set"))
+     (with-syntax* ((getf (and (stx-e #'get) #'type::get))
+                    (setf (and (stx-e #'set) #'type::set)))
+       #'(def opt
+           (SockOpt level: level
+                    name:  name
+                    size:  type::size
+                    getf:  getf
+                    setf:  setf))))))
+
+(cond-expand
+  (,(compilation-target? C)
+(import :std/ffi
+        ./time)
 (C-ffi-macrology)
 (C-include "<sys/types.h>"
            "<sys/socket.h>"
@@ -204,21 +221,6 @@
   SIOCOUTQ
   FIONREAD
   TIOCOUTQ)
-
-(defsyntax-case defsockopt ()
-  ((_ level name type get set)
-   (with-identifiers ((opt #'name #'level "." #'name)
-                      (type::size #'type "sockopt::" #'type "::size")
-                      (type::get  #'type "sockopt::" #'type "::get")
-                      (type::set  #'type "sockopt::" #'type "::set"))
-     (with-syntax* ((getf (and (stx-e #'get) #'type::get))
-                    (setf (and (stx-e #'set) #'type::set)))
-       #'(def opt
-           (SockOpt level: level
-                    name:  name
-                    size:  type::size
-                    getf:  getf
-                    setf:  setf))))))
 
 (def sockopt::int::size
   (##c-code "___RESULT = ___FIX(sizeof(int));"))
@@ -391,4 +393,97 @@
 (defsockopt IPPROTO_TCP TCP_KEEPINTVL            int    #t #t)
 (defsockopt IPPROTO_TCP TCP_MAXSEG               int    #t #t)
 (defsockopt IPPROTO_TCP TCP_NODELAY              int    #t #t)
-(defsockopt IPPROTO_TCP TCP_SYNCNT               int    #t #t)
+(defsockopt IPPROTO_TCP TCP_SYNCNT               int    #t #t))
+
+  (,(compilation-target? js)
+   (def (__getsockopt fd level name value)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).getsockopt(@scm2host@(@2@), @scm2host@(@3@), @scm2host@(@4@), @5@.@elems@))"
+      sockets fd level name value))
+   (def (__setsockopt fd level name value)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).setsockopt(@scm2host@(@2@), @scm2host@(@3@), @scm2host@(@4@), @5@.@elems@))"
+      sockets fd level name value))
+
+   (def sockopt::int::size 4)
+   (def (sockopt::int::get (val : :u8vector))
+     => :fixnum
+     (:- (##inline-host-expression
+          "@host2scm@(@1@.@elems@[0] | @1@.@elems@[1] << 8 | @1@.@elems@[2] << 16 | @1@.@elems@[3] << 24)" val)
+         :fixnum))
+   (def (sockopt::int::set (val : :u8vector) (arg : :fixnum))
+     => :void
+     (let loop ((i 0) (arg arg))
+       (when (fx< i 4)
+         (u8vector-set! val i (fxand arg 255))
+         (loop (fx+ i 1) (fxarithmetic-shift-right arg 8)))))
+
+   ;; the same bytes as in C
+   (defrule (defmreq name size name::size name::get name::set)
+     (begin
+       (defstruct name ((body : :u8vector))
+         final: #t
+         constructor: :init!)
+       (defmethod {:init! name}
+         (lambda (self (body (make-u8vector size 0)))
+           (set! self.body body)))
+       (def name::size size)
+       (def (name::get (val : :u8vector)) => name
+         (name val))
+       (def (name::set (val : :u8vector) (arg : name)) => :void
+         (subu8vector-move! arg.body 0 size val 0))))
+   (defmreq ip_mreq 8
+     sockopt::ip_mreq::size sockopt::ip_mreq::get sockopt::ip_mreq::set)
+   (defmreq ipv6_mreq 20
+     sockopt::ipv6_mreq::size sockopt::ipv6_mreq::get sockopt::ipv6_mreq::set)
+
+   (def (ip_mreq-imr_multiaddr-set! (mreq : ip_mreq) (addr : :u8vector))
+     => :void
+     (subu8vector-move! addr 0 4 mreq.body 0))
+   (def (ip_mreq-imr_interface-set! (mreq : ip_mreq) (addr : :u8vector))
+     => :void
+     (subu8vector-move! addr 0 4 mreq.body 4))
+   (def (ipv6_mreq-ipv6mr_multiaddr-set! (mreq : ipv6_mreq) (addr : :u8vector))
+     => :void
+     (subu8vector-move! addr 0 16 mreq.body 0))
+   (def (ipv6_mreq-ipv6mr_interface-set! (mreq : ipv6_mreq) (iface : :fixnum))
+     => :void
+     (u8vector-set! mreq.body 16 (fxand iface 255))
+     (u8vector-set! mreq.body 17 (fxand (fxarithmetic-shift-right iface 8) 255)))
+
+   ;; the options that node has, with the numbers of linux, as in socket.js
+   (def-consts
+     (SOL_SOCKET 1)
+     (SO_REUSEADDR 2) (SO_TYPE 3) (SO_ERROR 4) (SO_BROADCAST 6) (SO_SNDBUF 7) (SO_RCVBUF 8)
+     (SO_KEEPALIVE 9) (SO_REUSEPORT 15) (SO_PROTOCOL 38) (SO_DOMAIN 39)
+     (IP_TTL 2) (IP_MULTICAST_TTL 33) (IP_MULTICAST_LOOP 34) (IP_ADD_MEMBERSHIP 35)
+     (IP_DROP_MEMBERSHIP 36)
+     (IPV6_UNICAST_HOPS 16) (IPV6_MULTICAST_HOPS 18) (IPV6_MULTICAST_LOOP 19)
+     (IPV6_ADD_MEMBERSHIP 20) (IPV6_DROP_MEMBERSHIP 21) (IPV6_V6ONLY 26)
+     (TCP_NODELAY 1) (TCP_KEEPIDLE 4)
+     ;; the sockets never block, so these two have nothing to do
+     (MSG_DONTWAIT #x40) (MSG_WAITALL #x100))
+
+   (defsockopt SOL_SOCKET SO_BROADCAST           int    #t #t)
+   (defsockopt SOL_SOCKET SO_DOMAIN              int    #t #f)
+   (defsockopt SOL_SOCKET SO_ERROR               int    #t #f)
+   (defsockopt SOL_SOCKET SO_KEEPALIVE           int    #t #t)
+   (defsockopt SOL_SOCKET SO_PROTOCOL            int    #t #f)
+   (defsockopt SOL_SOCKET SO_RCVBUF              int    #t #t)
+   (defsockopt SOL_SOCKET SO_SNDBUF              int    #t #t)
+   (defsockopt SOL_SOCKET SO_REUSEADDR           int    #t #t)
+   (defsockopt SOL_SOCKET SO_REUSEPORT           int    #t #t)
+   (defsockopt SOL_SOCKET SO_TYPE                int    #t #f)
+   (defsockopt IPPROTO_IP IP_ADD_MEMBERSHIP      ip_mreq #f #t)
+   (defsockopt IPPROTO_IP IP_DROP_MEMBERSHIP     ip_mreq #f #t)
+   (defsockopt IPPROTO_IP IP_MULTICAST_LOOP      int    #t #t)
+   (defsockopt IPPROTO_IP IP_MULTICAST_TTL       int    #t #t)
+   (defsockopt IPPROTO_IP IP_TTL                 int    #t #t)
+   (defsockopt IPPROTO_IPV6 IPV6_ADD_MEMBERSHIP  ipv6_mreq #f #t)
+   (defsockopt IPPROTO_IPV6 IPV6_DROP_MEMBERSHIP ipv6_mreq #f #t)
+   (defsockopt IPPROTO_IPV6 IPV6_MULTICAST_HOPS  int    #t #t)
+   (defsockopt IPPROTO_IPV6 IPV6_MULTICAST_LOOP  int    #t #t)
+   (defsockopt IPPROTO_IPV6 IPV6_UNICAST_HOPS    int    #t #t)
+   (defsockopt IPPROTO_IPV6 IPV6_V6ONLY          int    #t #t)
+   (defsockopt IPPROTO_TCP TCP_KEEPIDLE          int    #t #t)
+   (defsockopt IPPROTO_TCP TCP_NODELAY           int    #t #t)))

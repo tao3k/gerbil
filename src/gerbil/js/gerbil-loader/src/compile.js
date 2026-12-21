@@ -1,0 +1,99 @@
+// What the loaders for the bundlers have in common: compile a Gerbil file to a JavaScript
+// module with the same exports
+import fs from 'fs';
+import path from 'path';
+import { createGerbil } from 'gerbil-scheme';
+import { modulesSource } from 'gerbil-scheme/module';
+
+let gerbil;                             // a promise; all the files share this compiler
+let output = '';                        // the messages of the compiler
+
+// is this the code of a later phase, for macros? JavaScript only needs the rest
+const isForMacros = (modulePath) => /~[1-9]\d*$/.test(modulePath);
+
+const withoutMacros = (code) =>
+  Object.fromEntries(Object.entries(code).filter(([name]) => !isForMacros(name)));
+
+/**
+ * The name for JavaScript: make-point is makePoint, string->list is stringToList, point?
+ * is isPoint and reset! is reset.
+ */
+export function camelCase(name) {
+  const words = name.replace(/^(.+)\?$/, 'is-$1').replaceAll('->', '-to-')
+    .split(/[^\p{ID_Continue}$]+/u).filter((word) => word);
+  const result = words.map((word, i) => (i ? word[0].toUpperCase() + word.slice(1) : word)).join('');
+  return /^[\p{ID_Start}$_]/u.test(result) ? result : undefined;
+}
+
+/** The names to export for each name in Gerbil: itself, and in camel case if that is free. */
+export function exportNames(names) {
+  const count = new Map(names.map((name) => [name, 1]));
+  const aliases = names.map((name) => camelCase(name));
+  aliases.forEach((alias, i) => {
+    if (alias !== names[i]) count.set(alias, (count.get(alias) ?? 0) + 1);
+  });
+  return names.map((name, i) =>
+    (aliases[i] && aliases[i] !== name && count.get(aliases[i]) === 1 ? [name, aliases[i]] : [name]));
+}
+
+// the modules that the code loads at runtime: files, and modules of the standard library
+function imports({ id, scheme, sources }) {
+  const files = new Map(Object.entries(sources).map(([file, id]) => [id, file]));
+  const ids = [...new Set(Object.values(withoutMacros(scheme)).flatMap((code) =>
+    [...code.matchAll(/\(load-module "([^"~]+)[^"]*"\)/g)].map((match) => match[1])))]
+    .filter((other) => other !== id);
+  return {
+    files: ids.filter((other) => files.has(other)).map((id) => files.get(id)),
+    library: ids.filter((other) => !files.has(other) && other.startsWith('std/'))
+  };
+}
+
+function moduleCode(file, compiled) {
+  const names = Object.keys(compiled.exports);
+  const relative = (other) => {
+    const result = path.relative(path.dirname(file), other).replaceAll(path.sep, '/');
+    return result.startsWith('.') ? result : `./${result}`;
+  };
+  const exports = exportNames(names).flatMap((aliases, i) =>
+    aliases.map((alias) => `_${i} as ${JSON.stringify(alias)}`));
+  const { files, library } = imports(compiled);
+  // the files are for the expander
+  const modules = modulesSource({ ...compiled, files: {}, code: withoutMacros(compiled.code) });
+  return `import { gerbil } from 'gerbil-scheme/shared';
+${library.map((id, i) => `import std${i} from ${JSON.stringify(`gerbil-scheme/${id}`)};\n`).join('')}\
+${files.map((file) => `import ${JSON.stringify(relative(file))};\n`).join('')}
+${library.map((id, i) => `await gerbil.load(std${i});\n`).join('')}\
+const exports = await gerbil.import(${modules});
+${names.map((name, i) => `const _${i} = exports[${JSON.stringify(name)}];`).join('\n')}
+export { ${exports.join(', ')} };
+`;
+}
+
+async function compileFile(file) {
+  const log = (text) => { output += text; };
+  gerbil ??= createGerbil({ disk: fs, stdout: log, stderr: log });
+  output = '';
+  try {
+    const compiled = await (await gerbil).compileFile(file);
+    return {
+      code: moduleCode(file, compiled),
+      dependencies: Object.keys(compiled.sources).filter((other) => other !== file)
+    };
+  } catch (exn) {
+    throw new Error(`${file}: ${exn.message.trim()}\n${output}`.trim(), { cause: exn });
+  }
+}
+
+let last = Promise.resolve();
+
+/**
+ * Compile one file after the other, so that each gets its own messages.
+ * @param {string} file its path
+ * @returns {Promise<{code: string, dependencies: string[]}>} the source of the JavaScript
+ *   module, and the other files that it depends on, such as those with its macros
+ */
+export function compile(file) {
+  const result = last.then(() => compileFile(file));
+  last = result.catch(() => {});
+  return result;
+}

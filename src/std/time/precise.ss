@@ -1,13 +1,8 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; precise time
-(cond-expand
-  (,(compilation-target? C)
-   (import :std/os/time))
-  (else
-   (syntax-error "unsupported target")))
-
 (import :std/interface
+        :std/os/time
         ./time
         ./timeout)
 (export #t)

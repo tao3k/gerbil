@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerbil Scheme</title>
+    <link rel="icon" href="data:,">
+    <link rel="modulepreload" href="core.js">
+    <link rel="stylesheet" href="codemirror/lib/codemirror.css">
+    <link rel="stylesheet" href="UI.css">
+    <link rel="stylesheet" href="files.css">
+    <link rel="stylesheet" href="network.css">
+    <link rel="stylesheet" href="theme.css">
+    <script>
+      // the colour scheme (theme.css): the one of the page that embeds the repl, which sends
+      // postMessage({ gerbil: 'theme', theme }), or ?theme=dark or light, or else the system's
+      (function () {
+        const media = matchMedia('(prefers-color-scheme: dark)');
+        const asked = new URLSearchParams(location.search).get('theme');
+        let fixed = asked === 'dark' || asked === 'light' ? asked : null;
+        function apply() {
+          document.documentElement.dataset.theme = fixed || (media.matches ? 'dark' : 'light');
+        }
+        apply();
+        media.addEventListener('change', apply);
+        window.addEventListener('message', function (event) {
+          const data = event.data;
+          if (event.origin !== location.origin || !data || data.gerbil !== 'theme') return;
+          fixed = data.theme === 'dark' || data.theme === 'light' ? data.theme : null;
+          apply();
+        });
+      })();
+    </script>
+    <style>
+      #loading {
+        position: fixed; inset: 0; z-index: 1000; background: #fff; color: #444;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 1rem; font: 1rem system-ui, sans-serif; text-align: center;
+      }
+      /* only transform animates, as that goes on while the scripts run */
+      #loading .spinner {
+        width: 3rem; height: 3rem; box-sizing: border-box; border-radius: 50%;
+        border: .3rem solid #ddd; border-top-color: #b5651d;
+        animation: spin 1s linear infinite; will-change: transform;
+      }
+      #loading.failed .spinner { display: none; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #loading .spinner { animation-duration: 6s; } }
+      /* index.html?embed is only the prompt, for a page that embeds it, such as the docs */
+      .embed .g-editor-multiplexer, .embed .g-h-panes > .g-pane-splitter { display: none !important; }
+      .embed .g-console-multiplexer { flex: 1 1 auto !important; width: auto !important; max-width: none !important; }
+    </style>
+  </head>
+  <body>
+    <div id="ui"></div>
+    <div id="loading" role="status">
+      <div class="spinner"></div>
+      <div id="loading-text">Loading Gerbil Scheme&hellip;</div>
+      <noscript>It runs in your browser, so it needs JavaScript.</noscript>
+    </div>
+
+    <!-- the scripts are last, so that the browser shows the spinner first -->
+    <script>
+      (function () {
+        const loading = document.getElementById('loading');
+        // the capture phase, because scripts that don't load have no bubbling event
+        function failed(event) {
+          if (loading.className === 'failed') return;      // the first error is the cause
+          loading.className = 'failed';
+          document.getElementById('loading-text').textContent =
+            'Gerbil could not start: ' +
+            (event.message || 'a file did not load. Try to reload the page.');
+        }
+        window.addEventListener('error', failed, true);
+        // it is ready when there is a prompt
+        const timer = setInterval(function () {
+          const editor = document.querySelector('#ui .CodeMirror');
+          if (!editor || !/^> /m.test(editor.CodeMirror.getValue())) return;
+          clearInterval(timer);
+          window.removeEventListener('error', failed, true);
+          loading.remove();
+          // a page of the same site that embeds the repl, such as the documentation, waits for this
+          if (window.parent !== window) window.parent.postMessage({ gerbil: 'ready' }, location.origin);
+        }, 50);
+      })();
+    </script>
+    <script src="codemirror/lib/codemirror.js"></script>
+    <script src="codemirror/mode/scheme/scheme.js"></script>
+    <script src="codemirror/addon/edit/matchbrackets.js"></script>
+    <script src="codemirror/keymap/emacs.js"></script>
+    <script src="UI.js"></script>
+    <script src="fs.js"></script>
+    <script src="files.js"></script>
+    <script src="library.js"></script>
+    <script src="network.js"></script>
+    <script src="lib.js"></script>
+    <script>
+      // README.html is in lib.js; it replaces the files and the tutorial of gambit's repl
+      const embedded = new URLSearchParams(location.search).has('embed');
+      if (embedded) document.body.classList.add('embed');
+      UI.prototype.init_predefined_files = function () { if (!embedded) this.edit_file('README.html'); };
+
+      // the run buttons in README.html send the lines with a prompt to the repl
+      function runExample(event) {
+        const lines = event.target.parentElement.querySelector('code').textContent.split('\n');
+        const input = lines.filter((line) => /^(> |  )/.test(line));
+        UI.in_repl(event, input.map((line) => line.slice(2) + '\n').join(''));
+      }
+    </script>
+    <script>
+      // and it sends input with postMessage({ gerbil: 'run', input }), as the run buttons do
+      window.addEventListener('message', function (event) {
+        const data = event.data;
+        if (event.origin !== location.origin || !data || data.gerbil !== 'run' ||
+            typeof data.input !== 'string') return;
+        UI.in_repl({ target: document.querySelector('#ui .g-ui') || document.getElementById('ui') },
+                   data.input);
+      });
+    </script>
+    <script src="repl.js"></script>
+    <script type="module">
+      // the core library, in a file of its own so that the browser can parse both at once
+      import core from './core.js';
+      gerbilPage.add(core);
+      main_vm.init('#ui');
+    </script>
+  </body>
+</html>

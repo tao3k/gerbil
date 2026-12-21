@@ -124,7 +124,10 @@
     (cond-expand
       (linux
        (test-case "payload loader environment does not configure the monitor"
-         (using (child (start-process! "/bin/sh" ["sh" "-c" "exit 0"]
+         ;; the loader of glibc lists the libraries instead of running the payload;
+         ;; others, such as musl, run it and then it checks the variable itself
+         (using (child (start-process! "/bin/sh"
+                         ["sh" "-c" "test \"$LD_TRACE_LOADED_OBJECTS\" = 1 && echo ok"]
                          gxexec: #t environment: ["LD_TRACE_LOADED_OBJECTS=1"])
                        : Process)
            (unwind-protect!

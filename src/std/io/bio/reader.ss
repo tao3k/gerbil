@@ -23,8 +23,17 @@
    (def-C (__bytes->float64 (buf :- :u8vector))
      => :flonum
      "({double r = *(double*)___arg1; r;})"))
-  (else
-   (syntax-error "unsupported target")))
+  (,(compilation-target? js)
+   (import (only-in :std/vector/u8vector
+                    &u8vector-float-ref/native
+                    &u8vector-double-ref/native))
+
+   (def (__bytes->float32 (buf :- :u8vector))
+     => :flonum
+     (:- (&u8vector-float-ref/native buf 0) :flonum))
+   (def (__bytes->float64 (buf :- :u8vector))
+     => :flonum
+     (:- (&u8vector-double-ref/native buf 0) :flonum))))
 
 (defreader-ext (read-u8! reader)
   => :fixnum

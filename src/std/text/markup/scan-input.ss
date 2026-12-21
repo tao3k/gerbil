@@ -121,11 +121,24 @@
   (if (and (fx>= c (ascii #\A)) (fx<= c (ascii #\Z))) (fx+ c 32) c))
 
 ;;; The scanners' name hash: FNV-1a, 32 bits, byte by byte from fnv-basis.
-(defconst fnv-basis 2166136261)
+;;; Fixnums have 30 bits in JavaScript, so there it is the low 29 bits of the
+;;; same hash. That is enough, as the tables use fewer bits for their index.
+(cond-expand
+  (,(compilation-target? C)
+   (defconst fnv-basis 2166136261)
 
-(definline (fnv (h :- :fixnum)
-                (b :- :fixnum)) => :fixnum
-  (fxand (fx* (fxxor h b) 16777619) #xffffffff))
+   (definline (fnv (h :- :fixnum)
+                   (b :- :fixnum)) => :fixnum
+     (fxand (fx* (fxxor h b) 16777619) #xffffffff)))
+  (,(compilation-target? js)
+   (defconst fnv-basis 18652613)
+
+   (definline (fnv (h :- :fixnum)
+                   (b :- :fixnum)) => :fixnum
+     (:- (##inline-host-expression
+          "@host2scm@(Math.imul(@scm2host@(@1@) ^ @scm2host@(@2@), 16777619) & 0x1fffffff)"
+          h b)
+         :fixnum))))
 
 (def (make-byte-table (classify :- :procedure)) => :u8vector
   (let (table (make-u8vector 256 0))

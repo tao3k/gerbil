@@ -2,7 +2,6 @@
 ;;; © vyzo
 ;;; OS File Devices
 (import :std/error
-        :std/ffi
         ./error
         ./device
         ./fcntl)
@@ -21,7 +20,7 @@
           (cond-expand
             (linux (fxior flags O_NONBLOCK O_CLOEXEC (if noatime? O_NOATIME 0)))
             (else flags)))
-         (fd (do-syscall (__open (string->c-string path) flags mode)))
+         (fd (do-syscall (__open-path path flags mode)))
          (_
           (cond-expand
             ((not linux)
@@ -73,16 +72,53 @@
      (else
       (raise-bad-argument file-raw-device-direction "direction control flags" flags)))))
 
-(C-ffi-macrology)
-(C-include "<sys/types.h>"
-           "<unistd.h>"
-           "<fcntl.h>"
-           "<errno.h>")
-
 (cond-expand
-  (linux
-   (C-include "<linux/stat.h>" "<sys/syscall.h>")
-   (C-declare #<<END-C
+  (,(compilation-target? C)
+   (import :std/ffi)
+   (C-ffi-macrology)
+   (C-include "<sys/types.h>"
+              "<unistd.h>"
+              "<fcntl.h>"
+              "<errno.h>")
+
+   (def-C-const*
+     O_RDONLY
+     O_WRONLY
+     O_RDWR
+     SEEK_SET
+     SEEK_CUR
+     SEEK_END)
+
+   (cond-expand
+     (linux
+      (def-C-const*
+        SEEK_DATA
+        SEEK_HOLE)))
+
+   (def-C-syscall (__open (path  :- :u8vector)
+                          (flags :- :fixnum)
+                          (mode  :- :fixnum))
+     "open(___arg1, ___arg2, ___arg3)")
+
+   (def-C-lambda (__lseek (fd     : int)
+                     (offset : int64)
+                     (whence : int))
+     => int64
+     "___result = ({off_t _r = lseek(___arg1, ___arg2, ___arg3); (_r<0) ? (-errno) : _r;});")
+
+   (def-C-syscall (__fsync (fd :- :fixnum))
+     "fsync(___arg1)")
+
+   (def (__open-path (path  :- :string)
+                     (flags :- :fixnum)
+                     (mode  :- :fixnum))
+     => :fixnum
+     (__open (string->c-string path) flags mode))
+
+   (cond-expand
+     (linux
+      (C-include "<linux/stat.h>" "<sys/syscall.h>")
+      (C-declare #<<END-C
 static int gerbil_same_mount(const char *first, const char *second)
 {
 #if defined(SYS_statx) && defined(STATX_MNT_ID)
@@ -96,10 +132,10 @@ static int gerbil_same_mount(const char *first, const char *second)
   return -ENOTSUP;
 }
 END-C
-   ))
-  ((or darwin freebsd openbsd netbsd)
-   (C-include "<sys/param.h>" "<sys/mount.h>" "<string.h>")
-   (C-declare #<<END-C
+      ))
+     ((or darwin freebsd openbsd netbsd)
+      (C-include "<sys/param.h>" "<sys/mount.h>" "<string.h>")
+      (C-declare #<<END-C
 #ifdef __NetBSD__
 #include <sys/statvfs.h>
 #define gerbil_statfs statvfs
@@ -114,58 +150,72 @@ static int gerbil_same_mount(const char *first, const char *second)
   return strcmp(a.f_mntonname, b.f_mntonname) == 0;
 }
 END-C
-   ))
-  (else
-   (C-declare "static int gerbil_same_mount(const char *a, const char *b) { return -ENOTSUP; }")))
+      ))
+     (else
+      (C-declare "static int gerbil_same_mount(const char *a, const char *b) { return -ENOTSUP; }")))
 
-(def-C-lambda same-mount-syscall (nonnull-UTF-8-string nonnull-UTF-8-string) int "gerbil_same_mount")
+   (def-C-lambda same-mount-syscall (nonnull-UTF-8-string nonnull-UTF-8-string) int "gerbil_same_mount")
 
-;; Compare mount instances, including bind mounts on the same device.
-;; Callers traversing physical directories should skip symbolic links.
-(def (same-file-mount? (first : :string) (second : :string))
-  => :boolean
-  (not (fxzero? (do-syscall (same-mount-syscall first second)))))
+   ;; Compare mount instances, including bind mounts on the same device.
+   ;; Callers traversing physical directories should skip symbolic links.
+   (def (same-file-mount? (first : :string) (second : :string))
+     => :boolean
+     (not (fxzero? (do-syscall (same-mount-syscall first second)))))
 
-(def-C-const*
-  O_RDONLY
-  O_WRONLY
-  O_RDWR
-  F_OK
-  R_OK
-  W_OK
-  X_OK
-  SEEK_SET
-  SEEK_CUR
-  SEEK_END)
-
-(cond-expand
-  (linux
    (def-C-const*
-     SEEK_DATA
-     SEEK_HOLE)))
+     F_OK
+     R_OK
+     W_OK
+     X_OK)
 
-(def-C-syscall (__open (path  :- :u8vector)
-                       (flags :- :fixnum)
-                       (mode  :- :fixnum))
-  "open(___arg1, ___arg2, ___arg3)")
+   (def-C-lambda (__chdir-syscall (path : nonnull-UTF-8-string))
+     => int
+     "___result = chdir(___arg1) < 0 ? -errno : 0;")
 
-(def-C-lambda (__lseek (fd     : int)
-                  (offset : int64)
-                  (whence : int))
-  => int64
-  "___result = ({off_t _r = lseek(___arg1, ___arg2, ___arg3); (_r<0) ? (-errno) : _r;});")
+   (def-C-syscall (__fchdir-syscall (fd :- :fixnum))
+     "fchdir(___arg1)")
 
-(def-C-syscall (__fsync (fd :- :fixnum))
-  "fsync(___arg1)")
+   (def-C-lambda (__access-syscall (path : nonnull-UTF-8-string)
+                                 (mode : int))
+     => int
+     "___result = access(___arg1, ___arg2) < 0 ? -errno : 0;"))
+  (,(compilation-target? js)
+   (def-js-const* O_RDONLY O_WRONLY O_RDWR)
+   (def SEEK_SET 0)
+   (def SEEK_CUR 1)
+   (def SEEK_END 2)
+   (def F_OK 0)
+   (def R_OK 4)
+   (def W_OK 2)
+   (def X_OK 1)
+   (def-js-syscall (__access-syscall (path :- :string) (mode :- :fixnum))
+     "fs.accessSync(@scm2host@(@1@), @scm2host@(@2@))")
+   ;; not in JavaScript: a process has no directory of its own to change there
+   (def-js-syscall (__chdir-syscall (path :- :string))
+     "(() => { throw Object.assign(new Error('ENOSYS'), { code: 'ENOSYS' }); })()")
+   (def-js-syscall (__fchdir-syscall (fd :- :fixnum))
+     "(() => { throw Object.assign(new Error('ENOSYS'), { code: 'ENOSYS' }); })()")
+   (def (same-file-mount? first second)
+     (error "same-file-mount? is not available in JavaScript"))
 
-(def-C-lambda (__chdir-syscall (path : nonnull-UTF-8-string))
-  => int
-  "___result = chdir(___arg1) < 0 ? -errno : 0;")
+   (def (__open-path path flags mode)
+     (__open/files __open-files path flags mode))
 
-(def-C-syscall (__fchdir-syscall (fd :- :fixnum))
-  "fchdir(___arg1)")
+   (def-js-syscall (__open/files (files :- :t)
+                                 (path  :- :string)
+                                 (flags :- :fixnum)
+                                 (mode  :- :fixnum))
+     "((flags) => { const fd = fs.openSync(@scm2host@(@2@), flags, @scm2host@(@4@)); if (fs.fstatSync(fd).isFile()) @1@.set(fd, { pos: 0, append: (flags & fs.constants.O_APPEND) !== 0 }); return fd; })(@scm2host@(@3@))")
 
-(def-C-lambda (__access-syscall (path : nonnull-UTF-8-string)
-                              (mode : int))
-  => int
-  "___result = access(___arg1, ___arg2) < 0 ? -errno : 0;")
+   ;; the offset and the result are flonums, because they can be larger than a fixnum
+   (def (__lseek fd offset whence)
+     (inexact->exact (__lseek/files __open-files fd (exact->inexact offset) whence)))
+
+   (def-js-syscall (__lseek/files (files  :- :t)
+                                  (fd     :- :fixnum)
+                                  (offset :- :flonum)
+                                  (whence :- :fixnum))
+     "((fd, file) => { const size = fs.fstatSync(fd).size; const fail = (code) => { throw Object.assign(new Error(code), { code }); }; if (!file) fail('EINVAL'); const pos = [0, file.pos, size][@scm2host@(@4@)] + @scm2host@(@3@); if (!(pos >= 0)) fail('EINVAL'); return file.pos = pos; })(@scm2host@(@2@), @1@.get(@scm2host@(@2@)))")
+
+   (def-js-syscall (__fsync (fd :- :fixnum))
+     "fs.fsyncSync(@scm2host@(@1@))")))

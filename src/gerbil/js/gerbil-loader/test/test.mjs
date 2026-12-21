@@ -1,0 +1,142 @@
+// Compile files and import the results, as a bundler does
+import fs from 'fs';
+import path from 'path';
+import loader from 'gerbil-loader';
+import plugin from 'gerbil-loader/vite';
+
+// in this directory, so that the results find gerbil-scheme
+const tmp = fs.mkdtempSync(path.join(import.meta.dirname, 'tmp-'));
+process.on('exit', () => fs.rmSync(tmp, { recursive: true }));
+const write = (name, text) => {
+  fs.mkdirSync(path.dirname(path.join(tmp, name)), { recursive: true });
+  fs.writeFileSync(path.join(tmp, name), text);
+};
+let failures = 0;
+
+async function test(name, expected, run) {
+  let result;
+  try { result = await run(); } catch (exn) { result = exn.message; }
+  const ok = expected instanceof RegExp ? expected.test(result)
+    : JSON.stringify(result) === JSON.stringify(expected);
+  if (!ok) failures++;
+  console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : result);
+}
+
+const webpack = (name) => new Promise((resolve, reject) => {
+  const dependencies = [];
+  loader.call({
+    async: () => (error, code) => (error ? reject(error) : resolve({ code, dependencies })),
+    addDependency: (file) => dependencies.push(path.relative(tmp, file)),
+    resourcePath: path.join(tmp, name)
+  }, '');
+});
+
+// compile a file and what it imports to .mjs files, and import it
+async function build(name) {
+  const { code } = await webpack(name);
+  const relative = [...code.matchAll(/^import "(.*)\.ss";$/gm)].map((match) => match[1]);
+  for (const other of relative) await build(path.join(path.dirname(name), `${other}.ss`));
+  fs.writeFileSync(path.join(tmp, `${name}.mjs`),
+                   code.replace(/^import "(.*\.ss)";$/gm, 'import "$1.mjs";'));
+  return import(path.join(tmp, `${name}.mjs`));
+}
+
+write('basic.ss', `
+(export fib greeting (rename: add-one add1) shout! string->words make-adder each
+        (struct-out point) my-or x-y x->y table)
+(def (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+(def greeting "hello")
+(def (add-one x) (+ x 1))
+(def (shout! s) (string-append (string-upcase s) "!"))
+(def (string->words s) (string-split s #\\space))
+(def (make-adder n) (lambda (x) (+ x n)))
+(def (each f xs) (map f (vector->list xs)))
+(defstruct point (x y))
+(defrules my-or () ((_ a b) (let (t a) (if t t b))))
+(def x-y 1)
+(def x->y 2)
+(def table (make-hash-table))
+`);
+const basic = await build('basic.ss').catch((exn) => { console.log(exn); process.exit(1); });
+
+write('library.ss', `
+(import :std/encoding/json :std/iter)
+(export to-json)
+(def (to-json n) (call-with-output-string
+                   (cut write-json <> (for/collect (x (in-range n)) (* x x)))))
+`);
+await test('library', '[0,1,4]', async () => (await build('library.ss')).toJson(3));
+
+await test('names', ['add1', 'each', 'fib', 'greeting', 'isPoint', 'make-adder', 'make-point',
+                     'makeAdder', 'makePoint', 'point-x', 'point-x-set!', 'point-y',
+                     'point-y-set!', 'point::t', 'point?', 'pointT', 'pointX', 'pointXSet',
+                     'pointY', 'pointYSet', 'shout', 'shout!', 'string->words', 'stringToWords',
+                     'table', 'x->y', 'x-y', 'xToY', 'xY'],
+           () => Object.keys(basic).sort());
+await test('function', 6765, () => basic.fib(20));
+await test('value', 'hello', () => basic.greeting);
+await test('renamed', 2, () => basic.add1(1));
+await test('camel case', 'HI!', () => basic.shout('hi'));
+await test('both names', true, () => basic.shout === basic['shout!']);
+await test('list', ['a', 'b'], () => basic.stringToWords('a b'));
+await test('function that returns one', 6, async () => (await basic.makeAdder(5))(1));
+await test('callback', [2, 4], () => basic.each((x) => x * 2, [1, 2]));
+await test('a Gerbil function as callback', [5, 8], () => basic.each(basic.fib, [5, 6]));
+await test('struct', [7, true, false], async () => {
+  const point = await basic.makePoint(7, 8);
+  return [await basic.pointX(point), await basic.isPoint(point), await basic.isPoint(1)];
+});
+await test('error', /PAIR|NUMBER|Argument/, () => basic.add1('x'));
+
+// a package, with modules that import each other in both ways, and macros
+write('app/gerbil.pkg', '(package: my/app)\n');
+write('app/main.ss', `
+(import "util/macros" :my/app/state)
+(export run next! macro-state)
+(def (run x) (twice (next!)) (list x (next!)))
+(def macro-state (from-macro))
+`);
+write('app/state.ss', '(export next!) (def n 0) (def (next!) (set! n (+ n 1)) n)');
+write('app/util/macros.ss', `
+(export twice from-macro)
+(defrules twice () ((_ e) (begin e e)))
+(defrules from-macro () ((_) (helper 1)))
+(def (helper x) (+ x 100))
+`);
+const app = await build('app/main.ss').catch((exn) => { console.log(exn); process.exit(1); });
+await test('package', [['a', 3], 4, 101], async () =>
+  [await app.run('a'), await app.next(), app.macroState]);
+await test('shared state', 5, async () => (await build('app/state.ss')).next());
+await test('dependencies', ['app/state.ss', 'app/util/macros.ss'], async () =>
+  (await webpack('app/main.ss')).dependencies.sort());
+
+// changes
+write('app/util/macros.ss', `
+(export twice from-macro)
+(defrules twice () ((_ e) e))
+(defrules from-macro () ((_) 'changed))
+`);
+await test('a changed macro', true, async () =>
+  (await webpack('app/main.ss')).code.includes('"changed"'));
+write('app/util/macros.ss', '(export twice');
+await test('a broken import', /macros\.ss/, () => webpack('app/main.ss'));
+write('app/util/macros.ss', `
+(export twice from-macro)
+(defrules twice () ((_ e) e))
+(defrules from-macro () ((_) 'repaired))
+`);
+await test('a repaired import', true, async () =>
+  (await webpack('app/main.ss')).code.includes('"repaired"'));
+write('bad.ss', '(export f) (def (f) (if))');
+await test('compile error', /bad\.ss/, () => webpack('bad.ss'));
+
+const watched = [];
+const context = { addWatchFile: (file) => watched.push(path.relative(tmp, file)) };
+await test('vite', true, async () =>
+  (await plugin().transform.call(context, '', `${tmp}/app/main.ss?v=1`)).code
+    .includes('"macroState"'));
+await test('vite, files to watch', ['app/state.ss', 'app/util/macros.ss'], () => watched.sort());
+await test('vite, another file', null, () => plugin().transform.call(context, '', '/a.js'));
+
+console.log(failures ? `${failures} FAILED` : 'all ok');
+process.exitCode = failures ? 1 : 0;

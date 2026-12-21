@@ -3,9 +3,13 @@
 ;;; did utilities
 (import :std/error
         :std/crypto/pkey
-        :std/crypto/libcrypto
         :std/encoding/base64
         :std/encoding/multibase)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/crypto/libcrypto))
+  (,(compilation-target? js)
+   (import :std/crypto/evp)))
 (export DID-KEY-ED25519
         DID-KEY-ED25519-code
         did-key-prefix

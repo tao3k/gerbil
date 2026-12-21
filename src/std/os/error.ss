@@ -1,8 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; (C) vyzo at hackzen.org
 ;;; OS errors
-(import :std/ffi
-        :std/error)
+(import :std/error)
 (export #t)
 
 (deferror-class OSError (errno) os-error?)
@@ -90,59 +89,148 @@
       ...
       (else rest ...)))))
 
-(C-ffi-macrology)
-(C-include "<errno.h>"
-           "<string.h>")
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi)
+   (C-ffi-macrology)
+   (C-include "<errno.h>"
+              "<string.h>")
 
-(def-C (__errno)
-  => :fixnum
-  "errno")
+   (def-C (__errno)
+     => :fixnum
+     "errno")
 
-(def-C-lambda (strerror (errno : int))
-  => char-string
-  "strerror")
+   (def-C-lambda (strerror (errno : int))
+     => char-string
+     "strerror")
 
-(def-C-const*
-  E2BIG
-  EACCES
-  EAGAIN
-  EBADF
-  EBUSY
-  ECHILD
-  ECONNABORTED
-  ECONNREFUSED
-  ECONNRESET
-  EHOSTUNREACH
-  ENETUNREACH
-  ENETDOWN
-  ETIMEDOUT
-  EDOM
-  EEXIST
-  EFAULT
-  EFBIG
-  EINPROGRESS
-  EINTR
-  EINVAL
-  EIO
-  EISDIR
-  EMFILE
-  EMLINK
-  ENFILE
-  ENODEV
-  ENOENT
-  ENOEXEC
-  ENOMEM
-  ENOSPC
-  ENOTBLK
-  ENOTDIR
-  ENOTTY
-  ENXIO
-  EPERM
-  EPIPE
-  ERANGE
-  EROFS
-  ESPIPE
-  ESRCH
-  ETXTBSY
-  EWOULDBLOCK
-  EXDEV)
+   (def-C-const*
+     E2BIG
+     EACCES
+     EAGAIN
+     EBADF
+     EBUSY
+     ECHILD
+     ECONNABORTED
+     ECONNREFUSED
+     ECONNRESET
+     EHOSTUNREACH
+     ENETUNREACH
+     ENETDOWN
+     ETIMEDOUT
+     EDOM
+     EEXIST
+     EFAULT
+     EFBIG
+     EINPROGRESS
+     EINTR
+     EINVAL
+     EIO
+     EISDIR
+     EMFILE
+     EMLINK
+     ENFILE
+     ENODEV
+     ENOENT
+     ENOEXEC
+     ENOMEM
+     ENOSPC
+     ENOTBLK
+     ENOTDIR
+     ENOTTY
+     ENXIO
+     EPERM
+     EPIPE
+     ERANGE
+     EROFS
+     ESPIPE
+     ESRCH
+     ETXTBSY
+     EWOULDBLOCK
+     EXDEV))
+  (,(compilation-target? js)
+   ;; the numbers that gambit's javascript runtime uses
+   (defrule (def-consts (const value) ...)
+     (begin (def const value) ...))
+   (def-consts
+     (E2BIG 7)
+     (EACCES 13)
+     (EAGAIN 35)
+     (EBADF 9)
+     (EBUSY 16)
+     (ECHILD 10)
+     (ECONNABORTED 53)
+     (ECONNREFUSED 61)
+     (ECONNRESET 54)
+     (EHOSTUNREACH 65)
+     (ENETUNREACH 51)
+     (ENETDOWN 50)
+     (ETIMEDOUT 60)
+     (EDOM 33)
+     (EEXIST 17)
+     (EFAULT 14)
+     (EFBIG 27)
+     (EINPROGRESS 36)
+     (EINTR 4)
+     (EINVAL 22)
+     (EIO 5)
+     (EISDIR 21)
+     (EMFILE 24)
+     (EMLINK 31)
+     (ENFILE 23)
+     (ENODEV 19)
+     (ENOENT 2)
+     (ENOEXEC 8)
+     (ENOMEM 12)
+     (ENOSPC 28)
+     (ENOTBLK 15)
+     (ENOTDIR 20)
+     (ENOTTY 25)
+     (ENXIO 6)
+     (EPERM 1)
+     (EPIPE 32)
+     (ERANGE 34)
+     (EROFS 30)
+     (ESPIPE 29)
+     (ESRCH 3)
+     (ETXTBSY 26)
+     (EWOULDBLOCK 35)
+     (EXDEV 18))
+
+   ;; gambit doesn't have those of sockets
+   (def (strerror (errno : :fixnum))
+     => :string
+     (cond
+      ((assv errno __socket-errors)
+       => (lambda (p) (:- (cdr p) :string)))
+      (else (:- (##os-err-code->string (fx- errno)) :string))))
+
+   (def __socket-errors
+     '((32 . "EPIPE (Broken pipe)")
+       (42 . "ENOPROTOOPT (Protocol not available)")
+       (47 . "EAFNOSUPPORT (Address family not supported)")
+       (48 . "EADDRINUSE (Address already in use)")
+       (49 . "EADDRNOTAVAIL (Can't assign requested address)")
+       (50 . "ENETDOWN (Network is down)")
+       (51 . "ENETUNREACH (Network is unreachable)")
+       (53 . "ECONNABORTED (Software caused connection abort)")
+       (54 . "ECONNRESET (Connection reset by peer)")
+       (57 . "ENOTCONN (Socket is not connected)")
+       (60 . "ETIMEDOUT (Operation timed out)")
+       (61 . "ECONNREFUSED (Connection refused)")
+       (65 . "EHOSTUNREACH (No route to host)")
+       (78 . "ENOSYS (There are no sockets here)")))
+
+   ;; like def-C-syscall: the code uses fs, which is like the fs of nodejs, and an
+   ;; exception becomes a negative errno
+   (defsyntax-case def-js-syscall ()
+     ((_ (name (arg sigil type) ...) code)
+      (stx-string? #'code)
+      (with-syntax ((code-string
+                     (string-append
+                      "((fs) => { try { return @host2scm@((" (stx-e #'code) ") ?? 0); }"
+                      " catch (exn) { return @host2scm@(@os_encode_error@(exn)); } })(@os_fs@)")))
+        #'(def (name (arg sigil type) ...)
+            => :fixnum
+            (:- (##inline-host-expression code-string arg ...)
+                :fixnum)))))))

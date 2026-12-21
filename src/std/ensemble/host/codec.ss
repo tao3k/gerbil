@@ -3,7 +3,6 @@
 ;;; In-place actor envelope framing with detached Ed25519 signatures
 (import :std/actor/message
         :std/actor/serde
-        (only-in :std/crypto/libcrypto EVP_PKEY_ED25519)
         :std/crypto/pkey
         :std/crypto/random
         :std/error
@@ -15,6 +14,11 @@
         :std/time/time
         (only-in ../ucan/did canonical-did?)
         ../ucan/interface)
+(cond-expand
+  (,(compilation-target? C)
+   (import (only-in :std/crypto/libcrypto EVP_PKEY_ED25519)))
+  (,(compilation-target? js)
+   (import (only-in :std/crypto/evp EVP_PKEY_ED25519))))
 (export encode-envelope-frame!
         decode-envelope-frame)
 

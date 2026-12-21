@@ -17,12 +17,15 @@
         compress
         compress-gz
         uncompress)
-(import :std/ffi
-        :std/error
+(import :std/error
         :std/interface
         :std/io
         :std/io/bio/cache
         :std/io/bio/buffer)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi))
+  (,(compilation-target? js)))
 
 ;; A persistent compressed stream; flush publishes bytes without ending the stream.
 (interface (DeflateWriter Writer)
@@ -369,6 +372,8 @@
 (implement DeflateWriter zlib-writer
   (flush __zlib-write-flush))
 
+(cond-expand
+  (,(compilation-target? C)
 (C-ffi-macrology)
 (C-include "<stdlib.h>"
            "<string.h>"
@@ -450,4 +455,56 @@ END-C
 (def-C-lambda deflateEnd (z_stream*) int
   "deflateEnd")
 (def-C-lambda deflateBound (z_stream* unsigned-long) unsigned-long
-  "deflateBound")
+  "deflateBound"))
+
+  (,(compilation-target? js)
+   (def zlib (include-js "zlib.js"))
+
+   (defrule (check-pointer where expr)
+     (:- expr :foreign))
+
+   (def Z_OK 0)
+   (def Z_STREAM_END 1)
+   (def Z_BUF_ERROR -5)
+   (def Z_NO_FLUSH 0)
+   (def Z_SYNC_FLUSH 2)
+   (def Z_FINISH 4)
+   (def Z_DEFAULT_COMPRESSION -1)
+
+   (def (make_z_stream)
+     (##inline-host-expression "@host2foreign@(@foreign2host@(@1@).create())" zlib))
+   ;; These are only good for the difference between before and after a call, and stay small.
+   (def (z_stream_total_in zs)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).total(@foreign2host@(@2@), 'in'))" zlib zs))
+   (def (z_stream_total_out zs)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).total(@foreign2host@(@2@), 'out'))" zlib zs))
+   (def (z_stream_avail_in zs)
+     (##inline-host-expression "@host2scm@(@foreign2host@(@1@).inputLeft)" zs))
+   (def (z_stream_avail_out zs)
+     (##inline-host-expression "@host2scm@(@foreign2host@(@1@).outputLeft)" zs))
+   (def (z_stream_msg zs)
+     (##inline-host-expression "@host2scm@(@foreign2host@(@1@).message ?? false)" zs))
+
+   (def (inflateInit zs)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).inflateInit(@foreign2host@(@2@)))" zlib zs))
+   (def (inflate zs out out-start out-count in start count flush)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).inflate(@foreign2host@(@2@), @3@.@elems@, @scm2host@(@4@), @scm2host@(@5@), @6@.@elems@, @scm2host@(@7@), @scm2host@(@8@)))"
+      zlib zs out out-start out-count in start count))
+   (def (inflateEnd zs) Z_OK)
+   (def (deflateInit zs level)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).deflateInit(@foreign2host@(@2@), @scm2host@(@3@), false))"
+      zlib zs level))
+   (def (deflateInit_gz zs level)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).deflateInit(@foreign2host@(@2@), @scm2host@(@3@), true))"
+      zlib zs level))
+   (def (deflate zs out out-start out-count in start count flush)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).deflate(@foreign2host@(@2@), @3@.@elems@, @scm2host@(@4@), @scm2host@(@5@), @6@.@elems@, @scm2host@(@7@), @scm2host@(@8@), @scm2host@(@9@)))"
+      zlib zs out out-start out-count in start count flush))
+   (def (deflateEnd zs) Z_OK)))

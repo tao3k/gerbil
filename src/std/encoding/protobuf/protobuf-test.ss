@@ -100,6 +100,34 @@
                                BufferedReader-read-Test7 BufferedWriter-write-Test7)
       )
 
+    (test-case "writers return the number of bytes that they write"
+      (defmessage Test1
+        optional: (a 1 int32))
+
+      (defmessage Test5
+        repeated: (e 5 Test1))
+
+      (defmessage Test8
+        optional: (a 1 string)
+        packed: (b 2 int32)
+        map: (c 3 string Test1)
+        oneof: (d (s 4 string) (i 5 int32)))
+
+      (def (check-written obj write-e)
+        (let* ((buf (open-buffered-writer #f))
+               (written (write-e buf obj)))
+          (check written => (u8vector-length (get-memory-output-u8vector buf)))))
+
+      (check-written (Test1) BufferedWriter-write-Test1)
+      (check-written (Test1 a: 150) BufferedWriter-write-Test1)
+      (check-written (Test5 e: []) BufferedWriter-write-Test5)
+      (check-written (Test5 e: [(Test1 a: 150) (Test1) (Test1 a: 300)]) BufferedWriter-write-Test5)
+      (check-written (Test8 b: []) BufferedWriter-write-Test8)
+      (check-written (Test8 a: "abc" b: [1 2 300] c: (hash ("x" (Test1 a: 1)) ("y" (Test1)))
+                            d: (cons s: "s"))
+                     BufferedWriter-write-Test8)
+      (check-written (Test8 b: [] d: (cons i: 7)) BufferedWriter-write-Test8))
+
     (test-case "test enum"
       (defenum E
         (a 1)

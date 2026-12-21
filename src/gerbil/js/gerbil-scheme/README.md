@@ -1,0 +1,134 @@
+# gerbil-scheme
+
+[Gerbil Scheme](https://cons.io), compiled to JavaScript. It runs in browsers, workers and
+node, it adds nothing to the global scope, and a page can have as many as it wants.
+
+```js
+import { createGerbil } from 'gerbil-scheme';
+
+const gerbil = await createGerbil();
+
+await gerbil.eval('(+ 1 2)');                          // 3
+await gerbil.eval('(def (square x) (* x x))');
+await gerbil.eval('(map square [1 2 3])');             // [1, 4, 9]
+```
+
+## Functions
+
+Procedures become functions that return promises, and JavaScript functions are procedures
+in Gerbil. Gerbil waits for the promises that they return.
+
+```js
+const square = await gerbil.eval('square');
+await square(12);                                      // 144
+
+const each = await gerbil.eval('(lambda (f) (map f [1 2 3]))');
+await each((n) => n + 1);                              // [2, 3, 4]
+```
+
+An error in Gerbil rejects the promise.
+
+## JavaScript in Gerbil
+
+`\` starts a JavaScript expression, and `` ` `` in it goes back to Gerbil.
+
+```js
+await gerbil.eval(String.raw`(let (x 16) \Math.sqrt(${'`'}x))`); // 4
+await gerbil.eval(`(##host-eval "[@1@, 'b']" "a")`);   // ['a', 'b']
+```
+
+## Options
+
+```js
+const gerbil = await createGerbil({
+  stdout: (text) => { output.textContent += text; },   // the default is console.log
+  stderr: (text) => {},                                // the default is console.error
+  env: { NAME: 'value' }                               // for (getenv "NAME")
+});
+```
+
+## Files
+
+Gerbil sees a file system in memory, `gerbil.fs`, with functions such as `writeFileSync`,
+`readFileSync`, `readdirSync` and `unlinkSync`.
+
+```js
+gerbil.fs.writeFileSync('/hello.ss', '(def greeting "hello")');
+await gerbil.eval('(load "/hello.ss") greeting');      // "hello"
+```
+
+In node, it can also read the real files. It never changes them.
+
+```js
+import fs from 'fs';
+const gerbil = await createGerbil({ disk: fs });
+```
+
+## Parts
+
+`gerbil-scheme` is all of Gerbil. To run compiled modules, the runtime is enough. It is
+about half the size and starts three times faster:
+
+```js
+import { createGerbil } from 'gerbil-scheme/runtime';
+import fib from './fib.js';                            // see Compile below
+
+const gerbil = await createGerbil();
+const exports = await gerbil.import(fib);
+await exports.fib(30);                                 // 832040
+```
+
+Here `eval` takes plain Scheme, without Gerbil's macros or `import`. If a module imports
+others, `load` these first. To import `.ss` files directly, use
+[gerbil-loader](https://www.npmjs.com/package/gerbil-loader).
+
+The expander adds the macros, the core library and `import`, also to a Gerbil that is
+already running:
+
+```js
+import { addExpander } from 'gerbil-scheme/expander';
+await addExpander(gerbil);
+await gerbil.eval('(import :fib) (map fib [1 2 3])');  // [1, 1, 2]
+```
+
+## Compile
+
+Compiled code is much faster than `gerbil.eval`. `compile` compiles a Gerbil module and
+returns the source of a JavaScript module. Save it, as part of your build:
+
+```js
+const code = await gerbil.compile(`
+  (export fib)
+  (def (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))`, 'fib');
+fs.writeFileSync('fib.js', code);
+```
+
+Then load it, without the compiler. This doesn't need `eval`. It can be imported by the
+name of the module, with its macros.
+
+```js
+import fib from './fib.js';
+await gerbil.load(fib);
+await gerbil.eval('(import :fib) (fib 30)');           // 832040
+```
+
+With `package: my/app` in the module, it is `:my/app/fib`. To compile a module that imports
+others, load these first. The optimizer is on. `compile(code, name, { optimize: false })`
+is quicker.
+
+Gerbil's compiler makes Scheme, and the one in
+[gambit-scheme](https://www.npmjs.com/package/gambit-scheme) turns that into JavaScript.
+They are only loaded on the first call of `compile`.
+
+## Limits
+
+- It is large: 1.4 MB for the runtime and 1 MB for the expander, compressed. Starting it
+  takes about two seconds, or 0.6 for the runtime.
+- The standard library is in separate modules, one for each module of `:std`, such as
+  `gerbil-scheme/std/iter`. Import the ones you need and pass them to `gerbil.load` before
+  code that imports them runs; gerbil-loader does that for you. The modules that need C,
+  such as `:std/ffi` and processes, aren't there.
+- With a content security policy that forbids `eval`, Gerbil code still runs, but the
+  strings of JavaScript in the section above don't.
+- Vite and rollup warn about `eval`. It is never called: it keeps other minifiers from
+  spending minutes on code that is already minified.

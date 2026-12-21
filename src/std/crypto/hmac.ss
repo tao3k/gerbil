@@ -2,9 +2,13 @@
 ;;; (C) vyzo at hackzen.org
 ;;; libcrypto hmac
 
-(import :std/ffi
-        ./libcrypto
-        ./error)
+(import ./error)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi
+           ./libcrypto))
+  (,(compilation-target? js)
+   (import ./evp)))
 (export #t)
 
 ;; Compute HMAC over bytes[start:end], raising if OpenSSL cannot produce a digest.

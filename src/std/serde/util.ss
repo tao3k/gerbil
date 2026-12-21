@@ -26,6 +26,21 @@
       (raise-contract-violation load-class class-type-descriptor? name: name))
     (: klass :class)))
 
+;; these only exist in C
+(cond-expand
+  (,(compilation-target? C))
+  (,(compilation-target? js)
+   (def (##find-interned-symbol (str :- :string))
+     (:- (##inline-host-expression
+          "((table, name) => Object.hasOwn(table, name) ? table[name] : false)(@symbol_table@, @scm2host@(@1@))"
+          str)
+         (Maybe :symbol)))
+   (def (##find-interned-keyword (str :- :string))
+     (:- (##inline-host-expression
+          "((table, name) => Object.hasOwn(table, name) ? table[name] : false)(@keyword_table@, @scm2host@(@1@))"
+          str)
+         (Maybe :keyword)))))
+
 ;; a weak variant of symbol->string that does not inject
 ;; new entries to the symbol table
 (def (weak-string->symbol (str : :string))

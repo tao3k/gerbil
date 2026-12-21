@@ -1,8 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; OS File Control
-(import :std/ffi
-        ./error
+(import ./error
         ./device)
 (export #t)
 
@@ -26,111 +25,160 @@
          (flags   (fxior flags current)))
     (do-syscall (__fcntl2 fd F_SETFD flags))))
 
-(C-ffi-macrology)
-(C-include  "<unistd.h>"
-            "<fcntl.h>"
-            "<errno.h>")
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi)
+   (C-ffi-macrology)
+   (C-include  "<unistd.h>"
+               "<fcntl.h>"
+               "<errno.h>")
 
-(def-C-syscall (__fcntl1 (fd  :- :fixnum)
-                         (cmd :- :fixnum))
-  "fcntl(___arg1, ___arg2)")
+   (def-C-syscall (__fcntl1 (fd  :- :fixnum)
+                            (cmd :- :fixnum))
+     "fcntl(___arg1, ___arg2)")
 
-(def-C-syscall (__fcntl2 (fd  :- :fixnum)
-                         (cmd :- :fixnum)
-                         (arg :- :fixnum))
-  "fcntl(___arg1, ___arg2, ___arg3)")
+   (def-C-syscall (__fcntl2 (fd  :- :fixnum)
+                            (cmd :- :fixnum)
+                            (arg :- :fixnum))
+     "fcntl(___arg1, ___arg2, ___arg3)")
 
-(def-C-const*
-  F_GETFL
-  F_SETFL
-  F_GETFD
-  F_SETFD
-  F_DUPFD
-  FD_CLOEXEC
-  F_DUPFD_CLOEXEC
-  F_SETLK
-  F_SETLKW
-  F_GETLK
-  F_OFD_SETLK
-  F_OFD_SETLKW
-  F_OFD_GETLK
-  F_GETOWN
-  F_SETOWN
-  F_GETOWN_EX
-  F_SETOWN_EX
-  F_GETSIG
-  F_SETSIG
-  F_SETLEASE
-  F_GETLEASE
-  F_NOTIFY
-  F_SETPIPE_SZ
-  F_GETPIPE_SZ
-  F_ADD_SEALS
-  F_GET_SEALS
-  F_GET_RW_HINT
-  F_SET_RW_HINT
-  F_GET_FILE_RW_HINT
-  F_SET_FILE_RW_HINT
+   (def-C-const*
+     F_GETFL
+     F_SETFL
+     F_GETFD
+     F_SETFD
+     F_DUPFD
+     FD_CLOEXEC
+     F_DUPFD_CLOEXEC
+     F_SETLK
+     F_SETLKW
+     F_GETLK
+     F_OFD_SETLK
+     F_OFD_SETLKW
+     F_OFD_GETLK
+     F_GETOWN
+     F_SETOWN
+     F_GETOWN_EX
+     F_SETOWN_EX
+     F_GETSIG
+     F_SETSIG
+     F_SETLEASE
+     F_GETLEASE
+     F_NOTIFY
+     F_SETPIPE_SZ
+     F_GETPIPE_SZ
+     F_ADD_SEALS
+     F_GET_SEALS
+     F_GET_RW_HINT
+     F_SET_RW_HINT
+     F_GET_FILE_RW_HINT
+     F_SET_FILE_RW_HINT
 
-  F_RDLCK
-  F_WRLCK
-  F_UNLCK
+     F_RDLCK
+     F_WRLCK
+     F_UNLCK
 
-  F_OWNER_TID
-  F_OWNER_PID
-  F_OWNER_PGRP
+     F_OWNER_TID
+     F_OWNER_PID
+     F_OWNER_PGRP
 
-  DN_ACCESS
-  DN_MODIFY
-  DN_CREATE
-  DN_DELETE
-  DN_RENAME
-  DN_ATTRIB
+     DN_ACCESS
+     DN_MODIFY
+     DN_CREATE
+     DN_DELETE
+     DN_RENAME
+     DN_ATTRIB
 
-  F_SEAL_SEAL
-  F_SEAL_SHRINK
-  F_SEAL_GROW
-  F_SEAL_WRITE
-  F_SEAL_FUTURE_WRITE
+     F_SEAL_SEAL
+     F_SEAL_SHRINK
+     F_SEAL_GROW
+     F_SEAL_WRITE
+     F_SEAL_FUTURE_WRITE
 
-  RWH_WRITE_LIFE_NOT_SET
-  RWH_WRITE_LIFE_NONE
-  RWH_WRITE_LIFE_SHORT
-  RWH_WRITE_LIFE_MEDIUM
-  RWH_WRITE_LIFE_LONG
-  RWH_WRITE_LIFE_EXTREME
+     RWH_WRITE_LIFE_NOT_SET
+     RWH_WRITE_LIFE_NONE
+     RWH_WRITE_LIFE_SHORT
+     RWH_WRITE_LIFE_MEDIUM
+     RWH_WRITE_LIFE_LONG
+     RWH_WRITE_LIFE_EXTREME
 
-  O_APPEND
-  O_ASYNC
-  O_CLOEXEC
-  O_CREAT
-  O_DIRECT
-  O_DIRECTORY
-  O_DSYNC
-  O_EXCL
-  O_LARGEFILE
-  O_NOATIME
-  O_NOCTTY
-  O_NOFOLLOW
-  O_NONBLOCK
-  O_NDELAY
-  O_PATH
-  O_SYNC
-  O_TMPFILE
-  O_TRUNC
+     O_APPEND
+     O_ASYNC
+     O_CLOEXEC
+     O_CREAT
+     O_DIRECT
+     O_DIRECTORY
+     O_DSYNC
+     O_EXCL
+     O_LARGEFILE
+     O_NOATIME
+     O_NOCTTY
+     O_NOFOLLOW
+     O_NONBLOCK
+     O_NDELAY
+     O_PATH
+     O_SYNC
+     O_TMPFILE
+     O_TRUNC
 
-  S_IRWXU
-  S_IRUSR
-  S_IWUSR
-  S_IXUSR
-  S_IRWXG
-  S_IRGRP
-  S_IWGRP
-  S_IXGRP
-  S_IRWXO
-  S_IROTH
-  S_IWOTH
-  S_IXOTH
-  S_ISUID
-  S_ISGID
-  S_ISVTX)
+     S_IRWXU
+     S_IRUSR
+     S_IWUSR
+     S_IXUSR
+     S_IRWXG
+     S_IRGRP
+     S_IWGRP
+     S_IXGRP
+     S_IRWXO
+     S_IROTH
+     S_IWOTH
+     S_IXOTH
+     S_ISUID
+     S_ISGID
+     S_ISVTX))
+  (,(compilation-target? js)
+   ;; the numbers depend on the system; the flags that fs doesn't have do nothing
+   (defsyntax-case def-js-const* ()
+     ((_ const ...)
+      (with-syntax (((code ...)
+                     (map (lambda (const)
+                            (string-append "@host2scm@(@os_fs@?.constants?."
+                                           (symbol->string (stx-e const)) " ?? 0)"))
+                          #'(const ...))))
+        #'(begin (def const (##inline-host-expression code)) ...))))
+
+   (def-js-const*
+     O_APPEND
+     O_ASYNC
+     O_CLOEXEC
+     O_CREAT
+     O_DIRECT
+     O_DIRECTORY
+     O_DSYNC
+     O_EXCL
+     O_NOATIME
+     O_NOCTTY
+     O_NOFOLLOW
+     O_NONBLOCK
+     O_SYNC
+     O_TRUNC)
+
+   (def-consts
+     (S_IRWXU #o700) (S_IRUSR #o400) (S_IWUSR #o200) (S_IXUSR #o100)
+     (S_IRWXG #o070) (S_IRGRP #o040) (S_IWGRP #o020) (S_IXGRP #o010)
+     (S_IRWXO #o007) (S_IROTH #o004) (S_IWOTH #o002) (S_IXOTH #o001)
+     (S_ISUID #o4000) (S_ISGID #o2000) (S_ISVTX #o1000)
+     (F_GETFD 1) (F_SETFD 2) (F_GETFL 3) (F_SETFL 4)
+     (FD_CLOEXEC 1))
+
+   ;; fs doesn't block, and it has no descriptor flags to get or set
+   (def (__fcntl1 (fd  :- :fixnum)
+                  (cmd :- :fixnum))
+     => :fixnum
+     0)
+
+   (def (__fcntl2 (fd  :- :fixnum)
+                  (cmd :- :fixnum)
+                  (arg :- :fixnum))
+     => :fixnum
+     0)))

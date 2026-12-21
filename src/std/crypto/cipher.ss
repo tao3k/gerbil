@@ -2,11 +2,15 @@
 ;;; © vyzo
 ;;; libcrypto digests
 (import :std/error
-        :std/ffi
         :std/io
         :std/io/bio/cache
-        ./libcrypto
         ./error)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi
+           ./libcrypto))
+  (,(compilation-target? js)
+   (import ./evp)))
 (export #t)
 
 (defstruct Cipher
@@ -312,12 +316,18 @@
   ((_ name)
    (defcipher name #f #f)))
 
-(defcipher* aes 128 (ecb cbc cfb ofb ctr ccm gcm xts))
-(defcipher* aes 192 (ecb cbc cfb ofb ctr ccm gcm))
-(defcipher* aes 256 (ecb cbc cfb ofb ctr ccm gcm xts))
-(defcipher* camellia 128 (ecb cbc cfb ofb))
-(defcipher* camellia 192 (ecb cbc cfb ofb))
-(defcipher* camellia 256 (ecb cbc cfb ofb))
-(defcipher* cast5 (ecb cbc cfb ofb))
-(defcipher* bf (ecb cbc cfb ofb))
-(defcipher* rc4)
+(cond-expand
+  (,(compilation-target? C)
+   (defcipher* aes 128 (ecb cbc cfb ofb ctr ccm gcm xts))
+   (defcipher* aes 192 (ecb cbc cfb ofb ctr ccm gcm))
+   (defcipher* aes 256 (ecb cbc cfb ofb ctr ccm gcm xts))
+   (defcipher* camellia 128 (ecb cbc cfb ofb))
+   (defcipher* camellia 192 (ecb cbc cfb ofb))
+   (defcipher* camellia 256 (ecb cbc cfb ofb))
+   (defcipher* cast5 (ecb cbc cfb ofb))
+   (defcipher* bf (ecb cbc cfb ofb))
+   (defcipher* rc4))
+  (,(compilation-target? js)
+   (defcipher* aes 128 (ecb cbc cfb ofb ctr))
+   (defcipher* aes 192 (ecb cbc cfb ofb ctr))
+   (defcipher* aes 256 (ecb cbc cfb ofb ctr))))

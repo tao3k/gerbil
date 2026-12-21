@@ -2,12 +2,11 @@
 ;;; © vyzo
 ;;; OS advisory file locking
 (import :std/error
-        :std/ffi
         :std/time/timeout
         ./device
         ./error
         ./fcntl
-        (only-in ./file FileDevice O_RDONLY O_WRONLY))
+        (only-in ./file FileDevice O_RDONLY O_WRONLY __open-path))
 (export flock flock/block
         open-input-file/lock
         open-output-file/lock
@@ -106,7 +105,7 @@
             (else flags)))
          ;; Opening must not modify existing contents before we own the lock.
          (fd (do-syscall
-              (__open (string->c-string path) (fxand flags (fxnot O_TRUNC)) mode))))
+              (__open-path path (fxand flags (fxnot O_TRUNC)) mode))))
     (with-error (__close-fd fd)
       (cond-expand
         ((not linux)
@@ -117,25 +116,41 @@
         (do-syscall (__ftruncate-zero fd)))
       fd)))
 
-(C-ffi-macrology)
-(C-include "<errno.h>"
-           "<fcntl.h>"
-           "<sys/file.h>"
-           "<unistd.h>")
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi)
+   (C-ffi-macrology)
+   (C-include "<errno.h>"
+              "<fcntl.h>"
+              "<sys/file.h>"
+              "<unistd.h>")
 
-(def-C-syscall (__flock-syscall (fd :- :fixnum) (op :- :fixnum))
-  "flock(___arg1, ___arg2)")
+   (def-C-syscall (__flock-syscall (fd :- :fixnum) (op :- :fixnum))
+     "flock(___arg1, ___arg2)")
 
-(def-C-syscall (__open (path  :- :u8vector)
-                       (flags :- :fixnum)
-                       (mode  :- :fixnum))
-  "open(___arg1, ___arg2, ___arg3)")
+   (def-C-syscall (__ftruncate-zero (fd :- :fixnum))
+     "ftruncate(___arg1, 0)")
 
-(def-C-syscall (__ftruncate-zero (fd :- :fixnum))
-  "ftruncate(___arg1, 0)")
+   (def-C-const*
+     LOCK_SH
+     LOCK_EX
+     LOCK_UN
+     LOCK_NB))
+  (,(compilation-target? js)
+   (def LOCK_SH 1)
+   (def LOCK_EX 2)
+   (def LOCK_NB 4)
+   (def LOCK_UN 8)
 
-(def-C-const*
-  LOCK_SH
-  LOCK_EX
-  LOCK_UN
-  LOCK_NB)
+   ;; Only files in memory have locks, see fs.js: on a disk, other programs couldn't see them.
+   (def (__flock-syscall (fd :- :fixnum) (op :- :fixnum))
+     => :fixnum
+     (if (##inline-host-expression "@host2scm@(@os_fs@.flockSync !== undefined)")
+       (__flock-in-memory fd op)
+       (raise-context-error flock "javascript has no file locks on a disk" fd op)))
+
+   (def-js-syscall (__flock-in-memory (fd :- :fixnum) (op :- :fixnum))
+     "(fs.flockSync(@scm2host@(@1@), @scm2host@(@2@)), 0)")
+
+   (def-js-syscall (__ftruncate-zero (fd :- :fixnum))
+     "fs.ftruncateSync(@scm2host@(@1@), 0)")))

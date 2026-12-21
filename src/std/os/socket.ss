@@ -1,8 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; OS Socket Devices
-(import :std/ffi
-        :std/error
+(import :std/error
         ./error
         ./device
         ./fcntl
@@ -186,6 +185,9 @@
         (set! sock.local sa)
         sa)))))
 
+(cond-expand
+  (,(compilation-target? C)
+(import :std/ffi)
 (C-ffi-macrology)
 (C-include "<sys/types.h>"
            "<sys/socket.h>"
@@ -310,4 +312,107 @@
   SOCK_RDM
 
   SOCK_NONBLOCK
-  SOCK_CLOEXEC)
+  SOCK_CLOEXEC))
+
+  (,(compilation-target? js)
+   (def sockets
+     (##inline-host-expression
+      "@host2foreign@(@foreign2host@(@1@)(@foreign2host@(@2@), @os_fs@, @foreign2host@(@3@)))"
+      (include-js "socket.js") __devices (include-js "socket-proxy.js")))
+
+   ;; These return a negative error number like system calls. The arguments and the result are
+   ;; converted. When the result is a promise, only the current thread waits for it.
+   (defsyntax-case defsocket-calls ()
+     ((_ (proc name) ...)
+      (with-syntax (((code ...)
+                     (map (lambda (name)
+                            (string-append "@host2scm@((...args) => @foreign2host@(@1@)."
+                                           (stx-e name) "(...args))"))
+                          #'(name ...))))
+        #'(begin
+            (def proc (##inline-host-expression code sockets))
+            ...))))
+   (defsocket-calls
+     (js-socket-use-proxy "useProxy")
+     (js-socket-socket "socket")
+     (js-socket-bind "bind")
+     (__listen "listen")
+     (js-socket-accept "accept")
+     (js-socket-connect "connect")
+     (__shutdown "shutdown")
+     (js-socket-getname "getname")
+     (js-socket-lookup "lookup"))
+
+   ;; for browsers, see gerbil/js/socket-proxy
+   (def (use-proxy!)
+     (js-socket-use-proxy (getenv "GERBIL_SOCKET_PROXY" #f)
+                          (getenv "GERBIL_SOCKET_TOKEN" #f)))
+   (def (__socket domain type proto)
+     (use-proxy!)
+     (js-socket-socket domain type proto))
+
+   (def (__bind fd (sa : sockaddr))
+     (js-socket-bind fd sa.family sa.port sa.bytes))
+   (def (__connect fd (sa : sockaddr))
+     (js-socket-connect fd sa.family sa.port sa.bytes))
+
+   ;; set sa to the address, unless there is an error
+   (def (__getname fd which (sa : sockaddr))
+     (let (result (js-socket-getname fd which))
+       (cond
+        ((fixnum? result) result)
+        (else
+         (set! sa.family (vector-ref result 0))
+         (set! sa.port (vector-ref result 1))
+         (set! sa.bytes (vector-ref result 2))
+         0))))
+   (def (__getpeername fd sa)
+     (__getname fd "remote" sa))
+   (def (__getsockname fd sa)
+     (__getname fd "local" sa))
+
+   (def (__accept fd sa)
+     (let (fd (js-socket-accept fd))
+       (when (fx>= fd 0)
+         (__getname fd "remote" sa))
+       fd))
+   (def (__accept4 fd sa flags)
+     (__accept fd sa))
+
+   ;; These never wait. There are no flags.
+   (def (__send fd input start count flags)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).send(@scm2host@(@2@), @3@.@elems@, @scm2host@(@4@), @scm2host@(@5@)))"
+      sockets fd input start count))
+   (def (__recv fd output start count flags)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).recv(@scm2host@(@2@), @3@.@elems@, @scm2host@(@4@), @scm2host@(@5@)))"
+      sockets fd output start count))
+   (def (__sendto fd input start count flags (sa : sockaddr))
+     (let ((family sa.family) (port sa.port) (bytes sa.bytes))
+       (##inline-host-expression
+        "@host2scm@(@foreign2host@(@1@).sendto(@scm2host@(@2@), @3@.@elems@, @scm2host@(@4@), @scm2host@(@5@), @scm2host@(@6@), @scm2host@(@7@), @8@.@elems@))"
+        sockets fd input start count family port bytes)))
+   (def (__recvfrom fd output start count flags sa)
+     (let (result
+           (##inline-host-expression
+            "@host2scm@(@foreign2host@(@1@).recvfrom(@scm2host@(@2@), @3@.@elems@, @scm2host@(@4@), @scm2host@(@5@)))"
+            sockets fd output start count))
+       (when (fx>= result 0)
+         (__getname fd "sender" sa))
+       result))
+
+   ;; => a list of u8vectors, or a string for an error
+   (def (socket-lookup-host (host : :string))
+     (use-proxy!)
+     (let (result (js-socket-lookup host))
+       (if (vector? result)
+         (vector->list result)
+         result)))
+
+   ;; the numbers of linux; socket.js has them too
+   (def-consts
+     (SHUT_RD 0) (SHUT_WR 1) (SHUT_RDWR 2)
+     (AF_UNIX 1) (AF_LOCAL 1) (AF_INET 2) (AF_INET6 10)
+     (IPPROTO_IP 0) (IPPROTO_TCP 6) (IPPROTO_UDP 17) (IPPROTO_IPV6 41)
+     (SOCK_STREAM 1) (SOCK_DGRAM 2) (SOCK_NONBLOCK 2048) (SOCK_CLOEXEC 524288))))

@@ -1,50 +1,73 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
-;;; date procedures using libc FFI
-(import :std/error
-        :std/ffi)
+;;; date procedures using libc FFI, or Scheme where there is no libc
+(import :std/error)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi))
+  (,(compilation-target? js)
+   (import ./calendar)))
 (export current-date string->date date->string seconds->date date->seconds Date (rename: tm? Date?)
         Date-sec Date-min Date-hour
         Date-mday Date-mon Date-year
         Date-wday Date-yday Date-isdst)
 
-;; C preamble
-(C-ffi-macrology)
-(C-include "<time.h>")
+(cond-expand
+  (,(compilation-target? C)
+   ;; C preamble
+   (C-ffi-macrology)
+   (C-include "<time.h>")
 
-;; struct tm from libc
-(def-C-struct tm)
+   ;; struct tm from libc
+   (def-C-struct tm)
+
+   ;; field accessors for tm (exported with Date prefix)
+   (def-C-lambda (___tm-tm_sec (tm : scheme-object)) => int
+     "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_sec;")
+
+   (def-C-lambda (___tm-tm_min (tm : scheme-object)) => int
+     "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_min;")
+
+   (def-C-lambda (___tm-tm_hour (tm : scheme-object)) => int
+     "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_hour;")
+
+   (def-C-lambda (___tm-tm_mday (tm : scheme-object)) => int
+     "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_mday;")
+
+   (def-C-lambda (___tm-tm_mon (tm : scheme-object)) => int
+     "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_mon;")
+
+   (def-C-lambda (___tm-tm_year (tm : scheme-object)) => int
+     "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_year;")
+
+   (def-C-lambda (___tm-tm_wday (tm : scheme-object)) => int
+     "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_wday;")
+
+   (def-C-lambda (___tm-tm_yday (tm : scheme-object)) => int
+     "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_yday;")
+
+   (def-C-lambda (___tm-tm_isdst (tm : scheme-object)) => int
+     "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_isdst;"))
+  (,(compilation-target? js)
+   ;; the body is a vector, see ./calendar
+   (defstruct tm (body)
+     constructor: :init!)
+   (defmethod {:init! tm}
+     (lambda (self)
+       (set! (tm-body self) (make-tm-fields))))
+
+   (def (___tm-tm_sec tm) => :fixnum (:- (vector-ref tm 0) :fixnum))
+   (def (___tm-tm_min tm) => :fixnum (:- (vector-ref tm 1) :fixnum))
+   (def (___tm-tm_hour tm) => :fixnum (:- (vector-ref tm 2) :fixnum))
+   (def (___tm-tm_mday tm) => :fixnum (:- (vector-ref tm 3) :fixnum))
+   (def (___tm-tm_mon tm) => :fixnum (:- (vector-ref tm 4) :fixnum))
+   (def (___tm-tm_year tm) => :fixnum (:- (vector-ref tm 5) :fixnum))
+   (def (___tm-tm_wday tm) => :fixnum (:- (vector-ref tm 6) :fixnum))
+   (def (___tm-tm_yday tm) => :fixnum (:- (vector-ref tm 7) :fixnum))
+   (def (___tm-tm_isdst tm) => :fixnum (:- (vector-ref tm 8) :fixnum))))
 
 ;; Gerbil type alias: Date is tm
 (deftype Date tm)
-
-;; field accessors for tm (exported with Date prefix)
-(def-C-lambda (___tm-tm_sec (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_sec;")
-
-(def-C-lambda (___tm-tm_min (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_min;")
-
-(def-C-lambda (___tm-tm_hour (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_hour;")
-
-(def-C-lambda (___tm-tm_mday (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_mday;")
-
-(def-C-lambda (___tm-tm_mon (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_mon;")
-
-(def-C-lambda (___tm-tm_year (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_year;")
-
-(def-C-lambda (___tm-tm_wday (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_wday;")
-
-(def-C-lambda (___tm-tm_yday (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_yday;")
-
-(def-C-lambda (___tm-tm_isdst (tm : scheme-object)) => int
-  "___result = ___U8VECTOR_AS(struct tm*,___ARG1)->tm_isdst;")
 
 ;; Scheme field accessors (use Date type annotation, delegate to tm accessors)
 (def (Date-sec (d : Date))
@@ -83,26 +106,50 @@
   => :integer
   (___tm-tm_isdst d.body))
 
-;; C FFI primitives
-;; time(0) -> time_t (long)
-(def-C-lambda (___time) => long
-  "___result = time(0);")
+(cond-expand
+  (,(compilation-target? C)
+   ;; C FFI primitives
+   ;; time(0) -> time_t (long)
+   (def-C-lambda (___time) => long
+     "___result = time(0);")
 
-;; gmtime_r(time_t*, struct tm*) -> void
-(def-C-lambda (___gmtime-r (t : long) (tm : scheme-object)) => void
-  "gmtime_r((&___arg1), ((struct tm*)(U8_DATA(___arg2))));")
+   ;; gmtime_r(time_t*, struct tm*) -> void
+   (def-C-lambda (___gmtime-r (t : long) (tm : scheme-object)) => void
+     "gmtime_r((&___arg1), ((struct tm*)(U8_DATA(___arg2))));")
 
-;; strftime(char* buf, size_t, char* fmt, struct tm*) -> size_t
-(def-C-lambda (___strftime (buf : scheme-object) (len : long) (fmt : char-string) (tm : scheme-object)) => long
-  "___result = strftime((char*)(U8_DATA(___arg1)), ___arg2, ___arg3, ((struct tm*)(U8_DATA(___arg4))));")
+   ;; strftime(char* buf, size_t, char* fmt, struct tm*) -> size_t
+   (def-C-lambda (___strftime (buf : scheme-object) (len : long) (fmt : char-string) (tm : scheme-object)) => long
+     "___result = strftime((char*)(U8_DATA(___arg1)), ___arg2, ___arg3, ((struct tm*)(U8_DATA(___arg4))));")
 
-;; strptime(char* str, char* fmt, struct tm*) -> bytes consumed, or -1 on failure
-(def-C-lambda (___strptime (str : scheme-object) (fmt : char-string) (tm : scheme-object)) => long
-  "char *begin = (char*)(U8_DATA(___arg1)); char *end = strptime(begin, ___arg2, ((struct tm*)(U8_DATA(___arg3)))); ___result = end ? (long)(end - begin) : -1;")
+   ;; strptime(char* str, char* fmt, struct tm*) -> bytes consumed, or -1 on failure
+   (def-C-lambda (___strptime (str : scheme-object) (fmt : char-string) (tm : scheme-object)) => long
+     "char *begin = (char*)(U8_DATA(___arg1)); char *end = strptime(begin, ___arg2, ((struct tm*)(U8_DATA(___arg3)))); ___result = end ? (long)(end - begin) : -1;")
 
-;; timegm(struct tm*) -> time_t
-(def-C-lambda (___timegm (tm : scheme-object)) => long
-  "___result = timegm((struct tm*)(U8_DATA(___arg1)));")
+   ;; timegm(struct tm*) -> time_t
+   (def-C-lambda (___timegm (tm : scheme-object)) => long
+     "___result = timegm((struct tm*)(U8_DATA(___arg1)));"))
+  (,(compilation-target? js)
+   (def (___time)
+     (inexact->exact (floor (time->seconds (current-time)))))
+
+   (def ___gmtime-r gmtime!)
+
+   (def (___timegm tm) => :integer (:- (timegm tm) :integer))
+
+   (def (___strftime buf len fmt tm)
+     (let* ((bytes (string->utf8 (strftime fmt tm)))
+            (n (u8vector-length bytes)))
+       (if (fx< n len)
+         (begin (subu8vector-move! bytes 0 n buf 0) n)
+         0)))
+
+   ;; => bytes consumed, or -1 on failure
+   (def (___strptime bytes fmt tm)
+     (let* ((str (utf8->string bytes))
+            (end (strptime! str fmt tm)))
+       (if end
+         (u8vector-length (string->utf8 (substring str 0 end)))
+         -1)))))
 
 ;;; Public API
 

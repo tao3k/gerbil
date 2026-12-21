@@ -1,8 +1,12 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; libcrypto errors
-(import :std/error
-        ./libcrypto)
+(import :std/error)
+(cond-expand
+  (,(compilation-target? C)
+   (import ./libcrypto))
+  (,(compilation-target? js)
+   (import ./evp)))
 (export #t)
 
 (deferror-class LibCryptoError () libcrypto-error?

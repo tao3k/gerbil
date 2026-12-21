@@ -2,7 +2,8 @@
 ;;; © vyzo
 ;;; binary serialization tags
 (import :std/io/interface
-        :std/io/bio/api)
+        :std/io/bio/api
+        :std/vector/hvector)
 (export #t)
 
 ;; stream special
@@ -74,9 +75,8 @@
    f64vector-tag))
 
 (def (hvector-tag (v : :hvector)) => :fixnum
-  (let (st (##subtype v))
-    (:- (##vector-ref __hvector-tags (fx- st (##subtype '#s8())))
-        :fixnum)))
+  (:- (##vector-ref __hvector-tags (hvector-type-index v))
+      :fixnum))
 
 (def __hvector-length-procs
   (vector
@@ -92,11 +92,10 @@
    f64vector-length))
 
 (def (hvector-length (v : :hvector)) => :fixnum
-  (let (st (##subtype v))
-    (:- ((:- (##vector-ref __hvector-length-procs (fx- st (##subtype '#s8())))
-             :procedure)
-         v)
-        :fixnum)))
+  (:- ((:- (##vector-ref __hvector-length-procs (hvector-type-index v))
+           :procedure)
+       v)
+      :fixnum))
 
 (def __hvector-write-packed-procs
   (vector
@@ -112,6 +111,5 @@
    &BufferedWriter-write-f64))
 
 (def (hvector-write-packed-proc (v : :hvector)) => :procedure
-  (let (st (##subtype v))
-    (:- (##vector-ref __hvector-write-packed-procs (fx- st (##subtype '#s8())))
-        :procedure)))
+  (:- (##vector-ref __hvector-write-packed-procs (hvector-type-index v))
+      :procedure))

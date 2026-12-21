@@ -9,6 +9,7 @@
     "interactive"
     "dynamic"
     "error"
+    "js"
     "interface"
     "instance"
     "deprecation"
@@ -126,6 +127,7 @@
     "io/api"
     "io"
 
+    "vector/hvector"
     "serde/interface"
     "serde/util"
     "serde/scan"
@@ -142,6 +144,7 @@
     "format/format-string"
     "format/env"
     "format/ioutil"
+    "format/float"
     "format/writer"
     (gxc: "format/reader" ,@(include-gambit-sharp))
     "format/io"
@@ -156,6 +159,7 @@
     "time/timeout"
     "time/serde"
     "time/precise"
+    "time/calendar"
     (gxc: "time/date" "-cc-options" "-D _GNU_SOURCE")
     "time/duration"
 
@@ -219,6 +223,7 @@
     (gxc: "crypto/libcrypto"
           "-cc-options" ,(append-options (cppflags "libcrypto" "") "-Wno-discarded-qualifiers" "-Wno-deprecated-declarations" "-Wno-implicit-function-declaration")
           "-ld-options" ,(ldflags "libcrypto" "-lcrypto"))
+    "crypto/evp"
     "crypto/error"
     "crypto/random"
     "crypto/digest"

@@ -1,0 +1,25 @@
+{
+  "name": "gambit-loader",
+  "version": "0.2.0",
+  "description": "Import Gambit Scheme files in webpack, rspack, vite and rollup",
+  "keywords": ["gambit", "scheme", "lisp", "webpack", "loader", "vite-plugin", "rollup-plugin"],
+  "homepage": "https://gambitscheme.org",
+  "bugs": "https://github.com/gambit/gambit/issues",
+  "repository": { "type": "git", "url": "git+https://github.com/gambit/gambit.git" },
+  "license": "LGPL-2.1-only OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "engines": { "node": ">=20" },
+  "files": ["dist"],
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./vite": { "types": "./dist/vite.d.ts", "default": "./dist/vite.js" },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "rm -rf dist && cp -R src dist && cp ../gambit-scheme/LICENSE* .",
+    "test": "node test/test.mjs"
+  },
+  "peerDependencies": { "gambit-scheme": "workspace:^" },
+  "devDependencies": { "gambit-scheme": "workspace:*" }
+}

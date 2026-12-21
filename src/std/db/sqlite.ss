@@ -1,14 +1,18 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; SQLite3 DB driver wrapper
-(import :std/ffi
-        :std/error
+(import :std/error
         :std/interface
         :std/io/interface
         :std/iter
         ./interface
         ./query
         ./sqlite-driver)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi))
+  (,(compilation-target? js)
+   (import (only-in :std/crypto/evp check-pointer))))
 (export sqlite-open)
 
 (defstruct sqlite-pointer

@@ -5,8 +5,12 @@
 (import :std/error
         :std/io
         :std/io/bio/buffer
-        :std/string/utf8
-        :std/ffi)
+        :std/string/utf8)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi))
+  (,(compilation-target? js)
+   (import :std/vector/u8vector)))
 
 ;; reader/writer extensions automatically exported
 (export marshal-protobuf unmarshal-protobuf)
@@ -297,6 +301,8 @@
       (flonum->bytes! x bytes)
       (buf.write bytes))))
 
+(cond-expand
+  (,(compilation-target? C)
 (C-ffi-macrology)
 (C-declare #<<END-C
 static float ffi_pbio_read_float_bytes (___SCMOBJ bytes)
@@ -328,4 +334,13 @@ END-C
 (def-C-lambda bytes->double (scheme-object) double
   "ffi_pbio_read_double_bytes")
 (def-C-lambda double->bytes! (double scheme-object) void
-  "ffi_pbio_write_double_bytes")
+  "ffi_pbio_write_double_bytes"))
+  (,(compilation-target? js)
+   (def (bytes->float bytes)
+     (&u8vector-float-ref/native bytes 0))
+   (def (float->bytes! val bytes)
+     (&u8vector-float-set!/native bytes 0 val))
+   (def (bytes->double bytes)
+     (&u8vector-double-ref/native bytes 0))
+   (def (double->bytes! val bytes)
+     (&u8vector-double-set!/native bytes 0 val))))

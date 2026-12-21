@@ -1,12 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; libssl FFI
-(export (except-out #t EVP_PKEY? def-ssl-call
-                    __ssl-connect __ssl-accept __ssl-read __ssl-write
-                    __ssl-shutdown __ssl-set-host __ssl-set-fd))
-(import :std/ffi
-        (runtime: :std/crypto/libcrypto))
-
 (def SSL_ERROR_WANT_READ  #\r)
 (def SSL_ERROR_WANT_WRITE #\w)
 
@@ -17,6 +11,13 @@
                               (min-protocol-version TLS1_2_VERSION))
   (make-server-ssl-context/v cert-path key-path min-protocol-version))
 
+(cond-expand
+  (,(compilation-target? C)
+(export (except-out #t EVP_PKEY? def-ssl-call
+                    __ssl-connect __ssl-accept __ssl-read __ssl-write
+                    __ssl-shutdown __ssl-set-host __ssl-set-fd))
+(import :std/ffi
+        (runtime: :std/crypto/libcrypto))
 
 (C-ffi-macrology)
 (C-include "<arpa/inet.h>"
@@ -607,4 +608,151 @@ END-C
 (def-C-lambda X509_get_pubkey (X509*) EVP_PKEY*)
 (def-C-lambda X509_get_common_name (X509*) UTF-8-string "ffi_X509_get_common_name")
 (def-C-lambda X509_get_san_uris (X509*) char-string "ffi_X509_get_san_uris")
-(def-C-lambda X509_read (char-string) X509* "ffi_X509_read")
+(def-C-lambda X509_read (char-string) X509* "ffi_X509_read"))
+
+  (,(compilation-target? js)
+   (export #t)
+   (import (only-in :std/os/socket sockets)
+           (only-in :std/misc/ports read-all-as-u8vector))
+
+   (def TLS1_VERSION #x301)
+   (def TLS1_1_VERSION #x302)
+   (def TLS1_2_VERSION #x303)
+   (def TLS1_3_VERSION #x304)
+
+   (def tls
+     (##inline-host-expression
+      "@host2foreign@(@foreign2host@(@1@)(@foreign2host@(@2@)))"
+      (include-js "libssl.js") sockets))
+
+   (defrules defpredicates ()
+     ((_ (proc property) ...)
+      (begin
+        (def (proc obj)
+          (##inline-host-expression
+           "@host2scm@(@1@ instanceof @Foreign@ && @foreign2host@(@1@)?.[@scm2host@(@2@)] !== undefined)"
+           obj property))
+        ...)))
+   (defpredicates
+     (SSL_CTX? "context")
+     (SSL? "ssl")
+     (X509? "validTo"))
+
+   ;; the contents of a file, or of a list of files
+   (def (read-files path)
+     (if (list? path)
+       (map read-files path)
+       (call-with-input-file path (cut read-all-as-u8vector <>))))
+   ;; => #f for an error, with the message in stderr, like the functions in C
+   (defrule (with-files ((name path) ...) body ...)
+     (with-catch
+      (lambda (exn)
+        (display-exception exn (current-error-port))
+        #f)
+      (lambda ()
+        (let ((name (read-files path)) ...)
+          body ...))))
+
+   ;; Contexts. These return #f for an error.
+   (def (make-client-ssl-context/v version)
+     (##inline-host-expression
+      "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).client(@scm2host@(@2@), true))"
+      tls version))
+   (def (make-insecure-client-ssl-context)
+     (##inline-host-expression
+      "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).client(undefined, false))"
+      tls))
+   (def (make-server-ssl-context/v cert-path key-path version)
+     (with-files ((cert cert-path) (key key-path))
+       (##inline-host-expression
+        "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).server(@2@.@elems@, @3@.@elems@, @scm2host@(@4@)))"
+        tls cert key version)))
+   (def (make-actor-tls-context caroot ca-file ca-path cert-chain-path key-path)
+     (with-files ((root caroot)
+                  (cert cert-chain-path)
+                  (key key-path)
+                  (more (append (if ca-file [ca-file] [])
+                                (if ca-path
+                                  (map (cut path-expand <> ca-path) (directory-files ca-path))
+                                  []))))
+       (let (ca (u8vector-concatenate [root more ...]))
+         (##inline-host-expression
+          "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).actor(@2@.@elems@, @3@.@elems@, @4@.@elems@))"
+          tls ca cert key))))
+   (def (make-self-signed-tls-context key hostname)
+     (##inline-host-expression
+      "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).selfSigned(@foreign2host@(@2@), @scm2host@(@3@)))"
+      tls key hostname))
+
+   ;; => a number above 0, SSL_ERROR_WANT_READ, or [result code message] for an error
+   (def (tls-result result)
+     (cond
+      ((vector? result) (vector->list result))
+      ((eqv? result -1) SSL_ERROR_WANT_READ)
+      (else result)))
+
+   ;; The calls take the socket's diagnostic buffer, as in C, but fill nothing in:
+   ;; an error comes back as [result code message] itself.
+   (def (make-ssl-diagnostic-buffer)
+     (make-s64vector 3 0))
+
+   (def (SSL_new context)
+     (##inline-host-expression
+      "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).make(@foreign2host@(@2@)))"
+      tls context))
+   (def (SSL_set_fd ssl fd (detail #f))
+     (##inline-host-expression
+      "(@foreign2host@(@1@).fd = @scm2host@(@2@), @host2scm@(1))" ssl fd))
+   (def (SSL_set_host ssl host (detail #f))
+     (##inline-host-expression
+      "(@foreign2host@(@1@).host = @scm2host@(@2@), @host2scm@(1))" ssl host))
+   (def (SSL_connect ssl (detail #f))
+     (tls-result (##inline-host-expression
+       "@host2scm@(@foreign2host@(@1@).connect(@foreign2host@(@2@)))"
+       tls ssl)))
+   (def (SSL_accept ssl (detail #f))
+     (tls-result (##inline-host-expression
+       "@host2scm@(@foreign2host@(@1@).accept(@foreign2host@(@2@)))"
+       tls ssl)))
+   (def (SSL_read ssl output start end (detail #f))
+     (tls-result (##inline-host-expression
+       "@host2scm@(@foreign2host@(@1@).read(@foreign2host@(@2@), @3@.@elems@, @scm2host@(@4@), @scm2host@(@5@)))"
+       tls ssl output start end)))
+   (def (SSL_write ssl input start end (detail #f))
+     (tls-result (##inline-host-expression
+       "@host2scm@(@foreign2host@(@1@).write(@foreign2host@(@2@), @3@.@elems@, @scm2host@(@4@), @scm2host@(@5@)))"
+       tls ssl input start end)))
+   (def (SSL_shutdown ssl (detail #f))
+     (tls-result (##inline-host-expression
+       "@host2scm@(@foreign2host@(@1@).shutdown(@foreign2host@(@2@)))"
+       tls ssl)))
+
+   ;; like SSL_ERROR_SYSCALL in C
+   (def (SSL_error_is_local code last)
+     (eqv? code 5))
+   (def (ERR_error_string last)
+     (if (string? last) last (number->string last)))
+
+   ;; Certificates
+   (def (SSL_get_peer_certificate ssl)
+     (##inline-host-expression
+      "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).certificate(@foreign2host@(@2@)))"
+      tls ssl))
+   (def (X509_read path)
+     (with-files ((bytes path))
+       (##inline-host-expression
+        "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).readCertificate(@2@.@elems@))"
+        tls bytes)))
+   (def (X509_get_common_name cert)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).commonName(@foreign2host@(@2@)) ?? false)"
+      tls cert))
+   (def (X509_get_san_uris cert)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).uris(@foreign2host@(@2@)) ?? false)"
+      tls cert))
+   ;; a key for crypto/evp. Only Ed25519 keys have their bytes.
+   (def (X509_get_pubkey cert)
+     (##inline-host-expression
+      "@host2foreign@({ public: @foreign2host@(@1@).publicKey(@foreign2host@(@2@)) })"
+      tls cert))))

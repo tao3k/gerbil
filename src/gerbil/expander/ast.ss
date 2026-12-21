@@ -90,7 +90,7 @@ namespace: #f
   (__AST-e e))
 
 (def (__pp-syntax stx)
-  (pp (__AST->datum stx)))
+  (pp (__AST->datum stx) (current-output-port)))
 
 (def source-location?
   ##locat?)

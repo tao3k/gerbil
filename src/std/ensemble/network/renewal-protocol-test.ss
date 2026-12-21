@@ -1416,6 +1416,9 @@
                    (check round.failed? => #f)
                    (check round.installed? => #t)
                    (check entry.cancelled? => #f)
+                   ;; the ACK may arrive after its sender has released it
+                   (renewal-wait! (lambda () (= (Stream-expire finished) target))
+                                  (+ (##current-time-point) 2))
                    (check (Stream-expire finished) => target)
                    (check (Reader-read (Stream-reader unread) buffer 0 4 4) => 4)
                    (check buffer => #u8(1 3 5 7))

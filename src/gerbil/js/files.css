@@ -1,0 +1,104 @@
+/* the file menu of the editor; see files.js */
+
+div.g-tab-group > ul:first-child > li > div > div.g-dropdown-menu {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+div.g-tab-group > ul:first-child > li > div > div.g-dropdown-menu:has(> .gerbil-files) {
+  width: 320px;
+  overflow: hidden;
+  border-radius: var(--g-radius);
+}
+
+.gerbil-files {
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
+  font: 13px/1.5 system-ui, sans-serif;
+}
+
+.gerbil-files-header {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.gerbil-files-header input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  font: 13px var(--g-code-font);
+  border: 1px solid var(--g-border-color);
+  border-radius: 4px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.gerbil-files-header button {
+  padding: 2px 10px;
+  font: inherit;
+  color: white;
+  background: hsl(220, 80%, 50%);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.gerbil-files-header button:hover {
+  background: hsl(220, 80%, 42%);
+}
+
+.gerbil-files-tree {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  outline: none;
+}
+
+.gerbil-files-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 8px 1px 0;
+  cursor: pointer;
+}
+
+.gerbil-files-row:hover {
+  background: #ececec;
+}
+
+.gerbil-files-row[data-current] {
+  background: hsl(220, 100%, 92%);
+}
+
+.gerbil-files-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gerbil-files-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: #94a3b8;
+  --file: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M4 1h5v4h4v10H4zM10 1l3 3h-3z"/></svg>');
+  --folder: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 3h5l2 2h7v9H1z"/></svg>');
+  --folder-open: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 3h5l2 2h5v2H4l-2 5H1zM5 8h11l-3 6H2z"/></svg>');
+  -webkit-mask: var(--file) center / contain no-repeat;
+  mask: var(--file) center / contain no-repeat;
+}
+
+.gerbil-files-row[data-dir] > .gerbil-files-icon {
+  background: #f59e0b;
+  -webkit-mask-image: var(--folder);
+  mask-image: var(--folder);
+}
+
+.gerbil-files-row[data-open] > .gerbil-files-icon {
+  -webkit-mask-image: var(--folder-open);
+  mask-image: var(--folder-open);
+}

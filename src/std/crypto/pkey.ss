@@ -2,9 +2,13 @@
 ;;; © fare, vyzo
 ;;; libcrypto public key signatures
 (import :std/error
-        :std/ffi
-        ./libcrypto
         ./error)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi
+           ./libcrypto))
+  (,(compilation-target? js)
+   (import ./evp)))
 (export #t)
 
 (defstruct PrivKey

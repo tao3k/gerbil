@@ -85,3 +85,7 @@ For `gxi` usage with arguments, use `./run.sh gxi arg ...`.
 ## Working with the stdlib
 
 See the stdlib [AGENTS.md](src/std/AGENTS.md) for instructions.
+
+## Working with Gerbil in JavaScript
+
+See the js [AGENTS.md](src/gerbil/js/AGENTS.md) for instructions.

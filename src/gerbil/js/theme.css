@@ -1,0 +1,92 @@
+/* The dark colour scheme of the repl: html[data-theme=dark], which index.html sets from the
+   system, from ?theme=dark, or from the page that embeds the repl. It comes after UI.css,
+   files.css and network.css, and only changes colours. */
+
+html[data-theme=dark] {
+  color-scheme: dark;
+}
+
+html[data-theme=dark] body {
+  color: #e2e8f0;
+  background: #020617;
+  --g-attention-color: #1c1917;
+  --g-attention-background: hsl(38, 92%, 55%);
+  --g-attention-hover-background: hsl(38, 92%, 62%);
+  --g-background: #0b1120;
+  --g-border-color: #334155;
+  --g-tab-color: #e2e8f0;
+  --g-tab-color-deactivated: #64748b;
+  --g-tab-background-deactivated: #0f172a;
+  --g-tab-color-hover: #f8fafc;
+  --g-tab-background-hover: #1e293b;
+  --g-btn-color: #475569;
+  --g-btn-deactivated-background-color: #1e293b;
+  --g-btn-separator-color: #334155;
+  --g-dropdown-menu-background: #1e293b;
+  --g-scrollbar-color: #475569;
+  --g-matching-bracket-background: #334155;
+  --g-highlight-color: #854d0e;
+}
+
+/* the loading screen of index.html */
+html[data-theme=dark] #loading { background: #020617; color: #cbd5e1; }
+html[data-theme=dark] #loading .spinner { border-color: #1e293b; border-top-color: #f59e0b; }
+
+/* UI.css */
+html[data-theme=dark] div.g-tab-group > ul:first-child > li > div > div.g-dropdown-menu > div[data-g-dropdown-menu-selectable]:hover { background: #334155; }
+html[data-theme=dark] div.g-tab-group > ul:first-child > li > div > div.g-dropdown-menu > hr { background-color: #334155; }
+html[data-theme=dark] .g-ui kbd { color: #0f172a; background-color: #cbd5e1; }
+html[data-theme=dark] .g-code-example { background-color: #0f172a; }
+html[data-theme=dark] .g-ui button { background: #1e293b; color: #e2e8f0; }
+html[data-theme=dark] .g-ui button:not(:disabled):hover { background: #334155; }
+html[data-theme=dark] .g-extra { border-color: #1e293b; }
+html[data-theme=dark] .g-extra-header { background-color: #0f172a; }
+html[data-theme=dark] .g-extra-header > button:disabled { color: #64748b; }
+
+/* CodeMirror 5, its default theme, which the console and the editors use */
+html[data-theme=dark] .CodeMirror { color: #e2e8f0; }
+html[data-theme=dark] .CodeMirror-cursor { border-left-color: #f8fafc; }
+html[data-theme=dark] .CodeMirror-gutters { background: #0f172a; border-right-color: #1e293b; }
+html[data-theme=dark] .CodeMirror-linenumber { color: #64748b; }
+html[data-theme=dark] .CodeMirror-selected { background: #334155; }
+html[data-theme=dark] .CodeMirror-focused .CodeMirror-selected { background: #3b4a63; }
+html[data-theme=dark] .CodeMirror-line::selection,
+html[data-theme=dark] .CodeMirror-line > span::selection,
+html[data-theme=dark] .CodeMirror-line > span > span::selection { background: #3b4a63; }
+html[data-theme=dark] .cm-s-default .cm-keyword { color: #c4b5fd; }
+html[data-theme=dark] .cm-s-default .cm-atom { color: #93c5fd; }
+html[data-theme=dark] .cm-s-default .cm-number { color: #86efac; }
+html[data-theme=dark] .cm-s-default .cm-def { color: #7dd3fc; }
+html[data-theme=dark] .cm-s-default .cm-variable-2 { color: #67e8f9; }
+html[data-theme=dark] .cm-s-default .cm-variable-3,
+html[data-theme=dark] .cm-s-default .cm-type { color: #5eead4; }
+html[data-theme=dark] .cm-s-default .cm-comment { color: #d6a35c; }
+html[data-theme=dark] .cm-s-default .cm-string { color: #fca5a5; }
+html[data-theme=dark] .cm-s-default .cm-string-2 { color: #fdba74; }
+html[data-theme=dark] .cm-s-default .cm-meta,
+html[data-theme=dark] .cm-s-default .cm-qualifier { color: #94a3b8; }
+html[data-theme=dark] .cm-s-default .cm-builtin { color: #d8b4fe; }
+html[data-theme=dark] .cm-s-default .cm-bracket { color: #cbd5e1; }
+html[data-theme=dark] .cm-s-default .cm-tag { color: #86efac; }
+html[data-theme=dark] .cm-s-default .cm-attribute { color: #93c5fd; }
+html[data-theme=dark] .cm-s-default .cm-link { color: #93c5fd; }
+html[data-theme=dark] .cm-s-default .cm-error,
+html[data-theme=dark] .cm-negative,
+html[data-theme=dark] .cm-invalidchar { color: #f87171; }
+html[data-theme=dark] .cm-positive { color: #4ade80; }
+html[data-theme=dark] div.CodeMirror span.CodeMirror-matchingbracket { color: #4ade80; }
+html[data-theme=dark] div.CodeMirror span.CodeMirror-nonmatchingbracket { color: #f87171; }
+
+/* files.css */
+html[data-theme=dark] .gerbil-files-header { border-bottom-color: #1e293b; }
+html[data-theme=dark] .gerbil-files-header input,
+html[data-theme=dark] .gerbil-network input:not([type=checkbox]) { color: #e2e8f0; background: #0f172a; }
+html[data-theme=dark] .gerbil-files-row:hover { background: #1e293b; }
+html[data-theme=dark] .gerbil-files-row[data-current] { background: #1e3a5f; }
+
+/* network.css */
+html[data-theme=dark] .gerbil-network { color: #e2e8f0; background: #0f172a; }
+html[data-theme=dark] .gerbil-network::backdrop { background: rgb(0 0 0 / 60%); }
+html[data-theme=dark] .gerbil-network [data-state=good] { color: #4ade80; }
+html[data-theme=dark] .gerbil-network [data-state=bad] { color: #f87171; }
+html[data-theme=dark] .gerbil-network button { color: #e2e8f0; background: #1e293b; }

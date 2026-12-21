@@ -4,7 +4,6 @@
 (export #t)
 (import :std/error
         :std/interface
-        :std/ffi
         :std/io/interface
         :std/io/socket/types
         :std/io/socket/server
@@ -19,6 +18,11 @@
         ./libssl
         ./error
         ./socket)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi))
+  (,(compilation-target? js)
+   (import (only-in :std/crypto/evp check-pointer))))
 
 (def (ssl-listen (addr :  InetAddress)
                  (ctx  :~ SSL_CTX? :- :foreign)

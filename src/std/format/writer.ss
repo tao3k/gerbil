@@ -8,6 +8,7 @@
         :std/io/bio/cache
         :std/serde/interface
         :std/serde/serialize
+        :std/vector/hvector
         :std/iter
         ./env
         ./ascii
@@ -72,11 +73,30 @@
                   (or width 0)
                   (+ (or precision 6) int-part-reserve))))
        (buffer-cache.get (+ buflen 1))))
+   ;; gambit sets the x87 fpu to double precision, but the printf of musl calculates
+   ;; with long double: without extended precision, it prints wrong digits
+   (C-declare #<<END-C
+static int ffi_print_float (char *buf, size_t len, const char *fmt, double num)
+{
+ int r;
+#if defined (__GNUC__) && (defined (__x86_64__) || defined (__i386__))
+ unsigned short cw, default_cw = 0x37f; /* extended precision */
+ __asm__ __volatile__ ("fnstcw %0" : "=m" (cw));
+ __asm__ __volatile__ ("fldcw %0" : : "m" (default_cw));
+#endif
+ r = snprintf (buf, len, fmt, num);
+#if defined (__GNUC__) && (defined (__x86_64__) || defined (__i386__))
+ __asm__ __volatile__ ("fldcw %0" : : "m" (cw));
+#endif
+ return r;
+}
+END-C
+   )
    (def-C (__print-float (output-buf  :- :u8vector)
                          (fmt-buf     :- :u8vector)
                          (float       :- :flonum))
      => :fixnum
-     "snprintf((char*)___arg1, ___U8VECTORSIZE(___ARG1), (char*) ___arg2, ___arg3)")
+     "ffi_print_float((char*)___arg1, ___U8VECTORSIZE(___ARG1), (char*) ___arg2, ___arg3)")
    (defwriter-ext (format-float writer (num : :flonum) flags width precision (flonum-repr :- :fixnum))
      (let* ((fmt-buf (buffer-cache-get-float-format-buffer flags width precision flonum-repr))
             (str-buf (buffer-cache-get-float-output-buffer flags width precision flonum-repr))
@@ -94,10 +114,11 @@
            (release!)
            (raise-io-error format-flonum "failed to format float"
                            num flags width precision flonum-repr buflen wr))))))
-  (else
+  (,(compilation-target? js)
+   (import ./float)
    (defwriter-ext (format-float writer (num : :flonum) flags width precision (flonum-repr :- :fixnum))
-     (writer.write-string-utf8 (number->string num)))
-   (syntax-error "unsupported target")))
+     (writer.write-string-utf8
+      (format-flonum num flags width precision (integer->char flonum-repr))))))
 
 (def __hvector-prefixes
   (vector
@@ -113,9 +134,8 @@
    (@string->utf8 "f64")))
 
 (def (hvector-prefix (v : :hvector)) => :u8vector
-  (let (st (##subtype v))
-    (:- (##vector-ref __hvector-prefixes (fx- st (##subtype '#s8())))
-        :u8vector)))
+  (:- (##vector-ref __hvector-prefixes (hvector-type-index v))
+      :u8vector))
 
 (implement WriteTraits FormatEnv
   (write-delimiter

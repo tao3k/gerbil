@@ -4,7 +4,6 @@
 
 (import ;;(for-syntax :std/stxutil)
         :std/error
-        :std/ffi
         :std/number/misc
         :std/encoding/hex)
 (export
@@ -590,49 +589,93 @@
 (defalias bytevector-init! u8vector-init!)
 
 
-;;; FFI
-(C-ffi-macrology)
-(C-include "<stdint.h>")
+;;; native byte order
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi)
+   (C-ffi-macrology)
+   (C-include "<stdint.h>")
 
-(def-C-const __LITTLE_ENDIAN)
-(def native-endianness (if (zero? __LITTLE_ENDIAN) 'big 'little))
+   (def-C-const __LITTLE_ENDIAN)
+   (def native-endianness (if (zero? __LITTLE_ENDIAN) 'big 'little))
 
-(def-C-lambda &u8vector-u16-ref/native (scheme-object int) unsigned-int16
-  "uint16_t res = *(uint16_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-u16-set!/native (scheme-object int unsigned-int16) void
-  "*(uint16_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
-(def-C-lambda &u8vector-s16-ref/native (scheme-object int) int16
-  "int16_t res = *(int16_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-s16-set!/native (scheme-object int int16) void
-  "*(int16_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+   (def-C-lambda &u8vector-u16-ref/native (scheme-object int) unsigned-int16
+     "uint16_t res = *(uint16_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+   (def-C-lambda &u8vector-u16-set!/native (scheme-object int unsigned-int16) void
+     "*(uint16_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+   (def-C-lambda &u8vector-s16-ref/native (scheme-object int) int16
+     "int16_t res = *(int16_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+   (def-C-lambda &u8vector-s16-set!/native (scheme-object int int16) void
+     "*(int16_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
 
-(def-C-lambda &u8vector-u32-ref/native (scheme-object int) unsigned-int32
-  "uint32_t res = *(uint32_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-u32-set!/native (scheme-object int unsigned-int32) void
-  "*(uint32_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
-(def-C-lambda &u8vector-s32-ref/native (scheme-object int) int32
-  "int32_t res = *(int32_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-s32-set!/native (scheme-object int int32) void
-  "*(int32_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+   (def-C-lambda &u8vector-u32-ref/native (scheme-object int) unsigned-int32
+     "uint32_t res = *(uint32_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+   (def-C-lambda &u8vector-u32-set!/native (scheme-object int unsigned-int32) void
+     "*(uint32_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+   (def-C-lambda &u8vector-s32-ref/native (scheme-object int) int32
+     "int32_t res = *(int32_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+   (def-C-lambda &u8vector-s32-set!/native (scheme-object int int32) void
+     "*(int32_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
 
-(def-C-lambda &u8vector-u64-ref/native (scheme-object int) unsigned-int64
-  "uint64_t res = *(uint64_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-u64-set!/native (scheme-object int unsigned-int64) void
-  "*(uint64_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
-(def-C-lambda &u8vector-s64-ref/native (scheme-object int) int64
-  "int64_t res = *(int64_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-s64-set!/native (scheme-object int int64) void
-  "*(int64_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+   (def-C-lambda &u8vector-u64-ref/native (scheme-object int) unsigned-int64
+     "uint64_t res = *(uint64_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+   (def-C-lambda &u8vector-u64-set!/native (scheme-object int unsigned-int64) void
+     "*(uint64_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+   (def-C-lambda &u8vector-s64-ref/native (scheme-object int) int64
+     "int64_t res = *(int64_t*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+   (def-C-lambda &u8vector-s64-set!/native (scheme-object int int64) void
+     "*(int64_t*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
 
-(def-C-lambda &u8vector-float-ref/native (scheme-object int) float
-  "float res = *(float*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-float-set!/native (scheme-object int float) void
-  "*(float*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+   (def-C-lambda &u8vector-float-ref/native (scheme-object int) float
+     "float res = *(float*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+   (def-C-lambda &u8vector-float-set!/native (scheme-object int float) void
+     "*(float*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
 
-(def-C-lambda &u8vector-double-ref/native (scheme-object int) double
-  "double res = *(double*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
-(def-C-lambda &u8vector-double-set!/native (scheme-object int double) void
-  "*(double*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;")
+   (def-C-lambda &u8vector-double-ref/native (scheme-object int) double
+     "double res = *(double*)(U8_DATA(___arg1) + ___arg2); ___return(res);")
+   (def-C-lambda &u8vector-double-set!/native (scheme-object int double) void
+     "*(double*)(U8_DATA(___arg1) + ___arg2) = ___arg3; ___return;"))
+  (,(compilation-target? js)
+   ;; there is no native byte order in javascript, so it is always little
+   (def native-endianness 'little)
+
+   (defrules def-native-int ()
+     ((_ (native-ref native-set! size ref set) ...)
+      (begin
+        (begin
+          (def (native-ref v k) (ref v k size))
+          (def (native-set! v k n) (set v k n size)))
+        ...)))
+   (def-native-int
+     (&u8vector-u16-ref/native &u8vector-u16-set!/native 2
+      &u8vector-uint-ref/le &u8vector-uint-set!/le)
+     (&u8vector-s16-ref/native &u8vector-s16-set!/native 2
+      &u8vector-sint-ref/le &u8vector-sint-set!/le)
+     (&u8vector-u32-ref/native &u8vector-u32-set!/native 4
+      &u8vector-uint-ref/le &u8vector-uint-set!/le)
+     (&u8vector-s32-ref/native &u8vector-s32-set!/native 4
+      &u8vector-sint-ref/le &u8vector-sint-set!/le)
+     (&u8vector-u64-ref/native &u8vector-u64-set!/native 8
+      &u8vector-uint-ref/le &u8vector-uint-set!/le)
+     (&u8vector-s64-ref/native &u8vector-s64-set!/native 8
+      &u8vector-sint-ref/le &u8vector-sint-set!/le))
+
+   (def (&u8vector-float-ref/native v k)
+     (##inline-host-expression
+      "new @Flonum@(new DataView(@1@.@elems@.buffer, @1@.@elems@.byteOffset).getFloat32(@scm2host@(@2@), true))"
+      v k))
+   (def (&u8vector-float-set!/native v k x)
+     (##inline-host-statement
+      "new DataView(@1@.@elems@.buffer, @1@.@elems@.byteOffset).setFloat32(@scm2host@(@2@), @scm2host@(@3@), true);"
+      v k x))
+   (def (&u8vector-double-ref/native v k)
+     (##inline-host-expression
+      "new @Flonum@(new DataView(@1@.@elems@.buffer, @1@.@elems@.byteOffset).getFloat64(@scm2host@(@2@), true))"
+      v k))
+   (def (&u8vector-double-set!/native v k x)
+     (##inline-host-statement
+      "new DataView(@1@.@elems@.buffer, @1@.@elems@.byteOffset).setFloat64(@scm2host@(@2@), @scm2host@(@3@), true);"
+      v k x))))
 
 (def (u8vector-every pred bytes)
   (declare (fixnum))

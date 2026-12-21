@@ -2,11 +2,15 @@
 ;;; © vyzo
 ;;; libcrypto digests
 (import :std/error
-        :std/ffi
         :std/io
         :std/io/bio/cache
-        ./libcrypto
         ./error)
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi
+           ./libcrypto))
+  (,(compilation-target? js)
+   (import ./evp)))
 (export #t)
 
 (defstruct Digest

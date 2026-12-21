@@ -25,8 +25,19 @@
                             (float :- :flonum))
      => :void
      "*(double*)___arg1 = ___arg2"))
-  (else
-   (syntax-error "unsupported target")))
+  (,(compilation-target? js)
+   (import (only-in :std/vector/u8vector
+                    &u8vector-float-set!/native
+                    &u8vector-double-set!/native))
+
+   (def (__float32-bytes! (buf   :- :u8vector)
+                          (float :- :flonum))
+     => :void
+     (&u8vector-float-set!/native buf 0 float))
+   (def (__float64-bytes! (buf   :- :u8vector)
+                          (float :- :flonum))
+     => :void
+     (&u8vector-double-set!/native buf 0 float))))
 
 
 (def (bio-write-uint (bio : basic-output-buffer) (uint : :integer) (len : :fixnum))

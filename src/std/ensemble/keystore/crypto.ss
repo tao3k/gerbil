@@ -2,7 +2,6 @@
 ;;; © Gerbil contributors
 ;;; Authenticated, fixed-profile keystore snapshots
 (import :std/error
-        :std/crypto/libcrypto
         :std/crypto/kdf
         :std/crypto/cipher
         :std/crypto/hmac
@@ -10,6 +9,11 @@
         (only-in :std/vector/u8vector
                  &u8vector-uint-ref/be
                  &u8vector-uint-set!/be))
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/crypto/libcrypto))
+  (,(compilation-target? js)
+   (import :std/crypto/evp)))
 (export derive-keystore-key
         (struct-out named-passphrase)
         wipe-keystore-entry!
