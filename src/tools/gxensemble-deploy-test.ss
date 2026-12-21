@@ -5,6 +5,7 @@
  (config-have-sqlite
   (import (only-in :std/actor/message Handle-host)
           :std/error
+          :std/format
           (only-in :gerbil/runtime/thread spawn-thread)
           :std/io
           :std/io/tempfile
@@ -47,6 +48,19 @@ GERBIL
 
 GERBIL
   )
+
+  ;; The native linker reports each undefined variable on fd 1 whenever it loads
+  ;; the application, also in a replacement whose deploying command has exited.
+  ;; There are enough of them to overflow the buffer of C stdout.
+  (def undefined-references
+    (string-append "(def (undefined-references)"
+                   (string-join (map (cut format " (##deploy-test-undefined-%s)" <>) (iota 100)) "")
+                   ")\n"))
+
+  (def (without-linker-warnings output)
+    (string-join (filter (lambda (line) (not (string-prefix? "*** WARNING -- Variable" line)))
+                         (string-split output #\newline))
+                 "\n"))
 
   (def declaration-source #<<GERBIL
 prelude: :std/ensemble/server/lang
@@ -145,10 +159,12 @@ GERBIL
                       (check (thread-join!/error worker) => [["restart"] ["stop"]]))))))
             (def (plan version)
               (cli ["plan" "--home" home "--operator" operator (path-expand version dir)]))
+            ;; Publishing loads the application in the calling process, too.
             (def (publish)
-              (build [(path-expand "~~bin/gerbil") "ensemble" "server" "publish"
-                      "--project" dir "--home" home "--operator" operator
-                      "--secret-file" secret "server.ss"]))
+              (without-linker-warnings
+               (build [(path-expand "~~bin/gerbil") "ensemble" "server" "publish"
+                       "--project" dir "--home" home "--operator" operator
+                       "--secret-file" secret "server.ss"])))
             (def (deploy version . opts)
               (string-trim (cli ["deploy" "--home" home "--operator" operator
                                  "--secret-file" secret opts ... (path-expand version dir)])))
@@ -158,7 +174,8 @@ GERBIL
                 (check (list-sort string<? (map Handle-host config.registries))
                        => (list-sort string<? [operator mirror]))))
             (write-file-string (path-expand "gerbil.pkg" dir) "(package: deploy-test)")
-            (write-file-string (path-expand "site.ss" dir) application-source)
+            (write-file-string (path-expand "site.ss" dir)
+              (string-append application-source undefined-references))
             (write-file-string source declaration-source)
             (write-file-u8vector secret #u8(7 19))
             (create-directory lib)

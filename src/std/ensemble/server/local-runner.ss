@@ -145,6 +145,11 @@
                               (begin (write-agent-message peer ["ready"]) (peer.close))
                               (unless (and credential (equal? mode "restart"))
                                 (display "ready\n" ready) (force-output ready)))
+                            ;; The launcher already redirected stderr to runner.log. Send
+                            ;; native diagnostics there too, including after exec, before
+                            ;; the next write to the readiness pipe can raise SIGPIPE.
+                            ;; A foreground boot keeps its service manager's stdout.
+                            (unless credential (dup2 2 1))
                             (set! ready? #t)
                             (runner.run))
                           (listener.close))))

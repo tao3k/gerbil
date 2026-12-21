@@ -6,7 +6,8 @@
         ./error)
 (export execv
         execve
-        execvp)
+        execvp
+        dup2)
 
 (C-ffi-macrology)
 (C-include "<unistd.h>" "<errno.h>")
@@ -45,6 +46,17 @@
   => :void
   (let (errno (with-exec-heartbeat (__execvp-syscall file argv)))
     (raise-os-error execvp errno file: file)))
+
+;; The duplicate has no close-on-exec flag, so a replacement inherits it.
+(def (dup2 (fd     : :fixnum)
+           (target : :fixnum))
+  => :void
+  (do-syscall (__dup2-syscall fd target))
+  (void))
+
+(def-C-syscall (__dup2-syscall (fd     :- :fixnum)
+                               (target :- :fixnum))
+  "dup2(___arg1, ___arg2)")
 
 (def-C-lambda (__execv-syscall (path : nonnull-UTF-8-string)
                              (argv : nonnull-UTF-8-string-list))

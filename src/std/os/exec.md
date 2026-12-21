@@ -13,6 +13,7 @@ call raises `OSError` with the native errno.
 | `execvp` | [PATH lookup](#execvp) |
 | `execvpe` (Linux) | [PATH lookup with explicit environment](#execvpe) |
 | `fexecve` (Linux) | [Executable descriptor](#fexecve) |
+| `dup2` | [Descriptor redirection](#dup2) |
 
 ## Ownership
 
@@ -61,6 +62,13 @@ process's** PATH, not PATH in `envp`. Available on Linux.
 `(fexecve fd argv envp)` executes the file referred to by an open descriptor.
 Available on Linux. A close-on-exec descriptor works for binary executables;
 interpreter scripts can fail because their interpreter needs the descriptor.
+
+### dup2
+
+`(dup2 fd target)` makes the descriptor `target` refer to the same open file as
+`fd`, closing what it referred to before. The duplicate has no close-on-exec
+flag, so a replacement inherits it. Gambit's ports keep using the descriptor
+number, so redirecting 1 or 2 also redirects its console output.
 
 Related helpers in `:std/os/file`: `chdir(path)` and `fchdir(fd)` change the native
 process directory (unlike Gambit's thread-local `current-directory`), returning

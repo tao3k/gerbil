@@ -74,6 +74,22 @@
                (check e ? os-error?)
                (check (string-contains (exception->string e) "secret-argument") => #f)
                (check (string-contains (exception->string e) "SECRET=value") => #f)))))))
+    (test-case "dup2 redirects a descriptor that the replacement inherits"
+      (call-with-temporary-directory "dup2-test"
+        (lambda (directory)
+          (let (path (path-expand "output" directory))
+            (check (exec-child
+                    `(begin
+                       (import :std/os/fcntl)
+                       (display "before")
+                       (force-output)
+                       (using (file (open-file-device ,path (fxior O_WRONLY O_CREAT) #o600) : FileDevice)
+                         (dup2 file.fd 1))
+                       (execve "/bin/sh" '("sh" "-c" "printf after") '())))
+                   => "before")
+            (check (read-file-string path) => "after")))))
+    (test-case "dup2 raises OSError for a closed descriptor"
+      (check-exception (dup2 -1 1) os-error?))
     (test-case "FFI rejects embedded NUL before replacement"
       (check (exec-child
               '(try
