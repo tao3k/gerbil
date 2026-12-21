@@ -340,10 +340,27 @@ error    ; expects proper non-dotted list-of-lists
 :::
 
 ## unique, unique! ##
+```scheme
+(unique lst [same? = equal?])  -> list
+(unique! lst [same? = equal?]) -> list
 
-`unique` and `unique!` are exported as aliases for `delete-duplicates` and
-`delete-duplicates!`, which v0.19 does not provide: using them is an
-unbound variable error. Use `delete-duplicates/hash` instead.
+  lst   := proper list
+  same? := binary predicate for elements that are the same
+```
+
+`unique` returns the elements of *lst* without duplicates: it keeps the first
+of the elements that are the same, in order, like SRFI-1's `delete-duplicates`.
+With the default `equal?` it takes O(n) time with a hash table; with another
+*same?*, O(n²). `unique!` is the same procedure.
+
+::: tip Examples:
+```scheme
+> (unique [1 2 1 3 2 4])
+(1 2 3 4)
+> (unique ["a" "B" "A" "b"] string-ci=?)
+("a" "B")
+```
+:::
 
 ## delete-duplicates/hash ##
 ```scheme
@@ -703,8 +720,10 @@ unary procedure `stop`. If limit is set, split the list only limit times.
 
 ::: tip Examples:
 ```scheme
-> (take-until! number? ['a "hi" 1 'c])
+> (take-until number? ['a "hi" 1 'c])
 (a "hi")
+> (take-until number? ['a 'b])
+(a b)
 ```
 :::
 
@@ -720,8 +739,10 @@ The longest prefix of *lst* whose elements all satisfy *pred*, as in SRFI-1.
 
 ::: tip Examples:
 ```scheme
-> (take-while! odd? [1 3 4 5])
+> (take-while odd? [1 3 4 5])
 (1 3)
+> (take-while odd? [2 3])
+()
 ```
 :::
 
