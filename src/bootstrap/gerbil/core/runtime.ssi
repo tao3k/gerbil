@@ -1288,8 +1288,6 @@ namespace: gerbil/core/runtime
                     (thread-mailbox-next thread-mailbox-next)
                     (thread-mailbox-rewind thread-mailbox-rewind)
                     (thread-name thread-name)
-                    (thread-priority thread-priority)
-                    (thread-priority-set! thread-priority-set!)
                     (thread-priority-boost thread-priority-boost)
                     (thread-priority-boost-set! thread-priority-boost-set!)
                     (thread-quantum thread-quantum)

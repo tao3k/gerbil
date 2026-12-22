@@ -3,6 +3,10 @@
 ;; TODO: support each case of each builtin call shape. Maybe get them generated with Claude Code?
 
 (def (main)
+  (let (worker (make-thread void))
+    (thread-base-priority-set! worker 1.5)
+    (check-equal? (fixnum? (thread-base-priority worker)) #f)
+    (check-equal? (thread-base-priority worker) 1.5))
   (let (parent (create-temporary-directory))
     (unwind-protect
       (let (child (create-temporary-directory

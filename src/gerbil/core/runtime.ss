@@ -1217,8 +1217,6 @@ package: gerbil/core
     thread-mailbox-next
     thread-mailbox-rewind
     thread-name
-    thread-priority
-    thread-priority-set!
     thread-priority-boost
     thread-priority-boost-set!
     thread-quantum
