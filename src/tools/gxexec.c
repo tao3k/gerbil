@@ -4,6 +4,9 @@
  * The payload inherits only stdin/stdout/stderr, never either control endpoint.
  */
 #define _GNU_SOURCE 1
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE 1
+#endif
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/ioctl.h>
@@ -17,6 +20,9 @@
 #include <errno.h>
 #include <time.h>
 #include <string.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 #ifdef __linux__
 #include <dirent.h>
 #include <linux/magic.h>
@@ -125,18 +131,48 @@ static void child_error(int fd) {
   _exit(127);
 }
 
+#ifdef __APPLE__
+/* Returns 0 when the process group has no non-zombie members, 1 when a live
+ * member exists (or cannot be ruled out), and -1 on sysctl/allocation failure. */
+static int pgrp_has_live_members(pid_t pgid) {
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PGRP, pgid};
+  for (int attempt = 0; attempt < 4; ++attempt) {
+    size_t len = 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) < 0) return -1;
+    if (len == 0) return 0;
+    size_t cap = len + 4 * sizeof(struct kinfo_proc);
+    struct kinfo_proc *procs = malloc(cap);
+    if (!procs) return -1;
+    size_t got = cap;
+    if (sysctl(mib, 4, procs, &got, NULL, 0) < 0) {
+      int err = errno;
+      free(procs);
+      if (err == ENOMEM) continue;
+      return -1;
+    }
+    size_t count = got / sizeof(struct kinfo_proc);
+    int live = 0;
+    for (size_t i = 0; i < count; ++i) {
+      if (procs[i].kp_proc.p_stat != SZOMB) {
+        live = 1;
+        break;
+      }
+    }
+    free(procs);
+    return live;
+  }
+  return 1;
+}
+#endif
+
 static int kill_group(pid_t pgid, int sig) {
   if (kill(-pgid, sig) == 0 || errno == ESRCH) return 0;
 #ifdef __APPLE__
-  /* On Darwin, kill(-pgid, sig) returns EPERM when the process group contains
-   * only an unreaped zombie leader and no remaining live members. */
+  /* XNU killpg1 skips SZOMB members and returns EPERM instead of ESRCH when a
+   * process group contains only zombies. Treat EPERM as success only when no
+   * non-zombie members remain in the process group; otherwise preserve EPERM. */
   if (errno == EPERM) {
-    siginfo_t info;
-    memset(&info, 0, sizeof info);
-    if (waitid(P_PID, (id_t)pgid, &info, WEXITED | WNOHANG | WNOWAIT) == 0 &&
-        info.si_pid) {
-      return 0;
-    }
+    if (pgrp_has_live_members(pgid) == 0) return 0;
     errno = EPERM;
   }
 #endif

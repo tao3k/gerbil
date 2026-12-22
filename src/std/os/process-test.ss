@@ -193,6 +193,26 @@
                 (child.close)
                 (other.close)))))))
 
+    (test-case "leader exit reaps a surviving descendant in its process group"
+      (call-with-temporary-directory "process-leader-exit-"
+        (lambda (directory)
+          (let ((pid-file (path-expand "descendant.pid" directory))
+                (marker (path-expand "survived" directory)))
+            (using (child (start-process! "/bin/sh"
+                            ["sh" "-c"
+                             "(sleep 30; touch \"$2\") </dev/null >/dev/null 2>&1 & printf '%s\\n' \"$!\" > \"$1\"; exit 0"
+                             "sh" pid-file marker]
+                            gxexec: #t)
+                          : Process)
+              (unwind-protect!
+                (using (result (child.wait timeout: 5) : ProcessExit)
+                  (check result.code => 0)
+                  (let (descendant (call-with-input-file pid-file read))
+                    (check (fixnum? descendant) => #t)
+                    (await-process-gone descendant)
+                    (check (file-exists? marker) => #f)))
+                (child.close)))))))
+
     (test-case "wait timeout does not stop the execution and signal reports exit"
       (using (child (start-process! "/bin/sh" ["sh" "-c" "exec sleep 30"]) : Process)
         (unwind-protect!
