@@ -183,22 +183,13 @@ package: gerbil
         [##stdin-port ##console-port]))))
 
 (def (init-interactive!)
-  (def (load-init! init.ss)
-    ;; load interactive init
-    (let (init-file (path-expand (path-expand init.ss "lib") (gerbil-home)))
-      (when (file-exists? init-file)
-        (eval-syntax `(include ,init-file))))
-    ;; load user init if it exists
-    (let (user-init-file (path-expand init.ss "~/.gerbil"))
-      (when (file-exists? user-init-file)
-        (eval-syntax `(include ,user-init-file)))))
+  (def (load-init! path)
+    (when (file-exists? path)
+      (eval-syntax `(include ,path))))
 
-  ;; TODO lang-specific init for user langs
-  (case +current-lang+
-    ((gerbil gerbil/core polydactyl)
-     (load-init! "init.ss"))
-    ((r7rs)
-     (load-init! "r7rs-init.ss"))))
+  (when (memq +current-lang+ '(gerbil gerbil/core polydactyl))
+    (load-init! (path-expand "lib/init.ss" (gerbil-home)))
+    (load-init! (path-expand "init.ss" "~/.gerbil"))))
 
 (def (find-runtime-symbol ctx id)
   (cond

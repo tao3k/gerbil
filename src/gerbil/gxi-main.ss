@@ -59,7 +59,7 @@
               (if (string-prefix? ":" lang)
                 (set-lang! (string->symbol lang))
                 (case lang
-                  (("gerbil" "polydactyl" "r7rs")
+                  (("gerbil" "polydactyl")
                    (set-lang! (string->symbol lang)))
                   (else
                    (set-lang! lang))))
