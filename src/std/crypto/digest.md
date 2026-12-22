@@ -45,6 +45,7 @@ context before finalizing either branch.
 | --- | --- |
 | [`Digest`](#digest), [`Digest?`](#digest), [`make-Digest`](#digest) | Represent a digest context. |
 | [`defdigest`](#defdigest) | Generate an algorithm family. |
+| [`blake2b512`](#one-shot-digests), [`blake2s256`](#one-shot-digests), [`keccak256`](#one-shot-digests), [`md5`](#one-shot-digests), [`ripemd160`](#one-shot-digests), [`sha1`](#one-shot-digests), [`sha224`](#one-shot-digests), [`sha256`](#one-shot-digests), [`sha384`](#one-shot-digests), [`sha3_224`](#one-shot-digests), [`sha3_256`](#one-shot-digests), [`sha3_384`](#one-shot-digests), [`sha3_512`](#one-shot-digests), [`sha512`](#one-shot-digests), [`shake128`](#one-shot-digests), [`shake256`](#one-shot-digests), [`whirlpool`](#one-shot-digests) | Hash a whole byte vector. |
 | [`digest-context`](#digest-context) | Borrow the backend handle. |
 | [`digest-copy`](#digest-copy) | Fork a computation. |
 | [`digest-final!`](#digest-final) | Obtain the digest. |
@@ -87,6 +88,53 @@ The base constructor takes a backend digest descriptor. Use a generated zero-arg
 The binding generator derives the backend procedure, availability predicate, context type and byte-vector procedure from the algorithm name.
 
 ### Procedures
+
+#### One-shot digests
+
+```scheme def
+(def (blake2b512 (bytes : :u8vector)) => :u8vector)
+(def (blake2s256 (bytes : :u8vector)) => :u8vector)
+(def (keccak256 (bytes : :u8vector)) => :u8vector)
+(def (md5 (bytes : :u8vector)) => :u8vector)
+(def (ripemd160 (bytes : :u8vector)) => :u8vector)
+(def (sha1 (bytes : :u8vector)) => :u8vector)
+(def (sha224 (bytes : :u8vector)) => :u8vector)
+(def (sha256 (bytes : :u8vector)) => :u8vector)
+(def (sha384 (bytes : :u8vector)) => :u8vector)
+(def (sha3_224 (bytes : :u8vector)) => :u8vector)
+(def (sha3_256 (bytes : :u8vector)) => :u8vector)
+(def (sha3_384 (bytes : :u8vector)) => :u8vector)
+(def (sha3_512 (bytes : :u8vector)) => :u8vector)
+(def (sha512 (bytes : :u8vector)) => :u8vector)
+(def (shake128 (bytes : :u8vector)) => :u8vector)
+(def (shake256 (bytes : :u8vector)) => :u8vector)
+(def (whirlpool (bytes : :u8vector)) => :u8vector)
+```
+
+Each procedure hashes all of `bytes` with the named algorithm and returns a
+new byte vector of the algorithm's output size. It creates a context with the
+matching `Digest::` constructor, updates it once and finalizes it, so the
+context is released before the call returns. The input is not modified.
+
+```scheme
+(import :std/encoding/hex)
+(hex-encode (md5 (string->utf8 "abc")))
+; => "900150983cd24fb0d6963f7d28e17f72"
+(hex-encode (sha1 (string->utf8 "abc")))
+; => "a9993e364706816aba3e25717850c26c9cd0d89d"
+```
+
+When the backend has no descriptor for the algorithm, the call raises a
+contract violation, "digest is not available in this configuration".
+`keccak256` always does so, because the binding has no native descriptor.
+The availability predicate only tests for the descriptor. With OpenSSL 3 or
+later, algorithms in the legacy provider, such as `whirlpool`, can still fail
+in `EVP_DigestInit` and raise a `LibCryptoError` when that provider is not
+loaded.
+
+`shake128` and `shake256` are extendable-output functions. Their contexts
+report no fixed size, so with the current OpenSSL backend `digest-final!`
+cannot allocate the result and the call fails.
 
 #### digest-context
 

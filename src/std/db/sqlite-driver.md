@@ -29,7 +29,7 @@ behind Gerbil's database interfaces.
 | [`sqlite3_bind_text`](#sqlite3_bind_text) | Bind a UTF-8 string at a one-based parameter index. |
 | [`sqlite3_bind_zeroblob`](#sqlite3_bind_zeroblob) | Bind a zero-filled BLOB of the requested byte length. |
 | [`sqlite3_clear_bindings`](#sqlite3_clear_bindings) | Replace all current parameter bindings with SQL NULL. |
-| [`sqlite3_close`](#sqlite3_close) | Attempt to close the database and return its status. |
+| [`sqlite3_close`](#sqlite3_close) | Close the database, or defer closing until its statements are finalized. |
 | [`sqlite3_column_blob`](#sqlite3_column_blob) | Copy the current row's BLOB column into the supplied buffer. |
 | [`sqlite3_column_bytes`](#sqlite3_column_bytes) | Return the byte length of the selected column's text or BLOB representation. |
 | [`sqlite3_column_count`](#sqlite3_column_count) | Return the number of result columns in the prepared statement. |
@@ -70,6 +70,16 @@ See also [SQL databases](../db.md).
 
 ### Procedures
 
+These are low-level bindings to the SQLite C API. Most return a SQLite result
+code: `SQLITE_OK` (0) on success, or an error code such as `SQLITE_RANGE` or
+`SQLITE_MISUSE`. A failed SQLite call raises no Gerbil error; pass the code to
+`sqlite3_errstr` for its message. An argument that does not convert to its C
+type, such as an integer too large for a C `int`, raises the FFI's conversion
+error. The database and statement handles have no
+finalizer. Close every database with `sqlite3_close` and finalize every
+statement with `sqlite3_finalize`. The pointer holders are freed when they
+are collected, but the handle they contain is not.
+
 #### make_sqlite3_ptr_ptr
 
 ```scheme def
@@ -98,83 +108,110 @@ Test whether the value wraps a native SQLite database pointer.
 
 ```scheme def
 (def-C-lambda sqlite3_bind_blob (sqlite3_stmt* int scheme-object) int)
+(def (sqlite3_bind_blob %sqlite3_stmt* %int %scheme-object) => :integer)
 ```
 
-Bind bytes as a BLOB at a one-based parameter index.
+Bind the bytes of a `u8vector` as a BLOB at a one-based parameter index. This
+calls `sqlite3_bind_blob` with `SQLITE_TRANSIENT`, so SQLite copies the bytes
+and the vector can change afterwards. The binding does not check that the
+argument is a `u8vector`. Return the SQLite result code; an index out of range
+gives `SQLITE_RANGE`.
 
 #### sqlite3_bind_double
 
 ```scheme def
 (def-C-lambda sqlite3_bind_double (sqlite3_stmt* int double) int)
+(def (sqlite3_bind_double %sqlite3_stmt* %int %double) => :integer)
 ```
 
-Bind a floating-point value at a one-based parameter index.
+Bind a flonum at a one-based parameter index with `sqlite3_bind_double`.
+Return the SQLite result code.
 
 #### sqlite3_bind_int
 
 ```scheme def
 (def-C-lambda sqlite3_bind_int (sqlite3_stmt* int int) int)
+(def (sqlite3_bind_int %sqlite3_stmt* %int %int) => :integer)
 ```
 
-Bind a native integer at a one-based parameter index.
+Bind a C `int` at a one-based parameter index with `sqlite3_bind_int`. The
+value must fit in a C `int`; use `sqlite3_bind_int64` for larger integers.
+Return the SQLite result code.
 
 #### sqlite3_bind_int64
 
 ```scheme def
 (def-C-lambda sqlite3_bind_int64 (sqlite3_stmt* int int64) int)
+(def (sqlite3_bind_int64 %sqlite3_stmt* %int %int) => :integer)
 ```
 
-Bind a signed 64-bit integer at a one-based parameter index.
+Bind a signed 64-bit integer at a one-based parameter index with
+`sqlite3_bind_int64`. The C argument is `int64`. Return the SQLite result code.
 
 #### sqlite3_bind_null
 
 ```scheme def
 (def-C-lambda sqlite3_bind_null (sqlite3_stmt* int) int)
+(def (sqlite3_bind_null %sqlite3_stmt* %int) => :integer)
 ```
 
-Bind SQL NULL at a one-based parameter index.
+Bind SQL NULL at a one-based parameter index with `sqlite3_bind_null`. Return
+the SQLite result code.
 
 #### sqlite3_bind_parameter_count
 
 ```scheme def
 (def-C-lambda sqlite3_bind_parameter_count (sqlite3_stmt*) int)
+(def (sqlite3_bind_parameter_count %sqlite3_stmt*) => :integer)
 ```
 
 Return the largest parameter index in the statement, or zero when it has no
-parameters.
+parameters. This wraps `sqlite3_bind_parameter_count`.
 
 #### sqlite3_bind_text
 
 ```scheme def
 (def-C-lambda sqlite3_bind_text (sqlite3_stmt* int UTF-8-string) int)
+(def (sqlite3_bind_text %sqlite3_stmt* %int %UTF-8-string) => :integer)
 ```
 
-Bind a UTF-8 string at a one-based parameter index.
+Bind a string as UTF-8 text at a one-based parameter index. This calls
+`sqlite3_bind_text` with `SQLITE_TRANSIENT`, so SQLite keeps its own copy. The
+length comes from `strlen`, so the text ends at the first NUL character. Return
+the SQLite result code.
 
 #### sqlite3_bind_zeroblob
 
 ```scheme def
 (def-C-lambda sqlite3_bind_zeroblob (sqlite3_stmt* int int) int)
+(def (sqlite3_bind_zeroblob %sqlite3_stmt* %int %int) => :integer)
 ```
 
-Bind a zero-filled BLOB of the requested byte length.
+Bind a BLOB of the given byte length filled with zeros, with
+`sqlite3_bind_zeroblob`. Return the SQLite result code.
 
 #### sqlite3_clear_bindings
 
 ```scheme def
 (def-C-lambda sqlite3_clear_bindings (sqlite3_stmt*) int)
+(def (sqlite3_clear_bindings %sqlite3_stmt*) => :integer)
 ```
 
-Replace all current parameter bindings with SQL NULL.
+Set every parameter of the statement to SQL NULL with
+`sqlite3_clear_bindings`. `sqlite3_reset` does not do this. Return the SQLite
+result code.
 
 #### sqlite3_close
 
 ```scheme def
 (def-C-lambda sqlite3_close (sqlite3*) int)
+(def (sqlite3_close %sqlite3*) => :integer)
 ```
 
-Attempt to close the database and return its status. Outstanding statements can
-keep the database busy.
+Close the database with `sqlite3_close_v2` and return the SQLite result code.
+If statements are still unfinalized, the call still returns `SQLITE_OK`.
+SQLite keeps the connection alive until the last statement is finalized and
+then frees it. Do not use the handle after this call.
 
 #### sqlite3_column_blob
 
@@ -189,17 +226,23 @@ Copy the current row's BLOB column into the supplied buffer. Use
 
 ```scheme def
 (def-C-lambda sqlite3_column_bytes (sqlite3_stmt* int) int)
+(def (sqlite3_column_bytes %sqlite3_stmt* %int) => :integer)
 ```
 
-Return the byte length of the selected column's text or BLOB representation.
+Return the size in bytes of the zero-based column of the current row, as a
+BLOB or as UTF-8 text, with `sqlite3_column_bytes`. The terminating NUL of text
+is not counted. Use it to size the buffer for `sqlite3_column_blob`.
 
 #### sqlite3_column_count
 
 ```scheme def
 (def-C-lambda sqlite3_column_count (sqlite3_stmt*) int)
+(def (sqlite3_column_count %sqlite3_stmt*) => :integer)
 ```
 
-Return the number of result columns in the prepared statement.
+Return the number of result columns of the prepared statement with
+`sqlite3_column_count`. A statement that returns no data, such as an `UPDATE`,
+has zero columns.
 
 #### sqlite3_column_decltype
 
@@ -213,25 +256,33 @@ Return the declared SQL type of the underlying column when one is available.
 
 ```scheme def
 (def-C-lambda sqlite3_column_double (sqlite3_stmt* int) double)
+(def (sqlite3_column_double %sqlite3_stmt* %int) => :flonum)
 ```
 
-Read the zero-based column of the current row as a floating-point value.
+Read the zero-based column of the current row as a flonum with
+`sqlite3_column_double`. SQLite converts other storage classes; SQL NULL reads
+as `0.0`.
 
 #### sqlite3_column_int
 
 ```scheme def
 (def-C-lambda sqlite3_column_int (sqlite3_stmt* int) int)
+(def (sqlite3_column_int %sqlite3_stmt* %int) => :integer)
 ```
 
-Read the zero-based column of the current row as a native integer.
+Read the zero-based column of the current row as a C `int` with
+`sqlite3_column_int`. SQLite converts other storage classes and truncates
+larger values to their low 32 bits. SQL NULL reads as `0`.
 
 #### sqlite3_column_int64
 
 ```scheme def
 (def-C-lambda sqlite3_column_int64 (sqlite3_stmt* int) int64)
+(def (sqlite3_column_int64 %sqlite3_stmt* %int) => :integer)
 ```
 
-Read the zero-based column of the current row as a signed 64-bit integer.
+Read the zero-based column of the current row as a signed 64-bit integer with
+`sqlite3_column_int64`. SQL NULL reads as `0`.
 
 #### sqlite3_column_name
 
@@ -253,17 +304,24 @@ Read the zero-based column of the current row as UTF-8 text.
 
 ```scheme def
 (def-C-lambda sqlite3_column_type (sqlite3_stmt* int) int)
+(def (sqlite3_column_type %sqlite3_stmt* %int) => :integer)
 ```
 
-Return the SQLite storage class of the value in the current row.
+Return the storage class of the zero-based column in the current row with
+`sqlite3_column_type`: `SQLITE_INTEGER`, `SQLITE_FLOAT`, `SQLITE_TEXT`,
+`SQLITE_BLOB` or `SQLITE_NULL`. Ask before reading the column. A read that
+converts the value can change the type reported afterwards.
 
 #### sqlite3_data_count
 
 ```scheme def
 (def-C-lambda sqlite3_data_count (sqlite3_stmt*) int)
+(def (sqlite3_data_count %sqlite3_stmt*) => :integer)
 ```
 
-Return the number of columns in the current result row, or zero outside a row.
+Return the number of columns in the current result row with
+`sqlite3_data_count`. It is zero when the last `sqlite3_step` did not return
+`SQLITE_ROW`.
 
 #### sqlite3_errstr
 
@@ -277,28 +335,40 @@ Look up the message associated with a SQLite result code.
 
 ```scheme def
 (def-C-lambda sqlite3_finalize (sqlite3_stmt*) int)
+(def (sqlite3_finalize %sqlite3_stmt*) => :integer)
 ```
 
-Destroy the prepared statement and return its final status. The statement handle
-cannot be reused.
+Destroy the prepared statement with `sqlite3_finalize`. Return `SQLITE_OK`,
+or the error code of the most recent failed `sqlite3_step` of the statement.
+The statement is destroyed either way; do not use the handle again.
 
 #### sqlite3_open
 
 ```scheme def
 (def-C-lambda sqlite3_open (sqlite3** UTF-8-string int) int)
+(def (sqlite3_open %sqlite3** %UTF-8-string %int) => :integer)
 ```
 
-Open the database with the supplied flags and store its handle in the pointer
-holder. Return the SQLite status.
+Open the database named by the path with `sqlite3_open_v2`, using the
+`SQLITE_OPEN_*` flags, and store the handle in the holder. Read it with
+`sqlite3_ptr`. Return the SQLite result code. On failure the binding closes the
+partly opened handle, so do not use the pointer left in the holder. The error
+message of the failed open is lost; `sqlite3_errstr` gives only the generic
+message for the code.
 
 #### sqlite3_prepare
 
 ```scheme def
 (def-C-lambda sqlite3_prepare (sqlite3_stmt** sqlite3* UTF-8-string int) int)
+(def (sqlite3_prepare %sqlite3_stmt** %sqlite3* %UTF-8-string %int) => :integer)
 ```
 
-Compile SQL and place the statement handle in the supplied holder. Return the
-SQLite status.
+Compile the first SQL statement in the string with `sqlite3_prepare_v3`, using
+the `SQLITE_PREPARE_*` flags, and store the statement handle in the holder.
+Read it with `sqlite3_stmt_ptr`. Text after the first statement is ignored.
+Return the SQLite result code. On failure the binding finalizes the statement
+and stores a null pointer. A string with no SQL statement, such as blank text,
+returns `SQLITE_OK` with a null statement, so `sqlite3_stmt_ptr` returns `#f`.
 
 #### sqlite3_ptr
 
@@ -312,18 +382,43 @@ Extract the database handle from the holder passed to `sqlite3_open`.
 
 ```scheme def
 (def-C-lambda sqlite3_reset (sqlite3_stmt*) int)
+(def (sqlite3_reset %sqlite3_stmt*) => :integer)
 ```
 
-Rewind the statement for another execution while preserving its bindings.
+Rewind the statement with `sqlite3_reset` so that the next `sqlite3_step`
+starts it again. The bindings are kept; clear them with
+`sqlite3_clear_bindings`. Return `SQLITE_OK`, or the error code of the most
+recent failed `sqlite3_step`.
 
 #### sqlite3_step
 
 ```scheme def
 (def-C-lambda sqlite3_step (sqlite3_stmt*) int)
+(def (sqlite3_step %sqlite3_stmt*) => :integer)
 ```
 
-Advance execution. `SQLITE_ROW` makes a row available and `SQLITE_DONE` marks
-successful completion.
+Run the statement until it produces a row or finishes, with `sqlite3_step`.
+`SQLITE_ROW` makes a row available to the `sqlite3_column_*` readers. Call it
+again for the next row. `SQLITE_DONE` marks successful completion. Any other
+value is an error code, such as `SQLITE_BUSY` or `SQLITE_CONSTRAINT`. Reset the
+statement before stepping it again after `SQLITE_DONE` or an error.
+
+```scheme
+(def dbs (make_sqlite3_ptr_ptr))
+(sqlite3_open dbs ":memory:" (fxior SQLITE_OPEN_READWRITE SQLITE_OPEN_CREATE)) ; => 0
+(def db (sqlite3_ptr dbs))
+(def stmts (make_sqlite3_stmt_ptr_ptr))
+(sqlite3_prepare stmts db "SELECT ?1 + 1, ?2" 0) ; => 0
+(def stmt (sqlite3_stmt_ptr stmts))
+(sqlite3_bind_int stmt 1 41)         ; => 0
+(sqlite3_bind_text stmt 2 "hello")   ; => 0
+(= (sqlite3_step stmt) SQLITE_ROW)   ; => #t
+(sqlite3_column_int stmt 0)          ; => 42
+(sqlite3_column_text stmt 1)         ; => "hello"
+(= (sqlite3_step stmt) SQLITE_DONE)  ; => #t
+(sqlite3_finalize stmt)              ; => 0
+(sqlite3_close db)                   ; => 0
+```
 
 #### sqlite3_stmt?
 
@@ -337,9 +432,11 @@ Test whether the value wraps a native SQLite statement pointer.
 
 ```scheme def
 (def-C-lambda sqlite3_stmt_busy (sqlite3_stmt*) bool)
+(def (sqlite3_stmt_busy %sqlite3_stmt*) => :boolean)
 ```
 
-Test whether execution has started and still has work outstanding.
+Test with `sqlite3_stmt_busy` whether the statement has been stepped but has
+not yet returned `SQLITE_DONE` or been reset.
 
 #### sqlite3_stmt_ptr
 
@@ -353,6 +450,8 @@ Extract the prepared statement from its pointer holder.
 
 ```scheme def
 (def-C-lambda sqlite3_stmt_readonly (sqlite3_stmt*) bool)
+(def (sqlite3_stmt_readonly %sqlite3_stmt*) => :boolean)
 ```
 
-Test whether the statement makes no direct changes to database contents.
+Test with `sqlite3_stmt_readonly` whether the statement makes no direct changes
+to the database contents.

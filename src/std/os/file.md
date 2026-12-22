@@ -241,7 +241,24 @@ traversing physical directories should skip symbolic links.
 
 ```scheme def
 (def-C-lambda same-mount-syscall (nonnull-UTF-8-string nonnull-UTF-8-string) int)
+(def (same-mount-syscall %nonnull-UTF-8-string %nonnull-UTF-8-string) => :integer)
 ```
 
 Compare the mount instances of two paths, distinguishing separate bind mounts on
-the same device.
+the same device. This is the low-level binding behind `same-file-mount?`, which
+raises an OS error instead of returning a negative code. It returns 1 when
+both paths are on the same mount, 0 when they are not, and a negative errno on
+failure.
+
+On Linux it calls `statx` with `STATX_MNT_ID` on each path, without following
+a final symbolic link, and compares the mount IDs. It returns `-ENOTSUP` when
+the system headers or the kernel do not provide the mount ID. On macOS and the
+BSDs it calls `statfs` (`statvfs` on NetBSD) and compares the mount point
+names; there a final symbolic link is followed. Other platforms always return
+`-ENOTSUP`.
+
+```scheme
+(same-mount-syscall "/" "/")              ; => 1
+(same-mount-syscall "/" "/proc")          ; => 0, on Linux
+(same-mount-syscall "/nonexistent" "/")   ; => -2, ENOENT
+```

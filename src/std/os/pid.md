@@ -35,14 +35,18 @@ inside a worker.
 
 ```scheme def
 (def-C-lambda getpid () int)
+(def (getpid) => :integer)
 ```
 
-Returns the process ID as an integer. All Gerbil threads in the process see the same ID.
+Return the process ID from the C `getpid` call. All Gerbil threads in the
+process see the same ID. The call cannot fail.
 
 #### getppid
 
 ```scheme def
 (def-C-lambda getppid () int)
+(def (getppid) => :integer)
 ```
 
-Returns the parent process ID. It can change if the original parent exits.
+Return the parent process ID from the C `getppid` call. It can change if the
+original parent exits and the process is reparented. The call cannot fail.

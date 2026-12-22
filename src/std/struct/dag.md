@@ -19,7 +19,7 @@ only once. The same pattern works for shared subexpressions in a syntax tree.
 Both targets depend on `core`. Its result is computed once, even though
 two edges lead to it. A leaf has depth zero.
 
-```scheme def
+```scheme
 (def (dependencies node)
   (case node
     ((app) ['cli 'db])

@@ -57,7 +57,7 @@ Collect the attributes of the current tag token.
 #### html-token-data
 
 ```scheme def
-(def (html-token-data tz)
+(def (html-token-data (tz : HTMLTokenizer))
   => :string)
 ```
 
@@ -66,7 +66,7 @@ Return the data of a comment or processing instruction.
 #### html-token-doctype-name
 
 ```scheme def
-(def (html-token-doctype-name tz)
+(def (html-token-doctype-name (tz : HTMLTokenizer))
   => (Maybe :string))
 ```
 
@@ -75,7 +75,7 @@ Return the current doctype's name when present.
 #### html-token-doctype-public-id
 
 ```scheme def
-(def (html-token-doctype-public-id tz)
+(def (html-token-doctype-public-id (tz : HTMLTokenizer))
   => (Maybe :string))
 ```
 
@@ -84,7 +84,7 @@ Return the public identifier from the doctype token or `#f` if omitted.
 #### html-token-doctype-system-id
 
 ```scheme def
-(def (html-token-doctype-system-id tz)
+(def (html-token-doctype-system-id (tz : HTMLTokenizer))
   => (Maybe :string))
 ```
 
@@ -93,7 +93,7 @@ Return the system identifier from the doctype token or `#f` if omitted.
 #### html-token-force-quirks?
 
 ```scheme def
-(def (html-token-force-quirks? tz)
+(def (html-token-force-quirks? (tz : HTMLTokenizer))
   => :boolean)
 ```
 
@@ -102,7 +102,7 @@ Test whether the doctype token directs the tree builder to enter quirks mode.
 #### html-token-self-closing?
 
 ```scheme def
-(def (html-token-self-closing? tz)
+(def (html-token-self-closing? (tz : HTMLTokenizer))
   => :boolean)
 ```
 
@@ -120,7 +120,7 @@ Return the name of the current start or end tag.
 #### html-token-target
 
 ```scheme def
-(def (html-token-target tz)
+(def (html-token-target (tz : HTMLTokenizer))
   => :string)
 ```
 

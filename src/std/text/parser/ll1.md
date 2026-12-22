@@ -151,18 +151,23 @@ the character `#\return` or the eof-object `#!eof`.
 
 `(ll1 parser input [description [where]])` adapts the input with `with-buffered-reader`. A string supplies text, a u8vector supplies bytes and a list supplies file settings. The parser must consume the entire input. A failure raises a parse error.
 
-```scheme def
+```scheme
 (ll1 ll1-uint "123")    ; => 123
 ```
 
 #### ll1*
 
 ```scheme def
-(def ((ll1* f . elements) reader))
+(def (ll1* f . elements))
 ```
 
-A parser that runs each of the parsers in `elements` in sequence,
-collects their results, and calls `f` on the results.
+Return a parser that runs each of the parsers in `elements` in sequence on
+the same reader, then applies `f` to their results and returns its value.
+A failure in any element propagates and `f` is not called.
+
+```scheme
+(ll1 (ll1* + ll1-uint (ll1-begin (ll1-char #\+) ll1-uint)) "12+30")  ; => 42
+```
 
 #### ll1-bind
 

@@ -80,7 +80,7 @@ and including the root. Both arguments must satisfy `scope-name?`. A root
 must equal the leaf or be a whole-label ancestor, ignoring case. An unrelated
 root raises a contract violation.
 
-```scheme def
+```scheme
 (scope-chain "office.home.vyzo.internal" "vyzo.internal")
 ;; => ["office.home.vyzo.internal" "home.vyzo.internal" "vyzo.internal"]
 ```

@@ -190,14 +190,8 @@ Expansion helpers are phase-1 exports. Gambit extern bindings are out of scope.
 | [`->`](#send) | Send without requesting a reply. |
 | [`->>`](#request-message) | Request and return the reply payload. |
 | [`->>>`](#request-envelope) | Request and return the reply envelope. |
-| [`generate-receive`](#generate-receive) | Phase-1 receive expansion. |
-| [`generate-receive-envelope`](#generate-receive-envelope) | Phase-1 envelope receive expansion. |
-| [`generate-receive-envelope-e`](#generate-receive-envelope-e) | Phase-1 envelope matcher generation. |
-| [`generate-receive-raw`](#generate-receive-raw) | Phase-1 raw receive expansion. |
-| [`generate-receive-raw-e`](#generate-receive-raw-e) | Phase-1 raw matcher generation. |
 | [`mailbox-extract-and-next`](#mailbox-extract-and-next) | Remove the current value and continue traversal. |
 | [`mailbox-next`](#mailbox-next) | Nonblocking mailbox traversal. |
-| [`parse-receive`](#parse-receive) | Phase-1 receive parser. |
 | [`reaction-timeout`](#reaction-timeout) | Normalize a receive timeout. |
 | [`send-message!`](#send-message) | Send a complete envelope. |
 | [`send-reply!`](#send-reply) | Construct and send a reply. |
@@ -446,54 +440,6 @@ from precise current time. See [Sending](#sending) for wire rounding. Raises
 `Timeout` when the wait expires; send failures propagate. Does not aggregate
 group replies or authenticate the reply's source.
 
-#### generate-receive
-
-```scheme def
-(def (generate-receive stx generate-recv-e raw?))
-```
-
-Phase-1 helper taking `stx`, a matcher generator, and `raw?`. Parses the receive
-form and returns syntax for a blocking, timed, or nonblocking receive loop.
-Captures protocol expressions in an outer `let*` before candidate matching.
-
-#### generate-receive-envelope
-
-```scheme def
-(def (generate-receive-envelope stx))
-```
-
-Phase-1 helper taking `stx` and returning envelope receive expansion through
-`generate-receive`. This is the expander implementation used by `<-`.
-
-#### generate-receive-envelope-e
-
-```scheme def
-(def (generate-receive-envelope-e stx clauses loop))
-```
-
-Phase-1 matcher generator taking `stx`, parsed `clauses`, and a `loop` identifier.
-Returns syntax that discards expired envelopes, matches protocol and payload,
-and installs lexical reaction bindings. Non-envelope values remain unmatched.
-
-#### generate-receive-raw
-
-```scheme def
-(def (generate-receive-raw stx))
-```
-
-Phase-1 helper taking `stx` and returning raw receive expansion through
-`generate-receive`. This is the expander implementation used by `<<`.
-
-#### generate-receive-raw-e
-
-```scheme def
-(def (generate-receive-raw-e stx clauses loop))
-```
-
-Phase-1 matcher generator taking `stx`, parsed `clauses`, and a `loop` identifier.
-Returns syntax matching a raw value, extracting and rewinding on success, and
-continuing the loop on a miss.
-
 #### mailbox-extract-and-next
 
 ```scheme def
@@ -515,19 +461,6 @@ expansion uses this to discard expired envelopes without losing its position.
 or `mailbox-empty` immediately. Advances the traversal cursor without removing
 the selected value or rewinding. This low-level operation shares the cursor with
 Gambit's mailbox primitives; normal actor code should use `<-` or `<<`.
-
-#### parse-receive
-
-```scheme def
-(def (parse-receive stx body raw?))
-```
-
-Phase-1 helper taking the enclosing `stx`, receive `body`, and `raw?`. Returns
-four values: clauses, optional else body, optional timeout syntax, and ordered
-protocol bindings.
-Expands unquoted clause macros and spliced clause macros. Rejects missing
-protocols in envelope clauses, protocols in raw receives, duplicate timeouts,
-and a timeout combined with `else` or a nonfinal `else`.
 
 #### reaction-timeout
 

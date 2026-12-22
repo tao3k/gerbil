@@ -328,10 +328,10 @@ Set the destination anchor to the `#!key` marker represented by this tag.
 #### parse-keyword
 
 ```scheme def
-(def (parse-keyword str env))
+(def (parse-keyword (reader : BufferedReader) (env : UnmarshalEnv) (anchor : Anchor)))
 ```
 
-Decode the name of a keyword and store the resulting keyword.
+Read a length-prefixed UTF-8 name, intern it as a keyword with the context of *env*, and store it at *anchor*.
 
 #### parse-list
 
@@ -443,18 +443,18 @@ Read a signed variable-length integer within the configured bit limit.
 #### parse-string
 
 ```scheme def
-(def (parse-string str env))
+(def (parse-string (reader : BufferedReader) (env : UnmarshalEnv) (anchor : Anchor)))
 ```
 
-Decode a length-prefixed UTF-8 string.
+Read a length-prefixed UTF-8 string and store it at *anchor*.
 
 #### parse-symbol
 
 ```scheme def
-(def (parse-symbol str env))
+(def (parse-symbol (reader : BufferedReader) (env : UnmarshalEnv) (anchor : Anchor)))
 ```
 
-Decode a name and store the resulting symbol.
+Read a length-prefixed UTF-8 name, intern it as a symbol with the context of *env*, and store it at *anchor*.
 
 #### parse-true
 

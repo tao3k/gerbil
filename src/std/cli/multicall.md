@@ -81,7 +81,8 @@ subcommand must be selected explicitly, as in `otp keys help`.
 | [`current-program`](#current-program-and-current-program-string), [`current-program-string`](#current-program-and-current-program-string) | Inspect the current program name. |
 | [`dispatch-entry-point`](#dispatch-entry-point) | Select a command. |
 | [`help`](#help-meta-and-version), [`meta`](#help-meta-and-version), [`version`](#help-meta-and-version) | Provide built-in commands. |
-| [`multicall-default`](#multicall-default-and-set-default-entry-point), [`set-default-entry-point!`](#multicall-default-and-set-default-entry-point) | Choose a default command. |
+| [`multicall-default`](#multicall-default-and-set-default-entry-point), [`multicall-default-set!`](#multicall-default-and-set-default-entry-point), [`multicall-fallback?`](#multicall-default-and-set-default-entry-point), [`multicall-fallback?-set!`](#multicall-default-and-set-default-entry-point), [`set-default-entry-point!`](#multicall-default-and-set-default-entry-point) | Choose a default command. |
+| [`raise-unknown-command`](#raise-unknown-command) | Report an unregistered command. |
 | [`register-entry-point`](#register-entry-point) | Add a command to the registry. |
 
 ## Reference
@@ -204,8 +205,8 @@ Use this to call the dispatcher from your own `main` or from tests.
 
 ```scheme def
 (def (help . topics))
-(meta)
-(version all?: (all? #f) layer: (layer #f))
+(def (meta))
+(def (version all?: (all? #f) layer: (layer #f)))
 ```
 
 Predefined entry points: `help` prints the build manifest and help for all
@@ -220,12 +221,33 @@ all layers (`-a`), or the given layer (`-l`).
 
 ```scheme def
 (defmutable multicall-default 'help : :symbol)
+(def (multicall-default-set! (new-value : :symbol)))
+(defmutable multicall-fallback? #f : :boolean)
+(def (multicall-fallback?-set! (new-value : :boolean)))
 (def (set-default-entry-point! (name : :symbol) fallback: (fallback? : :boolean := #f)))
 ```
 
 The name of the entry point called with no arguments when no arguments are
 given, and, with `fallback: #t`, with all arguments when the first argument isn't a registered
 entry point (see [Dispatch](#dispatch)).
+
+`multicall-fallback?` says whether an unrecognized first argument goes to the
+default entry point. `multicall-default-set!` and `multicall-fallback?-set!`
+change one setting each. `set-default-entry-point!` sets both, and resets the
+fallback to `#f` unless `fallback:` is given. These are global settings, not
+parameters.
+
+#### raise-unknown-command
+
+```scheme def
+(def (raise-unknown-command command (program (current-program-string))))
+```
+
+Raises the string `"PROGRAM: Unknown command COMMAND.\n"`, where `command` is
+a string or symbol. The raised object is the plain string, not an error
+object. The dispatcher calls this when neither a registered entry point nor
+the fallback handles a command, and when `multicall-default` is not
+registered.
 
 #### register-entry-point
 

@@ -25,6 +25,7 @@ in gerbil-utils.
 | [`easy-shell-character?`](#easy-shell-character) | Recognize a simple shell character. |
 | [`escape-shell-token`](#escape-shell-token) | Quote command arguments. |
 | [`needs-shell-escape?`](#needs-shell-escape) | Check whether a word needs quoting. |
+| [`write-double-quoted-shell-string-content`](#write-double-quoted-shell-string-content) | Write the escaped body of a double-quoted word. |
 
 ## Reference
 
@@ -117,3 +118,21 @@ satisfies `easy-shell-character?` to not require quoting.
 #f
 ```
 :::
+
+#### write-double-quoted-shell-string-content
+
+```scheme def
+(def (write-double-quoted-shell-string-content (writer : BufferedWriter) (string : :string)))
+```
+
+Writes `string` to `writer` as the body of a double-quoted shell word.
+It puts a backslash before each `"`, `$`, `\` and `` ` `` and writes every
+other character as UTF-8. It does not write the surrounding quotes;
+[`escape-shell-token`](#escape-shell-token) adds them. It does not flush
+`writer`. The result is not meaningful.
+
+```scheme
+> (displayln (with-buffered-writer (w #f)
+    (write-double-quoted-shell-string-content w "say \"$HOME\" `x` \\")))
+say \"\$HOME\" \`x\` \\
+```

@@ -53,6 +53,11 @@ and a REPL for running examples.
   `make stdlib` and `make doc-index` write `lib/doc-index.scm`, for `src/std/interactive.ss` in
   `gxi`. `make doc` writes `doc-index.js`, for the REPL of the site: `src/gerbil/js/repl.ss` and
   `library.js`. Keep the order of the sections the same in both.
+- `check-signatures.ss`: `make doc-check`, after `make stdlib`. It compares each head in a
+  `scheme def` block of `src/std` with the type that the binding of the page's module declares,
+  and fails on a mismatch, a head that doesn't parse, a missing page, or a module that is
+  built and doesn't import. `-v` also lists typed procedures that a page has no head for.
+  `make doc-check` first runs `check-signatures-test.ss` on the pages in `doc/testdata`.
 - `gambit-doc.ss`: regenerate the pages under `src/gambit-doc/` with
   `./run.sh gxi doc/gambit-doc.ss`. Their handwritten additions and
   corrections live in `src/gerbil/runtime/gambit/`. The C Interface is a separate

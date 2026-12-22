@@ -18,6 +18,7 @@ Concurrent callers wait for the same initialization.
 | [`runtime-import-contexts`](#import-planning), [`runtime-module-name`](#import-planning) | Select runtime imports and name their artifacts. |
 | [`plan-service-module`](#plan-service-module) | Plan a service's dependencies for transfer or offline provisioning. |
 | [`runtime-artifacts`](#runtime-artifacts) | Plan native files for a dependency graph. |
+| [`service-module-artifacts`](#service-module-artifacts) | Resolve a factory entry and its native files. |
 | [`upload-exec-module!`](#upload-exec-module) | Deploy a compiled module and return an `ExecModule`. |
 | [`upload-service-module!`](#upload-service-module) | Upload an application factory and return a `ServiceModule`. |
 
@@ -68,6 +69,43 @@ contexts and includes the native runtime section when present. The caller
 supplies a predicate for modules already provided
 by the destination. The interactive REPL uses the remote Loader's inventory,
 while a fresh execution includes application dependencies from the client.
+
+#### service-module-artifacts
+
+```scheme def
+(def (service-module-artifacts (id       : :symbol)
+                               (factory  : :symbol)
+                               (requires : (List :symbol))
+                               (skip?    : :procedure)))
+```
+
+Returns two values: the qualified factory entry and the native files to
+upload. It initializes the expander if needed and imports the module `id` and
+each module in `requires` through the expander. A module that cannot be found
+raises the expander's error. A dependency without a compiled `.o` file raises
+a context error.
+
+The entry is `factory` qualified with the module's namespace, unless the
+module has no namespace or `factory` already contains `#`. The files come from
+[`runtime-artifacts`](#runtime-artifacts) applied to the `requires` modules
+followed by `id`, so they are in load order. `skip?` receives each module and
+section name as a string and returns true for those the target already has.
+[`plan-service-module`](#plan-service-module) calls this and then hashes the
+files.
+
+```scheme
+> (let-values (((entry artifacts)
+                (service-module-artifacts ':std/text/glob 'glob-match? []
+                                          (lambda (name) (string-prefix? "gerbil/" name)))))
+    (write entry) (newline)
+    (for-each (lambda (a)
+                (write (car a)) (display " ")
+                (write (path-strip-directory (cdr a))) (newline))
+              artifacts))
+std/text/glob#glob-match?
+"std/text/glob~0" "glob~0.o1"
+"std/text/glob" "glob.o1"
+```
 
 #### upload-exec-module!
 

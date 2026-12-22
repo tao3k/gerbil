@@ -42,10 +42,55 @@ are deliberately excluded. See [SQLite ownership and failures](db.md#persistence
 | [`host-registration-encoded-size`](codec.md#host-registration-encoded-size) | Compute the encoded size of a registration. |
 | [`host-registration-semantic=?`](codec.md#host-registration-semantic) | Compare registrations by their contents. |
 | [`new-address-book`](db.md#new-address-book) | Open or create a SQLite address book. |
+| [`new-client-address-book`](#new-client-address-book) | Open a personal book that falls back to a profile book. |
 | [`normalize-address-book-limits`](codec.md#normalize-address-book-limits) | Validate and resolve the address book limits. |
 | [`normalize-host-did`](codec.md#normalize-host-did) | Validate and normalize a host DID. |
 | [`normalize-host-registration`](codec.md#normalize-host-registration) | Validate and normalize a host registration. |
 
-This module defines no new procedures or types. All public definitions are linked
-in the exports index; generated typed interface dispatch bindings are grouped with
-`AddressBook` rather than a separate API.
+This module defines only [`new-client-address-book`](#new-client-address-book).
+The other public definitions are linked in the exports index; generated typed
+interface dispatch bindings are grouped with `AddressBook` rather than a
+separate API.
+
+## Reference
+
+### Procedures
+
+#### new-client-address-book
+
+```scheme def
+(def (new-client-address-book (path     : :string)
+                              (profile  :? :string)
+                              (limits   : AddressBookLimits)
+                              (interval : :real))
+  => AddressBook)
+```
+
+Opens or creates the personal book at `path` with
+[`new-address-book`](db.md#new-address-book), passing `limits` and `interval`
+as the cleanup interval. When `profile` is `#f`, it returns that book.
+
+When `profile` names a file, it also opens that file as a second book with the
+same limits and interval, and returns an `AddressBook` that combines the two.
+The profile file must already exist; otherwise the procedure closes the
+personal book and raises a bad-argument error. Any failure while opening the
+profile book also closes the personal book before the exception propagates.
+The Host uses this so a named console can consult its operator's contacts.
+
+The combined book behaves as follows:
+
+- `host-addresses` returns the personal records for the DID. It consults the
+  profile book only when the personal book has none.
+- `name-hosts` does the same, except that with `dynamic-only: #t` it never
+  consults the profile book.
+- `update-host-registration!` and `set-static-host-registration!` write only
+  to the personal book.
+- `limits` returns the personal book's limits.
+- `close` closes the personal book, then the profile book, even if the first
+  close raises.
+
+Both books are opened read-write and each runs its own cleanup worker, so
+expired dynamic records can be deleted from the profile file as well. Opening
+fails as `new-address-book` does, for example with
+[`CorruptAddressBook`](db.md#corruptaddressbook) when a file's schema is
+incomplete or its stored maximum lifetime differs from `limits`.

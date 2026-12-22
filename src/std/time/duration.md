@@ -30,7 +30,7 @@ time budget.
 
 `string->duration` accepts a nonnegative decimal number followed by a unit. Supported units are `ns`, `us`, `ms`, `s`, `m`, `h`, and `d`. A day is 86400 seconds. Decimal fractions are exact.
 
-```scheme def
+```scheme
 (string->duration "250ms")  ; => 1/4
 (string->duration "1.5m")   ; => 90
 ```
@@ -47,7 +47,7 @@ time budget.
 
 `YYYY-MM-DD` denotes midnight UTC. A date can include a time as `YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DDTHH:MM:SS`, or `YYYY-MM-DDTHH:MM:SSZ`. Invalid calendar dates raise a contract violation.
 
-```scheme def
+```scheme
 (string->expiry "30s" 1000)       ; => 1030
 (string->expiry "250ms" 1000)     ; => 4001/4
 (string->expiry "30" 1000)        ; => 30

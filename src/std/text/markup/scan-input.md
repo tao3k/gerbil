@@ -108,10 +108,15 @@ Compare two byte ranges of the same specified length without allocating slices.
 #### fnv
 
 ```scheme def
-(fnv h b)
+(def (fnv (h :- :fixnum)
+          (b :- :fixnum))
+  => :fixnum)
 ```
 
-Update the scanner's FNV-1a name hash with one byte.
+Update the scanner's FNV-1a name hash `h` with the byte `b` and return the new
+hash. Start from [`fnv-basis`](#fnv-basis). On the C target the hash keeps 32
+bits. On the JavaScript target it keeps 29 bits and starts from a different
+basis, so the two targets compute different hashes for the same name.
 
 #### latin1->utf8
 

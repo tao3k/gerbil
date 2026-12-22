@@ -16,7 +16,7 @@ borrower can overwrite it.
 
 ### A pool of scratch buffers
 
-```scheme def
+```scheme
 (import :std/sync/spinlock)
 (def buffers
   (ObjectCache 'scratch (SpinLock) [] 0 16

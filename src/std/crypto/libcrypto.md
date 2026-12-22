@@ -222,27 +222,43 @@ Import an unsigned big-endian byte string into an OpenSSL big integer.
 
 ```scheme def
 (def-C-lambda BN_bn2bin (BN* scheme-object) int)
+(def (BN_bn2bin %BN* %scheme-object) => :integer)
 ```
 
-Copy the magnitude into the destination in big-endian order and return the number
-of bytes written.
+Wraps OpenSSL `BN_bn2bin`. Writes the magnitude of the `BN*` handle in
+big-endian order to the start of the byte vector and returns the number of
+bytes written. The sign is not stored. The vector must have room for
+[BN_num_bytes](#bn_num_bytes) bytes; the binding does not check its length.
 
 #### BN_num_bytes
 
 ```scheme def
 (def-C-lambda BN_num_bytes (BN*) int)
+(def (BN_num_bytes arg) => :integer)
 ```
 
-Return the number of bytes needed to store the magnitude.
+Wraps the OpenSSL `BN_num_bytes` macro. The argument is a `BN*` handle.
+Returns the number of bytes `BN_bn2bin` writes for its magnitude, which is
+`0` for zero.
 
 #### CRYPTO_memcmp
 
 ```scheme def
 (def-C-lambda CRYPTO_memcmp (scheme-object scheme-object) int)
+(def (CRYPTO_memcmp %scheme-object %scheme-object) => :integer)
 ```
 
-Compare two byte vectors for equality. Zero means equal, and a nonzero result
-gives no ordering.
+Compares two byte vectors with OpenSSL `CRYPTO_memcmp`, whose running
+time depends on the length and not on the contents. Returns `0` when the
+vectors are equal. Vectors of different lengths return `1` without a
+comparison. A nonzero result gives no ordering. Both arguments must be
+u8vectors; the binding does not check them.
+
+```scheme
+(CRYPTO_memcmp (u8vector 1 2) (u8vector 1 2)) ; => 0
+(CRYPTO_memcmp (u8vector 1 2) (u8vector 1 3)) ; => 1
+(CRYPTO_memcmp (u8vector 1 2) (u8vector 1))   ; => 1
+```
 
 #### ENGINE?
 
@@ -272,10 +288,14 @@ Look up the function component of an error code when available.
 
 ```scheme def
 (def-C-lambda ERR_get_error () unsigned-long)
+(def (ERR_get_error) => :integer)
 ```
 
-Remove and return the oldest error code in the current thread's queue, or zero if
-empty.
+Wraps OpenSSL `ERR_get_error`. Removes the oldest error code from the
+calling thread's error queue and returns it, or `0` when the queue is empty.
+[raise-libcrypto-error](error.md#raise-libcrypto-error) takes its error code
+from this call. Pass the code to `ERR_reason_error_string` and the other
+lookup procedures for text.
 
 #### ERR_lib_error_string
 
@@ -289,9 +309,12 @@ Look up the library component of an error code.
 
 ```scheme def
 (def-C-lambda ERR_peek_last_error () unsigned-long)
+(def (ERR_peek_last_error) => :integer)
 ```
 
-Inspect the most recent error code without removing it from the queue.
+Wraps OpenSSL `ERR_peek_last_error`. Returns the most recent error code in
+the calling thread's queue without removing it, or `0` when the queue is
+empty.
 
 #### ERR_reason_error_string
 
@@ -673,9 +696,12 @@ Test whether the value represents a cipher algorithm.
 
 ```scheme def
 (def-C-lambda EVP_CIPHER_block_size (EVP_CIPHER*) int)
+(def (EVP_CIPHER_block_size arg) => :integer)
 ```
 
-Return the block size in bytes for the algorithm descriptor.
+Wraps OpenSSL `EVP_CIPHER_block_size` on an `EVP_CIPHER*` descriptor.
+Returns the block size in bytes, `1` for stream ciphers and modes. Use
+[cipher-block-size](cipher.md#cipher-block-size) from Gerbil code.
 
 #### EVP_CIPHER_CTX?
 
@@ -689,9 +715,11 @@ Test whether the value represents a cipher context.
 
 ```scheme def
 (def-C-lambda EVP_CIPHER_CTX_block_size (EVP_CIPHER_CTX*) int)
+(def (EVP_CIPHER_CTX_block_size arg) => :integer)
 ```
 
-Return the block size in bytes for the current context.
+Wraps OpenSSL `EVP_CIPHER_CTX_block_size` on an `EVP_CIPHER_CTX*`. Returns
+the block size in bytes of the cipher the context was initialized with.
 
 #### EVP_CIPHER_CTX_cipher
 
@@ -705,9 +733,13 @@ Return the cipher selected for this context.
 
 ```scheme def
 (def-C-lambda EVP_CIPHER_CTX_copy (EVP_CIPHER_CTX* EVP_CIPHER_CTX*) int)
+(def (EVP_CIPHER_CTX_copy %EVP_CIPHER_CTX* %EVP_CIPHER_CTX*) => :integer)
 ```
 
-Copy the state of the second cipher context into the first.
+Wraps OpenSSL `EVP_CIPHER_CTX_copy`. Copies the state of the second
+context into the first, which must already be allocated, for example with
+[EVP_CIPHER_CTX_create](#evp_cipher_ctx_create). Returns `1` on success and
+`0` on failure. [cipher-copy](cipher.md#cipher-copy) uses it.
 
 #### EVP_CIPHER_CTX_create
 
@@ -721,41 +753,54 @@ Allocate a fresh cipher context for subsequent initialization.
 
 ```scheme def
 (def-C-lambda EVP_CIPHER_CTX_iv_length (EVP_CIPHER_CTX*) int)
+(def (EVP_CIPHER_CTX_iv_length arg) => :integer)
 ```
 
-Return the initialization vector length in bytes for the current context.
+Wraps OpenSSL `EVP_CIPHER_CTX_iv_length` on an `EVP_CIPHER_CTX*`. Returns
+the initialization vector length in bytes for the context's cipher.
 
 #### EVP_CIPHER_CTX_key_length
 
 ```scheme def
 (def-C-lambda EVP_CIPHER_CTX_key_length (EVP_CIPHER_CTX*) int)
+(def (EVP_CIPHER_CTX_key_length arg) => :integer)
 ```
 
-Return the key length in bytes for the current context.
+Wraps OpenSSL `EVP_CIPHER_CTX_key_length` on an `EVP_CIPHER_CTX*`. Returns
+the key length in bytes for the context's cipher.
 
 #### EVP_CIPHER_CTX_nid
 
 ```scheme def
 (def-C-lambda EVP_CIPHER_CTX_nid (EVP_CIPHER_CTX*) int)
+(def (EVP_CIPHER_CTX_nid arg) => :integer)
 ```
 
-Return the numeric algorithm identifier for the current context.
+Wraps OpenSSL `EVP_CIPHER_CTX_nid` on an `EVP_CIPHER_CTX*`. Returns the
+numeric identifier of the context's cipher.
 
 #### EVP_CIPHER_iv_length
 
 ```scheme def
 (def-C-lambda EVP_CIPHER_iv_length (EVP_CIPHER*) int)
+(def (EVP_CIPHER_iv_length arg) => :integer)
 ```
 
-Return the initialization vector length in bytes for the algorithm descriptor.
+Wraps OpenSSL `EVP_CIPHER_iv_length` on an `EVP_CIPHER*` descriptor.
+Returns the default initialization vector length in bytes, `0` when the
+cipher uses none. Use [cipher-iv-length](cipher.md#cipher-iv-length) from
+Gerbil code.
 
 #### EVP_CIPHER_key_length
 
 ```scheme def
 (def-C-lambda EVP_CIPHER_key_length (EVP_CIPHER*) int)
+(def (EVP_CIPHER_key_length arg) => :integer)
 ```
 
-Return the key length in bytes for the algorithm descriptor.
+Wraps OpenSSL `EVP_CIPHER_key_length` on an `EVP_CIPHER*` descriptor.
+Returns the default key length in bytes. Use
+[cipher-key-length](cipher.md#cipher-key-length) from Gerbil code.
 
 #### EVP_CIPHER_name
 
@@ -769,134 +814,200 @@ Return the name associated with the cipher descriptor.
 
 ```scheme def
 (def-C-lambda EVP_CIPHER_nid (EVP_CIPHER*) int)
+(def (EVP_CIPHER_nid arg) => :integer)
 ```
 
-Return the numeric algorithm identifier for the algorithm descriptor.
+Wraps OpenSSL `EVP_CIPHER_nid` on an `EVP_CIPHER*` descriptor. Returns the
+OpenSSL numeric identifier of the algorithm, which
+[EVP_get_cipherbynid](#evp_get_cipherbynid) accepts.
 
 #### EVP_DecryptFinal
 
 ```scheme def
 (def-C-lambda EVP_DecryptFinal (EVP_CIPHER_CTX* scheme-object int) int)
+(def (EVP_DecryptFinal %EVP_CIPHER_CTX* %scheme-object %int) => :integer)
 ```
 
-Finish decryption and write any remaining bytes at the given output offset.
+Calls OpenSSL `EVP_DecryptFinal_ex`. Writes the remaining plaintext to the
+output vector at the offset and returns the number of bytes written, or
+`-1` on failure, which includes bad padding. The context is not freed. Use
+[decrypt-final!](cipher.md#decrypt-final).
 
 #### EVP_DecryptInit
 
 ```scheme def
 (def-C-lambda EVP_DecryptInit (EVP_CIPHER_CTX* EVP_CIPHER* scheme-object scheme-object) int)
+(def (EVP_DecryptInit %EVP_CIPHER_CTX* %EVP_CIPHER* %scheme-object %scheme-object) => :integer)
 ```
 
-Initialize the context for decryption with the cipher, key and initialization
-vector.
+Calls OpenSSL `EVP_DecryptInit_ex` with no engine. The arguments are the
+context, the cipher descriptor, the key and the initialization vector, both
+byte vectors whose lengths must match the cipher. Returns `1` on success and
+`0` on failure. Use [decrypt-init!](cipher.md#decrypt-init).
 
 #### EVP_DecryptUpdate
 
 ```scheme def
 (def-C-lambda EVP_DecryptUpdate (EVP_CIPHER_CTX* scheme-object int scheme-object int int) int)
+(def (EVP_DecryptUpdate %EVP_CIPHER_CTX* %scheme-object %int %scheme-object %int %int) => :integer)
 ```
 
-Decrypt the selected input range into the destination starting at the supplied
-offset.
+Calls OpenSSL `EVP_DecryptUpdate`. The arguments are the context, the
+output vector and the offset to write at, then the input vector and the
+`start` and `end` of the range to decrypt. Returns the number of bytes
+written, or `-1` on failure. A block cipher can emit up to one block more
+than the input; the binding checks no bounds. Use
+[decrypt-update!](cipher.md#decrypt-update).
 
 #### EVP_DigestFinal
 
 ```scheme def
 (def-C-lambda EVP_DigestFinal (EVP_MD_CTX* scheme-object) int)
+(def (EVP_DigestFinal %EVP_MD_CTX* %scheme-object) => :integer)
 ```
 
-Finish the digest calculation and write the result into the output buffer.
+Calls OpenSSL `EVP_DigestFinal_ex` and writes the digest to the start of
+the byte vector, which must hold [EVP_MD_CTX_size](#evp_md_ctx_size) bytes.
+Returns `1` on success and `0` on failure. The context cannot be updated
+again until it is reinitialized. Use [digest-final!](digest.md#digest-final).
 
 #### EVP_DigestInit
 
 ```scheme def
 (def-C-lambda EVP_DigestInit (EVP_MD_CTX* EVP_MD*) int)
+(def (EVP_DigestInit %EVP_MD_CTX* %EVP_MD*) => :integer)
 ```
 
-Initialize the context with the selected digest algorithm.
+Calls OpenSSL `EVP_DigestInit_ex` with no engine. Sets up the `EVP_MD_CTX*`
+to hash with the `EVP_MD*` algorithm. Returns `1` on success and `0` on
+failure. The [Digest](digest.md#digest) constructors call it.
 
 #### EVP_DigestSign
 
 ```scheme def
 (def-C-lambda EVP_DigestSign (EVP_MD_CTX* scheme-object scheme-object) int)
+(def (EVP_DigestSign %EVP_MD_CTX* %scheme-object %scheme-object) => :integer)
 ```
 
-Sign the supplied message using the initialized context and fill the signature
-buffer.
+Calls OpenSSL `EVP_DigestSign` on the whole message vector, the third
+argument. It writes the signature to the second argument, whose length is
+the space available. Returns the signature length, or `0` on failure,
+including a buffer that is too small. Initialize the context with
+[EVP_DigestSignInit](#evp_digestsigninit) first. Use
+[digest-sign!](pkey.md#digest-sign).
 
 #### EVP_DigestSignInit
 
 ```scheme def
 (def-C-lambda EVP_DigestSignInit (EVP_MD_CTX* EVP_PKEY*) int)
+(def (EVP_DigestSignInit %EVP_MD_CTX* %EVP_PKEY*) => :integer)
 ```
 
-Prepare the digest context for signing with the given key.
+Calls OpenSSL `EVP_DigestSignInit` with the key and no digest, engine or
+public-key context, which suits algorithms such as Ed25519 that sign the
+message directly. Returns `1` on success and `0` or a negative value on
+failure.
 
 #### EVP_DigestSignRange
 
 ```scheme def
 (def-C-lambda EVP_DigestSignRange (EVP_MD_CTX* scheme-object scheme-object unsigned-long unsigned-long) int)
+(def (EVP_DigestSignRange %EVP_MD_CTX* %scheme-object %scheme-object %unsigned-long %unsigned-long) => :integer)
 ```
 
-Sign only the selected message range, writing the signature to the output buffer.
+Like [EVP_DigestSign](#evp_digestsign), but signs the message bytes from
+`start` up to but excluding `end`. Returns the signature length, or `0` when
+the range is invalid or signing fails. The signature vector is not
+shrunk. Use [digest-sign-range!](pkey.md#digest-sign-range).
 
 #### EVP_DigestUpdate
 
 ```scheme def
 (def-C-lambda EVP_DigestUpdate (EVP_MD_CTX* scheme-object int int) int)
+(def (EVP_DigestUpdate %EVP_MD_CTX* %scheme-object %int %int) => :integer)
 ```
 
-Add the selected input bytes to the running digest.
+Calls OpenSSL `EVP_DigestUpdate` on the bytes of the vector from `start` up
+to but excluding `end`. Returns `1` on success and `0` on failure. The
+binding checks no bounds. Use [digest-update!](digest.md#digest-update).
 
 #### EVP_DigestVerify
 
 ```scheme def
 (def-C-lambda EVP_DigestVerify (EVP_MD_CTX* scheme-object scheme-object) int)
+(def (EVP_DigestVerify %EVP_MD_CTX* %scheme-object %scheme-object) => :integer)
 ```
 
-Check the signature against the supplied message and return the backend status.
+Calls OpenSSL `EVP_DigestVerify` with the whole signature vector, the
+second argument, and the whole message vector, the third. Returns `1` when
+the signature is valid, `0` when it is not, and a negative value on other
+errors. Initialize the context with
+[EVP_DigestVerifyInit](#evp_digestverifyinit) first. Use
+[digest-verify!](pkey.md#digest-verify).
 
 #### EVP_DigestVerifyInit
 
 ```scheme def
 (def-C-lambda EVP_DigestVerifyInit (EVP_MD_CTX* EVP_PKEY*) int)
+(def (EVP_DigestVerifyInit %EVP_MD_CTX* %EVP_PKEY*) => :integer)
 ```
 
-Prepare the context for signature verification with the supplied key.
+Calls OpenSSL `EVP_DigestVerifyInit` with the key and no digest, engine or
+public-key context. Returns `1` on success and `0` or a negative value on
+failure.
 
 #### EVP_DigestVerifyRange
 
 ```scheme def
 (def-C-lambda EVP_DigestVerifyRange (EVP_MD_CTX* scheme-object unsigned-long unsigned-long scheme-object unsigned-long unsigned-long) int)
+(def (EVP_DigestVerifyRange %EVP_MD_CTX* %scheme-object %unsigned-long %unsigned-long %scheme-object %unsigned-long %unsigned-long) => :integer)
 ```
 
-Check the signature against only the selected range of the message.
+Like [EVP_DigestVerify](#evp_digestverify), on ranges. The arguments are
+the context, the signature vector with its `start` and `end`, then the
+message vector with its `start` and `end`. Returns `-1` when either range
+is invalid, and otherwise the result of `EVP_DigestVerify`. Use
+[digest-verify-range!](pkey.md#digest-verify-range).
 
 #### EVP_EncryptFinal
 
 ```scheme def
 (def-C-lambda EVP_EncryptFinal (EVP_CIPHER_CTX* scheme-object int) int)
+(def (EVP_EncryptFinal %EVP_CIPHER_CTX* %scheme-object %int) => :integer)
 ```
 
-Finish encryption and write any remaining bytes at the given output offset.
+Calls OpenSSL `EVP_EncryptFinal_ex`. Writes the last block, including any
+padding, to the output vector at the offset. Returns the number of bytes
+written, at most one block, or `-1` on failure. The context is not freed.
+Use [encrypt-final!](cipher.md#encrypt-final).
 
 #### EVP_EncryptInit
 
 ```scheme def
 (def-C-lambda EVP_EncryptInit (EVP_CIPHER_CTX* EVP_CIPHER* scheme-object scheme-object) int)
+(def (EVP_EncryptInit %EVP_CIPHER_CTX* %EVP_CIPHER* %scheme-object %scheme-object) => :integer)
 ```
 
-Initialize the context for encryption with the cipher, key and initialization
-vector.
+Calls OpenSSL `EVP_EncryptInit_ex` with no engine. The arguments are the
+context, the cipher descriptor, the key and the initialization vector, both
+byte vectors. The binding passes only their data, so their lengths must
+match the cipher's key and IV lengths. Returns `1` on success and `0` on
+failure. Use [encrypt-init!](cipher.md#encrypt-init), which checks the
+lengths.
 
 #### EVP_EncryptUpdate
 
 ```scheme def
 (def-C-lambda EVP_EncryptUpdate (EVP_CIPHER_CTX* scheme-object int scheme-object int int) int)
+(def (EVP_EncryptUpdate %EVP_CIPHER_CTX* %scheme-object %int %scheme-object %int %int) => :integer)
 ```
 
-Encrypt the selected input range into the destination starting at the supplied
-offset.
+Calls OpenSSL `EVP_EncryptUpdate`. The arguments are the context, the
+output vector and the offset to write at, then the input vector and the
+`start` and `end` of the range to encrypt. Returns the number of bytes
+written, or `-1` on failure. The output needs room for the input length
+plus the block size minus one; the binding checks no bounds. Use
+[encrypt-update!](cipher.md#encrypt-update).
 
 #### EVP_get_cipherbyname
 
@@ -959,9 +1070,11 @@ Test whether the value represents a digest algorithm.
 
 ```scheme def
 (def-C-lambda EVP_MD_block_size (EVP_MD*) int)
+(def (EVP_MD_block_size arg) => :integer)
 ```
 
-Return the block size in bytes for the algorithm descriptor.
+Wraps OpenSSL `EVP_MD_block_size` on an `EVP_MD*` descriptor. Returns the
+block size of the hash in bytes, for example `64` for SHA-256.
 
 #### EVP_MD_CTX?
 
@@ -975,17 +1088,23 @@ Test whether the value represents a digest context.
 
 ```scheme def
 (def-C-lambda EVP_MD_CTX_block_size (EVP_MD_CTX*) int)
+(def (EVP_MD_CTX_block_size arg) => :integer)
 ```
 
-Return the block size in bytes for the current context.
+Wraps OpenSSL `EVP_MD_CTX_block_size` on an `EVP_MD_CTX*`. Returns the
+block size in bytes of the context's digest.
 
 #### EVP_MD_CTX_copy
 
 ```scheme def
 (def-C-lambda EVP_MD_CTX_copy (EVP_MD_CTX* EVP_MD_CTX*) int)
+(def (EVP_MD_CTX_copy %EVP_MD_CTX* %EVP_MD_CTX*) => :integer)
 ```
 
-Copy the current digest state from the second context into the first.
+Calls OpenSSL `EVP_MD_CTX_copy_ex`. Copies the digest state of the second
+context into the first, which must already be allocated, for example with
+[EVP_MD_CTX_new](#evp_md_ctx_new). Returns `1` on success and `0` on
+failure. Use [digest-copy](digest.md#digest-copy).
 
 #### EVP_MD_CTX_md
 
@@ -1015,17 +1134,22 @@ Associate a public-key operation context with this digest context.
 
 ```scheme def
 (def-C-lambda EVP_MD_CTX_size (EVP_MD_CTX*) int)
+(def (EVP_MD_CTX_size arg) => :integer)
 ```
 
-Return the digest output size in bytes for the current context.
+Wraps OpenSSL `EVP_MD_CTX_size` on an `EVP_MD_CTX*`. Returns the output
+size in bytes of the context's digest. For the extendable-output SHAKE
+algorithms the current OpenSSL returns `-1`.
 
 #### EVP_MD_CTX_type
 
 ```scheme def
 (def-C-lambda EVP_MD_CTX_type (EVP_MD_CTX*) int)
+(def (EVP_MD_CTX_type arg) => :integer)
 ```
 
-Return the numeric identifier of the digest in use.
+Wraps OpenSSL `EVP_MD_CTX_type` on an `EVP_MD_CTX*`. Returns the numeric
+identifier of the context's digest.
 
 #### EVP_MD_name
 
@@ -1039,26 +1163,34 @@ Return the name associated with this digest descriptor.
 
 ```scheme def
 (def-C-lambda EVP_MD_pkey_type (EVP_MD*) int)
+(def (EVP_MD_pkey_type arg) => :integer)
 ```
 
-Return the identifier for the public-key signature algorithm associated with the
-digest.
+Wraps OpenSSL `EVP_MD_pkey_type` on an `EVP_MD*` descriptor. Returns the
+numeric identifier of the public-key signature algorithm associated with
+the digest.
 
 #### EVP_MD_size
 
 ```scheme def
 (def-C-lambda EVP_MD_size (EVP_MD*) int)
+(def (EVP_MD_size arg) => :integer)
 ```
 
-Return the digest output size in bytes for the algorithm descriptor.
+Wraps OpenSSL `EVP_MD_size` on an `EVP_MD*` descriptor. Returns the output
+size in bytes, for example `32` for SHA-256. Use
+[digest-size](digest.md#digest-size) from Gerbil code.
 
 #### EVP_MD_type
 
 ```scheme def
 (def-C-lambda EVP_MD_type (EVP_MD*) int)
+(def (EVP_MD_type arg) => :integer)
 ```
 
-Return the numeric identifier of the digest algorithm.
+Wraps OpenSSL `EVP_MD_type` on an `EVP_MD*` descriptor. Returns the
+algorithm's numeric identifier, which
+[EVP_get_digestbynid](#evp_get_digestbynid) accepts.
 
 #### EVP_PKEY?
 
@@ -1104,81 +1236,126 @@ Create a public-key operation context for a numeric algorithm identifier.
 
 ```scheme def
 (def-C-lambda EVP_PKEY_CTX_set1_pbe_pass (EVP_PKEY_CTX* scheme-object) int)
+(def (EVP_PKEY_CTX_set1_pbe_pass %EVP_PKEY_CTX* %scheme-object) => :integer)
 ```
 
-Copy the password bytes into the derivation context.
+Calls OpenSSL `EVP_PKEY_CTX_set1_pbe_pass` with the whole byte vector as
+the password. OpenSSL keeps its own copy. Returns a positive value on
+success, and `0` or a negative value on failure.
 
 #### EVP_PKEY_CTX_set1_scrypt_salt
 
 ```scheme def
 (def-C-lambda EVP_PKEY_CTX_set1_scrypt_salt (EVP_PKEY_CTX* scheme-object) int)
+(def (EVP_PKEY_CTX_set1_scrypt_salt %EVP_PKEY_CTX* %scheme-object) => :integer)
 ```
 
-Copy the salt bytes into the scrypt context.
+Calls OpenSSL `EVP_PKEY_CTX_set1_scrypt_salt` with the whole byte vector as
+the salt. OpenSSL keeps its own copy. Returns a positive value on success,
+and `0` or a negative value on failure.
 
 #### EVP_PKEY_CTX_set_scrypt_maxmem_bytes
 
 ```scheme def
 (def-C-lambda EVP_PKEY_CTX_set_scrypt_maxmem_bytes (EVP_PKEY_CTX* unsigned-int64) int)
+(def (EVP_PKEY_CTX_set_scrypt_maxmem_bytes arg arg) => :integer)
 ```
 
-Set the scrypt memory limit in bytes for this context.
+Wraps OpenSSL `EVP_PKEY_CTX_set_scrypt_maxmem_bytes`. The arguments are
+an `EVP_PKEY_CTX*` and the memory limit in bytes as an unsigned 64-bit
+integer. Derivation fails when the parameters need more memory than this.
+Returns a positive value on success, and `0` or a negative value on
+failure.
 
 #### EVP_PKEY_CTX_set_scrypt_N
 
 ```scheme def
 (def-C-lambda EVP_PKEY_CTX_set_scrypt_N (EVP_PKEY_CTX* unsigned-int64) int)
+(def (EVP_PKEY_CTX_set_scrypt_N arg arg) => :integer)
 ```
 
-Set the scrypt cost parameter `N` on this context.
+Wraps OpenSSL `EVP_PKEY_CTX_set_scrypt_N`. The arguments are an
+`EVP_PKEY_CTX*` and the cost parameter `N` as an unsigned 64-bit integer.
+Returns a positive value on success, and `0` or a negative value when
+OpenSSL rejects the value.
 
 #### EVP_PKEY_CTX_set_scrypt_p
 
 ```scheme def
 (def-C-lambda EVP_PKEY_CTX_set_scrypt_p (EVP_PKEY_CTX* unsigned-int64) int)
+(def (EVP_PKEY_CTX_set_scrypt_p arg arg) => :integer)
 ```
 
-Set the scrypt parallelization parameter `p`.
+Wraps OpenSSL `EVP_PKEY_CTX_set_scrypt_p`. The arguments are an
+`EVP_PKEY_CTX*` and the parallelization parameter `p` as an unsigned 64-bit
+integer. Returns a positive value on success, and `0` or a negative value
+on failure.
 
 #### EVP_PKEY_CTX_set_scrypt_r
 
 ```scheme def
 (def-C-lambda EVP_PKEY_CTX_set_scrypt_r (EVP_PKEY_CTX* unsigned-int64) int)
+(def (EVP_PKEY_CTX_set_scrypt_r arg arg) => :integer)
 ```
 
-Set the scrypt block size parameter `r`.
+Wraps OpenSSL `EVP_PKEY_CTX_set_scrypt_r`. The arguments are an
+`EVP_PKEY_CTX*` and the block size parameter `r` as an unsigned 64-bit
+integer. Returns a positive value on success, and `0` or a negative value
+on failure.
 
 #### EVP_PKEY_derive
 
 ```scheme def
 (def-C-lambda EVP_PKEY_derive (EVP_PKEY_CTX* scheme-object) int)
+(def (EVP_PKEY_derive %EVP_PKEY_CTX* %scheme-object) => :integer)
 ```
 
-Run the configured derivation and place the resulting bytes in the destination.
+Calls OpenSSL `EVP_PKEY_derive` and writes the result to the start of the
+byte vector, asking for as many bytes as it holds. Returns the number of
+bytes derived, or OpenSSL's result, `0` or negative, on failure. Use
+[scrypt](kdf.md#scrypt).
 
 #### EVP_PKEY_derive_init
 
 ```scheme def
 (def-C-lambda EVP_PKEY_derive_init (EVP_PKEY_CTX*) int)
+(def (EVP_PKEY_derive_init arg) => :integer)
 ```
 
-Initialize the public-key context for key derivation.
+Wraps OpenSSL `EVP_PKEY_derive_init` on an `EVP_PKEY_CTX*`. Returns `1` on
+success, and `0` or a negative value on failure. [scrypt](kdf.md#scrypt)
+calls it on a context from `(EVP_PKEY_CTX_new_id EVP_PKEY_SCRYPT #f)`.
 
 #### EVP_PKEY_get_raw_private_key
 
 ```scheme def
 (def-C-lambda EVP_PKEY_get_raw_private_key (EVP_PKEY* scheme-object) int)
+(def (EVP_PKEY_get_raw_private_key %EVP_PKEY* %scheme-object) => :integer)
 ```
 
-Export the raw private key into the supplied buffer or query its size with `#f`.
+Calls OpenSSL `EVP_PKEY_get_raw_private_key`. Pass `#f` to get the length
+of the raw key. Pass a byte vector to copy the key into its start; its
+length is the space available. Returns the key length, or `0` on failure,
+including algorithms without a raw form and a buffer that is too small. Use
+[private-key->private-bytes](pkey.md#private-key-private-bytes).
 
 #### EVP_PKEY_get_raw_public_key
 
 ```scheme def
 (def-C-lambda EVP_PKEY_get_raw_public_key (EVP_PKEY* scheme-object) int)
+(def (EVP_PKEY_get_raw_public_key %EVP_PKEY* %scheme-object) => :integer)
 ```
 
-Export the raw public key into the supplied buffer or query its size with `#f`.
+Calls OpenSSL `EVP_PKEY_get_raw_public_key`. Pass `#f` to get the length
+of the raw key, or a byte vector to copy the key into its start. Returns the
+key length, or `0` on failure. Use
+[public-key->bytes](pkey.md#public-key-bytes) or
+[private-key->public-bytes](pkey.md#private-key-public-bytes).
+
+```scheme
+(import :std/crypto/pkey)
+(EVP_PKEY_get_raw_public_key (PrivKey-key (generate-ed25519-key)) #f) ; => 32
+```
 
 #### EVP_PKEY_keygen
 
@@ -1192,9 +1369,14 @@ Generate and return a key using the initialized context.
 
 ```scheme def
 (def-C-lambda EVP_PKEY_keygen_init (EVP_PKEY_CTX*) int)
+(def (EVP_PKEY_keygen_init arg) => :integer)
 ```
 
-Prepare the context for key generation.
+Wraps OpenSSL `EVP_PKEY_keygen_init` on an `EVP_PKEY_CTX*`. Returns `1` on
+success, and `0` or a negative value on failure; `-2` means the algorithm
+does not support the operation. Follow it with
+[EVP_PKEY_keygen](#evp_pkey_keygen). Use
+[generate-ed25519-key](pkey.md#generate-ed25519-key).
 
 #### EVP_PKEY_new_raw_private_key
 
@@ -1216,9 +1398,12 @@ Create a key handle from raw public key bytes for the named algorithm identifier
 
 ```scheme def
 (def-C-lambda EVP_PKEY_type (EVP_PKEY*) int)
+(def (EVP_PKEY_type %EVP_PKEY*) => :integer)
 ```
 
-Return the base algorithm identifier for the key.
+Calls OpenSSL `EVP_PKEY_get_base_id`. Returns the key's base algorithm
+identifier, one of the [native constants](#native-constants) such as
+`EVP_PKEY_ED25519`.
 
 #### EVP_rc4
 
@@ -1336,10 +1521,14 @@ Return the digest descriptor for WHIRLPOOL when available in this build.
 
 ```scheme def
 (def-C-lambda HMAC (EVP_MD* scheme-object scheme-object int int scheme-object) int)
+(def (HMAC %EVP_MD* %scheme-object %scheme-object %int %int %scheme-object) => :integer)
 ```
 
-Compute the message authentication code for the specified input range and place it
-in the output buffer.
+Calls OpenSSL `HMAC`. The arguments are the digest descriptor, the key
+vector, the message vector with the `start` and `end` of the range to
+authenticate, and the output vector. The whole key is used. The output
+must hold [EVP_MD_size](#evp_md_size) bytes. Returns `1` on success and `0`
+on failure. Use [hmac-digest](hmac.md#hmac-digest).
 
 #### HMAC_CTX?
 
@@ -1361,26 +1550,34 @@ Allocate a context for computing a message authentication code incrementally.
 
 ```scheme def
 (def-C-lambda HMAC_Final (HMAC_CTX* scheme-object) int)
+(def (HMAC_Final %HMAC_CTX* %scheme-object) => :integer)
 ```
 
-Finish the current computation and store the authentication code in the output
-buffer.
+Calls OpenSSL `HMAC_Final` and writes the code to the start of the byte
+vector, which must hold the digest size. Returns `1` on success and `0` on
+failure.
 
 #### HMAC_Init
 
 ```scheme def
 (def-C-lambda HMAC_Init (HMAC_CTX* scheme-object EVP_MD*) int)
+(def (HMAC_Init %HMAC_CTX* %scheme-object %EVP_MD*) => :integer)
 ```
 
-Initialize a context with the key and digest algorithm.
+Calls OpenSSL `HMAC_Init_ex` with no engine. Sets up the `HMAC_CTX*` with
+the whole key vector and the digest descriptor. Returns `1` on success and
+`0` on failure. OpenSSL 3 deprecates the `HMAC_CTX` interface.
 
 #### HMAC_Update
 
 ```scheme def
 (def-C-lambda HMAC_Update (HMAC_CTX* scheme-object int int) int)
+(def (HMAC_Update %HMAC_CTX* %scheme-object %int %int) => :integer)
 ```
 
-Add the selected input bytes to the current computation.
+Calls OpenSSL `HMAC_Update` on the bytes of the vector from `start` up to
+but excluding `end`. Returns `1` on success and `0` on failure. The binding
+checks no bounds.
 
 #### OPENSSL_cleanse
 
@@ -1394,18 +1591,25 @@ Overwrite the contents of the supplied byte vector in place.
 
 ```scheme def
 (def-C-lambda RAND_bytes (scheme-object) int)
+(def (RAND_bytes %scheme-object) => :integer)
 ```
 
-Fill the destination with random bytes and return the generator status.
+Calls OpenSSL `RAND_bytes` to fill the whole byte vector with random
+bytes from the public generator. Returns `1` on success, and `0` or `-1` on
+failure. Use [random-bytes!](random.md#random-bytes-destructive).
 
 #### RAND_priv_bytes
 
 ```scheme def
 (def-C-lambda RAND_priv_bytes (scheme-object unsigned-int) int)
+(def (RAND_priv_bytes %scheme-object %unsigned-int) => :integer)
 ```
 
-Fill the destination using the backend's private random byte generator and return
-its status.
+Calls OpenSSL `RAND_priv_bytes_ex` with the default library context to
+fill the whole byte vector from the private generator, meant for secret
+values. The second argument is the minimum security strength in bits that
+the generator must provide. Returns `1` on success, and `0` or `-1` on failure.
+Use [random-bytes](random.md#random-bytes).
 
 #### scrypt_job?
 
@@ -1419,9 +1623,13 @@ Recognize the foreign pointer returned by [scrypt_start](#scrypt_start).
 
 ```scheme def
 (def-C-lambda scrypt_job_error (scrypt_job*) unsigned-long)
+(def (scrypt_job_error %scrypt_job*) => :integer)
 ```
 
-Read the saved libcrypto error code after a job fails.
+Return the OpenSSL error code that the worker took with `ERR_get_error`
+when the job failed, and `0` otherwise. The worker clears its own error
+queue, so this is the only record of the failure. Pass it to
+[LibCryptoError](error.md#libcryptoerror) as [scrypt](kdf.md#scrypt) does.
 
 #### scrypt_job_output
 
@@ -1436,17 +1644,25 @@ copies the result, clears the native output buffer and returns the byte count.
 
 ```scheme def
 (def-C-lambda scrypt_job_state (scrypt_job*) int)
+(def (scrypt_job_state %scrypt_job*) => :integer)
 ```
 
-Return `0` while pending, `1` on success or `-1` on failure.
+Return `0` while the job is queued or running, `1` when it succeeded and
+`-1` when it failed. The read does not block; wait for the notification
+descriptor passed to [scrypt_start](#scrypt_start) before polling again.
 
 #### scrypt_pool_inherited?
 
 ```scheme def
 (def-C-lambda scrypt_pool_inherited? () bool)
+(def (scrypt_pool_inherited?) => :boolean)
 ```
 
-Return true if the pool belongs to the parent process after a fork.
+Return `#t` when the calling process is not the one that first used the
+worker pool, which happens in a child after `fork`. The child has the
+pool's state but none of its threads, so [scrypt_start](#scrypt_start)
+refuses jobs there. [scrypt](kdf.md#scrypt) checks this to report the
+cause.
 
 #### scrypt_start
 

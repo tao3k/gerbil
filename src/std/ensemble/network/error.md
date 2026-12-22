@@ -125,6 +125,7 @@ change the unrelated standard `Timeout` hierarchy or wire-rejection mapping.
 | [`raise-establishment-timeout`](#raise-establishment-timeout) | Contextual setup-timeout raiser. |
 | [`raise-resource-limit-exceeded`](#raise-resource-limit-exceeded) | Contextual raising macro for implementation modules. |
 | [`network-rejection-error`](#network-rejection-error) | Convert an explicit protocol rejection into an exception value. |
+| [`peer-authorization-error`](#peer-authorization-error) | Convert a peer's rejection of an offered credential into an exception value. |
 
 ## Reference
 
@@ -268,3 +269,42 @@ numeric reason at the front of `Error-irritants`, followed by supplied irritants
 Authorization/refusal errors also expose the dedicated reason accessor. Unknown
 reasons remain generic `IOError`. Never use this helper to replace a caught
 application exception; it is only for explicit rejection/status paths.
+
+#### peer-authorization-error
+
+```scheme def
+(def (peer-authorization-error (where    : :t)
+                               (message  : :string)
+                               (reason   : :fixnum)
+                               (target   : :string)
+                               (protocol : :string)
+                               (expire   : :integer))
+  => Error)
+```
+
+Constructs, but does not raise, the exception for a peer's rejection of a
+credential this side offered for `target` (a DID) and `protocol`. `expire` is
+the minimum credential expiry the caller needs.
+
+For `reason-auth-failed` (3) and `reason-lifetime` (4) the result is an
+internal subclass of both
+[`AuthorizationRequired`](../auth.md#authorizationrequired) and
+[`AuthorizationFailure`](#authorizationfailure). It carries `reason`,
+`target`, `protocol` and `expire` in its slots, and its irritants are
+`(reason: reason target)`. An authorization agent can use it to request a
+new grant. Any other reason gives the same result as
+`(network-rejection-error where message reason [target])`, which does not
+satisfy `AuthorizationRequired?`.
+
+```scheme
+> (import :std/ensemble/network/error :std/ensemble/network/wire
+          :std/ensemble/auth :std/error)
+> (def e (peer-authorization-error 'open "refused" reason-auth-failed
+                                   "did:key:z6Mk" "/x/1" 1700000000))
+> [(AuthorizationRequired? e) (AuthorizationFailure-reason e)
+   (AuthorizationError-protocol e) (Error-irritants e)]
+(#t 3 "/x/1" (reason: 3 "did:key:z6Mk"))
+> (AuthorizationRequired?
+   (peer-authorization-error 'open "refused" reason-limit "did:key:z6Mk" "/x/1" 0))
+#f
+```

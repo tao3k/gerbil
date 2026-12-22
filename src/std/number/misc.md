@@ -511,7 +511,7 @@ its `integer-length` being no greater than `length-in-bits` (included).
 #### uint8?
 
 ```scheme def
-(uint1? x)
+(def (uint1? (n : :t)) => :boolean)
 (uint8? x)
 (uint16? x)
 (uint32? x)

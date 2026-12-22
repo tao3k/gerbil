@@ -13,7 +13,7 @@ writer from [`:std/format`](format.md). They use the serialization
 protocols to preserve Gerbil values such as keywords. This example
 keeps the configuration in a property list.
 
-```scheme def
+```scheme
 (import :std/format)
 (def settings [port: 8080 name: "web"])
 (def text (format "%s" settings))

@@ -178,15 +178,12 @@ of ownership, not a new field in the thread-state representation.
 | [`ReplStatus`](#snapshots), [`ReplThreadInfo`](#snapshots) | Service/session status and thread inventory. |
 | [`ReplTicket`](#wire-records), [`ReplSource`](#wire-records) | Readable protocol values. |
 | [`actor:/sys/repl`](#service-names), [`proto:/sys/repl`](#service-names) | Versioned service identity/protocol. |
-| [`repl-command`](#command-dispatch), [`repl-command-help`](#command-dispatch) | Dispatch client comma commands. |
 | [`new-repl-client`](#construction), [`new-repl-params`](#construction) | Client and supervised service construction. |
-| [`ReplFrontend`](#frontend), [`new-repl-frontend`](#frontend) | Optional client expansion context. |
-| [`repl-close-frontend!`](#repl-close-frontend) | Release the client session and observers. |
 | [`current-repl-arguments`](#script-arguments) | Request-local script arguments. |
-| [`repl-eval-source`](#source-and-scripts), [`repl-run-script`](#source-and-scripts) | Local expansion and remote execution. |
 
-The frontend exports require the explicit `:std/ensemble/client/repl` import. Importing the
-service does not load the Gerbil expander.
+The client frontend, `ReplFrontend` with `new-repl-frontend`, `repl-command`, `repl-eval-source`,
+`repl-run-script` and `repl-close-frontend!`, is in [:std/ensemble/client/repl](../../client/repl.md).
+It is a separate import, so importing the service does not load the Gerbil expander.
 
 ## Reference
 
@@ -324,16 +321,6 @@ Both constants are `/sys/repl/v0`.
 
 ### Procedures
 
-#### Command dispatch
-
-```scheme def
-(def (repl-command (self : ReplFrontend)
-                   (command : :t))
-  => :t)
-```
-
-Dispatch a command from the client frontend. `repl-command-help` contains printable help. See the [client frontend](../../client/repl.md#repl-command).
-
 #### Construction
 
 ```scheme def
@@ -350,38 +337,6 @@ Dispatch a command from the client frontend. `repl-command-help` contains printa
 borrows its Host. `(new-repl-params config directory: ...)` returns ActorParams;
 false config selects defaults and directory defaults to the service directory.
 
-#### Frontend
-
-```scheme def
-(def (new-repl-frontend (session : ReplSession)
-                        loader: (loader :? Loader := #f)
-                        inspect: (inspect :? Inspect := #f)
-                        logger: (logger :? Logger := #f)
-                        repl: (repl :? Repl := #f)
-                        check-version: (check-version? : :boolean := #t)
-                        pretty: (pretty : :boolean := #f)
-                        width: (width :~ repl-positive? :- :fixnum := 80)
-                        serials: (serials : :boolean := #f)
-                        class-names: (class-names : :boolean := #t)
-                        host: (host :? Host := #f)
-                        output: (output : :port := (current-output-port)))
-  => ReplFrontend)
-```
-
-Create a client expansion context for a session. Supply borrowed clients to enable the corresponding commands. See the [client frontend](../../client/repl.md#new-repl-frontend).
-
-#### repl-close-frontend!
-
-```scheme def
-(def (repl-close-frontend! (self : ReplFrontend))
-  => :void)
-```
-
-Close live log output and an active search cursor, stop the heap observer
-and its auxiliary session, then close the main REPL session. The `q` and
-`quit` commands invoke this procedure. The [client frontend](../../client/repl.md#repl-close-frontend)
-also exposes it for use in cleanup handlers.
-
 #### Script arguments
 
 ```scheme def
@@ -389,22 +344,3 @@ also exposes it for use in cleanup handlers.
 ```
 
 `current-repl-arguments` is a parameter containing the request's argument strings.
-
-#### Source and scripts
-
-```scheme def
-(def (repl-eval-source (self : ReplFrontend)
-                       (source : :t)
-                       mode: (mode :~ (one-of print object) := (ReplFrontend-mode self))
-                       debug: (debug : :boolean := #t)
-                       arguments: (arguments : (List :string) := []))
-  => EvalResult)
-(def (repl-run-script (self : ReplFrontend)
-                      (path : :string)
-                      (arguments : (List :string) := [])
-                      debug: (debug : :boolean := #f)
-                      result: (on-result : :procedure := void))
-  => (:- EvalResult))
-```
-
-Expand source on the client and evaluate it in the remote session. Abort a retained debugger before evaluating another form. When running a script, `result:` receives each result as it arrives. See the [client frontend](../../client/repl.md#repl-eval-source).

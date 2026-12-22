@@ -33,6 +33,7 @@ converting every input item just to classify it.
 | [`codepoint-scheme-whitespace?`](#codepoint-scheme-whitespace-char-scheme-whitespace), [`char-scheme-whitespace?`](#codepoint-scheme-whitespace-char-scheme-whitespace) | Test for scheme whitespace. |
 | [`codepoint-strict-whitespace?`](#codepoint-strict-whitespace-char-strict-whitespace), [`char-strict-whitespace?`](#codepoint-strict-whitespace-char-strict-whitespace) | Test for strict whitespace. |
 | [`digit-char`](#digit-char) | Convert a digit to a character. |
+| [`unsafe-digit-char-integer`](#unsafe-digit-char-integer) | Convert a digit to its ASCII code without checks. |
 
 ## Reference
 
@@ -294,7 +295,7 @@ There is no consensus as to what is a
 for either ASCII or Unicode,
 and these follow the strictest definition, as specified by HTML and JSON:
 whitespace characters are codepoints
-32 (`#\space`), 9 (`#\tab`), 10 (`#\newline`), 11 (`#\return`).
+32 (`#\space`), 9 (`#\tab`), 10 (`#\newline`), 13 (`#\return`).
 The latest Scheme standard R7RS also specifies that this is
 the set of whitespace accepted by all Scheme implementations,
 though implementations may allow additional whitespace “such as page-break”.
@@ -311,3 +312,25 @@ then return an ASCII character that represents that digit in the given `base`.
 If the digit value is 10 to 35, then use a lowercase letter if `upper-case?` is false,
 an uppercase letter if `upper-case?` is true.
 If the argument `n` is not a valid digit for that `base`, return `#f`.
+
+#### unsafe-digit-char-integer
+
+```scheme def
+(def (unsafe-digit-char-integer (n :- :fixnum) (upper-case? :- :boolean))
+  => :fixnum)
+```
+
+Return the ASCII code of the character for the digit value `n`: `0` to `9`
+below 10, otherwise a letter starting from `a`, or from `A` when `upper-case?`
+is true. [`digit-char`](#digit-char) uses it after validating its arguments.
+This procedure checks nothing: a negative `n`, or one of 36 or more, gives a
+code outside the digit characters.
+
+```scheme
+> (unsafe-digit-char-integer 7 #f)
+55
+> (unsafe-digit-char-integer 11 #f)
+98
+> (unsafe-digit-char-integer 11 #t)
+66
+```

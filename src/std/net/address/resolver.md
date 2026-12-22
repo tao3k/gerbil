@@ -89,18 +89,48 @@ errors.
 #### resolve->endpoint
 
 ```scheme def
-(resolve->endpoint addr)
+(def (resolve->endpoint addr) => EndpointAddress)
 ```
 
-See [`resolve->endpoint`](../address.md#resolve-endpoint) in the Network addresses reference.
+Calls the `resolve` method of the
+[`EndpointAddressResolver`](#endpointaddressresolver) view of `addr`. An
+`InetAddress` or `UnixAddress` is returned unchanged. For a `DNSAddress`, the
+first call looks up the host with [`lookup-host`](#lookup-host), which blocks
+the calling thread. It stores the resulting `InetAddress` endpoints, with the
+DNS address's port, on the `DNSAddress` object. Each call then returns a
+random entry from that list, so repeated calls can return different
+endpoints. A failed lookup, or one with no addresses, raises a
+[`ResolverError`](#resolvererror) and leaves nothing cached.
+
+```scheme
+> (def a (string->address "inet4:127.0.0.1:8080"))
+> (eq? a (resolve->endpoint a))
+#t
+> (address->string (resolve->endpoint (string->address "dns:localhost:8080")))
+"inet4:127.0.0.1:8080"
+```
+
+See also [Network addresses](../address.md#resolve-endpoint).
 
 #### resolve->host
 
 ```scheme def
-(resolve->host addr)
+(def (resolve->host addr) => :string)
 ```
 
-See [`resolve->host`](../address.md#resolve-host) in the Network addresses reference.
+Calls the `resolve` method of the [`HostAddressResolver`](#hostaddressresolver)
+view of `addr`. For a `DNSAddress` it returns the hostname without looking it
+up. For an `InetAddress` it returns the numeric IP text, without the port. A
+`UnixAddress` has no host, so it raises a cast error for the missing method.
+
+```scheme
+> (resolve->host (string->address "inet4:127.0.0.1:8080"))
+"127.0.0.1"
+> (resolve->host (string->address "dns:localhost:8080"))
+"localhost"
+```
+
+See also [Network addresses](../address.md#resolve-host).
 
 #### u8vector->ip-address
 

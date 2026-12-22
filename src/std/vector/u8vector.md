@@ -129,7 +129,10 @@ The following low level unsafe operations are also exported.
 
 ```scheme def
 (def (bytestring->u8vector bs (delim #\space)))
+(def (bytestring->bytevector bs (delim #\space)))
 ```
+
+`bytestring->bytevector` is an alias of `bytestring->u8vector`.
 
 - `bs` — bytestring
 
@@ -228,7 +231,12 @@ the same arguments and has the same result and effects as its target.
 (def (sint->u8vector (sint :~ sint? :- :integer)
                      (endianness big)
                      (size (sint-length-in-u8 sint))))
+(def (sint->bytevector (sint :~ sint? :- :integer)
+                       (endianness big)
+                       (size (sint-length-in-u8 sint))))
 ```
+
+`sint->bytevector` is an alias of `sint->u8vector`.
 
 - `n` — exact integer
 - `endianness` — endianness symbol
@@ -283,7 +291,10 @@ Encodes a list of signed integers to a u8vector.
 
 ```scheme def
 (def (u8vector->bytestring v (delim #\space)))
+(def (bytevector->bytestring v (delim #\space)))
 ```
+
+`bytevector->bytestring` is an alias of `u8vector->bytestring`.
 
 Constructs a string of bytes in hexadecimal from `u8vector` *v*.
 
@@ -306,7 +317,10 @@ FF 7F 0B 01 00
 
 ```scheme def
 (def (u8vector->sint v (endianness big) (size (u8vector-length v))))
+(def (bytevector->sint v (endianness big) (size (u8vector-length v))))
 ```
+
+`bytevector->sint` is an alias of `u8vector->sint`.
 
 - `endianness` — endianness symbol
 - `size` — size of the sint in bytes
@@ -345,7 +359,10 @@ Decodes a u8vector *v* into a list of exact integers.
 
 ```scheme def
 (def (u8vector->uint v (endianness big) (size (u8vector-length v))))
+(def (bytevector->uint v (endianness big) (size (u8vector-length v))))
 ```
+
+`bytevector->uint` is an alias of `u8vector->uint`.
 
 - `endianness` — endianness symbol
 - `size` — size of the uint in bytes
@@ -648,7 +665,12 @@ Encodes the unsigned integer *n* in its binary representation in *v*, starting a
 (def (uint->u8vector (uint :~ uint? :- :integer)
                      (endianness big)
                      (size (uint-length-in-u8 uint))))
+(def (uint->bytevector (uint :~ uint? :- :integer)
+                       (endianness big)
+                       (size (uint-length-in-u8 uint))))
 ```
+
+`uint->bytevector` is an alias of `uint->u8vector`.
 
 - `n` — exact nonnegative integer
 - `endianness` — endianness symbol

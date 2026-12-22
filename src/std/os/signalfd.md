@@ -90,17 +90,33 @@ Update the set on an open device without allocating another descriptor.
   => :fixnum)
 (def-C (signalfd-siginfo-int (info : signalfd_siginfo))
   => :fixnum)
-(def (signalfd-siginfo-addr (info : signalfd_siginfo))
-  => :integer)
-(def (signalfd-siginfo-ptr (info : signalfd_siginfo))
-  => :integer)
-(def (signalfd-siginfo-stime (info : signalfd_siginfo))
-  => :integer)
-(def (signalfd-siginfo-utime (info : signalfd_siginfo))
-  => :integer)
+(def (signalfd-siginfo-signo (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-errno (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-code (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-pid (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-uid (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-fd (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-tid (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-band (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-overrun (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-trapno (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-status (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-int (info : signalfd_siginfo)) => :fixnum)
+(def (signalfd-siginfo-ptr (info : signalfd_siginfo)) => :integer)
+(def (signalfd-siginfo-utime (info : signalfd_siginfo)) => :integer)
+(def (signalfd-siginfo-stime (info : signalfd_siginfo)) => :integer)
+(def (signalfd-siginfo-addr (info : signalfd_siginfo)) => :integer)
 ```
 
-Each accessor takes the returned record. The fields that carry meaningful values depend on the signal and its origin.
+Each accessor reads one field of the `struct signalfd_siginfo` that
+`signalfd-read` filled in. The accessor named `signalfd-siginfo-X` reads the
+field `ssi_X`. `signo` is the signal number. `pid` and `uid` identify the
+sender, `code` says how the signal was sent, and `status` is the exit status or
+signal of a child for `SIGCHLD`. The other fields carry values only for some
+signals; see `signalfd(2)`. The first twelve read the field directly as a
+fixnum. `ptr`, `utime`, `stime` and `addr` are unsigned 64-bit fields and
+return an integer, which can be a bignum. A record that was never read holds
+zeros.
 
 #### signalfd?
 

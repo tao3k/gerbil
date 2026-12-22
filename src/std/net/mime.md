@@ -45,7 +45,7 @@ Use `list-mime-types` to enumerate it.
 
 ## add-mime-type
 
-```scheme def
+```scheme
 (add-mime-type "application/x-event-log" "evlog" "eventlog")
 (path-extension->mime-type-name "run.evlog")  ; => "application/x-event-log"
 ```

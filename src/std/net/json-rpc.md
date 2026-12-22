@@ -14,7 +14,7 @@ client associate the reply with the call.
 
 ### Dispatch a request locally
 
-```scheme def
+```scheme
 (import :std/encoding/json :std/net/http/server)
 (def (dispatch method params)
   (if (equal? method "sum")

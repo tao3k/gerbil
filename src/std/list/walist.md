@@ -280,15 +280,15 @@ from a key bound to `#f`.
 #### walist, walistq, walistv, walist!, walistq!, walistv!
 
 ```scheme def
-(def (walist (alist : (AList :t :t))) => WAList)
-(def (walistq (alist : (AList :t :t))) => WAListq)
-(def (walistv (alist : (AList :t :t))) => WAListv)
-(def (walist! (alist : (AList :t :t))) => MutWAList)
-(def (walistq! (alist : (AList :t :t))) => MutWAListq)
-(def (walistv! (alist : (AList :t :t))) => MutWAListv)
+(def (walist (lst : (AList :t :t))) => WAList)
+(def (walistq (lst : (AList :t :t))) => WAListq)
+(def (walistv (lst : (AList :t :t))) => WAListv)
+(def (walist! (lst : (AList :t :t))) => MutWAList)
+(def (walistq! (lst : (AList :t :t))) => MutWAListq)
+(def (walistv! (lst : (AList :t :t))) => MutWAListv)
 ```
 
-Wraps *alist*, which is checked to be a proper list of pairs
+Wraps *lst*, which is checked to be a proper list of pairs
 (no dotted tail, no cycle); otherwise a contract violation is raised.
 The list is not copied.
 

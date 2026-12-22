@@ -212,7 +212,14 @@ Import `:std/ensemble/agent` for the client operations. The server entry point
 | [`with-grant-duration`](#with-grant-duration) | Override the requested grant lifetime within a body. |
 | [`agent-identity`](#agent-identity) | Return the public profile name and operator DID. |
 | [`agent-authorize`](#agent-authorize) | Request a grant for selected protocols. |
+| [`agent-import-grants!`](#agent-import-grants) | Install grant tokens in the profile's capability context. |
 | [`new-profile-auth-agent`](#local-protocol-version-1) | Create an `AuthAgent` for a profile socket. |
+| [`server-credential-name?`](#server-credential-name) | Check a profile-local server credential name. |
+| [`call-with-agent-server-passphrase`](#call-with-agent-server-passphrase) | Call a procedure with a server keystore passphrase and wipe it afterwards. |
+| [`agent-new-keystore!`](#agent-new-keystore) | Create and attach a secondary keystore for a prefix. |
+| [`agent-list-keystores`](#agent-list-keystores) | List the attached secondary keystores. |
+| [`agent-attach-keystore!`](#agent-attach-keystore) | Attach an existing keystore directory at a prefix. |
+| [`agent-export-passphrases!`](#agent-export-passphrases) | Copy the passphrases under a prefix into a new keystore. |
 | [`agent-create-console!`](#agent-create-console) | Ask the agent to create a persistent console. |
 | [`call-with-agent-unlock`](#call-with-agent-unlock) | Call a procedure with a console passphrase and wipe it afterwards. |
 | [`agent-forget!`](#agent-forget) | Forget a console unlock for the current session. |
@@ -245,6 +252,58 @@ The profile agent implements `AuthAgent`. It supplies credentials for the select
 
 ### Procedures
 
+The procedures that take a `socket` first check that the socket's directory
+is owned by the current user and has no group or other permissions; otherwise
+they raise an `IOError`. Each call opens one connection for one request and
+reply. See [Local protocol, version 1](#local-protocol-version-1).
+
+#### agent-attach-keystore!
+
+```scheme def
+(def (agent-attach-keystore! (socket : :string) (prefix : :string) (path : :string))
+  => :void)
+```
+
+Asks the agent to attach the existing keystore directory at `path` for the
+credential names under `prefix`. `path` is expanded against the caller's
+current directory before it is sent. The passphrase never crosses the socket.
+The agent terminal shows the prefix and path, asks for approval, and then
+asks for the keystore's passphrase.
+
+The agent opens the keystore with that passphrase, saves the passphrase in
+the master keystore under `keystore/<prefix>`, and adds `[prefix path]` to the
+profile's `keystores` file, with `path` relative to the profile home when it
+is inside it. Later agent starts open the store with the saved passphrase.
+`prefix` must be a [server credential name](#server-credential-name) whose
+first component is `console` or `server`. Attaching a prefix or a directory
+that is already attached, or the master `keys/` directory, fails. So does a
+wrong passphrase. A refusal at the agent terminal raises `AgentDenied`. An invalid request or a failed operation raises an `IOError` with the message `agent request failed`; the agent does not send the cause over the socket.
+[Profile keystores](#profile-keystores) ·
+[`attach-profile-store!`](agent/stores.md#attach-profile-store)
+
+#### agent-export-passphrases!
+
+```scheme def
+(def (agent-export-passphrases! (socket : :string) (prefix : :string) (path : :string))
+  => :void)
+```
+
+Asks the agent to write a new standalone keystore at `path` holding a copy of
+every passphrase whose name is `prefix` or lies under it. `path` is expanded
+against the caller's current directory before it is sent, and must not exist.
+The agent terminal shows the prefix and path, asks for approval, and asks
+twice for a new archive passphrase. No passphrase crosses the socket.
+
+The agent takes each name from the store that handles it, including stores
+attached at narrower prefixes. It builds the keystore under a temporary name
+in the destination directory and renames it to `path` once every passphrase
+is copied. The file is written by the agent process, with the keystore's
+usual permissions: a `0700` directory and `0600` files. It contains
+passphrases only, not the operator's signing key. `prefix` must name a
+`console` or `server` credential prefix. A refusal at the agent terminal raises `AgentDenied`. An invalid request or a failed operation raises an `IOError` with the message `agent request failed`; the agent does not send the cause over the socket.
+[Profile keystores](#profile-keystores) ·
+[`export-profile-passphrases!`](agent/stores.md#export-profile-passphrases)
+
 #### agent-identity
 
 ```scheme def
@@ -253,6 +312,59 @@ The profile agent implements `AuthAgent`. It supplies credentials for the select
 ```
 
 `agent-identity` returns the agent's public profile name and operator DID as two values.
+
+#### agent-import-grants!
+
+```scheme def
+(def (agent-import-grants! (socket : :string)
+                           (encoded : (List :string))
+                           (kind :~ (one-of require provide) := 'provide))
+  => :void)
+```
+
+Sends base64-encoded UCAN tokens to the agent, which installs them in the
+profile's capability database. The agent decodes and verifies every token
+against its capability context before installing any. The batch must not be
+empty.
+
+With `provide`, the default, every token must be a DELEGATE whose audience is
+the profile's operator DID or `*`. The agent installs them as output anchors
+without a prompt. With `require`, the agent shows the tokens at its terminal
+and installs them as input anchors only if the operator approves. Reinstalling
+a token is safe. A refusal at the agent terminal raises `AgentDenied`. An invalid request or a failed operation raises an `IOError` with the message `agent request failed`; the agent does not send the cause over the socket.
+[Exchange profile grants](#exchange-profile-grants)
+
+#### agent-list-keystores
+
+```scheme def
+(def (agent-list-keystores (socket : :string))
+  => List)
+```
+
+Returns the secondary keystores attached to the profile, as a list of
+`[prefix path]` lists in the order of the profile's `keystores` file. A path
+inside the profile home is relative to it. The agent replies without a prompt
+and sends no passphrases. The master keystore is not listed.
+
+#### agent-new-keystore!
+
+```scheme def
+(def (agent-new-keystore! (socket : :string) (prefix : :string))
+  => :void)
+```
+
+Asks the agent to create a secondary keystore for `prefix` and attach it.
+The agent terminal asks for approval. The agent generates a random unlock
+passphrase and saves it in the master keystore under `keystore/<prefix>`
+before it creates the store, so an interrupted creation can be resumed. The
+store is created in `stores/` under the profile home, named after `prefix`
+with `/` replaced by `@`, for example `stores/server@prod`. The agent then
+records it in the profile's `keystores` file. No passphrase crosses the
+socket.
+
+`prefix` must name a `console` or `server` credential prefix, and must not
+already be attached. A refusal at the agent terminal raises `AgentDenied`. An invalid request or a failed operation raises an `IOError` with the message `agent request failed`; the agent does not send the cause over the socket.
+[Profile keystores](#profile-keystores)
 
 #### agent-socket-path
 
@@ -263,6 +375,36 @@ The profile agent implements `AuthAgent`. It supplies credentials for the select
 ```
 
 `agent-socket-path` returns `$XDG_RUNTIME_DIR/gerbil/ensemble/name.sock` or `home/agent.sock` if no runtime directory is configured.
+
+#### call-with-agent-server-passphrase
+
+```scheme def
+(def (call-with-agent-server-passphrase (socket  :  :string)
+                                        (name    :~ server-credential-name? :- :string)
+                                        (target  :  :string)
+                                        (create? :  :boolean)
+                                        (proc    :  :procedure))
+  => :t)
+```
+
+Asks the agent for the keystore passphrase of the server credential
+`server/<name>` and calls `proc` with it. `target` is a description of the
+operation that the agent shows to the operator. The passphrase arrives as one
+raw frame on the socket. `proc` receives the bytes as a `u8vector` and must
+not keep them: they are wiped when `proc` returns or raises. The result is the
+result of `proc`.
+
+The agent reads the credential from the most specifically attached keystore.
+With `create? #t`, if no keystore more specific than the master handles the
+name, the agent first creates and attaches a `server` secondary store without
+a prompt. If the
+credential does not exist yet, the agent generates a random 32-byte
+passphrase, saves it, and releases it without a prompt. Otherwise, the agent
+asks the operator to release the existing credential, even when `create?` is
+true. At the `gerbil ensemble agent` terminal the operator can approve once,
+or approve a regular expression of names for the rest of the agent session. An approved but absent credential fails.
+A refusal at the agent terminal raises `AgentDenied`. An invalid request or a failed operation raises an `IOError` with the message `agent request failed`; the agent does not send the cause over the socket.
+[Profile keystores](#profile-keystores)
 
 #### current-grant-duration
 
@@ -293,3 +435,18 @@ The profile agent implements `AuthAgent`. It supplies credentials for the select
 ```
 
 `(profile-directory name [base])` resolves a profile under `$XDG_CONFIG_HOME/gerbil/ensemble`, defaulting to `~/.config/gerbil/ensemble`. An explicit base replaces the entire profiles directory.
+
+#### server-credential-name?
+
+```scheme def
+(def (server-credential-name? (name : :string))
+  => :boolean)
+```
+
+Returns true when `name` is one or more Ensemble names separated by single
+slashes, with no leading or trailing slash.
+
+```scheme
+> (map server-credential-name? ["prod/web" "web" "prod/" "/web" "prod//web" ""])
+(#t #t #f #f #f #f)
+```
