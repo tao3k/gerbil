@@ -279,6 +279,202 @@ static int ffi_EVP_PKEY_CTX_set1_scrypt_salt(EVP_PKEY_CTX *ctx, ___SCMOBJ salt)
  return EVP_PKEY_CTX_set1_scrypt_salt(ctx, U8_DATA(salt), U8_LEN(salt));
 }
 
+/* scrypt on worker threads, so that the Gambit threads keep running. A job has copies of
+ * the passphrase and the salt, as the heap moves, and two references: one for the worker,
+ * and one for the Scheme object. The worker writes a byte to fd when the job is done.
+ * Up to `target` workers take jobs from a queue; they start on first use, and the ones over
+ * the target exit. */
+#include <pthread.h>
+#include <signal.h>
+#include <unistd.h>
+#include <errno.h>
+#include <string.h>
+
+typedef struct ffi_scrypt_job {
+ struct ffi_scrypt_job *next;   /* in the queue */
+ int refs;
+ int state;                     /* 0 until it is done, 1 when it worked, -1 when it failed */
+ int fd;
+ unsigned long error;
+ uint64_t N, r, p, maxmem;
+ unsigned char *pass, *salt, *out;
+ size_t passlen, saltlen, outlen, size;
+} ffi_scrypt_job;
+
+static struct {
+ pthread_mutex_t mx;
+ pthread_cond_t cv;
+ struct ffi_scrypt_job *head, *tail;
+ int target, running, idle;
+} ffi_scrypt_pool = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, NULL, NULL, 0, 0, 0 };
+
+static void ffi_scrypt_job_unref(struct ffi_scrypt_job *job)
+{
+ if (__atomic_sub_fetch(&job->refs, 1, __ATOMIC_ACQ_REL) == 0) {
+  OPENSSL_clear_free(job->pass, job->passlen + 1);
+  OPENSSL_clear_free(job->salt, job->saltlen + 1);
+  OPENSSL_clear_free(job->out, job->size + 1);
+  free(job);
+ }
+}
+
+static ___SCMOBJ ffi_release_scrypt_job(void *ptr)
+{
+ ffi_scrypt_job_unref((struct ffi_scrypt_job *)ptr);
+ return ___FIX(___NO_ERR);
+}
+
+static void ffi_scrypt_run(struct ffi_scrypt_job *job)
+{
+ EVP_PKEY_CTX *pctx = EVP_PKEY_CTX_new_id(EVP_PKEY_SCRYPT, NULL);
+ size_t outlen = job->size;
+ int ok = pctx
+  && EVP_PKEY_derive_init(pctx) > 0
+  && EVP_PKEY_CTX_set1_pbe_pass(pctx, job->pass, job->passlen) > 0
+  && EVP_PKEY_CTX_set1_scrypt_salt(pctx, job->salt, job->saltlen) > 0
+  && EVP_PKEY_CTX_set_scrypt_N(pctx, job->N) > 0
+  && EVP_PKEY_CTX_set_scrypt_r(pctx, job->r) > 0
+  && EVP_PKEY_CTX_set_scrypt_p(pctx, job->p) > 0
+  && (job->maxmem == 0 || EVP_PKEY_CTX_set_scrypt_maxmem_bytes(pctx, job->maxmem) > 0)
+  && EVP_PKEY_derive(pctx, job->out, &outlen) > 0;
+ if (ok) {
+  job->outlen = outlen;
+ } else {
+  job->error = ERR_get_error();
+  OPENSSL_cleanse(job->out, job->size);
+ }
+ EVP_PKEY_CTX_free(pctx);
+ ERR_clear_error();
+ __atomic_store_n(&job->state, ok ? 1 : -1, __ATOMIC_RELEASE);
+ char byte = 0;
+ while (write(job->fd, &byte, 1) < 0 && errno == EINTR);
+ close(job->fd);
+ ffi_scrypt_job_unref(job);
+}
+
+static void *ffi_scrypt_worker(void *arg)
+{
+ (void)arg;
+ pthread_mutex_lock(&ffi_scrypt_pool.mx);
+ for (;;) {
+  if (ffi_scrypt_pool.running > ffi_scrypt_pool.target) break;
+  struct ffi_scrypt_job *job = ffi_scrypt_pool.head;
+  if (!job) {
+   ffi_scrypt_pool.idle++;
+   pthread_cond_wait(&ffi_scrypt_pool.cv, &ffi_scrypt_pool.mx);
+   ffi_scrypt_pool.idle--;
+   continue;
+  }
+  ffi_scrypt_pool.head = job->next;
+  if (!ffi_scrypt_pool.head) ffi_scrypt_pool.tail = NULL;
+  pthread_mutex_unlock(&ffi_scrypt_pool.mx);
+  ffi_scrypt_run(job);
+  pthread_mutex_lock(&ffi_scrypt_pool.mx);
+ }
+ ffi_scrypt_pool.running--;
+ pthread_mutex_unlock(&ffi_scrypt_pool.mx);
+ OPENSSL_thread_stop();
+ return NULL;
+}
+
+/* Only fork followed by exec is supported once the pool is in use. A child
+ * inherits the queue and pipes, but none of the threads that own them.
+ * Reject submissions before touching the inherited mutex. */
+static pthread_once_t ffi_scrypt_once = PTHREAD_ONCE_INIT;
+static pid_t ffi_scrypt_owner;
+static void ffi_scrypt_init(void)
+{
+ ffi_scrypt_owner = getpid();
+}
+
+static int ffi_scrypt_pool_inherited(void)
+{
+ pthread_once(&ffi_scrypt_once, ffi_scrypt_init);
+ return ffi_scrypt_owner != getpid();
+}
+
+/* with the lock; => 0 or an error of pthread_create */
+static int ffi_scrypt_spawn_worker(void)
+{
+ /* The signals of the process are for the Gambit thread, such as its timer. */
+ sigset_t all, old;
+ sigfillset(&all);
+ pthread_attr_t attr;
+ pthread_t thread;
+ int err = pthread_attr_init(&attr);
+ if (err != 0) return err;
+ pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+ pthread_sigmask(SIG_SETMASK, &all, &old);
+ err = pthread_create(&thread, &attr, ffi_scrypt_worker, NULL);
+ pthread_sigmask(SIG_SETMASK, &old, NULL);
+ pthread_attr_destroy(&attr);
+ if (err == 0) ffi_scrypt_pool.running++;
+ return err;
+}
+
+/* Queue a job for up to `workers` worker threads. NULL if it couldn't; then fd is still the
+ * caller's. */
+static struct ffi_scrypt_job *ffi_scrypt_start(___SCMOBJ pass, ___SCMOBJ salt, size_t size,
+                                               uint64_t N, uint64_t r, uint64_t p,
+                                               uint64_t maxmem, int fd, int workers)
+{
+ if (ffi_scrypt_pool_inherited()) return NULL;
+ struct ffi_scrypt_job *job = calloc(1, sizeof(*job));
+ if (!job) return NULL;
+ job->passlen = U8_LEN(pass);
+ job->saltlen = U8_LEN(salt);
+ job->size = size;
+ job->pass = OPENSSL_malloc(job->passlen + 1);
+ job->salt = OPENSSL_malloc(job->saltlen + 1);
+ job->out = OPENSSL_zalloc(size + 1);
+ if (!job->pass || !job->salt || !job->out) {
+  job->refs = 1;
+  ffi_scrypt_job_unref(job);
+  return NULL;
+ }
+ memcpy(job->pass, U8_DATA(pass), job->passlen);
+ memcpy(job->salt, U8_DATA(salt), job->saltlen);
+ job->N = N; job->r = r; job->p = p; job->maxmem = maxmem;
+ job->fd = fd;
+ job->refs = 2;
+
+ pthread_mutex_lock(&ffi_scrypt_pool.mx);
+ int fewer = workers < ffi_scrypt_pool.target;
+ ffi_scrypt_pool.target = workers;
+ if (ffi_scrypt_pool.idle == 0 && ffi_scrypt_pool.running < workers
+     && ffi_scrypt_spawn_worker() != 0 && ffi_scrypt_pool.running == 0) {
+  pthread_mutex_unlock(&ffi_scrypt_pool.mx);
+  job->refs = 1;
+  ffi_scrypt_job_unref(job);
+  return NULL;
+ }
+ if (ffi_scrypt_pool.tail) ffi_scrypt_pool.tail->next = job;
+ else ffi_scrypt_pool.head = job;
+ ffi_scrypt_pool.tail = job;
+ /* the ones over the target wake up to exit */
+ if (fewer) pthread_cond_broadcast(&ffi_scrypt_pool.cv);
+ else pthread_cond_signal(&ffi_scrypt_pool.cv);
+ pthread_mutex_unlock(&ffi_scrypt_pool.mx);
+ return job;
+}
+
+static int ffi_scrypt_job_state(struct ffi_scrypt_job *job)
+{
+ return __atomic_load_n(&job->state, __ATOMIC_ACQUIRE);
+}
+
+static unsigned long ffi_scrypt_job_error(struct ffi_scrypt_job *job)
+{
+ return job->error;
+}
+
+static ___SCMOBJ ffi_scrypt_job_output(struct ffi_scrypt_job *job, ___SCMOBJ output)
+{
+ memcpy(U8_DATA(output), job->out, job->outlen);
+ OPENSSL_cleanse(job->out, job->size);
+ return ___FIX(job->outlen);
+}
+
 static int ffi_EVP_PKEY_derive(EVP_PKEY_CTX *ctx, ___SCMOBJ output)
 {
  size_t outlen = U8_LEN(output);
@@ -505,11 +701,20 @@ END-C
 (def-C-lambda EVP_PKEY_derive_init (EVP_PKEY_CTX*) int)
 (def-C-lambda EVP_PKEY_CTX_set1_pbe_pass (EVP_PKEY_CTX* scheme-object) int "ffi_EVP_PKEY_CTX_set1_pbe_pass")
 (def-C-lambda EVP_PKEY_CTX_set1_scrypt_salt (EVP_PKEY_CTX* scheme-object) int "ffi_EVP_PKEY_CTX_set1_scrypt_salt")
-(def-C-lambda EVP_PKEY_CTX_set_scrypt_N (EVP_PKEY_CTX* int) int)
-(def-C-lambda EVP_PKEY_CTX_set_scrypt_r (EVP_PKEY_CTX* int) int)
-(def-C-lambda EVP_PKEY_CTX_set_scrypt_p (EVP_PKEY_CTX* int) int)
+(def-C-lambda EVP_PKEY_CTX_set_scrypt_N (EVP_PKEY_CTX* unsigned-int64) int)
+(def-C-lambda EVP_PKEY_CTX_set_scrypt_r (EVP_PKEY_CTX* unsigned-int64) int)
+(def-C-lambda EVP_PKEY_CTX_set_scrypt_p (EVP_PKEY_CTX* unsigned-int64) int)
 (def-C-lambda EVP_PKEY_CTX_set_scrypt_maxmem_bytes (EVP_PKEY_CTX* unsigned-int64) int)
 (def-C-lambda EVP_PKEY_derive (EVP_PKEY_CTX* scheme-object) int "ffi_EVP_PKEY_derive")
+
+(def-C-type/pointer scrypt_job "ffi_scrypt_job" release: "ffi_release_scrypt_job")
+(def-C-lambda scrypt_pool_inherited? () bool "ffi_scrypt_pool_inherited")
+(def-C-lambda scrypt_start (scheme-object scheme-object unsigned-long unsigned-int64 unsigned-int64
+                            unsigned-int64 unsigned-int64 int int)
+  scrypt_job* "ffi_scrypt_start")
+(def-C-lambda scrypt_job_state (scrypt_job*) int "ffi_scrypt_job_state")
+(def-C-lambda scrypt_job_error (scrypt_job*) unsigned-long "ffi_scrypt_job_error")
+(def-C-lambda scrypt_job_output (scrypt_job* scheme-object) scheme-object "ffi_scrypt_job_output")
 
 (def-C-lambda EVP_MD_CTX_set_pkey_ctx (EVP_MD_CTX* EVP_PKEY_CTX*) void)
 

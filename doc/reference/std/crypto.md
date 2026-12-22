@@ -813,7 +813,7 @@ Verify `bytes` matches `sig` using `pkey`.
 
 ### scrypt
 ```scheme
-(scrypt pass salt size (N 1024) (r 8) (p 16)) => :u8vector
+(scrypt pass salt size (N 131072) (r 8) (p 1) maxmem: (maxmem #f)) => :u8vector
 ```
 
 The scrypt algorithm implements the scrypt password based key derivation function, as described in RFC 7914.
@@ -825,6 +825,37 @@ The intention of this is to render brute forcing of passwords on systems that la
 `r` is the block size of the internally used hash function and `p` is the parallelization factor.
 Both `r` and `p` need to be greater than zero.
 The amount of RAM that `scrypt` requires for its computation is roughly `128 * N * r * p` bytes.
+`maxmem:` is the most memory, in bytes, that it may use; by default it is OpenSSL's limit.
+
+`scrypt` runs on a worker thread, so the other threads keep running while it works; see
+[scrypt-workers](#scrypt-workers). In JavaScript it runs on the calling thread.
+
+### scrypt-workers
+```scheme
+(scrypt-workers) => :fixnum
+(scrypt-workers n)
+```
+
+The native worker pool is shared by the process. Each call with a positive
+setting requests that many workers, one by default. A later call can change
+the target for everyone. Excess workers finish their current job before
+exiting. With zero, the call runs synchronously and leaves the pool unchanged.
+
+Waiting jobs hold a pipe and copies of the input bytes. Limit outstanding
+requests at the application boundary if those resources need a bound.
+Terminating a waiting Gerbil thread does not cancel its native job.
+After the pool starts, a forked child must exec before using the pool.
+
+```scheme
+;; up to four sign-ins at once, with up to 512 MB
+(scrypt-workers 4)
+
+;; this one on the calling thread
+(parameterize ((scrypt-workers 0))
+  (scrypt pass salt 32))
+```
+
+It has no effect in JavaScript.
 
 ### EVP Key types
 
