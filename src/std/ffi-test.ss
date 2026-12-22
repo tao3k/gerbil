@@ -3,7 +3,8 @@
 ;;; Foreign allocation failure regression
 (import :std/test
         :std/error
-        :std/ffi)
+        :std/ffi
+        ./ffi-test-support)
 (export ffi-test)
 
 (def ffi-test
@@ -15,4 +16,6 @@
         (check (PrematureEndOfInput? error) => #f)
         (check (IOError? error) => #f)
         (check (car (Error-irritants error)) => 'allocation-test)
-        (check (Error-where error) ? string?)))))
+        (check (Error-where error) ? string?)))
+    (test-case "the code of C-initialize runs when the module is loaded"
+      (check (c-initialized) => 42))))

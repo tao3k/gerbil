@@ -53,6 +53,7 @@
     "net/netip"
 
     "ffi"
+    "ffi-test-support"
     "os/error"
     (gxc: "os/device" ,@(include-gambit-sharp))
     (gxc: "os/file" "-cc-options" "-D_LARGEFILE64_SOURCE")

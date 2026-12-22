@@ -90,13 +90,9 @@ END-C
   ((_ path rest ...)
    (andmap stx-string? #'(path rest ...))
    (with-syntax ((include-string
-                  (let loop ((rest #'(path rest ...)))
-                    (match rest
-                      ([path]
-                       (string-append "#include " (stx-e path)))
-                      ([path . rest]
-                       (let (prev (loop rest))
-                         (string-append prev "\n" "#include " (stx-e path))))))))
+                  (string-join (stx-map (lambda (path) (string-append "#include " (stx-e path)))
+                                        #'(path rest ...))
+                               "\n")))
      #'(begin-foreign (c-declare include-string)))))
 
 ;; Embed local files so generated C can compile outside the source tree.
@@ -116,26 +112,14 @@ END-C
 (defsyntax-case C-declare ()
   ((_ code rest ...)
    (andmap stx-string? #'(code rest ...))
-   (with-syntax ((code-string
-                  (let loop ((rest #'(code rest ...)))
-                    (match rest
-                      ([code] (stx-e code))
-                      ([code . rest]
-                       (let (prev (loop rest))
-                         (string-append prev "\n"  (stx-e code))))))))
+   (with-syntax ((code-string (string-join (stx-map stx-e #'(code rest ...)) "\n")))
      #'(begin-foreign (c-declare code-string)))))
 
 (defsyntax-case C-initialize ()
   ((_ code rest ...)
    (andmap stx-string? #'(code rest ...))
-   (with-syntax ((code-string
-                  (let loop ((rest #'(code rest ...)))
-                    (match rest
-                      ([code] (stx-e code))
-                      ([code . rest]
-                       (let (prev (loop rest))
-                         (string-append prev "\n"  (stx-e code))))))))
-     #'(begin-foreign (c-initialize code-string))32)))
+   (with-syntax ((code-string (string-join (stx-map stx-e #'(code rest ...)) "\n")))
+     #'(begin-foreign (c-initialize code-string)))))
 
 (defsyntax-case def-C (=>)
   ((_ (proc (arg ~ type) ...) => return code)
