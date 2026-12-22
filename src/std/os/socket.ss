@@ -200,6 +200,19 @@
            "<sys/un.h>"
            "<errno.h>")
 
+;; def-C-union sizes sockaddr for its largest member (sockaddr_un).
+;; On Darwin, XNU takes the length from the syscall argument and checks
+;; IPv4/IPv6 lengths against the exact family struct size, so pass sa_len
+;; (set by sockaddr-family-set!) instead of the enclosing union size.
+(C-declare #<<END-C
+#ifdef __APPLE__
+#define GERBIL_SOCKADDR_LEN(sa, obj) ((socklen_t)(sa)->sa_len)
+#else
+#define GERBIL_SOCKADDR_LEN(sa, obj) ((socklen_t)___U8VECTORSIZE(obj))
+#endif
+END-C
+)
+
 (def-C-syscall (__socket (domain :- :fixnum)
                          (type   :- :fixnum)
                          (proto  :- :fixnum))
@@ -209,25 +222,13 @@
                            (how :- :fixnum))
   "shutdown(___arg1, ___arg2)")
 
-(cond-expand
- (darwin
-  ;; Darwin requires the socklen_t argument to match sa_len rather than the
-  ;; enclosing sockaddr union size.
-  (def-C-syscall (__bind (fd   :- :fixnum)
-                         (addr :- sockaddr))
-    "bind(___arg1, ___arg2, (socklen_t)___arg2->sa_len)")
+(def-C-syscall (__bind (fd   :- :fixnum)
+                       (addr :- sockaddr))
+  "bind(___arg1, ___arg2, GERBIL_SOCKADDR_LEN(___arg2, ___ARG2))")
 
-  (def-C-syscall (__connect (fd   :- :fixnum)
-                            (addr :- sockaddr))
-    "connect(___arg1, ___arg2, (socklen_t)___arg2->sa_len)"))
- (else
-  (def-C-syscall (__bind (fd   :- :fixnum)
-                         (addr :- sockaddr))
-    "bind(___arg1, ___arg2, (socklen_t)___U8VECTORSIZE(___ARG2))")
-
-  (def-C-syscall (__connect (fd   :- :fixnum)
-                            (addr :- sockaddr))
-    "connect(___arg1, ___arg2, (socklen_t)___U8VECTORSIZE(___ARG2))")))
+(def-C-syscall (__connect (fd   :- :fixnum)
+                          (addr :- sockaddr))
+  "connect(___arg1, ___arg2, GERBIL_SOCKADDR_LEN(___arg2, ___ARG2))")
 
 (def-C-syscall (__listen (fd      :- :fixnum)
                          (backlog :- :fixnum))
@@ -258,23 +259,13 @@
                        (flags   :- :fixnum))
   "recv(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5)")
 
-(cond-expand
- (darwin
-  (def-C-syscall (__sendto (fd      :- :fixnum)
-                           (input   :- :u8vector)
-                           (start   :- :fixnum)
-                           (count   :- :fixnum)
-                           (flags   :- :fixnum)
-                           (dest    :- sockaddr))
-    "sendto(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, (socklen_t)___arg6->sa_len)"))
- (else
-  (def-C-syscall (__sendto (fd      :- :fixnum)
-                           (input   :- :u8vector)
-                           (start   :- :fixnum)
-                           (count   :- :fixnum)
-                           (flags   :- :fixnum)
-                           (dest    :- sockaddr))
-    "sendto(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, (socklen_t)___U8VECTORSIZE(___ARG6))")))
+(def-C-syscall (__sendto (fd      :- :fixnum)
+                         (input   :- :u8vector)
+                         (start   :- :fixnum)
+                         (count   :- :fixnum)
+                         (flags   :- :fixnum)
+                         (dest    :- sockaddr))
+  "sendto(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, GERBIL_SOCKADDR_LEN(___arg6, ___ARG6))")
 
 (cond-expand
  (darwin

@@ -33,8 +33,10 @@
 
 (cond-expand
  (darwin
-  ;; Darwin sockaddr structures require sa_len to match the address family;
-  ;; leaving it zero causes bind/connect/sendto to fail with EINVAL.
+  ;; def-C-union sizes sockaddr for its largest member (sockaddr_un).
+  ;; On Darwin, XNU reads the address length from the syscall argument and
+  ;; validates IPv4/IPv6 lengths against the exact family struct size, so
+  ;; record the family struct size in sa_len for os/socket.ss.
   (def-C (sockaddr-family-set! (sa     : sockaddr)
                                (family : :fixnum))
     => :void
