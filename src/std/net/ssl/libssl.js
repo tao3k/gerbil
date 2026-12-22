@@ -87,7 +87,7 @@
       builtin('tls').createSecureContext(context);
       return context;
     }),
-    actor: (ca, cert, key) => attempt(() => {
+    mutual: (ca, cert, key) => attempt(() => {
       const context = { cert, key, ca, minVersion: 'TLSv1.2', requestCert: true, rejectUnauthorized: true };
       builtin('tls').createSecureContext(context);
       return context;

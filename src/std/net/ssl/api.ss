@@ -12,6 +12,7 @@
         insecure-client-ssl-context
         make-client-ssl-context
         make-server-ssl-context
+        make-mutual-tls-context
         make-actor-tls-context
         SSL_CTX?
         ssl-connect

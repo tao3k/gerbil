@@ -49,8 +49,6 @@ static GENERAL_NAME *ffi_sk_GENERAL_NAME_value(const STACK_OF(GENERAL_NAME) *sk,
   return (GENERAL_NAME *)OPENSSL_sk_value((const OPENSSL_STACK *)sk, idx);
 }
 
-static int ffi_ssl_gerbil_data_index;
-
 static ___SCMOBJ ffi_release_SSL_CTX (void *ptr)
 {
  SSL_CTX_free((SSL_CTX*) ptr);
@@ -88,21 +86,6 @@ static ___SCMOBJ ffi_ssl_error(SSL *ssl, int r, ___SCMOBJ detail)
    return ___FAL;
   }
  }
-}
-
-static SSL* ffi_ssl_new(SSL_CTX *ctx)
-{
- SSL *ssl = SSL_new(ctx);
- if (!ssl) {
-  return NULL;
- }
-
- void *ctxdata = SSL_CTX_get_app_data(ctx);
- if (ctxdata) {
-   SSL_set_ex_data(ssl, ffi_ssl_gerbil_data_index, ctxdata);
- }
-
- return ssl;
 }
 
 /* Scheme threads share the OS thread's error queue. Clear it before each I/O
@@ -263,24 +246,6 @@ static SSL_CTX *ffi_server_ssl_ctx(const char *cert_path, const char *privk_path
  return ctx;
 }
 
-static int ffi_ssl_verify_actor(int preverify, X509_STORE_CTX *ctx)
-{
- if (preverify) {
-  return 1;
- }
-
- // this dance is REQUIRED because openssl won't accept a self-signed root CA otherwise.
- SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
- STACK_OF(X509) *catrust = SSL_get_ex_data(ssl, ffi_ssl_gerbil_data_index);
- if (!catrust) {
-  return 0;
- }
-
- X509_STORE_CTX_set0_trusted_stack(ctx, catrust);
- return X509_verify_cert(ctx);
-}
-
-
 __thread char openssl_x509_name_buf[16384];
 static char *ffi_X509_get_common_name(X509 *cert)
 {
@@ -348,6 +313,7 @@ static X509 *ffi_X509_read(const char *path)
  int r = BIO_read_filename(bp, path);
  if (r <= 0) {
   ERR_print_errors_fp(stderr);
+  BIO_free(bp);
   return NULL;
  }
 
@@ -362,7 +328,7 @@ static X509 *ffi_X509_read(const char *path)
  return x509;
 }
 
-static SSL_CTX *ffi_actor_tls_ctx(const char *caroot, const char *ca_file, const char *ca_path, const char *cert_chain_path, const char *privk_path)
+static SSL_CTX *ffi_mutual_tls_ctx(const char *caroot, const char *ca_file, const char *ca_path, const char *cert_chain_path, const char *privk_path)
 {
  int r;
 
@@ -371,20 +337,25 @@ static SSL_CTX *ffi_actor_tls_ctx(const char *caroot, const char *ca_file, const
   return NULL;
  }
 
- // this dance is REQUIRED because openssl won't accept a self-signed root CA otherwise.
- X509 *caroot_cert = ffi_X509_read(caroot);
- if (caroot_cert) {
-  STACK_OF(X509) *catrust = sk_X509_new_null();
-  sk_X509_push(catrust, caroot_cert);
-
-  r = SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
-  if (r <= 0) {
-   ERR_print_errors_fp(stderr);
-   SSL_CTX_free(ctx);
-   return NULL;
+ r = SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
+ if (r <= 0) {
+  ERR_print_errors_fp(stderr);
+  SSL_CTX_free(ctx);
+  return NULL;
  }
 
-  r = SSL_CTX_set_app_data(ctx, catrust);
+ // Install the root before verification. Never retry X509_verify_cert on
+ // an active store context: its negative error code can count as success
+ // when returned from a verification callback.
+ if (caroot) {
+  X509 *caroot_cert = ffi_X509_read(caroot);
+  if (!caroot_cert) {
+   SSL_CTX_free(ctx);
+   return NULL;
+  }
+
+  r = X509_STORE_add_cert(SSL_CTX_get_cert_store(ctx), caroot_cert);
+  X509_free(caroot_cert);
   if (r <= 0) {
    ERR_print_errors_fp(stderr);
    SSL_CTX_free(ctx);
@@ -428,7 +399,7 @@ static SSL_CTX *ffi_actor_tls_ctx(const char *caroot, const char *ca_file, const
  }
 
  SSL_CTX_set_client_CA_list(ctx, SSL_load_client_CA_file(ca_file));
- SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT|0, ffi_ssl_verify_actor);
+ SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
  return ctx;
 }
 
@@ -547,11 +518,6 @@ static ___SCMOBJ ffi_release_EVP_PKEY (void *ptr)
 END-C
 )
 
-(C-initialize #<<END-C
-ffi_ssl_gerbil_data_index = SSL_get_ex_new_index(0, "gerbil data", NULL, NULL, NULL);
-END-C
-)
-
 (def-C-const*
   TLS1_VERSION
   TLS1_1_VERSION
@@ -563,7 +529,7 @@ END-C
 (def-C-type/pointer SSL     release: "ffi_release_SSL")
 (def-C-type/pointer X509    release: "ffi_release_X509")
 
-(def-C-lambda SSL_new (SSL_CTX*) SSL* "ffi_ssl_new")
+(def-C-lambda SSL_new (SSL_CTX*) SSL*)
 
 (def (make-ssl-diagnostic-buffer)
   => :s64vector
@@ -598,7 +564,10 @@ END-C
 (def-C-lambda make-client-ssl-context/v (int) SSL_CTX* "ffi_client_ssl_ctx")
 (def-C-lambda make-insecure-client-ssl-context () SSL_CTX* "ffi_insecure_ssl_ctx")
 (def-C-lambda make-server-ssl-context/v (char-string char-string int) SSL_CTX* "ffi_server_ssl_ctx")
-(def-C-lambda make-actor-tls-context (char-string char-string char-string char-string char-string) SSL_CTX* "ffi_actor_tls_ctx")
+
+;; Mutual TLS for clients and servers. Trust the root in caroot and the
+;; authorities in ca-file and ca-path. Both peers must present certificates.
+(def-C-lambda make-mutual-tls-context (char-string char-string char-string char-string char-string) SSL_CTX* "ffi_mutual_tls_ctx")
 
 ;; aliased from libcrypto
 (def-C-type/pointer EVP_PKEY release: "ffi_release_EVP_PKEY")
@@ -667,7 +636,7 @@ END-C
        (##inline-host-expression
         "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).server(@2@.@elems@, @3@.@elems@, @scm2host@(@4@)))"
         tls cert key version)))
-   (def (make-actor-tls-context caroot ca-file ca-path cert-chain-path key-path)
+   (def (make-mutual-tls-context caroot ca-file ca-path cert-chain-path key-path)
      (with-files ((root caroot)
                   (cert cert-chain-path)
                   (key key-path)
@@ -677,7 +646,7 @@ END-C
                                   []))))
        (let (ca (u8vector-concatenate [root more ...]))
          (##inline-host-expression
-          "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).actor(@2@.@elems@, @3@.@elems@, @4@.@elems@))"
+          "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).mutual(@2@.@elems@, @3@.@elems@, @4@.@elems@))"
           tls ca cert key))))
    (def (make-self-signed-tls-context key hostname)
      (##inline-host-expression
@@ -756,3 +725,6 @@ END-C
      (##inline-host-expression
       "@host2foreign@({ public: @foreign2host@(@1@).publicKey(@foreign2host@(@2@)) })"
       tls cert))))
+
+;; Compatibility with the v0.18 name.
+(export (rename: make-mutual-tls-context make-actor-tls-context))
