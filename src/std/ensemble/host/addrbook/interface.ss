@@ -11,8 +11,8 @@
 ;; storage and wire callers must use the codec module's normalization procedures.
 (defclass HostRegistration
   ((host      :  :string)
-   (addresses :~ (list-of? Address?) :- :list)
-   (aliases   :~ (list-of? string?)  :- :list := [])
+   (addresses :  (List Address))
+   (aliases   :  (List :string) := [])
    (issued-at :? :integer    := #f)
    (expire    :? :integer    := #f))
   final: #t)
@@ -50,7 +50,7 @@
 (interface (AddressBook Closer)
   ;; Return live registrations for host, dynamic first and static second.
   (host-addresses (host : :string))
-  => :list
+  => List
 
   ;; Return live registrations matching alias after category filtering. Effective
   ;; mode shadows static records with any live dynamic record for the same DID,
@@ -59,7 +59,7 @@
               limit:        (limit         :? :fixnum                         := #f)
               dynamic-only: (dynamic-only? :  :boolean                      := #f)
               effective:    (effective?    :  :boolean                      := #f))
-  => :list
+  => List
 
   ;; Validate and atomically retain or reject a complete dynamic snapshot.
   (update-host-registration! (registration : HostRegistration))

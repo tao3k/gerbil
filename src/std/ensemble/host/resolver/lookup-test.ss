@@ -57,10 +57,10 @@
    ;; Trusted-local authorization model, NOT UCAN verification. Grants bind the
    ;; continuation and recipient; delegation adds a presenter, not a forged source.
    (defclass lookup-grant
-     ((protocol : :string) (target : Handle) (expire : :integer) (holders : :list))
+     ((protocol : :string) (target : Handle) (expire : :integer) (holders : List))
      final: #t)
    (defclass lookup-network
-     ((mutex : :mutex) (routes : :list) (grants : :list)
+     ((mutex : :mutex) (routes : List) (grants : List)
       (queries : Channel) (replies : Channel)
       (hold-queries? : :boolean) (send-failure : :symbol)
       (failure-dest :? Handle))
@@ -160,7 +160,7 @@
      (actors
       (lambda (self)
         (using (network self.network :- lookup-network)
-          (do-with-lock network.mutex : :list (map cdr network.routes)))))
+          (do-with-lock network.mutex : List (map cdr network.routes)))))
      (send! lookup-send!))
 
    (def (lookup-delegate! (network : lookup-network)
@@ -238,11 +238,11 @@
       (secondary-host : lookup-host) (delegate-host : lookup-host) (book : lookup-book)
       (remote-book : AddressBook) (secondary-book : AddressBook)
       (resolver :? Resolver) (remote :? Resolver) (secondary :? Resolver)
-      (callers : :list) (config : ResolverConfig))
+      (callers : List) (config : ResolverConfig))
      final: #t)
 
    (def (lookup-record (host : :string)
-                       (aliases : :list := ["service"])
+                       (aliases : List := ["service"])
                        (issued : :integer := (current-time-seconds)))
      => HostRegistration
      (HostRegistration host: host addresses: [(DNSAddress "service.example" 443)]
@@ -351,7 +351,7 @@
                       refresh: (refresh? : :boolean := #f)
                       hops: (hops : :fixnum := 4)
                       budget: (budget : :fixnum := 8)
-                      trace: (trace : :list := [])
+                      trace: (trace : List := [])
                       limit: (limit : :fixnum := 2))
      => :t
      (if host?
@@ -400,7 +400,7 @@
          query)))
 
    (def (lookup-answer (fixture : lookup-fixture)
-                       (records : :list)
+                       (records : List)
                        (status : :fixnum := resolver-result-found)
                        (query-id : :string := "lookup"))
      => !OK

@@ -37,10 +37,10 @@
   ((maximum-packet-bytes : :fixnum)
    (maximum-queue :  :fixnum)
    (mutex         :  :mutex)
-   (front         :  :list)
-   (back          :  :list)
+   (front         :  List)
+   (back          :  List)
    (count         :  :fixnum)
-   (sent-log      :  :list)
+   (sent-log      :  List)
    (max-history   :  :fixnum)
    (drop-next?    :  :boolean)
    (closed?       :  :boolean))
@@ -145,7 +145,7 @@
     (test-resolver-relay-dequeue! self)))
 
 (def (test-resolver-relay-sent (self : test-resolver-relay))
-  => :list
+  => List
   (do-with-lock self.mutex (reverse self.sent-log)))
 
 (def (test-resolver-relay-drop-next! (self : test-resolver-relay))
@@ -177,10 +177,10 @@
 ;; authentication or alias-to-thread routing.
 (defclass recording-actor-host
   ((name        :  :string)
-    (sent        :  :list)
-    (registered  :  :list)
-    (registration-threads : :list)
-    (looked-up   :  :list)
+    (sent        :  List)
+    (registered  :  List)
+    (registration-threads : List)
+    (looked-up   :  List)
    (mutex       :  :mutex)
    (closed?     :  :boolean))
   final: #t)
@@ -226,7 +226,7 @@
     #f))
 
 (def (recording-actor-host-actors-impl (self : recording-actor-host))
-  => :list
+  => List
   (with-recording-host self
     (map (lambda ((actor :- :string)) (Handle self.name actor))
          (reverse self.registered))))

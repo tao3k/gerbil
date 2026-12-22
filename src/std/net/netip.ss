@@ -85,7 +85,7 @@
 (def mapped-prefix (string->ip-prefix "::ffff:0:0/96"))
 
 (def (in-prefixes? (address : IPAddress)
-                   (ranges  : :list))
+                   (ranges  : List))
   => :boolean
   (ormap (cut ip-prefix-contains? <> address) ranges))
 

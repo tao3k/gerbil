@@ -21,7 +21,7 @@
 (defclass ResolverStatus
   ((active      :  :fixnum)
    (max-lookups :  :fixnum)
-   (upstreams   :~ (list-of? Handle?) :- :list))
+   (upstreams   :  (List Handle)))
   final: #t)
 
 (defobject-untaint ResolverConfig ResolverStatus)

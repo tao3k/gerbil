@@ -154,7 +154,7 @@
                               (when (eq? result !AnchorVerificationError)
                                 (set! untrusted? #t))
                               (!VerificationOK? result))))
-                     (:- auth.auth :list)))
+                     (:- auth.auth List)))
           (unless (or authorized? (and untrusted? envelope.continue))
             (raise-envelope-authorization verify-envelope-auth! "no trusted invocation authorizes envelope"
                                     host envelope.protocol expire))

@@ -154,12 +154,12 @@
 (defstruct (txi-definition-line markup-term)
   ((category  : :string)
    (name      : :string)
-   (arguments : :list))
+   (arguments : List))
   final: #t)
 
-(def (txi-definition-block-lines (block : txi-definition-block)) => :list
+(def (txi-definition-block-lines (block : txi-definition-block)) => List
   (filter txi-definition-line? block.children))
 
-(def (txi-definition-block-body (block : txi-definition-block)) => :list
+(def (txi-definition-block-body (block : txi-definition-block)) => List
   (let (definition (find txi-definition? block.children))
     (if definition (markup-container-children definition) [])))

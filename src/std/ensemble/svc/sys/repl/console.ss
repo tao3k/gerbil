@@ -27,7 +27,7 @@
    (stderr       : console-pipe)
    (stream       :? Stream := #f)
    (error-stream :? Stream := #f)
-   (workers      : :list := [])
+   (workers      : List := [])
    (closed       : :boolean := #f)
    (stdio-ready  : Completion := (make-completion))
    (stderr-ready : Completion := (make-completion))

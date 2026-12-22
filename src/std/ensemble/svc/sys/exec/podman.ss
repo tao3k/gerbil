@@ -76,9 +76,9 @@
                                  (params   : ExecParams)
                                  (program  : ExecSubserver)
                                  (endpoint : rendezvous)
-                                 (mounts   : :list)
+                                 (mounts   : List)
                                  (on-ports : :procedure)
-                                 (announce : :list))
+                                 (announce : List))
   => Process
   (using ((container (struct-copy (: program.container ExecContainer)) : ExecContainer)
           (launch (struct-copy params) : ExecParams))
@@ -112,8 +112,8 @@
       ":" (if (fxzero? port.bind.port) "" (number->string port.bind.port))
       ":" (number->string port.container-port) "/" (symbol->string port.protocol))))
 
-(def (port-announcements (request : ExecPort) (bind : InetAddress) (inherited : :list))
-  => :list
+(def (port-announcements (request : ExecPort) (bind : InetAddress) (inherited : List))
+  => List
   (def explicit request.announce)
   (def inherit-loopback?
     (and (not explicit) (ip-loopback? bind.net)))
@@ -142,7 +142,7 @@
       [bind]
       (delete-duplicates/hash addresses from-end?: #t))))
 
-(def (index-port-requests (requests : :list))
+(def (index-port-requests (requests : List))
   => HashTable
   (let (requested (make-hash-table))
     (for (port requests :- ExecPort)
@@ -152,8 +152,8 @@
         (hash-put! requested key port)))
     requested))
 
-(def (container-ports (engine : :string) (id : :string) (requested : HashTable) (inherited : :list))
-  => :list
+(def (container-ports (engine : :string) (id : :string) (requested : HashTable) (inherited : List))
+  => List
   (let* ((output (invoke engine ["--remote=false" "container" "inspect" "--format"
                                  "{{json .HostConfig.PortBindings}}" "--" id]
                          stdout-redirection: #t))
@@ -174,7 +174,7 @@
                                announce: (port-announcements request bind inherited)))))))))))
 
 (def (start-container! (config : ExecConfig) (params : ExecParams) (spec : ExecContainer)
-                       (mounts : :list) (on-ports : :procedure := void) (announce : :list := []))
+                       (mounts : List) (on-ports : :procedure := void) (announce : List := []))
   => Process
   (unless config.podman (raise-context-error Exec.execute "Podman execution is disabled"))
   (when params.cgroup (raise-bad-argument Exec.execute "Podman owns its container scope"))

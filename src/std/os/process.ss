@@ -114,7 +114,7 @@
 
 (def (process-event (reader : Reader)
                      (buffer : :u8vector))
-  => :values
+  => (Values :integer :integer)
   (reader.read buffer 0 8 8)
   (let ((kind (u8vector-s32-native-ref buffer 0))
         (value (u8vector-s32-native-ref buffer 4)))
@@ -193,7 +193,7 @@
                      gxexec: (gxexec? : :boolean := #f)
                      cgroup: (cgroup :? :string := #f)
                      delegate: (delegate? : :boolean := #f)
-                     podman-create: (create :~ (maybe (list-of? string?)) := #f)
+                     podman-create: (create :? (List :string) := #f)
                      podman-inspect: (inspect :? :procedure := #f)
                      helper: (helper : :string := "~~bin/gxexec"))
   => Process

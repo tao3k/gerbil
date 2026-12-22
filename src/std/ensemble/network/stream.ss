@@ -222,7 +222,7 @@
 ;; acceptance and deadline checks MUST precede this transport commit boundary.
 (def (stream-data-commit! (self    :  StreamState)
                           (quantum :~ (? (and fixnum? fxpositive?)) :- :fixnum))
-  => :values
+  => (Values (Maybe :u8vector) :fixnum :fixnum)
   (using (buffer self.send :- StreamBuffer)
     (let (count (if (or self.aborted? (fx> self.in-flight 0))
                   0
@@ -584,7 +584,7 @@
 ;; No deadline for an aborted or fully finished stream, even if controls or a
 ;; transport borrow still retain its registry entry. Output FIN alone is not EOF.
 (def (stream-io-status (self : StreamIO))
-  => :values
+  => (Values :boolean (Maybe :time))
   (with-stream-io-lock self.input-mx
     (with-stream-io-lock self.output-mx
       (stream-io-expire-locked! self)
@@ -865,7 +865,7 @@
                              (quantum        :~ (? (and fixnum? fxpositive?)) :- :fixnum)
                              (scan?          :  :boolean := #f)
                              (defer-cleanup? :  :boolean := #f))
-  => :values
+  => (Values (Maybe :u8vector) :fixnum :fixnum)
   (try
     (let (expired? #f)
       (let-values (((bytes start end)

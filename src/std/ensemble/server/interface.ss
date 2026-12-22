@@ -2,6 +2,7 @@
 ;;; © Gerbil contributors
 ;;; Server interface and ambient runtime context
 (import :std/interface
+        (only-in :std/net/address/types Address)
         (only-in ./config ServiceModule)
         :std/io/interface/base
         :std/actor/message
@@ -14,14 +15,14 @@
   (name)
   => :string
   (aliases)
-  => :list
+  => List
   (announce)
-  => :list
+  => (List Address)
   (state)
   => :symbol
   ;; Configured roots, including services not yet constructed during startup.
   (services)
-  => :list
+  => List
   (directory)
   => :string
   (host)

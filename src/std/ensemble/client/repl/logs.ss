@@ -86,7 +86,7 @@
 (def (repl-stream-logs! (self : ReplLogs)
                         (name : :string)
                         (level : :fixnum)
-                        (sources : :list))
+                        (sources : List))
   => :void
   (repl-stop-logs! self)
   (repl-start-transfer! self (self.logger.stream name level sources)))

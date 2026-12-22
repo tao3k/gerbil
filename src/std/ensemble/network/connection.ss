@@ -1238,7 +1238,7 @@
 ;; Observe admission and IO retirement under the normal parent -> input -> output
 ;; lock order. Pending opens, cancelled entries, and retired IO are not active.
 (def (connection-streams (self : NetworkConnection))
-  => :list
+  => List
   (with-stream-io-lock self.parent.mx
     (let (now (current-time-seconds))
       (if (and self.ready? (not self.parent.closed?) (> self.parent.expire now))

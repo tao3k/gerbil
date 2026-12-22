@@ -27,11 +27,11 @@
 
 (implement FS fs-client
   (status (lambda (self) (: (call-fs self (!Status) proto:/actor/control) FSStatus)))
-  (roots (lambda (self) (: (call-fs self (!Roots)) :list)))
+  (roots (lambda (self) (: (call-fs self (!Roots)) List)))
   (stat (lambda (self root path)
           (using (result (call-fs self (!Stat root: root path: path)) :? FSEntry) result)))
   (list (lambda (self root path)
-          (: (call-fs self (!List root: root path: path)) :list)))
+          (: (call-fs self (!List root: root path: path)) List)))
   (get-file (lambda (self root path encoding: encoding)
               (: (call-fs self (!GetFile root: root path: path encoding: encoding)) FSDownload)))
   (put-file (lambda (self root path size encoding: encoding)

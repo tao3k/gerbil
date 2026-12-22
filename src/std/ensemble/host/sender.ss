@@ -67,7 +67,7 @@
 ;; One query per delivery cycle; tails cannot renew this selected deadline.
 (def (host-sender-discover (self : local-host)
                            (record : host-sender))
-  => :list
+  => List
   (with-catch
    (lambda (exn)
      (log.debug "Host discovery failed" peer: record.peer stage: 'discovery
@@ -145,7 +145,7 @@
 (def (host-sender-establish! (self    : local-host)
                             (record  : host-sender)
                             (stream? : :boolean := #t))
-  => :values
+  => (Values :symbol :t)
   (let (transferred? #f)
    (with-catch
    (lambda (exn)

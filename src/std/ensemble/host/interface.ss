@@ -25,7 +25,7 @@
 ;; Registered identity and aliases, without a live LocalActor/thread reference.
 (defclass ActorInfo
   ((handle  :  Handle)
-   (aliases :~ (list-of? string?) :- :list))
+   (aliases :  (List :string)))
   final: #t)
 
 (defobject-untaint ActorInfo)
@@ -65,19 +65,19 @@
 
   ;; Snapshot of current peer DIDs.
   (peers)
-  => :list
+  => List
 
   ;; Snapshot of borrowed Connection facades, never full Connections.
   (connections)
-  => :list
+  => List
 
   ;; Readable StreamInfo snapshots of active streams; no stream IO or authority.
   (streams)
-  => :list
+  => List
 
   ;; Snapshot of bound listening Address objects.
   (listening)
-  => :list)
+  => List)
 
 ;; Application-owned stream authority; closing it does not close its connection.
 ;; Only this view has stream IO and timeout setters; metadata cannot widen access.
@@ -164,17 +164,17 @@
 (interface Resolver
   ;; Local addresses first; discover on a miss when the resolver actor is enabled.
   (lookup-addresses (host : :string))
-  => :list
+  => List
 
   ;; Effective local aliases first, then discovery. Results are distinct host DIDs.
   (lookup-hosts (alias : :string)
                 limit: (limit :? :fixnum := #f))
-  => :list
+  => List
 
   ;; Install a complete static entry; an empty address list clears it.
   (add-host! (host      :  :string)
-             (addresses :~ (list-of? Address?) :- :list)
-             aliases: (aliases :~ (list-of? string?) :- :list := []))
+             (addresses :  (List Address))
+             aliases: (aliases : (List :string) := []))
   => :void
 
   ;; Require an existing nonempty static bootstrap route, including on duplicate add.
@@ -187,7 +187,7 @@
 
   ;; Snapshot of upstream Handles; empty when discovery is disabled.
   (upstreams)
-  => :list)
+  => List)
 
 ;; Borrowed inspection/verification and Host-bound grant issuance.
 ;; No private keys, arbitrary signing, saved tokens or anchor mutation.
@@ -198,7 +198,7 @@
 
   ;; Immutable-by-convention snapshot of principal DIDs, never private keys.
   (principals)
-  => :list
+  => List
 
   ;; Borrow the public key for a DID; callers must not mutate or destroy it.
   (public-key (did : :string))
@@ -219,7 +219,7 @@
 
   ;; Immutable-by-convention snapshot of root DIDs, not input/output anchors.
   (roots (implicit? : :boolean := #t))
-  => :list)
+  => List)
 
 ;; Owning aggregate. Each accessor returns a cached, borrowed concrete facade
 ;; implementing only its role (and declared bases), not a recast owning object.
@@ -231,7 +231,7 @@
 
   ;; One ActorInfo per registered live actor, including unsupervised actors.
   (actors)
-  => :list
+  => List
 
   ;; Cached local supervision facade, lazily owned by this Host.
   (supervisor)

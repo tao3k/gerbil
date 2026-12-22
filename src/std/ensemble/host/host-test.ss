@@ -211,7 +211,7 @@
     worker))
 
 (def (test-shadows (host : Host))
-  => :list
+  => List
   (let (self (interface-instance-object host))
     (do-with-lock (slot-ref self 'mutex)
       (let (result (slot-ref self 'closing-shadows))

@@ -36,17 +36,17 @@
 ;; native private key escapes this interface, and it has no close operation.
 (interface Cap
   (principals)
-  => :list
+  => List
   (roots (implicit? : :boolean := #t))
-  => :list
+  => List
   (add-root! (did : :string))
   => :void
   (remove-root! (did : :string))
   => :void
   (input-anchors)
-  => :list
+  => List
   (output-anchors)
-  => :list
+  => List
   (add-input-anchor! (token : Token))
   => :void
   (remove-input-anchor! (token : Token))
@@ -56,7 +56,7 @@
   (remove-output-anchor! (token : Token))
   => :void
   (list-tokens)
-  => :list
+  => List
   (grant! (type     :~ (one-of ,DELEGATE ,INVOKE ,BROADCAST) :- :fixnum)
           (audience :  :string)
           (subject  :  :string)

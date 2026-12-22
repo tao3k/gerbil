@@ -46,7 +46,7 @@
 ;; Visit prerequisites in their declared order. Validate the entire graph and
 ;; replica budget before any process, supervisor entry or working directory exists.
 (def (execution-start-order (config : ExecConfig))
-  => :list
+  => List
   (let ((specs (or config.executions []))
         (by-name (make-hash-table-string))
         (state (make-hash-table-string))
@@ -112,14 +112,14 @@
       (raise-context-error ExecutionGroup.execution "replica has no execution" index)))
 
 (def (group-entries (group : execution-group))
-  => :list
+  => List
   (filter-map current-owner (vector->list group.slots)))
 
 (def (replica-params (spec              : ExecutionSpec)
                      (config            : ExecConfig)
                      (home              : :string)
                      (replica-directory : :string))
-  => :values
+  => (Values ExecParams List)
   (using (params (struct-copy spec.params) : ExecParams)
     (let ((private (and spec.private replica-directory))
           (shared (and spec.shared (path-expand spec.shared home)))
@@ -144,7 +144,7 @@
              (env (env-default env "GERBIL_EXEC_PRIVATE=" private))
              (env (env-default env "GERBIL_EXEC_SHARED=" shared)))
         (set! params.environment (env-default env "GERBIL_EXEC_CONFIG=" file)))
-      (values params mounts))))
+      (values params (:- mounts List)))))
 
 ;; The supervisor observes this leaf. The process owner retains the last
 ;; execution's streams for replay until replacement, group stop, or removal.
@@ -153,7 +153,7 @@
                      (config  : ExecConfig)
                      (params  : ExecParams)
                      (private : :string)
-                     (mounts  : :list)
+                     (mounts  : List)
                      (ready   : Completion))
   (release-replica! slot)
   (using (entry (start-owner! config params (actor-local-peer) private mounts) : owned-execution)
@@ -186,7 +186,7 @@
                    (config       : ExecConfig)
                    (directory    : :string)
                    (home         : :string)
-                   (dependencies : :list))
+                   (dependencies : List))
   (def server-home (current-server-directory))
   (def server (current-server))
   (parent.start-supervisor!

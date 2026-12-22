@@ -46,7 +46,7 @@
 (deferror-class (AgentDenied AuthorizationError ContextError) ())
 
 (def (agent-request (path    : :string)
-                    (message : :list)
+                    (message : List)
                     (reply   : :procedure)
                     (target :? :string := #f) (protocol :? :string := #f)
                     (expire :? :integer := #f))
@@ -89,11 +89,11 @@
 
 (def (agent-authorize (socket    : :string)
                       (audience  :~ canonical-did? :- :string)
-                      (protocols :~ (list-of? string?) :- :list)
+                      (protocols :  (List :string))
                       (expiry    : :integer := (requested-grant-expiry))
                       peer: (peer :? :string := #f)
                       required: (required :? :integer := #f))
-  => :list
+  => List
   (agent-request socket
     (let (context (current-ensemble-auth-context))
       (if (or peer required context)
@@ -105,7 +105,7 @@
     peer (and (pair? protocols) (null? (cdr protocols)) (car protocols)) (or required expiry)))
 
 ;; Import the grant file into the live profile context owned by the agent.
-(def (agent-import-grants! (socket : :string) (encoded :~ (list-of? string?) :- :list)
+(def (agent-import-grants! (socket : :string) (encoded : (List :string))
                            (kind :~ (one-of require provide) := 'provide))
   => :void
   (agent-request socket ["import-grants" (symbol->string kind) encoded] (lambda _ (void))))
@@ -120,7 +120,7 @@
 
 (def (profile-authorize (self : profile-auth-agent) (audience : :string)
                         (request : AuthorizationRequired))
-  => :list
+  => List
   (let* ((expiry (requested-grant-expiry))
          (tokens (agent-authorize self.socket audience [request.protocol] expiry
                                   peer: request.target required: request.expire)))
@@ -157,7 +157,7 @@
   (agent-request socket ["new-keystore" prefix] (lambda _ (void))))
 
 (def (agent-list-keystores (socket : :string))
-  => :list
+  => List
   (agent-request socket ["list-keystores"] (lambda (_ result) result)))
 
 ;; Archive and attachment passphrases are entered at the agent terminal.

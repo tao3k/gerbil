@@ -8,9 +8,9 @@
 
 ;;; The text of nodes and their children, with breaks as newlines and without
 ;;; footnote references; for heading identifiers and alt text.
-(def (inline-string-content (nodes : :list)) => :string
+(def (inline-string-content (nodes : List)) => :string
   (let (fragments [])
-    (def (visit (nodes : :list)) => :void
+    (def (visit (nodes : List)) => :void
       (for-each
         (lambda ((node : markup-node)) => :void
           (cond ((markup-footnote-reference? node)

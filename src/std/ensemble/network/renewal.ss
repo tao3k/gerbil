@@ -159,7 +159,7 @@
                            (required  : :integer)
                            (headroom  : :integer)
                            (now       : :integer))
-  => :values
+  => (Values :boolean (Maybe Token))
   (cond
    (operation.provide?
     (set! operation.provide? #f)

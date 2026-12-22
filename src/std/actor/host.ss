@@ -24,7 +24,7 @@
 
   ;; returns a list of Peer values locally known to the host
   (actors)
-  => :list
+  => List
 
   ;; Attempt to route an envelope without waiting for delivery acknowledgement.
   ;; Operational unreachability returns normally and may produce a best-effort !Error

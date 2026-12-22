@@ -245,7 +245,7 @@
 
 ;; the values of the slots, without `start` and `end`
 (def (Node-fields (node : Node))
-  => :list
+  => List
   (cdddr (struct->list node)))
 
 ;; calls `f` for each node that is directly in this one, in the order of the source
@@ -258,7 +258,7 @@
 ;; A list with the name of the struct and its fields, and so on for the nodes in
 ;; those. For printing and comparing.
 (def (Node->list (node : Node))
-  => :list
+  => List
   (def (convert x)
     (cond
      ((Node? x) (Node->list x))

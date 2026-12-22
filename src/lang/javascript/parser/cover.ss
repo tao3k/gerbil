@@ -39,7 +39,7 @@
 ;; 15.3.1: “ArrowParameters : CoverParenthesizedExpressionAndArrowParameterList.
 ;; |CoverParenthesizedExpressionAndArrowParameterList| must cover an |ArrowFormalParameters|.”
 (def (cover->parameters (cover : CoverParenthesizedExpressionAndArrowParameterList))
-  => :list
+  => List
   (let (parameters (map expression->binding-element cover.expressions))
     (if cover.rest
       (append parameters [cover.rest])
@@ -47,8 +47,8 @@
 
 ;; 15.9.1: “AsyncArrowFunction : CoverCallExpressionAndAsyncArrowHead `=>` AsyncConciseBody.
 ;; |CoverCallExpressionAndAsyncArrowHead| must cover an |AsyncArrowHead|.”
-(def (arguments->parameters (arguments : :list))
-  => :list
+(def (arguments->parameters (arguments : List))
+  => List
   (match arguments
     ([] [])
     ([(? SpreadElement? e)]
@@ -139,7 +139,7 @@
     (kind.element (Node-start e) (Node-end e) (kind.target e) #f)))
 
 ;; Two values: all but the last one and that one if it's a SpreadElement, or all and #f
-(def (split-rest (elements : :list))
+(def (split-rest (elements : List))
   (let loop ((rest elements) (acc []))
     (match rest
       ([] (values elements #f))

@@ -21,8 +21,8 @@
   (Cap (cap-facade backend: backend issuer: issuer)))
 
 (defdelegate (self : cap-facade) self.backend cap-facade
-  (principals () :list)
-  (roots ((implicit? : :boolean)) :list))
+  (principals () List)
+  (roots ((implicit? : :boolean)) List))
 
 ;; Normalize only unsigned request fields; signed token graphs are immutable.
 ;; Mutators discard backend results: :void permits unspecified local values,
@@ -40,15 +40,15 @@
   (void))
 
 (def (cap-facade-input-anchors (self : cap-facade))
-  => :list
+  => List
   (self.backend.input-anchors true))
 
 (def (cap-facade-output-anchors (self : cap-facade))
-  => :list
+  => List
   (self.backend.output-anchors true))
 
 (def (cap-facade-list-tokens (self : cap-facade))
-  => :list
+  => List
   (self.backend.list-tokens true))
 
 (def (cap-facade-principal (self     : cap-facade)

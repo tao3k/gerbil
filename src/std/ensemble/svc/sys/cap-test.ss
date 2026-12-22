@@ -140,7 +140,7 @@
     (using (result (cap.verify token) : CapVerification)
       result.valid?))
 
-  (def (has-token? (tokens : :list)
+  (def (has-token? (tokens : List)
                    (token  : ucan/Token))
     => :boolean
     (ormap (lambda ((other :- ucan/Token)) (equal? other.signature token.signature)) tokens))
@@ -154,16 +154,16 @@
     final: #t)
 
   (defdelegate (self : held-cap) self.backend held-cap
-    (principals () :list)
+    (principals () List)
     (add-root! ((did : :string)) :void)
     (remove-root! ((did : :string)) :void)
-    (input-anchors () :list)
-    (output-anchors () :list)
+    (input-anchors () List)
+    (output-anchors () List)
     (add-input-anchor! ((token : ucan/Token)) :void)
     (remove-input-anchor! ((token : ucan/Token)) :void)
     (add-output-anchor! ((token : ucan/Token)) :void)
     (remove-output-anchor! ((token : ucan/Token)) :void)
-    (list-tokens () :list)
+    (list-tokens () List)
     (grant! ((type : :fixnum) (audience : :string) (subject : :string)
              (protocol : :string) (expire : :integer) (group :? :string)) ucan/Token)
     (delegate! ((parent : ucan/Token) (type : :fixnum) (audience : :string) (subject : :string)

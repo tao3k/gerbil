@@ -547,7 +547,7 @@
      (let ((stores []) (contexts []) (networks []) (workers [])
            (ma (APIMonitor)) (mb (APIMonitor)))
        (def (context+did)
-         => :values
+         => (Values CapabilityContext :string)
          (let* ((store (make-memory-keystore #u8(1 2 3)))
                 (_ (set! stores (cons store stores)))
                 (did (Keystore-generate-key! store))

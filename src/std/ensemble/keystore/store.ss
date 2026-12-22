@@ -254,7 +254,7 @@
 
 ;; Enumeration is explicit. Ordinary lookups never enumerate the store.
 (def (keystore-list-passphrases (self : keystore))
-  => :list
+  => List
   (with-keystore-lock self #f
     (lambda ()
       (list-sort string<?

@@ -68,7 +68,7 @@
     e.next))
 
 (def (ordered-keys (t : OrderedTable))
-  => :list
+  => List
   (let loop ((e t.last) (keys []))
     (if (eq? e t.head)
       keys

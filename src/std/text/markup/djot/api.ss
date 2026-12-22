@@ -13,7 +13,7 @@
         write-djot-html)
 
 ;;; The renderer of all markup documents, for djot-document.
-(def (djot->html-fragment (document : djot-document)) => :list
+(def (djot->html-fragment (document : djot-document)) => List
   (markup->html-fragment document))
 
 (def (djot->html (document : djot-document)) => :string

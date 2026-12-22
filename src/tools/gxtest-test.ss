@@ -11,7 +11,7 @@
 
 (def tool-source (path-expand "gxtest.ss" (this-source-directory)))
 
-(def (write-fixture (directory : :string) (name : :string) (forms : :list))
+(def (write-fixture (directory : :string) (name : :string) (forms : List))
   => :string
   (let (path (path-expand name directory))
     (call-with-output-file path
@@ -19,7 +19,7 @@
         (for-each (lambda (form) (write form port) (newline port)) forms)))
     path))
 
-(def (run-cli (directory : :string) (args : :list)
+(def (run-cli (directory : :string) (args : List)
               (collect : :procedure := read-all-as-string))
   (def status #f)
   (def output

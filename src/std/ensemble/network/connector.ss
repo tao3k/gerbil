@@ -61,10 +61,10 @@
 
 ;; Keep the caller's scope preference and the Unix-first order within a scope.
 ;; Bare routes retain their original reachability alongside explicit public routes.
-(def (connector-addresses (addresses : :list)
+(def (connector-addresses (addresses : List)
                           (config    : NetworkConfig)
                           (peer      : :string))
-  => :list
+  => List
   (def (unix-first routes)
     (list-sort (lambda (a b) (and (UnixAddress? a) (not (UnixAddress? b)))) routes))
   (def (in-scope scope)
@@ -214,7 +214,7 @@
                                  (headroom             :~ uint64? :- :integer)
                                  (now                  :~ uint64? :- :integer)
                                  adaptive?: (adaptive? :  :boolean := #f))
-  => :values
+  => (Values :boolean (Maybe Token))
   (do-with-lock self.mutex
     (when self.closed?
       (raise-io-closed connector-next-credential! "Credential choices are closed"))
@@ -302,7 +302,7 @@
                       (limits               :  ConnectionLimits)
                       (monitor              :? ConnectorMonitor)
                       adaptive?: (adaptive? :  :boolean := #f))
-  => :values
+  => (Values :boolean :boolean :t (Maybe :symbol))
   (let (retry? #t)
     (try
       (connector-check-live! deadline min-auth-expire adaptive?: adaptive?)

@@ -15,7 +15,7 @@
 ;;; that still need their inlines, with the text of those.
 (defstruct block-context
   ((references : :t)
-   (pending    : :list))
+   (pending    : List))
   final: #t)
 
 ;;; The dialect being parsed; md-blocks sets it.
@@ -254,7 +254,7 @@
 ;;; Tables
 
 ;;; The cells of a row, split at the | that aren't escaped or in code.
-(def (table-cells (line : :string)) => :list
+(def (table-cells (line : :string)) => List
   (let* ((content (string-trim line))
          (start (if (string-prefix? "|" content) 1 0))
          (end (if (and (fx> (string-length content) start)
@@ -356,7 +356,7 @@
    (else #f)))
 
 ;;; The classes as one attribute, where the first was.
-(def (merge-classes (attributes : :list)) => :list
+(def (merge-classes (attributes : List)) => List
   (let (classes (filter (lambda (a) (string=? (markup-attribute-name a) "class")) attributes))
     (if (fx< (length classes) 2) attributes
         (let (class (attribute "class" (string-join (map markup-attribute-value classes) " ")))
@@ -367,18 +367,18 @@
               (loop (cdr rest) (if done? result (cons class result)) #t))
              (else (loop (cdr rest) (cons (car rest) result) done?))))))))
 
-(def (string-join (strings : :list) (separator : :string)) => :string
+(def (string-join (strings : List) (separator : :string)) => :string
   (if (null? strings) ""
       (: (foldl (lambda (s acc) (string-append acc separator s)) (car strings) (cdr strings))
          :string)))
 
-(def (code-block (lines    : :list)
+(def (code-block (lines    : List)
                  (language :? :string)) => markup-node
   (make-md-code-block [] [] #f
                         (apply string-append (map (cut string-append <> "\n") lines))
                         language))
 
-(def (join-lines (lines : :list)) => :string
+(def (join-lines (lines : List)) => :string
   (if (null? lines) ""
       (: (foldl (lambda (line text) (string-append text "\n" line)) (car lines) (cdr lines))
          :string)))
@@ -386,18 +386,18 @@
 ;;; The parser. Each takes the lines from where a block starts, and returns its node and
 ;;; the lines after it.
 
-(def (drop-trailing-blanks (lines : :list)) => :list
+(def (drop-trailing-blanks (lines : List)) => List
   (reverse (let loop ((rest (reverse lines)))
              (if (and (pair? rest) (blank? (car rest))) (loop (cdr rest)) rest))))
 
-(def (indented-code (lines : :list))
+(def (indented-code (lines : List))
   (let loop ((rest lines) (code []))
     (if (and (pair? rest) (or (blank? (car rest)) (fx>= (indent (car rest)) 4)))
       (loop (cdr rest) (cons (unindent (car rest) 4) code))
       (values (code-block (drop-trailing-blanks (reverse code)) #f) rest))))
 
-(def (fenced-code (lines : :list)
-                  (info  : :list))
+(def (fenced-code (lines : List)
+                  (info  : List))
   (let* ((width (indent (car lines)))
          (c (car info)) (n (cadr info))
          (language (let (words (string-trim (caddr info)))
@@ -412,7 +412,7 @@
         (values (code-block (reverse code) language) (cdr rest)))
        (else (loop (cdr rest) (cons (unindent (car rest) width) code)))))))
 
-(def (html-lines (lines : :list)
+(def (html-lines (lines : List)
                  (end   : :t))
   (let loop ((rest lines) (html []))
     (cond
@@ -425,7 +425,7 @@
      (else (loop (cdr rest) (cons (car rest) html))))))
 
 (def (block-quote (ctx   : block-context)
-                  (lines : :list))
+                  (lines : List))
   (let loop ((rest lines) (inner []) (paragraph? #f))
     (let (content (and (pair? rest) (block-content (car rest))))
       (cond
@@ -440,8 +440,8 @@
         (values (make-md-block-quote [] [] #f (parse-blocks ctx (reverse inner))) rest))))))
 
 (def (container (ctx   : block-context)
-                (lines : :list)
-                (open  : :list))
+                (lines : List)
+                (open  : List))
   (let loop ((rest (cdr lines)) (inner []) (depth 0))
     (let (content (and (pair? rest) (block-content (car rest))))
       (cond
@@ -456,8 +456,8 @@
 
 ;;; A div with the name as its class, and the title in a paragraph of its own.
 (def (container-node (ctx   : block-context)
-                     (open  : :list)
-                     (lines : :list)) => markup-node
+                     (open  : List)
+                     (lines : List)) => markup-node
   (let ((title (cadr open))
         (children (parse-blocks ctx lines)))
     (make-md-div [(attribute "class" (string-append "custom-block " (car open)))] [] #f
@@ -469,8 +469,8 @@
                              children)))))
 
 (def (table (ctx    : block-context)
-             (lines  : :list)
-             (aligns : :list))
+             (lines  : List)
+             (aligns : List))
   (def (row cells head?)
     (make-md-row [] [] #f
                    (let loop ((cells cells) (aligns aligns) (result []))
@@ -523,7 +523,7 @@
    (else #f)))
 
 (def (paragraph-or-heading (ctx   : block-context)
-                           (lines : :list))
+                           (lines : List))
   (let loop ((rest (cdr lines)) (text [(trim-left (car lines))]))
     (cond
      ((null? rest) (values (paragraph ctx (paragraph-text text)) rest))
@@ -535,7 +535,7 @@
       (values (paragraph ctx (paragraph-text text)) rest))
      (else (loop (cdr rest) (cons (trim-left (car rest)) text))))))
 
-(def (paragraph-text (reversed : :list)) => :string
+(def (paragraph-text (reversed : List)) => :string
   (let* ((text (join-lines (reverse reversed)))
          (end (let loop ((end (string-length text)))
                 (if (and (fx> end 0) (whitespace? (string-ref text (fx- end 1))))
@@ -546,7 +546,7 @@
 
 ;;; The lines of one item, without their indentation, and the lines after it. A line
 ;;; that isn't indented enough continues a paragraph, lazily.
-(def (list-item-lines (lines : :list)
+(def (list-item-lines (lines : List)
                       (width : :fixnum))
   (let* ((first (car lines))
          (start (fx+ (indent first) width)))
@@ -587,8 +587,8 @@
 
 ;;; A footnote, whose other lines are indented by 4, or continue its paragraph.
 (def (footnote (ctx        : block-context)
-               (lines      : :list)
-               (definition : :list))
+               (lines      : List)
+               (definition : List))
   (let ((values inner after)
         (list-item-lines (cons (string-append "    " (cadr definition)) (cdr lines)) 0))
     (values (make-md-footnote [] [] #f (parse-blocks ctx inner)
@@ -607,18 +607,18 @@
          (fx+ (indent line) 2))))
 
 ;;; Whether a line is a term: there is a definition after it, after a blank line or not.
-(def (term? (lines : :list)) => :boolean
+(def (term? (lines : List)) => :boolean
   (and (pair? lines) (pair? (cdr lines))
        (not (blank? (car lines)))
        (or (and (definition-marker (cadr lines)) #t)
            (and (blank? (cadr lines)) (pair? (cddr lines))
                 (definition-marker (caddr lines)) #t))))
 
-(def (skip-blanks (lines : :list)) => :list
+(def (skip-blanks (lines : List)) => List
   (if (and (pair? lines) (blank? (car lines))) (skip-blanks (cdr lines)) lines))
 
 (def (definition-list (ctx   : block-context)
-                      (lines : :list))
+                      (lines : List))
   (let items ((rest lines) (result []))
     (if (term? rest)
       (let ((term (inline-container! ctx (make-md-term [] [] #f []) (trim-left (car rest)))))
@@ -636,7 +636,7 @@
       (values (make-md-definition-list [] [] #f (reverse result)) rest))))
 
 ;;; Whether a blank line in an item is between two of its blocks.
-(def (loose-item? (lines : :list)) => :boolean
+(def (loose-item? (lines : List)) => :boolean
   (let loop ((rest lines) (fence-info #f) (blank? #f)) => :boolean
     (if (null? rest) #f
         (let* ((line (car rest))
@@ -652,8 +652,8 @@
            ((and content (fence content)) => (lambda (f) (loop (cdr rest) f #f)))
            (else (loop (cdr rest) #f #f)))))))
 
-(def (same-list? (marker : :list)
-                 (next   : :list)) => :boolean
+(def (same-list? (marker : List)
+                 (next   : List)) => :boolean
   (and (eq? (car marker) (car next)) (char=? (cadr marker) (cadr next))))
 
 (def (task-box (line : :string)) => :t
@@ -667,8 +667,8 @@
          (else #f))))
 
 (def (md-list (ctx    : block-context)
-              (lines  : :list)
-              (marker : :list))
+              (lines  : List)
+              (marker : List))
   (let loop ((rest lines) (items []) (loose? #f))
     (let ((values inner after) (list-item-lines rest (cadddr (list-marker (trim-left (car rest))))))
       (let* ((items (cons inner items))
@@ -686,8 +686,8 @@
           (values (list-node ctx (reverse items) marker (not loose?)) after))))))
 
 (def (list-node (ctx    : block-context)
-                (items  : :list)
-                (marker : :list)
+                (items  : List)
+                (marker : List)
                 (tight? : :boolean)) => markup-node
   (let ((ordered? (car marker))
         (task? (and (dialect-has? md-dialect-task-lists?)
@@ -708,7 +708,7 @@
 
 ;;; The blocks of lines.
 (def (parse-blocks (ctx   : block-context)
-                   (lines : :list)) => :list
+                   (lines : List)) => List
   (let loop ((rest lines) (blocks []))
     (if (null? rest) (reverse blocks)
         (let* ((line (car rest))
@@ -753,7 +753,7 @@
             (let ((values node after) (paragraph-or-heading ctx rest)) (next node after))))))))
 
 ;;; The YAML front matter, or #f, and the lines after it.
-(def (front-matter (lines : :list))
+(def (front-matter (lines : List))
   (if (and (pair? lines) (string=? (car lines) "---"))
     (let loop ((rest (cdr lines)) (yaml []))
       (cond ((null? rest) (values #f lines))

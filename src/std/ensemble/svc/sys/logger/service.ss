@@ -49,17 +49,17 @@
 (defclass logger-service
   ((peer         : LocalActor)
    (ready        : Completion)
-   (factories    : :list)
+   (factories    : List)
    (on-error     : :procedure)
    (download-ttl : :fixnum)
    (search       : LogSearchConfig)
-   (searches     : :list := [])
+   (searches     : List := [])
    (stream       : LogStreamConfig)
-   (streams      : :list := [])
+   (streams      : List := [])
    (sinks        : HashTable := (make-hash-table))
    (app-files    :- AppLogFiles := (:> AppLogFiles (make-hash-table-string)))
-   (monitors     : :list := [])
-   (policies     : :list := []))
+   (monitors     : List := [])
+   (policies     : List := []))
   final: #t)
 
 ;; Local-only messages: neither worker identities nor runtime sinks have a wire reader.
@@ -82,7 +82,7 @@
 
 (defclass !LoggerEvent
   ((sink  : logger-sink)
-   (event : :list))
+   (event : List))
   final: #t)
 (defclass !LoggerPolicyDone
   ((thread : :thread))
@@ -270,7 +270,7 @@
                            (request : Envelope)
                            (name    : :string)
                            (level   : :fixnum)
-                           (sources : :list)
+                           (sources : List)
                            (path :? :string := #f)
                            (lines : :fixnum := 0))
   => DataTransfer
@@ -458,7 +458,7 @@
 (def (logger-thread (ready     : Completion)
                     (config    : LoggerConfig)
                     (directory : :string)
-                    (factories : :list)
+                    (factories : List)
                     (on-error  : :procedure))
   => :void
   (do-with-lock logger-owner-mutex
@@ -492,7 +492,7 @@
 ;; Each sink emits startup or startup-error, then error or shutdown on its channel.
 (def (new-logger-params (config : LoggerConfig := (LoggerConfig))
                         directory: (directory : :string := (service-directory actor:/sys/logger))
-                        factories: (factories : :list := [])
+                        factories: (factories : List := [])
                         on-error: (on-error : :procedure := logger-exit-on-error))
   => ActorParams
   (let ((directory (path-expand directory))

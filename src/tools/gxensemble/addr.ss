@@ -23,7 +23,7 @@
       (lambda ((resolver : Resolver))
         (resolver.add-host! (hash-ref opt 'did) addresses aliases: (hash-ref opt 'aliases))))))
 
-(def (display-contact (did : :string) (addresses : :list))
+(def (display-contact (did : :string) (addresses : List))
   => :void
   (displayln did)
   (for (address addresses : Address)

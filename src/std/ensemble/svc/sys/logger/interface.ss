@@ -64,7 +64,7 @@
 (defclass LoggerConfig
   ((level        :  :fixnum := INFO)
    (file         :  LogFileConfig := (LogFileConfig))
-   (sinks        :~ (list-of? LoggerSinkConfig?) :- :list := [])
+   (sinks        :  (List LoggerSinkConfig) := [])
    (download-ttl :~ positive-ttl? :- :fixnum := 300)
    (search       :  LogSearchConfig := (LogSearchConfig))
    (stream       :  LogStreamConfig := (LogStreamConfig)))
@@ -80,7 +80,7 @@
 
 (defclass LoggerStatus
   ((state :~ (one-of starting running failed))
-   (sinks :~ (list-of? LoggerSinkStatus?) :- :list))
+   (sinks :  (List LoggerSinkStatus)))
   final: #t)
 
 (defclass LogFile
@@ -112,7 +112,7 @@
   final: #t)
 
 (defclass LogSearchPage
-  ((matches :~ (list-of? LogMatch?) :- :list)
+  ((matches :  (List LogMatch))
    (cursor  :? LogSearchCursor := #f))
   final: #t)
 
@@ -123,12 +123,12 @@
 (interface Logger
   (stream (name : :string)
           (level : :fixnum)
-          (sources :~ log-source-levels? :- :list := []))
+          (sources : (AList :string :fixnum) := []))
   => DataTransfer
   (status)
   => LoggerStatus
   (list-logs (sink : :string := sink:/system/log/rotate))
-  => :list
+  => List
   (get-log (name : :string)
            (sink : :string := sink:/system/log/rotate))
   => LogDownload
@@ -148,11 +148,11 @@
   (set-level! (level : :fixnum))
   => :void
   (sources)
-  => :list
+  => List
   (set-source-level! (name : :string) (level : :fixnum))
   => :void
   (sinks)
-  => :list
+  => List
   (set-sink-level! (name : :string) (level : :fixnum))
   => :void
   (attach-sink! (config : LoggerSinkConfig))

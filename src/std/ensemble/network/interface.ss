@@ -80,7 +80,7 @@
   ;; Active admitted streams as StreamInfo values from ./snapshot. Includes
   ;; application and actor transport streams; no live Stream handles escape.
   (streams)
-  => :list
+  => List
 
   ;; current listening addresses
   ;; returns a list of addresses the network is listening to

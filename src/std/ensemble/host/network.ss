@@ -48,16 +48,16 @@
                   connection: (new-connection-facade (backend.connection) network))))
 
 (def (network-connections (self : network-facade))
-  => :list
+  => List
   (map (lambda ((connection :- Connection))
          (new-connection-facade connection self.this))
        (self.backend.connections)))
 
 (defdelegate (self : network-facade) self.backend network
   (host () :string)
-  (peers () :list)
-  (streams () :list)
-  (listening () :list))
+  (peers () List)
+  (streams () List)
+  (listening () List))
 
 (implement public/Network network-facade
   (host __network-host)

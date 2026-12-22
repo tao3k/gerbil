@@ -2029,7 +2029,7 @@
                            (def (changed-element (xs : (List :string)) tail)
                              (set-cdr! xs tail)
                              (list-ref xs 1))
-                           (def (accept (xs : :list)) #t)
+                           (def (accept (xs : List)) #t)
                            (def (via-pair (x : :pair)) (accept x))
                            (def (nested x) (cadr (cons 0 (cons x #f))))
                            (def (read-nested x) (cadr x))
@@ -2071,7 +2071,7 @@
                              (and (fixnum? (car xs))
                                   (begin (list-set! xs 0 'changed)
                                          (and (fixnum? (car xs)) (vector-ref v 0)))))
-                           (def (after-write (xs : :list) tail)
+                           (def (after-write (xs : List) tail)
                              (set-cdr! tail 42)
                              (accept xs))
                            (def paths [] : (List :string))
@@ -2423,7 +2423,7 @@
                          (select (lo : :fixnum) limit: (hi :~ (cut fx<= lo <>) :- :fixnum)) => :fixnum)
                        (defstruct Item ())
                        (interface Choice
-                         (choose (items :~ (list-of? Item?) :- :list) (n : :fixnum := 3) mode: (mode :~ (one-of left right) := 'left))
+                         (choose (items :~ (list-of? Item?) :- List) (n : :fixnum := 3) mode: (mode :~ (one-of left right) := 'left))
                          => :fixnum)
                        (def (trim-if! buf flag)
                          (when flag (u8vector-shrink! buf 1))
@@ -2466,7 +2466,7 @@
                                         (n :~ (in-range-inclusive? 0 (fx- hi lo)) :- :fixnum))
                          => :fixnum
                          (self.next.read buf lo hi n))
-                       (def (choose-mode (self : Named) (xs :~ (list-of? Item?) :- :list) (n : :fixnum := 0)
+                       (def (choose-mode (self : Named) (xs :~ (list-of? Item?) :- List) (n : :fixnum := 0)
                                          mode: (mode :~ (one-of left right) := 'right))
                          => :fixnum
                          (if (eq? mode 'left) n 0))
@@ -2568,14 +2568,14 @@
                     (bad-items (write-inference-module out "bad-items.ss"
                                  '((import :test/protocols)
                                    (defstruct Other ())
-                                   (def (choose (self : Other) (xs :~ (list-of? Other?) :- :list)
+                                   (def (choose (self : Other) (xs :~ (list-of? Other?) :- List)
                                                 (n : :fixnum := 0) mode: (mode :~ (one-of left right) := 'left))
                                      => :fixnum n)
                                    (defmethod {choose Other} __choose interface: Choice))))
                     (bad-choice (write-inference-module out "bad-choice.ss"
                                   '((import :test/protocols)
                                     (defstruct Other ())
-                                    (def (choose (self : Other) (xs :~ (list-of? Item?) :- :list) (n : :fixnum := 0)
+                                    (def (choose (self : Other) (xs :~ (list-of? Item?) :- List) (n : :fixnum := 0)
                                                  mode: (mode :~ (one-of left other) := 'left))
                                       => :fixnum n)
                                     (defmethod {choose Other} __choose interface: Choice))))

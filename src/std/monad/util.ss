@@ -42,7 +42,7 @@
   (m.>>= mma identity))
 
 ;; a list of the results of `f`
-(def (mapM (m : Monad) (f : :procedure) (lst : :list))
+(def (mapM (m : Monad) (f : :procedure) (lst : List))
   (foldM/reverse m
     (lambda (x acc)
       (du m
@@ -50,16 +50,16 @@
         (m.return [a . acc])))
     lst))
 
-(def (foldM/reverse (m : Monad) (f : :procedure) (lst : :list))
+(def (foldM/reverse (m : Monad) (f : :procedure) (lst : List))
   (m.>>= (foldM m f [] lst)
          (lambda (acc) (m.return (reverse acc)))))
 
 ;; runs a list of monadic values, and returns a list of their results
-(def (sequenceM (m : Monad) (mas : :list))
+(def (sequenceM (m : Monad) (mas : List))
   (mapM m identity mas))
 
 ;; like mapM, for the effects only
-(def (for-eachM (m : Monad) (f : :procedure) (lst : :list))
+(def (for-eachM (m : Monad) (f : :procedure) (lst : List))
   (let loop ((rest lst))
     (match rest
       ([x . rest]
@@ -68,7 +68,7 @@
        (m.return (void))))))
 
 ;; like foldl: `f` takes an element and the result so far
-(def (foldM (m : Monad) (f : :procedure) init (lst : :list))
+(def (foldM (m : Monad) (f : :procedure) init (lst : List))
   (let loop ((rest lst) (acc init))
     (match rest
       ([x . rest]
@@ -76,7 +76,7 @@
       (else
        (m.return acc)))))
 
-(def (filterM (m : Monad) (pred : :procedure) (lst : :list))
+(def (filterM (m : Monad) (pred : :procedure) (lst : List))
   (foldM/reverse m
     (lambda (x acc)
       (du m
@@ -85,7 +85,7 @@
     lst))
 
 ;; like mapM for two lists, as long as the shorter one
-(def (zipWithM (m : Monad) (f : :procedure) (as : :list) (bs : :list))
+(def (zipWithM (m : Monad) (f : :procedure) (as : List) (bs : List))
   (let loop ((as as) (bs bs) (acc []))
     (if (and (pair? as) (pair? bs))
       (m.>>= (f (car as) (car bs))
@@ -100,7 +100,7 @@
       (m.return (reverse acc)))))
 
 ;; the `plus` of all of `mas`
-(def (sumM (m : MonadZeroPlus) (mas : :list))
+(def (sumM (m : MonadZeroPlus) (mas : List))
   (foldr (lambda (a b) (m.plus a b)) (m.zero) mas))
 
 ;; `zero`, unless `test` is true

@@ -26,7 +26,7 @@
 ;; Run the ActorParams contract without creating a Host for these lifecycle tests.
 ;; The supervisor also turns a pre-readiness actor exit into startup failure.
 (def (launch-logger (params : ActorParams))
-  => :values
+  => (Values :thread Completion)
   (let* ((ready (make-completion))
          (worker
           (spawn/name params.name

@@ -21,8 +21,8 @@
 
 (defclass ServerLaunch
   ((executable  :  :string)
-   (arguments   :~ (list-of? string?) :- :list := [])
-   (environment :~ (list-of? string?) :- :list := [])
+   (arguments   :  (List :string) := [])
+   (environment :  (List :string) := [])
    (directory   :  :string := (current-directory))
    ;; Setting this enables replacement of the Gerbil installation. The saved
    ;; executable must be inside it; a standalone binary leaves this false.
@@ -191,10 +191,10 @@
                         launch: (launch : ServerLaunch)
                         check-restart: (check-restart : :procedure := void)
                         configure: (configure : :procedure := void)
-                        roots: (roots : :list := [])
-                        input-anchors: (anchors : :list := [])
-                        system: (system : :list := [])
-                        application: (application : :list := []))
+                        roots: (roots : List := [])
+                        input-anchors: (anchors : List := [])
+                        system: (system : List := [])
+                        application: (application : List := []))
   => ServerRunner
   (using (self (server-runner directory: (path-expand directory)
                              launch: (normalize-server-launch launch launch.executable launch.gerbil-home))

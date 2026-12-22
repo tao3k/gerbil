@@ -22,7 +22,7 @@
       ["/cg/parent/memory.max" . "4194304\n"]
       ["/cg/parent/memory.current" . "1048576\n"]])
 
-   (def (probe (overrides : :list := []))
+   (def (probe (overrides : List := []))
      => :integer
      (linux-available-memory
       (lambda (path (optional? #f))

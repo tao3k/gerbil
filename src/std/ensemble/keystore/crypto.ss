@@ -150,7 +150,7 @@
 ;; and split keys are cleansed; caller-owned key, salt, and seeds are unchanged.
 (def (encrypt-keystore (key : :u8vector)
                        (salt : :u8vector)
-                       (entries : :list))
+                       (entries : List))
   => :u8vector
   (unless (fx= (u8vector-length key) 64)
     (raise-keystore-crypto-error encrypt-keystore "invalid derived key length"
@@ -158,7 +158,7 @@
   (unless (fx= (u8vector-length salt) 32)
     (raise-keystore-crypto-error encrypt-keystore "invalid store salt length"
       length: (u8vector-length salt) expected: 32))
-  ;; The :list contract rejects improper and cyclic lists.
+  ;; The List contract rejects improper and cyclic lists.
   (let* ((secrets (filter named-passphrase? entries))
          (seeds (filter (lambda (entry) (not (named-passphrase? entry))) entries))
          (count (length seeds)))

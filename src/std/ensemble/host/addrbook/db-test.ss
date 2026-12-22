@@ -31,24 +31,24 @@
 
   (def (record (issued :? :integer := 100)
                (expire :? :integer := 190)
-               (aliases : :list := ["old" "shared"])
+               (aliases : List := ["old" "shared"])
                (host : :string := did)) => HostRegistration
     (HostRegistration host: host addresses: [(DNSAddress "host.example" 1234)]
                       aliases: aliases issued-at: issued expire: expire))
 
-  (def (snapshot (records : :list)) => :list
+  (def (snapshot (records : List)) => List
     (map (lambda ((r : HostRegistration))
            [r.host r.issued-at r.expire r.aliases
             (map encode-host-address r.addresses)]) records))
 
-  (def (at (db : address-book-db) (now : :integer := 110)) => :list
+  (def (at (db : address-book-db) (now : :integer := 110)) => List
     (snapshot (address-book-db-host-at db did now)))
 
   (def (fault (stage : :symbol) (value : :t)) => :procedure
     (lambda (actual) (when (eq? actual stage) (raise value))))
 
   ;; Tagged results distinguish raised #f from successful #f/void.
-  (def (capture (thunk : :procedure)) => :list
+  (def (capture (thunk : :procedure)) => List
     (with-catch (lambda (e) ['error e]) (lambda () ['ok (thunk)])))
 
   (defclass (addrbook-log-sink BasicLogger) ((records :- Channel)) final: #t)

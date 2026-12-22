@@ -93,7 +93,7 @@
 (def (network-rejection-error (where     : :t)
                               (message   : :string)
                               (reason    : :fixnum)
-                              (irritants : :list := []))
+                              (irritants : List := []))
   => Error
   (let (details (cons reason: (cons reason irritants)))
     (cond

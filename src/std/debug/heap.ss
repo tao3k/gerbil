@@ -7,7 +7,7 @@
         count-still still-objects still-objects/refcount)
 
 (def (memory-usage)
-  => :list
+  => List
   (let (stats (##process-statistics))
     `((gc-heap-size . ,(inexact->exact (f64vector-ref stats 15)))
       (gc-alloc     . ,(inexact->exact (f64vector-ref stats 16)))
@@ -16,7 +16,7 @@
       (gc-still     . ,(inexact->exact (f64vector-ref stats 19))))))
 
 (def (heap-type-stats)
-  => :values
+  => (Values :fixnum HashTable)
   (let* ((live (walk-heap!))
          (types (make-hash-table-eq)))
     (hash-for-each
@@ -48,7 +48,7 @@
 
 ;;; still objects
 (def (count-still)
-  => :values
+  => (Values :fixnum :fixnum)
   (cond-expand
     (gerbil-smp
      (let* ((threads (on-all-processors count-still1))
@@ -63,7 +63,7 @@
      (count-still1))))
 
 (def (count-still1)
-  => :values
+  => (:- (Values :fixnum :fixnum))
   (let ((still (count-still-objects))
         (refcounted (count-still-objects/refcount)))
     (values still refcounted)))

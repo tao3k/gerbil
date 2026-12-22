@@ -12,7 +12,7 @@
 
 (defclass DynamicConfig
   ((root            : :string := (current-directory))
-   (handlers        : :list   := [])
+   (handlers        : List    := [])
    (enable-servlets : :boolean := #f)
    (cache-ttl       : :real   := 120.)
    (cache-max-size  : :fixnum := 16384)

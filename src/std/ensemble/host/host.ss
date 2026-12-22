@@ -229,7 +229,7 @@
 
 (def (host-map-actors (self : local-host)
                       (proc : :procedure))
-  => :list
+  => List
   (do-with-lock self.mutex
     (host-check-live! self host-actors)
     (let (result [])
@@ -241,11 +241,11 @@
       result)))
 
 (def (host-actors (self : local-host))
-  => :list
+  => List
   (host-map-actors self (lambda ((entry :- host-entry)) entry.peer)))
 
 (def (host-actor-info (self : local-host))
-  => :list
+  => List
   (host-map-actors self
     (lambda ((entry :- host-entry))
       (public/ActorInfo handle: (Handle self.name entry.name) aliases: entry.aliases))))
@@ -332,9 +332,9 @@
 ;; Join outside the mutex, then retire only the exact captured incarnation.
 ;; Host close may already own the same handles; it retains its failure snapshot.
 (def (host-reap-workers! (self    : local-host)
-                         (senders : :list)
-                         (readers : :list)
-                         (tasks   : :list)
+                         (senders : List)
+                         (readers : List)
+                         (tasks   : List)
                          (attempt : :procedure))
   => :void
   (for-each
@@ -1118,7 +1118,7 @@
   (host-lookup self.host name))
 
 (def (actor-host-actors (self : actor-host-facade))
-  => :list
+  => List
   (host-actors self.host))
 
 (def (actor-host-send! (self     : actor-host-facade)
@@ -1264,19 +1264,19 @@
   (public/Network-host self.host.network-facade))
 
 (def (control-peers (self : network-control-facade))
-  => :list
+  => List
   (public/Network-peers self.host.network-facade))
 
 (def (control-connections (self : network-control-facade))
-  => :list
+  => List
   (public/Network-connections self.host.network-facade))
 
 (def (control-streams (self : network-control-facade))
-  => :list
+  => List
   (public/Network-streams self.host.network-facade))
 
 (def (control-listening (self : network-control-facade))
-  => :list
+  => List
   (public/Network-listening self.host.network-facade))
 
 ;; Independent, idempotent release. Pending cancellation is used only while an
@@ -1540,13 +1540,13 @@
                config: (config : HostConfig := (normalize-host-config (HostConfig)))
                supervisor-config: (supervisor-config : SupervisorConfig
                                     := (using (config config : HostConfig) config.supervisor-config))
-               listen: (addresses :~ (list-of? Address?) := [])
+               listen: (addresses : (List Address) := [])
                resolver-config: (resolver-config :? ResolverConfig
                                   := (using (config config : HostConfig) config.resolver-config))
-               upstreams: (upstreams :~ (list-of? Handle?) := [])
-               announced-addresses: (announced-addresses :~ (list-of? Address?) := [])
-               aliases: (aliases :~ (list-of? string?) := [])
-               registries: (registries :~ (list-of? Handle?) := [])
+               upstreams: (upstreams : (List Handle) := [])
+               announced-addresses: (announced-addresses : (List Address) := [])
+               aliases: (aliases : (List :string) := [])
+               registries: (registries : (List Handle) := [])
                publisher-config: (publisher-config :? PublisherConfig
                                    := (and (pair? announced-addresses)
                                            (using (config config : HostConfig) config.publisher-config))))
@@ -1575,12 +1575,12 @@
                config: (config : HostConfig := (normalize-host-config (HostConfig)))
                supervisor-config: (supervisor-config : SupervisorConfig
                                     := (using (config config : HostConfig) config.supervisor-config))
-               listen: (addresses :~ (list-of? Address?) := [])
+               listen: (addresses : (List Address) := [])
                resolver-config: (resolver-config :? ResolverConfig := (host-default-resolver-config address-book))
-               upstreams: (upstreams :~ (list-of? Handle?) := [])
-               announced-addresses: (announced-addresses :~ (list-of? Address?) := [])
-               aliases: (aliases :~ (list-of? string?) := [])
-               registries: (registries :~ (list-of? Handle?) := [])
+               upstreams: (upstreams : (List Handle) := [])
+               announced-addresses: (announced-addresses : (List Address) := [])
+               aliases: (aliases : (List :string) := [])
+               registries: (registries : (List Handle) := [])
                publisher-config: (publisher-config :? PublisherConfig
                                    := (and (pair? announced-addresses)
                                            (using (config config : HostConfig) config.publisher-config))))

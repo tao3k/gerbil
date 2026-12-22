@@ -189,7 +189,7 @@
   => :fixnum
   (:- (string->number str 16) :fixnum))
 
-(def (chars->string (c : :char) (chars : :list))
+(def (chars->string (c : :char) (chars : List))
   => :string
   (list->string [c . chars]))
 
@@ -493,7 +493,7 @@
 ;;; point or of half a surrogate pair.
 
 ;; A string, or a vector of UTF-16 code units if there's half a pair.
-(def (pieces->value (pieces : :list))
+(def (pieces->value (pieces : List))
   (let loop ((pieces pieces) (strs []))
     (match pieces
       ([] (string-concatenate-reverse strs))
@@ -516,7 +516,7 @@
          (pieces->code-units (append (reverse strs) pieces))
          (loop [] [(string (integer->char n)) . strs]))))))
 
-(def (string-concatenate-reverse (strs : :list))
+(def (string-concatenate-reverse (strs : List))
   => :string
   (match strs
     ([] "")
@@ -528,7 +528,7 @@
             (for-each (cut write-string <> port) (reverse strs))))
          :string))))
 
-(def (pieces->code-units (pieces : :list))
+(def (pieces->code-units (pieces : List))
   => :vector
   (def (units n)
     (if (fx< n #x10000)

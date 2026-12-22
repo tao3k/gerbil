@@ -78,9 +78,9 @@
    (control : NetworkControl)
    (mutex   :- :mutex := (make-mutex 'exec-attachment))
    (closed  : :boolean := #f)
-   (paths   : :list := [])
-   (streams : :list := [])
-   (workers : :list := []))
+   (paths   : List := [])
+   (streams : List := [])
+   (workers : List := []))
   final: #t)
 
 (def (notify-disconnect (self : attachment))
@@ -145,7 +145,7 @@
 (def (open-attachment! (control : NetworkControl) (context : CapabilityContext)
                        (client : :string) (expire : :integer) (input : input-source)
                        (out : replay) (err :? replay) (resume :? ExecutionPosition))
-  => :values
+  => (Values attachment AttachmentTicket)
   (let* ((id (actor-next-interaction-protocol!))
          (token (context.grant! DELEGATE client (control.host) id expire)))
     (using ((stdout (open-replay-reader out (and resume resume.stdout)) : replay-reader)

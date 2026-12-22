@@ -30,9 +30,9 @@
 ;; or a list with the literal token or string. Most notes are never shown, so
 ;; only `note->error` makes text of that, together with the token that is there.
 (defstruct note (input
-                 (expected  : :list)
+                 (expected  : List)
                  (message   :? :string)
-                 (irritants : :list))
+                 (irritants : List))
   final: #t)
 
 ;; Success. `consumed?` is whether any input was used. `hint` is the note of what

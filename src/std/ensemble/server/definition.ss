@@ -13,20 +13,20 @@
   ((name     :  :string)
    (module   :  :symbol)
    (factory  :  :symbol)
-   (requires :~ (list-of? symbol?) :- :list := [])
+   (requires :  (List :symbol) := [])
    (config   :  :t := #f)
-   (content  :  :list := [])
-   (external-content : :list := []))
+   (content  :  List := [])
+   (external-content : List := []))
   final: #t)
 
 (defclass ServerSettings
   ((name        :~ server-name? :- :string)
-   (listen      :~ (list-of? Address?) :- :list := [])
-   (announce    :~ (list-of? Address?) :- :list := [])
-   (aliases     :~ (list-of? string?) :- :list := [])
+   (listen      :  (List Address) := [])
+   (announce    :  (List Address) := [])
+   (aliases     :  (List :string) := [])
    (host-config :  HostConfig := (HostConfig address-book-path: "addr/db"))
-   (upstreams   :~ (list-of? Handle?) :- :list := [])
-   (registries  :~ (list-of? Handle?) :- :list := [])
+   (upstreams   :  (List Handle) := [])
+   (registries  :  (List Handle) := [])
    (registry?   :  :boolean := #f))
   final: #t)
 
@@ -34,6 +34,6 @@
 
 (defclass ServerDefinition
   ((settings    :  ServerSettings)
-   (system      :  :list := [])
-   (services    :~ (list-of? ServiceDefinition?) :- :list := []))
+   (system      :  List := [])
+   (services    :  (List ServiceDefinition) := []))
   final: #t)

@@ -18,8 +18,8 @@
 (defrule (terminal-size? n) (and (fixnum? n) (fx<= 0 n 65535)))
 
 ;; The prefix includes '=' so an explicitly empty value also wins.
-(def (env-default (env : :list) (prefix : :string) (value :? :string))
-  => :list
+(def (env-default (env : List) (prefix : :string) (value :? :string))
+  => List
   (if (and value (not (ormap (cut string-prefix? prefix <>) env)))
     (cons (string-append prefix value) env)
     env))
@@ -36,7 +36,7 @@
 (defclass SubserverInfo
   ((name      : :string)
    (did       : :string)
-   (addresses :~ (list-of? Address?) :- :list))
+   (addresses : (List Address)))
   final: #t)
 
 (def (port-announcement? (address : :t))
@@ -47,18 +47,20 @@
            (using (route address :- ScopedAddress)
              (port-announcement? route.address)))))
 
+(deftype (PortAnnouncement) predicate: port-announcement? default: ())
+
 (defclass ExecPort
   ((container-port :~ (? (and inet-port? fxpositive?)) :- :fixnum)
    (bind           :  InetAddress := (InetAddress localhost4 0))
    (protocol       :~ (one-of tcp udp) := 'tcp)
-   (announce       :~ (maybe (list-of? port-announcement?)) := #f))
+   (announce       :? (List PortAnnouncement) := #f))
   final: #t)
 
 (defclass ExecContainer
   ((image      : :string)
    (entrypoint :? :string := #f)
    (pull       : :boolean := #f)
-   (ports      :~ (maybe (list-of? ExecPort?)) := []))
+   (ports      :? (List ExecPort) := []))
   final: #t)
 
 (defclass ExecSubserver
@@ -66,7 +68,7 @@
    (provisioned :  :boolean := #f)
    (listen      :? IPAddress := #f)
    ;; A bare IP from an existing launch descriptor inherits the listener port.
-   (announce    :~ (maybe (? (or IPAddress? (list-of? port-announcement?)))) := #f)
+   (announce    :? (U IPAddress (List PortAnnouncement)) := #f)
    (container   :? ExecContainer := #f)
    (port        :~ (maybe (? (and inet-port? fxpositive?))) :- (Maybe :fixnum) := #f))
   final: #t)
@@ -83,14 +85,14 @@
   (or program.port 8443))
 
 (def (subserver-announcements (program : ExecSubserver))
-  => (Maybe :list)
+  => (Maybe List)
   (let (announce program.announce)
     (if (IPAddress? announce) [(InetAddress announce 0)] announce)))
 
 (defclass ExecParams
   ((program                :~ (lambda (x) (or (string? x) (ExecModule? x) (ExecSubserver? x) (ExecContainer? x))))
-   (arguments              :~ (list-of? string?) :- :list := [])
-   (environment            :~ (maybe (list-of? string?)) := #f)
+   (arguments              :  (List :string) := [])
+   (environment            :? (List :string) := #f)
    (directory              :? :string := #f)
    (terminal               :  :boolean := #f)
    (term                   :? :string := #f)
@@ -114,7 +116,7 @@
    (replicas     :~ replica-count? := 1)
    (restart      :~ (one-of permanent transient temporary) := 'temporary)
    (supervisor   :  SupervisorConfig := (SupervisorConfig))
-   (dependencies :~ (list-of? string?) :- :list := [])
+   (dependencies :  (List :string) := [])
    (private      :  :boolean := #t)
    (shared       :? :string := #f))
   final: #t)
@@ -123,12 +125,12 @@
   ((capacity    :~ exec-positive? :- :fixnum := 32)
    (replay-size :~ exec-positive? :- :fixnum := 65536)
    (grant-ttl   :~ exec-positive? :- :fixnum := 3600)
-   (environment :~ (list-of? string?) :- :list := [])
+   (environment :  (List :string) := [])
    (helper      :  :string := "~~bin/gxexec")
    (grace       :~ (lambda (n) (and (real? n) (<= 0 n 2147483))) :- :real := 5)
    (cgroup-root :? :string := #f)
    ;; Older persisted configs have no executions slot and read it as false.
-   (executions  :~ (maybe (list-of? ExecutionSpec?)) := [])
+   (executions  :? (List ExecutionSpec) := [])
    (podman      :? :string := #f)
    (registry    :? :string := #f))
   final: #t)
@@ -145,7 +147,7 @@
    (scope    :~ (one-of group contained) := 'group)
    (subserver :? SubserverInfo := #f)
    (container-id :? :string := #f)
-   (ports        :~ (list-of? ExecPort?) :- :list := []))
+   (ports        :  (List ExecPort) := []))
   final: #t)
 
 (defclass ExecStatus
@@ -167,7 +169,7 @@
    (state   :~ (one-of waiting starting running stopping stopped failed))
    (desired :  :fixnum)
    (running :  :fixnum)
-   (members :  :list))
+   (members :  List))
   final: #t)
 
 ;; Absolute byte positions for the next read, independently for each output.
@@ -209,7 +211,7 @@
   (status)
   => ExecutionGroupStatus
   (members)
-  => :list
+  => List
   (execution (index :~ nonnegative-fixnum? :- :fixnum))
   => Execution
   (stop)
@@ -225,12 +227,12 @@
   (execute (params : ExecParams))
   => Execution
   (executions)
-  => :list
+  => List
   (execution (id : :string))
   => Execution
   (execute-group (spec : ExecutionSpec))
   => ExecutionGroup
   (groups)
-  => :list
+  => List
   (group (name : :string))
   => ExecutionGroup)

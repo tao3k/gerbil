@@ -42,7 +42,7 @@
     n))
 
 (def (memory-words (line : :string))
-  => :list
+  => List
   (filter (lambda (word) (not (equal? word "")))
           (string-split (string-substitute-char line #\space #\tab) #\space)))
 

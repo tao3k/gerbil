@@ -31,15 +31,15 @@
   (let (id (string->symbol (string-append "fixture/" name)))
     (make-module-context id #f (symbol->string id) (symbol->string id))))
 
-(def (fixture-order (modules : :list)
-                    (roots : :list)) => :list
+(def (fixture-order (modules : List)
+                    (roots : List)) => List
   (let (table (make-hash-table-eq))
     (for-each (lambda (ctx)
                 (hash-put! table (string->symbol (string-append ":" (symbol->string (expander-context-id ctx)))) ctx))
               modules)
     (:- (parameterize ((current-expander-module-import (lambda (name reload?) (hash-ref table name))))
           (order-modules (map (lambda (name) (string-append "fixture/" name)) roots)))
-        :list)))
+        List)))
 
 (def (runtime-import (ctx : module-context)
                      (phi : :fixnum)) => module-import

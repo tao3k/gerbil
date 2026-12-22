@@ -67,7 +67,7 @@
 (def (actor-output-send! (self     : ActorOutput)
                         (envelope : Envelope)
                         (key      : PrivKey))
-  => :values
+  => (Values :symbol :t)
   (when self.closed?
     (raise-io-closed actor-output-send! "actor output is retired"))
   (using ((messages self.messages : MessageWriter)

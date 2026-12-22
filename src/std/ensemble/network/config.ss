@@ -23,8 +23,7 @@
   (and (positive-capacity? x) (power-of-2? x)))
 
 ;; Older serialized NetworkConfig objects have no scopes slot and read as #f.
-(defrule (network-scopes? x)
-  (or (not x) ((list-of? scope-name?) x)))
+(deftype (ScopeName) predicate: scope-name? default: ())
 
 ;; TTLs and operation budgets use positive integer seconds, separate from IOTimeout.
 ;; Defaults and nested limits are immutable by convention while in use.
@@ -38,7 +37,7 @@
    (connection-output-timeout :  IOTimeout                      := !NoTimeout)
    (stream-input-timeout      :  IOTimeout                      := !NoTimeout)
    (stream-output-timeout     :  IOTimeout                      := !NoTimeout)
-   (scopes                    :~ network-scopes?                 := ["public"]))
+   (scopes                    :? (List ScopeName)                := ["public"]))
   final: #t)
 
 ;; Exact power-of-two cache capacities; outbound buffering is local only.

@@ -11,7 +11,7 @@
 
 (def (pipe (direction : :symbol := 'inout)
            (closeonexec : :boolean := #t))
-  => :values
+  => (:- (Values (U FileDevice :fixnum) (U FileDevice :fixnum)))
   (unless (memq direction '(in out inout none))
     (raise-bad-argument pipe "direction: in, out, inout, or none" direction))
   (let* ((fds (make-pipe_fds))

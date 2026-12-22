@@ -18,8 +18,8 @@
 (defstruct (UnknownAddress Address) ()
   final: #t)
 
-(def (registration (addresses : :list)
-                   aliases: (aliases : :list := [])
+(def (registration (addresses : List)
+                   aliases: (aliases : List := [])
                    issued-at: (issued-at :? :integer := #f)
                    expire: (expire :? :integer := #f))
   => HostRegistration

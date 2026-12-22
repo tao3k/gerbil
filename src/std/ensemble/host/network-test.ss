@@ -58,7 +58,7 @@
       stream))
 
   (def (stream-interests (host : Host))
-    => :list
+    => List
     (let ((self (interface-instance-object host)) (opening 0) (live 0))
       (do-with-lock (slot-ref self 'mutex)
         (hash-for-each

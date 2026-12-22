@@ -29,7 +29,7 @@
 ;; delegations name the local identity as audience and can have different roots.
 (interface AuthAgent
   (authorize (identity : :string) (request : AuthorizationRequired))
-  => :list)
+  => List)
 
 (def current-ensemble-auth-agent
   (make-parameter #f (lambda ((agent :? AuthAgent)) agent)))

@@ -25,7 +25,7 @@
 ;; cause execution to repeat. Printed values represent void by #f.
 (defclass EvalResult
   ((mode    :~ (one-of print object))
-   (printed : :list := [])
+   (printed : List := [])
    (payload :? :u8vector := #f)
    (error   :? :string := #f)
    (debug   : :boolean := #f))
@@ -68,7 +68,7 @@
         serials: (serials : :boolean := #f)
         class-names: (class-names : :boolean := #t)
         debug: (debug : :boolean := #t)
-        arguments: (arguments :~ (list-of? string?) :- :list := []))
+        arguments: (arguments : (List :string) := []))
   => EvalResult
   (inspect (command : :symbol) (target : :t := #f))
   => :t

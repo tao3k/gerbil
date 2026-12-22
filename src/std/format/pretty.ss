@@ -21,13 +21,13 @@
   ((open   : :string)
    (close  : :string)
    (kind   : :symbol)
-   (parts  : :list := [])
+   (parts  : List := [])
    (width  : :fixnum := 0)
    (serial : :t := #f))
   final: #t)
 
 (defstruct pretty-env
-  ((groups : :list)
+  ((groups : List)
    (plain  : WriteContext)
    (opt    : FormatOpt))
   final: #t)

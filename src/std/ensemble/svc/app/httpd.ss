@@ -96,8 +96,8 @@
 (def (new-httpd-worker-params (name : :string) (group-name : :string)
                               (factory : :string) (address : :string)
                               (replicas :~ exec-positive? :- :fixnum)
-                              environment: (environment : :list := [])
-                              dependencies: (dependencies : :list := []))
+                              environment: (environment : List := [])
+                              dependencies: (dependencies : List := []))
   => ActorParams
   (ActorParams name: name dependencies: [actor:/sys/logger actor:/sys/exec]
     startup-timeout: 60 shutdown-timeout: 30
@@ -136,7 +136,7 @@
     (_ (void))))
 
 (def (new-httpd-params (name   : :string)
-                       (listen : :list)
+                       (listen : List)
                        (mux    : ServerMux)
                        sink: (name-of-sink : :string := "/net/httpd")
                        log: (options : LogFileConfig := (LogFileConfig file: "request.log")))

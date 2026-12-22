@@ -59,12 +59,12 @@
       (void))))
 
 (def (read-agent-message (socket : StreamSocket))
-  => :list
+  => List
   (match (call-with-agent-frame socket u8vector->json)
     ([1 . body] body)
     (else (raise-io-error read-agent-message "invalid agent protocol version"))))
 
 (def (write-agent-message (socket : StreamSocket)
-                          (body   : :list))
+                          (body   : List))
   => :void
   (write-agent-frame socket (json->u8vector (cons 1 body))))

@@ -56,8 +56,8 @@
 ;; never enter the resolver wire format.
 (defclass WireHostRegistration
   ((host      :  :string)
-   (addresses :~ (list-of? u8vector?) :- :list)
-   (aliases   :~ (list-of? string?)   :- :list)
+   (addresses :  (List :u8vector))
+   (aliases   :  (List :string))
    (issued-at :  :integer)
    (expire    :  :integer))
   final: #t)
@@ -78,7 +78,7 @@
 (defclass (!ResolveHost !ResolverPublicMessage)
   ((query-id :  :string)
    (host     :  :string)
-   (trace    :~ (list-of? Handle?) :- :list)
+   (trace    :  (List Handle))
    (hops     :  :fixnum)
    (budget   :  :fixnum)
    (limit    :  :fixnum)
@@ -88,7 +88,7 @@
 (defclass (!ResolveName !ResolverPublicMessage)
   ((query-id :  :string)
    (alias    :  :string)
-   (trace    :~ (list-of? Handle?) :- :list)
+   (trace    :  (List Handle))
    (hops     :  :fixnum)
    (budget   :  :fixnum)
    (limit    :  :fixnum)
@@ -98,7 +98,7 @@
 (defclass (!ResolveResult !ResolverMessage)
   ((query-id      :  :string)
    (status        :~ resolver-result-status?             :- :fixnum)
-   (registrations :~ (list-of? WireHostRegistration?)    :- :list))
+   (registrations :  (List WireHostRegistration)))
   final: #t)
 
 ;; --- Error messages ---
@@ -123,7 +123,7 @@
 
 (defclass (!UpstreamResult !ResolverMessage)
   ((changed? :  :boolean)
-   (upstreams :~ (list-of? Handle?) :- :list))
+   (upstreams : (List Handle)))
   final: #t)
 
 ;; Untaint reconstructs slot contracts only.  It is deliberately not delivery
@@ -149,9 +149,9 @@
   (check-host-text! value maximum where label)
   value)
 
-(def (normalize-trace (trace  :~ (list-of? Handle?) :- :list)
+(def (normalize-trace (trace  :  (List Handle))
                       (config :  ResolverConfig))
-  => :list
+  => List
   (when (fx> (length trace) config.maximum-hops)
     (raise-bad-argument normalize-trace "trace within hop limit"
                         (length trace) config.maximum-hops))
@@ -228,12 +228,12 @@
 
 ;; Validate the common query fields and return a normalized trace.
 (def (validate-query-common (query-id : :string)
-                            (trace    : :list)
+                            (trace    : List)
                             (hops     : :fixnum)
                             (budget   : :fixnum)
                             (limit    : :fixnum)
                             (config   : ResolverConfig))
-  => :list
+  => List
   (check-wire-text! query-id config.maximum-query-id-bytes
                     validate-resolver-request
                     "nonempty bounded query ID")

@@ -34,6 +34,6 @@
   ;; Create only if absent. An existing credential is never returned by this operation.
   (create-passphrase! (name : :string)) => (Maybe :u8vector)
   ;; Enumerate logical names for administrative export.
-  (list-passphrases) => :list
+  (list-passphrases) => List
   (put-passphrase! (name : :string) (passphrase : :u8vector))
   => :void)

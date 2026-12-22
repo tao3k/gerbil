@@ -372,7 +372,7 @@
     (raise-token-error tok "invalid escape sequence in a template")))
 
 ;; “Expression : Expression `,` AssignmentExpression”, for one or more of them
-(def (make-comma-expression (expressions : :list))
+(def (make-comma-expression (expressions : List))
   (if (null? (cdr expressions))
     (car expressions)
     (CommaExpression (Node-start (car expressions))
@@ -768,7 +768,7 @@
 ;; the symbol of the second one can't be written as it is
 (def and-or (map string->symbol '("&&" "||")))
 
-(def (logical? e (operators : :list))
+(def (logical? e (operators : List))
   (and (BinaryExpression? e)
        (memq (BinaryExpression-operator e) operators)))
 
@@ -1164,7 +1164,7 @@
 ;; “It is a Syntax Error if |Initializer| is not present and IsConstantDeclaration of the
 ;; |LexicalDeclaration| containing this |LexicalBinding| is *true*.” And a pattern always
 ;; needs one.
-(def (check-initializers (bindings : :list) (const? : :boolean))
+(def (check-initializers (bindings : List) (const? : :boolean))
   (for-each
     (lambda (binding)
       (let ((values target initializer)
@@ -1180,8 +1180,8 @@
             (raise-syntax-error-at target "a `const` needs an initializer"))))))
     bindings))
 
-(def (list-head (lst : :list) (n : :fixnum))
-  => :list
+(def (list-head (lst : List) (n : :fixnum))
+  => List
   (if (fx= n 0) [] (cons (car lst) (list-head (cdr lst) (fx1- n)))))
 
 ;; 14.6 - 14.16

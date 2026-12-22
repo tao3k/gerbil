@@ -133,7 +133,7 @@
         (else (lp rest result))))
       (else result))))
 
-(def (order-modules (all-modules : :list)) => :list
+(def (order-modules (all-modules : List)) => List
   (def visited-modules
     (make-hash-table-eq))
 
@@ -172,7 +172,7 @@
              (lp rest r))))
           (else r)))))
 
-  (def (find-deps (modctx : module-context)) => :list
+  (def (find-deps (modctx : module-context)) => List
     ;; Keep traversal completion separate from the caller's final module order.
     (def completed (make-hash-table-eq))
     (let lp ((rest [modctx]) (deps []))

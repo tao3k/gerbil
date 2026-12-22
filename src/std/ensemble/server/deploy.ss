@@ -41,12 +41,12 @@
 (defclass Revision
   ((did      : :string)
    (operator : :string)
-   (files    : :list)
+   (files    : List)
    (code     :? :string := #f)
-   (uploads  :? :list := #f) ;; Older revision records.
+   (uploads  :? List := #f) ;; Older revision records.
    (content  :~ (maybe list?) := [])
    (aliases   :~ (maybe list?) := [])  ;; Aliases assigned at provisioning.
-   (registries :? :list := #f))        ;; Absent in older revisions.
+   (registries :? List := #f))        ;; Absent in older revisions.
   final: #t)
 (defobject-untaint Revision)
 
@@ -237,7 +237,7 @@
     state))
 
 (def (server-deployment-plan (directory : :string) (release : ServerRelease) (operator : :string))
-  => :list
+  => List
   (let (home (path-expand directory))
     (using (old (and (file-exists? home) (revision-at home operator)) :? Revision)
       (let-values (((next files) (desired home release (if old old.did operator) operator
@@ -299,7 +299,7 @@
         home))))
 
 (def (deployed-server-contact (home : :string))
-  => :list
+  => List
   (let (path (path-expand "deploy/control" home))
     (check-agent-directory! path)
     (using (peer (unix-connect (UnixAddress path)) : StreamSocket)
@@ -307,7 +307,7 @@
         (begin (write-agent-message peer ["contact"]) (read-agent-message peer))
         (peer.close)))))
 
-(def (enroll-deployed-server! (home : :string) (did : :string) (grants : :list))
+(def (enroll-deployed-server! (home : :string) (did : :string) (grants : List))
   => :void
   (let (path (path-expand "deploy/control" home))
     (check-agent-directory! path)
@@ -433,7 +433,7 @@
           revision.did)))))
 
 (def (deployed-server-status (directory : :string))
-  => :list
+  => List
   (let (home (path-expand directory))
     (with-home-lock home "deploy/lock"
       (lambda ()
@@ -511,9 +511,9 @@
 
 (def (deploy-server! (directory : :string) (release : ServerRelease) (sources : HashTable)
                      (operator : :string) (passphrase : :u8vector)
-                     registry: (registry :? :list := #f)
-                     registries: (routes : :list := [])
-                     aliases: (aliases :~ (list-of? string?) :- :list := [])
+                     registry: (registry :? List := #f)
+                     registries: (routes : List := [])
+                     aliases: (aliases : (List :string) := [])
                      started: (started : :procedure := close-port))
   => :string
   (let (home (path-expand directory))

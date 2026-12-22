@@ -91,8 +91,8 @@
 
 ;; Prefer the longest usable proof. Stable sorting preserves ties, including
 ;; the direct grant's precedence over equally long delegations.
-(def (order-auth-tokens (tokens : :list))
-  => :list
+(def (order-auth-tokens (tokens : List))
+  => List
   (list-sort (lambda ((a : Token) (b : Token)) (> a.expire b.expire)) tokens))
 
 ;; The requested expiry caps every child. Lowering the minimum admits shorter

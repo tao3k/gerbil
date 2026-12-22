@@ -268,7 +268,7 @@
   interface: Exotic)
 
 (defmethod {own-keys JSTyped}
-  (lambda (self) (:- (append (iota (typed-size self)) (own-keys-in-order self)) :list))
+  (lambda (self) (:- (append (iota (typed-size self)) (own-keys-in-order self)) List))
   interface: Exotic)
 
 ;;; 23.2.5 The TypedArray Constructors

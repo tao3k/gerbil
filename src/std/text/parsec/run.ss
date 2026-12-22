@@ -47,7 +47,7 @@
 ;; a list of the values of all the ways to parse the input, for a parser that is
 ;; made with the list monad
 (def (parse-all (p : :procedure) input user: (user #f))
-  => :list
+  => List
   (let (result (Runnable-run (current-parsec) p input user))
     (map reply-value (filter reply? (if (list? result) result [result])))))
 

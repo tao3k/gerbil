@@ -19,7 +19,7 @@
 (defclass cap-service
   ((cap     : Cap)
    (config  : CapConfig)
-   (workers : :list := []))
+   (workers : List := []))
   final: #t)
 
 ;; Evaluate once, then reply outside the catch so a send failure cannot trigger

@@ -97,8 +97,8 @@
    (closes        :- :fixnum)
    (writer-closes :- :fixnum)
    (writes        :- :fixnum)
-   (observations  :- :list)
-   (events        :- :list)
+   (observations  :- List)
+   (events        :- List)
    (deadline     :? IOTimeout)
    (fail-phase    : :t)
    (failure       : :t)
@@ -195,7 +195,7 @@
 (def (send-result (output : ActorOutput)
                   (envelope : Envelope)
                   (key : PrivKey))
-  => :list
+  => List
   (call-with-values (lambda () (actor-output-send! output envelope key)) list))
 
 (def (caught (proc : :procedure))
@@ -219,7 +219,7 @@
 (def (decoded-messages (stream : recording-stream)
                        (pub : PubKey)
                        (limit : :fixnum := 262140))
-  => :list
+  => List
   (using (messages (open-message-reader
                     (open-inflate-reader
                      (open-buffered-reader (get-memory-output-u8vector stream.bytes #f)))
@@ -235,7 +235,7 @@
 ;; A finite, poorly compressible payload forces framing through multiple native
 ;; output buffers; small envelopes alone would only observe the final sync flush.
 (def (publication-payload)
-  => :list
+  => List
   (let (bytes (make-u8vector 100000))
     (let loop ((i 0) (seed 1))
       (when (fx< i (u8vector-length bytes))

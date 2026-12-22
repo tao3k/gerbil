@@ -81,7 +81,7 @@
 ;;; promises
 
 ;; `state` is pending, fulfilled or rejected, and `reactions` are procedures without arguments
-(defstruct (JSPromise JSObject) (state value (reactions : :list) handled?)
+(defstruct (JSPromise JSObject) (state value (reactions : List) handled?)
   final: #t)
 
 (def Promise.prototype (new-object))
@@ -218,7 +218,7 @@
 
 (defstruct Awaiting (value)
   final: #t)
-(defstruct (JSAsyncGenerator JSObject) (coroutine state (queue : :list))
+(defstruct (JSAsyncGenerator JSObject) (coroutine state (queue : List))
   final: #t)
 
 (def AsyncIterator.prototype  (new-object))

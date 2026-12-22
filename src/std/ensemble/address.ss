@@ -23,7 +23,7 @@
 ;; Return eligible dial scopes from the leaf through the administrative root.
 (def (scope-chain (leaf :~ scope-name? :- :string)
                   (root :~ scope-name? :- :string))
-  => :list
+  => List
   (let (root (string-downcase root))
     (let loop ((scope (string-downcase leaf)))
       (cond
@@ -55,9 +55,9 @@
 (defobject-untaint ScopedAddress)
 
 ;; Fill port-zero endpoints after binding, when the TCP listener port is known.
-(def (resolve-announcement-ports (addresses : :list)
-                                 (listening : :list))
-  => :list
+(def (resolve-announcement-ports (addresses : List)
+                                 (listening : List))
+  => List
   (def (needs-port? address)
     (match address
       ((ScopedAddress _ _ inner) (needs-port? inner))

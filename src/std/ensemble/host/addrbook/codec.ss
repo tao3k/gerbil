@@ -220,9 +220,9 @@
        (else
         (raise-bad-argument decode-host-address "known address kind" kind))))))
 
-(def (normalize-aliases (aliases :~ (list-of? string?) :- :list)
+(def (normalize-aliases (aliases :  (List :string))
                         (limits  :  AddressBookLimits))
-  => :list
+  => List
   (when (fx> (length aliases) limits.maximum-aliases)
     (raise-bad-argument normalize-host-registration "bounded alias count"
                         (length aliases) limits.maximum-aliases))

@@ -75,7 +75,7 @@
        (codepoint-low-surrogate? lo)))
 
 ;; : Codepoint -> (Values Codepoint Codepoint)
-(definline (codepoint-surrogates (c : :fixnum)) => :values
+(definline (codepoint-surrogates (c : :fixnum)) => (Values :fixnum :fixnum)
   (check-argument (fx<= #x10000 c #x10ffff) "Unicode codepoint beyond the BMP" c)
   (using (o (fx- c #x10000) :- :fixnum)
     (values (fx+ #xd800 (fxarithmetic-shift-right o 10))

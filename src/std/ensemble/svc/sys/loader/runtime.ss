@@ -67,7 +67,7 @@
 ;; Return wire-safe views of the runtime snapshot, including modules loaded by
 ;; other services and builtins. Exceptions themselves do not cross the wire.
 (def (loader-list-loaded-modules)
-  => :list
+  => List
   (map
    (lambda (entry)
      (with ([name . state] entry)

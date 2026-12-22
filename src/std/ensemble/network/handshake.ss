@@ -244,7 +244,7 @@
 ;; REJECT is a result, not an exception; identity-proven? tells the owner whether
 ;; its reason can be attributed to the expected peer.
 (def (handshake-read-frame (self : Handshake) (expected : :fixnum))
-  => :values
+  => (Values :fixnum :u8vector)
   (handshake-check-live! self)
   (let (bytes (make-u8vector frame-header-size))
     (try

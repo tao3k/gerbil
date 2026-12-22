@@ -25,7 +25,7 @@
 ;; A missing directory selects the shared Server directory at initialization.
 ;; Explicit relative directories are relative to the service's own directory.
 (defclass FSConfig
-  ((roots         :~ (list-of? FSRootConfig?) :- :list := [(FSRootConfig)])
+  ((roots         :  (List FSRootConfig) := [(FSRootConfig)])
    (ttl           :~ fs-ttl? :- :fixnum := 300)
    (max-transfers :~ fs-limit? :- :fixnum := 16)
    (max-upload    :~ uint? :- :integer := (expt 2 30))
@@ -50,7 +50,7 @@
   final: #t)
 
 (defclass FSStatus
-  ((roots   :~ (list-of? FSRoot?) :- :list)
+  ((roots   :  (List FSRoot))
    (pending :  :fixnum)
    (active  :  :fixnum))
   final: #t)
@@ -61,11 +61,11 @@
   (status)
   => FSStatus
   (roots)
-  => :list
+  => List
   (stat (root : :string) (path : :string))
   => (Maybe FSEntry)
   (list (root : :string) (path : :string := ""))
-  => :list
+  => List
   (get-file (root : :string) (path : :string)
             encoding: (encoding :~ (one-of none zlib) := 'none))
   => FSDownload

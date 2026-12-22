@@ -235,7 +235,7 @@
                 (offset  :- :fixnum)
                 (name    :- XMLName)
                 (attrs   :- List)
-                (context :- :fixnum)) => :values
+                (context :- :fixnum)) => (Values :fixnum :fixnum)
   (static! c offset (cut start-tag-info <> (unchecked-node XMLElement name attrs '()) context)))
 
 ;;; The bytes of attribute name with value value (#f: ' name="', else
@@ -319,7 +319,7 @@
                   (offset :- :fixnum)
                   (what   :- :string)
                   (str    :- :string)
-                  (types  :- List)) => :values
+                  (types  :- (List :keyword))) => (:- (Values :keyword List))
   (let (forms (read-forms c offset what str))
     (if (and (pair? forms) (memq (car forms) types))
       (values (car forms) (cdr forms))

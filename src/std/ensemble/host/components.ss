@@ -42,15 +42,15 @@
   => public/CapabilityContext
   (public/CapabilityContext (capability-context-facade backend: backend issuer: issuer)))
 
-(def (registration-addresses (records : :list))
-  => :list
+(def (registration-addresses (records : List))
+  => List
   (delete-duplicates/hash
    (apply append
           (map (lambda ((record :- HostRegistration)) record.addresses) records))
    from-end?: #t))
 
-(def (registration-hosts (records : :list))
-  => :list
+(def (registration-hosts (records : List))
+  => List
   (delete-duplicates/hash
    (map (lambda ((record :- HostRegistration)) record.host) records)
    from-end?: #t))
@@ -60,7 +60,7 @@
 ;; Both an ordinary miss and exhausted discovery return an empty list.
 (def (resolver-lookup-addresses (self : resolver-facade)
                                 (host : :string))
-  => :list
+  => List
   (let (local (self.book.host-addresses host))
     (registration-addresses
      (cond
@@ -73,7 +73,7 @@
 (def (resolver-lookup-hosts (self  : resolver-facade)
                             (alias : :string)
                             limit: (limit :? :fixnum := #f))
-  => :list
+  => List
   (let (local (self.book.name-hosts alias limit: limit effective: #t))
     (registration-hosts
      (cond
@@ -87,8 +87,8 @@
 ;; registration state. The backend validates and commits it atomically.
 (def (resolver-add-host! (self      :  resolver-facade)
                          (host      :  :string)
-                         (addresses :~ (list-of? Address?) :- :list)
-                         aliases: (aliases :~ (list-of? string?) :- :list := []))
+                         (addresses :  (List Address))
+                         aliases: (aliases : (List :string) := []))
   => :void
   (self.book.set-static-host-registration!
    host (HostRegistration host: host addresses: addresses aliases: aliases)))
@@ -114,7 +114,7 @@
     (begin (self.book.limits) #f)))
 
 (def (resolver-upstreams (self : resolver-facade))
-  => :list
+  => List
   (if self.backend
     (self.backend.upstreams)
     (begin (self.book.limits) [])))
@@ -129,10 +129,10 @@
 
 (defdelegate (self : capability-context-facade) self.backend capability-context
   (normalize-did ((did : :string)) :string)
-  (principals () :list)
+  (principals () List)
   (public-key ((did : :string)) PubKey)
   (verify ((token : Token)) VerificationResult)
-  (roots ((implicit? : :boolean)) :list))
+  (roots ((implicit? : :boolean)) List))
 
 ;; Reuse UCAN grant construction and signing, binding only the issuer. Signing
 ;; retains its normal validation; issuing a token neither saves it nor adds trust.

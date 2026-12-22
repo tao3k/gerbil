@@ -22,7 +22,7 @@
 (def (subserver-addresses (server : Server)
                           (program : ExecSubserver)
                           (network : NetworkControl))
-  => :list
+  => List
   (let (announce (server.announce))
     (if (or program.container program.announce (pair? announce)) announce
       (let (addresses (network.listening))

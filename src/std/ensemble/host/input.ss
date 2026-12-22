@@ -70,7 +70,7 @@
 ;; Retirement after a failure must not replace that failure with cleanup errors.
 (def (actor-input-failed! (self : ActorInput)
                          (exn  : :t))
-  => :values
+  => (Values :symbol :t)
   (ignore-errors (actor-input-close! self))
   (values 'failed exn))
 
@@ -78,7 +78,7 @@
 ;; Closed from an already-failed controller; it supersedes the decode exception.
 (def (actor-input-decode-error! (self : ActorInput)
                                (exn  : :t))
-  => :values
+  => (Values :symbol :t)
   (with-catch
    (lambda (skip-error) (actor-input-failed! self skip-error))
    (lambda () (self.messages.skip-message) (values 'rejected exn))))
@@ -87,7 +87,7 @@
 ;; Unmarshal/untaint and context callbacks must be nonescaping. Aborting the
 ;; Stream externally never releases the active reader's buffers.
 (def (actor-input-receive! (self : ActorInput))
-  => :values
+  => (Values :symbol :t)
   (when self.closed?
     (raise-io-closed actor-input-receive! "actor input is retired"))
   (with-catch

@@ -39,7 +39,7 @@
 
 (def (start-shell (exec    : Exec)
                   (program : :string := "/bin/sh")
-                  arguments: (arguments :~ (list-of? string?) :- :list := [])
+                  arguments: (arguments :  (List :string) := [])
                   directory: (directory :? :string := #f)
                   term: (term :? :string := (getenv "TERM" #f))
                   tty: (path : :string := "/dev/tty")

@@ -39,7 +39,7 @@
 ;;; An opener on the stack, with the nodes after it, last first.
 (defstruct opener
   ((run   : delimiter-run)
-   (nodes : :list))
+   (nodes : List))
   final: #t)
 
 ;;; A link label as CommonMark matches them: case folded, with white space as one space.
@@ -386,7 +386,7 @@
       (make-md-link attributes [] #f children (md-link-target-destination target) #f))))
 
 ;;; Spaces at both ends go when there are some at both, and line ends are spaces.
-(def (code-span-text (chunks : :list)) => :string
+(def (code-span-text (chunks : List)) => :string
   (let* ((str (apply string-append chunks))
          (str (list->string (map (lambda (c) (if (char=? c #\newline) #\space c))
                                  (string->list str))))
@@ -421,7 +421,7 @@
 
 (def (wrap (char     : :char)
            (n        : :fixnum)
-           (children : :list)
+           (children : List)
            (dialect  : md-dialect)) => markup-node
   (cond
    ((char=? char #\~)
@@ -434,8 +434,8 @@
    (else (make-md-emph [] [] #f children))))
 
 ;;; The nodes of the tokens, with the delimiters made into emphasis or text.
-(def (process-emphasis (tokens  : :list)
-                          (dialect : md-dialect)) => :list
+(def (process-emphasis (tokens  : List)
+                          (dialect : md-dialect)) => List
   (let ((bottom []) (stack []))
     (def (add! node)
       (if (null? stack)
@@ -497,7 +497,7 @@
     (merge-text (reverse bottom))))
 
 ;;; Adjacent text is one node, and the empty text of trailing spaces goes.
-(def (merge-text (nodes : :list)) => :list
+(def (merge-text (nodes : List)) => List
   (let loop ((rest nodes) (result []))
     (cond
      ((null? rest) (reverse result))
@@ -517,7 +517,7 @@
 (def (md-inlines (text       : :string)
                  (references : :t)
                  (dialect    : md-dialect)
-                 link?: (link? : :boolean := #f)) => :list
+                 link?: (link? : :boolean := #f)) => List
   (text-extensions
    (process-emphasis
     (parse INLINES text user: (make-inline-context text references dialect))
@@ -527,9 +527,9 @@
 
 ;;; The extensions in text: autolinks without < >, and smart punctuation. They go
 ;;; through the text of containers, such as emphasis, but not of code.
-(def (text-extensions (nodes   : :list)
+(def (text-extensions (nodes   : List)
                       (dialect : md-dialect)
-                      (link?   : :boolean)) => :list
+                      (link?   : :boolean)) => List
   (let ((autolinks? (and (md-dialect-autolinks? dialect) (not link?)))
         (smart? (md-dialect-smart-punctuation? dialect))
         (before #\space))
@@ -555,14 +555,14 @@
        nodes))
     (if (or autolinks? smart?) (visit nodes autolinks?) nodes)))
 
-(def (append-map (f : :procedure) (lst : :list)) => :list
+(def (append-map (f : :procedure) (lst : List)) => List
   (apply append (map f lst)))
 
 ;;; The text as nodes: text, URLs and smart punctuation. before is the character before it.
 (def (split-text (str     : :string)
                  (before  : :char)
                  (links?  : :boolean)
-                 (smart?  : :boolean)) => :list
+                 (smart?  : :boolean)) => List
   (let ((n (string-length str)) (result []) (start 0))
     (def (previous i) (if (fx= i 0) before (string-ref str (fx- i 1))))
     (def (flush! i)

@@ -12,7 +12,7 @@
   ((name             : :string)
    (run              : :procedure)
    (restart          :~ (one-of temporary transient permanent) := 'transient)
-   (dependencies     :~ (list-of? string?) :- :list := [])
+   (dependencies     :  (List :string) := [])
    (startup-timeout  : :real := 10)
    (shutdown-timeout : :real := 10))
   final: #t)
@@ -33,7 +33,7 @@
    (initialize       : :procedure)
    (config           : SupervisorConfig := (SupervisorConfig))
    (restart          :~ (one-of temporary transient permanent) := 'transient)
-   (dependencies     :~ (list-of? string?) :- :list := [])
+   (dependencies     :  (List :string) := [])
    (startup-timeout  : :real := 10)
    (shutdown-timeout : :real := 10))
   final: #t)
@@ -45,7 +45,7 @@
    (kind        :~ (one-of actor supervisor) := 'actor)
    (state       :~ (one-of waiting starting running stopping stopped failed))
    (actor       :? LocalActor := #f)
-   (waiting-for :  :list := [])
+   (waiting-for :  List := [])
    (restarts    :  :fixnum := 0)
    (result      :  :t := #f)
    (failure     :  :t := #f))
@@ -62,4 +62,4 @@
   (restart! (name : :string)) => LocalActor
   (remove! (name : :string)) => :boolean
   (lookup (name : :string)) => (Maybe ChildStatus)
-  (children) => :list)
+  (children) => List)

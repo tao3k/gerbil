@@ -17,7 +17,7 @@
 ;; Keep persisted settings data-only. Each worker creates its own sink on start.
 (defclass Config
   ((mux             : DynamicConfig := (DynamicConfig enable-servlets: #t))
-   (listen          : :list         := ["inet4:127.0.0.1:8080"])
+   (listen          : List          := ["inet4:127.0.0.1:8080"])
    (log-dir         : :string       := (path-expand "httpd/log" (gerbil-path)))
    (reuse-port      : :boolean      := #f)
    (backlog         :~ (? (or not nonnegative-fixnum?)) := default-httpd-backlog)

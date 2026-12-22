@@ -28,11 +28,11 @@
    (peer      : LocalActor)
    (config    : FSConfig)
    (roots     : (List fs-root))
-   (transfers : :list := []))
+   (transfers : List := []))
   final: #t)
 
 (def (fs-roots (self : fs-service))
-  => :list
+  => List
   (map (lambda ((root :- fs-root)) (FSRoot name: root.name read-only: root.read-only)) self.roots))
 
 (def (fs-prune! (self : fs-service))

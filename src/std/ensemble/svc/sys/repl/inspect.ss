@@ -10,7 +10,7 @@
         repl-frame)
 
 (def (all-groups (root : :thread-group))
-  => :list
+  => List
   (cons root (append-map all-groups (thread-group->thread-group-list root))))
 
 (def (group-name (group : :thread-group))

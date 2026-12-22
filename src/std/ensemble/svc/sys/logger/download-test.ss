@@ -100,7 +100,7 @@
   (deflogger other-log name: "/test/logger-other" level: VERBOSE)
 
   (def (stream-sinks)
-    => :list
+    => List
     (filter (cut string-prefix? "/system/log/stream/" <>) (current-log-sinks)))
 
   (def (wait-for-stream-state (predicate : :procedure))

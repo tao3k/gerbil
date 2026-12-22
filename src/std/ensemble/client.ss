@@ -178,7 +178,7 @@
              (start-client! self ":memory:" [profile.identity]))
            (catch (e) (keys.close) (raise e))))))))
 
-(def (start-client! (self : local-client) (database : :string) (roots : :list)
+(def (start-client! (self : local-client) (database : :string) (roots : List)
                     (fallback :? :string := #f))
   => Client
   (using (context (open-capability-context database self.keys roots: roots) : CapabilityContext)

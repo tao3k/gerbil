@@ -20,13 +20,13 @@
   final: #t)
 
 (defstruct txi-macro
-  ((parameters : :list)
+  ((parameters : List)
    (body       : :string))
   final: #t)
 
 ;;; The nodes of the text, and the title of the document or #f. values is an alist of
 ;;; strings, as if the document had @set each.
-(def (parse-txi (text : :string) (values : :list))
+(def (parse-txi (text : :string) (values : List))
   (let (ctx (make-txi-context (make-hash-table-string) (list->hash-table-string values) #f #f))
     (let (nodes (parse DOCUMENT text user: ctx))
       (cons (txi-context-title ctx) nodes))))
@@ -138,7 +138,7 @@
     (#\~ "anoANO" "ãñõÃÑÕ" #\x303)
     (#\, "csCS" "çşÇŞ" #\x327)))
 
-(def (accented (entry : :list) (letter : :char)) => :string
+(def (accented (entry : List) (letter : :char)) => :string
   (with ([_ letters result combining] entry)
     (let (i (string-index letters letter))
       (if i (string (string-ref result i)) (string letter combining)))))
@@ -159,20 +159,20 @@
                (or (fx= i (string-length text))
                    (and (char-whitespace? (string-ref text i)) (loop (fx+ i 1)))))))))
 
-(def (drop-spaces (nodes : :list)) => :list
+(def (drop-spaces (nodes : List)) => List
   (cond
    ((and (pair? nodes) (space-node? (car nodes))) (drop-spaces (cdr nodes)))
    (else nodes)))
 
 ;; The nodes in order, from those of the loops below, which are last first: without white
 ;; space at the ends, and with each run of text as one node.
-(def (finish-inlines (nodes : :list)) => :list
+(def (finish-inlines (nodes : List)) => List
   (let* ((nodes (join-text (drop-spaces (reverse (drop-spaces nodes)))))
          (nodes (trim-first nodes string-trim-prefix-space))
          (nodes (reverse (trim-first (reverse nodes) string-trim-suffix-space))))
     nodes))
 
-(def (trim-first (nodes : :list) (trim : :procedure)) => :list
+(def (trim-first (nodes : List) (trim : :procedure)) => List
   (if (and (pair? nodes) (txi-text? (car nodes)))
     (cons (text-node (trim (markup-textual-text (car nodes)))) (cdr nodes))
     nodes))
@@ -189,9 +189,9 @@
       (loop (fx- i 1))
       (substring str 0 i))))
 
-(def (join-text (nodes : :list)) => :list
-  (let loop ((rest nodes) (texts []) (result [])) => :list
-    (def (flush) => :list
+(def (join-text (nodes : List)) => List
+  (let loop ((rest nodes) (texts []) (result [])) => List
+    (def (flush) => List
       (if (null? texts) result (cons (text-node (string-concatenate-reverse texts)) result)))
     (cond
      ((null? rest) (reverse (flush)))
@@ -200,14 +200,14 @@
      (else (loop (cdr rest) [] (cons (car rest) (flush)))))))
 
 ;; Code has no markup in it here: @code{(f @var{x})} is `(f x)`.
-(def (plain-text (nodes : :list)) => :string
+(def (plain-text (nodes : List)) => :string
   (string-map (lambda ((c : :char)) => :char (if (char=? c #\newline) #\space c))
               (inline-string-content nodes)))
 
 (def (code-node (text : :string)) => markup-node
   (make-txi-verbatim [] [] #f text))
 
-(def (wrap (command : :string) (nodes : :list)) => :list
+(def (wrap (command : :string) (nodes : List)) => List
   (cond
    ((null? nodes) [])
    ((member command code-commands) [(code-node (plain-text nodes))])
@@ -215,17 +215,17 @@
    ((member command strong-commands) [(make-txi-strong [] [] #f nodes)])
    (else nodes)))
 
-(def (id-attribute (id : :string)) => :list
+(def (id-attribute (id : :string)) => List
   [(make-markup-attribute "id" id)])
 
 ;; The arguments of a command, from what is in its braces: apart at each comma that isn't in
 ;; other braces. #f stands for an empty one.
-(def (split-arguments (text : :string)) => :list
+(def (split-arguments (text : :string)) => List
   (let (n (string-length text))
     (def (argument start end)
       (let (text (string-trim (substring text start end)))
         (and (not (string=? text "")) text)))
-    (let loop ((i 0) (start 0) (depth 0) (result [])) => :list
+    (let loop ((i 0) (start 0) (depth 0) (result [])) => List
       (cond
        ((fx>= i n) (reverse (cons (argument start (fxmin n i)) result)))
        ((char=? (string-ref text i) #\@) (loop (fx+ i 2) start depth result))
@@ -235,7 +235,7 @@
         (loop (fx+ i 1) (fx+ i 1) depth (cons (argument start i) result)))
        (else (loop (fx+ i 1) start depth result))))))
 
-(def (nth-argument (arguments : :list) (i : :fixnum))
+(def (nth-argument (arguments : List) (i : :fixnum))
   (and (fx< i (length arguments)) (list-ref arguments i)))
 
 ;; Text with @@, @{ and @} as the characters.
@@ -247,11 +247,11 @@
       (else (list->string (reverse result))))))
 
 ;; The nodes of a piece of Texinfo, such as the title in a reference.
-(def (parse-inlines ctx (text : :string) code?) => :list
+(def (parse-inlines ctx (text : :string) code?) => List
   (parse (do-parsec (inlines 'braces/end code? [])) text user: ctx))
 
 ;; @ref{node, , title, info file, manual}: a link to the node, with the best title it has.
-(def (reference-nodes ctx (command : :string) (arguments : :list) code?) => :list
+(def (reference-nodes ctx (command : :string) (arguments : List) code?) => List
   (let* ((node (or (nth-argument arguments 0) ""))
          (title (or (nth-argument arguments 2) (nth-argument arguments 1) node))
          (link (make-txi-link [] [] #f (parse-inlines ctx title code?)
@@ -262,7 +262,7 @@
      (else [link]))))
 
 ;; @uref{url, text, replacement}
-(def (url-nodes ctx (arguments : :list) code?) => :list
+(def (url-nodes ctx (arguments : List) code?) => List
   (let* ((url (or (nth-argument arguments 0) ""))
          (text (or (nth-argument arguments 2) (nth-argument arguments 1))))
     [(make-txi-link [] [] #f
@@ -270,7 +270,7 @@
                     (unescape url) #f)]))
 
 ;; The body of a macro with \parameter\ replaced by the arguments, and \\ by \.
-(def (expand-macro (macro : txi-macro) (arguments : :list)) => :string
+(def (expand-macro (macro : txi-macro) (arguments : List)) => :string
   (let loop ((parts (string-split macro.body #\\)) (inside? #f) (result [])) => :string
     (cond
      ((null? parts) (string-concatenate-reverse result))

@@ -13,7 +13,7 @@
 (def proto:/test "/test/v0")
 
 (defstruct RecordingActorHost
-  ((local                                                            : LocalActor) (handle                                      : Handle) (registered                : :list) (sent : :list))
+  ((local                                                            : LocalActor) (handle                                      : Handle) (registered                : List) (sent : List))
   final: #t)
 
 (implement ActorHost RecordingActorHost

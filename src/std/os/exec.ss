@@ -29,20 +29,20 @@
 ;; Argument and environment arrays use Gambit's UTF-8 FFI conversion, including
 ;; its rejection of embedded NUL. Do not expose their contents in OS errors.
 (def (execv (path : :string)
-            (argv :~ (list-of? string?) :- :list))
+            (argv : (List :string)))
   => :void
   (let (errno (with-exec-heartbeat (__execv-syscall path argv)))
     (raise-os-error execv errno path: path)))
 
 (def (execve (path : :string)
-             (argv :~ (list-of? string?) :- :list)
-             (envp :~ (list-of? string?) :- :list))
+             (argv : (List :string))
+             (envp : (List :string)))
   => :void
   (let (errno (with-exec-heartbeat (__execve-syscall path argv envp)))
     (raise-os-error execve errno path: path)))
 
 (def (execvp (file : :string)
-             (argv :~ (list-of? string?) :- :list))
+             (argv : (List :string)))
   => :void
   (let (errno (with-exec-heartbeat (__execvp-syscall file argv)))
     (raise-os-error execvp errno file: file)))
@@ -80,15 +80,15 @@
           fexecve)
 
   (def (execvpe (file : :string)
-                (argv :~ (list-of? string?) :- :list)
-                (envp :~ (list-of? string?) :- :list))
+                (argv : (List :string))
+                (envp : (List :string)))
     => :void
     (let (errno (with-exec-heartbeat (__execvpe-syscall file argv envp)))
       (raise-os-error execvpe errno file: file)))
 
   (def (fexecve (fd   : :fixnum)
-                (argv :~ (list-of? string?) :- :list)
-                (envp :~ (list-of? string?) :- :list))
+                (argv : (List :string))
+                (envp : (List :string)))
     => :void
     (let (errno (with-exec-heartbeat (__fexecve-syscall fd argv envp)))
       (raise-os-error fexecve errno fd: fd)))

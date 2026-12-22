@@ -195,7 +195,7 @@
 (def (inline-openers (parser : inline-parser)
                      (slot   : :fixnum)) => List
   ;; Entries are only empty lists, consed openers, or tails of those lists.
-  (:- (vector-ref parser.openers slot) :list))
+  (:- (vector-ref parser.openers slot) List))
 
 (def (add-inline-opener! (parser : inline-parser)
                          (slot   : :fixnum)
@@ -212,7 +212,7 @@
   (let (stacks parser.openers)
     (let slots ((slot 0 : :fixnum)) => :void
       (when (fx< slot inline-opener-slot-count)
-        (let loop ((rest (:- (vector-ref stacks slot) :list))) => :void
+        (let loop ((rest (:- (vector-ref stacks slot) List))) => :void
           (cond ((null? rest) (vector-set! stacks slot []))
                 ((>= (inline-opener-start (:- (car rest) inline-opener)) start)
                  (loop (cdr rest)))

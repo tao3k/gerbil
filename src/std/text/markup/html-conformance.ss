@@ -142,8 +142,8 @@
 (def (report (label   : :string)
              (results : List)
              (limit   : :fixnum)
-             (show    : :procedure)) => :values
-  (let ((skipped (apply append (map (lambda ((result :- FileResults)) result.skipped) results)))
+             (show    : :procedure)) => (Values List :fixnum)
+  (let ((skipped (apply append (map (lambda ((result :- FileResults)) result.skipped) results)) :- List)
         (failures (apply append (map (lambda ((result :- FileResults)) result.failures) results))))
     (for-each (lambda ((result :- FileResults))
                 (displayln result.file ": " result.passed " passed, "
@@ -420,7 +420,7 @@
                 (fx+ k 1))))))))
 
 ;;; The lines up to the next line starting with #, and the rest.
-(def (take-section (lines : List)) => :values
+(def (take-section (lines : List)) => (Values List List)
   (let loop ((lines lines) (out '()))
     (if (or (null? lines)
             (let (line (car lines))
@@ -431,7 +431,7 @@
 ;;; Reads the sections before #document: errors, fragment context, scripting.
 (def (read-options (lines      : List)
                    (context    :? :string)
-                   (scripting? : :boolean)) => :values
+                   (scripting? : :boolean)) => (Values (Maybe :string) :boolean List)
   (let (head (car lines))
     (cond
      ((equal? head "#document") (values context scripting? (cdr lines)))
@@ -448,7 +448,7 @@
         (read-options rest context scripting?))))))
 
 ;;; The expected dump: lines up to an empty line outside a quoted text.
-(def (take-document (lines : List)) => :values
+(def (take-document (lines : List)) => (Values :string List)
   (let loop ((lines lines) (out '()) (quote? #f))
     (if (or (null? lines) (and (not quote?) (string-empty? (car lines))))
       (values (apply string-append (map (lambda (line) (string-append line "\n")) (reverse out)))

@@ -11,7 +11,7 @@
 
 ;; The HTTP service owns its process-local mux and rotating request sink.
 ;; Both files and the log directory are relative to svc/app/httpd/v0/.
-(def (new-web-params (listen :? :list))
+(def (new-web-params (listen :? List))
   (new-httpd-params "/app/httpd/v0" (or listen [(InetAddress inaddr-any4 8080)])
     (new-static-mux path: "/greeting" (new-closure-handler greet)
                     file: "/" "www/index.html")))

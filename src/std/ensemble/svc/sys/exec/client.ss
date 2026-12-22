@@ -61,7 +61,7 @@
       (<- protocol: reply timeout: (seconds->time deadline) (_ @message))))
   error: "execution request failed")
 
-(def (close-streams! (streams : :list))
+(def (close-streams! (streams : List))
   (for-each (lambda ((stream : Stream)) (stream.close)) streams))
 
 ;; Local serialization prevents a late close from clearing a newer attachment.
@@ -179,7 +179,7 @@
      (execution-handle self (call-exec self (!Execute params: params)))))
   (executions
    (lambda (self)
-     (: (call-exec self (!Executions)) :list)))
+     (: (call-exec self (!Executions)) List)))
   (execution
    (lambda (self id)
      (execution-handle self (call-exec self (!Execution id: id)))))
@@ -188,7 +188,7 @@
      (ExecutionGroup (group-client service: self id: (call-exec self (!ExecuteGroup spec: spec))))))
   (groups
    (lambda (self)
-     (: (call-exec self (!Groups)) :list)))
+     (: (call-exec self (!Groups)) List)))
   (group
    (lambda (self name)
      (ExecutionGroup (group-client service: self id: (call-exec self (!Group name: name)))))))

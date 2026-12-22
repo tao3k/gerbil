@@ -80,5 +80,5 @@
 (def (md->html (document : md-document)) => :string
   (markup->html document))
 
-(def (md->html-fragment (document : md-document)) => :list
+(def (md->html-fragment (document : md-document)) => List
   (markup->html-fragment document))

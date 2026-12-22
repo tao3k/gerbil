@@ -18,8 +18,8 @@
 
 (defclass !AddHost
   ((host      :  :string)
-   (addresses :~ (list-of? Address?) :- :list)
-   (aliases   :~ (list-of? string?) :- :list))
+   (addresses :  (List Address))
+   (aliases   :  (List :string)))
   final: #t)
 
 (defclass !AddUpstream

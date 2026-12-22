@@ -25,10 +25,10 @@
 (defclass SubserverBootstrap
   ((program    :  ExecSubserver)
    (directory  :  :string)
-   (roots      :  :list)
-   (anchors    :  :list)
+   (roots      :  List)
+   (anchors    :  List)
    (cgroup     :? :string)
-   (announce   :~ (maybe (list-of? Address?)) := #f))
+   (announce   :? (List Address) := #f))
   final: #t)
 
 (defobject-untaint SubserverBootstrap)
@@ -96,7 +96,7 @@
                       (program : ExecSubserver)
                       (root :? :string)
                       (first? : :boolean)
-                      (announce :~ (maybe (list-of? Address?)) := #f))
+                      (announce :? (List Address) := #f))
   => SubserverInfo
   (endpoint.listener.set-input-timeout! (timeout->deadline (and first? 30)))
   (using ((peer (endpoint.listener.accept) : StreamSocket)

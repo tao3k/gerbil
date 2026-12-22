@@ -3,13 +3,13 @@
 ;;; Typed Logger administration requests
 (import :std/serde/interface
         :std/serde/deserialize
-        (only-in ./interface LoggerSinkConfig log-source-levels? search-limit?))
+        (only-in ./interface LoggerSinkConfig search-limit?))
 (export #t)
 
 (defclass !Stream
   ((name    :  :string)
    (level   :  :fixnum)
-   (sources :~ log-source-levels? :- :list))
+   (sources :  (AList :string :fixnum)))
   final: #t)
 
 (defclass !ListLogs

@@ -19,7 +19,7 @@
 (defclass resolver-service
   ((resolver : Resolver)
    (config   : ResolverConfig)
-   (workers  : :list := []))
+   (workers  : List := []))
   final: #t)
 
 ;; Evaluate once and translate operation failures before sending the reply.

@@ -149,8 +149,8 @@
      (workers : HashTable)
      (gates : HashTable)
      (transports : HashTable)
-     (releases : :list)
-     (resources : :list)
+     (releases : List)
+     (resources : List)
      (stopping? : :boolean)))
   (defstruct fixture-transport
     ((value : :t) (close : :procedure) (expected : :t) (worker :? :thread)))
@@ -271,7 +271,7 @@
           (thread-sleep! .001)
           (loop)))))
 
-  (def (readers (host : Host)) => :list
+  (def (readers (host : Host)) => List
     (let (self (interface-instance-object host))
       (do-with-lock (slot-ref self 'mutex) (hash-values (slot-ref self 'readers)))))
 

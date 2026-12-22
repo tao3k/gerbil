@@ -26,11 +26,11 @@
 
 (defclass ServerInfo
   ((name        :  :string)
-   (aliases     :~ (list-of? string?) :- :list)
+   (aliases     :  (List :string))
    (host        :  :string)
    (version     :  :string)
    (state       :~ (one-of opening running closing closed))
-   (listening   :~ (list-of? Address?) :- :list)
+   (listening   :  (List Address))
    (actors      :  :fixnum)
    (connections :  :fixnum))
   final: #t)
@@ -39,7 +39,7 @@
   ((name        :  :string)
    (kind        :~ (one-of actor supervisor))
    (state       :~ (one-of waiting starting running stopping stopped failed))
-   (waiting-for :~ (list-of? string?) :- :list)
+   (waiting-for :  (List :string))
    (restarts    :  :fixnum)
    (failure     :? :string := #f))
   final: #t)
@@ -78,14 +78,14 @@
   (configure-command)
   => :string
   (actors)
-  => :list
+  => List
   (services)
-  => :list
+  => List
   (status (name : :string))
   => :t
-  (supervision (path :~ (list-of? string?) :- :list := []))
-  => :list
+  (supervision (path : (List :string) := []))
+  => List
   (connections)
-  => :list
+  => List
   (streams)
-  => :list)
+  => List)

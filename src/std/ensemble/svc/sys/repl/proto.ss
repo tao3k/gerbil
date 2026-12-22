@@ -19,7 +19,7 @@
    (serials     :  :boolean := #f)
    (class-names :  :boolean := #t)
    (debug       :  :boolean)
-   (arguments   :~ (list-of? string?) :- :list))
+   (arguments   :  (List :string)))
   final: #t)
 (defclass (!Inspect !Request)
   ((command :~ (one-of threads groups state backtrace))

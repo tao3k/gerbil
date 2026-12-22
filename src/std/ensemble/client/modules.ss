@@ -27,8 +27,8 @@
   (symbol->string (expander-context-id ctx)))
 
 ;; Select phase-zero imports, including template imports of syntax dependencies.
-(def (runtime-import-contexts (imports : :list))
-  => :list
+(def (runtime-import-contexts (imports : List))
+  => List
   (def seen (make-hash-table-eq))
   (def contexts [])
   (def (collect ctx)
@@ -52,9 +52,9 @@
   (for-each (cut visit <> 0) imports)
   (reverse! contexts))
 
-(def (runtime-artifacts (contexts : :list)
+(def (runtime-artifacts (contexts : List)
                         (skip?    : :procedure))
-  => :list
+  => List
   (def visited (make-hash-table))
   (def artifacts [])
   (def (add-artifact name path)
@@ -84,7 +84,7 @@
 ;; Return the factory symbol and its dependency-ordered native files.
 (def (service-module-artifacts (id       : :symbol)
                                (factory  : :symbol)
-                               (requires :~ (list-of? symbol?) :- :list)
+                               (requires : (List :symbol))
                                (skip?    : :procedure))
   (gerbil-load-expander!)
   (using (ctx (import-module id) : module-context)
@@ -93,7 +93,7 @@
 
 (def (plan-service-module (id       : :symbol)
                           (factory  : :symbol)
-                          (requires :~ (list-of? symbol?) :- :list)
+                          (requires : (List :symbol))
                           (skip?    : :procedure)
                           (visit    : :procedure))
   => ServiceModule

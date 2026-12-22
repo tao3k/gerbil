@@ -13,7 +13,7 @@
         watch-heap!)
 
 (defstruct HeapSummary
-  ((memory     : :list)
+  ((memory     : List)
    (objects    : :fixnum)
    (still      : :fixnum)
    (refcounted : :fixnum)

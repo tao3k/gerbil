@@ -74,7 +74,7 @@
      (vim-record "twice" file 5)
      (vim-record "zebra" file 3))))
 
-(def (capture-tags (inputs : :list) (output : :string)
+(def (capture-tags (inputs : List) (output : :string)
                    (append? : :boolean := #f) (format : :symbol := 'emacs))
   => :string
   (call-with-output-string
@@ -84,7 +84,7 @@
 
 ;; Each CLI call has its own expander and environment; local package setup must
 ;; not add load paths or change GERBIL_PATH in the test runner.
-(def (run-cli (args : :list) (directory : :string) (setup : :list := []))
+(def (run-cli (args : List) (directory : :string) (setup : List := []))
   => :string
   (run-process
    ["gxi" "-e" (object->string `(import ,tool-source))

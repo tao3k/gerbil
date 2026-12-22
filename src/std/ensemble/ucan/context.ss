@@ -54,8 +54,8 @@
 ;; already guarantees canonical DIDs.
 (def (open-capability-context (path : :string)
                               (keystore : Keystore)
-                              roots: (roots :~ (list-of? string?) :- :list := [])
-                              input-anchors: (anchors :~ (list-of? Token?) :- :list := [])
+                              roots: (roots : (List :string) := [])
+                              input-anchors: (anchors : (List Token) := [])
                               trust-invocation?: (trust-invocation? : :procedure := false)
                               public-key-cache-size: (public-key-cache-size : :fixnum := 1024)
                               cleanup-interval: (cleanup-interval : :real := 3600))

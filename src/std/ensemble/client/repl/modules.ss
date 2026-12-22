@@ -15,7 +15,7 @@
 
 (def (repl-sync-imports! (loader : Loader)
                          (host : Host)
-                         (contexts : :list)
+                         (contexts : List)
                          reload: (reload? : :boolean := #f)
                          check-version: (check-version? : :boolean := #t))
   => :void

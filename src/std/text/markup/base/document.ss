@@ -11,7 +11,7 @@
 
 ;;; Check combined block/inline nesting before recursive document finalization.
 ;;; Text and other atomic nodes do not introduce another open container.
-(def (check-document-nesting! (nodes : :list)
+(def (check-document-nesting! (nodes : List)
                               (depth : :fixnum)) => :void
   (for-each
     (lambda ((node : markup-node)) => :void
@@ -36,8 +36,8 @@
         (footnotes (:> FootnoteEntries (make-hash-table-string)))
         (reference-entries [])
         (footnote-entries []))
-    (def (collect (nodes : :list)) => :list
-      (let loop ((rest nodes) (result [])) => :list
+    (def (collect (nodes : List)) => List
+      (let loop ((rest nodes) (result [])) => List
         (if (null? rest) (reverse result)
             (let (node (:- (car rest) markup-node))
               (when (markup-container? node)
@@ -137,7 +137,7 @@
 (defstruct section-frame
   ((node     : markup-section)
    (level    : :fixnum)
-   (reversed : :list)))
+   (reversed : List)))
 
 ;;; Puts each heading and what follows it in a section, up to the next heading of the
 ;;; same level or higher. Sections are only at document level, not inside quotes, divs,

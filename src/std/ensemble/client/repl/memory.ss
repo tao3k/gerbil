@@ -12,7 +12,7 @@
         repl-watch-heap-thread)
 
 (def (repl-memory-usage (session : ReplSession))
-  => :list
+  => List
   (using (result (session.eval '(std/debug/heap#memory-usage) mode: 'object debug: #f) : EvalResult)
     (when result.error (raise-io-error repl-memory-usage result.error))
     (car (repl-result-values result))))

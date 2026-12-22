@@ -33,7 +33,7 @@
 ;; Local result value shared by host and alias lookup convenience procedures.
 (defclass ResolutionResult
   ((status        :  :fixnum)
-   (registrations :~ (list-of? HostRegistration?)             :- :list))
+   (registrations :  (List HostRegistration)))
   final: #t)
 
 ;; Resolver limits are immutable by convention. Normalization snapshots the
@@ -98,4 +98,4 @@
   => :boolean
 
   (upstreams)
-  => :list)
+  => List)

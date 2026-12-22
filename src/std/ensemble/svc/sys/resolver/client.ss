@@ -29,11 +29,11 @@
   (lookup-addresses
    (lambda (self host)
      (: (call-resolver self (!LookupAddresses host: host))
-        :list)))
+        List)))
   (lookup-hosts
    (lambda (self alias limit: limit)
      (: (call-resolver self (!LookupHosts alias: alias limit: limit))
-        :list)))
+        List)))
   (add-host!
    (lambda (self host addresses aliases: aliases)
      (: (call-resolver self (!AddHost host: host addresses: addresses aliases: aliases))
@@ -49,4 +49,4 @@
   (upstreams
    (lambda (self)
      (: (call-resolver self (!Upstreams))
-        :list))))
+        List))))

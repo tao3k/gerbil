@@ -44,12 +44,12 @@
    (cap        :? Cap := #f)
    (lock       :? FileDevice := #f)
    (supervisor :? Supervisor := #f)
-   (services   :  :list := [])
-   (configured :  :list := [])
-   (system     :  :list := [])
+   (services   :  List := [])
+   (configured :  List := [])
+   (system     :  List := [])
    (modules    :- HashTable := (make-hash-table-string))
    (admit-mx   :  :mutex := (make-mutex 'service-admission))
-   (peers      :  :list := [])
+   (peers      :  List := [])
    (peers-mx   :  :mutex := (make-mutex 'subserver-peers))
    (state      :~ (one-of opening running closing closed) :- :symbol := 'opening)
    (close-mx   :  :mutex := (make-mutex 'server-close))
@@ -131,7 +131,7 @@
   (restart! ((name : :string)) LocalActor)
   (remove! ((name : :string)) :boolean)
   (lookup ((name : :string)) (Maybe ChildStatus))
-  (children () :list))
+  (children () List))
 
 (implement Supervisor service-supervisor
   (start! __service-supervisor-start!)
@@ -148,7 +148,7 @@
 (def (server-load-service! (self       : local-server)
                           (name       : :string)
                           (factory    : :procedure)
-                          (dependencies : :list)
+                          (dependencies : List)
                           (default-config : :t := #f))
   => :void
   (create-service-directory! name self.directory)
@@ -175,9 +175,9 @@
   (set! self.services (cons name self.services)))
 
 (def (server-load-services! (self         : local-server)
-                           (factories     : :list)
+                           (factories     : List)
                            (prefix        : :string)
-                           (dependencies  : :list))
+                           (dependencies  : List))
   => :void
   (for-each
    (lambda (entry)
@@ -199,7 +199,7 @@
   self.config.name)
 
 (def (server-aliases (self : local-server))
-  => :list
+  => List
   (delete-duplicates/hash (cons self.config.name self.config.aliases)))
 
 ;; These observations must not take close-mx: close holds it while joining
@@ -209,7 +209,7 @@
   self.state)
 
 (def (server-services (self : local-server))
-  => :list
+  => List
   self.configured)
 
 (def (server-directory (self : local-server))
@@ -255,7 +255,7 @@
     (self.supervisor.restart! name))
   (void))
 
-(defcall-actor (ensure-service-uploads! (actor : LocalActor) (names : :list))
+(defcall-actor (ensure-service-uploads! (actor : LocalActor) (names : List))
   (->> actor (!EnsureUploads names: names) proto:/sys/loader)
   error: "loading service module failed")
 
@@ -385,10 +385,10 @@
 (def (new-server (directory  : :string)
                  (passphrase : :u8vector)
                  configure: (configure : :procedure := void)
-                 roots: (roots : :list := [])
-                 input-anchors: (anchors : :list := [])
-                 system: (system : :list := [])
-                 application: (application : :list := [])
+                 roots: (roots : List := [])
+                 input-anchors: (anchors : List := [])
+                 system: (system : List := [])
+                 application: (application : List := [])
                  on-error: (on-error :? :procedure := #f)
                  logger-on-error: (logger-on-error : :procedure := logger-exit-on-error))
   => Server

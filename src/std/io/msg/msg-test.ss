@@ -16,7 +16,7 @@
 ;; Observe the actual buffers passed to I/O, without exposing production internals.
 (defstruct msg-sink
   ((output :- BufferedWriter)
-   (buffers :- :list)
+   (buffers :- List)
    (closes :- :fixnum)
    (fail? :- :boolean)
    (close-fail? :- :boolean)))
@@ -44,7 +44,7 @@
   ((bytes :- :u8vector)
    (cursor :- :fixnum)
    (chunk :- :fixnum)
-   (buffers :- :list)
+   (buffers :- List)
    (closes :- :fixnum)
    (fail-at :? :fixnum)
    (close-fail? :- :boolean)))

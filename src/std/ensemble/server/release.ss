@@ -56,13 +56,13 @@
   ((settings : ServerSettings)
    (version  : :string)
    (arch     : :string)
-   (modules  : :list)
-   (configs  : :list)
-   (artifacts :~ (maybe (list-of? ReleaseArtifact?)) := #f)
+   (modules  : List)
+   (configs  : List)
+   (artifacts :? (List ReleaseArtifact) := #f)
    ;; Read descriptors produced by the former per-upload bundler.
-   (uploads  :~ (maybe (list-of? ModuleUpload?)) := #f)
+   (uploads  :? (List ModuleUpload) := #f)
    ;; Earlier release descriptors have no content slot.
-   (content  :~ (maybe (list-of? ReleaseFile?)) := []))
+   (content  :? (List ReleaseFile) := []))
   final: #t)
 (defobject-untaint ServerRelease)
 
@@ -90,7 +90,7 @@
 ;; Reserve managed filenames and their parents. This also catches collisions
 ;; between trees and with a nested service's configuration before publication.
 (def (release-content-targets (release : ServerRelease))
-  => :list
+  => List
   (let ((entries (make-hash-table-string)) (services (make-hash-table-string)))
     (def (reserve! name)
       (when (hash-get entries name)

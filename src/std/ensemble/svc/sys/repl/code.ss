@@ -66,7 +66,7 @@
    (unmarshal bytes (unmarshal-environment dag: #t
                       intern-symbol: string->symbol intern-keyword: string->keyword))))
 
-(def (repl-result (values : :list)
+(def (repl-result (values : List)
                    (mode   :~ (one-of print object))
                    pretty: (pretty : :boolean := #f)
                    width: (width :~ repl-positive? :- :fixnum := 80)
@@ -98,7 +98,7 @@
               [procedure::t thread::t continuation::t mutex::t condvar::t port::t foreign::t])))
 
 (def (repl-result-values (result : EvalResult))
-  => :list
+  => List
   (when result.error
     (raise-io-error repl-result-values result.error))
   (if (eq? result.mode 'print)
@@ -106,4 +106,4 @@
     (: (unmarshal result.payload
                   (unmarshal-environment intern-symbol: string->symbol
                                          intern-keyword: string->keyword))
-       :list)))
+       List)))

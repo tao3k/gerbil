@@ -56,7 +56,7 @@
           encoding: (encoding :~ (one-of none zlib) := 'none))
   => DataTransfer
   (list-uploads)
-  => :list
+  => List
   (delete-upload (name : :string))
   => :boolean
   (load-module (name : :string)
@@ -66,4 +66,4 @@
                  check-version: (check-version? : :boolean := #t))
   => :void
   (list-loaded-modules)
-  => :list)
+  => List)

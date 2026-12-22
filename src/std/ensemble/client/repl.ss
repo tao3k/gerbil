@@ -93,7 +93,7 @@
                        (source : :t)
                        mode: (mode :~ (one-of print object) := (ReplFrontend-mode self))
                        debug: (debug : :boolean := #t)
-                       arguments: (arguments :~ (list-of? string?) :- :list := []))
+                       arguments: (arguments : (List :string) := []))
   => EvalResult
   (when self.debug
     (raise-context-error repl-eval-source "abort the current exception before evaluating another form"))
@@ -182,7 +182,7 @@
 ;; delivered incrementally to the caller, never accumulated for the whole file.
 (def (repl-run-script (self : ReplFrontend)
                       (path : :string)
-                      (arguments :~ (list-of? string?) :- :list := [])
+                      (arguments : (List :string) := [])
                       debug: (debug : :boolean := #f)
                       result: (on-result : :procedure := void))
   => (:- EvalResult)
@@ -438,7 +438,7 @@
    (else
     (raise-bad-argument repl-command "log level name or fixnum" level))))
 
-(def (command-target (args : :list))
+(def (command-target (args : List))
   => :t
   (match args
     ([] #f)

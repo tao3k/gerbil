@@ -34,7 +34,7 @@
 
   (def (service-factory (name   : :string)
                         (events : Channel)
-                        (dependencies : :list := []))
+                        (dependencies : List := []))
     => :procedure
     (lambda (config)
       (using (server (current-server) : Server)
@@ -61,7 +61,7 @@
 
   (def (take-events (events : Channel)
                     (count  : :fixnum))
-    => :list
+    => List
     (let loop ((n count) (result []))
       (if (fxzero? n)
         (reverse! result)

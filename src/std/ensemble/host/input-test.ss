@@ -163,7 +163,7 @@
           (writer.close)))))
 
   (def (receive-result (input : ActorInput))
-    => :list
+    => List
     (call-with-values (lambda () (actor-input-receive! input)) list))
 
   (defstruct input-connection

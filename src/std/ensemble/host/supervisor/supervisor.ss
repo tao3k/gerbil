@@ -47,7 +47,7 @@
 ;; Child shutdown still uses ordinary !Shutdown and the Host's joined exit event.
 (defclass supervisor-operation
   ((root    :  supervised-child)
-   (members :  :list)
+   (members :  List)
    (action  :~ (one-of stop restart remove failed))
    (phase   :~ (one-of stopping starting) := 'stopping)
    (request :? Envelope := #f))
@@ -58,8 +58,8 @@
    (config           :  SupervisorConfig)
    (children         :- HashTable := (make-hash-table-string))
    (incarnations     :- HashTable := (make-hash-table-eq))
-   (history          :  :list := [])
-   (operations       :  :list := [])
+   (history          :  List := [])
+   (operations       :  List := [])
    (parent           :? @supervisor-actor := #f)
    (name             :? :string := #f)
    (initializer      :? :thread := #f)
@@ -143,7 +143,7 @@
 
 (def (supervisor-waiting-for (self  : supervisor-actor)
                               (child : supervised-child))
-  => :list
+  => List
   (filter-map
    (lambda ((dependency :- :string))
      (using (upstream (hash-ref self.children dependency) :- supervised-child)
@@ -318,7 +318,7 @@
 
 (def (supervisor-dependent-closure (self : supervisor-actor)
                                    (root : supervised-child))
-  => :list
+  => List
   (let ((dependents (make-hash-table-string)) (members []))
     (hash-for-each
      (lambda (_ (child :- supervised-child))
@@ -986,8 +986,8 @@
     (and result (:- result ChildStatus))))
 
 (def (supervisor-children (self : supervisor-actor))
-  => :list
-  (: (supervisor-call self 'children) :list))
+  => List
+  (: (supervisor-call self 'children) List))
 
 (implement Supervisor supervisor-actor
   (start! __supervisor-start!)

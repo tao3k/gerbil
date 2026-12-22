@@ -115,7 +115,7 @@
 
 (def (execution-loop (config : ExecConfig) (params : ExecParams)
                      (entry : owned-execution) (ready : Completion) (member :? LocalActor)
-                     (private :? :string) (endpoint :? rendezvous) (mounts : :list))
+                     (private :? :string) (endpoint :? rendezvous) (mounts : List))
   (def ports [])
   (using ((host (current-host) : Host)
           (control (host.network-control) : NetworkControl)
@@ -314,7 +314,7 @@
       (wake-waiters! (!Error "execution owner stopped")))))
 
 (def (execution-thread (config : ExecConfig) (params : ExecParams)
-                       (ready : Completion) (member :? LocalActor) (private :? :string) (mounts : :list))
+                       (ready : Completion) (member :? LocalActor) (private :? :string) (mounts : List))
   (try
     (let (entry (owned-execution peer: (register-actor!) protocol: (actor-next-interaction-protocol!)
                                  thread: (current-thread)))
@@ -338,7 +338,7 @@
                    (params : ExecParams)
                    (member :? LocalActor := #f)
                    (private :? :string := #f)
-                   (mounts : :list := []))
+                   (mounts : List := []))
   => owned-execution
   (let* ((started (make-completion 'exec-start))
          (worker (spawn/name 'execution execution-thread config params started member private mounts)))

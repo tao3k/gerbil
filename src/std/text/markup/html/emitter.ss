@@ -426,7 +426,7 @@
 ;;; nothing is written. For :std/text/markup/tal.
 (def (start-tag-info (h       :- HTMLEmitter)
                      (el      :- XMLElement)
-                     (context :- :fixnum)) => :values
+                     (context :- :fixnum)) => (Values :fixnum :fixnum)
   (with-checked-start-tag (h el context) (out name local ns kids class inner count)
     (values class inner)))
 

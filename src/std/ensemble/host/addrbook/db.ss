@@ -119,7 +119,7 @@
 ;; operation's primary exception, even #f, if releasing the statement also fails.
 (def (book-statement (self   : address-book-db)
                      (sql    : :string)
-                     (args   : :list)
+                     (args   : List)
                      (query? : :boolean))
   => :t
   (using (stmt (statement-cache-get self.statements sql) :- Statement)
@@ -140,14 +140,14 @@
 
 (def (book-exec! (self : address-book-db)
                  (sql  : :string)
-                 (args : :list))
+                 (args : List))
   => :void
   (book-statement self sql args #f))
 
 (def (book-query (self : address-book-db)
                  (sql  : :string)
-                 (args : :list))
-  => :list
+                 (args : List))
+  => List
   (book-statement self sql args #t))
 
 ;; Called under the mutex (or before publication). Joining belongs to close,
@@ -310,7 +310,7 @@
 (def (address-book-db-host-at (self     : address-book-db)
                               (host     : :string)
                               (wall-now : :integer))
-  => :list
+  => List
   (with-book self
     (map (lambda ((row :- :vector)) (book-decode self row))
          (book-query self sql-host [(normalize-host-did host self.policy) book-static
@@ -322,7 +322,7 @@
                               (dynamic-only? :  :boolean)
                               (wall-now      :  :integer)
                               effective: (effective? : :boolean := #f))
-  => :list
+  => List
   (with-book self
     (let (limit (or limit self.policy.default-name-limit))
       (check-host-text! alias self.policy.maximum-alias-bytes address-book-db-name-at
@@ -434,7 +434,7 @@
   (with-book self self.policy))
 
 (def (address-book-db-host (self : address-book-db)
-                           (host : :string)) => :list
+                           (host : :string)) => List
   (address-book-db-host-at self host (current-time-seconds)))
 
 (def (address-book-db-name (self  : address-book-db)
@@ -442,7 +442,7 @@
                            limit: (limit :? :fixnum := #f)
                            dynamic-only: (dynamic-only? : :boolean := #f)
                            effective: (effective? : :boolean := #f))
-  => :list
+  => List
   (address-book-db-name-at self alias limit dynamic-only? (current-time-seconds)
                           effective: effective?))
 

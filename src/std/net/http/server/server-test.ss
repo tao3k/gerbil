@@ -370,7 +370,7 @@
 ;; EXERCISE borrows the socket, reader, writer and dispatch channel. The owner
 ;; closes the socket and server even when a test assertion escapes its continuation.
 (def (with-wire-client (exercise         : :procedure)
-                       (response-headers : :list := []))
+                       (response-headers : List := []))
   => :void
   (let* ((entered (make-channel 2))
          (log (stderr-log-sink))

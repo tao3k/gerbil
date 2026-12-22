@@ -86,7 +86,7 @@
 (def (fs-list-files (root  : fs-root)
                     (path  : :string)
                     (limit : :fixnum))
-  => :list
+  => List
   (let (directory (fs-path root path))
     (unless (eq? (file-info-type (file-info directory #f)) 'directory)
       (raise-bad-argument FS.list "directory" path))

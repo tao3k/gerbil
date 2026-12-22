@@ -249,7 +249,7 @@
 ;;; the names of Unicode properties, for \p{...} in a regular expression. Also of
 ;;; Unicode 17.0.
 
-(def (symbol-set (symbols : :list))
+(def (symbol-set (symbols : List))
   => HashTable
   (list->hash-table-eq (map (cut cons <> #t) symbols)))
 

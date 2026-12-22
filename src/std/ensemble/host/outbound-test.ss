@@ -257,8 +257,8 @@
      (workers : HashTable)
      (gates : HashTable)
      (transports : HashTable)
-      (releases : :list)
-      (resources : :list)
+      (releases : List)
+      (resources : List)
       (stopping? : :boolean)
       (gate-timeouts : :fixnum))
     final: #t transparent: #f)
@@ -390,11 +390,11 @@
     => Closer
     (NetworkControl-ensure-connection! (Host-network-control host) peer))
 
-  (def (readers (host : Host)) => :list
+  (def (readers (host : Host)) => List
     (do-with-lock (slot-ref (host-state host) 'mutex)
       (hash-values (slot-ref (host-state host) 'readers))))
 
-  (def (senders (host : Host)) => :list
+  (def (senders (host : Host)) => List
     (do-with-lock (slot-ref (host-state host) 'mutex)
       (hash-values (slot-ref (host-state host) 'senders))))
 
@@ -402,7 +402,7 @@
     (do-with-lock (slot-ref (host-state host) 'mutex)
        (hash-get (slot-ref (host-state host) 'senders) peer)))
 
-  (def (active-senders (host : Host)) => :list
+  (def (active-senders (host : Host)) => List
     (do-with-lock (slot-ref (host-state host) 'mutex)
       (filter (lambda (record) (slot-ref record 'worker))
               (hash-values (slot-ref (host-state host) 'senders)))))
@@ -608,12 +608,12 @@
   ;; Deterministic fake establishment: one owned output over a memory stream,
   ;; never touching the Network, the AddressBook or the monitor callback.
   (def (fake-establish (self : :t) (record : :t))
-    => :values
+    => (Values :symbol ActorOutput)
     (values 'ok (open-actor-output (new-fake-stream (host-sender-peer record))
                                    1020 5)))
 
   ;; Transport-only fixtures need a route now that an empty book invokes discovery.
-  (def (fake-book (book : AddressBook) (peer : :string)) => :list
+  (def (fake-book (book : AddressBook) (peer : :string)) => List
     [(HostRegistration host: peer addresses: [(InetAddress localhost4 12345)])])
 
   (def (fixture-did (seed : :fixnum)) => :string

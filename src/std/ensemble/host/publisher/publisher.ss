@@ -42,8 +42,8 @@
    (peer             :  LocalActor)
    (handle           :  Handle)
    (template         :  HostRegistration)
-   (targets          :  :list := [])
-   (active           :  :list := [])
+   (targets          :  List := [])
+   (active           :  List := [])
    (snapshot         :? HostRegistration := #f)
    (request          :? !RegisterHost := #f)
    (last-issued      :  :integer := -1)
@@ -76,15 +76,15 @@
      (lambda () (send-reply! result envelope)))))
 
 (def (publisher-encode-addresses (self      : publisher-actor)
-                                 (addresses : :list))
-  => :list
+                                 (addresses : List))
+  => List
   (map (lambda ((address :- Address))
          (encode-host-address address self.wire-config.address-book-limits))
        addresses))
 
 (def (publisher-decode-addresses (self  : publisher-actor)
-                                 (bytes : :list))
-  => :list
+                                 (bytes : List))
+  => List
   (when (> (length bytes) self.wire-config.address-book-limits.maximum-addresses)
     (raise-bad-argument publisher-decode-addresses "bounded address count"))
   (map (lambda ((blob : :u8vector))
@@ -113,7 +113,7 @@
   (void))
 
 (def (publisher-set-registries! (self       : publisher-actor)
-                                (registries : :list))
+                                (registries : List))
   => :void
   (when (> (length registries) self.config.maximum-registries)
     (raise-bad-argument publisher-set-registries! "bounded registry count"))
@@ -467,9 +467,9 @@
 (def (publisher-owner-thread (startup   : Completion)
                              (book      : AddressBook)
                              (config    : PublisherConfig)
-                             (addresses : :list)
-                             (aliases   : :list)
-                             (registries : :list))
+                             (addresses : List)
+                             (aliases   : List)
+                             (registries : List))
   => :void
   (thread-local-set! host-thread-key 'publisher)
   (let ((self #f) (started? #f))
@@ -514,9 +514,9 @@
 
 (def (new-publisher (book       : AddressBook)
                     (config     : PublisherConfig)
-                    (addresses  : :list)
-                    (aliases    : :list)
-                    (registries : :list))
+                    (addresses  : List)
+                    (aliases    : List)
+                    (registries : List))
   => Publisher
   (let* ((startup (make-completion 'publisher-startup))
          (owner (spawn-host-thread 'ensemble/publisher

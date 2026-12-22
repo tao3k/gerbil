@@ -30,12 +30,12 @@
                                  protocol: "/interaction/test"
                                  expire: (exact (ceiling (+ (##current-time-point) ttl))))))
 
-(def (match-values (matches : :list))
-  => :list
+(def (match-values (matches : List))
+  => List
   (map (lambda ((match : LogMatch)) [match.name match.line match.text]) matches))
 
 (def (remaining-matches (search : log-search))
-  => :list
+  => List
   (using (page (log-search-next! search) : LogSearchPage)
     (append page.matches (if page.cursor (remaining-matches search) []))))
 

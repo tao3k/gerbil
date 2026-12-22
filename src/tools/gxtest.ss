@@ -60,8 +60,8 @@
       cores
       (raise-bad-argument gxtest "positive integer for --parallel" value))))
 
-(def (run-isolated-tests (args : :list) (filter :? :string)
-                        (features : :list) (verbosity : :fixnum)
+(def (run-isolated-tests (args : List) (filter :? :string)
+                        (features : List) (verbosity : :fixnum)
                         (global? : :boolean) (cores : :fixnum) (cgroup :? :string))
   => :fixnum
   (def files (collect-files args))
@@ -190,7 +190,7 @@
 (def (get-directory-files dir)
   (list-sort string<? (directory-files dir)))
 
-(def (prepare-harness (files : :list) (allow? : :procedure) (verbosity : :fixnum))
+(def (prepare-harness (files : List) (allow? : :procedure) (verbosity : :fixnum))
   => TestHarness
   (let* ((modules
           (for/fold (r []) (file files : :string)

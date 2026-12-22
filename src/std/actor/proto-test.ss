@@ -11,7 +11,7 @@
 
 ;; Model only the host send boundary, without generating authorization tokens.
 (defstruct ControlTestHost
-  ((handle                                  : Handle) (sent                  : :list) (decoys : :list))
+  ((handle                                  : Handle) (sent                  : List) (decoys : List))
   final: #t)
 
 (implement ActorHost ControlTestHost

@@ -7,7 +7,7 @@
         ./txi)
 (export txi-test)
 
-(def (html (input : :string) values: (values : :list := [])) => :string
+(def (html (input : :string) values: (values : List := [])) => :string
   (txi->html (string->txi input values: values)))
 
 (def (fails? input)

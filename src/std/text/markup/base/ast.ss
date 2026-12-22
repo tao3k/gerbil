@@ -78,12 +78,12 @@
   final: #t)
 
 (defstruct markup-node
-  ((attributes      : :list)
-   (auto-attributes : :list)
+  ((attributes      : List)
+   (auto-attributes : List)
    (source          :? markup-source-range)))
 
 (defstruct (markup-container markup-node)
-  ((children : :list)))
+  ((children : List)))
 
 (defstruct (markup-textual markup-node)
   ((text : :string)))
@@ -91,9 +91,9 @@
 ;;; A whole document. The references and footnotes are its definitions, as alists from
 ;;; their labels.
 (defstruct (markup-document markup-container)
-  ((references      : :list)
-   (auto-references : :list)
-   (footnotes       : :list)))
+  ((references      : List)
+   (auto-references : List)
+   (footnotes       : List)))
 
 ;;; Raised when a document nests deeper than a parser or the renderer allows.
 (deferror-class MarkupResourceError ())

@@ -29,7 +29,7 @@
 
 (def (archive-paths (dir  : :string)
                     (file : :string))
-  => :list
+  => List
   (filter-map
    (lambda (name)
      (and (string-prefix? (string-append file "~") name)

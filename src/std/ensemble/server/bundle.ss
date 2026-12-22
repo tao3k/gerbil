@@ -50,7 +50,7 @@
 ;; External content is resolved on the workstation, independently of target-native artifacts.
 (def (server-content-mappings (file : :string)
                               (decl : ServerDefinition := (read-server-definition file)))
-  => :list
+  => List
   (let ((base (path-directory (path-expand file))) (mappings []))
     (for (service decl.services : ServiceDefinition)
       (for (mapping service.external-content)

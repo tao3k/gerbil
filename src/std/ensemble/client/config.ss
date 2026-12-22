@@ -24,7 +24,7 @@
   ((name        :~ client-name? :- :string)
    (identity    :~ canonical-did? :- :string)
    (host-config : HostConfig := (HostConfig address-book-path: "addr/db"))
-   (upstreams   :~ (list-of? Handle?) :- :list := []))
+   (upstreams   : (List Handle) := []))
   final: #t)
 
 (defobject-untaint ClientConfig)

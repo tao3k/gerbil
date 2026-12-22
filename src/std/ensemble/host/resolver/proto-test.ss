@@ -38,7 +38,7 @@
   (normalize-resolver-config (ResolverConfig)))
 
 (def (dynamic-registration (host      : :string := peer-did)
-                           aliases:  (aliases   : :list := ["service"])
+                           aliases:  (aliases   : List := ["service"])
                            issued-at: (issued-at : :integer := 100)
                            expire:   (expire    : :integer := 200))
   => HostRegistration
@@ -88,7 +88,7 @@
   (AddressBookLimits))
 (def (bootstrap-hosts (self : bootstrap-book)
                       (host : :string))
-  => :list
+  => List
   (if (string=? host self.known)
     [(if self.dynamic?
        (dynamic-registration host)
@@ -101,7 +101,7 @@
                       limit:        (limit         :? :fixnum := #f)
                       dynamic-only: (dynamic-only? :  :boolean := #f)
                       effective:    (effective?    :  :boolean := #f))
-  => :list
+  => List
   [])
 (def (bootstrap-update (self   : bootstrap-book)
                        (record : HostRegistration))

@@ -55,7 +55,7 @@
 (def (visit (node : Node) (ctx : context))
   {node.early-errors ctx})
 
-(def (visit-all (nodes : :list) (ctx : context))
+(def (visit-all (nodes : List) (ctx : context))
   (for-each (lambda (node) (when node (visit node ctx))) nodes))
 
 (defmethod {early-errors Node}
@@ -125,9 +125,9 @@
 
 ;; BoundNames: the BindingIdentifiers of a target, of what has one, or of a list of these
 (def (bound-names node)
-  => :list
+  => List
   (let recur ((x node) (rest []))
-    => :list
+    => List
     (cond
      ((BindingIdentifier? x)  [x . rest])
      ((BindingElement? x)     (recur (BindingElement-target x) rest))
@@ -140,7 +140,7 @@
      ((VariableDeclaration? x) (recur (VariableDeclaration-target x) rest))
      ((LexicalBinding? x)      (recur (LexicalBinding-target x) rest))
      ((pair? x)                (recur (car x) (recur (cdr x) rest)))
-     (else                     (: rest :list)))))
+     (else                     (: rest List)))))
 
 ;;; 13.1 Identifiers
 
@@ -306,7 +306,7 @@
    (else
     'invalid)))
 
-(def (check-target (node : Node) (ctx : context) (types : :list))
+(def (check-target (node : Node) (ctx : context) (types : List))
   (unless (memq (assignment-target-type node ctx) types)
     (raise-syntax-error-at node "this can't be assigned to")))
 
@@ -398,7 +398,7 @@
 
 ;; “It is a Syntax Error if the BoundNames of |BindingList| contains *"let"*. It is a Syntax Error if
 ;; the BoundNames of |BindingList| contains any duplicate entries.”
-(def (declare-lexical-names (names : :list) (ctx : context))
+(def (declare-lexical-names (names : List) (ctx : context))
   (for-each
     (lambda (name)
       (error-if (eq? (BindingIdentifier-name name) 'let)
@@ -555,7 +555,7 @@
 ;; sequence consists entirely of a |StringLiteral| token followed by a semicolon. [...] A Use Strict
 ;; Directive is an |ExpressionStatement| in a Directive Prologue whose |StringLiteral| is either of
 ;; the exact code point sequences `"use strict"` or `'use strict'`.”
-(def (use-strict? (statements : :list))
+(def (use-strict? (statements : List))
   => :boolean
   (match statements
     ([(? ExpressionStatement? statement) . rest]
@@ -566,7 +566,7 @@
     (else #f)))
 
 ;; IsSimpleParameterList
-(def (simple-parameters? (parameters : :list))
+(def (simple-parameters? (parameters : List))
   => :boolean
   (andmap (lambda (x)
             (and (BindingElement? x)
@@ -710,8 +710,8 @@
 ;; |ClassElementList| contains any duplicate entries, unless the name is used once for a getter and
 ;; once for a setter and in no other entries, and the getter and setter are either both static or
 ;; both non-static.”
-(def (private-bound-identifiers (elements : :list))
-  => :list
+(def (private-bound-identifiers (elements : List))
+  => List
   (def uses (make-hash-table-eq))
   (for-each
     (lambda (element)
@@ -742,7 +742,7 @@
 
 ;; “It is a Syntax Error if the PrototypePropertyNameList of |ClassElementList| contains more than one
 ;; occurrence of *"constructor"*.”
-(def (check-constructors (elements : :list))
+(def (check-constructors (elements : List))
   (let (constructors (filter constructor? elements))
     (error-if (and (pair? constructors) (pair? (cdr constructors)))
               (cadr constructors) "there can be only one constructor")))
@@ -823,7 +823,7 @@
 
 ;; “It is a Syntax Error if WithClauseToAttributes of |WithClause| has two different entries _a_ and
 ;; _b_ such that _a_.[[Key]] is _b_.[[Key]].”
-(def (check-attributes (entries : :list))
+(def (check-attributes (entries : List))
   (let loop ((entries entries) (keys []))
     (match entries
       ([entry . rest]
@@ -849,7 +849,7 @@
   (visit self.local ctx))
 
 ;; `declared` is the names of the scope of the module
-(def (check-exports (items : :list) (declared : HashTable))
+(def (check-exports (items : List) (declared : HashTable))
   (def exported (make-hash-table-eq))
   ;; “It is a Syntax Error if the ExportedNames of |ModuleItemList| contains any duplicate entries.”
   (def (add (node : Node) (name : :symbol))
@@ -885,7 +885,7 @@
 
 ;; BoundNames of a declaration
 (def (declared-names (node : Node))
-  => :list
+  => List
   (cond
    ((VariableStatement? node)  (bound-names (VariableStatement-declarations node)))
    ((LexicalDeclaration? node) (bound-names (LexicalDeclaration-bindings node)))

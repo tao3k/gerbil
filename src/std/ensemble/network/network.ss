@@ -542,7 +542,7 @@
       result)))
 
 (def (network-streams (self : EnsembleNetwork))
-  => :list
+  => List
   ;; Snapshot owners first, then release the network registry lock before taking
   ;; connection/IO locks. Connections that close during collection contribute [].
   (let (connections

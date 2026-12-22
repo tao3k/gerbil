@@ -99,7 +99,7 @@
 ;; In an approval prompt only names saved by the operator identify a contact.
 (def (client-contact-aliases (directory : :string)
                              (did       : :string))
-  => :list
+  => List
   (call-with-profile-book directory
     (lambda ((book : AddressBook))
       (or (ormap (lambda ((record :- HostRegistration))

@@ -40,8 +40,8 @@
 (defclass log-search
   ((config  :  LogSearchConfig)
    (cursor  :  LogSearchCursor)
-   (pattern :  :list)
-   (files   :  :list := [])
+   (pattern :  List)
+   (files   :  List := [])
    (pending :? LogMatch := #f)
    (closed  :  :boolean := #f))
   final: #t)

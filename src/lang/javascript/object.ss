@@ -202,7 +202,7 @@
 
 ;; in the order of creation
 (def (own-keys-in-order (obj : JSObject))
-  => :list
+  => List
   (let (shape obj.shape)
     (if (OrderedTable? shape)
       (ordered-keys shape)
@@ -223,7 +223,7 @@
   ;; [[Delete]]
   (delete-own! key)
   ;; [[OwnPropertyKeys]]
-  (own-keys) => :list)
+  (own-keys) => List)
 
 ;;; 10.2 ECMAScript Function Objects
 
@@ -427,11 +427,11 @@
 (def (vector->array (v : :vector))
   => JSArray
   (make-JSArray Array.prototype array-shape #() #t v (vector-length v)))
-(def (list->array (lst : :list))
+(def (list->array (lst : List))
   => JSArray
   (vector->array (list->vector lst)))
 (def (array->list (a : JSArray))
-  => :list
+  => List
   (vector->list a.elements 0 a.count))
 (def (array->vector (a : JSArray))
   => :vector
@@ -504,7 +504,7 @@
 
 (defmethod {own-keys JSArray}
   (lambda (self)
-    (:- (append (iota self.count) (cons 'length (own-keys-in-order self))) :list))
+    (:- (append (iota self.count) (cons 'length (own-keys-in-order self))) List))
   interface: Exotic)
 
 ;;; the structs of 25.1 ArrayBuffer and 23.2 TypedArray Objects. The rest is in builtins/binary.ss
@@ -797,7 +797,7 @@
 ;; 10.1.11.1 OrdinaryOwnPropertyKeys: “in ascending numeric index order”, then “in ascending
 ;; chronological order of property creation”. Symbols are last.
 (def (own-property-keys obj)
-  => :list
+  => List
   (let* ((obj (as-object obj))
          (keys (if (ExoticObject? obj)
                  (Exotic-own-keys obj)
@@ -806,15 +806,15 @@
             (filter symbol? keys)
             (filter (lambda (key) (and (JSSymbol? key) (not (JSSymbol-private? key)))) keys))))
 
-(def (sort-indexes (keys : :list))
-  => :list
+(def (sort-indexes (keys : List))
+  => List
   (let loop ((rest keys))
     (match rest
       ([a b . _] (if (fx< a b) (loop (cdr rest)) (list-sort fx< keys)))
       (else keys))))
 
 (def (enumerable-own-keys obj)
-  => :list
+  => List
   (let (obj (as-object obj))
     (filter (lambda (key)
               (let ((values value flags) (get-own-property obj key))

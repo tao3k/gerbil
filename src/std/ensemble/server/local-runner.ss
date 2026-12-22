@@ -59,7 +59,7 @@
 
 ;; Enrollment is restricted to the private deployment socket. Check every
 ;; delegation against this Server's existing trust roots before installing any.
-(def (enroll-server! (server : Server) (did : :string) (encoded : :list))
+(def (enroll-server! (server : Server) (did : :string) (encoded : List))
   (using (cap (server.capabilities) : Cap)
     (unless (member did (cap.principals))
       (raise-bad-argument enroll-server! "local server DID" did))

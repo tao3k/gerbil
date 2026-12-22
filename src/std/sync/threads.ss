@@ -13,7 +13,7 @@
 ;; Start one worker per VM processor and return the threads in processor order.
 ;; Yield after pinning so each thunk runs on its designated processor.
 (def (on-all-processors (thunk : :procedure))
-  => :list
+  => List
   (cond-expand
     (gerbil-smp
      (map (lambda (index)

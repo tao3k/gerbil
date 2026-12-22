@@ -103,7 +103,7 @@
 
 
   (def (upload-names (loader : Loader))
-    => :list
+    => List
     (map (lambda ((entry :- ModuleUpload)) entry.name) (loader.list-uploads)))
 
   (def (compile-fixture (directory : :string)

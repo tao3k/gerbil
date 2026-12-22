@@ -48,7 +48,7 @@
 (implement Logger logger-client
   (stream (lambda (self name level sources)
             (: (call-logger self (!Stream name: name level: level sources: sources)) DataTransfer)))
-  (list-logs (lambda (self sink) (: (call-logger self (!ListLogs sink: sink)) :list)))
+  (list-logs (lambda (self sink) (: (call-logger self (!ListLogs sink: sink)) List)))
   (get-log (lambda (self name sink)
              (: (call-logger self (!GetLog name: name sink: sink)) LogDownload)))
   (follow-log
@@ -63,10 +63,10 @@
   (status (lambda (self) (: (call-logger self (!Status) proto:/actor/control) LoggerStatus)))
   (level (lambda (self) (: (call-logger self (!GetLevel)) :fixnum)))
   (set-level! (lambda (self level) (: (call-logger self (!SetLevel level: level)) :void)))
-  (sources (lambda (self) (: (call-logger self (!GetSources)) :list)))
+  (sources (lambda (self) (: (call-logger self (!GetSources)) List)))
   (set-source-level! (lambda (self name level)
                       (: (call-logger self (!SetSourceLevel name: name level: level)) :void)))
-  (sinks (lambda (self) (: (call-logger self (!GetSinks)) :list)))
+  (sinks (lambda (self) (: (call-logger self (!GetSinks)) List)))
   (set-sink-level! (lambda (self name level)
                     (: (call-logger self (!SetSinkLevel name: name level: level)) :void)))
   (attach-sink! (lambda (self config) (: (call-logger self (!AttachSink config: config)) :void)))

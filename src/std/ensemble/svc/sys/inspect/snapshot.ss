@@ -28,7 +28,7 @@
                 connections: (length (network.connections)))))
 
 (def (inspect-actors (server : Server))
-  => :list
+  => List
   (using (host (server.host) : Host)
     (host.actors)))
 
@@ -68,7 +68,7 @@
 (def (inspect-services (server : Server)
                        (config : InspectConfig)
                        (own    : InspectStatus))
-  => :list
+  => List
   (using ((host (server.host) : Host)
           (supervisor (host.supervisor) : Supervisor))
     (let* ((names (list->vector (server.services)))
@@ -87,8 +87,8 @@
 ;; A path is a list of exact supervisor names; individual names can contain '/'.
 ;; Missing or inaccessible subtrees raise rather than masquerading as empty ones.
 (def (inspect-supervision (server : Server)
-                          (path   : :list))
-  => :list
+                          (path   : List))
+  => List
   (using (host (server.host) : Host)
     (let loop ((supervisor (host.supervisor)) (path path))
       (using (supervisor :- Supervisor)
@@ -100,7 +100,7 @@
             (loop child (cdr path))))))))
 
 (def (inspect-connections (server : Server))
-  => :list
+  => List
   (using ((host (server.host) : Host)
           (network (host.network-control) : NetworkControl))
     (map
@@ -111,7 +111,7 @@
      (network.connections))))
 
 (def (inspect-streams (server : Server))
-  => :list
+  => List
   (using ((host (server.host) : Host)
           (network (host.network-control) : NetworkControl))
     (network.streams)))

@@ -13,7 +13,7 @@
 
 (defclass PrettyConfig
   ((label : :string)
-   (items : :list)
+   (items : List)
    (next  : :t := #f))
   final: #t)
 (defobject-untaint PrettyConfig)

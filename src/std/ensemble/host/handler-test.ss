@@ -67,7 +67,7 @@
     (on-remove (lambda (self) (test-handler-notify self 'remove))))
 
   (def (handler-event (handler : test-handler))
-    => :list
+    => List
     (or (channel-get handler.events 5 #f)
         (error "Missing handler event")))
 

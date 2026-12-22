@@ -29,7 +29,7 @@
   final: #t)
 
 (interface LogFiles
-  (list-logs) => :list
+  (list-logs) => List
   (open-log (name : :string)) => LogSource)
 
 (interface ActiveLogFile
@@ -110,7 +110,7 @@
           (if (no-such-file-or-directory-exception? e) #f (raise e))))))
 
 (def (logger-list-logs (self : log-directory))
-  => :list
+  => List
   (filter-map (lambda ((name :- :string)) (logger-file-info self name))
               (list-sort string<? (directory-files self.directory))))
 

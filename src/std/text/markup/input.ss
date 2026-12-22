@@ -27,7 +27,7 @@
 ;;; Characters are encoded with (encode-string str), string->scan-input or a
 ;;; reader's stricter one.
 (def (source->scan-input (source        :- :t)
-                         (encode-string :- :procedure)) => :values
+                         (encode-string :- (Fn (:string) :u8vector))) => (Values (Maybe :u8vector) :boolean)
   (defrule (bytes-input bytes-expr)
     (let (bytes bytes-expr)
       (values (u8vector->scan-input bytes 0 (##u8vector-length bytes)) #f)))

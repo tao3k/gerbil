@@ -27,10 +27,10 @@
 (implement Cap cap-client
   (principals
    (lambda (self)
-     (: (call-cap self (!Principals)) :list)))
+     (: (call-cap self (!Principals)) List)))
   (roots
    (lambda (self implicit?)
-     (: (call-cap self (!Roots implicit: implicit?)) :list)))
+     (: (call-cap self (!Roots implicit: implicit?)) List)))
   (add-root!
    (lambda (self did)
      (: (call-cap self (!AddRoot did: did)) :void)))
@@ -39,10 +39,10 @@
      (: (call-cap self (!RemoveRoot did: did)) :void)))
   (input-anchors
    (lambda (self)
-     (: (call-cap self (!InputAnchors)) :list)))
+     (: (call-cap self (!InputAnchors)) List)))
   (output-anchors
    (lambda (self)
-     (: (call-cap self (!OutputAnchors)) :list)))
+     (: (call-cap self (!OutputAnchors)) List)))
   (add-input-anchor!
    (lambda (self token)
      (: (call-cap self (!AddInputAnchor token: token)) :void)))
@@ -57,7 +57,7 @@
      (: (call-cap self (!RemoveOutputAnchor token: token)) :void)))
   (list-tokens
    (lambda (self)
-     (: (call-cap self (!ListTokens)) :list)))
+     (: (call-cap self (!ListTokens)) List)))
   (grant!
    (lambda (self type audience subject protocol expire group)
      (: (call-cap self

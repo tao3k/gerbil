@@ -22,7 +22,7 @@
 (defstruct profile-stores
   ((home    :- :string)
    (master  :- Keystore)
-   (paths   :- :list)
+   (paths   :- List)
    (handles :- StoreHandles))
   final: #t transparent: #f)
 
@@ -72,7 +72,7 @@
       (for-each Keystore-close (hash-values handles)))))
 
 (def (list-profile-stores (stores : profile-stores))
-  => :list
+  => List
   stores.paths)
 
 ;; Generate each store's independent unlock credential before creating it. A

@@ -107,7 +107,7 @@
      (mutex : :mutex := (make-mutex))
      (entered : Channel := (make-channel 16))
      (release : Channel := (make-channel 16))
-     (gated : :list := [])
+     (gated : List := [])
      (write-gated? : :boolean := #f)
      (write-entered : Channel := (make-channel 1))
      (write-release : Channel := (make-channel 1))
@@ -120,12 +120,12 @@
      (guard-host :? Host := #f)
      (guard-result : :t := #f)
      (closes : :fixnum := 0)
-     (close-witnesses : :list := [])
+     (close-witnesses : List := [])
      (joined-before-close? : :boolean := #t))
     final: #t)
 
   (def (integration-read (self : integration-book) (host : :string))
-    => :list
+    => List
     (when (eq? (thread-local-get host-thread-key) 'resolver)
       (when self.guard-host
         (set! self.guard-result
@@ -178,11 +178,11 @@
 
   (defclass integration-fixture
     ((store : Keystore)
-     (contexts : :list := [])
-     (books : :list := [])
-     (dids : :list := [])
-     (hosts : :list := [])
-     (workers : :list := []))
+     (contexts : List := [])
+     (books : List := [])
+     (dids : List := [])
+     (hosts : List := [])
+     (workers : List := []))
     final: #t)
 
   (def (integration-config (capacity : :fixnum := 8))
@@ -256,7 +256,7 @@
           (f.store.close)))))
 
   (def (integration-host (f : integration-fixture) (index : :fixnum)
-                        upstreams: (upstreams : :list := [])
+                        upstreams: (upstreams : List := [])
                         capacity: (capacity : :fixnum := 8)
                         policy: (policy : :t := 'default))
     => Host

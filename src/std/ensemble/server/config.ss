@@ -60,15 +60,15 @@
   ((name        :~ server-name?   :- :string)
    (identity    :~ canonical-did? :- :string)
    (host-config :  HostConfig := (HostConfig address-book-path: "addr/db"))
-   (listen      :~ (list-of? Address?) :- :list := [])
-   (announce    :~ (list-of? Address?) :- :list := [])
-   (aliases     :~ (list-of? string?) :- :list := [])
-   (upstreams   :~ (list-of? Handle?) :- :list := [])
-   (registries  :~ (list-of? Handle?) :- :list := []))
+   (listen      :  (List Address) := [])
+   (announce    :  (List Address) := [])
+   (aliases     :  (List :string) := [])
+   (upstreams   :  (List Handle) := [])
+   (registries  :  (List Handle) := []))
   final: #t)
 
 (defclass ServiceModule
-  ((uploads :~ (list-of? string?) :- :list)
+  ((uploads :  (List :string))
    (entry   :  :symbol))
   final: #t)
 
@@ -190,7 +190,7 @@
   create-execution-directory! read-execution-config write-execution-config!)
 
 (def (list-service-configs (base : :string := (current-server-directory)))
-  => :list
+  => List
   (call-with-config-lock base LOCK_SH
     (lambda ()
       (list-sort string<?
@@ -211,9 +211,9 @@
 
 ;; The ordered manifest is separate from the application-owned service trees.
 (def (read-service-modules (base : :string))
-  => :list
+  => List
   (let (path (path-expand "services" base))
-    (if (file-exists? path) (: (read-config-object path) :list) [])))
+    (if (file-exists? path) (: (read-config-object path) List) [])))
 
 (def (write-service-module! (name  :~ service-name? :- :string)
                             (spec  :  ServiceModule)
@@ -232,7 +232,7 @@
                                 (append entries [[name spec]]))))))))
 
 (def (list-service-modules (base : :string := (current-server-directory)))
-  => :list
+  => List
   (call-with-config-lock base LOCK_SH (cut read-service-modules base)))
 
 (def (remove-service-config! (name :~ service-name? :- :string)

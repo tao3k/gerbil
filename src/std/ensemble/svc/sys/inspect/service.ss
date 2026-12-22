@@ -19,7 +19,7 @@
 (defclass inspect-service
   ((server  : Server)
    (config  : InspectConfig)
-   (workers : :list := []))
+   (workers : List := []))
   final: #t)
 
 ;; Translate the operation error before replying, so a failed send cannot cause

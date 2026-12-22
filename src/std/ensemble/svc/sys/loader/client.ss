@@ -33,7 +33,7 @@
   (list-uploads
    (lambda (self)
      (: (call-loader self (!ListUploads))
-        :list)))
+        List)))
   (delete-upload
    (lambda (self name)
      (: (call-loader self (!DeleteUpload name: name))
@@ -45,7 +45,7 @@
   (list-loaded-modules
    (lambda (self)
      (: (call-loader self (!ListLoadedModules))
-        :list)))
+        List)))
   (reload-module
    (lambda (self name check-version: check-version?)
      (: (call-loader self (!ReloadModule name: name check-version?: check-version?))

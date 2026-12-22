@@ -25,7 +25,7 @@
   final: #t)
 (defclass !ListLoadedModules () final: #t)
 (defclass !EnsureUploads
-  ((names :~ (list-of? string?) :- :list))
+  ((names : (List :string)))
   final: #t)
 (defclass !ReloadModule
   ((name           : :string)

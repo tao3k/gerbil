@@ -67,17 +67,17 @@
 ;; Empty announced addresses disable publication; empty registry addresses clear
 ;; that DID's static bootstrap route. Target membership is a separate command.
 (defclass !SetAnnouncement
-  ((addresses :~ (list-of? u8vector?) :- :list)
-   (aliases   :~ (list-of? string?)   :- :list := []))
+  ((addresses : (List :u8vector))
+   (aliases   : (List :string) := []))
   final: #t)
 
 (defclass !SetRegistries
-  ((registries :~ (list-of? Handle?) :- :list))
+  ((registries : (List Handle)))
   final: #t)
 
 (defclass !SetRegistryAddresses
   ((registry  :  Handle)
-   (addresses :~ (list-of? u8vector?) :- :list))
+   (addresses :  (List :u8vector)))
   final: #t)
 
 (defclass !GetRegistryAddresses
@@ -87,14 +87,14 @@
 (defclass !GetPublication () final: #t)
 
 (defclass !PublicationState
-  ((addresses  :~ (list-of? u8vector?) :- :list)
-   (aliases    :~ (list-of? string?)   :- :list)
-   (registries :~ (list-of? Handle?)   :- :list))
+  ((addresses  : (List :u8vector))
+   (aliases    : (List :string))
+   (registries : (List Handle)))
   final: #t)
 
 (defclass !RegistryAddressesResult
   ((registry  :  Handle)
-   (addresses :~ (list-of? u8vector?) :- :list))
+   (addresses :  (List :u8vector)))
   final: #t)
 
 (defobject-untaint

@@ -46,21 +46,21 @@
    (closed?        :  :boolean)
    ;; Bounded by response capacity, including finishing actors. Admission reaps
    ;; dead handles; Host can join the remainder after the owner has stopped.
-   (workers        :  :list)
-   (upstreams      :  :list)
-   (epochs         :  :list)
+   (workers        :  List)
+   (upstreams      :  List)
+   (epochs         :  List)
    (peer-cursor    :  :fixnum)
    (next-epoch     :  :integer)
    (revision       :  :integer)
    (this           :? Resolver))
   final: #t)
 
-(def (sorted-handles (handles : :list))
-  => :list
+(def (sorted-handles (handles : List))
+  => List
   (list-sort resolver-handle<? handles))
 
-(def (initial-epochs (handles : :list))
-  => :list
+(def (initial-epochs (handles : List))
+  => List
   (let loop ((rest handles) (epoch 1) (result []))
     (if (null? rest)
       (reverse! result)
@@ -69,8 +69,8 @@
 (def (prepare-new-seeds (book      : AddressBook)
                         (self      : Handle)
                         (config    : ResolverConfig)
-                        (upstreams :~ (list-of? Handle?) :- :list))
-  => :list
+                        (upstreams : (List Handle)))
+  => List
   (delete-duplicates/hash
    (map (lambda ((raw :- Handle))
           (admit-resolver-upstream book (normalize-resolver-handle raw config) self))
@@ -89,9 +89,9 @@
 ;; Reserve one bounded starting position only when a query will actually forward.
 ;; Caller supplies the already filtered immutable snapshot.
 (def (reserve-candidate-order (self       : resolver-actor)
-                              (candidates : :list)
+                              (candidates : List)
                               (deadline   : :real))
-  => (Maybe :list)
+  => (Maybe List)
   (do-with-lock self.topology-mutex
     (when (closing-now? self)
       (raise-io-closed Resolver "resolver is closed"))
@@ -315,7 +315,7 @@
 ;; Every request owns its fixed snapshot, deadline and downstream budget.
 (def (handle-downstream-query (self        : resolver-actor)
                               (request     : :t)
-                              (snapshot    : :list)
+                              (snapshot    : List)
                               (deadline    : :real)
                               (wire-expire : :integer))
   => (:- !Result)
@@ -446,7 +446,7 @@
                                     unexpected))))))))))))))))))))
 
 (def (resolver-candidate-snapshot (self : resolver-actor))
-  => :list
+  => List
   (do-with-lock self.topology-mutex
     (when (closing-now? self)
       (raise-io-closed Resolver "resolver is closed"))
@@ -530,7 +530,7 @@
 
 ;; Static configuration is a template for a finite answer, never a book mutation.
 ;; Dynamic records, including learned static-derived answers, keep their timestamps.
-(def (resolver-local-hit (records : :list)
+(def (resolver-local-hit (records : List)
                          (query-id : :string)
                          (config   : ResolverConfig))
   => !Result
@@ -808,7 +808,7 @@
 (def (resolver-owner-thread (startup     : Completion)
                             (book        : AddressBook)
                             (config*     : ResolverConfig)
-                            (upstreams   : :list))
+                            (upstreams   : List))
   => :void
   (thread-local-set! host-thread-key 'resolver)
   (let ((self #f) (started? #f) (failed? #f) (failure #f))
@@ -865,7 +865,7 @@
 
 (def (new-resolver (book        : AddressBook)
                    (config      : ResolverConfig := (ResolverConfig))
-                   upstreams:   (upstreams :~ (list-of? Handle?) :- :list := []))
+                   upstreams:   (upstreams : (List Handle) := []))
   => Resolver
   (let* ((startup (make-completion 'resolver-startup))
          (owner (parameterize ((dump-stack-trace? #f))
@@ -986,7 +986,7 @@
     result.changed?))
 
 (def (resolver-upstreams (self : resolver-actor))
-  => :list
+  => List
   (using (result (resolver-control-call self (!ListUpstreams)) :- !UpstreamResult)
     result.upstreams))
 
@@ -1026,7 +1026,7 @@
 
 ;; Internal test snapshot; not intended for future public facades.
 (def (resolver-test-snapshot (resolver : Resolver))
-  => :list
+  => List
   (using (self (interface-instance-object resolver) :- resolver-actor)
     (do-with-lock self.topology-mutex
       (do-with-lock self.mutex

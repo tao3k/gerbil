@@ -45,7 +45,7 @@
 (def current-tags-format
   (make-parameter #f))
 
-(def (make-tags (inputs : :list) (tagfile : :string)
+(def (make-tags (inputs : List) (tagfile : :string)
                 (append? : :boolean := #f) (format : :symbol := 'emacs))
   => :void
   ;; Validate before opening the destination so a bad format cannot truncate it.
@@ -101,7 +101,7 @@
     (displayln "SKIP " filename))))
 
 (def (module-tags (ctx : module-context) (xtab : HashTable))
-  => :list
+  => List
   (def tags [])
 
   (def loc #f)
@@ -189,14 +189,14 @@
       (tag-e stx))
     (reverse! tags)))
 
-(def (write-tags (tags : :list) (filename : :string) (output : :character-port))
+(def (write-tags (tags : List) (filename : :string) (output : :character-port))
   => :void
   (case (current-tags-format)
     ((emacs) (write-tags/emacs tags filename output))
     ((vim)   (write-tags/vim tags filename output))
     (else    (error "unexpected TAGS index format" (current-tags-format)))))
 
-(def (write-tags/emacs (tags : :list) (filename : :string) (output : :character-port))
+(def (write-tags/emacs (tags : List) (filename : :string) (output : :character-port))
   => :void
   (let* ((lines (read-file-string-list filename))
          (lines (if (null? lines)
@@ -242,7 +242,7 @@
                (filename (path-normalize path #t)))
           (write-tags/emacs tags filename output))))))
 
-(def (write-tags/vim (tags : :list) (filename : :string) (output : :character-port))
+(def (write-tags/vim (tags : List) (filename : :string) (output : :character-port))
   => :void
   (let (filename (path-normalize filename))
     (for-each

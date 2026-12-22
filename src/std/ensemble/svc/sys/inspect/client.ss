@@ -40,23 +40,23 @@
   (actors
    (lambda (self)
      (: (call-inspect self (!Actors))
-        :list)))
+        List)))
   (services
    (lambda (self)
      (: (call-inspect self (!Services))
-        :list)))
+        List)))
   (status
    (lambda (self name)
      (call-inspect self (!ServiceStatus name: name))))
   (supervision
    (lambda (self path)
      (: (call-inspect self (!Supervision path: path))
-        :list)))
+        List)))
   (connections
    (lambda (self)
      (: (call-inspect self (!Connections))
-        :list)))
+        List)))
   (streams
    (lambda (self)
      (: (call-inspect self (!Streams))
-        :list))))
+        List))))

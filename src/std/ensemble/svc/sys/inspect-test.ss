@@ -88,7 +88,7 @@
                      ,(@ping)
                      ,(@shutdown (done (void)))))))))
 
-  (def (find-service (entries : :list)
+  (def (find-service (entries : List)
                      (name    : :string))
     => ServiceInfo
     (find (lambda ((entry :- ServiceInfo)) (string=? entry.name name)) entries))
@@ -107,7 +107,7 @@
     (on-expire void)
     (on-remove void))
 
-  (def (stream-for (streams : :list)
+  (def (stream-for (streams : List)
                    (protocol : :string))
     => (Maybe StreamInfo)
     (find (lambda ((stream :- StreamInfo)) (string=? stream.protocol protocol)) streams))

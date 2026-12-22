@@ -94,16 +94,16 @@
      (HostRegistration host: host addresses: [(DNSAddress "static.example" 8443)]
                        aliases: [alias]))
 
-   (def (handle-values (handles : :list))
-     => :list
+   (def (handle-values (handles : List))
+     => List
      (map (lambda ((handle :- Handle)) [handle.host handle.actor]) handles))
 
    (defclass routing-actor-host
      ((name       : :string)
-      (registry   : :list)
-      (sent       : :list)
-      (registered : :list)
-      (threads    : :list)
+      (registry   : List)
+      (sent       : List)
+      (registered : List)
+      (threads    : List)
       (mutex      : :mutex)
       (closed?    : :boolean))
      final: #t)
@@ -160,7 +160,7 @@
                         (cond ((assoc actor self.registry) => cdr) (else #f))))
 
    (def (routing-actors (self : routing-actor-host))
-     => :list
+     => List
      (with-routing-host self
                         (map cdr (reverse self.registry))))
 
@@ -196,15 +196,15 @@
      (send! routing-send!))
 
    (def (routing-registered (self : routing-actor-host))
-     => :list
+     => List
      (do-with-lock self.mutex (reverse self.registered)))
 
    (def (routing-registration-threads (self : routing-actor-host))
-     => :list
+     => List
      (do-with-lock self.mutex (reverse self.threads)))
 
    (def (routing-sent (self : routing-actor-host))
-     => :list
+     => List
      (do-with-lock self.mutex (reverse self.sent)))
 
    ;; Reply receipt and owner ping are not handler-completion barriers.

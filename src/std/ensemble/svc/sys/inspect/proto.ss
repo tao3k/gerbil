@@ -17,7 +17,7 @@
   ((name : :string))
   final: #t)
 (defclass (!Supervision !Query)
-  ((path :~ (list-of? string?) :- :list))
+  ((path : (List :string)))
   final: #t)
 (defclass (!Connections !Query) () final: #t)
 (defclass (!Streams !Query) () final: #t)

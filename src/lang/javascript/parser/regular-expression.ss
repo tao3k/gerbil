@@ -476,7 +476,7 @@
         (.return (fx+ #x10000 (fx* (fx- lead #xd800) #x400) (fx- trail #xdc00)))))
      (hex4 0 #xffff)))
 
-(def (duplicate? (chars : :list))
+(def (duplicate? (chars : List))
   (and (pair? chars)
        (or (memv (car chars) (cdr chars))
            (duplicate? (cdr chars)))))

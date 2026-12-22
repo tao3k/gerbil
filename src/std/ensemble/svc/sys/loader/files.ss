@@ -61,7 +61,7 @@
       metadata)))
 
 (def (loader-list-uploads (directory : :string))
-  => :list
+  => List
   (map (cut loader-read-upload directory <>)
        (list-sort string<? (directory-files directory))))
 

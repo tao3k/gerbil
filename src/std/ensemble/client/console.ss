@@ -68,7 +68,7 @@
 ;; contact is an explicit operator action through addr set.
 (def (lookup (target :~ server-target?)
              (query  :~ (maybe server-target?) := #f))
-  => :list
+  => List
   (using ((client (current-ensemble-client) : Client)
           (name (target-name target) : :string)
           (alias (and query (target-name query)) :? :string))
@@ -115,7 +115,7 @@
 
 (def (shell (server :~ server-target?)
             (program : :string := "/bin/sh")
-            arguments: (arguments :~ (list-of? string?) :- :list := []))
+            arguments: (arguments : (List :string) := []))
   (call-with-shell-exec server [program arguments ...]
     (lambda (exec) (attach-shell (start-shell exec program arguments: arguments)))))
 
@@ -169,7 +169,7 @@
 (def (shell-script (server  :~ server-target?)
                    (path    :  :string)
                    (program :  :string := "/bin/sh")
-                   arguments: (arguments :~ (list-of? string?) :- :list := []))
+                   arguments: (arguments : (List :string) := []))
   => ExecutionExit
   (: (call-with-file-reader path
        (lambda (source)
@@ -179,7 +179,7 @@
 
 (def (shell-pipe (server  :~ server-target?)
                  (program :  :string := "/bin/sh")
-                 arguments: (arguments :~ (list-of? string?) :- :list := []))
+                 arguments: (arguments : (List :string) := []))
   => ExecutionExit
   (: (with-buffered-reader (source (current-input-port))
        (call-with-shell-exec server [program arguments ...]
@@ -194,7 +194,7 @@
           (proc (ReplLogs logger: logger host: (client.host) output: (current-output-port))))))))
 
 (def (list-logs (server :~ server-target?) (sink : :string := sink:/system/log/rotate))
-  => :list
+  => List
   (call-with-server-logs server 'list-logs
     (lambda ((logs : ReplLogs)) (logs.logger.list-logs sink))))
 

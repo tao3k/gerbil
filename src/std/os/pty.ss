@@ -25,24 +25,26 @@
 ;; remains suitable for duplication onto a child's standard descriptors.
 (def (open-pty rows: (rows :~ terminal-dimension? :- :fixnum := 24)
                columns: (columns :~ terminal-dimension? :- :fixnum := 80))
-  => :values
+  => (Values FileDevice FileDevice)
   (let ((fds (make-pty_fds)) (master #f) (slave #f) (owned? #f))
     (do-syscall (__open-pty-fds fds rows columns))
     (unwind-protect!
       (begin
         (fcntl-setfl! (__pty-master fds) O_NONBLOCK)
-        (set! master (FileDevice (__open-raw-device 'pty (__pty-master fds) DIRECTION-INOUT)
-                                 (__pty-master fds) DIRECTION-INOUT "pty-master"))
-        (set! slave (FileDevice (__open-raw-device 'pty (__pty-slave fds) DIRECTION-INOUT)
-                                (__pty-slave fds) DIRECTION-INOUT "pty-slave"))
-        (set! owned? #t)
-        (values master slave))
+        (let* ((m (FileDevice (__open-raw-device 'pty (__pty-master fds) DIRECTION-INOUT)
+                              (__pty-master fds) DIRECTION-INOUT "pty-master"))
+               (_ (set! master m))
+               (s (FileDevice (__open-raw-device 'pty (__pty-slave fds) DIRECTION-INOUT)
+                              (__pty-slave fds) DIRECTION-INOUT "pty-slave")))
+          (set! slave s)
+          (set! owned? #t)
+          (values m s)))
       (unless owned?
         (if master (device-close master) (__close-fd (__pty-master fds)))
         (if slave (device-close slave) (__close-fd (__pty-slave fds)))))))
 
 (def (terminal-size (fd : :fixnum))
-  => :values
+  => (Values :fixnum :fixnum)
   (let (size (make-winsize))
     (do-syscall (__terminal-size-syscall fd size))
     (values (__terminal-rows size) (__terminal-columns size))))

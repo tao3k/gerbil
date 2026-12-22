@@ -24,7 +24,7 @@
    (peer      : LocalActor)
    (config    : LoaderConfig)
    (directory : :string)
-   (transfers : :list := []))
+   (transfers : List := []))
   final: #t)
 
 (def (loader-prune! (self : loader-service))
