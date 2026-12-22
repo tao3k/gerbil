@@ -1,23 +1,20 @@
 # Capability administration service
 
+## Overview
+
 `:std/ensemble/svc/sys/cap` administers the Server's live capability context through
 `/sys/cap/v0`. The local `Server.capabilities()` facade and remote client implement
 the same `Cap` interface.
 
-## Exports
+A management tool can take a `Cap` argument and display the same status from
+inside the Server or from a console. Only the code that obtains the interface
+needs to know where the tool runs.
 
-| Export | Reference |
-| --- | --- |
-| `Cap` and generated interface bindings | [Administration interface](#cap) |
-| `CapConfig` and generated class bindings | [Configuration](#capconfig) |
-| `CapStatus` and generated class bindings | [Status](#capstatus) |
-| `CapVerification` and generated class bindings | [Verification result](#capverification) |
-| `actor:/sys/cap`, `proto:/sys/cap` | [Endpoint constants](#endpoint-constants) |
-| `cap-capacity?` | [Capacity contract](#cap-capacity) |
-| `new-cap-client` | [Remote client](#new-cap-client) |
-| `new-cap-params` | [Service construction](#new-cap-params) |
+```scheme
+(import :std/ensemble/svc/sys/cap)
+```
 
-## Installation and ownership
+### Installation and ownership
 
 ```scheme
 (import :std/ensemble/server
@@ -56,7 +53,7 @@ and worker-join failures include `exception: (exception->string e)`. Operation
 errors are also returned to the authorized caller as actor errors; a failed reply
 is not retried and does not crash the controller.
 
-## Trust and issuance
+### Trust and issuance
 
 Explicit roots, anchors, and saved tokens use the existing persistent context and
 its synchronization. Changes are visible to subsequent live context operations.
@@ -76,14 +73,72 @@ publishing a token. Saving records issuance; it does not install an anchor. A lo
 reply may leave a saved token, and retrying issuance creates a new token.
 
 Delegation reuses the UCAN extension's parent validation, protocol/group narrowing,
-and expiration clamp. Issuers cannot be selected remotely. Revocation, private-key
-management, and identity rotation are outside this increment. Token arguments are
-signed by the canonical format but this API does not introduce argument-restriction
-semantics or arguments to the existing grant/delegation extensions.
+and expiration clamp. Issuers cannot be selected remotely. This API does
+not support revocation, private-key management or identity rotation. Token
+signatures cover arguments, but the grant and delegation operations do not
+accept argument restrictions.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`Cap`](#cap) | Manage capability grants and delegation. |
+| [`CapConfig`](#capconfig) | Set limits for the capability service. |
+| [`CapStatus`](#capstatus) | Inspect the capability service's current state. |
+| [`CapVerification`](#capverification) | Report the outcome of checking a capability. |
+| [`actor:/sys/cap`](#endpoint-constants), [`proto:/sys/cap`](#endpoint-constants) | Identify the capability actor and its request protocol. |
+| [`cap-capacity?`](#cap-capacity) | Check a capability service capacity limit. |
+| [`new-cap-client`](#new-cap-client) | Create a client for the capability service. |
+| [`new-cap-params`](#new-cap-params) | Build the supervised actor parameters for the capability service. |
 
 ## Reference
 
-### Cap
+### Types and templates
+
+#### Cap
+
+```scheme def
+(interface Cap
+  (principals)
+  => List
+  (roots (implicit? : :boolean := #t))
+  => List
+  (add-root! (did : :string))
+  => :void
+  (remove-root! (did : :string))
+  => :void
+  (input-anchors)
+  => List
+  (output-anchors)
+  => List
+  (add-input-anchor! (token : Token))
+  => :void
+  (remove-input-anchor! (token : Token))
+  => :void
+  (add-output-anchor! (token : Token))
+  => :void
+  (remove-output-anchor! (token : Token))
+  => :void
+  (list-tokens)
+  => List
+  (grant! (type     :~ (one-of ,DELEGATE ,INVOKE ,BROADCAST) :- :fixnum)
+          (audience :  :string)
+          (subject  :  :string)
+          (protocol :  :string)
+          (expire   :~ uint64? :- :integer)
+          (group    :? :string := #f))
+  => Token
+  (delegate! (parent   :  Token)
+             (type     :~ (one-of ,DELEGATE ,INVOKE ,BROADCAST) :- :fixnum)
+             (audience :  :string)
+             (subject  :  :string)
+             (protocol :  :string)
+             (expire   :~ uint64? :- :integer)
+             (group    :? :string := #f))
+  => Token
+  (verify (token : Token))
+  => CapVerification)
+```
 
 | Method | Result | Meaning |
 | --- | --- | --- |
@@ -109,47 +164,85 @@ backend lists and is subject to the Host's message-size limits. Mutations return
 only after the corresponding backend operation completes. Local exceptions retain
 their native types; remote operation failures become `ActorError` through the client.
 
-### CapConfig
+#### CapConfig
+
+```scheme def
+(defclass CapConfig
+  ((max-requests :~ cap-capacity? :- :fixnum := 16))
+  final: #t)
+```
 
 Format-readable class with `max-requests`, a positive fixnum defaulting to `16`.
 This bounds concurrent service request subactors, not the contents of inventory
 results. The Server reads it from the service's `config` file.
 
-### CapStatus
+#### CapStatus
+
+```scheme def
+(defclass CapStatus
+  ((active       : :fixnum)
+   (max-requests : :fixnum))
+  final: #t)
+```
 
 Readable response to standard `!Status`, containing `active` and `max-requests`
 fixnums. The controller reaps finished workers before taking the count.
 
-### CapVerification
+#### CapVerification
+
+```scheme def
+(defclass CapVerification
+  ((valid? :  :boolean)
+   (reason :? :string := #f))
+  final: #t)
+```
 
 Readable class with boolean `valid?` and optional string `reason`. Successful
 verification returns true and no reason. Invalid credentials or absent input trust
 return false with the backend reason. Key, codec, and storage exceptions propagate
 as operation errors rather than being represented as invalid credentials.
 
-### Endpoint constants
+### Constants
+
+#### Endpoint constants
+
+```scheme def
+(def actor:/sys/cap "/sys/cap/v0")
+(def proto:/sys/cap "/sys/cap/v0")
+```
 
 `actor:/sys/cap` and `proto:/sys/cap` both equal `"/sys/cap/v0"`.
 
-### cap-capacity?
+### Macros
+
+#### cap-capacity?
+
+```scheme def
+(cap-capacity? x)
+```
 
 Contract macro accepting positive fixnums.
 
-### new-cap-client
+### Procedures
 
-```scheme
-(new-cap-client peer timeout: 30) => Cap
+#### new-cap-client
+
+```scheme def
+(def (new-cap-client (peer : Peer)
+                     timeout: (timeout : :real := 30))
+  => Cap)
 ```
 
 Constructs a remote facade using `defcall-actor`. Timeout is in seconds. The caller
 must run in an actor/Host context and have the capability for the service protocol.
 The facade owns no connection or actor and has no close operation.
 
-### new-cap-params
+#### new-cap-params
 
-```scheme
-(new-cap-params config = #f
-  directory: (service-directory actor:/sys/cap)) => ActorParams
+```scheme def
+(def (new-cap-params (config :? CapConfig := #f)
+                     directory: (directory : :string := (service-directory actor:/sys/cap)))
+  => ActorParams)
 ```
 
 Construct in a live `current-server` context, normally through the Server's system

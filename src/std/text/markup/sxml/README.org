@@ -1,5 +1,5 @@
 #+TITLE: SXML: XML and HTML (AKA XML Infoset) data as S-expressions
-#+EXPORT_FILE_NAME: ../../../../doc/reference/std/markup/sxml/README.md
+#+EXPORT_FILE_NAME: ../sxml.md
 #+OPTIONS: toc:nil
 
 * Contents                                                         :noexport:

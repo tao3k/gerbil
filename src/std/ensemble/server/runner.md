@@ -1,18 +1,20 @@
 # Server process runner
 
+## Overview
+
 `:std/ensemble/server/runner` owns one Server and its process-control handoff.
 It validates restart requests, closes services in Server order, and uses raw
 `execve` to replace the process while retaining its PID.
 
-## Exports
+A process monitor can therefore observe the same PID across a successful
+restart. Check the Server's startup state to distinguish the new invocation
+from the one that accepted the request.
 
-| Export | Reference |
-| --- | --- |
-| `ServerLaunch` and generated bindings | [Launch settings](#serverlaunch) |
-| `ServerRunner` and generated bindings | [Owning interface](#serverrunner) |
-| `new-server-runner` | [Constructor](#new-server-runner) |
+```scheme
+(import :std/ensemble/server/runner)
+```
 
-## Lifecycle
+### Lifecycle
 
 Construct and run the runner in the owning thread, outside any supervised service.
 Control is registered automatically. The Control actor validates a restart and
@@ -40,9 +42,29 @@ Service-local recovery remains the supervisor's responsibility.
   (exit (runner.run)))
 ```
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ServerLaunch`](#serverlaunch) | Specify how to launch a Server process. |
+| [`ServerRunner`](#serverrunner) | Manage a Server process and its lifetime. |
+| [`new-server-runner`](#new-server-runner) | Create a runner for a Server launch. |
+
 ## Reference
 
-### ServerLaunch
+### Types and templates
+
+#### ServerLaunch
+
+```scheme def
+(defclass ServerLaunch
+  ((executable  :  :string)
+   (arguments   :  (List :string) := [])
+   (environment :  (List :string) := [])
+   (directory   :  :string := (current-directory))
+   (gerbil-home :? :string := #f))
+  final: #t)
+```
 
 Readable configuration object with `executable` (required string), `arguments`
 (list of strings, excluding argv[0], default empty), `environment` (complete list
@@ -65,7 +87,19 @@ Relative Control replacement paths resolve against the Server home. Executable
 checks happen before acknowledgement, but filesystem changes or native loader
 failures can still make the eventual exec fail.
 
-### ServerRunner
+#### ServerRunner
+
+```scheme def
+(interface (ServerRunner Closer)
+  (server)
+  => Server
+  (launch)
+  => ServerLaunch
+  (run)
+  => :fixnum
+  (fail! (exception : :t))
+  => :void)
+```
 
 Inherits `Closer`, implemented separately for downcasting.
 
@@ -80,7 +114,27 @@ Inherits `Closer`, implemented separately for downcasting.
 unrelated threads or application descriptors outside its Server; the embedding
 launcher is responsible for those before replacement.
 
-### new-server-runner
+### Implemented interfaces
+
+The runner implements `ServerRunner` and [`Closer`](../../io.md#closer).
+The launch record describes the server to start.
+
+### Procedures
+
+#### new-server-runner
+
+```scheme def
+(def (new-server-runner (directory  : :string)
+                        (passphrase : :u8vector)
+                        launch: (launch : ServerLaunch)
+                        check-restart: (check-restart : :procedure := void)
+                        configure: (configure : :procedure := void)
+                        roots: (roots : List := [])
+                        input-anchors: (anchors : List := [])
+                        system: (system : List := [])
+                        application: (application : List := []))
+  => ServerRunner)
+```
 
 `(new-server-runner directory passphrase launch: launch system: [] application: [])`
 returns `ServerRunner` after Server startup. Service factory lists follow

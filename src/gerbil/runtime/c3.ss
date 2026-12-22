@@ -3,7 +3,7 @@
 ;;; The C4 linearization algorithm to topologically sort a multiple-inheritance
 ;;; DAG into a precedence list. C4 is an extension of C3 that supports "suffixes" a.k.a. "structs".
 ;;;
-;;; See ../../../doc/reference/gerbil/runtime/c3.md for detailed explanations.
+;;; See c3.md for detailed explanations.
 ;;; See ../test/c3-test.ss for tests.
 ;;;
 prelude: "../core"

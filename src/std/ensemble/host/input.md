@@ -1,19 +1,20 @@
 # Actor Stream Input
 
+## Overview
+
 `:std/ensemble/host/input` is the private synchronous receiver for one dedicated
 inbound actor Stream. It is not re-exported by the Host facade and does not route
 messages or create receiver workers.
 
-## Exports
+Start here when a complete inbound frame has arrived but the destination actor
+has yet to receive an envelope. The input worker handles the stream side of
+that handoff.
 
-| Export | Reference |
-| --- | --- |
-| `ActorInput` and generated type bindings | [ActorInput](#actorinput) |
-| `open-actor-input` | [open-actor-input](#open-actor-input) |
-| `actor-input-receive!` | [actor-input-receive!](#actor-input-receive) |
-| `actor-input-close!` | [actor-input-close!](#actor-input-close) |
+```scheme
+(import :std/ensemble/host/input)
+```
 
-## Identity, Authorization And Ownership
+### Identity, Authorization And Ownership
 
 Construction transfers the dedicated Stream, even on failure. The component owns
 one persistent inflater and MessageReader. It borrows the receiving CapabilityContext,
@@ -37,7 +38,7 @@ I/O methods, unmarshal/untaint and context callbacks must not escape or reenter
 their calling continuation. Ordinary exceptions are supported; cleanup uses
 `unwind-protect!` under this nonescaping contract.
 
-## Frame Rejection Versus Terminal Failure
+### Frame Rejection Versus Terminal Failure
 
 A receive handles exactly one frame, including any necessary skip. It does not loop
 past rejected frames looking for a valid envelope.
@@ -72,27 +73,57 @@ Unverified frames are never decoded just for diagnostics. The caller logs accept
 messages and frame outcomes, and owns activity policy, replies and dispatch. See the
 [Host diagnostics policy](../host.md#diagnostics) before enabling verbose output.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ActorInput`](#actorinput) | Own an inbound actor stream and its decoding state. |
+| [`actor-input-close!`](#actor-input-close) | Close the stream and release its input wrappers. |
+| [`actor-input-receive!`](#actor-input-receive) | Read and validate the next incoming envelope. |
+| [`open-actor-input`](#open-actor-input) | Take ownership of an inbound actor stream. |
+
 ## Reference
 
-### ActorInput
+### Types and templates
+
+#### ActorInput
+
+```scheme def
+(defstruct ActorInput
+  ((stream   :- Stream)
+   (messages :? MessageReader)
+   (inflater :? Reader)
+   (context  :- CapabilityContext)
+   (host     :- :string)
+   (peer     :? :string)
+   (key      :? PubKey)
+   (closed?  :- :boolean))
+  final: #t)
+```
 
 Concrete private state binding the captured peer/key to its Stream and persistent
 input wrappers. Do not construct or mutate its fields directly.
 
-### open-actor-input
+### Procedures
 
-`(open-actor-input stream limit context host-did) => ActorInput`
+#### actor-input-close!
 
-Takes ownership of an already-open inbound actor Stream; `limit` is the positional
-signature-inclusive payload limit accepted by MessageReader. Borrows the receiving
-context and already-normalized Host DID; the internal caller supplies its canonical
-form. Construction failure aborts the transferred Stream and
-releases every successfully created wrapper, preserving the original exception.
-Context failures do not transfer ownership of the context or its key.
+```scheme def
+(def (actor-input-close! (self : ActorInput))
+  => :void)
+```
 
-### actor-input-receive!
+Idempotently retires input, aborting the Stream before closing wrappers. Attempts
+all owned cleanup and reports its first ordinary failure. Repeated close performs
+no additional Stream close or wrapper cleanup. Do not call concurrently with receive;
+external cancellation closes only the Stream until the active call has finished.
 
-`(actor-input-receive! input) => (values status value)`
+#### actor-input-receive!
+
+```scheme def
+(def (actor-input-receive! (self : ActorInput))
+  => (Values :symbol :t))
+```
 
 | Status | Value | Meaning |
 | --- | --- | --- |
@@ -106,11 +137,19 @@ Use the status to distinguish delivery, rejection, EOF and failure. Cleanup afte
 an existing failure cannot replace it with a secondary error. Use after retirement
 raises `Closed` directly. `received` is not an application delivery acknowledgment.
 
-### actor-input-close!
+#### open-actor-input
 
-`(actor-input-close! input) => void`
+```scheme def
+(def (open-actor-input (stream  : Stream)
+                      (limit   : :fixnum)
+                      (context : CapabilityContext)
+                      (host    : :string))
+  => ActorInput)
+```
 
-Idempotently retires input, aborting the Stream before closing wrappers. Attempts
-all owned cleanup and reports its first ordinary failure. Repeated close performs
-no additional Stream close or wrapper cleanup. Do not call concurrently with receive;
-external cancellation closes only the Stream until the active call has finished.
+Takes ownership of an already-open inbound actor Stream; `limit` is the positional
+signature-inclusive payload limit accepted by MessageReader. Borrows the receiving
+context and already-normalized Host DID; the internal caller supplies its canonical
+form. Construction failure aborts the transferred Stream and
+releases every successfully created wrapper, preserving the original exception.
+Context failures do not transfer ownership of the context or its key.

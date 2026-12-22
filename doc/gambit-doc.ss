@@ -4,13 +4,13 @@
 ;;; Gambit:
 ;;;   ./run.sh gxi doc/gambit-doc.ss
 ;;; It reads src/gambit/doc/gambit.txi, and writes the pages below as Markdown into
-;;; src/gerbil/runtime. Of the definitions, it takes those of the names that
+;;; src/gambit-doc. The primitive pages take definitions of names that
 ;;; src/gerbil/core/runtime.ss exports from the host, and leaves out those that Gerbil has
-;;; its own version of.
-;;; The manual doesn't describe all of them. The text for the others is in doc/gambit, in a
+;;; its own version of. The host chapters include Gambit forms as well.
+;;; The manual doesn't describe all of them. The text for the others is in src/gerbil/runtime/gambit, in a
 ;;; file with the name of the page. The part from the manual goes where that file has
 ;;; the line <!-- manual -->.
-;;; Where the manual isn't true of Gerbil, doc/gambit/corrections.ss has what to change in it.
+;;; Where the manual isn't true of Gerbil, src/gerbil/runtime/gambit/corrections.ss has what to change in it.
 ;;; Don't edit the pages: edit these files, and run it again. Run it too when src/gambit
 ;;; moves.
 (import :std/text/markup/txi
@@ -23,8 +23,8 @@
 
 (def manual "src/gambit/doc/gambit.txi")
 (def runtime "src/gerbil/core/runtime.ss")
-(def output "src/gerbil/runtime")
-(def additions "doc/gambit")
+(def output "src/gambit-doc")
+(def additions "src/gerbil/runtime/gambit")
 
 ;; (file title introduction part ...). A part is the id of a section, which is taken whole,
 ;; or (id heading prefix ...): the definitions in that section whose first name starts with
@@ -45,7 +45,7 @@
      ("miscellaneous-extensions" "Parts of strings" "string-set" "string-swap" "string-prefix" "string-suffix"
       "string-contains" "string-concatenate" "string-shrink" "substring"))
     ("character-sets.md" "Character Sets" "Sets of characters, as in SRFI 14.")
-    ("pairs-and-lists.md" "Pairs and Lists" "Pairs and lists, from standard Scheme and SRFI 1. The procedures that Gerbil adds are in [Lists](/reference/gerbil/runtime/lists.md), and more are in [`:std/list`](/reference/std/list/README.md).")
+    ("pairs-and-lists.md" "Pairs and Lists" "Pairs and lists, from standard Scheme and SRFI 1. The procedures that Gerbil adds are in [Lists](../gerbil/runtime/lists.md), and more are in [`:std/list`](../std/list.md).")
     ("vectors.md" "Vectors" "Vectors of any objects, and homogeneous vectors, which have numbers of one type."
      ("miscellaneous-extensions" "Vectors of objects" "vector" "subvector")
      "homogeneous-numeric-vectors")
@@ -56,11 +56,11 @@
      ("miscellaneous-extensions" "Continuations" "continuation" "display-continuation")
      ("extensions-to-standard-procedures" "" "call-with-current-continuation")
      "dynamic-environment")
-    ("tables.md" "Tables, Hashing and Wills" "Hash tables of the host, hash functions, and references that the garbage collector may clear. The hash tables of Gerbil are in [Hash Tables](/reference/gerbil/runtime/hash-tables.md)."
+    ("tables.md" "Tables, Hashing and Wills" "Hash tables of the host, hash functions, and references that the garbage collector may clear. The hash tables of Gerbil are in [Hash Tables](../gerbil/runtime/hash-tables.md)."
      "hashing-and-weak-references")
-    ("threads.md" "Threads, Mutexes and Condition Variables" "The threads of the host. The procedures that Gerbil adds are in [Thread Primitives](/reference/gerbil/runtime/thread-primitives.md)."
+    ("threads.md" "Threads, Mutexes and Condition Variables" "The threads of the host. The procedures that Gerbil adds are in [Thread Primitives](../gerbil/runtime/thread-primitives.md)."
      "threads")
-    ("exceptions.md" "Exceptions of the Host" "Raising and handling exceptions, and the exceptions that the primitives raise. Those of Gerbil are in [Exception Objects](/reference/gerbil/runtime/exception-objects.md)."
+    ("exceptions.md" "Exceptions of the Host" "Raising and handling exceptions, and the exceptions that the primitives raise. Those of Gerbil are in [Exception Objects](../gerbil/runtime/exception-objects.md)."
      "exceptions")
     ("host-environment.md" "The Host Environment" "Files and directories, processes, time, users, and hosts and services on the network."
      "host-environment")
@@ -73,6 +73,22 @@
      "procedures-specific-to-compiler"
      ("legacy-modules" "Loading" "load")
      "installing-modules")))
+
+(def host-chapters
+  '(("c-interface.md" "The C Interface"
+     "Gerbil’s C backend uses Gambit’s foreign types and calling conventions. For Gerbil bindings, start with [Calling C from Gerbil](../guide/ffi.md) and the [std/ffi reference](../std/ffi.md). The forms and build commands in this chapter use Gambit syntax."
+     "c-interface")
+    ("runtime-options.md" "Gambit Runtime Options"
+     "These options configure the Gambit runtime in a native executable. They are processed before the program sees its arguments."
+     "runtime-options")
+    ("syntax.md" "Gambit Reader Syntax"
+     "These examples use Gambit's reader. Gerbil selects a readtable with its prelude. See [Readtables](readtables.md) for the controls."
+     "boolean-syntax" "character-syntax" "string-syntax" "symbol-syntax" "keyword-syntax"
+     "box-syntax" "number-syntax" "homogeneous-vector-syntax" "special--syntax"
+     "multiline-comment-syntax" "scheme-infix-syntax-extension")
+    ("loading.md" "Gambit Scripts and Primitive Modules"
+     "These are the conventions of Gambit's interpreter and compiler. For Gerbil programs, see [Modules](../guide/module-system.md) and the [Tools Reference](../tools/README.md)."
+     "scheme-scripts" "demand-module-and-supply-module-forms")))
 
 (def undocumented-page "undocumented.md")
 
@@ -125,8 +141,10 @@
 ;;; (definition level lines body).
 
 (def (wanted-lines block names)
-  (filter (lambda (line) (hash-get names (string->symbol (txi-definition-line-name line))))
-          (txi-definition-block-lines block)))
+  (let (lines (txi-definition-block-lines block))
+    (if names
+      (filter (lambda (line) (hash-get names (string->symbol (txi-definition-line-name line)))) lines)
+      lines)))
 
 (def (section-pieces section names level)
   (let* ((children (markup-container-children section))
@@ -248,36 +266,7 @@
       => (match <>
            ([file . anchor]
             (format "[%a](%a#%a)" text (if (equal? file (current-file)) "" file) anchor))))
-     ((hash-get online-targets (substring destination 1 (string-length destination)))
-      => (lambda (anchor) (format "[%a](%a#%a)" text online-manual anchor)))
      (else text))))
-
-;; Sections that we don't have are linked in the manual on the web: from our id to the one there.
-(def online-manual "https://gambitscheme.org/latest/manual/")
-(def online-targets (make-hash-table-string))
-
-(def (read-online-targets!)
-  (for-each
-   (lambda (line)
-     (when (string-prefix? "@node " line)
-       (let* ((name (string-trim (car (string-split (substring line 6 (string-length line)) #\,)))))
-         (hash-put! online-targets (txi-node-id name) (online-anchor name)))))
-   (read-file-lines manual)))
-
-;; The id that makeinfo gives to a node. It puts g_t before one that doesn't start with a letter.
-(def (online-anchor name)
-  (call-with-output-string
-   (lambda (port)
-     (unless (char-alphabetic? (string-ref name 0)) (display "g_t" port))
-     (string-for-each
-      (lambda (c)
-        (cond ((char=? c #\space) (write-char #\- port))
-              ((or (char-alphabetic? c) (char-numeric? c)) (write-char c port))
-              (else (let (hex (number->string (char->integer c) 16))
-                      (display "_" port)
-                      (display (make-string (- 4 (string-length hex)) #\0) port)
-                      (display hex port)))))
-      name))))
 
 (def (indent text prefix)
   (string-join (map (lambda (line) (if (string-empty? line) line (string-append prefix line)))
@@ -371,11 +360,15 @@
     (let (at (string-contains text part start))
       (if at (loop (+ at (string-length part)) (1+ n)) n))))
 
-(def (correct name text)
+(def (correct name text (bare? #f))
   (let (changes (hash-ref corrections name []))
     (hash-remove! corrections name)
     (foldl (lambda (change text)
              (match change
+               ((? string? description)
+                (unless bare?
+                  (error "The manual already describes this definition" name))
+                (string-append text "\n\n" description))
                ([old new]
                 (unless (= (occurrences text old) 1)
                   (error "A correction has to change one place" name old))
@@ -387,18 +380,19 @@
     (['heading level text id] (heading level text))
     (['nodes . nodes] (blocks nodes))
     (['definition level lines body]
-     (string-append (heading level (definition-title lines)) "\n\n" (signatures lines)
-                    (if (null? body)
-                      ""
-                      (string-append "\n\n" (correct (txi-definition-line-name (car lines)) (blocks body))))))))
+     (let (text (if (null? body)
+                  (signatures lines)
+                  (string-append (signatures lines) "\n\n" (blocks body))))
+       (string-append (heading level (definition-title lines)) "\n\n"
+                      (correct (txi-definition-line-name (car lines)) text (null? body)))))))
 
 (def generated
-  "<!-- Made by doc/gambit-doc.ss. Don't edit it: edit the text in doc/gambit, and run that again. -->")
+  "<!-- Made by doc/gambit-doc.ss. Don't edit it: edit the text in src/gerbil/runtime/gambit, and run that again. -->")
 
 (def notice #<<EOF_NOTICE
 ---
 
-This page is made from the manual of [Gambit](https://gambitscheme.org), changed to have only what Gerbil exports, with additions by the
+This page is made from the manual of [Gambit](https://gambitscheme.org), adapted for Gerbil with additions by the
 Gerbil contributors.
 Copyright © 1994-2026 Marc Feeley.
 
@@ -415,7 +409,7 @@ copyright holder.
 EOF_NOTICE
 )
 
-;; The text of a page: that of the manual, and what doc/gambit adds to it.
+;; The text of a page: that of the manual, and what the additions file adds to it.
 (def (page-text file pieces)
   (let ((manual (map piece->markdown pieces)) (path (path-expand file additions)))
     (if (file-exists? path)
@@ -447,16 +441,18 @@ EOF_NOTICE
           (else names)))
       [])))
 
-(def (write-page file title introduction pieces)
+(def (write-page file title introduction pieces (primitives? #t))
   (parameterize ((current-file file))
     (let (text (string-join
-                (append [(string-append "# " title) generated introduction
-                         "These are primitives of the host, [Gambit](https://gambitscheme.org), which every Gerbil module has without an import."]
+                (append [(string-append "# " title) generated introduction]
+                        (if primitives?
+                          ["These primitives are available in the Gerbil prelude. See the [Gambit reference](../gambit.md) for related topics."]
+                          [])
                         (page-text file pieces)
                         (if (null? pieces) [] [notice])) ; the notice is for the text of the manual
                 "\n\n"))
       (call-with-output-file (path-expand file output)
-        (lambda (port) (display text port) (newline port))))))
+        (lambda (port) (display (correct file text) port) (newline port))))))
 
 (def (piece-names pieces)
   (append-map (match <> (['definition _ lines _] (map txi-definition-line-name lines)) (_ [])) pieces))
@@ -482,26 +478,37 @@ EOF_NOTICE
      (markup-container-children section))))
 
 (def (main . _)
-  (read-online-targets!)
+  (create-directory* output)
   (read-corrections!)
   (let* ((names (host-names))
          (document (string->txi (read-file-string manual)
                                 values: [(cons "VERSION" (system-version-string)) '("EDITION" . "") '("UPDATED" . "")]))
          (done (make-hash-table-string))
-         (contents
-          (map (match <>
-                 ([file title introduction . parts]
-                  [file title introduction (page-pieces document names parts)]))
-               pages)))
+         (collect (lambda (pages names)
+                    (map (match <>
+                           ([file title introduction . parts]
+                            [file title introduction (page-pieces document names parts)]))
+                         pages)))
+         (contents (collect pages names))
+         (chapters (collect host-chapters #f)))
+    ;; Resolve links across both sets before rendering either. Only primitive
+    ;; pages participate in the coverage check against the prelude's exports.
     (for-each
      (match <>
        ([file _ _ pieces]
         (for-each (match <>
                     (['heading _ text id] (when id (hash-put! targets id (cons file (heading-anchor text)))))
                     (_ (void)))
-                  pieces)
-        (for-each (cut hash-put! done <> #t) (append (piece-names pieces) (added-names file)))))
-     contents)
+                  pieces)))
+     (append contents chapters))
+    (for-each (match <>
+                ([file title introduction pieces]
+                 (write-page file title introduction pieces #f)))
+              chapters)
+    (for-each (match <>
+                ([file _ _ pieces]
+                 (for-each (cut hash-put! done <> #t) (append (piece-names pieces) (added-names file)))))
+              contents)
     (for-each (match <> ([file _ _ pieces] (printf "%a: %a names\n" file (length (piece-names pieces))))) contents)
     (for-each (match <> ([file title introduction pieces] (write-page file title introduction pieces))) contents)
     (for-each

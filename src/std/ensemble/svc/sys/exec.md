@@ -1,22 +1,20 @@
 # Exec service
 
-The native executable service lives in `:std/ensemble/svc/sys/exec` and registers as `/sys/exec/v0`.
+## Overview
 
-## Exports
+Use the Exec service to launch an executable, a container or a pool of
+processes on a Server. Clients can inspect a running execution and follow
+its output. The service registers as `/sys/exec/v0`.
 
-| Export | Reference |
-| --- | --- |
-| `actor:/sys/exec`, `proto:/sys/exec` | [Actor and protocol names](#actor-and-protocol-names) |
-| `new-exec-params`, `ExecConfig` | [Service configuration](#service-configuration) |
-| `new-exec-client`, `Exec` | [Service client](#service-client) |
-| `ExecParams`, `ExecModule` | [Launch parameters](#launch-parameters) |
-| `ExecContainer` | [Running a Podman container](#running-a-podman-container) |
-| `ExecPort` | [Publishing container ports](#publishing-container-ports) |
-| `Execution`, `ExecutionInfo`, `ExecutionExit`, `ExecStatus` | [Process control and status](#process-control-and-status) |
-| `ExecutionIO`, `ExecutionPosition` | [IO attachment](#io-attachment) |
-| `ExecutionSpec`, `ExecutionGroup`, `ExecutionGroupStatus`, `ExecutionMember` | [Supervised native groups](#supervised-native-groups) |
+An execution and a terminal session have different lifetimes. Start a job,
+retain its execution handle and attach to its output when you want to observe
+progress.
 
-## Running a native executable
+```scheme
+(import :std/ensemble/svc/sys/exec)
+```
+
+### Running a native executable
 
 Include `(cons actor:/sys/exec new-exec-params)` in the Server's system service
 factories. From a registered client actor, call `new-exec-client` with its remote
@@ -57,14 +55,23 @@ attachment with no resume position starts at the oldest retained byte.
 each stream and supply that `ExecutionPosition` to resume. An expired position
 fails the attach. Each Exec instance retains up to `capacity` jobs (default 32)
 and evicts a finished, unattached job when a new execution needs its slot. Grants last one
-hour by default. Later sections describe the additional planned launch modes.
+hour by default.
 
 Exec owns executions outside the Server process, their input/output streams, exit
 observation, termination, and cleanup. Application services can request executions
 through it. The [shell client](../../client/shell.md) also uses Exec. The native execution ID is
 the registered owner actor's name and stays stable across IO attachments.
 
-## Running a Podman container
+### Running a Podman container
+
+```scheme def
+(defclass ExecContainer
+  ((image      : :string)
+   (entrypoint :? :string := #f)
+   (pull       : :boolean := #f)
+   (ports      :? (List ExecPort) := []))
+  final: #t)
+```
 
 On Linux, set `ExecConfig.podman` to the absolute path of the local Podman
 executable. Exec checks the engine during service initialization.
@@ -102,7 +109,20 @@ the independent monitor stops the container using the configured grace period
 (rounded up to whole seconds), removes it and its anonymous volumes, and checks
 that the ID is absent. See the [Podman backend](exec/podman.md).
 
-### Publishing container ports
+#### Publishing container ports
+
+A [port announcement](exec/interface.md#portannouncement) names an
+endpoint clients can dial. Supply a list for each published port or
+leave `announce` at its default.
+
+```scheme def
+(defclass ExecPort
+  ((container-port :~ (? (and inet-port? fxpositive?)) :- :fixnum)
+   (bind           :  InetAddress := (InetAddress localhost4 0))
+   (protocol       :~ (one-of tcp udp) := 'tcp)
+   (announce       :? (List PortAnnouncement) := #f))
+  final: #t)
+```
 
 `ExecContainer.ports` accepts the same list in a one-off execution and in a
 provisioned replica group. Each `ExecPort` requires a container port (1–65535).
@@ -153,7 +173,7 @@ its network namespace. An administrator can advertise
 `scope:podman.oak.internal!dns:host.containers.internal:0` alongside the
 external address and configure siblings to prefer `podman.oak.internal`.
 
-## Running a pool
+### Running a pool
 
 A native group reserves one execution slot per replica and starts each process
 before returning its group handle. Here the web server configures its listening
@@ -173,7 +193,7 @@ has a fresh execution ID and grant. Shell attachments and resume positions
 belong to one incarnation. The previous owner's cleanup completes before the
 next process starts in that slot.
 
-## Launch forms and backends
+### Launch forms and backends
 
 | Launch form | Native process, across supported platforms | Podman, on Linux |
 | --- | --- | --- |
@@ -211,102 +231,13 @@ same uploaded library on `GERBIL_LOADPATH`. A replacement opens that release
 again. To launch it after a Server restart, save the group in
 `ExecConfig.executions` and keep its release directory under `share/`.
 See [module uploads](../../client/modules.md) and the
-[Bach runner](../../../../../doc/reference/dev/bach.md#gxrun-and-gerbil-run).
+[compiled module runner](../../../../tools/gxrun.md).
 
 Native execution is portable across Gerbil's supported platforms. On Linux,
-running under a cgroup is an explicit optional execution setting, not a prerequisite
-for Exec and not a third payload kind. Podman is a separate Linux backend. The
-public launch model includes every form above from the outset, even when backends
-are implemented in successive increments.
+a native process can optionally run under a cgroup. Podman is a separate
+Linux backend.
 
-## Follow-up after this PR: relayed connections between Ensemble Hosts
-
-Any authorized Host can register as a relay destination. The relay identifies
-its registration by DID and lease on an authenticated connection. The parent
-and child below are one deployment of the general protocol. Independent peers
-use the same registration and delivery operations without an Exec owner.
-
-Explore AutoNAT-style dial-back probes to measure whether a peer can receive
-a direct connection at an announced endpoint. Record observations by endpoint
-and network vantage point with an expiry. A CIDR classification or a successful
-probe from one network cannot establish reachability from every other network.
-
-Explore coordinated hole punching between consenting peers using the relay
-connection to exchange scoped candidate endpoints and coordinate direct dialing.
-An open question is how peers in different administrative scope roots select
-candidates for a direct connection.
-Authenticate the resulting direct connection against the expected peer DID.
-Keep the relay usable if the direct attempt fails, and respect a caller's
-relay-only policy. Test two independent peers behind NAT as well as a managed
-child, including successful direct upgrade and fallback after a failed attempt.
-
-A managed subserver could run with a private connection to its supervising
-Server and accept Ensemble connections through that Server. For example, a
-console already connected to the parent could reach a child with no public
-listener. The proposal is one relay hop, with one full-duplex stream on each
-outer connection for the lifetime of one virtual connection:
-
-```text
-console Host  ===== stream =====  parent Host  ===== stream =====  child Host
-              <-------- one authenticated console ↔ child Connection -------->
-```
-
-**Ownership and discovery.** Exec knows the child DID and the current execution
-incarnation. When a child registers over its authenticated parent connection,
-the parent checks both against the expected launch before publishing a route.
-The relay service owns the registration and the streams. The actor supervisor
-continues to own process lifecycle. A resolver route identifies the destination
-DID and the parent DID through which to reach it. For a first version, the
-parent itself must be directly reachable. Selecting relay-only communication
-must also constrain connection reuse and recovery, since Network normally
-shares a live connection by peer DID.
-
-**Opening a connection.** A proposed versioned protocol is
-`/ensemble/relay/v0`. It needs two setup operations, one for requesting a route
-and one for delivering an incoming connection:
-
-1. The initiator opens a relay stream to the parent and sends a bounded
-   `Connect(destination-DID)` request. The parent obtains the caller DID
-   from the authenticated outer connection and checks permission for that
-   destination. Possession of a route supplies addressing information only.
-2. The parent reserves capacity and opens a fresh delivery stream on the
-   destination's existing connection. It sends `Incoming(initiator-DID)`.
-   The destination verifies the delivering parent and its admission policy,
-   then sends `Ready` or a refusal. A child can initiate the same exchange in
-   the other direction for a peer the parent is configured to serve.
-3. The parent returns `Ready` to the initiator only after the destination
-   accepts. A refusal, expired grant, lost registration, or setup timeout closes
-   both provisional streams and releases the reservation. After `Ready`, both
-   streams carry raw bytes. The parent copies in both directions with bounded
-   buffers and stream backpressure.
-4. The initiator and destination run end-to-end mutual TLS over those bytes,
-   verify the peer DIDs from their certificate keys, and run the Ensemble
-   connection handshake with their own `/network/connect/v0` authority.
-   Only then do they publish the virtual Connection. Its normal multiplexing
-   carries actor traffic and application streams, with their existing checks.
-   The parent sees routing metadata and encrypted bytes. The DID carried in
-   `Incoming` is an expected identity to verify during the handshake.
-
-**Closure and restart.** EOF in one direction drains and closes the opposite
-Writer, allowing a final reply in the reverse direction. Reset, outer connection
-loss, lease expiry, or child removal aborts affected virtual connections and
-wakes both copy workers. Unrelated streams on a healthy outer connection stay
-usable. Cleanup is scoped to the registered incarnation, so a late disconnect
-from an old child cannot remove its replacement's route. Reconnection opens
-fresh streams and repeats endpoint authentication.
-
-**Implementation boundary.** The current handshake consumes a `StreamSocket`.
-The follow-up needs a Network transport adapter for TLS over a Stream's Reader
-and Writer, a relay route representation for the resolver, and limits on pending
-opens and active circuits per peer and child. Keep the existing connection
-election, endpoint authorization, flow control, and actor envelope validation.
-Acceptance tests should cover a child with no public listener, both initiation
-directions, a wrong child DID, a denied destination, half-close with a final
-reply, and child replacement while an unrelated circuit remains active.
-See the [Network handshake](../../network/handshake.md) and
-[stream close semantics](../../network/stream.md).
-
-## Optional support and image policy
+### Optional support and image policy
 
 A Server may itself be a naked standalone binary with no full Gerbil installation.
 Gerbil module launches, managed subservers and their Podman composition are optional
@@ -327,9 +258,9 @@ selected executable or image before stopping an existing execution for replaceme
 After a local Gerbil build, `make alpine-image` builds the matching Alpine
 image with the musl toolchain and development dependencies. It doubles as a
 sidecar for building static project binaries and a base for module execution
-and managed subservers. See the [image build guide](../../../../../doc/guide/docker.md#alpine-build-image-from-a-local-checkout).
+and managed subservers. See the [image build guide](../../../../guide/docker.md#alpine-build-image-from-a-local-checkout).
 
-## Provisioning native executions at startup
+### Provisioning native executions at startup
 
 Write the startup profile to the Exec service configuration in a provisioned
 Server home. Each group can also have an application configuration and assets.
@@ -365,7 +296,7 @@ receives the failure. A subsequent Server open reads the profile again. Runtime
 group operations update the current Exec instance; use `write-service-config!`
 to change what the next Server open will start.
 
-## Process counts and supervision
+### Process counts and supervision
 
 Exec must run multiple instances of an execution specification. The concrete use
 case is one web-server process per CPU, with each process binding the same endpoint
@@ -399,15 +330,14 @@ private per-member storage, shared group storage, or both. Working-directory
 selection is explicit; managed subservers must not concurrently reuse one identity
 or Server home, even when they share application content.
 
-Reuse the Supervisor's restart policy and budget rather than adding a process
-restart loop to Exec. Proposed exit mapping: successful process exit completes the
-owning actor normally; nonzero exit, unexpected signal termination or backend
-failure reports actor failure. `temporary` never automatically restarts, `transient`
-restarts on failure, and `permanent` maintains long-running workers after any exit.
-One-shot commands and shells should default to `temporary`; the web-worker example
-uses `permanent`. A new incarnation starts only after old-process/descendant cleanup
-and worker joins finish. Exhausted recovery must be visible in group/member status;
-the desired count must not be reported as the live count.
+Each replica runs under the Supervisor's restart policy and budget.
+Exit code zero completes the worker normally. A nonzero exit, unexpected
+signal or backend failure counts as a worker failure. The default policy,
+`temporary`, never restarts a worker automatically. Use `transient` for
+recovery after failure or `permanent` for long-running workers such as
+the web server above. Replacement waits for cleanup and worker joins.
+Inspect group and member status to see when the Supervisor has exhausted
+its restart budget.
 
 Exec initializes its configured groups in dependency order before reporting ready.
 All required members must reach their declared startup condition; successful exec
@@ -423,11 +353,11 @@ must never create a replacement, even under `permanent` policy. Executions canno
 outlive the owning Server instance. A new Server reads ExecConfig and creates new
 execution scopes; it does not adopt old processes.
 
-## Agreed: packaged execution configuration (2026-11-17)
+### Packaged execution configuration
 
-Executions also need their own application configuration and supporting files,
-separate from the Exec service's launch and supervision configuration. The complete
-Server home must be provisionable and transferable as one package.
+Keep application configuration and supporting files separate from the
+Exec service's launch and supervision settings. Both travel with the
+Server home.
 
 The layout uses `exec/<execution-name>/` under the Server home, with slash-separated
 names expanded into directories, as for services. `config` contains the application's
@@ -441,76 +371,57 @@ provide paths and atomic format-object reads and writes. The optional base
 defaults to `current-server-directory`. Application files in other formats
 remain ordinary files.
 
-Directory configuration must support three arrangements:
+By default each replica has a private directory under
+`exec/<name>/replicas/<index>/`. Set `shared: "share"` in the
+`ExecutionSpec` to add a common directory at `exec/<name>/share/`.
+Set `private: #f` to use only the shared directory.
 
-- private only: each replica has its own directory;
-- shared only: all replicas use a common directory, such as a web site's content;
-- both: replicas share content/configuration while keeping separate local state.
-
-Proposed packaged layout: `exec/<name>/share/` for shared content and
-`exec/<name>/replicas/<slot>/` for private directories. A configured shared path can
-also reference an existing Server directory, including the FS service's share.
-Paths remain configurable; these are defaults, not mandatory locations.
-
-A process has one working directory, selected independently from which directories
-are available. With both enabled, default to its private directory and pass the
-shared path through configured arguments/environment; selecting the shared directory
-as cwd must also be supported. Shared-only mode defaults to the shared directory.
-Keep private-only as the default when no directory options are supplied. Resolve
-paths for each replica before launch so both locations can be supplied explicitly.
-Podman launches need corresponding container paths/mounts for the selected directories.
+An explicit `ExecParams.directory` selects the working directory. Otherwise
+Exec chooses the private directory first and the shared directory second.
+The process can locate both through `GERBIL_EXEC_PRIVATE` and
+`GERBIL_EXEC_SHARED`. In a Podman container, the corresponding mounts are
+`/execution/private` and `/execution/shared`.
 
 Restarting or stopping one replica must not remove shared content used by the other
 replicas. Directory sharing does not permit managed subservers to share an identity
 or Server home. Dynamic launches without a semantic name use private service-owned
 storage by default, with the same explicit sharing options.
 
-## Common operations and terminal modes
+### Common operations and terminal modes
 
-Provide execution listing/status, IO attachment, signal delivery, and restart or
-replacement. Use stable execution handles for control; PIDs are inspection data.
-Programs accept an executable and argument vector, explicit working directory and
-environment, and redirected IO. Support interactive stdin and a terminal mode with
-PTY allocation and resize. Terminal sequences must survive the byte streams intact;
-the shell client owns local terminal modes and window-change forwarding.
+Use an `Execution` handle to inspect a process, attach its I/O, send a
+signal or stop it. A PID identifies the operating system process for
+diagnostics. Use `ExecutionGroup.restart` to restart a group with its
+saved launch configuration.
 
-Exec's deliverable includes its programmatic client facade and the reusable
-[Client shell frontend](../../client/design-notes.md#shell-client), exposed by
-gxensemble. The concrete acceptance case is executing Bash on a remote Server
-in a terminal, using gxensemble in place of SSH. It must negotiate terminal type
-and initial size, support resize, provide a controlling PTY and job control,
-preserve terminal bytes, return the process exit status, and restore the client's
-terminal on every exit path. Keep terminal keystrokes on the PTY byte stream;
-the explicit signal operation remains available for process control.
+The [client shell](../../client/shell.md) in `gxensemble` can run an
+interactive shell on a remote Server. In terminal mode it forwards
+keystrokes over the PTY, propagates window size changes and restores
+the local terminal when the session ends. The remote terminal handles
+job control. Use `Execution.signal` for explicit process control.
 
-`restart` reuses the saved launch configuration. Replacement can select a new
-executable, Gerbil installation/module or container image as appropriate. Preserve
-configured persistent data and mounts. Where supervised dependents must restart,
-stop them before the dependency and restore them after replacement readiness.
+### Disconnect policy and reattachment
 
-## Agreed: disconnect policy and reattachment (2026-11-17)
-
-Disconnect behavior is an option, and retained executions must support authorized
-reattachment. This is part of the initial native/terminal increment. A retained
-execution still belongs to the current Server instance: detach does not exempt it
-from Server shutdown or crash cleanup.
+Set `on-disconnect` to `detach` to keep an execution running after the
+client disconnects. An authorized client can reattach. A detached execution
+still belongs to the Server and is subject to its shutdown and cleanup policy.
 
 Normal stdin EOF, loss of the IO attachment, explicit detach, and explicit stop
 are distinct operations. In particular, closing stdin lets a program finish while
 the client continues reading stdout/stderr. An explicit detach preserves the
 execution; stop terminates it. Reattachment must not launch another process.
 
-## Proposed common API
+### Execution interfaces
 
-Native execution groups and group restart are implemented. Individual execution
-replacement and the additional backends described below are planned.
+Use `ExecutionGroup.restart` to restart a group. To replace a single
+standalone execution, stop it and start another with `Exec.execute`.
 
 | Interface | Operations |
 | --- | --- |
 | `Exec` | `status()`, `execute(params)`, `execute-group(spec)`, `groups()`, `group(name)`, `executions()`, `execution(id)` |
 | `ExecutionGroup` | `status()`, `members()`, `execution(index)`, `stop()`, `restart()`, `remove()` |
-| `Execution` | `status()`, `wait(timeout:)`, `signal(signo, group:)`, `stop()`, `restart(params)`, `attach(resume:)`, `detach()` |
-| `ExecutionIO` | `stdin()`, `stdout()`, `stderr()`, `resize(rows, columns)`, inherited `close()` |
+| `Execution` | `status()`, `wait(timeout:)`, `signal(signo, group:)`, `stop()`, `attach(resume:)`, `detach()` |
+| `ExecutionIO` | `start()`, `stdin()`, `stdout()`, `stderr()`, `resize(rows, columns)`, inherited `close()` |
 
 `Exec.execute` returns an `Execution` client facade. The wire handoff uses a named
 ticket carrying the owner peer and a scoped grant, following REPL/session and
@@ -531,7 +442,7 @@ The launch description separates executable/module/subserver payload settings
 from native/Podman backend settings. Podman also permits the configured image's
 default entry point. Common `ExecParams` supplies environment, working directory,
 pipe/terminal mode, terminal settings, and `on-disconnect` (`stop` or `detach`,
-proposed default `stop`). Native module/subserver launch selects a configured
+default `stop`). Native module/subserver launch selects a configured
 Gerbil runner; Podman launch supplies image/runtime settings and can carry the
 same module/subserver payload. Linux cgroup settings are optional and separate.
 Unsupported requested modes/options are rejected explicitly.
@@ -545,26 +456,19 @@ Inspectable `ExecutionInfo` and `ExecutionExit` records
 expose identity, lifecycle, PID, timestamps and exit reason, without exposing
 environment values or credentials. Exit code and termination signal remain distinct.
 
-Only one IO attachment is active at a time in the first implementation. A second
+Only one I/O attachment can be active at a time. A second
 attach reports busy; explicit detach allows the next client to attach. Pipes expose
 separate stdout/stderr; a terminal has their normal merged PTY output. The shell
 client forwards raw terminal bytes and resize events and restores its own terminal
 when the attachment closes.
 
-Proposed disconnected-output policy: keep draining into a configurable bounded
-replay buffer, dropping oldest bytes when full. Named resume-position records let
-clients detect a gap when their requested position has expired. This bounds memory
-and avoids blocking a detached process on an unread pipe. It does not imply a
-terminal-screen emulator or durable output across Server restart. Completed
-execution metadata/output also need explicit retention limits.
+While detached, the execution continues to drain output into bounded
+replay buffers. Each buffer discards its oldest bytes when full. On
+reattachment, use `ExecutionPosition` to resume from a known offset.
+An expired offset causes the attachment to fail. Output history lasts
+only for the lifetime of the execution record.
 
-Restart first finishes old-process/descendant cleanup, then launches the saved or
-replacement settings. Incarnations have separate grants and IO positions; an old
-attachment or signal request must not affect the replacement. Restarting the Exec
-service itself uses the existing Server/Supervisor lifecycle and discards its old
-execution scope.
-
-## Platform support and optional cgroups
+### Platform support and optional cgroups
 
 The native backend must work without Linux-specific facilities. Optional cgroup
 execution is available on Linux when configured and supported; requesting it on
@@ -593,7 +497,7 @@ leaves the Server's owner pipe open, so the job can continue and accept a later
 attachment. `ExecutionInfo.scope` reports `contained` for cgroup execution
 and `group` for the default POSIX process group. The cgroup option controls
 process lifetime. CPU, memory and PID limits follow the delegated hierarchy.
-See [native process ownership](../../../os/process.md#shutdown-and-exit-observation)
+See [native process ownership](../../../os/process.md#process-groups-and-cleanup)
 and the [kernel cgroup v2 interfaces](https://docs.kernel.org/admin-guide/cgroup-v2.html#core-interface-files).
 
 All new native process, namespace/cgroup, or PTY operations belong in reusable
@@ -602,12 +506,10 @@ where it meets the ownership and separate-stream requirements. Its SIGCHLD handl
 reaps children globally, so a separate waitpid-based owner cannot be added without
 accounting for that existing reaper.
 
-## Agreed cleanup contract (2026-11-17)
+### Cleanup scope
 
-The public operations are `Exec.execute` and `Exec.execute-group`. Cleanup needs an
-explicit scope: ordinary portable execution cannot promise the earlier unconditional
-termination of every descendant after Server death. The contract below supersedes
-that earlier unconditional promise for ordinary native execution.
+The cleanup scope determines which processes Exec can stop when an
+execution ends or the Server shuts down.
 
 - `group`: portable native execution owns a process group. Stop sends TERM, allows
   the configured grace period, then sends KILL to the owned group as needed. PTY
@@ -629,7 +531,7 @@ managed process groups that need cleanup on leader exit or Server death.
 An explicit request fails if the tool is missing. Exec may choose direct
 launch for an ordinary child whose lifetime it can manage while running.
 Such a child may survive a Server crash. Explicit `contained` requests still
-require their configured backend. See [native process ownership](../../../os/process.md#ownership-and-native-boundary).
+require their configured backend. See [native process ownership](../../../os/process.md#owned-native-processes).
 
 Monitored crash cleanup uses an independent native lifetime monitor. Start it with
 `posix_spawn`, as a fresh single-threaded native executable; never fork a long-running
@@ -648,12 +550,10 @@ options that defeat the containment contract cannot be accepted in contained mod
 
 For every scope, disable admission/recovery before shutdown, retain ownership until
 cleanup is observed, and report cleanup failure without starting a replacement.
-Private/shared application directories are preserved. Tests must distinguish
-ordinary group members from descendants that escape that group, exercise terminal
-jobs, kill the Server during startup and execution, and verify contained cleanup
-before restart. A successful signal call or IO EOF alone is not termination evidence.
+Cleanup preserves private and shared application directories. A successful
+signal call or EOF on an I/O stream alone does not establish process exit.
 
-## Actor and resource ownership
+### Actor and resource ownership
 
 ```text
 exec controller
@@ -676,7 +576,7 @@ joins its IO workers before releasing resources. The controller admits launches
 and retains status. The existing Supervisor applies the replica's recovery policy.
 For example, restarting a web worker in slot three creates a fresh `Process`
 for that slot. The native monitor needs only the current attempt's OS resources.
-See the [Process ownership and launch design](../../../os/process.md#ownership-and-native-boundary).
+See the [Process ownership and launch design](../../../os/process.md#owned-native-processes).
 
 Reuse Gambit's process APIs and existing std/misc/process support where appropriate.
 The latter is synchronous; it is not a replacement for a long-lived execution owner.
@@ -687,7 +587,7 @@ Each launch has an explicit directory and environment; the default directory is
 owned by the requesting service or execution. Do not inherit an accidental Server
 startup directory. Terminating one execution must not stop unrelated jobs.
 
-## Readiness, exit, and lifetime
+### Readiness, exit, and lifetime
 
 Exec service readiness means configured backends are usable and the configured
 startup execution profile has reached readiness. Launch completion,
@@ -703,154 +603,6 @@ Only contained mode promises recursive ownership; group mode does not contain sh
 job-control groups or descendants that create other groups/sessions. Native process
 separation is not container isolation; a requested Podman launch must not silently
 fall back to native execution.
-
-## First verification cases
-
-Provision ExecConfig, start a Server, and verify the configured names, process
-counts, dependency ordering and supervision policies. Run multiple web workers
-with SO_REUSEPORT and confirm they can share the listener. Kill one worker and
-verify replacement without restarting independent workers. Exercise normal exit,
-failure and budget exhaustion under each restart policy. Fail a member during
-startup and verify rollback. Shut down with running, restarting, starting and
-detached members; verify that every execution stops and no recovery starts again.
-Repeat startup from the same configuration and verify fresh execution scopes.
-
-For module and binary subprocesses: successful result, nonzero exit, launch failure,
-streaming input/output, cancellation, stop during launch, and concurrent executions.
-Repeat applicable cases for Podman, including unavailable backend and failed image
-startup. Exercise nested children and abrupt parent death; contained mode must
-leave no running descendant, while group-mode tests must distinguish owned group
-members from escaped descendants. Verify executing an untrusted or crashing module cannot
-be mistaken for an in-process Loader/REPL operation.
-
-Exercise the gxensemble shell path with Bash: line editing, Ctrl-C, Ctrl-Z,
-foreground/background jobs, a full-screen terminal program, window resizing,
-normal exit and connection loss. Verify local terminal restoration and the
-configured disconnect policy, explicit detach and authorized reattachment. Check
-replay after disconnect, bounded-buffer overflow, rejection of a second active
-attachment, stdin EOF without termination, and stale requests after restart.
-
-Exercise ordinary native execution on supported platforms without cgroups, and
-add Linux-specific cases for optional cgroups and Podman. Verify that selecting
-an unavailable platform option fails without silently changing execution mode.
-The native service and client use the reusable process and PTY interfaces under
-std/os. Subsequent increments cover module/subserver runners and Podman.
-
-## Reference
-
-### Supervised native groups
-
-`Exec.execute-group(spec)` returns an `ExecutionGroup`. `Exec.group(name)`
-looks up a configured group, and `Exec.groups()` returns status snapshots.
-All group operations use the Exec service protocol. Looking up a slot issues
-the same DID-bound control grant as looking up an individual execution.
-
-- `ExecutionSpec` takes a slash-separated group name with DNS-style components,
-  native `ExecParams`, a positive replica count (default 1) or `'cpus`, and a
-  Supervisor restart policy (default `temporary`).
-  A `transient` worker restarts after a signal or nonzero exit. A `permanent`
-  worker also restarts after a successful exit. Intentional execution stop and
-  the stop-on-disconnect policy suppress replacement. The optional `supervisor`
-  configuration controls the group's restart budget. `dependencies` names
-  groups already configured on this Exec service for dynamic calls. A startup
-  profile can list its groups in any dependency order.
-- Each group's home is `exec/<name>/` in the Server home. By default each slot
-  runs in `replicas/<index>/`. Use `shared: "share"` to create shared storage,
-  and `private: #f` for shared-only workers. The process receives
-  `GERBIL_EXEC_PRIVATE` and `GERBIL_EXEC_SHARED` for the directories enabled.
-  An explicit `ExecParams.directory` selects the working directory, relative to
-  the group home or absolute. Directory contents survive restart and removal.
-- `status()` reports the group name, supervisor state, desired and running
-  counts, and members in slot order. The group's supervisor stays available
-  when a member exhausts its restart budget. Inspect the running count and
-  member states to see which processes are serving. `members()` returns those records.
-  Each gives its index, state, restart count, latest execution info when
-  available, and the supervisor's failure diagnostic.
-- `stop()` stops the group and its dependents. `restart()` restores them in
-  dependency order. Stopped groups retain their capacity reservations.
-  `remove()` releases a group's name and slots once its configured dependents
-  have been removed. Handles issued before removal expire even if another
-  group later takes the same name. Server shutdown releases all groups.
-
-### Actor and protocol names
-
-`actor:/sys/exec` and `proto:/sys/exec` both name `/sys/exec/v0`. Each execution
-has its own registered actor and granted interaction protocol.
-
-### Service configuration
-
-`(new-exec-params [config] directory: directory)` returns supervised actor
-parameters. The directory defaults to the configured Exec service directory.
-`ExecConfig` accepts `capacity`, `replay-size` in bytes per output, `grant-ttl` in
-seconds, `environment` as a list of `NAME=VALUE` strings, `helper`, `grace`
-and an optional `cgroup-root` (default false). `executions` defaults to an empty
-list. Older configurations without that field start with an empty profile.
-The default grace period between TERM and KILL is five seconds.
-Exec resolves `~~bin/gxrun` when launching a managed module. It supplies
-defaults for the worker's `GERBIL_PATH` and the release's `GERBIL_LOADPATH`.
-
-### Service client
-
-`(new-exec-client peer host: host timeout: seconds)` returns an `Exec`. It
-defaults to the current Host and the actor reply timeout. Call `execute(params)`
-to launch, `executions()` to list status records, `execution(id)` to obtain a
-fresh authorized handle, and `status()` for the running and retained counts.
-After a launch timeout, use the inventory to check the outcome before retrying.
-
-Both `execute(params)` and `execution(id)` return an `Execution` handle carrying
-a control grant for that execution, issued to the requesting Host's DID. Any
-Host authorized to call `execution(id)` can obtain its own grant for a retained
-job, including one launched by another Host. The ID identifies the job. Lookup
-authority lets the caller inspect, wait for, signal, stop, or attach to it.
-
-### Launch parameters
-
-`ExecParams.program` accepts an executable path or an `ExecModule`. The
-descriptor contains the release directory name in the Server share, the
-canonical module name, the resolved entry symbol as a string, the Gerbil version
-and the native target system. Exec checks the target architecture before
-starting the process. The runner requires an exact Gerbil version match by
-default. An expert can opt out for a single execution or a supervised group
-with `(ExecParams program: release allow-version-mismatch: #t)`. The recorded
-release version stays intact, and the runner checks the architecture on every
-launch. As with native executables, a
-successful launch means the child was spawned. An initialization failure is
-visible in its stderr and exit status.
-
-Optional fields are `arguments`,
-`environment`, `directory`, `terminal`, `term`, `rows`, `columns`, `on-disconnect`
-and `cgroup` (default false).
-Exec uses the request environment when supplied, otherwise the service environment.
-Explicit entries, including empty values, take precedence over all launch defaults.
-Those defaults include the replica paths, module paths, and `TERM` for a PTY with a supplied `term`.
-The default uses pipes. Terminal mode starts with 24 rows and 80 columns.
-
-### Process control and status
-
-`Execution.status()` returns `ExecutionInfo` with the ID, PID, program, timestamps,
-terminal and attachment flags, cleanup scope (`group` or `contained`), and exit
-result when available. `wait(timeout: seconds)`
-returns an `ExecutionExit` with an exit code or termination signal. Timing out
-leaves the process running. The grant expiration bounds waits without a timeout.
-`signal(number, group: boolean)` targets the managed group by default.
-`stop()` requests termination. Use `wait` to observe completion.
-`ExecStatus.running` counts live jobs and `retained` counts finished jobs.
-
-### IO attachment
-
-`Execution.attach(resume: position)` uses the handle's control grant and issues
-a separate IO grant to the attaching Host's DID for fresh one-shot stream
-handlers. While an attachment is active, a second attach fails.
-`Execution.detach()` releases the streams and leaves the job running. The same
-handle can reattach until its control grant expires. Another authorized Host
-can look up the job and attach with its own handle.
-
-`ExecutionIO` exposes a stdin Writer, stdout Reader and optional stderr Reader.
-`start()` returns the absolute `ExecutionPosition` of those Readers. A slow reader
-that falls behind retained history loses its stream. `resize(rows, columns)`
-updates a live PTY and succeeds during replay of a finished terminal execution.
-`ExecutionIO.close()` releases the attachment under the configured
-disconnect policy.
 
 ### Native managed subservers
 
@@ -933,3 +685,301 @@ for this incarnation, including registry publication. The on-disk Server
 configuration stays portable across host port changes. Both named and
 provisioned homes support container execution. Readiness returns the child's
 DID and its mapped addresses after the child has started its services.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ExecContainer`](#running-a-podman-container) | Select a container image and Podman launch options. |
+| [`ExecutionIO`](#io-attachment), [`ExecutionPosition`](#io-attachment) | Access process streams and track output offsets for reattachment. |
+| [`ExecParams`](#launch-parameters), [`ExecModule`](#launch-parameters) | Specify a program, its arguments and its execution environment. |
+| [`ExecPort`](#publishing-container-ports) | Publish a container port on the Server. |
+| [`Execution`](#process-control-and-status), [`ExecutionInfo`](#process-control-and-status), [`ExecutionExit`](#process-control-and-status), [`ExecStatus`](#process-control-and-status) | Control an execution and inspect process and service status. |
+| [`new-exec-client`](#service-client), [`Exec`](#service-client) | Connect to the execution service. |
+| [`new-exec-params`](#service-configuration), [`ExecConfig`](#service-configuration) | Configure the execution service and build its actor parameters. |
+| [`ExecutionSpec`](#supervised-native-groups), [`ExecutionGroup`](#supervised-native-groups), [`ExecutionGroupStatus`](#supervised-native-groups), [`ExecutionMember`](#supervised-native-groups) | Specify and supervise groups of replicas and inspect their members. |
+| [`actor:/sys/exec`](#actor-and-protocol-names), [`proto:/sys/exec`](#actor-and-protocol-names) | Identify the execution actor and its request protocol. |
+
+## Reference
+
+### Types and templates
+
+#### IO attachment
+
+```scheme def
+(interface (ExecutionIO Closer)
+  (start)
+  => ExecutionPosition
+  (stdin)
+  => Writer
+  (stdout)
+  => Reader
+  (stderr)
+  => (Maybe Reader)
+  (resize (rows :~ terminal-size? :- :fixnum) (columns :~ terminal-size? :- :fixnum))
+  => :void)
+(defclass ExecutionPosition
+  ((stdout :~ nonnegative-fixnum? :- :fixnum := 0)
+   (stderr :~ nonnegative-fixnum? :- :fixnum := 0))
+  final: #t)
+```
+
+`Execution.attach(resume: position)` uses the handle's control grant and issues
+a separate IO grant to the attaching Host's DID for fresh one-shot stream
+handlers. While an attachment is active, a second attach fails.
+`Execution.detach()` releases the streams and leaves the job running. The same
+handle can reattach until its control grant expires. Another authorized Host
+can look up the job and attach with its own handle.
+
+`ExecutionIO` exposes a stdin Writer, stdout Reader and optional stderr Reader.
+`start()` returns the absolute `ExecutionPosition` of those Readers. A slow reader
+that falls behind retained history loses its stream. `resize(rows, columns)`
+updates a live PTY and succeeds during replay of a finished terminal execution.
+`ExecutionIO.close()` releases the attachment under the configured
+disconnect policy.
+
+#### Launch parameters
+
+```scheme def
+(defclass ExecModule
+  ((library :~ server-name? :- :string)
+   (name    :  :string)
+   (entry   :  :string)
+   (version :  :string)
+   (arch    :  :string))
+  final: #t)
+(defclass ExecParams
+  ((program                :~ (lambda (x) (or (string? x) (ExecModule? x) (ExecSubserver? x) (ExecContainer? x))))
+   (arguments              :  (List :string) := [])
+   (environment            :? (List :string) := #f)
+   (directory              :? :string := #f)
+   (terminal               :  :boolean := #f)
+   (term                   :? :string := #f)
+   (rows                   :~ terminal-size? :- :fixnum := 24)
+   (columns                :~ terminal-size? :- :fixnum := 80)
+   (on-disconnect          :~ (one-of stop detach) := 'stop)
+   (cgroup                 :  :boolean := #f)
+   (allow-version-mismatch :  :boolean := #f))
+  final: #t)
+```
+
+`ExecParams.program` accepts an executable path or an `ExecModule`. The
+descriptor contains the release directory name in the Server share, the
+canonical module name, the resolved entry symbol as a string, the Gerbil version
+and the native target system. Exec checks the target architecture before
+starting the process. The runner requires an exact Gerbil version match by
+default. An expert can opt out for a single execution or a supervised group
+with `(ExecParams program: release allow-version-mismatch: #t)`. The recorded
+release version stays intact, and the runner checks the architecture on every
+launch. As with native executables, a
+successful launch means the child was spawned. An initialization failure is
+visible in its stderr and exit status.
+
+Optional fields are `arguments`,
+`environment`, `directory`, `terminal`, `term`, `rows`, `columns`, `on-disconnect`
+and `cgroup` (default false).
+Exec uses the request environment when supplied, otherwise the service environment.
+Explicit entries, including empty values, take precedence over all launch defaults.
+Those defaults include the replica paths, module paths, and `TERM` for a PTY with a supplied `term`.
+The default uses pipes. Terminal mode starts with 24 rows and 80 columns.
+
+#### Process control and status
+
+```scheme def
+(defclass ExecStatus
+  ((running  : :fixnum)
+   (retained : :fixnum)
+   (podman   : :boolean := #f))
+  final: #t)
+(interface Execution
+  (status)
+  => ExecutionInfo
+  (wait timeout: (timeout :? :real := #f))
+  => ExecutionExit
+  (signal (signo :~ (in-range? 1 SIGMAX) :- :fixnum) group: (group? : :boolean := #t))
+  => :void
+  (stop)
+  => :void
+  (attach resume: (resume :? ExecutionPosition := #f))
+  => ExecutionIO
+  (detach)
+  => :void)
+(defclass ExecutionExit
+  ((code   :? :fixnum := #f)
+   (signal :? :fixnum := #f))
+  final: #t)
+(defclass ExecutionInfo
+  ((id       : :string)
+   (pid      : :fixnum)
+   (program  : :string)
+   (started  : :integer)
+   (finished :? :integer := #f)
+   (exit     :? ExecutionExit := #f)
+   (terminal : :boolean)
+   (attached : :boolean)
+   (scope    :~ (one-of group contained) := 'group)
+   (subserver :? SubserverInfo := #f)
+   (container-id :? :string := #f)
+   (ports        :  (List ExecPort) := []))
+  final: #t)
+```
+
+`Execution.status()` returns `ExecutionInfo` with the ID, PID, program, timestamps,
+terminal and attachment flags, cleanup scope (`group` or `contained`), and exit
+result when available. `wait(timeout: seconds)`
+returns an `ExecutionExit` with an exit code or termination signal. Timing out
+leaves the process running. The grant expiration bounds waits without a timeout.
+`signal(number, group: boolean)` targets the managed group by default.
+`stop()` requests termination. Use `wait` to observe completion.
+`ExecStatus.running` counts live jobs and `retained` counts finished jobs.
+
+#### Service client
+
+```scheme def
+(interface Exec
+  (status)
+  => ExecStatus
+  (execute (params : ExecParams))
+  => Execution
+  (executions)
+  => List
+  (execution (id : :string))
+  => Execution
+  (execute-group (spec : ExecutionSpec))
+  => ExecutionGroup
+  (groups)
+  => List
+  (group (name : :string))
+  => ExecutionGroup)
+(def (new-exec-client (peer : Peer) host: (host : Host := (current-host))
+                      timeout: (timeout : :real := default-reply-timeout))
+  => Exec)
+```
+
+`(new-exec-client peer host: host timeout: seconds)` returns an `Exec`. It
+defaults to the current Host and the actor reply timeout. Call `execute(params)`
+to launch, `executions()` to list status records, `execution(id)` to obtain a
+fresh authorized handle, and `status()` for the running and retained counts.
+After a launch timeout, use the inventory to check the outcome before retrying.
+
+Both `execute(params)` and `execution(id)` return an `Execution` handle carrying
+a control grant for that execution, issued to the requesting Host's DID. Any
+Host authorized to call `execution(id)` can obtain its own grant for a retained
+job, including one launched by another Host. The ID identifies the job. Lookup
+authority lets the caller inspect, wait for, signal, stop, or attach to it.
+
+#### Service configuration
+
+```scheme def
+(defclass ExecConfig
+  ((capacity    :~ exec-positive? :- :fixnum := 32)
+   (replay-size :~ exec-positive? :- :fixnum := 65536)
+   (grant-ttl   :~ exec-positive? :- :fixnum := 3600)
+   (environment :  (List :string) := [])
+   (helper      :  :string := "~~bin/gxexec")
+   (grace       :~ (lambda (n) (and (real? n) (<= 0 n 2147483))) :- :real := 5)
+   (cgroup-root :? :string := #f)
+   (executions  :? (List ExecutionSpec) := [])
+   (podman      :? :string := #f)
+   (registry    :? :string := #f))
+  final: #t)
+(def (new-exec-params (config :? ExecConfig := #f)
+                      directory: (directory : :string := (service-directory actor:/sys/exec)))
+  => ActorParams)
+```
+
+`(new-exec-params [config] directory: directory)` returns supervised actor
+parameters. The directory defaults to the configured Exec service directory.
+`ExecConfig` accepts `capacity`, `replay-size` in bytes per output, `grant-ttl` in
+seconds, `environment` as a list of `NAME=VALUE` strings, `helper`, `grace`
+and an optional `cgroup-root` (default false). `executions` defaults to an empty
+list. Older configurations without that field start with an empty profile.
+The default grace period between TERM and KILL is five seconds.
+Exec resolves `~~bin/gxrun` when launching a managed module. It supplies
+defaults for the worker's `GERBIL_PATH` and the release's `GERBIL_LOADPATH`.
+
+#### Supervised native groups
+
+```scheme def
+(interface ExecutionGroup
+  (status)
+  => ExecutionGroupStatus
+  (members)
+  => List
+  (execution (index :~ nonnegative-fixnum? :- :fixnum))
+  => Execution
+  (stop)
+  => :void
+  (restart)
+  => :void
+  (remove)
+  => :void)
+(defclass ExecutionGroupStatus
+  ((name    :  :string)
+   (state   :~ (one-of waiting starting running stopping stopped failed))
+   (desired :  :fixnum)
+   (running :  :fixnum)
+   (members :  List))
+  final: #t)
+(defclass ExecutionMember
+  ((index     :  :fixnum)
+   (state     :~ (one-of waiting starting running stopping stopped failed))
+   (restarts  :  :fixnum)
+   (execution :? ExecutionInfo)
+   (failure   :? :string))
+  final: #t)
+(defclass ExecutionSpec
+  ((name         :~ execution-name? :- :string)
+   (params       :  ExecParams)
+   (replicas     :~ replica-count? := 1)
+   (restart      :~ (one-of permanent transient temporary) := 'temporary)
+   (supervisor   :  SupervisorConfig := (SupervisorConfig))
+   (dependencies :  (List :string) := [])
+   (private      :  :boolean := #t)
+   (shared       :? :string := #f))
+  final: #t)
+```
+
+`Exec.execute-group(spec)` returns an `ExecutionGroup`. `Exec.group(name)`
+looks up a configured group, and `Exec.groups()` returns status snapshots.
+All group operations use the Exec service protocol. Looking up a slot issues
+the same DID-bound control grant as looking up an individual execution.
+
+- `ExecutionSpec` takes a slash-separated group name with DNS-style components,
+  native `ExecParams`, a positive replica count (default 1) or `'cpus`, and a
+  Supervisor restart policy (default `temporary`).
+  A `transient` worker restarts after a signal or nonzero exit. A `permanent`
+  worker also restarts after a successful exit. Intentional execution stop and
+  the stop-on-disconnect policy suppress replacement. The optional `supervisor`
+  configuration controls the group's restart budget. `dependencies` names
+  groups already configured on this Exec service for dynamic calls. A startup
+  profile can list its groups in any dependency order.
+- Each group's home is `exec/<name>/` in the Server home. By default each slot
+  runs in `replicas/<index>/`. Use `shared: "share"` to create shared storage,
+  and `private: #f` for shared-only workers. The process receives
+  `GERBIL_EXEC_PRIVATE` and `GERBIL_EXEC_SHARED` for the directories enabled.
+  An explicit `ExecParams.directory` selects the working directory, relative to
+  the group home or absolute. Directory contents survive restart and removal.
+- `status()` reports the group name, supervisor state, desired and running
+  counts, and members in slot order. The group's supervisor stays available
+  when a member exhausts its restart budget. Inspect the running count and
+  member states to see which processes are serving. `members()` returns those records.
+  Each gives its index, state, restart count, latest execution info when
+  available, and the supervisor's failure diagnostic.
+- `stop()` stops the group and its dependents. `restart()` restores them in
+  dependency order. Stopped groups retain their capacity reservations.
+  `remove()` releases a group's name and slots once its configured dependents
+  have been removed. Handles issued before removal expire even if another
+  group later takes the same name. Server shutdown releases all groups.
+
+### Constants
+
+#### Actor and protocol names
+
+```scheme def
+(def actor:/sys/exec "/sys/exec/v0")
+(def proto:/sys/exec actor:/sys/exec)
+```
+
+`actor:/sys/exec` and `proto:/sys/exec` both name `/sys/exec/v0`. Each execution
+has its own registered actor and granted interaction protocol.

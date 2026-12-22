@@ -1,14 +1,66 @@
-# Base64 Validation
+# Base64
 
-The `:std/encoding/base64` module exports a strict validator in addition to its
-existing encoder and permissive decoder.
+## Overview
 
-## `base64-decoded-length`
+Encode byte vectors as text or decode a string. Validate first if your
+format requires canonical encoding.
+
+The alphabet and padding are independent choices. For an unpadded URL
+component, encode with `urlsafe: #t` and `padding: #f`. Use the same options
+with `base64-decoded-length` to check the spelling and get the size in bytes.
 
 ```scheme
-(base64-decoded-length str (start 0) (end (string-length str))
-                       padding: #t urlsafe: #f)
-;; => (Maybe :fixnum)
+(import :std/encoding/base64)
+```
+
+### Padding and URL-safe text
+
+```scheme
+(base64-encode #u8(255 255))   ; => "//8="
+(base64-encode #u8(255 255) urlsafe: #t padding: #f)   ; => "__8"
+(base64-decoded-length "__8" urlsafe: #t padding: #f)   ; => 2
+(base64-decode "__8" urlsafe: #t no-padding: #t)   ; => #u8(255 255)
+```
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`base64-decode`](#base64-decode), [`base64-substring->u8vector`](#base64-decode) | Decode a string or character range. |
+| [`base64-decoded-length`](#base64-decoded-length) | Validate and count decoded bytes. |
+| [`base64-encode`](#base64-encode), [`subu8vector->base64-string`](#base64-encode) | Encode a vector or byte range. |
+
+## Reference
+
+### Procedures
+
+#### base64-decode
+
+```scheme def
+(def (base64-decode (str   : :string)
+                    no-padding: (nopadding-ok? #f)
+                    urlsafe:    (urlsafe? #f))
+  => :u8vector)
+(def (base64-substring->u8vector (str   : :string)
+                                 (start : :fixnum)
+                                 (end   : :fixnum)
+                                 no-padding: (nopadding-ok? #f)
+                                 urlsafe:    (urlsafe? #f))
+  => :u8vector)
+```
+
+Returns a byte vector. The range form reads the half-open character
+interval `[start,end)`. The decoder accepts some noncanonical inputs.
+
+#### base64-decoded-length
+
+```scheme def
+(def (base64-decoded-length (str   : :string)
+                            (start : :fixnum := 0)
+                            (end   : :fixnum := (string-length str))
+                            padding: (padding? : :boolean := #t)
+                            urlsafe: (urlsafe? : :boolean := #f))
+  => (Maybe :fixnum))
 ```
 
 Validates only the half-open range `str[start,end)` and returns its exact decoded
@@ -41,3 +93,23 @@ unused bits, and stop at padding without checking the remaining input. Their
 `no-padding: #t` option permits omitted padding rather than forbidding padding.
 For strict decoding, validate the same range and modes before using the decoder;
 do not mutate the string between validation and decoding.
+
+#### base64-encode
+
+```scheme def
+(def (base64-encode (u8vect : :u8vector)
+                    width:   (width 0)
+                    padding: (padding? #t)
+                    urlsafe: (urlsafe? #f))
+  => :string)
+(def (subu8vector->base64-string (u8vect : :u8vector)
+                                 (start  : :fixnum)
+                                 (end    : :fixnum)
+                                 width:   (width 0)
+                                 padding: (padding? #t)
+                                 urlsafe: (urlsafe? #f))
+  => :string)
+```
+
+Returns a string. A positive width wraps the output. The range form
+encodes bytes from `start` up to but excluding `end`.

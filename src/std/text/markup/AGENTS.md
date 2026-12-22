@@ -1,7 +1,7 @@
 # The markup languages: notes for agents
 
 The top [AGENTS.md](../../../../AGENTS.md) and [src/std/AGENTS.md](../../AGENTS.md) apply too.
-[base/README.md](base/README.md) documents the hierarchy, the passes, the dialects of Markdown
+[base.md](base.md) documents the hierarchy, the passes, the dialects of Markdown
 and the renderer; read it first. The documentation site that uses these is in
 [doc/AGENTS.md](../../../../doc/AGENTS.md).
 

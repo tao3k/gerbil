@@ -1,33 +1,22 @@
 # Network Errors
 
+## Overview
+
 Import `:std/ensemble/network/error` for Network error types and internal
 classification helpers. The public `:std/ensemble/network` facade exports the
 exception classes, predicates and reason/code/cause accessors, not the implementation helpers.
 
-## Exports
+Distinguish a failure to establish a connection from a refusal to admit a
+stream on an established connection. A caller can use the error type to report
+which operation failed.
 
-| Export | Description |
-| --- | --- |
-| [`ResourceLimitExceeded`, `ResourceLimitExceeded?`](#resourcelimitexceeded) | Typed `IOError` subclass for exhausted network resources. |
-| [`AuthorizationFailure`, `AuthorizationFailure?`, `AuthorizationFailure-reason`](#authorizationfailure) | Credential or identity authorization failure with an optional reason code. |
-| [`AdmissionRefused`, `AdmissionRefused?`, `AdmissionRefused-reason`](#admissionrefused) | Explicit policy refusal, distinct from failed authorization. |
-| [`EstablishmentError`, `EstablishmentError?`, `EstablishmentError-code`, `EstablishmentError-cause`](#establishmenterror) | Source-classified setup failure with the original cause. |
-| [`EstablishmentTimeout`, `EstablishmentTimeout?`](#establishmenttimeout) | Setup deadline failure, also a `Timeout` and `EstablishmentError`. |
-| [`raise-resource-limit-exceeded`](#raise-resource-limit-exceeded) | Contextual raising macro for implementation modules. |
-| [`raise-establishment-error`](#raise-establishment-error) | Contextual setup-error raiser. |
-| [`raise-establishment-timeout`](#raise-establishment-timeout) | Contextual setup-timeout raiser. |
-| [`network-rejection-error`](#network-rejection-error) | Convert an explicit protocol rejection into an exception value. |
+```scheme
+(import :std/ensemble/network/error)
+```
 
-`AuthorizationFailure` also derives from the common Ensemble
-`AuthorizationError`. On an authenticated peer's refusal of an outgoing
-credential offer during connection or stream admission, the exception also
-satisfies `AuthorizationRequired?` and carries the target DID, protocol and
-minimum expiry. Certificate failures, local verification failures, resets and
-renewal failures stay outside that retry path. [Ensemble authorization](../auth.md)
+### Failure Contracts
 
-## Failure Contracts
-
-Throwing capacity boundaries use this exception for aggregate and pending
+Capacity checks raise `ResourceLimitExceeded` for aggregate and pending
 connections, election history, local stream admission and registry slots, control
 queues, protected renewal capacity, and exhausted stream/renewal ID namespaces.
 Existing local translations of peer `reason-limit` OPEN rejection, RESET, renewal
@@ -42,8 +31,7 @@ when the connector returns false. Exhaustion before any candidate uses the
 no-credentials reason. Local callback exceptions, including raised `#f`, propagate
 unchanged; only a callback's explicit false admission result becomes `AdmissionRefused`.
 
-Protocol rejections are classified as follows. Codes are the existing wire constants
-from `:std/ensemble/network/wire`; this change adds no wire values or negotiation.
+Protocol rejection codes come from the [wire protocol](wire.md).
 
 | Reason | Code | Exception |
 | --- | --- | --- |
@@ -71,17 +59,23 @@ For example, missing credentials may become available after an explicit refresh,
 whereas retrying an unchanged invalid proof is usually pointless. A peer's reported
 reason is a claim from that peer, not independent proof of its internal state.
 
-The exception does not imply that its object has closed. Ordinary local admission
+A resource limit does not imply that the object has closed. Ordinary local admission
 failure preserves existing work. Mandatory control overflow still closes the
 scheduler/connection with its original socket-first cleanup and retained ownership;
 its stored failure is now `ResourceLimitExceeded`. Arbitrary failures, including
 raised `#f`, retain their existing propagation and cleanup contracts.
 
-## Establishment Provenance
+`AuthorizationFailure` also derives from the common Ensemble
+`AuthorizationError`. On an authenticated peer's refusal of an outgoing
+credential offer during connection or stream admission, the exception also
+satisfies `AuthorizationRequired?` and carries the target DID, protocol and
+minimum expiry. Certificate failures, local verification failures, resets and
+renewal failures stay outside that retry path. [Ensemble authorization](../auth.md)
 
-The source now distinguishes known establishment failures without changing
-`Network.connect!` or `Connection.open-stream!` signatures. This prerequisite is
-verified by the focused [Host/Network test run](../host/implementation-notes.md#checkpoint-4-focused-verification-passed).
+### Establishment Provenance
+
+Use the error code and cause to distinguish failures during
+`Network.connect!` and `Connection.open-stream!`.
 
 | Code | Origin | Cause |
 | --- | --- | --- |
@@ -118,34 +112,35 @@ inspect `EstablishmentError-cause` instead. `Timeout?` continues matching setup
 timeouts. Generic `IOError?` also matches the new timeout subtype; this does not
 change the unrelated standard `Timeout` hierarchy or wire-rejection mapping.
 
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`AdmissionRefused`, `AdmissionRefused?`, `AdmissionRefused-reason`](#admissionrefused) | Explicit policy refusal, distinct from failed authorization. |
+| [`AuthorizationFailure`, `AuthorizationFailure?`, `AuthorizationFailure-reason`](#authorizationfailure) | Credential or identity authorization failure with an optional reason code. |
+| [`EstablishmentError`, `EstablishmentError?`, `EstablishmentError-code`, `EstablishmentError-cause`](#establishmenterror) | Source-classified setup failure with the original cause. |
+| [`EstablishmentTimeout`, `EstablishmentTimeout?`](#establishmenttimeout) | Setup deadline failure, also a `Timeout` and `EstablishmentError`. |
+| [`ResourceLimitExceeded`, `ResourceLimitExceeded?`](#resourcelimitexceeded) | Typed `IOError` subclass for exhausted network resources. |
+| [`raise-establishment-error`](#raise-establishment-error) | Contextual setup-error raiser. |
+| [`raise-establishment-timeout`](#raise-establishment-timeout) | Contextual setup-timeout raiser. |
+| [`raise-resource-limit-exceeded`](#raise-resource-limit-exceeded) | Contextual raising macro for implementation modules. |
+| [`network-rejection-error`](#network-rejection-error) | Convert an explicit protocol rejection into an exception value. |
+
 ## Reference
 
-### ResourceLimitExceeded
+### Types and templates
 
-`(ResourceLimitExceeded message where: context irritants: details)` constructs a
-transparent subclass of `IOError` using the standard `Error` constructor. It is
-recognized by `ResourceLimitExceeded?`, `IOError?` and `Error?`, but not `Closed?`.
-The standard message, context and irritant accessors apply. Existing `IOError?`
-handlers continue to catch resource failures.
+#### AdmissionRefused
 
-### raise-resource-limit-exceeded
-
-`(raise-resource-limit-exceeded where message irritant ...)` raises the exception
-with source context and the symbolic `where` followed by diagnostic irritants.
-The `where` argument is required, just as with `raise-io-error`. This helper is
-exported only by the internal error module, not the public network facade.
-
-### AuthorizationFailure
-
-`(AuthorizationFailure message reason: code where: context irritants: details)`
-
-An `IOError` subclass recognized by `AuthorizationFailure?`, but not by `Closed?`,
-`AdmissionRefused?` or `ResourceLimitExceeded?`. `AuthorizationFailure-reason` returns
-the retained reason as a fixnum, or `#f` when no wire reason applies (for example,
-TLS identity verification). The reason defaults to `#f`. Standard Error accessors
-retain the diagnostic message, context and irritants.
-
-### AdmissionRefused
+```scheme def
+(deferror-class (AdmissionRefused IOError)
+  ((reason :? :fixnum := #f))
+  #f
+  (lambda (self message
+                reason: (reason :? :fixnum := #f)
+                where: (where #f)
+                irritants: (irritants [])) ...))
+```
 
 `(AdmissionRefused message reason: code where: context irritants: details)`
 
@@ -155,19 +150,30 @@ to `#f` for manually constructed errors. Network's explicit local false-admissio
 results and peer refusals carry `reason-refused` (2). An application callback that
 raises its own exception is not converted into this type.
 
-### network-rejection-error
+#### AuthorizationFailure
 
-`(network-rejection-error where message reason [irritants]) => Error`
+```scheme def
+(deferror-class (AuthorizationFailure AuthorizationError IOError)
+  ((reason :? :fixnum := #f)))
+```
 
-Internal typed procedure accepting a context value, string message, fixnum wire
-reason and optional irritant list. Constructs, but does not raise, the exception
-selected by the table above. All resulting exceptions retain `reason:` and the
-numeric reason at the front of `Error-irritants`, followed by supplied irritants.
-Authorization/refusal errors also expose the dedicated reason accessor. Unknown
-reasons remain generic `IOError`. Never use this helper to replace a caught
-application exception; it is only for explicit rejection/status paths.
+`(AuthorizationFailure message reason: code where: context irritants: details)`
 
-### EstablishmentError
+An `IOError` subclass recognized by `AuthorizationFailure?`, but not by `Closed?`,
+`AdmissionRefused?` or `ResourceLimitExceeded?`. `AuthorizationFailure-reason` returns
+the retained reason as a fixnum, or `#f` when no wire reason applies (for example,
+TLS identity verification). The reason defaults to `#f`. Standard Error accessors
+retain the diagnostic message, context and irritants.
+
+#### EstablishmentError
+
+```scheme def
+(deferror-class (EstablishmentError IOError)
+  ((code : :symbol)
+   (cause : :t))
+  #f
+  (lambda (self message . args) ...))
+```
 
 `(EstablishmentError message where: context irritants: details)` constructs an
 `IOError` with symbol `code` and arbitrary `cause` slots. The message is required.
@@ -179,7 +185,13 @@ defaults to the symbol `unknown`, preserving the symbol slot contract; missing
 cause defaults to `#f`. These defaults do not imply transience.
 The public accessors are `EstablishmentError-code` and `EstablishmentError-cause`.
 
-### EstablishmentTimeout
+#### EstablishmentTimeout
+
+```scheme def
+(deferror-class (EstablishmentTimeout EstablishmentError Timeout) ()
+  #f
+  (lambda (self message . args) ...))
+```
 
 `(EstablishmentTimeout message where: context irritants: details)` uses the same
 message-first, contextual-irritant convention. It inherits both `EstablishmentError`
@@ -189,17 +201,70 @@ code `timeout` with cause `#f`. Direct constructions used for stored opening
 failures include the context symbol just like constructions through a raiser.
 A false cause is not an indication that the operation succeeded.
 
-### raise-establishment-error
+#### ResourceLimitExceeded
+
+```scheme def
+(deferror-class (ResourceLimitExceeded IOError) ())
+```
+
+`(ResourceLimitExceeded message where: context irritants: details)` constructs a
+transparent subclass of `IOError` using the standard `Error` constructor. It is
+recognized by `ResourceLimitExceeded?`, `IOError?` and `Error?`, but not `Closed?`.
+The standard message, context and irritant accessors apply. Existing `IOError?`
+handlers continue to catch resource failures.
+
+### Macros
+
+#### raise-establishment-error
+
+```scheme def
+(raise-establishment-error where code cause)
+```
 
 `(raise-establishment-error where code cause)` is defined with `defraise/context`.
 It supplies the bounded message `Network establishment failed`, source context,
 the contextual symbol, and named code/cause irritants. It does not decide retry
 policy. Exported by the error module, not the public facade.
 
-### raise-establishment-timeout
+#### raise-establishment-timeout
+
+```scheme def
+(raise-establishment-timeout where cause)
+```
 
 `(raise-establishment-timeout where cause)` is defined with `defraise/context`.
 It supplies `Network establishment timed out`, source context and named cause
 irritants. Use it only at an actual setup deadline or setup-IO timeout boundary,
 not in a catch around arbitrary context/callback work. Exported by the error
 module, not the public facade.
+
+#### raise-resource-limit-exceeded
+
+```scheme def
+(raise-resource-limit-exceeded where message irritants ...)
+```
+
+`(raise-resource-limit-exceeded where message irritant ...)` raises the exception
+with source context and the symbolic `where` followed by diagnostic irritants.
+The `where` argument is required, just as with `raise-io-error`. This helper is
+exported only by the internal error module, not the public network facade.
+
+### Procedures
+
+#### network-rejection-error
+
+```scheme def
+(def (network-rejection-error (where     : :t)
+                              (message   : :string)
+                              (reason    : :fixnum)
+                              (irritants : List := []))
+  => Error)
+```
+
+Internal typed procedure accepting a context value, string message, fixnum wire
+reason and optional irritant list. Constructs, but does not raise, the exception
+selected by the table above. All resulting exceptions retain `reason:` and the
+numeric reason at the front of `Error-irritants`, followed by supplied irritants.
+Authorization/refusal errors also expose the dedicated reason accessor. Unknown
+reasons remain generic `IOError`. Never use this helper to replace a caught
+application exception; it is only for explicit rejection/status paths.

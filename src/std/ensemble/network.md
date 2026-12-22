@@ -1,34 +1,16 @@
 # Ensemble Networks
 
+## Overview
+
 Import `:std/ensemble/network` for `new-network`, the public `Network`, `Connection`,
 `Stream` and `NetworkMonitor` interfaces, direction constants, and the
 `NetworkConfig`, `NetworkLimits`, `ConnectionLimits` and `StreamLimits` classes.
 The connection capability protocol constants are exported here as well.
 The facade deliberately does not re-export setup, socket, scheduler or owner records.
-The generated interface bindings (including the `@Connection` and `@Stream` forward
-aliases) and configuration constructors/accessors are included; internal renewal
-records and grant-installation helpers are not.
+It exports the interface bindings and configuration constructors and accessors.
+Renewal records and grant-installation helpers are private.
 
-## Exports
-
-| Export | Description |
-| --- | --- |
-| [`StreamInfo`](network/snapshot.md#streaminfo) | Readable stream metadata without IO handles. |
-| [`new-network`](#network-instance) | Construct a Network from a DID, context and monitor. |
-| [`Network`](network/interface.md#network) | Owning connection/listener interface. |
-| [`Connection`, `@Connection`](network/interface.md#connection) | Multiplexed peer connection. |
-| [`Stream`, `@Stream`](network/interface.md#stream) | Independently owned logical stream. |
-| [`NetworkMonitor`](network/interface.md#networkmonitor) | Advisory admission and lifecycle callbacks. |
-| [`DIRECTION-IN`, `DIRECTION-OUT`](network/interface.md) | Connection and stream direction constants. |
-| [`NetworkConfig`, `NetworkLimits`, `ConnectionLimits`, `StreamLimits`](network/config.md) | Timing and resource configuration classes. |
-| [`ResourceLimitExceeded`, `ResourceLimitExceeded?`](network/error.md#resourcelimitexceeded) | Resource exhaustion, a subclass of `IOError`. |
-| [`AuthorizationFailure`, `AuthorizationFailure?`, `AuthorizationFailure-reason`](network/error.md#authorizationfailure) | Credential/identity rejection with a retained reason. |
-| [`AdmissionRefused`, `AdmissionRefused?`, `AdmissionRefused-reason`](network/error.md#admissionrefused) | Explicit local or peer admission-policy refusal. |
-| [`EstablishmentError`, `EstablishmentError?`, `EstablishmentError-code`, `EstablishmentError-cause`](network/error.md#establishmenterror) | Setup failure origin and original cause, not a universal retry flag. |
-| [`EstablishmentTimeout`, `EstablishmentTimeout?`](network/error.md#establishmenttimeout) | Local setup timeout; also matches `Timeout?`. |
-| [`proto:/network/connect`, `proto:/network/connect/v0`](#connection-capability) | Connection capability protocol names. |
-
-## Interaction Guide
+### Interaction Guide
 
 New to the design? Start with the [sequence diagrams](network/interactions.md):
 
@@ -41,9 +23,9 @@ New to the design? Start with the [sequence diagrams](network/interactions.md):
 - [Gracefully closing a stream](network/interactions.md#gracefully-closing-a-stream):
   independent Writer half-closes, FIN, EOF and eventual retirement.
 
-## Construction
+### Construction
 
-### Connection Capability
+#### Connection Capability
 
 Use `proto:/network/connect` as the protocol argument when creating UCAN credentials
 for network connections. It currently refers to `proto:/network/connect/v0`, whose
@@ -52,7 +34,16 @@ current connection capability; the versioned name explicitly selects v0.
 Treat these shared strings as immutable. This capability version is independent
 of the transport's HELLO version.
 
-### Network Instance
+#### Network Instance
+
+```scheme def
+(def (new-network (host           : :string)
+                  (context        : CapabilityContext)
+                  (monitor        : NetworkMonitor)
+                  limits: (limits : NetworkLimits := (NetworkLimits))
+                  config: (config : NetworkConfig := (NetworkConfig)))
+  => Network)
+```
 
 `new-network(host, context, monitor, limits: (NetworkLimits), config: (NetworkConfig))`
 returns a concrete `Network` interface. The host DID, `CapabilityContext` and
@@ -80,16 +71,12 @@ reason. Local callback exceptions propagate unchanged. Operations on already-abo
 IO still raise `Closed`; wire-level rejection codes are unchanged. See
 [Network errors](network/error.md) for the complete classification and accessor contract.
 
-Known final connector transport failures now carry an `EstablishmentError` code
-and original cause; actual local setup timeouts use `EstablishmentTimeout`.
-Context/callback failures and peer-reported timeouts are not inferred to be local
-setup failures. This verified prerequisite preserves method signatures and
-Network's fallback policy; see the [Host verification record](host/implementation-notes.md#checkpoint-4-focused-verification-passed).
-See
-[establishment provenance](network/error.md#establishment-provenance) for the
-intentional change from catching a raw transport exception to inspecting its cause.
+When transport setup fails, inspect the `EstablishmentError` code and
+original cause. A local setup timeout raises `EstablishmentTimeout`. Peer
+timeouts and errors in the caller's context or callbacks are distinct from
+local setup failures. See [establishment errors](network/error.md#establishment-provenance).
 
-## Public Methods
+### Public Methods
 
 | Interface | Operations |
 | --- | --- |
@@ -122,7 +109,7 @@ over `ttl:`; explicit false means omitted. Both arguments retain their public ty
 contracts even when one takes precedence. A stream's authorized expiration is
 independent of the connection's lease; opening a stream never renews its connection.
 
-## Lease Policies
+### Lease Policies
 
 `Network.connect!` accepts `lease: 'renewable` to maintain finite credential-backed
 leases without an application-requested final expiration. `#f` retains fixed/default
@@ -176,56 +163,7 @@ connection capability protocol remains `/network/connect/v0`. See the
 [renewal runtime](network/renewal.md#current-implementation) for protocol, timing,
 bounded resource ownership and precommit/postcommit failure rules.
 
-## Integration Status
-
-Public Unix/TLS networks, authorized multiplexed streams, explicit connection renewal,
-dual-endpoint automatic policy, linked-stream renewal and delegated credential refresh
-are implemented. They are not contract-only or codec-only placeholders.
-
-The final-coverage baseline `15f010bf` records a successful eight-core stdlib build,
-44 focused renewal cases (23 protocol, 12 policy, 9 limits), and a passing 41-module
-regression. The [main-owned current checkpoint](network/implementation-notes.md#current-checkpoint)
-is authoritative for commands, revision scope, failures and final-acceptance results,
-including the separate retained-resource and bounded mixed-load work. This
-documentation audit checks source contracts; it does not rerun that verification or
-claim final acceptance on its own.
-
-The subsequent [final acceptance workload and resource audit](network/acceptance.md)
-cover retained public views after joined shutdown, a verifier that outlives service,
-and bounded renewal/stream churn under backpressure on Unix and TLS. Consult the
-current checkpoint for its exact results and sign-off status.
-
-### Historical Checkpoints
-
-The following records earlier integration/removal milestones, not current feature
-limitations or current suite counts.
-
-The public integration suite is `network/network-api-test.ss`, with focused OPEN
-ownership coverage in `network/connection-opening-test.ss`. Earlier case counts
-and regression results describe historical revisions, not verification of the
-latest API/recovery removal. Before that withdrawal, main verification passed all 11 public
-network API and 12 OPEN ownership cases, the 8-core stdlib build and the broad
-33-module network/UCAN/shared-IO regression. The regression excludes
-`std/sync/threads-test` and `std/sync/rwlock-test`, unchanged at that checkpoint.
-A formatting-only rebuild and all 23 public
-API/OPEN cases passed again. Exact commands and revision scope are recorded in the
-[main-owned implementation handoff](network/implementation-notes.md). That milestone
-did not include renewal or claim a fix for the native thread-as-PC crash.
-These older results do not verify the later removal. Main has now verified that
-revision: the 8-core `make stdlib` full transitive stdlib rebuild after `std/error`
-changed passed, without a core/full Gambit build. All 54 focused cases passed
-(RWLock 3, framed 16, transport 20, native Reader 15). The revised 33-module command
-passed all network, UCAN and supporting IO tests, replacing deleted `std/error-test`
-with cooperative `std/sync/rwlock-test` and excluding the shared `std/sync/threads-test`
-intentional-termination suite. Main found no `Interrupt` references in `src/**/*.ss`
-and no export through `build/lib` introspection. Static review found no normal-cleanup
-regressions or missed asynchronous-only overhead; CV ownership guards still handle
-ordinary timeout after mutex release, and release/notification flags protect ordinary
-errors. Native SSL lifetime cleanup and Reader minimum/EOF fixes remain. Main's
-handoff is authoritative for commands/revision scope; any final formatting-only
-rebuild is a separate checkpoint for main to document, not yet claimed complete here.
-
-## Callbacks And Shutdown
+### Callbacks And Shutdown
 
 Callbacks run promptly outside owner/connection locks. Connection-open completes
 before activation and framed admission; it is not a readiness notification. Its
@@ -270,17 +208,25 @@ current context, encoder or callback call without unsafe preemption, then observ
 cancellation. Quotas and ownership remain held until work, cleanup and eligible
 callbacks actually finish, even if a waiting caller has already returned.
 
-Constructor and callback failures, including failures after normal callback return,
-still require cleanup and eligible callback pairing. Synchronous source-private
-fault injection is the test policy. vyzo explicitly withdrew the `Interrupt` API
-and asynchronous raising-recovery machinery, not deprecated it or retained a fallback.
-Arbitrary external thread interruption and forced termination remain unsupported.
-See the [withdrawal](network/design-notes.md#agreed-interrupt-api-withdrawal-2026-09-12).
+The network performs cleanup and pairs eligible callbacks even if a constructor
+fails or a callback raises. Forced thread termination and external interruption
+can bypass these guarantees.
 
-All network test source is now free of `thread-interrupt!` and `thread-terminate!`.
-Production network code never calls `thread-interrupt!`; the new explicit retry
-wrappers in stage-handler/completion/join paths were removed first. The remaining
-`Interrupt` catches and abort/release/wake/native-close retries are now removed too.
-Normal ownership cleanup, SSL lifetime cleanup and the shared Reader minimum-read
-fix are preserved. Preexisting debugger/profiler/REPL interrupt primitives are outside
-this withdrawal's scope.
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`StreamInfo`](network/snapshot.md#streaminfo) | Readable stream metadata without IO handles. |
+| [`new-network`](#network-instance) | Construct a Network from a DID, context and monitor. |
+| [`Network`](network/interface.md#network) | Owning connection/listener interface. |
+| [`Connection`](network/interface.md#connection) | Multiplexed peer connection. |
+| [`Stream`](network/interface.md#stream) | Independently owned logical stream. |
+| [`NetworkMonitor`](network/interface.md#networkmonitor) | Advisory admission and lifecycle callbacks. |
+| [`DIRECTION-IN`, `DIRECTION-OUT`](network/interface.md) | Connection and stream direction constants. |
+| [`NetworkConfig`, `NetworkLimits`, `ConnectionLimits`, `StreamLimits`](network/config.md) | Timing and resource configuration classes. |
+| [`ResourceLimitExceeded`, `ResourceLimitExceeded?`](network/error.md#resourcelimitexceeded) | Resource exhaustion, a subclass of `IOError`. |
+| [`AuthorizationFailure`, `AuthorizationFailure?`, `AuthorizationFailure-reason`](network/error.md#authorizationfailure) | Credential/identity rejection with a retained reason. |
+| [`AdmissionRefused`, `AdmissionRefused?`, `AdmissionRefused-reason`](network/error.md#admissionrefused) | Explicit local or peer admission-policy refusal. |
+| [`EstablishmentError`, `EstablishmentError?`, `EstablishmentError-code`, `EstablishmentError-cause`](network/error.md#establishmenterror) | Setup failure origin and original cause, not a universal retry flag. |
+| [`EstablishmentTimeout`, `EstablishmentTimeout?`](network/error.md#establishmenttimeout) | Local setup timeout; also matches `Timeout?`. |
+| [`proto:/network/connect`, `proto:/network/connect/v0`](#connection-capability) | Connection capability protocol names. |

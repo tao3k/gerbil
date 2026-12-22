@@ -12,9 +12,10 @@ import path from 'path';
 const src = path.resolve(import.meta.dirname, '../../..');
 const std = path.join(src, 'std');
 
-// These need what JavaScript doesn't have here, such as processes for openssl, or aren't ported
-const SKIP = new RegExp('^(ffi|make|shell|os/(?!socket)|db/postgresql|net/(ssl|smtp|repl)|' +
-  'ensemble/(network/tls|keystore/persistent))\\b');
+// These need what JavaScript doesn't have here, such as processes for openssl, or aren't ported.
+// djot-test takes over 6 minutes, and djot/conformance-test covers the parser.
+const SKIP = new RegExp('^(ffi|interactive-test|make|shell|os/(?!socket)|db/postgresql|net/(ssl|smtp|repl)|' +
+  'ensemble/(network/tls|keystore/persistent)|text/markup/djot-test)\\b');
 
 // The tests that fail, and why
 const KNOWN = {
@@ -59,8 +60,7 @@ const SLOW = {
   'ensemble/network/connection-transport-test': 400,
   'ensemble/network/network-api-test': 400,
   'ensemble/network/renewal-protocol-test': 400,
-  'ensemble/network/renewal-test': 400,
-  'text/markup/djot-test': 400
+  'ensemble/network/renewal-test': 400
 };
 
 // the files that tests read or include, apart from modules of the library

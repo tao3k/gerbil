@@ -3,6 +3,14 @@
 `:std/shell` lets us write command arguments as literal words and use
 Gerbil expressions where we need values.
 
+Use `$` when a failed command should stop the surrounding computation. Use
+`$!` when the exit status itself answers a question, as with a command that
+tests whether two files differ.
+
+```scheme
+(import :std/shell)
+```
+
 ## Exports
 
 | Form | Purpose |
@@ -10,11 +18,17 @@ Gerbil expressions where we need values.
 | [`$`](#command-invocation) | Run a command or pipeline and raise on a failing stage. |
 | [`$!`](#exit-status) | Run the same command or pipeline and return its integer status. |
 
-## Command invocation
+## Reference
+
+### Macros
+
+#### $ {#command-invocation}
+
+```scheme def
+($ command arg ...)
+```
 
 ```scheme
-(import :std/shell)
-
 (def id "journal-db-55432-postgres")
 (def options ["-X" "-d" "blog"])
 ($ podman exec ,id psql ,@options -c "SELECT count(*) FROM posts")
@@ -29,7 +43,7 @@ zero arguments. The program name can also be a comma expression.
 Each word goes through `to-string`, so a number or an object implementing
 `Stringer` can supply an argument. Quote words whose **spelling** matters,
 such as `"007"`, since Gerbil reads an unquoted number before expanding
-the command. [Stringer](string/stringer.ss)
+the command. [Stringer](string/stringer.md)
 
 Use `::` between commands to stream stdout into the next command’s stdin.
 All stages run concurrently. Each stage has its own stderr.
@@ -68,7 +82,11 @@ socket must arrange its own way to finish that wait.
 If forwarding is already blocked writing to the caller's output or error port,
 the pipeline waits for that write to finish before propagating a handler exception.
 
-## Exit status
+#### $! {#exit-status}
+
+```scheme def
+($! command arg ...)
+```
 
 `$` raises a process error if any stage fails. `$!` returns zero on success
 or the status of the first failing stage in pipeline order. A normal exit

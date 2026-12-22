@@ -1,12 +1,22 @@
 # Listener Lifecycle
 
+## Overview
+
 `listener.ss` is an internal transport-lifecycle module for the network owner.
 It uses only high-level `:std/io` socket operations. It does not authorize peers,
 perform TLS or application handshakes, implement pending limits, or publish
 connections. Its types and helper exports must not be re-exported by the public
 network facade.
 
-## Construction
+Follow `listener-thread` for the accept loop and `ListenerMonitor` for the
+handoff of an accepted socket. A socket at that point still has to go through
+the connection handshake.
+
+```scheme
+(import :std/ensemble/network/listener)
+```
+
+### Construction
 
 `make-listener(owner, address)` calls `stream-listen`, which resolves DNS addresses
 and dispatches internet and Unix endpoints. It retains the actual socket address
@@ -49,7 +59,7 @@ The socket and sidecar paths must stay under listener ownership; callers must no
 rename or replace them externally. Filesystem errors propagate normally, and
 non-socket paths are never treated as stale sockets.
 
-## Listener Monitor
+### Listener Monitor
 
 `ListenerMonitor` has two methods, called without the listener mutex:
 
@@ -73,7 +83,7 @@ passing it to the network handshake driver. Both TLS and application handshake
 must use the pending attempt's fixed deadline. An owner at capacity or already
 closed returns false rather than creating unbounded pending work.
 
-## Shutdown And Errors
+### Shutdown And Errors
 
 `listener-close!` atomically marks closed on the first call, closes the server
 socket to interrupt accept, and joins the worker outside the mutex. Close ignores
@@ -94,12 +104,107 @@ through the one `/ensemble/network` logger with address context and
 are inspected to infer a recoverable cause. Cleanup still attempts socket close,
 pathname cleanup, lock release, and owner notification if an earlier action raises.
 
-## Tests
+## Exports
 
-`./build.sh test std/ensemble/network/listener-test.ss` exercises real DNS/TCP and
-Unix sockets, byte handoff, refusal, close/join, transferred socket ownership,
-self-close, notification ordering, lock contention before and after binding,
-sidecar persistence, stale-socket recovery, non-socket preservation, and lock
-release after failure. Stale recovery is tested by closing a raw socket and its
-lock handle without unlinking the pathname, not by killing a process. The suite
-does not simulate peer election or claim a complete network constructor.
+| Binding | Purpose |
+| --- | --- |
+| [`Listener`](#listener) | Track a managed listening socket. |
+| [`ListenerMonitor`](#listenermonitor) | Receive accepted sockets and closure notifications. |
+| [`listener-close!`](#listener-close) | Initiate listener shutdown. |
+| [`listener-closed?`](#listener-closed) | Inspect the shutdown state. |
+| [`listener-remove-socket!`](#listener-remove-socket) | Remove the listener socket. |
+| [`listener-thread`](#listener-thread) | Run the accept loop. |
+| [`listener-unlink!`](#listener-unlink) | Remove the listener link. |
+| [`make-listener`](#make-listener) | Construct a listener. |
+
+## Reference
+
+### Types and templates
+
+#### Listener
+
+```scheme def
+(defclass Listener
+  ((owner   :  ListenerMonitor)
+   (socket  :  ServerSocket)
+   (address :  Address)
+   (path    :? :string := #f)
+   (lock    :? Closer := #f)
+   (mutex   :  :mutex := (make-mutex 'network-listener))
+   (closed? :  :boolean := #f)
+   (worker  :? :thread := #f))
+  final: #t)
+```
+
+Track a managed listening socket.
+
+#### ListenerMonitor
+
+```scheme def
+(interface ListenerMonitor
+  (accept! (listener : Listener)
+            (socket   : StreamSocket)
+            (claim!   : :procedure))
+  => :boolean
+  (closed! (listener : Listener))
+  => :void)
+```
+
+Receive accepted sockets and closure notifications.
+
+### Procedures
+
+#### listener-close!
+
+```scheme def
+(def (listener-close! (self : Listener))
+  => :void)
+```
+
+Initiate listener shutdown.
+
+#### listener-closed?
+
+```scheme def
+(def (listener-closed? (self : Listener))
+  => :boolean)
+```
+
+Inspect the shutdown state.
+
+#### listener-remove-socket!
+
+```scheme def
+(def (listener-remove-socket! (path : :string))
+  => :void)
+```
+
+Remove the listener socket.
+
+#### listener-thread
+
+```scheme def
+(def (listener-thread (self : Listener))
+  => :void)
+```
+
+Run the accept loop.
+
+#### listener-unlink!
+
+```scheme def
+(def (listener-unlink! (self : Listener))
+  => :void)
+```
+
+Remove the listener link.
+
+#### make-listener
+
+```scheme def
+(def (make-listener (owner   : ListenerMonitor)
+                    (address : Address))
+  => Listener)
+```
+
+Construct a listener.

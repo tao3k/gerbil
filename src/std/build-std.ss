@@ -5,4 +5,6 @@
 (import "build-config" "make")
 (include "build-spec.ss")
 
-(def (build . args) (apply make (apply build-spec args) args))
+;; Release the expanded stdlib before starting the compiler workers.
+(def (build . args)
+  (apply make (apply build-spec args) dependency-processes: #t args))

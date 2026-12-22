@@ -1,30 +1,27 @@
 # Data transfers
 
+## Overview
+
 `:std/ensemble/svc/proto/data` provides capability-scoped, one-shot uploads and downloads over
 Host application streams, with optional incremental zlib compression.
 
 It does not own storage, choose filesystem roots, install modules, or rotate logs.
 The service receiving an operation determines which of its resources it exposes.
 
-## Exports
+A service can arrange a transfer in a small request and move the contents on a
+separate stream. This keeps large payloads out of actor messages and lets the
+service choose where the bytes go.
 
-| Export | Description |
-| --- | --- |
-| [DataTransfer](#datatransfer) | Serializable stream protocol, capability token, and encoding. |
-| [serve-data!](#serve-data) | Publish a one-shot download and transfer ownership of its source. |
-| [open-data-reader](#open-data-reader) | Open a download and return its owning Reader. |
-| [DataReceiver](#datareceiver) | Local upload destination with commit and cleanup. |
-| [publish-data!](#publish-data) | Publish an owning one-shot StreamHandler. |
-| [new-download-handler](#new-download-handler) | Construct a source-owning download handler. |
-| [new-upload-handler](#new-upload-handler) | Construct a receiver-owning upload handler. |
-| [send-data!](#send-data) | Upload a borrowed Reader and await publication confirmation. |
+```scheme
+(import :std/ensemble/svc/proto/data)
+```
 
 Use actor messages for bounded control requests and existing Host application
 streams for bulk data. Transfer workers own their streams and file handles and
 release them on success, failure, cancellation, or service shutdown. Do not buffer
 whole files in actor messages or build a second stream transport.
 
-## Download handshake
+### Download handshake
 
 1. The client requests data from the owning service through its actor protocol.
 2. The service authorizes the request, prepares the transfer, and registers a
@@ -59,7 +56,7 @@ a removal notification. Expiration or cancellation releases an unclaimed transfe
 Clients need not issue a removal request. A failed consumed transfer requires a
 new request.
 
-## Stream encoding
+### Stream encoding
 
 Host application streams are not compressed by default. The actor-message transport
 adds zlib explicitly; data transfers can likewise reuse `:std/encoding/zlib`'s
@@ -71,7 +68,7 @@ Services can negotiate accepted encodings in their request protocol. Use zlib fo
 compressible payloads and plain transfer for already-compressed artifacts such as
 rotated logs. Compression is per transfer and incremental; no whole-file buffering.
 
-## Ownership and completion
+### Ownership and completion
 
 The `DataTransfer` response contains `protocol`, `token`, `encoding`, and `live`.
 The client already knows the server Host DID from its service request;
@@ -110,7 +107,7 @@ search-result representation belong to their owning service protocol. A known
 payload length may be supplied as resource metadata and checked by the client;
 it describes decoded bytes when transfer compression is used.
 
-## Upload completion
+### Upload completion
 
 FS exposes uploads through `put-file`. The ticket uses the same one-shot admission,
 client-bound grant, and finite expiration as downloads. The client calls `send-data!`
@@ -142,9 +139,50 @@ Range/resume and multiple-file representation remain outside this protocol. Reso
 selection, permissions, upload size policy, and filesystem publication belong to the
 owning service. Logger's `get-log` continues to use the download helper unchanged.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`DataReceiver`](#datareceiver) | Local upload destination with commit and cleanup. |
+| [`DataTransfer`](#datatransfer) | Serializable stream protocol, capability token, and encoding. |
+| [`new-download-handler`](#new-download-handler) | Construct a source-owning download handler. |
+| [`new-upload-handler`](#new-upload-handler) | Construct a receiver-owning upload handler. |
+| [`open-data-reader`](#open-data-reader) | Open a download and return its owning Reader. |
+| [`publish-data!`](#publish-data) | Publish an owning one-shot StreamHandler. |
+| [`send-data!`](#send-data) | Upload a borrowed Reader and await publication confirmation. |
+| [`serve-data!`](#serve-data) | Publish a one-shot download and transfer ownership of its source. |
+
 ## Reference
 
-### DataTransfer
+### Types and templates
+
+#### DataReceiver
+
+```scheme def
+(interface (DataReceiver Closer)
+  (writer)
+  => Writer
+  (commit!)
+  => :void)
+```
+
+Local interface extending Closer. `writer()` returns the borrowed destination
+Writer; `commit!()` publishes it after the handler has closed that Writer. `close()`
+closes any remaining resources and discards unpublished data. Implement Closer
+separately so downcasting works. Commit must complete synchronously; exceptions
+prevent the success response. No serialization or remote authority is attached to
+this local interface.
+
+#### DataTransfer
+
+```scheme def
+(defclass DataTransfer
+  ((protocol :  :string)
+   (token    :  Token)
+   (encoding :~ (one-of none zlib) := 'none)
+   (live     :  :boolean := #f))
+  final: #t)
+```
 
 Ordinary serializable object with `defobject-untaint`:
 
@@ -158,9 +196,96 @@ Ordinary serializable object with `defobject-untaint`:
 Treat issued tickets and their tokens as immutable. Possession of the protocol name
 does not confer access; Host performs normal UCAN authorization on stream admission.
 
-### serve-data!
+### Procedures
 
-`(serve-data! host client source expire encoding: 'none) -> DataTransfer`
+#### new-download-handler
+
+```scheme def
+(def (new-download-handler (source : Reader)
+                            encoding: (encoding :~ (one-of none zlib) := 'none))
+  => StreamHandler)
+```
+
+Constructs a handler owning the source Reader. Publish it, or invoke `on-remove`
+to release it. `serve-data!` combines this constructor with `publish-data!`.
+
+#### new-upload-handler
+
+```scheme def
+(def (new-upload-handler (receiver : DataReceiver)
+                          (size     :~ nonnegative-integer? :- :integer)
+                          encoding: (encoding :~ (one-of none zlib) := 'none))
+  => StreamHandler)
+```
+
+Constructs a handler owning a DataReceiver. `size` is an exact nonnegative integer,
+measured in decoded bytes; zero means an empty payload. Encoding is `none` or `zlib`.
+Publish the handler, or invoke `on-remove` to release the receiver.
+
+#### open-data-reader
+
+```scheme def
+(def (open-data-reader (host     : Host)
+                       (server   : :string)
+                       (transfer : DataTransfer))
+  => Reader)
+```
+
+`host` is the client Host, `server` the serving Host DID, and `transfer` a DataTransfer.
+Host resolves/connects to the server and uses the supplied grant for the finite
+stream. The returned Reader yields decoded bytes and must be closed by its owner.
+For ordinary downloads the helper closes the request direction immediately. Live
+transfers leave it open, letting the serving handler detect reader closure through
+its own read direction, even while no records are being produced.
+Opening failure cleans up any opened stream. Expired, consumed, or unauthorized
+tickets fail through the existing Host/Network errors; no automatic replay occurs.
+
+#### publish-data!
+
+```scheme def
+(def (publish-data! (host    : Host)
+                    (client  : :string)
+                    (handler : StreamHandler)
+                    (expire  : :integer)
+                    encoding: (encoding :~ (one-of none zlib) := 'none)
+                    live: (live : :boolean := #f))
+  => DataTransfer)
+```
+
+Takes ownership of a StreamHandler on entry. Registers it with the existing random
+protocol, exact expiration, client grant, and one-shot admission. Registration failure
+calls `on-remove`; successful publication leaves callback ownership with Host.
+`encoding` describes the handler's body encoding and must agree with its construction.
+`live: #t` marks a subscription whose request direction must remain open until the
+client closes its reader. The handler owns that direction and its cancellation logic.
+This procedure lets a service insert its ownership wrapper without reproducing
+nonce generation, grant issuance, or registration rollback.
+
+#### send-data!
+
+```scheme def
+(def (send-data! (host     : Host)
+                 (server   : :string)
+                 (transfer : DataTransfer)
+                 (source   : Reader))
+  => :void)
+```
+
+Opens the ticket's finite stream, sends bytes from the borrowed Reader, finishes
+the writer (including compression), and waits for the upload completion response.
+Always closes the stream. Source failures abort before compressor cleanup so they
+cannot masquerade as successful uploads. The source remains owned by the caller.
+
+#### serve-data!
+
+```scheme def
+(def (serve-data! (host     : Host)
+                  (client   : :string)
+                  (source   : Reader)
+                  (expire   : :integer)
+                  encoding: (encoding :~ (one-of none zlib) := 'none))
+  => DataTransfer)
+```
 
 `host` is the serving Host, `client` its authorized caller's canonical DID, and
 `source` a Reader. `expire` is a future exact Unix expiration, used for both the
@@ -176,63 +301,3 @@ Registration rejects a collision instead of replacing another handler.
 
 The expiration also bounds the active stream's authority; it is not merely a
 deadline for claiming the ticket. Choose it to allow the intended transfer duration.
-
-### open-data-reader
-
-`(open-data-reader host server transfer) -> Reader`
-
-`host` is the client Host, `server` the serving Host DID, and `transfer` a DataTransfer.
-Host resolves/connects to the server and uses the supplied grant for the finite
-stream. The returned Reader yields decoded bytes and must be closed by its owner.
-For ordinary downloads the helper closes the request direction immediately. Live
-transfers leave it open, letting the serving handler detect reader closure through
-its own read direction, even while no records are being produced.
-Opening failure cleans up any opened stream. Expired, consumed, or unauthorized
-tickets fail through the existing Host/Network errors; no automatic replay occurs.
-
-
-### DataReceiver
-
-Local interface extending Closer. `writer()` returns the borrowed destination
-Writer; `commit!()` publishes it after the handler has closed that Writer. `close()`
-closes any remaining resources and discards unpublished data. Implement Closer
-separately so downcasting works. Commit must complete synchronously; exceptions
-prevent the success response. No serialization or remote authority is attached to
-this local interface.
-
-### publish-data!
-
-`(publish-data! host client handler expire encoding: 'none live: #f) => DataTransfer`
-
-Takes ownership of a StreamHandler on entry. Registers it with the existing random
-protocol, exact expiration, client grant, and one-shot admission. Registration failure
-calls `on-remove`; successful publication leaves callback ownership with Host.
-`encoding` describes the handler's body encoding and must agree with its construction.
-`live: #t` marks a subscription whose request direction must remain open until the
-client closes its reader. The handler owns that direction and its cancellation logic.
-This procedure lets a service insert its ownership wrapper without reproducing
-nonce generation, grant issuance, or registration rollback.
-
-### new-download-handler
-
-`(new-download-handler source encoding: 'none) => StreamHandler`
-
-Constructs a handler owning the source Reader. Publish it, or invoke `on-remove`
-to release it. `serve-data!` combines this constructor with `publish-data!`.
-
-### new-upload-handler
-
-`(new-upload-handler receiver size encoding: 'none) => StreamHandler`
-
-Constructs a handler owning a DataReceiver. `size` is an exact nonnegative integer,
-measured in decoded bytes; zero means an empty payload. Encoding is `none` or `zlib`.
-Publish the handler, or invoke `on-remove` to release the receiver.
-
-### send-data!
-
-`(send-data! host server transfer source) => void`
-
-Opens the ticket's finite stream, sends bytes from the borrowed Reader, finishes
-the writer (including compression), and waits for the upload completion response.
-Always closes the stream. Source failures abort before compressor cleanup so they
-cannot masquerade as successful uploads. The source remains owned by the caller.

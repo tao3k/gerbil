@@ -1,5 +1,7 @@
 # Connection Admission And Scheduling
 
+## Overview
+
 `connection.ss` implements the public `Connection` interface as `NetworkConnection`,
 with real OPEN/OPEN-ACCEPT/OPEN-REJECT admission and concrete public streams. It also
 preserves the private, caller-serialized `ConnectionScheduler` and preaccepted
@@ -17,19 +19,15 @@ reauthorization. It enforces the **last installed authenticated leases**, not a 
 sentinel or an expiration recomputed from activity. See [Renewal Scope](#renewal-scope)
 and [renewal.md](renewal.md#current-implementation) for the current protocol and ownership.
 
-Cancellation follows the later
-[cooperative decision](design-notes.md#agreed-cooperative-network-cancellation-2026-09-12):
-close/abort and pending cancellation publish state under the associated mutex and
-notify its CVs while holding that mutex. Socket close interrupts IO structurally
-before joins, never by production `thread-interrupt!` injection. vyzo subsequently
-withdrew the `Interrupt` API and asynchronous raising-recovery machinery, not merely
-deprecated it. The remaining network catches and abort/release/wake/native-close
-retries are removed. Normal socket-first cleanup and ended-borrow release continue;
-SSL lifetime cleanup and the shared Reader minimum-read fix are unchanged.
-Main has verified this removal with the transitive stdlib rebuild, 54 focused cases
-and revised 33-module regression described under Tests; earlier checkpoints remain historical.
+Cancellation is cooperative. Close, abort and pending cancellation update
+state and signal waiting threads while holding the associated mutex. The
+owner closes the socket to unblock I/O before joining workers.
 
-## Public Connection
+```scheme
+(import :std/ensemble/network/connection)
+```
+
+### Public Connection
 
 `NetworkConnection` caches its `Connection` view in `this` and retains its owning
 Network, monitor, handshake candidate, configuration/limits and parent. Configuration,
@@ -44,7 +42,7 @@ Its implementation fields are not public mutation or lifecycle controls.
 | `set-input-timeout!`, `set-output-timeout!` | Set the shared transport's `IOTimeout` policy, not stream application timeouts or authorization. Before activation, retain the policy for installation. |
 | `close` | Stop admission and abort owned IO without joining callbacks/workers. Idempotent and callback-safe; it is not blocking Network shutdown. |
 
-### Activation And Metadata
+#### Activation And Metadata
 
 | Internal helper | Contract |
 | --- | --- |
@@ -80,7 +78,7 @@ and last installed expiration remain available after close without querying the
 closed socket. Valid live operations on a closed parent raise its retained failure.
 There is no public expiration setter.
 
-## Bounded Stream Admission
+### Bounded Stream Admission
 
 Each `ConnectionOpening` owns one total-stream slot from preparation through final
 retirement. `ConnectionLimits.pending-streams` (default 16) is an additional
@@ -154,7 +152,7 @@ captured target while still awaiting selection or ACCEPT. It cannot restart the
 opening deadline or bypass selected-grant coverage and expiration checks; installed
 IO authority takes precedence as soon as that IO exists.
 
-### OPEN Encoding Ownership
+#### OPEN Encoding Ownership
 
 After issuing local tokens, the worker measures the fixed OPEN fields plus an empty
 bundle using `frame-payload-size`. Before producing retained wire blobs it reserves
@@ -189,7 +187,7 @@ Opening-owned replies use the same payload measurement before control reservatio
 Neither admission workers nor the writer create a second selected-frame backlog;
 DATA continues to borrow its ring slice without a concatenated frame copy.
 
-### IDs And Acceptance
+#### IDs And Acceptance
 
 The physical initiator owns odd IDs and the responder even IDs. Local OPEN stays
 at placeholder ID zero through asynchronous preparation. **Writer selection**
@@ -223,7 +221,7 @@ ends on success only after the local open callback and the applicable acceptance
 completion (validated receipt for the opener, output release for the recipient).
 The total slot and any outstanding control/transport ownership remain separate.
 
-### Callbacks And Retirement
+#### Callbacks And Retirement
 
 `allow-stream?` runs locally before outgoing OPEN preparation/commit, and remotely
 after credential validation before acceptance. It is advisory, not a reservation.
@@ -259,8 +257,7 @@ actually finishes. Credential/admission workers finish their current context,
 encoder or callback call without unsafe preemption, then check cancellation before
 further publication. Quotas and ownership stay charged until work, cleanup and
 eligible notifications finish. Deadlines do not provide hard real-time shutdown.
-No early public waiter-cancel API is added: public callers use existing deadlines
-and global close; source-private tests exercise internal pending cancellation.
+Callers can bound a wait with a deadline or close the network.
 
 Service and local pre-admission calls reap completed workers: snapshot under the
 parent mutex, join outside it, then recheck identity and ownership under the mutex.
@@ -282,7 +279,7 @@ closing network. Dispatch to an application thread and return from the callback;
 the new thread does not inherit the marker. Callback-safe object close does not promise nonblocking lock
 acquisition or reclaim a still-running worker's reservation.
 
-### Failure Scope
+#### Failure Scope
 
 Envelope errors are always connection-fatal. Malformed decoded outer payloads and
 impossible **live protocol state** are also fatal: wrong/repeated/decreasing peer
@@ -310,7 +307,7 @@ observation at a public call or worker gate still requires native socket close a
 sibling abort; setting closed flags alone is not cleanup. First-failure identity,
 including false values, and distinct cleanup failures retain the parent rules below.
 
-## Private Scheduler Ownership
+### Private Scheduler Ownership
 
 `make-connection-scheduler(limits, peer-data, peer-control)` takes immutable local
 `ConnectionLimits` and the authenticated peer's positive u32 payload advertisements.
@@ -333,7 +330,7 @@ observations, not a mutation API. Use the appropriate
 owner transitions rather than constructing work records or modifying their state.
 The public contract is the interface, not these implementation exports.
 
-## Shared Parent
+### Shared Parent
 
 `make-connection-parent(limits, peer-data, peer-control)` creates its own scheduler,
 operation mutex and shared `StreamWake`, and starts one named joinable service
@@ -368,7 +365,7 @@ with the running parent. Observe mutable fields under the parent operation mutex
 | `connection-parent-close!(parent, [failure])` | Stop admission/selection, close the owned socket outside all parent/stream/wake locks, then wake service/output and cancel/abort registered streams and public openings, including unregistered IO. Does not release borrowed or worker-staged work or join threads. Default failure is Closed; the first stored failure is preserved even when false. |
 | `connection-parent-join!(parent, [timeout, timeout-value])` | Join service, reader and writer, skipping the caller. One absolute deadline covers both worker-snapshot mutex acquisition and all these joins. A timeout returns the explicit timeout value, or raises `Timeout` when omitted. A terminated worker's original failure is retained while joining the others; join-operation failures escape. Call outside all locks, normally after close. Public admission/notification and renewal workers are additionally joined by `connection-shutdown!`. No externally injected thread-interruption recovery is promised. |
 
-### Established Socket Handoff
+#### Established Socket Handoff
 
 The attachment API is trusted internal integration, not an authentication API. The
 caller must finish **all CONFIRM obligations**, validate the selected credentials,
@@ -418,7 +415,7 @@ attachment is complete. Attachment is permanent, even after explicit removal; do
 not recycle IO into another parent. The leaf has no reference back to the parent.
 The contract does not promise safety under arbitrary external thread interruption.
 
-### Private Framed Startup
+#### Private Framed Startup
 
 Without a public admission owner, `connection-parent-start!` remains a **trusted,
 quiescent preaccepted setup boundary**. It does not prove authorization or exchange
@@ -458,7 +455,7 @@ inner dynamic finalizers finish native close and stream abort, joining too early
 or releasing work out of order. The generic stream-lock protector remains dynamic
 for the same nested-accounting requirement.
 
-### Receive Dispatch
+#### Receive Dispatch
 
 The reader reads exactly the 13-byte header with `Reader.read`'s minimum contract.
 It validates type, ID scope, local length limits, fixed/minimum lengths, native
@@ -499,7 +496,7 @@ expiry decisions are explicit, never inferred by catching Closed/Timeout or insp
 Fatal dispatch publishes the original failure under parent serialization before
 unwinding to socket-first close.
 
-### Writer Ownership
+#### Writer Ownership
 
 The writer takes exactly one scheduler work item and writes its encoded header and
 borrowed payload slice separately through high-level `Writer.write`, whose contract
@@ -657,33 +654,21 @@ The private `parent-owned?` flag is installed
 by the parent constructor before starting service; it is not public configuration.
 Raw standalone schedulers still close and abort synchronously on mandatory overflow.
 
-The historical transport regression suite queues next behind service overflow and queues
-next or explicit close behind interrupted selection/leased release raising `#f`.
-Exact mutex waits put the competitor ahead of the original caller's close catch.
-Unix/TLS fixtures check failure identity through worker join, parent error and
-later next, and native close before blocked stream cleanup. Exact verification
-history belongs in [implementation-notes.md](implementation-notes.md).
-
 Unexpected service/selection/release exceptions close the parent and propagate
 unchanged, rather than being swallowed as ordinary stream expiry. Service failures
 remain visible through join and next-work. Cooperative abort must publish terminal
 state and its required CV notification, so blocked operations observe closure.
 Ordinary failures still run mandatory ownership cleanup and propagate. Constructor
 failures and failures after normal callback return preserve resource cleanup and
-eligible callback pairing; test these using synchronous source-private faults.
-The shared lock macro
-retains ownership-checked `try/finally`; `spawn/name` supplies the abortive root
-handler needed to unwind it, not a catch/rethrow workaround in the macro. Arbitrary
-external thread interruption, forced termination and arbitrary continuation escapes
-are unsupported; no safe-interrupt retry guarantee is required.
-High-level native close still waits for legitimate socket read-lock holders; this
-layer adds no hidden native timeout, forced lock takeover or alternate raw closer.
-It does not promise hard real-time
-termination while another thread holds a required lock indefinitely.
-This socket-first repair covers parent-owned release/selection error cleanup and
-mandatory overflow. Ordinary local expiry/status/reset operations and the shared
-notifier retain their existing synchronization; this is not a global
-redesign eliminating all blocking operations under the parent mutex.
+eligible callback pairing. The shared lock macro checks ownership during
+cleanup. External thread interruption, forced termination and arbitrary
+continuation escapes are unsupported.
+
+Native close waits for socket read-lock holders. A thread holding a required
+lock indefinitely can delay shutdown indefinitely. The parent closes the
+socket first on release or selection failure and on mandatory overflow.
+Local expiry, status, reset and the shared notifier can still block under
+the parent mutex.
 
 The parent enforces the installed connection lease as well as stream expiry.
 Its framed dispatcher closes the connection on live protocol violations; an
@@ -692,7 +677,7 @@ errors still require the enclosing owner to make that fatal transition. Public
 renewal uses these same serialization, socket-first cleanup and transport-release
 boundaries; it does not bypass them with a timer-only expiration update.
 
-## Control Reservations
+### Control Reservations
 
 `connection-control-reserve!(scheduler, type, id, size, mandatory?, [queued? = #t], [protected? = #f])`
 reserves one frame and `13 + size` encoded bytes before allocating header or payload
@@ -766,7 +751,7 @@ Both aggregate counters include staged, queued reserved, ready and in-flight
 controls. Selection does not free capacity, and close does not free an encoding
 worker's active staging charge. There is no network-owned secondary output backlog.
 
-## Explicit Managed Progress
+### Explicit Managed Progress
 
 Raw scheduler callers register accepted IO, then explicitly drive these ID-based hooks.
 They return a `ConnectionWork` when admitting work (or the existing pending credit/
@@ -833,7 +818,7 @@ The hooks never scan all streams for pending-ready controls. ID lookup is bounde
 by the registry; credit/FIN deduplication and RESET cancellation use the entry's
 explicit work references. Stale-head removal happens only during selection.
 
-## DATA Selection
+### DATA Selection
 
 `connection-scheduler-register!(scheduler, id, io)` admits an already authorized
 StreamIO to the bounded stream registry. The parent must establish acceptance wire
@@ -901,7 +886,7 @@ Registration enforces unique stream IDs. Once the scheduler finds and verifies
 the entry, removal unlinks it by identity in the existing FIFO. The search uses
 constant extra space and preserves the order of the remaining entries.
 
-## Transport Completion
+### Transport Completion
 
 After the transport no longer references the work's header or payload, call
 `connection-work-release!(work)`. Release dispatches by **frame type**, not the
@@ -935,7 +920,7 @@ its completion obligation, until explicit release. A closed mark alone cannot
 stand in for unfinished stream-abort cleanup. This is not blocking
 Network shutdown or a transport join operation.
 
-## Renewal Scope
+### Renewal Scope
 
 `connection.ss` runs the version-1 state machine using the records and capacity
 helpers in `renewal.ss`. Public `Network.connect!` reuses a covered live lease
@@ -993,255 +978,502 @@ reevaluate installed authority, and `Writer.write` still consumes the whole supp
 slice or raises. Cancellation remains cooperative only, with no forced preemption,
 expired-lease grace period, infinite timestamp or implicit reconnect.
 
-## Tests
+## Exports
 
-For current verification use the [main-owned checkpoint](implementation-notes.md#current-checkpoint)
-and [renewal status](renewal.md#status). The revision-specific results below are
-historical; they do not supersede later coverage or require another implementation
-increment.
+| Binding | Purpose |
+| --- | --- |
+| [`ConnectionOpening`](#connectionopening) | Track a pending stream until dispatch or cancellation. |
+| [`ConnectionParent`](#connectionparent) | Own shared framed I/O and worker state. |
+| [`ConnectionScheduler`](#connectionscheduler) | Coordinate bounded control and stream work. |
+| [`ConnectionStream`](#connectionstream) | Associate a stream with its scheduler. |
+| [`ConnectionWork`](#connectionwork) | Describe one selected unit of output. |
+| [`NetworkConnection`](#networkconnection) | Hold the public connection's implementation state. |
+| [`connection-activate!`](#connection-activate) | Activate the connection. |
+| [`connection-control-available`](#connection-control-available) | Inspect remaining control capacity. |
+| [`connection-control-reserve!`](#connection-control-reserve), [`connection-control-fill!`](#connection-control-reserve), [`connection-control-cancel!`](#connection-control-reserve) | Reserve a control slot, then populate or cancel it. |
+| [`connection-dispatch-opening!`](#connection-dispatch-opening) | Dispatch an accepted stream. |
+| [`connection-enable-renewable!`](#connection-enable-renewable) | Enable renewable policy. |
+| [`connection-expiration`](#connection-expiration) | Read the installed expiration. |
+| [`connection-opening-cancel!`](#connection-opening-cancel) | Cancel a pending stream. |
+| [`connection-parent-attach!`](#connection-parent-attach), [`connection-parent-start!`](#connection-parent-attach) | Attach and start the transport. |
+| [`connection-parent-close!`](#connection-parent-close), [`connection-parent-join!`](#connection-parent-close) | Initiate shutdown and wait for workers. |
+| [`connection-parent-next!`](#connection-parent-next), [`connection-parent-release!`](#connection-parent-next) | Select and complete parent work. |
+| [`connection-parent-register!`](#connection-parent-register), [`connection-parent-remove!`](#connection-parent-register) | Manage the parent's stream registry. |
+| [`connection-parent-reset!`](#connection-parent-reset) | Reset a stream through the parent. |
+| [`connection-protect-renewal!`](#connection-protect-renewal) | Reserve capacity for renewal. |
+| [`connection-renewal-close!`](#connection-renewal-close), [`connection-renewal-dispatch!`](#connection-renewal-close) | Close or dispatch renewal work. |
+| [`connection-request-renewal!`](#connection-request-renewal) | Request an explicit renewal. |
+| [`connection-scheduler-close!`](#connection-scheduler-close) | Close the scheduler. |
+| [`connection-scheduler-credit!`](#connection-scheduler-credit), [`connection-scheduler-fin!`](#connection-scheduler-credit), [`connection-scheduler-reset!`](#connection-scheduler-credit) | Schedule a credit update, finish or reset. |
+| [`connection-scheduler-next!`](#connection-scheduler-next) | Select the next unit of work. |
+| [`connection-scheduler-register!`](#connection-scheduler-register), [`connection-scheduler-remove!`](#connection-scheduler-register) | Attach or remove a stream from scheduling. |
+| [`connection-shutdown!`](#connection-shutdown) | Begin connection shutdown. |
+| [`connection-streams`](#connection-streams) | Inspect the current streams. |
+| [`connection-work-release!`](#connection-work-release) | Release the selected work and its borrowed data. |
+| [`make-connection-parent`](#make-connection-parent) | Construct the shared framed transport. |
+| [`make-connection-scheduler`](#make-connection-scheduler) | Create a scheduler with the supplied limits. |
+| [`make-network-connection`](#make-network-connection) | Create a managed connection. |
 
-### Historical Renewal Review
+## Reference
 
-Current renewal coverage and the reported verification boundary are in
-[renewal.md](renewal.md#status). The final formatted production build passed with
-`export GERBIL_BUILD_CORES=8 && make stdlib`. The final review-focused command
-passed all twelve renewal protocol cases and twenty-five StreamIO cases:
+### Types and templates
 
-```sh
-./build.sh test -v 5 std/ensemble/network/renewal-protocol-test.ss std/ensemble/network/stream-io-test.ss
+#### ConnectionOpening
+
+```scheme def
+(defclass ConnectionOpening
+  ((owner         :  NetworkConnection)
+   (direction     :  :fixnum)
+   (deadline      :  :integer)
+   (protocol      :  :string := "")
+   (preferred     :  :integer := 0) ; outgoing proof expiry
+   (required      :  :integer := 0) ; minimum on the wire
+   (expire        :  :integer := 0)
+   (peer-window   :  :integer := 0)
+   (id            :  :integer := 0)
+   (auth          :? Token := #f)
+   (linked?       :  :boolean := #f)
+   (renewal       :? RenewalScope := #f)
+   (blobs         :  (List :u8vector) := [])
+   (tokens        :  :vector := #())
+   (phase         :  :symbol := 'preparing)
+   (pending?      :  :boolean := #t)
+   (accepted?     :  :boolean := #f)
+   (success?      :  :boolean := #f)
+   (cancelled?    :  :boolean := #f)
+   (cancel-send?  :  :boolean := #f)
+   (cancel-reason :  :fixnum := reason-cancelled)
+   (staging?      :  :boolean := #f)
+   (error         :  :t := #f)
+   (io            :? StreamIO := #f)
+   (stream        :? Stream := #f)
+   (registered?   :  :boolean := #f)
+   (notified?     :  :boolean := #f)
+   (control       :? ConnectionWork := #f)
+   (terminal      :? ConnectionWork := #f)
+   (worker        :? :thread := #f)
+   (done?         :  :boolean := #f)
+   (charged?      :  :boolean := #f)
+   (cv            :  :condvar := (make-condition-variable 'stream-admission)))
+  final: #t)
 ```
 
-The original nine renewal cases/fifteen scenarios also passed; the protocol suite's
-twelve cases bring combined renewal coverage to twenty-one named
-cases. All fourteen public API cases passed after the native
-SSL error-queue repair, and temporary diagnostics have since been removed. The final
-formatted revision passed all 36 modules in the network/UCAN/supporting-IO regression,
-including both renewal suites, the single and ten-concurrent 4 MiB transfers, and
-native SSL/Reader coverage. The latest complete test-only run took 551.305 seconds
-and finished with HARNESS-OK and final OK without errors, under a 1200000 ms timeout.
-Exact commands and revision scope are in [implementation-notes.md](implementation-notes.md).
+Track a pending stream until dispatch or cancellation.
 
-The fourteen-case `connection-opening-test.ss` suite now includes two source-loaded
-unit cases. The first contains four linked/fixed crossings of the captured
-requirement before IO exists, covering both before OPEN selection and after
-selection but before ACCEPT. A controlled parent extension lets linked admission
-continue; fixed admission still expires. The second contains four selected-grant
-scenarios: insufficient coverage of the captured requirement, later expiration and
-the exact-current-clock boundary cannot be rescued by parent renewal.
+#### ConnectionParent
 
-These two cases hold the parent mutex and change only the source fixture's unit
-clock. They initialize owner records and a prepared token vector without a Network,
-socket, service or admission worker; cryptographic authorization and a real parent
-renewal are not under test. The source loader checks its selected definitions and
-hook expressions against drift; other boundary cases and compiled transport workers
-retain the real clock. This is source-level OPEN check/selection/ACCEPT-dispatch
-coverage, not a second public end-to-end implementation.
+```scheme def
+(defclass ConnectionParent
+  ((scheduler     :  ConnectionScheduler)
+   (mx            :  :mutex := (make-mutex 'connection-parent))
+   (wake          :  StreamWake := (StreamWake))
+   (worker        :? :thread := #f)
+   (reader-worker :? :thread := #f)
+   (writer-worker :? :thread := #f)
+   (started?      :  :boolean := #f)
+   (initiator?    :  :boolean := #f)
+   (local-open-id :  :integer := 0)
+   (peer-open-id  :  :integer := 0)
+   (connection    :? NetworkConnection := #f)
+   (socket        :? StreamSocket := #f)
+   (expire        :? :integer := #f)
+   (closed?       :  :boolean := #f)
+   (error         :  :t := #f))
+  final: #t)
+```
 
-The two new protocol cases instead retain real authenticated old ACK owners on
-connection/Unix and linked-stream/TLS scopes. Subsequent higher OFFERs enter the
-compiled renewal dispatcher directly under the parent mutex held across a received
-deadline, excluding service without changing the clock. They prove deferred expiry
-before ID classification and retention of the old ACK's ownership, not genuine
-second public rounds. See [renewal.md](renewal.md#additional-boundary-coverage) and
-the source-gate comments for exact boundaries, and its
-[selected coverage](renewal.md#remaining-matrix) for the later acceptance boundary.
-The later Deferred stream OFFER completion case supplies real next-OFFER completion
-evidence; these earlier direct-dispatch cases alone do not.
+Own shared framed I/O and worker state.
 
-The descriptions below preserve earlier test coverage, not a new verification run.
-Interruption-injection cases are historical, not current correctness requirements
-or verified replacements. Cooperative state/CV cancellation and synchronous
-source-private fault tests are the agreed policy.
+#### ConnectionScheduler
 
-Before the API withdrawal, main verification passed all 11 public API and 12 OPEN ownership cases,
-the 8-core stdlib build and the broad 33-module network/UCAN/shared-IO regression.
-That regression excluded `std/sync/threads-test` and `std/sync/rwlock-test`; they were
-unchanged at that checkpoint. A formatting-only rebuild
-and all 23 public API/OPEN cases passed again. Source counts then were 16 framed,
-20 transport, 15 parent and 25 scheduler cases. All network test source is free of
-`thread-interrupt!` and `thread-terminate!`; production never calls the former.
-The first conversion removed stage-handler/completion/join retry wrappers; the later
-explicit withdrawal also removed the remaining `Interrupt` catches and recovery
-retries. These historical results
-do not prove the current revision, a native crash fix, or complete renewal.
+```scheme def
+(defclass ConnectionScheduler
+  ((limits         :  ConnectionLimits)
+   (quantum        :  :fixnum)
+   (control-limit  :  :integer)
+   (controls       :  ControlQueue := (ControlQueue))
+   (streams        :  StreamQueue := (StreamQueue))
+   (control-frames :  :fixnum := 0)
+   (control-bytes  :  :fixnum := 0)
+   (control-run    :  :fixnum := 0)
+   (protected?     :  :boolean := #f)
+   (renewal-frames :  :fixnum := 0)
+   (renewal-bytes  :  :fixnum := 0)
+   (in-flight      :  :t := #f)
+   (closed?        :  :boolean := #f)
+   (error          :  :t := (Closed "Scheduler closed" where: 'connection-scheduler-close!))
+   (parent-owned?  :  :boolean := #f)
+   (parent         :? ConnectionParent := #f))
+  final: #t)
+```
 
-For the removal revision, main reports an 8-core `make stdlib` pass with the full
-transitive stdlib rebuild after `std/error` changed, not a core/full Gambit build.
-All 54 focused cases passed: RWLock 3, framed 16, transport 20 and native Reader 15.
-The revised 33-module network/UCAN/supporting-IO command also passed; it replaces
-deleted `std/error-test` with cooperative `std/sync/rwlock-test` and excludes the
-shared `std/sync/threads-test` intentional-termination suite. Source inspection found
-no `Interrupt` references in `src/**/*.ss`, and `build/lib` introspection found no
-export. Main's static review found no normal-cleanup regressions or missed
-asynchronous-only overhead: CV ownership guards still handle ordinary timeout after
-mutex release, and release/notification flags protect ordinary errors. Native SSL
-lifetime cleanup and Reader minimum/EOF fixes remain. The latest formatted production
-build and subsequent complete 36-module regression are recorded above.
+Coordinate bounded control and stream work.
 
-Exact commands, results and revision scope belong in the main implementation
-handoff, [implementation-notes.md](implementation-notes.md); an earlier suite result
-does not establish a later source revision's status.
+#### ConnectionStream
 
-The earlier `network-api-test.ss` checkpoint had eight public-network cases using real keystore-backed
-capability contexts and monitors. They cover Unix/TLS connect and authorized duplex
-streams, directional FIN, original-lease reuse and unsupported renewal, stream-local
-refusal/callback failure, original local exception identity including `#f`, metadata
-before activation, callback-safe close/pairing, crossed attempts, joined empty-address
-callers, cancellation and blocking shutdown. Source-gated owner cases additionally
-exercise retired fallback isolation, identity-pruning wakeup and the unchanged
-CONFIRM-to-handoff/publication deadline. These are real public objects, not facade
-dispatch mocks; see [network.md](network.md) for owner coverage.
+```scheme def
+(defclass ConnectionStream
+  ((id     :  :integer)
+   (io     :  StreamIO)
+   (credit :? ConnectionWork := #f)
+   (fin    :? ConnectionWork := #f)
+   (reset  :? ConnectionWork := #f)
+   (reset? :  :boolean := #f))
+  final: #t)
+```
 
-The earlier `connection-opening-test.ss` checkpoint had six real-connection ownership cases. They cover
-public operation lease gates ahead of the idle timer, pending expiry before late ACK
-interpretation with sibling isolation, interrupted abort of callback-visible but
-unregistered incoming IO, and an incoming admission worker closing a backpressured
-native writer on connection expiry. Two source-gated preparation cases hold the
-actual encoder boundary before/after serialization: staging remains unqueued and
-fully charged through cancellation/close, credit/FIN and sibling IO keep progressing
-when budget remains, reverse preparation completion preserves wire-order IDs, and
-held/cancelled callbacks retain admission capacity until worker cleanup. These Unix
-fixtures retain the compiled reader/writer/scheduler and real sockets, use bounded
-waits/joins and controlled deadline metadata where needed, and add no production
-injection hooks.
+Associate a stream with its scheduler.
 
-The historical 17-case private `connection-framed-test.ss` imports the confirmed Unix/TLS fixture
-with a relative source-file string, not a compiled test-module path. It covers four duplex
-streams across both parities, 8-byte rings/4-byte frames with large minimum reads,
-FIN and reverse traffic, RESET suppression/retirement, HWM gaps/future IDs, malformed
-headers without payload, live protocol violations, terminal-frame discards, stream
-and connection expiry including held-lock dispatch, blocked IO shutdown and real
-native backpressure. Source-loaded production boundaries additionally test second
-spawn failure, exact short-count framing, partial-frame failure, no close replay,
-distinct cleanup exceptions and caller cancellation during join. A held-dispatch
-regression verifies zero, relative and absolute join deadlines while the parent
-mutex remains owned by the reader, with both raising and explicit-value outcomes.
-The short Writer view forwards to real socket IO; this suite exercises the preserved
-preaccepted bridge rather than public OPEN admission, without a fake StreamSocket.
-All waits and cleanup joins are bounded; no test releases a still-running borrow.
+#### ConnectionWork
 
-`connection-test.ss` exercises header-inclusive and in-flight accounting, fixed
-payload admission and peer ceilings, fill failure/cancellation cleanup, mandatory
-overflow, borrowed DATA retention on close, bounded bursts, round-robin fairness,
-credit-blocked skipping, unfilled control ordering, registry removal, expiry and
-interrupted release. A construction-failure fixture deliberately lowers the header
-limit after capturing the DATA quantum, forcing header encoding to fail after a
-real stream commitment. It tests cleanup with and without an interrupted abort;
-this is controlled fault injection, not supported live reconfiguration or a claim
-of a naturally occurring allocation failure. DATA is produced through actual
-StreamIO Writer handles, not raw buffer mutation. The driver explicitly selects/
-releases frames; it is not a production transport worker. Blocking fixtures have
-finite waits and joins.
-Managed-control cases use real Reader consumption and concurrent Writer.close:
-coalescing before selection and a distinct update afterward, queued plus in-flight
-mandatory budgets, DATA-before-FIN admission, FIN release completion, graceful
-unread retirement, RESET cancellation/deduplication/peer suppression, and RESET
-during DATA/FIN/credit borrows. A concurrent minimum read requests 24 bytes through
-an 8-byte receive window. After the initial window, only selected managed credit
-permits the fixture to feed more input. Explicit credit hooks and next/release calls
-drive all three updates; no direct StreamIO credit commit is used. Assertions cover
-partial contents while blocked, final contents/count, exact grants, fixed ring
-capacity, exhausted/replenished credit and the two-frame/34-byte budget with an
-in-flight update plus newly pending consumption. Writer.close readiness and held
-mutex gates use bounded observations of the exact CV/mutex wait, not short timed
-joins as a scheduling assumption. Timed noncompletion assertions follow an
-established gate; the wait observer retains its bounded 1 ms join to avoid starvation.
-Controlled expiry metadata under both stream locks
-tests stale authorization/drain controls without relying on the closer's timer.
-Controlled invalid header metadata tests post-commit encoding cleanup for both
-credit and FIN. Interruption tests cover managed selection, FIN release (including
-expiry-triggered abort) and RESET, preserving budgets and the real mutex owner until
-cleanup completes. Existing DATA post-commit/interrupted-abort regressions remain.
-Additional queued-mutex tests let a real Writer.close deadline expire while selection
-waits for output, and interrupt abort after managed credit/FIN commitment followed by
-encoding failure. They observe actual wait states rather than relying on scheduling
-delays, checking ownership and accounting before releasing the test's locks.
-Removal regressions raise the identical controlled exception from the real helper's
-predicate during the search, before unlinking the target. They verify
-original queue identity, contents, control states/budgets, successful cancellation
-retry, retained in-flight accounting, and scheduler-driven close aborts before the
-fixture's independent fallback cleanup. Successful registry removal covers middle,
-missing, head and tail IDs. Selection failure also checks the complete rotated
-registry and close obligations. These tests do not force an allocator/OOM failure
-or asynchronous interruption between individual queue mutations; allocation-safe
-rotation relies on `std/struct/queue` allocating its new node before linking it.
+```scheme def
+(defclass ConnectionWork
+  ((owner      :  ConnectionScheduler)
+   (type       :  :fixnum)
+   (id         :  :integer)
+   (size       :  :fixnum)
+   (state      :  :symbol := 'reserved)
+   (stream     :? StreamIO := #f)
+   (opening    :? ConnectionOpening := #f)
+   (renewal    :? RenewalRound := #f)
+   (request    :? RenewalRequest := #f)
+   (protected? :  :boolean := #f)
+   (header     :  :u8vector := #u8())
+   (bytes      :  :u8vector := #u8())
+   (start      :  :fixnum := 0)
+   (end        :  :fixnum := 0))
+  final: #t)
+```
 
-A separate managed RESET regression source-loads the unchanged RESET, cancellation
-and private lookup definitions into a test-only lexical module at expansion time.
-Its queue-removal wrapper calls the compiled `queue-remove!` and raises while
-testing the managed credit, after visiting the retained head. The exception therefore comes through the actual RESET cancellation path,
-not merely a direct helper call. Both local and peer RESET check exact exception
-identity, unchanged original control FIFO/states/budget, retained registry, aborted
-target and failed Writer.close. Each is tested with ordinary compiled-API retry and
-with immediate scheduler close; all registered streams must be aborted and their
-buffers released before fixture fallback. This requires the adjacent production
-source when expanding tests, but does not edit it, mutate compiled bindings, corrupt
-queue metadata or add application hooks. It tests source-level RESET composition
-with deterministic preparation failure, not allocator exhaustion or fault injection
-inside the installed RESET binary. The original helper-only regressions remain.
+Describe one selected unit of output.
 
-`connection-parent-test.ss` separately tests automatic duplex 24-byte minimum reads
-through 8-byte windows with Writer.close; consumers only select, feed test peers
-and release frames. It covers idle DATA wakeup, independently coalesced consumer
-bits, before-sleep and during-scan notification boundaries, idle authorization and
-earlier drain expiry, expiry during DATA/FIN borrows with healthy sibling progress,
-RESET/remote suppression, registration ownership and interruption, shutdown with
-blocked next/read/write/close, and exact-lock interruption cleanup. A synthetic
-drain deadline isolates the service timer from the application's own close timer;
-it is controlled metadata, not production reconfiguration. Plain joinable workers
-and bounded exact wait-state observations exercise failure identity, including the
-no-outer-catch abort-notification case. Mandatory output overflow also checks parent
-failure and sibling cleanup. No real OOM, sockets or production injection procedures
-are used. Tests are auto-discovered without a build entry.
+#### NetworkConnection
 
-`connection-transport-test.ss` is a separate SQLite-enabled integration suite.
-Each fixture completes real Unix AUTH or mutual TLS with identity-checked
-`make-handshake`, UCAN verification, and CONFIRM using implicit-root principals.
-All handshake workers finish before handoff; no bare-TLS authority claim or fake
-public Connection/Network/Stream is involved. Accepted StreamIO fixtures and the
-one next-work consumer are test drivers, not production dispatch workers.
+```scheme def
+(defclass NetworkConnection
+  ((this           : Connection)
+   (network        : Network)
+   (monitor        : NetworkMonitor)
+   (candidate      : Handshake)
+   (config         : NetworkConfig)
+   (capacity       :? NetworkCapacity)
+   (parent         : ConnectionParent)
+   (address        : Address)
+   (peer-address   : Address)
+   (ready?         : :boolean)
+   (openings       : (List ConnectionOpening))
+   (renewal        : RenewalScope)
+   (renewal-cv     : :condvar)
+   (timeout-mx     : :mutex)
+   (input-timeout  : IOTimeout)
+   (output-timeout : IOTimeout))
+  final: #t
+  constructor: :init!)
+```
 
-Cases cover zero-stream and all-retirable fixed expiry, silent minimum header reads,
-real socket backpressure, removal of old absolute handshake read/write deadlines,
-malformed/expired/closed-parent/setup-failure rejection, preservation of an existing
-socket on second attachment, 12 repeated attach/close races per transport, active
-sibling abort, borrowed DATA validity through closure, delayed registration/selection
-and FIN release gates, and native closure before interrupted stream abort or wake
-notification. Lifetimes are captured dynamically, waits use the actual absolute
-deadline, and workers have finite waits/joins. IO wait observations do not inspect
-raw devices or descriptors. The tests use the shared Reader minimum/EOF contract
-directly, without a fixture-local repair.
+Hold the public connection's implementation state.
 
-Fixture leases that do not await expiry are 5 seconds, and stream expirations used
-to outlive the connection are 5 seconds later than its expiry. These are lifetime
-margins, not sleeps. Expiry-only scenarios use 2-second leases; the read/write
-deadline-removal scenarios retain 4 seconds so IO must remain blocked past the
-old 2-second handshake deadline. IO timeouts and finite join limits are unchanged.
-The fixture timing choices do not alter the transport ownership assertions.
+### Implemented interfaces
 
-Review regressions additionally hold the actual StreamIO output mutex across
-connection expiry while the stream TTL remains later, preventing the timer from
-rescuing the release gate. DATA/FIN expiry-plus-cleanup-interruption fixtures park
-service, retain a sibling input lock, and check socket closure and intact work/
-accounting before unlocking; afterward the original interruption propagates and
-ownership/accounting are cleared. Mandatory credit overflow uses a real 16-byte
-budget (WINDOW-UPDATE needs 17), with no next-work/extra closer driving shutdown.
-The native interruption fixture holds a real socket's read lock via its typed
-`basic-socket` view and checks the writer wait/retry and final lock state on both
-Unix and TLS sockets. It uses high-level close and the shared RWLock implementation.
-The additional output-setter-failure case uses real Unix half-close:
-it passes native `SHUT_WR` to the high-level shutdown API, not the device's
-`DIRECTION-OUT` mask. Input timeout setup succeeds, output setup fails, and attachment closes the remaining
-input. TLS has no independent directional half-close; that case is not claimed for TLS.
+The managed connection implements [`Connection`](interface.md#connection) and
+[`Closer`](../../io.md#closer). Closing a connection ends its multiplexed streams.
 
-The earlier acquisition-interruption regression holds output across connection
-expiry, then interrupts DATA/FIN release before its source gate can execute. Native
-Reader completion is required while output remains held; work/accounting must remain
-retained until abort and cleanup can finish, with no successful FIN. Separate cases
-interrupt DATA/FIN/credit selection and a next-work waiter behind an earlier borrow.
-Only new provisional/promoted work is reclaimed; the earlier DATA borrow stays valid
-until its own explicit release. Post-commit encoding tests use the same controlled
-DATA-limit and managed-ID faults as the raw suite to check provisional DATA and
-promoted FIN/credit accounting through blocked cleanup. They do not simulate OOM
-or permit live metadata reconfiguration. Internal held-lock ownership observations
-are not permission for consumers to read payload after attempting release.
+### Procedures
+
+#### connection-activate!
+
+```scheme def
+(def (connection-activate! (self : NetworkConnection))
+  => :void)
+```
+
+Activate the connection.
+
+#### connection-control-available
+
+```scheme def
+(def (connection-control-available (self       : ConnectionScheduler)
+                                   (protected? : :boolean))
+  => (:- :integer))
+```
+
+Inspect remaining control capacity.
+
+#### connection-control-reserve!
+
+```scheme def
+(def (connection-control-reserve! (self       : ConnectionScheduler)
+                                  (type       : :fixnum)
+                                  (id         : :integer)
+                                  (size       : :integer)
+                                  (mandatory? : :boolean)
+                                  (queued?    : :boolean := #t)
+                                  (protected? : :boolean := #f))
+  => (Maybe ConnectionWork))
+(def (connection-control-fill! (work   : ConnectionWork)
+                               (fields : List))
+  => :void)
+(def (connection-control-cancel! (work : ConnectionWork))
+  => :void)
+```
+
+Reserve a control slot, then populate or cancel it.
+
+#### connection-dispatch-opening!
+
+```scheme def
+(def (connection-dispatch-opening! (self    : NetworkConnection)
+                                   (header  : FrameHeader)
+                                   (payload : :u8vector))
+  => :boolean)
+```
+
+Dispatch an accepted stream.
+
+#### connection-enable-renewable!
+
+```scheme def
+(def (connection-enable-renewable! (self :  NetworkConnection)
+                                   (seed :? Token := #f))
+  => :void)
+```
+
+Enable renewable policy.
+
+#### connection-expiration
+
+```scheme def
+(def (connection-expiration (self : NetworkConnection))
+  => :integer)
+```
+
+Read the installed expiration.
+
+#### connection-opening-cancel!
+
+```scheme def
+(def (connection-opening-cancel! (entry   : ConnectionOpening)
+                                 (failure : :t)
+                                 (reason  : :fixnum)
+                                 (send?   : :boolean))
+  => :void)
+```
+
+Cancel a pending stream.
+
+#### connection-parent-attach!
+
+```scheme def
+(def (connection-parent-attach! (self   : ConnectionParent)
+                                (socket : StreamSocket)
+                                (expire : :t))
+  => :void)
+(def (connection-parent-start! (self          : ConnectionParent)
+                               (initiator?    : :boolean)
+                               (local-open-id : :integer)
+                               (peer-open-id  : :integer))
+  => :void)
+```
+
+Attach and start the transport.
+
+#### connection-parent-close!
+
+```scheme def
+(def (connection-parent-close! (self    : ConnectionParent)
+                               (failure : :t := (Closed "Connection parent closed" where: 'connection-parent-close!)))
+  => :void)
+(def (connection-parent-join! (self          : ConnectionParent)
+                              (timeout       : :t := absent-obj)
+                              (timeout-value : :t := absent-obj))
+  => :t)
+```
+
+Initiate shutdown and wait for workers.
+
+#### connection-parent-next!
+
+```scheme def
+(def (connection-parent-next! (self : ConnectionParent))
+  => ConnectionWork)
+(def (connection-parent-release! (self : ConnectionParent)
+                                 (work : ConnectionWork))
+  => :void)
+```
+
+Select and complete parent work.
+
+#### connection-parent-register!
+
+```scheme def
+(def (connection-parent-register! (self : ConnectionParent)
+                                  (id   : :integer)
+                                  (io   : StreamIO))
+  => :void)
+(def (connection-parent-remove! (self : ConnectionParent)
+                                (id   : :integer))
+  => :void)
+```
+
+Manage the parent's stream registry.
+
+#### connection-parent-reset!
+
+```scheme def
+(def (connection-parent-reset! (self   : ConnectionParent)
+                               (id     : :integer)
+                               (reason : :integer)
+                               (send?  : :boolean := #t))
+  => (Maybe ConnectionWork))
+```
+
+Reset a stream through the parent.
+
+#### connection-protect-renewal!
+
+```scheme def
+(def (connection-protect-renewal! (self : NetworkConnection))
+  => :void)
+```
+
+Reserve capacity for renewal.
+
+#### connection-renewal-close!
+
+```scheme def
+(def (connection-renewal-close! (self    : NetworkConnection)
+                                (failure : :t))
+  => :void)
+(def (connection-renewal-dispatch! (self    : NetworkConnection)
+                                   (header  : FrameHeader)
+                                   (payload : :u8vector))
+  => :void)
+```
+
+Close or dispatch renewal work.
+
+#### connection-request-renewal!
+
+```scheme def
+(def (connection-request-renewal! (self     :  NetworkConnection)
+                                  (required :  :integer)
+                                  (deadline :  :integer)
+                                  (auth     :? Token := #f))
+  => :void)
+```
+
+Request an explicit renewal.
+
+#### connection-scheduler-close!
+
+```scheme def
+(def (connection-scheduler-close! (self : ConnectionScheduler))
+  => :void)
+```
+
+Close the scheduler.
+
+#### connection-scheduler-credit!
+
+```scheme def
+(def (connection-scheduler-credit! (self : ConnectionScheduler)
+                                   (id   : :integer))
+  => (Maybe ConnectionWork))
+(def (connection-scheduler-fin! (self : ConnectionScheduler)
+                                (id   : :integer))
+  => (Maybe ConnectionWork))
+(def (connection-scheduler-reset! (self   : ConnectionScheduler)
+                                  (id     : :integer)
+                                  (reason : :integer)
+                                  (send?  : :boolean := #t))
+  => (Maybe ConnectionWork))
+```
+
+Schedule a credit update, finish or reset.
+
+#### connection-scheduler-next!
+
+```scheme def
+(def (connection-scheduler-next! (self : ConnectionScheduler))
+  => (Maybe ConnectionWork))
+```
+
+Select the next unit of work.
+
+#### connection-scheduler-register!
+
+```scheme def
+(def (connection-scheduler-register! (self   : ConnectionScheduler)
+                                     (id     : :integer)
+                                     (stream : StreamIO))
+  => :void)
+(def (connection-scheduler-remove! (self : ConnectionScheduler)
+                                   (id   : :integer))
+  => :void)
+```
+
+Attach or remove a stream from scheduling.
+
+#### connection-shutdown!
+
+```scheme def
+(def (connection-shutdown! (self : NetworkConnection))
+  => :void)
+```
+
+Begin connection shutdown.
+
+#### connection-streams
+
+```scheme def
+(def (connection-streams (self : NetworkConnection))
+  => List)
+```
+
+Inspect the current streams.
+
+#### connection-work-release!
+
+```scheme def
+(def (connection-work-release! (work              :  ConnectionWork)
+                               (connection-expire :? :integer := #f))
+  => (Maybe :void))
+```
+
+Release the selected work and its borrowed data.
+
+#### make-connection-parent
+
+```scheme def
+(def (make-connection-parent (limits       : ConnectionLimits)
+                             (peer-data    : :integer)
+                             (peer-control : :integer))
+  => ConnectionParent)
+```
+
+Construct the shared framed transport.
+
+#### make-connection-scheduler
+
+```scheme def
+(def (make-connection-scheduler (limits       : ConnectionLimits)
+                                (peer-data    : :integer)
+                                (peer-control : :integer))
+  => ConnectionScheduler)
+```
+
+Create a scheduler with the supplied limits.
+
+#### make-network-connection
+
+```scheme def
+(def (make-network-connection (network   : Network)
+                              (monitor   : NetworkMonitor)
+                              (candidate : Handshake)
+                              (config    : NetworkConfig)
+                              (limits    : ConnectionLimits)
+                              (capacity  :? NetworkCapacity := #f))
+  => NetworkConnection)
+```
+
+Create a managed connection.

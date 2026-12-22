@@ -1,15 +1,21 @@
 # Ensemble Wire Codecs
 
+## Overview
+
 Import `:std/ensemble/network/wire` for buffer-only frame encoding and decoding.
 This is an implementation module, not a transport or authentication API. It has
 no socket I/O, token deserialization, clock access, or protocol state machine.
 
 The current transport uses HELLO version 1, including lease modes and dedicated
-stream reauthorization tags. The [handshake](handshake.ss) and
-[connection runtime](connection.ss) implement establishment and renewal; this module
+stream reauthorization tags. The [handshake](handshake.md) and
+[connection runtime](connection.md) implement establishment and renewal; this module
 supplies their codecs. See [renewal.md](renewal.md) for the implemented protocol.
 
-## Envelope API
+```scheme
+(import :std/ensemble/network/wire)
+```
+
+### Envelope API
 
 `FrameHeader` is a typed final class with keyword fields `type:`, `stream-id:`,
 and `payload-length:`. The type is a fixnum; ID and length are integers pending
@@ -41,7 +47,7 @@ decoder additionally checks internal lengths, contents, exact consumption, and
 the transport-specific AUTH suffix. The separate APIs intentionally do not accept a
 combined frame buffer that would require allocating an unchecked payload first.
 
-## Payload API
+### Payload API
 
 - `(encode-frame-payload type fields limits: limits unix?: #f)` returns a new
   u8vector. `fields` is a proper list in the order below, including for DATA and
@@ -95,7 +101,7 @@ original received HELLO and AUTH payload bytes and use the exact encoded bundle
 prefix (AUTH without its last 64 bytes), not reconstructed objects. This module
 does not construct or verify the signed transcript.
 
-## Layouts
+### Layouts
 
 All integers are unsigned big-endian. `string` and `bundle` use the shared
 length/count encoding above. Fixed bytes have no length prefix. The private `mode`
@@ -177,7 +183,7 @@ decoding the remaining HELLO fields, with no v0 fallback. The connection
 capability remains `/network/connect/v0`; that string does not name
 the transport version. Canonical host DID and protocol phase are also owner checks.
 
-## Reasons And Failures
+### Reasons And Failures
 
 | Export | Code | Meaning |
 | --- | --- | --- |
@@ -205,3 +211,164 @@ Structural/range/limit violations raise contextual `IOError` without embedding
 token bytes in diagnostic irritants. Type contracts and strict UTF-8 conversion
 exceptions propagate unchanged. The owner maps failures to protocol cleanup or
 local operation failure; these codecs never close a connection themselves.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`FrameHeader`](#frameheader) | Describe the frame type, stream ID and payload length. |
+| [`frame-header-size`](#frame-header-size) | Size of the envelope. |
+| [`frame-hello`](#frame-hello), [`frame-auth`](#frame-hello), [`frame-accept`](#frame-hello), [`frame-confirm`](#frame-hello), [`frame-reject`](#frame-hello), [`frame-open`](#frame-hello), [`frame-open-accept`](#frame-hello), [`frame-open-reject`](#frame-hello), [`frame-data`](#frame-hello), [`frame-window-update`](#frame-hello), [`frame-fin`](#frame-hello), [`frame-reset`](#frame-hello), [`frame-renew-request`](#frame-hello), [`frame-renew-result`](#frame-hello), [`frame-renew-offer`](#frame-hello), [`frame-renew-auth`](#frame-hello), [`frame-renew-commit`](#frame-hello), [`frame-renew-ack`](#frame-hello), [`frame-renew-abort`](#frame-hello), [`frame-stream-renew-offer`](#frame-hello), [`frame-stream-renew-auth`](#frame-hello), [`frame-stream-renew-commit`](#frame-hello), [`frame-stream-renew-ack`](#frame-hello), [`frame-stream-renew-abort`](#frame-hello) | Identify the frame kind. |
+| [`lease-mode-fixed`](#lease-mode-fixed), [`lease-mode-adaptive`](#lease-mode-fixed) | Choose a fixed or adaptive lease. |
+| [`reason-ok`](#reason-ok), [`reason-closed`](#reason-ok), [`reason-refused`](#reason-ok), [`reason-auth-failed`](#reason-ok), [`reason-lifetime`](#reason-ok), [`reason-limit`](#reason-ok), [`reason-timeout`](#reason-ok), [`reason-cancelled`](#reason-ok), [`reason-duplicate`](#reason-ok), [`reason-version`](#reason-ok), [`reason-protocol`](#reason-ok), [`reason-internal`](#reason-ok), [`reason-no-credentials`](#reason-ok), [`reason-headroom`](#reason-ok) | Identify the protocol outcome. |
+| [`decode-frame-header`](#decode-frame-header) | Validate and decode the envelope. |
+| [`decode-frame-payload`](#decode-frame-payload) | Decode a payload for its frame type. |
+| [`encode-frame-header`](#encode-frame-header) | Encode the 13-byte envelope. |
+| [`encode-frame-payload`](#encode-frame-payload) | Encode a type-specific payload. |
+| [`frame-payload-size`](#frame-payload-size) | Compute the payload length. |
+
+## Reference
+
+### Types and templates
+
+#### FrameHeader
+
+```scheme def
+(defclass FrameHeader
+  ((type           : :fixnum)
+   (stream-id      : :integer)
+   (payload-length : :integer))
+  final: #t)
+```
+
+Describe the frame type, stream ID and payload length.
+
+### Constants
+
+Use these names when encoding and interpreting the numeric fields of a frame.
+
+#### frame-header-size
+
+```scheme def
+(def frame-header-size 13)
+```
+
+Each frame starts with a 13-byte header.
+
+#### frame-hello
+
+```scheme def
+(def frame-hello         #x01)
+(def frame-auth          #x02)
+(def frame-accept        #x03)
+(def frame-confirm       #x04)
+(def frame-reject        #x05)
+(def frame-open          #x10)
+(def frame-open-accept   #x11)
+(def frame-open-reject   #x12)
+(def frame-data          #x13)
+(def frame-window-update #x14)
+(def frame-fin           #x15)
+(def frame-reset         #x16)
+(def frame-renew-request #x20)
+(def frame-renew-result  #x21)
+(def frame-renew-offer   #x22)
+(def frame-renew-auth    #x23)
+(def frame-renew-commit  #x24)
+(def frame-renew-ack     #x25)
+(def frame-renew-abort   #x26)
+(def frame-stream-renew-offer  #x30)
+(def frame-stream-renew-auth   #x31)
+(def frame-stream-renew-commit #x32)
+(def frame-stream-renew-ack    #x33)
+(def frame-stream-renew-abort  #x34)
+```
+
+Identify the frame kind.
+
+#### lease-mode-fixed
+
+```scheme def
+(def lease-mode-fixed    0)
+(def lease-mode-adaptive 1)
+```
+
+Choose a fixed or adaptive lease.
+
+#### reason-ok
+
+```scheme def
+(def reason-ok             0)
+(def reason-closed         1)
+(def reason-refused        2)
+(def reason-auth-failed    3)
+(def reason-lifetime       4)
+(def reason-limit          5)
+(def reason-timeout        6)
+(def reason-cancelled      7)
+(def reason-duplicate      8)
+(def reason-version        9)
+(def reason-protocol       10)
+(def reason-internal       11)
+(def reason-no-credentials 12)
+(def reason-headroom       13)
+```
+
+Identify the protocol outcome.
+
+### Procedures
+
+#### decode-frame-header
+
+```scheme def
+(def (decode-frame-header (bytes          : :u8vector)
+                          limits: (limits : ConnectionLimits := (ConnectionLimits)))
+  => FrameHeader)
+```
+
+Validate and decode the envelope.
+
+#### decode-frame-payload
+
+```scheme def
+(def (decode-frame-payload (type           : :fixnum)
+                           (bytes          : :u8vector)
+                           limits: (limits : ConnectionLimits := (ConnectionLimits))
+                           unix?: (unix?   : :boolean := #f))
+  => :vector)
+```
+
+Decode a payload for its frame type.
+
+#### encode-frame-header
+
+```scheme def
+(def (encode-frame-header (header         : FrameHeader)
+                          limits: (limits : ConnectionLimits := (ConnectionLimits)))
+  => :u8vector)
+```
+
+Encode the 13-byte envelope.
+
+#### encode-frame-payload
+
+```scheme def
+(def (encode-frame-payload (type           : :fixnum)
+                           (fields         : List)
+                           limits: (limits : ConnectionLimits := (ConnectionLimits))
+                           unix?: (unix?   : :boolean := #f))
+  => :u8vector)
+```
+
+Encode a type-specific payload.
+
+#### frame-payload-size
+
+```scheme def
+(def (frame-payload-size (type   : :fixnum)
+                         (fields : List)
+                         (limits : ConnectionLimits))
+  => :fixnum)
+```
+
+Compute the payload length.

@@ -1,18 +1,19 @@
 # Actor Stream Output
 
+## Overview
+
 `:std/ensemble/host/output` is a private synchronous outbound publication component.
 It is not exported by the Host facade and does not implement remote Host routing.
 
-## Exports
+Once a sender has selected an outbound stream, the remaining task is to
+publish the envelope on it. Start here for that write and at the Host for the
+earlier routing decision.
 
-| Export | Reference |
-| --- | --- |
-| `ActorOutput` and generated type bindings | [ActorOutput](#actoroutput) |
-| `open-actor-output` | [open-actor-output](#open-actor-output) |
-| `actor-output-send!` | [actor-output-send!](#actor-output-send) |
-| `actor-output-close!` | [actor-output-close!](#actor-output-close) |
+```scheme
+(import :std/ensemble/host/output)
+```
 
-## Ownership And Publication
+### Ownership And Publication
 
 Construction transfers one dedicated outbound Network Stream, including on failure.
 The output owns one persistent deflater and MessageWriter. It never closes the parent
@@ -36,25 +37,57 @@ Serialization callbacks must not escape or reenter their calling continuation.
 Ordinary exceptions are permitted; failed preparation discards unpublished bytes.
 I/O methods likewise follow the nonescaping interface contract.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ActorOutput`](#actoroutput) | Own an outbound actor stream and its encoding state. |
+| [`actor-output-close!`](#actor-output-close) | Close the stream and discard unpublished output. |
+| [`actor-output-send!`](#actor-output-send) | Send an envelope and report the publication outcome. |
+| [`open-actor-output`](#open-actor-output) | Take ownership of an outbound actor stream. |
+
 ## Reference
 
-### ActorOutput
+### Types and templates
+
+#### ActorOutput
+
+```scheme def
+(defstruct ActorOutput
+  ((stream   :- Stream)
+   (messages :? MessageWriter)
+   (deflater :? DeflateWriter)
+   (timeout  :- :flonum)
+   (closed?  :- :boolean))
+  final: #t)
+```
 
 Private concrete state owning a Stream and its output wrappers. Its storage is not a
 caller workspace. Use the procedures below rather than constructing or mutating it.
 
-### open-actor-output
+### Procedures
 
-`(open-actor-output stream limit output-timeout) => ActorOutput`
+#### actor-output-close!
 
-Transfers an already-open outbound Stream. `limit` is the signature-inclusive payload
-limit accepted by MessageWriter, excluding its four-byte prefix. `output-timeout` is
-a positive finite duration in seconds. Construction failure aborts the transferred
-Stream and releases any created wrapper, preserving the original exception.
+```scheme def
+(def (actor-output-close! (self : ActorOutput))
+  => :void)
+```
 
-### actor-output-send!
+Idempotently retires the output, aborting the Stream before closing wrappers and
+discarding unpublished data. Attempts all owned cleanup and raises its first cleanup
+failure, even `#f`. This is not graceful finishing: a compressor finishing against an
+aborted Stream can report `Closed`. Repeated close does not retry cleanup. During send
+or construction failure, secondary cleanup errors never replace the primary failure.
 
-`(actor-output-send! output envelope key) => (values status failure)`
+#### actor-output-send!
+
+```scheme def
+(def (actor-output-send! (self     : ActorOutput)
+                        (envelope : Envelope)
+                        (key      : PrivKey))
+  => (Values :symbol :t))
+```
 
 | Status | Failure value | Meaning |
 | --- | --- | --- |
@@ -72,12 +105,16 @@ observed `Closed` or failed prepublication timeout check retires output and rema
 `failed`, not `uncertain`.
 No result returns ownership of the envelope. A later caller must supply a new envelope.
 
-### actor-output-close!
+#### open-actor-output
 
-`(actor-output-close! output) => void`
+```scheme def
+(def (open-actor-output (stream         : Stream)
+                       (limit          : :fixnum)
+                       (output-timeout : :real))
+  => ActorOutput)
+```
 
-Idempotently retires the output, aborting the Stream before closing wrappers and
-discarding unpublished data. Attempts all owned cleanup and raises its first cleanup
-failure, even `#f`. This is not graceful finishing: a compressor finishing against an
-aborted Stream can report `Closed`. Repeated close does not retry cleanup. During send
-or construction failure, secondary cleanup errors never replace the primary failure.
+Transfers an already-open outbound Stream. `limit` is the signature-inclusive payload
+limit accepted by MessageWriter, excluding its four-byte prefix. `output-timeout` is
+a positive finite duration in seconds. Construction failure aborts the transferred
+Stream and releases any created wrapper, preserving the original exception.

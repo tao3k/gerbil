@@ -1,14 +1,72 @@
 # TAL: the Template Attribute Language
 
+## Overview
+
 HTML templates whose `tal:` attributes hold Gerbil code, after the [Zope Template Attribute Language](https://zope.readthedocs.io/en/latest/zopebook/AppendixC.html). Templates are read and compiled when `define-TAL` expands, through the [HTML tokenizer and the HTML writer](html.md).
+
+The markup stays in an HTML file. A designer can open it with sample content
+in place, while the compiled template substitutes values or repeats elements
+when the application renders the page.
 
 ```scheme
 (import :std/text/markup/tal)
 ```
 
-## define-TAL
+### Output and errors
 
-```scheme
+- `current-tal-output-port`: the port templates write to; the default is the current output port when the module is loaded. A template writes its whole output there when it returns, or what it rendered so far when it raises (an error that `current-tal:on-error` or a `tal:on-error` handler raises); templates called while another renders join its output.
+- `(tal:write thing)`: writes a u8vector as bytes, a string as UTF-8 or anything else as `display` does, in place, and returns `""`.
+- `current-tal:on-error`: the handler of an error in a statement outside every `tal:on-error`; by default it writes `ERROR: ` and the escaped error message. The output of the failing statement is discarded first, including what user code wrote to `current-tal-output-port`.
+
+### Statements
+
+An element's statements apply in this order: `tal:define`, `tal:switch`, `tal:condition`, `tal:repeat`, `tal:case`, then the values of `tal:attributes` and `tal:omit-tag`, then `tal:content` or `tal:replace`; `tal:on-error` handles errors of the element's tags and content. A content or replace value fails on its own (the element's tags are kept); any other statement makes the whole element fail.
+
+| statement | value | effect |
+|---|---|---|
+| `tal:define` | `(var expr) ...`, each optionally after `set!:` or `local:` | Binds each `var` around the rest, left to right; a binding after `set!:` assigns an existing variable instead. |
+| `tal:switch` | `expr` | Sets the value `tal:case` compares, for the element's content (dynamically, so templates called inside see it). |
+| `tal:case` | `expr` or `else:` | Writes the element when its value is `equal?` to the switch value and no earlier case matched; `else:` when none matched. |
+| `tal:condition` | `expr` | Writes the element when the value is true. |
+| `tal:repeat` | `(var expr)` | Writes the element once per item of a list, vector, string or anything `:std/iter` iterates, with `var` bound to the item. In its statements and content, `(repeat/var.index)`, `number`, `even?`, `odd?`, `start?`, `end?`, `letter`, `Letter`, `roman` and `Roman` describe the iteration. |
+| `tal:content` | `[text: \| as-is: \| raw:] expr` | Replaces the children. `text:` (the default) escapes the value (strings as they are, other values as `display` writes them), `#f` writes nothing and `default:` keeps the template's children. `as-is:` writes the value unescaped. `raw:` writes it unescaped too, but nothing for `#f`, `#!void` and `default:`; use it for expressions that write their output themselves. In `script`, `style` and the other raw text elements, `text:` and `as-is:` values are written as they are (an `as-is:` u8vector decoded as UTF-8) and fail when they would end the element, or an enclosing `noscript`, early; `raw:` output is not checked. |
+| `tal:replace` | as `tal:content` | Replaces the element; `default:` keeps it. |
+| `tal:attributes` | `(name expr) ...` | Sets attributes: `#f` removes the attribute, `default:` keeps the template's value, `#t` writes `name=""`, any other value is written as text, escaped. Names are matched ASCII case-insensitively and checked when the template compiles. |
+| `tal:omit-tag` | `[expr]` | Writes only the children when the value is true or absent; for an expression, the content is checked as if the tags are written (raw text inside an omitted `noscript` still fails on `</noscript`). |
+| `tal:on-error` | `[text: \| as-is: \| raw:] expr` or `ignore[:] [expr]` | When the element fails, discards its output and writes the element with the value as its content; with `ignore`, writes only what `expr` writes. `err` is bound to the error. |
+
+Dynamic text, raw text and attribute values must not contain NUL or lone surrogates: such a statement fails.
+
+`raw:` output is written unchecked: nothing checks that it reads back as written where it lands. A template called through `raw:` is checked on its own, as if at the top level, so the elements around the call do not constrain it. In particular, a template whose output may land inside `noscript`, `svg` or `math` must not write user data into `script`, `style` or another raw text element: a scripting parser reads `</noscript>` inside it as the end of the `noscript`, and inside `svg` or `math` that text is read as markup.
+
+## Migration notes {#differences-from-the-sxml-tal}
+
+The SXML TAL modules (`:std/text/markup/sxml/tal/...` and `:std/text/markup/sxml/html/tal`) are removed rather than deprecated, and `:std/text/markup/tal` keeps its path with the behavior below.
+
+Templates used to be parsed into SXML and printed by the SXML printer; now:
+
+- Malformed markup is an error instead of being repaired into different elements; `tal:` mistakes are compile errors.
+- Static markup is written by the HTML writer (`&copy;` used to be written `&amp;copy;`).
+- Statements follow the Zope rules: `tal:replace` with `default:` keeps the element, `raw:` writes no `#!void` or `#f`, `as-is:` with `#f` writes nothing, `tal:attributes` works, repeats over strings work, `tal:define` runs left to right, and `<tal:block>` is not written.
+- Templates see only the defining module's bindings, so template variables no longer capture or get captured by TAL's internals (`html-escape` is no longer visible), and `var.repeat` is no longer bound.
+- `tal:write` is a procedure.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`define-TAL`](#define-tal) | Compile an HTML template into a procedure that writes to `current-tal-output-port`. |
+| [`current-tal-output-port`](#current-tal-output-port) | Select the destination. |
+| [`current-tal:on-error`](#current-talon-error) | Select an error handler. |
+| [`tal:write`](#talwrite) | Write a template value. |
+
+## Reference
+
+### Macros
+
+#### define-TAL
+
+```scheme def
 (define-TAL (name arg ...) "template")
 (define-TAL (name arg ...) string: "template")
 (define-TAL (name arg ...) file: "path")
@@ -47,41 +105,30 @@ Template errors are syntax errors reported as `path:line:column`, for a string t
 
 Static markup is written by the HTML writer: character references are decoded and text re-escaped, `<br/>` becomes `<br>`, attributes without a value are written `name=""`, SVG and MathML names keep their case. A `pre`, `listing` or `textarea` start tag is followed by an LF, which the parser drops, when the element's content starts with one or is not all static. `noscript` content is read as markup. Elements named `tal:...`, such as `<tal:block>`, are not written; their children are.
 
-## Output and errors
+### Procedures
 
-- `current-tal-output-port`: the port templates write to; the default is the current output port when the module is loaded. A template writes its whole output there when it returns, or what it rendered so far when it raises (an error that `current-tal:on-error` or a `tal:on-error` handler raises); templates called while another renders join its output.
-- `(tal:write thing)`: writes a u8vector as bytes, a string as UTF-8 or anything else as `display` does, in place, and returns `""`.
-- `current-tal:on-error`: the handler of an error in a statement outside every `tal:on-error`; by default it writes `ERROR: ` and the escaped error message. The output of the failing statement is discarded first, including what user code wrote to `current-tal-output-port`.
+#### current-tal-output-port
 
-## Statements
+```scheme def
+(def current-tal-output-port (make-parameter (current-output-port)))
+```
 
-An element's statements apply in this order: `tal:define`, `tal:switch`, `tal:condition`, `tal:repeat`, `tal:case`, then the values of `tal:attributes` and `tal:omit-tag`, then `tal:content` or `tal:replace`; `tal:on-error` handles errors of the element's tags and content. A content or replace value fails on its own (the element's tags are kept); any other statement makes the whole element fail.
+Dynamic output port for the active template.
 
-| statement | value | effect |
-|---|---|---|
-| `tal:define` | `(var expr) ...`, each optionally after `set!:` or `local:` | Binds each `var` around the rest, left to right; a binding after `set!:` assigns an existing variable instead. |
-| `tal:switch` | `expr` | Sets the value `tal:case` compares, for the element's content (dynamically, so templates called inside see it). |
-| `tal:case` | `expr` or `else:` | Writes the element when its value is `equal?` to the switch value and no earlier case matched; `else:` when none matched. |
-| `tal:condition` | `expr` | Writes the element when the value is true. |
-| `tal:repeat` | `(var expr)` | Writes the element once per item of a list, vector, string or anything `:std/iter` iterates, with `var` bound to the item. In its statements and content, `(repeat/var.index)`, `number`, `even?`, `odd?`, `start?`, `end?`, `letter`, `Letter`, `roman` and `Roman` describe the iteration. |
-| `tal:content` | `[text: \| as-is: \| raw:] expr` | Replaces the children. `text:` (the default) escapes the value (strings as they are, other values as `display` writes them), `#f` writes nothing and `default:` keeps the template's children. `as-is:` writes the value unescaped. `raw:` writes it unescaped too, but nothing for `#f`, `#!void` and `default:`; use it for expressions that write their output themselves. In `script`, `style` and the other raw text elements, `text:` and `as-is:` values are written as they are (an `as-is:` u8vector decoded as UTF-8) and fail when they would end the element, or an enclosing `noscript`, early; `raw:` output is not checked. |
-| `tal:replace` | as `tal:content` | Replaces the element; `default:` keeps it. |
-| `tal:attributes` | `(name expr) ...` | Sets attributes: `#f` removes the attribute, `default:` keeps the template's value, `#t` writes `name=""`, any other value is written as text, escaped. Names are matched ASCII case-insensitively and checked when the template compiles. |
-| `tal:omit-tag` | `[expr]` | Writes only the children when the value is true or absent; for an expression, the content is checked as if the tags are written (raw text inside an omitted `noscript` still fails on `</noscript`). |
-| `tal:on-error` | `[text: \| as-is: \| raw:] expr` or `ignore[:] [expr]` | When the element fails, discards its output and writes the element with the value as its content; with `ignore`, writes only what `expr` writes. `err` is bound to the error. |
+#### current-tal:on-error
 
-Dynamic text, raw text and attribute values must not contain NUL or lone surrogates: such a statement fails.
+```scheme def
+(current-tal:on-error)
+(current-tal:on-error handler)
+```
 
-`raw:` output is written unchecked: nothing checks that it reads back as written where it lands. A template called through `raw:` is checked on its own, as if at the top level, so the elements around the call do not constrain it. In particular, a template whose output may land inside `noscript`, `svg` or `math` must not write user data into `script`, `style` or another raw text element: a scripting parser reads `</noscript>` inside it as the end of the `noscript`, and inside `svg` or `math` that text is read as markup.
+Dynamic handler for errors encountered while rendering.
 
-## Differences from the SXML TAL
+#### tal:write
 
-The SXML TAL modules (`:std/text/markup/sxml/tal/...` and `:std/text/markup/sxml/html/tal`) are removed rather than deprecated, and `:std/text/markup/tal` keeps its path with the behavior below.
+```scheme def
+(def (tal:write (thing : :t))
+  => :string)
+```
 
-Templates used to be parsed into SXML and printed by the SXML printer; now:
-
-- Malformed markup is an error instead of being repaired into different elements; `tal:` mistakes are compile errors.
-- Static markup is written by the HTML writer (`&copy;` used to be written `&amp;copy;`).
-- Statements follow the Zope rules: `tal:replace` with `default:` keeps the element, `raw:` writes no `#!void` or `#f`, `as-is:` with `#f` writes nothing, `tal:attributes` works, repeats over strings work, `tal:define` runs left to right, and `<tal:block>` is not written.
-- Templates see only the defining module's bindings, so template variables no longer capture or get captured by TAL's internals (`html-escape` is no longer visible), and `var.repeat` is no longer bound.
-- `tal:write` is a procedure.
+Write to the current TAL output port.

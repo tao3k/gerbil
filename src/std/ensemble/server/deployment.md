@@ -4,15 +4,30 @@ A declaration runs on the build machine. It exports a zero-argument
 `server-definition` procedure. Application code and configuration are deployed
 to the Server as an ordered release manifest and ordinary service config files.
 
+Keep build-time choices in the declaration and service settings in the
+resulting configuration. A deployed Server can start from the installed files
+without evaluating the original build program.
+
 ## Exports
 
-| Module | Bindings |
+The [server language](lang.md) also exports Gerbil base and address bindings.
+
+| Binding | Purpose |
 | --- | --- |
-| `:std/ensemble/server/lang` | [`defserver`](#declaration) and Gerbil base and address bindings |
-| `:std/ensemble/server/definition` | [`ServerDefinition`, `ServerSettings`, `ServiceDefinition`](#declaration) |
-| `:std/ensemble/server/bundle` | [`resolve-server-release`, `write-server-bundle!`](#release) |
-| `:std/ensemble/server/release` | [`ServerRelease`, `read-server-bundle`, `load-active-release!`](#release) |
-| `:std/ensemble/server/deploy` | [`server-deployment-plan`, `deploy-server!`, `deployed-server-status`, `start-deployed-server!`, `stop-deployed-server!`](#deployment) |
+| [`defserver`](lang.md#defserver) | Expand a server declaration in an Ensemble service module. |
+| [`ServerDefinition`](definition.md#serverdefinition) | Combines server settings, system service configuration and the application services to start. |
+| [`ServerSettings`](definition.md#serversettings) | Specifies the server's identity, listening addresses and runtime settings. |
+| [`ServiceDefinition`](definition.md#servicedefinition) | Describe a service, its factory and its startup dependencies. |
+| [`resolve-server-release`](bundle.md#resolve-server-release) | Resolve the modules and content required to turn a definition into a release. |
+| [`write-server-bundle!`](bundle.md#write-server-bundle) | Write a deployable bundle containing the release description and its files. |
+| [`ServerRelease`](release.md#serverrelease) | Records the server settings, build identity and content needed to reproduce a deployment. |
+| [`read-server-bundle`](release.md#read-server-bundle) | Convert a previously published per-upload bundle when deploying it. |
+| [`load-active-release!`](release.md#load-active-release) | Load the active release's modules in dependency order. |
+| [`server-deployment-plan`](deploy.md#server-deployment-plan) | Compute the actions needed to deploy a release before applying them. |
+| [`deploy-server!`](deploy.md#deploy-server) | Install a server release in the target home according to the deployment settings. |
+| [`deployed-server-status`](deploy.md#deployed-server-status) | Inspect the current state of the server installed in the target home. |
+| [`start-deployed-server!`](deploy.md#start-deployed-server) | Launch the installed server in its deployment environment. |
+| [`stop-deployed-server!`](deploy.md#stop-deployed-server) | Request that the running deployment stop. |
 
 ### Declaration
 
@@ -233,7 +248,7 @@ to retain that set. Registries configured in the declaration are also included.
 The publisher sends concurrently to distinct registry DIDs and retries each
 independently. Use `server contact --save` to refresh
 a contact after an address change, or `server enroll` to renew its grants.
-The [tutorial](../../../../doc/tutorials/ensemble.md#under-the-hood) shows
+The [tutorial](../../../tutorial/ensemble/README.md#under-the-hood) shows
 the equivalent individual commands.
 
 ```sh

@@ -1,8 +1,10 @@
 # Command-Line Option and Argument Parsing
 
-The `:std/cli/getopt` module parses command lines into a hash table, from a
-specification of flags, options, positional arguments and subcommands, and
-displays help from the same specification.
+## Overview
+
+Describe a command line once and use that specification to parse
+arguments, display help and dispatch subcommands. A parser returns a
+hash table keyed by the symbols you assign to the arguments.
 
 ```scheme
 (import :std/cli/getopt)
@@ -10,13 +12,9 @@ displays help from the same specification.
 
 For changes affecting existing callers, see the [migration notes](#migrating-from-the-previous-getopt).
 
-## Overview
-
-A specification is built with `getopt` from _specifiers_: `flag`, `option`,
-`argument`, `optional-argument`, `rest-arguments`, and `command` for
-subcommands, each with its own specifiers.
-`getopt-parse` parses a list of strings into a hash table indexed by the
-specifiers' ids (symbols).
+Build a specification with `getopt` and pass it to `getopt-parse` with
+a list of strings. In this example, `-v` sets a flag, `--digits` takes
+a number and the last word supplies the required positional argument.
 
 ```scheme
 (def gopt
@@ -30,7 +28,7 @@ specifiers' ids (symbols).
 ;; => table with digits: "6" (a default is not parsed), key: "K"; no verbose
 ```
 
-## Command-line syntax
+### Command-line syntax
 
 Flags and options are recognized at the start of the command line (or of a
 command's arguments), until `--`, which is dropped, or the first word that
@@ -60,7 +58,7 @@ explicit value must be attached, as in `--totp=SHA256` or `-mfoo`; it is parsed.
 
 If parsing fails, a getopt error is raised (see `getopt-error?`).
 
-## Parsing and defaults
+### Parsing and defaults
 
 Every specifier takes `parse:`, a procedure that converts the value of each
 occurrence: the string given on the command line, or `#t` for a flag.
@@ -82,7 +80,7 @@ command path.
 For example, `(multioption 'include "-I" "--include")` gives
 `("a" "b")` for `-Ia --include b`, and the empty list when omitted.
 
-## Shared ids
+### Shared ids
 
 Distinct option names can share an id. Each occurrence uses the parser
 for its spelling. At most one scalar specifier per id may supply a
@@ -109,7 +107,7 @@ oathtool-style mode and key encoding:
 | `--hotp --totp=SHA256 -b KEY` | `(totp . SHA256)`  | `base32`     | `("KEY")` |
 | `--hex -b`                    | `#f`               | `base32`     | `()`      |
 
-## Example: subcommands
+### Example: subcommands
 
 The command line of a package manager, with `call-with-getopt` adding a `help`
 command:
@@ -138,7 +136,7 @@ command:
       ((list) (list-pkgs)))))
 ```
 
-## Nested commands and dispatch
+### Nested commands and dispatch
 
 ```scheme
 (defgetopt-dispatch handlers
@@ -170,219 +168,13 @@ A grammar with a single command level keeps returning a symbol. If any command h
 
 `demo client help` and `demo client -h` both print the summary for `client` and list its immediate subcommands with their descriptions. The flag takes no arguments. The `help` command accepts an optional topic relative to the selected group. For example, `demo client help inspect`, `demo help client inspect`, and `demo client inspect -h` show the leaf's usage without requiring a server argument. These automatic forms belong to `call-with-getopt` and `call-with-getopt-dispatch`. The lower-level `getopt-parse` parses exactly the grammar supplied.
 
-## Interface
+### Current limits {#future-work}
 
-### getopt
+Pass short flags separately (`-b -v`) and put options before positional
+arguments. Clustering short flags and allowing GNU-style permutation
+of options are possible extensions.
 
-```text
-(getopt help: (help #f) specifier ...) => getopt
-
-specifier:
- (flag id short [long] help: parse: value: default:)
- (option id short [long] help: parse: value: default: optional-value:)
- (multioption id short [long] help: parse: value: optional-value:)
- (argument id help: parse: value:)
- (optional-argument id help: parse: value: default:)
- (rest-arguments id help: parse: value:)
- (command id help: specifier ...)
-```
-
-Creates a parser from the specifiers. Flags and options may appear anywhere.
-Positional arguments are required arguments, then optional arguments, then
-at most one rest argument. A parser has either positional arguments or
-commands. A command may contain nested commands. See [nested commands and dispatch tables](#nested-commands-and-dispatch).
-
-### flag
-
-```text
-(flag id short (long #f)
-      help:      (help #f)
-      parse:     (parse identity)       ; alias: value:
-      default:   (default <not passed: not stored when absent>))
-```
-
-A flag `id` without value, named by the strings `short` and/or `long` (either
-may be `#f`), e.g. `"-v"` and `"--verbose"`. Each occurrence yields
-`(parse #t)`. See [Parsing and defaults](#parsing-and-defaults) and
-[Shared ids](#shared-ids).
-
-### option
-
-```text
-(option id short (long #f)
-        help:           (help #f)
-        parse:          (parse identity)       ; alias: value:
-        default:        (default <not passed: not stored when absent>)
-        optional-value: (optional-value <not passed: a value is required>))
-```
-
-An option `id` with a value (see [Command-line syntax](#command-line-syntax)).
-If `optional-value:` is passed, its value, of any type (`#f` and `""` included),
-is yielded as given, without `parse:`, by a bare option, which then never
-consumes the next word. Without it, a value is required.
-The help shows such an option as `-s[<id>]` and `--long[=<id>]`.
-
-### multioption
-
-```scheme
-(multioption 'match "-m" "--match" help: "Glob to match (repeatable)")
-```
-
-Each occurrence contributes one element to a list, including duplicates.
-It accepts the same value syntax and per-occurrence conversion as
-`option`. With zero occurrences its value is `()`. To aggregate the list
-in any other way, process it in the command handler.
-
-### argument, optional-argument and rest-arguments
-
-```text
-(argument id help: (help #f) parse: (parse identity))
-(optional-argument id help: (help #f) parse: (parse identity) default: (default #f))
-(rest-arguments id help: (help #f) parse: (parse identity))
-```
-
-A required positional argument, an optional one (its unparsed `default:` when
-absent), and the list of all remaining arguments, each element parsed.
-`value:` is accepted as an alias of `parse:`. Extra arguments are an error.
-
-### command
-
-```text
-(command id help: (help #f) specifier ...)
-```
-
-A subcommand named by the symbol `id`, with its own flags, options and
-positional arguments or child commands. Options before a child command belong
-to its parent.
-
-### getopt->specifiers
-
-```text
-(getopt->specifiers getopt) => list
-```
-
-Returns the options followed by the commands or positional arguments, preserving
-the order within each group. Multicall uses these specifiers to include an
-entry's parser tree in its help display.
-
-### call-with-getopt-topic
-
-`(call-with-getopt-topic parser topic program proc)` walks the command names in
-`topic` and calls `proc` with the deepest recognized parser, its full program
-name, and the remaining topic symbols. An empty remainder means the entire
-topic matched.
-
-### getopt-parse
-
-```text
-(getopt-parse getopt args) => hash-table
-                           => (values command-id hash-table)  ; flat command grammar
-                           => (values command-path hash-table) ; nested grammar
-```
-
-Parses the list of strings `args`. In a nested grammar the command path is a
-list of symbols, even for a top-level leaf. The table includes the options
-from each selected command level. Raises a getopt error on failure.
-
-### getopt-error?
-
-```text
-(getopt-error? obj) => boolean
-```
-
-Recognizes the errors raised by `getopt-parse`: unknown option or command,
-missing or unexpected value, missing or unexpected arguments.
-
-### getopt? and getopt-object?
-
-```text
-(getopt? obj) => boolean
-(getopt-object? obj) => boolean
-```
-
-`getopt?` recognizes parsers made by `getopt`; `getopt-object?` recognizes
-specifiers (commands, flags, options and positional arguments).
-
-### getopt-display-help
-
-```text
-(getopt-display-help obj program (port (current-output-port)))
-```
-
-Displays the usage and help of a parser or a command for the program named
-`program`; for a getopt error, displays the error, then the help of the parser
-or command that raised it.
-
-### getopt-display-help-topic
-
-```text
-(getopt-display-help-topic getopt topic program (port (current-output-port)))
-```
-
-Displays help for a command symbol or a list of command symbols. An empty
-path shows root help. An unknown component reports the recognized path and the offending name, then shows help for its parent. Both go to `port`, which defaults to the current output port.
-
-### call-with-getopt
-
-```text
-(call-with-getopt proc args
-                  program: program
-                  help: (help #f)
-                  exit-on-error: (exit-on-error? (exit-on-error?))
-                  specifier ...)
-```
-
-The required `program:` string begins each usage line.
-Creates a parser from the specifiers, adding a `-h`/`--help` flag at each level
-and a `help [command ...]` command at each branch, and parses `args`.
-On help, displays it; otherwise calls `(proc table)`, or `(proc command-id
-table)` with commands. On a getopt error, if `exit-on-error?` is true, displays
-the error and help on the current error port and exits with status 2;
-otherwise the error is raised.
-
-### getopt-parse->function-arguments
-
-```text
-(getopt-parse->function-arguments getopt table) => list
-```
-
-Converts a parse table into arguments for a Scheme function with an analogous
-calling convention: the positional arguments in order, then the rest
-arguments, then the remaining entries as keyword arguments, sorted by name.
-Each stored id yields one parameter, even when several specifiers share it.
-An absent flag or option with no `default:` yields no keyword argument,
-so the called function's own keyword default applies.
-`table` is modified: positional and rest entries are removed; use `hash-copy`
-to preserve it.
-
-### call-with-getopt-parse
-
-```text
-(call-with-getopt-parse getopt table function) => result
-```
-
-`(apply function (getopt-parse->function-arguments getopt table))`.
-See also `call-with-processed-command-line` and `define-entry-point` in
-`:std/cli/multicall`.
-
-### defgetopt-dispatch
-
-`(defgetopt-dispatch name entry ...)` defines a dispatch table for a separate getopt grammar. Write each leaf as `(command => handler)` and each group as `(command entry ...)`. The same syntax applies at every depth, and leaves and groups can be siblings. Keys are literal command symbols. Each handler takes the merged option table. Tables are built on first use, so handler definitions can follow the declaration.
-
-### getopt-dispatch
-
-`(getopt-dispatch table command options)` follows a parsed symbol or nonempty command path and returns the leaf handler's result. An empty path, a missing handler, or a path that ends at a subtable raises an exception recognized by `getopt-error?`. Its irritants include the requested command.
-
-### call-with-getopt-dispatch
-
-`(call-with-getopt-dispatch table argv program: name spec ...)` parses a grammar containing commands and invokes the selected leaf handler. It accepts the same `help:` and `exit-on-error:` keywords as `call-with-getopt`. With `exit-on-error: #t`, a parse or dispatch error prints the diagnostic and the selected command’s help to stderr and exits with status 2. With `exit-on-error: #f`, the caller receives the exception. Exceptions raised by the leaf handler propagate to its caller in either mode.
-
-## Future work
-
-- Clustering short flags, as in `-bv` for `-b -v`.
-- Opt-in GNU-style permutation, accepting options after positional arguments.
-
-## Migrating from the previous getopt
+## Migration notes {#migrating-from-the-previous-getopt}
 
 Gerbil v0.19 removes the old `:std/getopt` module name. Update imports to `:std/cli/getopt`.
 
@@ -404,3 +196,270 @@ Gerbil v0.19 removes the old `:std/getopt` module name. Update imports to `:std/
   and the recognized parent's usage, both on the selected help port.
 - Help prints default and optional values using Scheme syntax, including quotes
   around strings.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`defgetopt-dispatch`](#defgetopt-dispatch) | Define a command dispatcher. |
+| [`argument`](#argument-optional-argument-and-rest-arguments), [`optional-argument`](#argument-optional-argument-and-rest-arguments), [`rest-arguments`](#argument-optional-argument-and-rest-arguments) | Declare positional arguments. |
+| [`call-with-getopt`](#call-with-getopt) | Run a procedure with parsed options. |
+| [`call-with-getopt-dispatch`](#call-with-getopt-dispatch) | Run a dispatcher with argument handling. |
+| [`call-with-getopt-parse`](#call-with-getopt-parse) | Apply a procedure to parsed values. |
+| [`call-with-getopt-topic`](#call-with-getopt-topic) | Select a help topic. |
+| [`command`](#command) | Describe a subcommand. |
+| [`flag`](#flag) | Accept a switch. |
+| [`getopt`](#getopt) | Describe a command line. |
+| [`getopt->specifiers`](#getopt-specifiers) | Inspect parser specifications. |
+| [`getopt-dispatch`](#getopt-dispatch) | Dispatch a command. |
+| [`getopt-display-help`](#getopt-display-help) | Print usage. |
+| [`getopt-display-help-topic`](#getopt-display-help-topic) | Print help for a topic. |
+| [`getopt-error?`](#getopt-error) | Recognize a command-line error. |
+| [`getopt-parse`](#getopt-parse) | Parse arguments. |
+| [`getopt-parse->function-arguments`](#getopt-parse-function-arguments) | Convert parsed values to call arguments. |
+| [`getopt?`](#getopt-and-getopt-object), [`getopt-object?`](#getopt-and-getopt-object) | Recognize a parser or one of its components. |
+| [`multioption`](#multioption) | Collect repeated options. |
+| [`option`](#option) | Parse a named value. |
+
+## Reference
+
+### Macros
+
+#### defgetopt-dispatch
+
+```scheme def
+(defgetopt-dispatch name entry ...)
+```
+
+Define a dispatch table for a separate getopt grammar. Write each leaf as `(command => handler)` and each group as `(command entry ...)`. The same syntax applies at every depth, and leaves and groups can be siblings. Keys are literal command symbols. Each handler takes the merged option table. Tables are built on first use, so handler definitions can follow the declaration.
+
+### Procedures
+
+#### argument, optional-argument and rest-arguments
+
+```scheme def
+(def (argument id
+               help: (help #f)
+               parse: (parse absent-value)
+               value: (value absent-value)))
+(def (optional-argument id
+                        help: (help #f)
+                        parse: (parse absent-value)
+                        value: (value absent-value)
+                        default: (default #f)))
+(def (rest-arguments id
+                     help: (help #f)
+                     parse: (parse absent-value)
+                     value: (value absent-value)))
+```
+
+A required positional argument, an optional one (its unparsed `default:` when
+absent), and the list of all remaining arguments, each element parsed.
+`value:` is accepted as an alias of `parse:`. Extra arguments are an error.
+
+#### call-with-getopt
+
+```scheme def
+(def (call-with-getopt proc args
+                       program: program
+                       help: (help #f)
+                       exit-on-error: (exit? (exit-on-error?))
+                       . gopts))
+```
+
+The required `program:` string begins each usage line.
+Creates a parser from the specifiers, adding a `-h`/`--help` flag at each level
+and a `help [command ...]` command at each branch, and parses `args`.
+On help, displays it; otherwise calls `(proc table)`, or `(proc command-id
+table)` with commands. On a getopt error, if `exit-on-error?` is true, displays
+the error and help on the current error port and exits with status 2;
+otherwise the error is raised.
+
+#### call-with-getopt-dispatch
+
+```scheme def
+(def (call-with-getopt-dispatch (table : :promise)
+                                (args  : List)
+                                program: program
+                                help: (help #f)
+                                exit-on-error: (exit? (exit-on-error?))
+                                . specs))
+```
+
+Parse a grammar containing commands and invoke the selected leaf handler. It accepts the same `help:` and `exit-on-error:` keywords as `call-with-getopt`. With `exit-on-error: #t`, a parse or dispatch error prints the diagnostic and the selected command’s help to stderr and exits with status 2. With `exit-on-error: #f`, the caller receives the exception. Exceptions raised by the leaf handler propagate to its caller in either mode.
+
+#### call-with-getopt-parse
+
+```scheme def
+(def (call-with-getopt-parse gopt hash fun))
+```
+
+`(apply function (getopt-parse->function-arguments getopt table))`.
+See also `call-with-processed-command-line` and `define-entry-point` in
+`:std/cli/multicall`.
+
+#### call-with-getopt-topic
+
+```scheme def
+(def (call-with-getopt-topic gopt topic program proc))
+```
+
+Walk the command names in
+`topic` and call `proc` with the deepest recognized parser, its full program
+name, and the remaining topic symbols. An empty remainder means the entire
+topic matched.
+
+#### command
+
+```scheme def
+(def (command id help: (help #f) . args))
+```
+
+A subcommand named by the symbol `id`, with its own flags, options and
+positional arguments or child commands. Options before a child command belong
+to its parent.
+
+#### flag
+
+```scheme def
+(def (flag id (short :? :string) (long :? :string := #f)
+ help: (help :? :string := #f)
+ parse: (parse absent-value)
+ value: (value absent-value)
+ default: (default absent-value))
+  => !flag)
+```
+
+A flag `id` without value, named by the strings `short` and/or `long` (either
+may be `#f`), e.g. `"-v"` and `"--verbose"`. Each occurrence yields
+`(parse #t)`. See [Parsing and defaults](#parsing-and-defaults) and
+[Shared ids](#shared-ids).
+
+#### getopt
+
+```scheme def
+(def (getopt help: (help #f) . args))
+```
+
+Creates a parser from the specifiers. Flags and options may appear anywhere.
+Positional arguments are required arguments, then optional arguments, then
+at most one rest argument. A parser has either positional arguments or
+commands. A command may contain nested commands. See [nested commands and dispatch tables](#nested-commands-and-dispatch).
+
+#### getopt->specifiers
+
+```scheme def
+(def (getopt->specifiers gopt))
+```
+
+Returns the options followed by the commands or positional arguments, preserving
+the order within each group. Multicall uses these specifiers to include an
+entry's parser tree in its help display.
+
+#### getopt-dispatch
+
+```scheme def
+(def (getopt-dispatch (table   : :promise)
+                      command
+                      (options :~ hash-table?))
+  => :t)
+```
+
+Follow a parsed symbol or nonempty command path and return the leaf handler's result. An empty path, a missing handler, or a path that ends at a subtable raises an exception recognized by `getopt-error?`. Its irritants include the requested command.
+
+#### getopt-display-help
+
+```scheme def
+(def (getopt-display-help obj program (port (current-output-port))))
+```
+
+Displays the usage and help of a parser or a command for the program named
+`program`; for a getopt error, displays the error, then the help of the parser
+or command that raised it.
+
+#### getopt-display-help-topic
+
+```scheme def
+(def (getopt-display-help-topic gopt topic program (port (current-output-port))))
+```
+
+Displays help for a command symbol or a list of command symbols. An empty
+path shows root help. An unknown component reports the recognized path and the offending name, then shows help for its parent. Both go to `port`, which defaults to the current output port.
+
+#### getopt-error?
+
+```scheme def
+(getopt-error? obj)
+```
+
+Recognizes the errors raised by `getopt-parse`: unknown option or command,
+missing or unexpected value, missing or unexpected arguments.
+
+#### getopt-parse
+
+```scheme def
+(def (getopt-parse gopt args))
+```
+
+Parses the list of strings `args`. In a nested grammar the command path is a
+list of symbols, even for a top-level leaf. The table includes the options
+from each selected command level. Raises a getopt error on failure.
+
+#### getopt-parse->function-arguments
+
+```scheme def
+(def (getopt-parse->function-arguments gopt h))
+```
+
+Converts a parse table into arguments for a Scheme function with an analogous
+calling convention: the positional arguments in order, then the rest
+arguments, then the remaining entries as keyword arguments, sorted by name.
+Each stored id yields one parameter, even when several specifiers share it.
+An absent flag or option with no `default:` yields no keyword argument,
+so the called function's own keyword default applies.
+`table` is modified: positional and rest entries are removed; use `hash-copy`
+to preserve it.
+
+#### getopt? and getopt-object?
+
+```scheme def
+(getopt? obj)
+(getopt-object? obj)
+```
+
+`getopt?` recognizes parsers made by `getopt`; `getopt-object?` recognizes
+specifiers (commands, flags, options and positional arguments).
+
+#### multioption
+
+```scheme def
+(def (multioption id (short :? :string) (long :? :string := #f)
+                  help: (help :? :string := #f)
+                  parse: (parse absent-value)
+                  value: (value absent-value)
+                  optional-value: (optional absent-value))
+  => !multioption)
+```
+
+Each occurrence contributes one element to a list, including duplicates.
+It accepts the same value syntax and per-occurrence conversion as
+`option`. With zero occurrences its value is `()`. To aggregate the list
+in any other way, process it in the command handler.
+
+#### option
+
+```scheme def
+(def (option id (short :? :string) (long :? :string := #f)
+   help: (help :? :string := #f)
+   parse: (parse absent-value)
+   value: (value absent-value)
+   default: (default absent-value)
+   optional-value: (optional absent-value))
+  => !option)
+```
+
+An option `id` with a value (see [Command-line syntax](#command-line-syntax)).
+If `optional-value:` is passed, its value, of any type (`#f` and `""` included),
+is yielded as given, without `parse:`, by a bare option, which then never
+consumes the next word. Without it, a value is required.
+The help shows such an option as `-s[<id>]` and `--long[=<id>]`.

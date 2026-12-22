@@ -1,24 +1,20 @@
 # Loader service
 
+## Overview
+
 `:std/ensemble/svc/sys/loader` provides persistent raw module uploads and explicit
 in-process loading at `/sys/loader/v0`. It reuses the capability-scoped `data`
 protocol; a running FS service is not required.
 
-## Exports
+Copying a module to the Server and loading it into the current process are
+separate steps. Check the upload inventory to see what is on disk and the
+loaded modules to see what is running.
 
-| Export and generated bindings | Reference |
-| --- | --- |
-| `Loader` | [Client operations](#loader) |
-| `LoaderConfig` | [Configuration](#loaderconfig) |
-| `ModuleUpload` | [Upload metadata](#moduleupload) |
-| `LoadedModule` | [Runtime inventory](#loadedmodule) |
-| `LoaderStatus` | [Actor status](#loaderstatus) |
-| `actor:/sys/loader`, `proto:/sys/loader` | [Identity](#identity) |
-| `new-loader-client` | [Client constructor](#new-loader-client) |
-| `new-loader-params` | [Service constructor](#new-loader-params) |
-| `loader-limit?`, `loader-ttl?` | [Configuration contracts](#configuration-contracts) |
+```scheme
+(import :std/ensemble/svc/sys/loader)
+```
 
-## Persistence and loading
+### Persistence and loading
 
 Each committed upload occupies `uploads/<name>/` inside the service directory,
 normally `<server-home>/svc/sys/loader/v0/`. The directory contains `artifact.o1`
@@ -65,77 +61,6 @@ until initialization returns; shutdown does not interrupt arbitrary module code.
 Shutdown cancels pending/active data transfers and joins their handlers. Server and
 Supervisor remain responsible for service dependencies and shutdown order.
 
-## Reference
-
-### Loader
-
-- `upload(name, module, loader, version, arch, size, encoding: 'none)` returns a `DataTransfer`.
-  `encoding:` accepts `none` or `zlib`. Send bytes using `send-data!`; successful
-  completion means publication finished. Issuing the ticket alone does not persist
-  a completed upload.
-- `list-uploads()` returns `ModuleUpload` objects sorted by upload name. Pending
-  staging is excluded.
-- `delete-upload(name)` returns whether an entry was deleted. Pending reservations
-  cannot be deleted; service shutdown or transfer expiry releases them.
-- `load-module(name)` loads a committed upload and returns void. It does not fetch
-  missing dependencies or replace an already registered module.
-- `list-loaded-modules()` returns sorted `LoadedModule` views from runtime
-  `list-modules`, including modules loaded outside this service. Persisted inventory
-  and process inventory are separate; the latter may include loading/error states.
-
-### LoaderConfig
-
-`ttl` defaults to 300 seconds and is a positive fixnum. `max-transfers` defaults to
-16; zero disables the capacity limit. `max-upload` defaults to 1 GiB of uncompressed
-bytes; zero disables the size limit. Configuration is format-readable.
-
-### ModuleUpload
-
-Fields: `name`, `module`, `loader`, `version`, `arch`, `size`. `module` is the canonical
-relative Gerbil runtime name, such as `app/example~0`, without a leading colon.
-`loader` is the exact native entry-point name expected by Gambit, commonly the
-original object filename including `.o1`. The manifest retains the exact version
-and native target supplied by the administrator, along with the module names.
-`arch` is required; missing target metadata is never inferred from the Server.
-The manifest does not persist runtime loaded state.
-
-### LoadedModule
-
-Fields: `name`, `state`, optional `path`, optional `error`. State is `builtin`,
-`loaded`, `loading`, or `error`. Error details are strings, not serialized exception
-objects. Paths describe runtime load provenance and can refer to a deleted upload.
-
-### LoaderStatus
-
-The standard actor-control `!Status` request returns the running `version` and
-`arch`, number of committed `uploads`, and counts of `pending` and `active` transfers.
-
-### Identity
-
-Both constants are `/sys/loader/v0`. The actor uses ordinary control-protocol ping,
-status, and shutdown operations. Its logger is `/ensemble/svc/sys/loader`; the shared
-transfer wrapper logs under `/ensemble/svc/proto/data`.
-
-### new-loader-client
-
-`new-loader-client(peer, timeout: default-reply-timeout)` returns a borrowed Loader
-facade. Requests use `defcall-actor`; actor errors reach the caller. A timeout does
-not cancel a load already admitted by the server. Inspect runtime inventory before
-retrying an operation whose response timed out.
-
-### new-loader-params
-
-`new-loader-params(config = #f, directory: service-directory(actor:/sys/loader))`
-returns `ActorParams`. The actor runs in its own directory and posts readiness after
-opening and validating its persisted inventory. A Server service factory can use
-this constructor directly, with configuration supplied by the service config file.
-
-### Configuration contracts
-
-`loader-limit?` accepts nonnegative fixnums; `loader-ttl?` accepts positive fixnums.
-Both are macros used by configuration slot contracts.
-
-
 ### Explicit reload and version override
 
 `Loader.reload-module(upload, check-version: #t)` replaces the canonical runtime
@@ -155,3 +80,176 @@ expert override. Exact Gerbil version matching remains the default. This option
 only bypasses the metadata version comparison; architecture matching remains
 mandatory. The actual native loader and module initializer still determine whether
 the artifact can execute.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`LoadedModule`](#loadedmodule) | Describe a module known to the runtime. |
+| [`Loader`](#loader) | Upload, load and reload compiled modules. |
+| [`LoaderConfig`](#loaderconfig) | Configure upload storage and transfer limits. |
+| [`LoaderStatus`](#loaderstatus) | Inspect the loader service's state. |
+| [`ModuleUpload`](#moduleupload) | Describe a compiled artifact and its target platform. |
+| [`actor:/sys/loader`](#identity), [`proto:/sys/loader`](#identity) | Identify the loader actor and its request protocol. |
+| [`loader-limit?`](#configuration-contracts), [`loader-ttl?`](#configuration-contracts) | Check loader limits and ticket lifetimes. |
+| [`new-loader-client`](#new-loader-client) | Create a client for the loader service. |
+| [`new-loader-params`](#new-loader-params) | Build the supervised actor parameters for the loader service. |
+
+## Reference
+
+### Types and templates
+
+#### LoadedModule
+
+```scheme def
+(defclass LoadedModule
+  ((name   :  :string)
+   (state  :~ (one-of builtin loaded loading error))
+   (path   :? :string := #f)
+   (error  :? :string := #f))
+  final: #t)
+```
+
+Fields: `name`, `state`, optional `path`, optional `error`. State is `builtin`,
+`loaded`, `loading`, or `error`. Error details are strings, not serialized exception
+objects. Paths describe runtime load provenance and can refer to a deleted upload.
+
+#### Loader
+
+```scheme def
+(interface Loader
+  (upload (name : :string) (module : :string) (loader : :string) (version : :string)
+          (arch : :string)
+          (size :~ uint? :- :integer)
+          encoding: (encoding :~ (one-of none zlib) := 'none))
+  => DataTransfer
+  (list-uploads)
+  => List
+  (delete-upload (name : :string))
+  => :boolean
+  (load-module (name : :string)
+               check-version: (check-version? : :boolean := #t))
+  => :void
+  (reload-module (name : :string)
+                 check-version: (check-version? : :boolean := #t))
+  => :void
+  (list-loaded-modules)
+  => List)
+```
+
+- `upload(name, module, loader, version, arch, size, encoding: 'none)` returns a `DataTransfer`.
+  `encoding:` accepts `none` or `zlib`. Send bytes using `send-data!`; successful
+  completion means publication finished. Issuing the ticket alone does not persist
+  a completed upload.
+- `list-uploads()` returns `ModuleUpload` objects sorted by upload name. Pending
+  staging is excluded.
+- `delete-upload(name)` returns whether an entry was deleted. Pending reservations
+  cannot be deleted; service shutdown or transfer expiry releases them.
+- `load-module(name)` loads a committed upload and returns void. It does not fetch
+  missing dependencies or replace an already registered module.
+- `list-loaded-modules()` returns sorted `LoadedModule` views from runtime
+  `list-modules`, including modules loaded outside this service. Persisted inventory
+  and process inventory are separate; the latter may include loading/error states.
+
+#### LoaderConfig
+
+```scheme def
+(defclass LoaderConfig
+  ((ttl           :~ loader-ttl? :- :fixnum := 300)
+   (max-transfers :~ loader-limit? :- :fixnum := 16)
+   (max-upload    :~ uint? :- :integer := (expt 2 30)))
+  final: #t)
+```
+
+`ttl` defaults to 300 seconds and is a positive fixnum. `max-transfers` defaults to
+16; zero disables the capacity limit. `max-upload` defaults to 1 GiB of uncompressed
+bytes; zero disables the size limit. Configuration is format-readable.
+
+#### LoaderStatus
+
+```scheme def
+(defclass LoaderStatus
+  ((version : :string)
+   (arch    : :string)
+   (uploads : :fixnum)
+   (pending : :fixnum)
+   (active  : :fixnum))
+  final: #t)
+```
+
+The standard actor-control `!Status` request returns the running `version` and
+`arch`, number of committed `uploads`, and counts of `pending` and `active` transfers.
+
+#### ModuleUpload
+
+```scheme def
+(defclass ModuleUpload
+  ((name    :  :string)
+   (module  :  :string)
+   (loader  :  :string)
+   (version :  :string)
+   (arch    :  :string)
+   (size    :~ uint? :- :integer))
+  final: #t)
+```
+
+Fields: `name`, `module`, `loader`, `version`, `arch`, `size`. `module` is the canonical
+relative Gerbil runtime name, such as `app/example~0`, without a leading colon.
+`loader` is the exact native entry-point name expected by Gambit, commonly the
+original object filename including `.o1`. The manifest retains the exact version
+and native target supplied by the administrator, along with the module names.
+`arch` is required; missing target metadata is never inferred from the Server.
+The manifest does not persist runtime loaded state.
+
+### Constants
+
+#### Identity
+
+```scheme def
+(def actor:/sys/loader "/sys/loader/v0")
+(def proto:/sys/loader "/sys/loader/v0")
+```
+
+Both constants are `/sys/loader/v0`. The actor uses ordinary control-protocol ping,
+status, and shutdown operations. Its logger is `/ensemble/svc/sys/loader`; the shared
+transfer wrapper logs under `/ensemble/svc/proto/data`.
+
+### Macros
+
+#### Configuration contracts
+
+```scheme def
+(loader-limit? x)
+(loader-ttl? x)
+```
+
+`loader-limit?` accepts nonnegative fixnums; `loader-ttl?` accepts positive fixnums.
+Both are macros used by configuration slot contracts.
+
+### Procedures
+
+#### new-loader-client
+
+```scheme def
+(def (new-loader-client (peer : Peer)
+                        timeout: (timeout : :real := default-reply-timeout))
+  => Loader)
+```
+
+`new-loader-client(peer, timeout: default-reply-timeout)` returns a borrowed Loader
+facade. Requests use `defcall-actor`; actor errors reach the caller. A timeout does
+not cancel a load already admitted by the server. Inspect runtime inventory before
+retrying an operation whose response timed out.
+
+#### new-loader-params
+
+```scheme def
+(def (new-loader-params (config :? LoaderConfig := #f)
+                        directory: (directory : :string := (service-directory actor:/sys/loader)))
+  => ActorParams)
+```
+
+`new-loader-params(config = #f, directory: service-directory(actor:/sys/loader))`
+returns `ActorParams`. The actor runs in its own directory and posts readiness after
+opening and validating its persisted inventory. A Server service factory can use
+this constructor directly, with configuration supplied by the service config file.

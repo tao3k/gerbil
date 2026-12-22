@@ -4,11 +4,10 @@
 ;;; the gerbil being built:
 ;;;   gxi gerbil/js/std-order.ss > <order-file>
 ;;;   gxi gerbil/js/std.ss <order-file> <output-dir> <phase-dir>
-;;; It compiles the modules of std, in the order of std-order.ss, to <output-dir>/std, as
-;;; Gambit code (.scm) for target js, in one process: a module that imports another needs
-;;; its interface. The interfaces and the code of the macros go to <phase-dir> too, which is
-;;; first on the load path, so that the modules get the js ones and not those of the C
-;;; build. Then build.sh compiles each .scm to js with gsc. This process must not load any
+;;; It compiles a batch of std, in the order of std-order.ss, to <output-dir>/std, as
+;;; Gambit code (.scm) for target js. All batches publish interfaces and macro code in
+;;; <phase-dir>, first on the load path so imports see the js versions. Then build.sh
+;;; compiles each .scm to js with gsc. This process must not load any
 ;;; module of std itself, or the C one and the js one of it would mix.
 ;;; The compiled library has to come from the same Gerbil and Gambit as the runtime that
 ;;; loads it.

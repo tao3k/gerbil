@@ -1,19 +1,21 @@
 # Host Envelope Authorization
 
+## Overview
+
 Import `:std/ensemble/host/auth` for internal outbound credential preparation and
 inbound authorization. Host sender/input workers use it internally; it is not
 re-exported by the Host facade. The [codec](codec.md) verifies detached signatures;
 this module handles the separate identity and capability policy boundary.
 
-## Exports
+A message can have a recognizable sender while requesting an operation that
+sender may not perform. These are separate questions during delivery, and they
+lead to different diagnostics.
 
-| Export | Description |
-| --- | --- |
-| [`prepare-envelope-auth!`](#prepare-envelope-auth) | Complete invocation credentials and continuation grants in a moved outgoing envelope. |
-| [`verify-envelope-auth!`](#verify-envelope-auth) | Enforce receiving Host/peer identity and trusted invocation authority after codec verification. |
-| [`check-envelope-auth`](#check-envelope-auth) | Check the same credentials and return a verified request's need for additional authority to the reader. |
+```scheme
+(import :std/ensemble/host/auth)
+```
 
-## Pipeline And Ownership
+### Pipeline And Ownership
 
 Before preparation, Host must select the remote envelope expiration once, resolve
 its source and register any LocalActor source under its canonical UUID. Preparation
@@ -44,7 +46,7 @@ Both entry points require an explicit expiration strictly in the future. Verific
 rechecks it after codec work. Callers must still check time at publication/dispatch
 boundaries; these functions do not establish an ongoing deadline.
 
-## Outgoing Hints
+### Outgoing Hints
 
 `Envelope.auth.auth` accepts these caller-side forms:
 
@@ -74,7 +76,7 @@ validity, not this context's incoming trust policy.
 The destination owns the eventual invocation trust decision. Context output anchors
 are already verified when installed; normal issuance semantics remain unchanged.
 
-## Continuations And Delegation
+### Continuations And Delegation
 
 If a continuation has no auth, issue a direct DELEGATE from the sending Host to the
 receiving Host for `Continue.protocol`, expiring at the envelope's selected expiry.
@@ -99,7 +101,7 @@ A → B may become A → B → C, followed by an INVOKE C → A for the reply pr
 C sends under its own authenticated identity; unchanged third-party forwarding is
 still rejected by the source/peer equality check.
 
-## Receiving Policy And Failures
+### Receiving Policy And Failures
 
 The source Host must match the authenticated peer and destination Host must match
 the receiving Host. At least one candidate must match the invocation operation and
@@ -131,20 +133,41 @@ The receiving worker owns rejection logging, skipping and activity accounting.
 Neither authorization failure nor success here closes a stream, sends an error
 reply, refreshes an idle timer, or implements replay deduplication.
 
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`check-envelope-auth`](#check-envelope-auth) | Check the same credentials and return a verified request's need for additional authority to the reader. |
+| [`prepare-envelope-auth!`](#prepare-envelope-auth) | Complete invocation credentials and continuation grants in a moved outgoing envelope. |
+| [`verify-envelope-auth!`](#verify-envelope-auth) | Enforce receiving Host/peer identity and trusted invocation authority after codec verification. |
+
 ## Reference
 
-### check-envelope-auth
+### Procedures
 
-`(check-envelope-auth context host peer envelope)` returns `#f` on acceptance.
+#### check-envelope-auth
+
+```scheme def
+(def (check-envelope-auth (ctx      : CapabilityContext)
+                          (host     : :string)
+                          (peer     : :string)
+                          (envelope : Envelope))
+  => :t)
+```
+
+`check-envelope-auth` returns `#f` on acceptance.
 It returns an `AuthorizationRequired` value when the invocation and return grant
 verify and the receiver lacks a trusted anchor. Other verification failures
 raise. The reader sends an authorization reply only for the returned value and
 checks expiry again before acting on it.
 
-### prepare-envelope-auth!
+#### prepare-envelope-auth!
 
-```scheme
-(prepare-envelope-auth! context host-did envelope) => void
+```scheme def
+(def (prepare-envelope-auth! (ctx      : CapabilityContext)
+                            (host     : :string)
+                            (envelope : Envelope))
+  => :void)
 ```
 
 `context` is a CapabilityContext, `host-did` the sending Host's canonical DID string,
@@ -153,10 +176,14 @@ selected expiration.
 On success, Auth.auth contains completed INVOKE alternatives and any continuation
 contains its DELEGATE grant. Existing explicit signed tokens are borrowed unchanged.
 
-### verify-envelope-auth!
+#### verify-envelope-auth!
 
-```scheme
-(verify-envelope-auth! context host-did peer-did envelope) => void
+```scheme def
+(def (verify-envelope-auth! (ctx      : CapabilityContext)
+                           (host     : :string)
+                           (peer     : :string)
+                           (envelope : Envelope))
+  => :void)
 ```
 
 `context` is the receiving Host's CapabilityContext, `host-did` its canonical DID,

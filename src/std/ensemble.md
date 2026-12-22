@@ -70,7 +70,7 @@ registration lifetime is one hour. Static contacts supply bootstrap routes
 when the Client must find its first registry. Permission to publish and
 permission to administer a resolver are distinct operations.
 [Resolver](ensemble/svc/sys/resolver.md) ·
-[Publisher settings](ensemble/host/publisher/interface.md)
+[Publication](ensemble/host/publisher.md)
 
 A listener describes where the process binds. An announcement describes
 what a peer can dial. For example, a Server may listen on all local
@@ -101,6 +101,8 @@ profile stores. [Profiles and agent](ensemble/agent.md) ·
 
 ## Services and their lifetimes
 
+See [Ensemble services](ensemble/svc.md) for the application, system and protocol modules.
+
 The Server starts Logger first. Its supervisor starts dependencies before
 dependents and waits for readiness before publishing an actor name. System
 services must be ready before application services start. Restarting a
@@ -108,7 +110,7 @@ dependency stops the affected dependents in reverse order and brings them
 back in dependency order. Shutdown stops application services before system
 services and keeps Logger available through cleanup. The runner treats
 exhausted system-service recovery as terminal. [Server lifecycle](ensemble/server.md) ·
-[Supervisor](ensemble/host/supervisor/interface.md)
+[Supervision](ensemble/host/supervisor.md)
 
 | Service | What we use it for |
 | --- | --- |
@@ -163,6 +165,6 @@ ownership arrangements. A deployed Server is operated through its runner or
 service manager. An execution belongs to its parent Server and stops with it.
 [Deployment options](ensemble/server/deployment.md) · [Execution lifetimes](ensemble/svc/sys/exec.md)
 
-[Ensemble Tutorial]: ../../doc/tutorials/ensemble.md
+[Ensemble Tutorial]: ../tutorial/ensemble/README.md
 [gxensemble command reference]: ../tools/gxensemble.md
 [Ensemble UCAN model]: ensemble/ucan.md

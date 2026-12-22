@@ -1,23 +1,22 @@
 # Host Configuration
 
+## Overview
+
 `:std/ensemble/host/config` aggregates network settings, the maximum actor-message
 payload and a memory budget, then derives connection and stream capacity from
 those configured values. It is also re-exported by `:std/ensemble/host`.
 `new-host` consumes a normalized snapshot and configures its internally owned
 Network. Normalization itself allocates no Network and implements no remote routing.
 
-## Exports
+A larger maximum message size can change how many streams fit in the same
+budget. Inspect the normalized configuration before starting the Host when
+tuning these settings together.
 
-`HostConfig` has a `defobject-untaint` method for format/serde readers. Reading
-validates slot contracts recursively; normalization still validates policy and
-sizes capacity for the target machine.
+```scheme
+(import :std/ensemble/host/config)
+```
 
-| Export | Description |
-| --- | --- |
-| [`HostConfig`](#hostconfig) | Aggregate input settings and normalized capacity snapshot. |
-| [`normalize-host-config`](#normalize-host-config) | Resolve the budget and size configured resources. |
-
-## Configuration
+### Configuration
 
 `HostConfig` aggregates `SupervisorConfig`, nullable `ResolverConfig`, and nullable
 `PublisherConfig` as `supervisor-config`, `resolver-config`, and `publisher-config`.
@@ -48,8 +47,7 @@ and finite; each initial bound must not exceed its maximum.
 Retry jitter is uniform in `[base/2, base]`; bases double to the retry maximum.
 Cooldown has no jitter. Failure history survives empty queues, and only successful
 publication resets retry/cooldown backoff. The scheduler uses a fixed five-minute
-idle policy and no per-peer timer threads. See the
-[verification record](implementation-notes.md#checkpoint-4-focused-verification-passed) for the passing focused tests.
+idle policy and no per-peer timer threads.
 
 `maximum-message-size` is the maximum **uncompressed serialized envelope payload**,
 excluding the four-byte message prefix. It applies to each local actor-message
@@ -82,7 +80,7 @@ and recomputes all derived fields. Treat the entire aggregate, including nested
 settings, as immutable while in use. Re-normalize after tuning any input settings;
 otherwise stored costs and capacities no longer describe them.
 
-## Budget Policy
+### Budget Policy
 
 An explicit `memory-budget` is an exact byte count and bypasses OS detection,
 including when it is invalid. If omitted (`#f`), normalization probes
@@ -112,7 +110,7 @@ positive exact integer and does not rescale an explicit or already resolved budg
 These keyword overrides are per normalization call, not stored input fields.
 Pass the same ceilings when re-normalizing if they should remain in force.
 
-## Allocation Accounting
+### Allocation Accounting
 
 Configured byte storage is accounted for directly, using the message-I/O helper
 for its actual power-of-two rounding:
@@ -160,7 +158,7 @@ hard bounds. With default settings, `connection-memory` is **663578 bytes** and
 `stream-memory` is **1310720 bytes**. Increasing a message limit by one byte across
 an allocation boundary can double its message buffer.
 
-## Capacity Sizing
+### Capacity Sizing
 
 Let `B` be the resolved budget, `C` the derived connection cost, `S` the derived
 stream cost, and `L` the configured per-connection `total-streams` limit:
@@ -193,7 +191,7 @@ outbound work. Outbound caps equal aggregate caps. Both directions must obey the
 shared aggregate cap; directional capacities must not be added together. There is
 no separate peer-count cap.
 
-## Limits And Integration
+### Limits And Integration
 
 Exact configured buffer terms do **not** make this a hard RSS or whole-process
 memory guarantee. Queued envelope object graphs, actor mailboxes, application
@@ -226,9 +224,54 @@ a fixed policy constant, not an additional configuration knob. No new compressio
 or message-controller buffer is introduced by cooldown-only records; the sizing
 formulas remain estimates and do not bound queued/detached payload graphs.
 
+## Exports
+
+`HostConfig` has a `defobject-untaint` method for format/serde readers. Reading
+validates slot contracts recursively; normalization still validates policy and
+sizes capacity for the target machine.
+
+| Export | Description |
+| --- | --- |
+| [`HostConfig`](#hostconfig) | Aggregate input settings and normalized capacity snapshot. |
+| [`normalize-host-config`](#normalize-host-config) | Resolve the budget and size configured resources. |
+
 ## Reference
 
-### HostConfig
+### Types and templates
+
+#### HostConfig
+
+```scheme def
+(defclass HostConfig
+  ((address-book-path             : :string := ":memory:")
+   (address-book-cleanup-interval : :real := 60)
+   (network-config                : NetworkConfig := (NetworkConfig))
+   (network-limits                : NetworkLimits := (NetworkLimits))
+   (supervisor-config             : SupervisorConfig := (SupervisorConfig))
+   (resolver-config               :? ResolverConfig := (ResolverConfig))
+   (publisher-config              :? PublisherConfig := (PublisherConfig))
+   (maximum-message-size          : :fixnum := 262140)
+   (message-ttl                   : :integer := 60)
+   (actor-output-timeout          : :real := 10)
+   (outbound-queue-limit          : :fixnum := 256)
+   (recovery-attempts             : :fixnum := 3)
+   (retry-delay-initial           : :real := .25)
+   (retry-delay-maximum           : :real := 2)
+   (cooldown-initial              : :real := 5)
+   (cooldown-maximum              : :real := 60)
+   (memory-budget                 :? :integer := #f)
+   (message-buffer-size           : :fixnum := 0)
+   (connection-memory             : :integer := 0)
+   (stream-memory                 : :integer := 0)
+   (estimated-memory              : :integer := 0)
+   (total-connections             : :fixnum  := 0)
+   (inbound-connections           : :fixnum  := 0)
+   (outbound-connections          : :fixnum  := 0)
+   (total-streams                 : :fixnum  := 0)
+   (inbound-streams               : :fixnum  := 0)
+   (outbound-streams              : :fixnum  := 0))
+  final: #t)
+```
 
 `(HostConfig network-config: ... network-limits: ... maximum-message-size: ... memory-budget: ...)`
 
@@ -279,14 +322,16 @@ counts use generic exact integers. Generated class construction, predicate and
 field access bindings are exported together. Network types remain available from
 `:std/ensemble/network/config` rather than being re-exported by this module.
 
-### normalize-host-config
+### Procedures
 
-```text
-(normalize-host-config (config : HostConfig)
-                       max-connections: (max-connections : :fixnum := 512)
-                       max-streams:     (max-streams     : :fixnum := 4096)
-                       memory-divisor:  (memory-divisor  : :integer := 4))
-  => HostConfig
+#### normalize-host-config
+
+```scheme def
+(def (normalize-host-config (config : HostConfig)
+                            max-connections: (max-connections : :fixnum := 512)
+                            max-streams:     (max-streams     : :fixnum := 4096)
+                            memory-divisor:  (memory-divisor  : :integer := 4))
+  => HostConfig)
 ```
 
 Validate the message limit, resolve an omitted budget once, compute configured

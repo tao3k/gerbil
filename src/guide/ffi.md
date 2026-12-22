@@ -1,0 +1,256 @@
+# Calling C from Gerbil
+
+Use `:std/ffi` in a module compiled for the C target. There are two
+particularly useful ways to cross the boundary.
+
+* `def-C-lambda` binds a C function using Gambit's foreign types. Use it
+  when you have a C prototype and want the usual argument and result
+  conversions.
+* `def-C` embeds a C expression in a Gerbil procedure. Use it when you
+  want the Gerbil argument contracts, direct access to a byte buffer,
+  or a few lines of C to mediate between representations.
+
+Both generate C. Build the module before importing it into an
+interpreted client.
+
+[The C Interface](../gambit-doc/c-interface.md) documents the calling
+conventions of the Gambit version shipped with Gerbil. Consult the
+[type mappings](../gambit-doc/c-interface.md#the-mapping-of-types-between-c-and-scheme)
+when translating a C prototype. If C calls back into Gerbil, also read
+[Continuations and threads](../gambit-doc/c-interface.md#continuations-the-c-interface-and-threads).
+
+## One file, two kinds of binding
+
+Save this as `bridge.ss`.
+
+```scheme
+prelude: :gerbil/base
+(import :std/ffi)
+(export main)
+
+(C-ffi-macrology)
+(C-include "<math.h>" "<errno.h>" "<unistd.h>")
+
+(def-C-lambda c-sqrt (double) double "sqrt")
+
+(def-C (squared-distance (x : :flonum) (y : :flonum))
+  => :flonum
+  "___arg1 * ___arg1 + ___arg2 * ___arg2")
+
+(def (main . args)
+  (displayln (c-sqrt (squared-distance 3.0 4.0))))
+```
+
+```sh
+gxc -exe -o bridge bridge.ss
+./bridge
+```
+
+The result is `5.`. Follow the arguments across the boundary. The
+first call checks two Gerbil flonums, unboxes them into C doubles,
+computes the squared distance, and returns a Gerbil flonum. The second
+call uses the C prototype `double sqrt(double)`. The string `"sqrt"`
+names the existing function.
+
+`C-include` takes the C spelling of a header, delimiters included.
+`C-ffi-macrology` supplies helpers used by the examples below, including
+access to byte buffers, the convention for reporting `errno`, and a
+release function for `malloc` storage. Emit it once in the module.
+
+### Reading a binding
+
+The long spelling of the square root binding is
+`(def-C-lambda (c-sqrt (x : double)) => double "sqrt")`. Use the long
+form when argument names make the prototype easier to read. You can
+omit the string when the Gerbil and C names agree. The types here are
+Gambit foreign types, such as `int`, `double`, `char-string`, and
+`scheme-object`.
+
+The C expression in `def-C` sees converted arguments as `___arg1`,
+`___arg2`, and so on. The source identifiers belong to the Gerbil
+procedure. The numbering starts at one. Use the conversions the macro
+actually supplies.
+
+| Gerbil argument | What the C expression receives |
+| --- | --- |
+| `:fixnum` | C `int` |
+| `:flonum` | C `double` |
+| `:u8vector` | Pointer to the bytes |
+| A `def-C-struct` type | Pointer to the corresponding C struct |
+
+The builtin result conversions for `def-C` are `:fixnum`, `:flonum`,
+and `:void`. A fixnum can be wider than a C `int`. Check the range
+your operation expects before narrowing. Likewise the C result must
+fit the promised Gerbil representation. Use `def-C-lambda` with a
+suitable integer type when you need the full width of a C argument.
+
+`:` checks an input. `:-` is an assertion, just as in an ordinary
+Gerbil procedure. No annotation can make an out-of-bounds C access
+valid.
+
+## Passing storage by address
+
+Add the following definitions before `main` in `bridge.ss`. Call
+`(demo-point)` from `main` and rebuild.
+
+```scheme
+(C-declare "struct point { double x, y; };")
+(def-C-struct point)
+
+(def-C (move! (p : point) (x : :flonum) (y : :flonum))
+  => :void
+  "___arg1->x = ___arg2; ___arg1->y = ___arg3")
+
+(def-C (point-x (p : point))
+  => :flonum
+  "___arg1->x")
+
+(def (demo-point)
+  (let (p (point))
+    (move! p 3.0 4.0)
+    (displayln (point-x p))))
+```
+
+This prints `3.`. `C-declare` emits the C definition at file scope.
+`def-C-struct` asks the C compiler for `sizeof(struct point)` and
+defines `point::size` and a Gerbil wrapper backed by a zero-filled
+byte vector. It doesn't parse the field declarations. Define the
+operations you want Gerbil code to use. The C compiler knows the
+offsets and padding.
+
+`(point buf)` wraps an existing byte vector. Check its size and
+suitability for the C layout yourself. `(raw-c-struct-body p)` exposes
+the bytes. A native struct layout is a poor wire format. Its padding,
+byte order, and field sizes depend on the target.
+
+`def-C-union` makes views of the same bytes. For example, with two
+previously defined struct types `ipv4` and `ipv6`, the declaration
+`(def-C-union address ipv4 ipv6)` uses the larger of their sizes and
+defines `address::ipv4` and `address::ipv6`. You are responsible for
+knowing which interpretation is valid.
+
+### Byte vectors and strings
+
+A `:u8vector` argument gives C a pointer without a length. Pass a
+length separately or read the length of the original Scheme object.
+In `def-C` the uppercase `___ARG1` names that object. The lowercase
+`___arg1` names the converted value.
+
+```scheme
+(def-C (empty-buffer (buf : :u8vector))
+  => :fixnum
+  "U8_LEN(___ARG1) == 0 ? 1 : 0")
+```
+
+Treat pointers into Gerbil storage as borrowed for the duration of a
+short call. Don't retain one in a C object or carry it across a call
+that may move the underlying object. If a library keeps a buffer, give
+it storage with a lifetime that meets its contract.
+
+`string->c-string` produces a UTF-8 byte vector with a terminating
+zero. An interior zero still terminates a C string. For binary data,
+use a byte vector and an explicit length.
+
+## System calls
+
+```scheme
+(def-C-syscall (duplicate-fd (fd : :fixnum))
+  "dup(___arg1)")
+```
+
+`def-C-syscall` is for the common POSIX convention of a nonnegative
+`int` on success and a negative result with `errno` on failure.
+`duplicate-fd` returns the new descriptor or the **negative** error
+number. Descriptor zero is a success. The caller owns a successful
+duplicate and must close it.
+
+This binding doesn't retry interrupted calls, wait for readiness, or
+raise a Gerbil exception. Those decisions belong in the Gerbil layer.
+For ordinary file operations start with `:std/os/file`. The socket
+option bindings in `:std/os/sockopt` show how to combine a small C
+operation with typed arguments and error handling.
+
+## Owning a foreign pointer
+
+Sometimes C allocates an object that has to survive across calls.
+Add these definitions to the same file and call `(demo-pointer)`.
+
+```scheme
+(C-declare #<<END-C
+typedef struct { int value; } sample;
+
+static sample *new_sample(int n) {
+  sample *p = malloc(sizeof *p);
+  if (p) p->value = n;
+  return p;
+}
+END-C
+)
+
+(def-C-type/pointer sample release: "ffi_free")
+(def-C-lambda new-sample (int) sample* "new_sample")
+(def-C-lambda sample-value (sample*) int "___return(___arg1->value);")
+
+(def (demo-pointer)
+  (let (ptr (check-pointer demo-pointer (new-sample 42)))
+    (unwind-protect
+      (displayln (sample-value ptr))
+      (foreign-release! ptr))))
+```
+
+This prints `42`. There are three separate contracts here.
+
+1. `def-C-type/pointer` registers the C type and its tagged pointer
+   type `sample*`. It also supplies a Gerbil predicate `sample?`.
+2. `check-pointer` turns a null allocation result into an
+   `AllocationError`. Use it when null actually means allocation
+   failure. A lookup that returns null for a missing key has a
+   different contract.
+3. `release: "ffi_free"` pairs this allocation with `free`.
+   `foreign-release!` requests release at a predictable point, even
+   if the body raises. No further use of that pointer is valid.
+
+The string in `sample-value` is a C implementation for Gambit's
+`c-lambda`. Here `___return` supplies the result. Compare that with
+`point-x`, where `def-C` wraps the value of an expression itself.
+
+A library with its own destructor needs its own release routine.
+The procedure should accept a `void *`, run the library's destructor,
+and return `___FIX(___NO_ERR)` on success. See the release functions
+in `:std/net/ssl/libssl`. For a borrowed pointer, omit the release
+function and keep the owner alive as long as the pointer is in use.
+
+## Building a binding for an existing library
+
+Keep the raw bindings in a small module. Export the operations that
+express the library's ownership and failure conventions. A client
+shouldn't need to know which calls return null, which allocations need
+a matching release, or how the C library spells a flag.
+
+* Use `C-include-file` for a local header or C fragment you want to
+  embed at expansion time. A relative path is resolved from the
+  source. For a system header use `C-include`.
+* Use a single here string with `C-declare` for a block of C. Keep
+  module-local helpers `static`, particularly when building an
+  executable from several modules.
+* `def-C-const` imports an integer preprocessor constant. The generated
+  fallback for an undefined macro is zero. If zero is meaningful,
+  check for availability separately. `def-C-const*` handles several
+  names.
+* Use `def-C-type` for an additional foreign type and `def-C-lambda`
+  for signatures using it.
+* Pass include directories to `gxc` with `-cc-options` and library
+  directories and libraries with `-ld-options`. Record these in the
+  project's build script so clients can reproduce the build.
+
+For example, a library installed under a private prefix might need
+the following command.
+
+```sh
+gxc -cc-options "-I/opt/widget/include" \
+    -ld-options "-L/opt/widget/lib -lwidget" widget.ss
+```
+
+Compile the binding and test the exported Gerbil API against a real
+library. An expansion check alone can't catch a misspelled C field,
+a missing symbol, or a mismatch in ownership.

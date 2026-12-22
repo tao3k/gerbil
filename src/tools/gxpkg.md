@@ -1,0 +1,74 @@
+# gxpkg — Package manager
+
+```text
+gerbil pkg command [option ...] [argument ...]
+gxpkg command [option ...] [argument ...]
+```
+
+Run `gerbil pkg help` for all commands. Gerbil also accepts `new`,
+`deps`, `build`, `env` and `clean` directly. The following sequence
+creates a project and opens a REPL in its environment.
+
+```sh
+mkdir greeting
+cd greeting
+gerbil new -p example -n hello
+gerbil build
+gerbil env gxi
+```
+
+See [Getting started](../guide/getting-started.md) to turn this project
+into a command-line program.
+
+## new
+
+`gerbil new` writes a project template into the current directory.
+`-p prefix` sets the package prefix (defaulting to the current user).
+`-n name` sets the project name (defaulting to the directory name).
+Use `-l public-name` to link the project under a public package name.
+
+## deps
+
+`gerbil deps list` shows dependencies and `gerbil deps install` installs
+them. Use `gerbil deps add` or `gerbil deps remove` to change the set,
+and `gerbil deps update` to update dependencies. The project's
+[gerbil.pkg](../guide/module-system.md) records its dependencies.
+
+## build
+
+`gerbil build` builds the current project. Supply package names to
+build installed packages or `all` to build every installed package.
+
+| Option | Effect |
+| --- | --- |
+| `-d`, `--dependencies` | Build package dependencies. |
+| `-r`, `--dependents` | Rebuild installed packages that depend on the selected packages. |
+| `-R`, `--release` | Build static release executables. |
+| `-O`, `--optimized` | Request full-program optimization for executables. |
+| `--debug` | Build with debugging symbols. |
+| `-g`, `--global-env` | Use the user's global environment even inside a project. |
+
+See [Building](../dev/build.md) and [build scripts](../std/build-script.md)
+for defining the targets.
+
+## env
+
+`gerbil env command argument ...` runs a command with the project's
+binaries and libraries available. In the example above, `gerbil env hello
+--help` invokes the executable in `.gerbil/bin`. The parent shell keeps
+its original environment when the command exits.
+
+## clean
+
+`gerbil clean` removes build products for the current project.
+As with `build`, you can name installed packages, use `all` or select
+the global environment with `-g`.
+
+## Packages
+
+Use `gerbil pkg search` to find packages, `list` to see installed
+packages, and `install`, `update` and `uninstall` to manage them.
+`link` and `unlink` let you work from a local checkout. `dir` manages
+the package directories used for discovery. See the
+[package manager guide](../guide/package-manager.md) for workflows and
+`gerbil pkg help install` for an individual command's options.

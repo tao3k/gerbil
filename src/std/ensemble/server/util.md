@@ -1,21 +1,20 @@
 # Server provisioning and administration
 
-`:std/ensemble/server/util` provides offline utilities for tests and the future
-`gxensemble` port. It reuses existing store implementations and requires SQLite.
-It also re-exports the service path and configuration helpers, including the
-`current-server-directory` parameter for ambient access from services.
+## Overview
 
-## Exports
+Provision a Server home with `create-server!` before launching the Server. For
+a maintenance operation on an existing home, the scoped helpers open just its
+keystore, address book or capability store. These offline operations require
+SQLite.
 
-| Export | Reference |
-| --- | --- |
-| `create-server!` | [Provisioning](#create-server) |
-| `call-with-server-keystore` | [Keystore administration](#call-with-server-keystore) |
-| `call-with-server-capabilities` | [Capability administration](#call-with-server-capabilities) |
-| `call-with-server-address-book` | [Address administration](#call-with-server-address-book) |
-| All configuration exports | [Configuration module](config.md#exports) |
+The module also re-exports configuration and path helpers, including
+`current-server-directory` for services running inside a Server.
 
-## Provisioning workflow
+```scheme
+(import :std/ensemble/server/util)
+```
+
+### Provisioning workflow
 
 ```scheme
 (import :std/ensemble/server/util
@@ -52,43 +51,27 @@ workers are joined by the existing close operations. These utilities are for clo
 Servers; they do not coordinate live configuration reload or replace running
 components' caches. Callback errors do not roll back already committed mutations.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`:std/ensemble/server/config`](config.md#exports) | Locate a Server's files and manage its configuration. |
+| [`call-with-server-address-book`](#call-with-server-address-book) | Run a procedure with the configured address book. |
+| [`call-with-server-capabilities`](#call-with-server-capabilities) | Open the Server's capability context for a procedure. |
+| [`call-with-server-keystore`](#call-with-server-keystore) | Run a procedure with the authenticated keystore. |
+| [`create-server!`](#create-server) | Create a Server home, identity and configuration. |
+
 ## Reference
 
-### create-server!
+### Procedures
 
-`(create-server! name passphrase directory: (server-directory name) key: #f)
-=> ServerConfig`
+#### call-with-server-address-book
 
-Creates a fresh Server home. Passphrase bytes are borrowed and never persisted in
-configuration. Generates an Ed25519 identity unless the caller supplies a `PrivKey`;
-insertion copies a supplied key without taking ownership. The returned configuration
-contains the semantic name and canonical DID. The same object is persisted in the
-main configuration file. Default component storage uses `keys/`, `cap/db`, and
-`addr/db` relative to the home, so relocation preserves identity and data.
-
-### call-with-server-keystore
-
-`(call-with-server-keystore directory passphrase proc) => object`
-
-Reads the main configuration, opens and authenticates the existing keystore, and
-checks that its keys include the configured identity. Calls `proc` with a borrowed
-[`Keystore`](../keystore.md#keystore-interface), then closes it. Use its existing
-methods for listing, retrieving, inserting or generating keys. Retrieved private
-keys have independent ownership under the keystore contract.
-
-### call-with-server-capabilities
-
-`(call-with-server-capabilities directory passphrase proc) => object`
-
-Authenticates the keystore and opens the existing capability database. Calls `proc`
-with a borrowed full [`CapabilityContext`](../ucan/context.md), permitting the
-existing root, token and anchor operations. Closes the context before its borrowed
-keystore. It does not create a missing database.
-An explicit `file-exists?` check raises `ContractViolation` if the database is missing.
-
-### call-with-server-address-book
-
-`(call-with-server-address-book directory proc) => object`
+```scheme def
+(def (call-with-server-address-book (directory : :string)
+                                    (proc      : :procedure))
+  => :t)
+```
 
 Reads the main configuration and opens the address book at the resolved
 `host-config.address-book-path`, using the configured resolver limits and cleanup
@@ -99,3 +82,50 @@ disabled. `lookup-addresses` returns addresses, `lookup-hosts` returns DIDs, and
 `add-host!` replaces static addresses and aliases. An empty address list clears the
 static entry. No internal registration structs are exposed. The owned book closes
 after the callback, and the borrowed facade then rejects operations.
+
+#### call-with-server-capabilities
+
+```scheme def
+(def (call-with-server-capabilities (directory  : :string)
+                                    (passphrase : :u8vector)
+                                    (proc       : :procedure))
+  => :t)
+```
+
+Authenticates the keystore and opens the existing capability database. Calls `proc`
+with a borrowed full [`CapabilityContext`](../ucan/context.md), permitting the
+existing root, token and anchor operations. Closes the context before its borrowed
+keystore. It does not create a missing database.
+An explicit `file-exists?` check raises `ContractViolation` if the database is missing.
+
+#### call-with-server-keystore
+
+```scheme def
+(def (call-with-server-keystore (directory  : :string)
+                                (passphrase : :u8vector)
+                                (proc       : :procedure))
+  => :t)
+```
+
+Reads the main configuration, opens and authenticates the existing keystore, and
+checks that its keys include the configured identity. Calls `proc` with a borrowed
+[`Keystore`](../keystore.md#keystore-interface), then closes it. Use its existing
+methods for listing, retrieving, inserting or generating keys. Retrieved private
+keys have independent ownership under the keystore contract.
+
+#### create-server!
+
+```scheme def
+(def (create-server! (name       :~ server-name? :- :string)
+                     (passphrase : :u8vector)
+                     directory: (directory : :string := (server-directory name))
+                     key:       (key :? PrivKey := #f))
+  => ServerConfig)
+```
+
+Creates a fresh Server home. Passphrase bytes are borrowed and never persisted in
+configuration. Generates an Ed25519 identity unless the caller supplies a `PrivKey`;
+insertion copies a supplied key without taking ownership. The returned configuration
+contains the semantic name and canonical DID. The same object is persisted in the
+main configuration file. Default component storage uses `keys/`, `cap/db`, and
+`addr/db` relative to the home, so relocation preserves identity and data.

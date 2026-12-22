@@ -1,7 +1,8 @@
-# JavaScript: `#lang :javascript`
+# JavaScript in Gerbil
 
-Modules of Gerbil, written in JavaScript. They are compiled like any other module, can import modules in Gerbil, and can be
-imported from them.
+Use `#lang :javascript` to write a Gerbil module in JavaScript. Compile it
+like any other Gerbil module. Gerbil and JavaScript modules can import
+each other.
 
 ```javascript
 #lang :javascript

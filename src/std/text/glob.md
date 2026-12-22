@@ -1,13 +1,20 @@
 # Glob Patterns
 
-The `:std/text/glob` module matches strings against shell-style glob
-patterns.
+## Overview
+
+Match a string against a shell-style pattern. Use `*` for any sequence of
+characters and `?` for one character. Both can match a slash, so a single
+pattern can span several components of a path.
+
+Choose a glob when users should be able to supply a pattern such as
+`report-*.csv`. For captures or alternatives inside a match, consider [regular
+expressions](pregexp.md).
 
 ```scheme
 (import :std/text/glob)
 ```
 
-## Pattern syntax
+### Pattern syntax
 
 | Pattern | Matches |
 |---------|---------|
@@ -20,17 +27,7 @@ Brackets, braces and backslashes match literally. For example, `[ab]`
 matches the four-character string `[ab]`, and `a\*` matches a literal
 `a` and backslash followed by any suffix.
 
-## glob-match?
-
-```text
-(glob-match? (pattern : :string)
-             (str     : :string))
-  => :boolean
-```
-
-Returns `#t` if the whole of `str` matches `pattern`, `#f` otherwise.
-
-## Examples
+### Examples
 
 ```scheme
 (glob-match? "*.ss" "glob.ss")             ; => #t
@@ -40,8 +37,28 @@ Returns `#t` if the whole of `str` matches `pattern`, `#f` otherwise.
 (glob-match? "[ab]" "a")                   ; => #f, brackets are literal
 ```
 
-## Performance
+### Performance
 
 For a pattern of length _m_ and input of length _n_, `glob-match?` takes
 O((_n_ + 1)(_m_ + 1)) time and constant auxiliary space. It retries only
 the most recent star.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`glob-match?`](#glob-match) | Test a string against a pattern. |
+
+## Reference
+
+### Procedures
+
+#### glob-match?
+
+```scheme def
+(def (glob-match? (pattern : :string)
+                  (str     : :string))
+  => :boolean)
+```
+
+Returns `#t` if the whole of `str` matches `pattern`, `#f` otherwise.

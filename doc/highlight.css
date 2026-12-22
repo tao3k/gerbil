@@ -1,0 +1,34 @@
+/* The colours of the highlighted examples (highlight.ss), light and dark. The static pages
+   follow the system; the app sets data-theme on <html> and on its components (:host). */
+
+html, :host {
+  --hl-comment: #6b7280;  --hl-string: #15803d;  --hl-number: #b45309;  --hl-kw: #7c3aed;
+  --hl-type: #0e7490;     --hl-special: #b91c1c; --hl-def: #1d4ed8;    --hl-paren: #94a3b8;
+  --hl-quote: #b45309;    --hl-prompt: #94a3b8;  --hl-out: #64748b;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme=light]) {
+    --hl-comment: #8b949e;  --hl-string: #86efac;  --hl-number: #fbbf24;  --hl-kw: #c4b5fd;
+    --hl-type: #67e8f9;     --hl-special: #fca5a5; --hl-def: #93c5fd;    --hl-paren: #64748b;
+    --hl-quote: #fbbf24;    --hl-prompt: #64748b;  --hl-out: #94a3b8;
+  }
+}
+
+html[data-theme=dark], :host([data-theme=dark]) {
+  --hl-comment: #8b949e;  --hl-string: #86efac;  --hl-number: #fbbf24;  --hl-kw: #c4b5fd;
+  --hl-type: #67e8f9;     --hl-special: #fca5a5; --hl-def: #93c5fd;    --hl-paren: #64748b;
+  --hl-quote: #fbbf24;    --hl-prompt: #64748b;  --hl-out: #94a3b8;
+}
+
+.hl-comment { color: var(--hl-comment); font-style: italic; }
+.hl-string  { color: var(--hl-string); }
+.hl-number, .hl-const { color: var(--hl-number); }
+.hl-kw      { color: var(--hl-kw); }
+.hl-type    { color: var(--hl-type); }
+.hl-special { color: var(--hl-special); font-weight: 600; }
+.hl-def     { color: var(--hl-def); font-weight: 600; }
+.hl-paren   { color: var(--hl-paren); }
+.hl-quote   { color: var(--hl-quote); }
+.hl-prompt  { color: var(--hl-prompt); user-select: none; -webkit-user-select: none; }
+.hl-out     { color: var(--hl-out); }

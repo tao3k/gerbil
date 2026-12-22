@@ -3,21 +3,31 @@
 `:std/ensemble/svc/sys/control/service` owns process-request admission and hands
 one accepted action to the Server's external runner.
 
+The handoff leaves the runner free to close the control service itself as part
+of normal shutdown. Follow the [runner](../../../server/runner.md) for what
+happens after admission.
+
+```scheme
+(import :std/ensemble/svc/sys/control/service)
+```
+
 ## Exports
 
-| Export | Reference |
+| Binding | Purpose |
 | --- | --- |
-| `new-control-params` | [Constructor](#new-control-params) |
+| [`new-control-params`](#new-control-params) | Build the supervised actor parameters for the control service. |
 
 ## Reference
 
-### new-control-params
+### Procedures
 
-```scheme
-(new-control-params pending
-  prepare-restart: prepare-restart
-  directory: (service-directory actor:/sys/control))
-;; => ActorParams
+#### new-control-params
+
+```scheme def
+(def (new-control-params (pending : Completion)
+                         prepare-restart: (prepare-restart : :procedure)
+                         directory: (directory : :string := (service-directory actor:/sys/control)))
+  => ActorParams)
 ```
 
 `pending` is a fresh `Completion`, retained by the runner across actor restarts.

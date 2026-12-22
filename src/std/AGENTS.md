@@ -107,7 +107,7 @@ ruled out. Retain validation for external data and real resource failures.
 - Give every top-level procedure parameter and return type signatures, not just
   exported procedures. Use precise types where known.
 - Let contracts enforce declared types; remove redundant manual type checks.
-  For example, a `:list` contract uses `list?`, which rejects improper and cyclic lists.
+  For example, a `List` contract uses `list?`, which rejects improper and cyclic lists.
 - Validate properties the types do not establish, such as byte lengths, format
   versions, authentication, capacity, and filesystem state.
 - Do not recheck guarantees supplied by the chosen algorithm or API. Successful
@@ -214,16 +214,18 @@ ruled out. Retain validation for external data and real resource failures.
   narrating obvious assignments. Record non-obvious algorithmic reasoning,
   such as why CTR encryption and decryption use the same operation.
 - For v0.19, place documentation beside the source it documents, for example
-  `src/std/ensemble/keystore.md`, rather than adding it under `doc/reference/std`.
-- After a module document's description, make its first section an exports table
+  `src/std/ensemble/keystore.md`. The site generator discovers these pages under `src/`.
+- After a module document's description and any migration notes, include an exports table
   linking each source-level exported symbol to its reference entry. Use local
   anchors for definitions in that module and links to the owning documentation
   for re-exports. Group generated interface/class/struct bindings with their type,
   rather than documenting each generated constituent separately.
-- End module documentation with a reference section containing one subsection per
-  defined export, or per whole interface/class/struct. Keep conceptual discussion
-  and examples between the exports table and the reference section. Compiler-generated
-  procedure wrappers are documented with their source procedure, not as separate APIs.
+- Follow the [module page conventions](../../doc/AGENTS.md#conventions).
+  Use one `## Reference` after the exports table. Group types and templates,
+  implemented interfaces, constants, macros and procedures under level-three
+  headings, with level-four headings for individual entries. Omit empty
+  groups. Document compiler-generated procedure wrappers with their source
+  procedure.
 - Gambit extern bindings are outside module documentation scope; omit them from
   export indexes and reference sections.
 - Credit generated source and test files with `;;; © Gerbil contributors`.

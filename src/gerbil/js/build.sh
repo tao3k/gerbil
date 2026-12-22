@@ -197,14 +197,19 @@ cp "${out}/lib/static/six-expand.js" "${out}/lib/static/npm-linked/gerbil__js__s
 
 # The standard library, in lib/std, where gerbil-scheme/build.mjs takes it from.
 # std-order.ss puts the modules in the order of their imports, std.ss compiles them to
-# Gambit code in one process, and then gsc compiles each file to js, GERBIL_BUILD_CORES at
+# Gambit code in batches, and then gsc compiles each file to js, GERBIL_BUILD_CORES at
 # once. It is all built again each time, as a module has to be compiled again when one of the
 # macros it uses changes. It needs a few GB of memory; GERBIL_JS_STD=no leaves it out.
 if [ "${GERBIL_JS_STD:-yes}" != no ]; then
     rm -rf "${out}/lib/std" "${out}/std-phase"
-    gxi "${here}/std-order.ss" > "${out}/std-order"
-    gxi "${here}/std.ss" "${out}/std-order" "${out}/lib" "${out}/std-phase"
-    rm -rf "${out}/std-phase" "${out}/std-order"
+    mkdir -p "${out}/std-phase"
+    gxi "${here}/std-order.ss" > "${out}/std-phase/order"
+    # Keep the JS interfaces on disk, but release the expansion state between batches.
+    split -l 96 "${out}/std-phase/order" "${out}/std-phase/batch-"
+    for batch in "${out}"/std-phase/batch-*; do
+        gxi "${here}/std.ss" "${batch}" "${out}/lib" "${out}/std-phase"
+    done
+    rm -rf "${out}/std-phase"
     (cd "${out}/lib" &&
      find std -name '*.scm' | sort |
          xargs -P "${GERBIL_BUILD_CORES:-4}" -n 1 sh -c \

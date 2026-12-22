@@ -31,7 +31,7 @@ gerbil_version() {
 # string and the vendored gambit submodule's stamp, for git-less builds
 # (Nix, Guix, ...) where src/gambit has no live .git to introspect.
 # Release-only: the MANIFEST file is committed for one release commit and
-# deleted right after -- see doc/reference/dev/release.md.
+# deleted right after -- see src/dev/release.md.
 if [ -f MANIFEST ] ; then
   . ./MANIFEST
   gerbil_version_string="$gerbil_stamp_version"

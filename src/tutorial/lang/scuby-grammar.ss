@@ -1,4 +1,4 @@
-#lang :std/parser/grammar
+#lang :std/text/parser/ebnf/lang
 
 (import ./scuby-etc)
 

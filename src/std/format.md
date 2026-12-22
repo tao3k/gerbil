@@ -1,5 +1,7 @@
 # Formatting
 
+## Overview
+
 `:std/format` formats values to strings and ports. The directives start with `%`, as in C's
 `printf`; they are not the `~` of SRFI 48, which earlier versions of Gerbil used.
 
@@ -25,25 +27,7 @@ raises a `ContractViolation`.
 *** ERROR -- Syntax Error: unused format string arguments
 ```
 
-## format
-
-```scheme
-(format fmt arg ...) -> string
-```
-
-The arguments, formatted by `fmt`.
-
-## printf eprintf fprintf
-
-```scheme
-(printf fmt arg ...)
-(eprintf fmt arg ...)
-(fprintf port fmt arg ...)
-```
-
-The same, written to `(current-output-port)`, to `(current-error-port)`, or to `port`.
-
-## Directives
+### Directives
 
 A directive is `%`, then flags, a width and a precision if there are any, and then what it is.
 
@@ -61,7 +45,7 @@ A directive is `%`, then flags, a width and a precision if there are any, and th
 | `%g` `%G` | real | `%f` or `%e`, whichever is shorter |
 | `%%` | none | `%` |
 
-### Flags, width and precision
+#### Flags, width and precision
 
 | | Means |
 |---|---|
@@ -80,7 +64,7 @@ A directive is `%`, then flags, a width and a precision if there are any, and th
 "3.14|   2.500|1.234568e+04|0.0001"
 ```
 
-### Escapes
+#### Escapes
 
 A format string has the escapes of string literals, such as `\n` and `\t`. `\xHH` and `\XHH` are
 the character with that hexadecimal code, and `\U` is followed by four hexadecimal digits.
@@ -90,7 +74,9 @@ the character with that hexadecimal code, and `\U` is followed by four hexadecim
 "100%\tTABA"
 ```
 
-## From the ~ of SRFI 48
+## Migration notes {#from-the--of-srfi-48}
+
+Replace the old SRFI 48 directives with their Gerbil equivalents.
 
 | SRFI 48 | Now |
 |---|---|
@@ -101,3 +87,32 @@ the character with that hexadecimal code, and `\U` is followed by four hexadecim
 | `~f` | `%f`, with a precision for the digits: `%.2f` |
 | `~x` `~o` `~b` | `%x` `%o` `%b` |
 | `~r` | `%q` |
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`format`](#format) | Format a string. |
+| [`printf`](#printf-eprintf-fprintf), [`eprintf`](#printf-eprintf-fprintf), [`fprintf`](#printf-eprintf-fprintf) | Write formatted output to a port. |
+
+## Reference
+
+### Macros
+
+#### format
+
+```scheme def
+(format fmt arg ...)
+```
+
+The arguments, formatted by `fmt`.
+
+#### printf eprintf fprintf
+
+```scheme def
+(printf fmt arg ...)
+(eprintf fmt arg ...)
+(fprintf port fmt arg ...)
+```
+
+The same, written to `(current-output-port)`, to `(current-error-port)`, or to `port`.

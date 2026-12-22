@@ -5,7 +5,7 @@ shell commands on the workstation, from the Git checkout that contains
 `site.ss`. The examples use the operator profile `work`, its running agent,
 and a native server at `spark.lan` with home `ensemble/site`. The collaboration
 examples also use Fare's profile. For the default profile, omit `-p work`.
-[Ensemble Tutorial](../../../doc/tutorials/ensemble.md) ·
+[Ensemble Tutorial](../../tutorial/ensemble/README.md) ·
 [gxensemble command reference](../../tools/gxensemble.md)
 
 ## Move to a new workstation

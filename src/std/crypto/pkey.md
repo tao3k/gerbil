@@ -1,29 +1,20 @@
 # Public Key Signatures
 
+## Overview
+
 Import `:std/crypto/pkey` for raw public/private keys and one-shot signatures backed
 by libcrypto. These signing operations use the key's intrinsic digest (Ed25519 or
 Ed448); they do not select a digest for RSA/ECDSA.
 
-## Exports
+For a message inside a larger byte vector, the range operations let the caller
+identify the bytes to sign without building another vector. The offsets refer
+to the encoded bytes.
 
-| Export | Description |
-| --- | --- |
-| [`PrivKey`](#privkey), [`PubKey`](#pubkey) | Key wrappers and generated struct bindings. |
-| [`generate-ed25519-key`](#generate-ed25519-key) | Generate a private Ed25519 key. |
-| [`private-key->private-bytes`](#private-key-private-bytes) | Export raw secret key bytes. |
-| [`private-key->public-bytes`](#private-key-public-bytes) | Export a private key's public bytes. |
-| [`public-key->bytes`](#public-key-bytes) | Export raw public key bytes. |
-| [`key->bytes`](#key-bytes) | Shared raw-key export macro. |
-| [`bytes->ed25519-private-key`](#bytes-ed25519-private-key) | Import a raw Ed25519 private key. |
-| [`bytes->ed25519-public-key`](#bytes-ed25519-public-key) | Import a raw Ed25519 public key. |
-| [`bytes->private-key`](#bytes-private-key) | Import a raw private key by libcrypto type. |
-| [`bytes->public-key`](#bytes-public-key) | Import a raw public key by libcrypto type. |
-| [`digest-sign!`](#digest-sign) | Sign a whole bytevector, returning its signature. |
-| [`digest-verify!`](#digest-verify) | Verify whole data/signature bytevectors. |
-| [`digest-sign-range!`](#digest-sign-range) | Sign a data range into caller-owned storage without shrinking it. |
-| [`digest-verify-range!`](#digest-verify-range) | Verify data/signature ranges without copying. |
+```scheme
+(import :std/crypto/pkey)
+```
 
-## Range Operations And Ownership
+### Range Operations And Ownership
 
 Range operations borrow keys and vectors for the call. Do not release keys or
 mutate input ranges concurrently. Bounds are half-open and checked before entering
@@ -44,91 +35,198 @@ incremental signing API and not an application authorization policy. Invalid
 signatures return false; initialization failures raise. Existing whole-vector APIs
 retain their behavior.
 
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`PrivKey`](#privkey), [`PubKey`](#pubkey) | Key wrappers and generated struct bindings. |
+| [`key->bytes`](#key-bytes) | Shared raw-key export macro. |
+| [`bytes->ed25519-private-key`](#bytes-ed25519-private-key) | Import a raw Ed25519 private key. |
+| [`bytes->ed25519-public-key`](#bytes-ed25519-public-key) | Import a raw Ed25519 public key. |
+| [`bytes->private-key`](#bytes-private-key) | Import a raw private key by libcrypto type. |
+| [`bytes->public-key`](#bytes-public-key) | Import a raw public key by libcrypto type. |
+| [`digest-sign!`](#digest-sign) | Sign a whole bytevector, returning its signature. |
+| [`digest-sign-range!`](#digest-sign-range) | Sign a data range into caller-owned storage without shrinking it. |
+| [`digest-verify!`](#digest-verify) | Verify whole data/signature bytevectors. |
+| [`digest-verify-range!`](#digest-verify-range) | Verify data/signature ranges without copying. |
+| [`generate-ed25519-key`](#generate-ed25519-key) | Generate a private Ed25519 key. |
+| [`private-key->private-bytes`](#private-key-private-bytes) | Export raw secret key bytes. |
+| [`private-key->public-bytes`](#private-key-public-bytes) | Export a private key's public bytes. |
+| [`public-key->bytes`](#public-key-bytes) | Export raw public key bytes. |
+
 ## Reference
 
-### PrivKey
+### Types and templates
+
+#### PrivKey
+
+```scheme def
+(defstruct PrivKey
+  ((type : :fixnum)
+   (key :- :foreign))
+  transparent: #f)
+```
 
 `(PrivKey type key)` wraps a fixnum libcrypto algorithm type and native private key.
 Generated struct bindings include `PrivKey-type` and `PrivKey-key`. Manage the
 native pointer's ownership with the creating context or caller; do not release a
 borrowed key supplied by another owner.
 
-### PubKey
+#### PubKey
+
+```scheme def
+(defstruct PubKey
+  ((type : :fixnum)
+   (key :- :foreign))
+  transparent: #f)
+```
 
 `(PubKey type key)` is the corresponding public-key wrapper, with generated
 `PubKey-type` and `PubKey-key` accessors.
 
-### generate-ed25519-key
+### Macros
 
-`(generate-ed25519-key) => PrivKey` generates a fresh native key.
+#### key->bytes
 
-<a id="private-key-private-bytes"></a>
-### private-key->private-bytes
-
-`(private-key->private-bytes key) => u8vector` exports raw private bytes. Treat the
-result as secret material.
-
-<a id="private-key-public-bytes"></a>
-### private-key->public-bytes
-
-`(private-key->public-bytes key) => u8vector` exports its public bytes.
-
-<a id="public-key-bytes"></a>
-### public-key->bytes
-
-`(public-key->bytes key) => u8vector` exports raw public bytes from a PubKey.
-
-<a id="key-bytes"></a>
-### key->bytes
+```scheme def
+(key->bytes pkey get_raw)
+```
 
 `(key->bytes native-key raw-export-procedure)` is the shared macro that queries
 output size, allocates a bytevector and invokes the raw export procedure.
 
-<a id="bytes-ed25519-private-key"></a>
-### bytes->ed25519-private-key
+### Procedures
+
+#### bytes->ed25519-private-key
+
+```scheme def
+(def (bytes->ed25519-private-key (bytes : :u8vector))
+  => PrivKey)
+```
 
 `(bytes->ed25519-private-key bytes) => PrivKey` imports raw secret Ed25519 bytes.
 
-<a id="bytes-ed25519-public-key"></a>
-### bytes->ed25519-public-key
+#### bytes->ed25519-public-key
+
+```scheme def
+(def (bytes->ed25519-public-key (bytes : :u8vector))
+  => PubKey)
+```
 
 `(bytes->ed25519-public-key bytes) => PubKey` imports raw public Ed25519 bytes.
 
-<a id="bytes-private-key"></a>
-### bytes->private-key
+#### bytes->private-key
+
+```scheme def
+(def (bytes->private-key (type  : :fixnum)
+                         (bytes : :u8vector))
+  => PrivKey)
+```
 
 `(bytes->private-key type bytes) => PrivKey` imports a raw key with the supplied
 fixnum libcrypto algorithm identifier. Libcrypto validates the encoding/length.
 
-<a id="bytes-public-key"></a>
-### bytes->public-key
+#### bytes->public-key
 
-`(bytes->public-key type bytes) => PubKey` is the public-key equivalent.
+```scheme def
+(def (bytes->public-key (type  : :fixnum)
+                        (bytes : :u8vector))
+  => PubKey)
+```
 
-<a id="digest-sign"></a>
-### digest-sign!
+`bytes->public-key` is the public-key equivalent.
+
+#### digest-sign!
+
+```scheme def
+(def (digest-sign! (pk    : PrivKey)
+                   (bytes : :u8vector)
+                   (sig   : :u8vector := (make-u8vector 256)))
+  => :u8vector)
+```
 
 `(digest-sign! key bytes [signature-buffer]) => u8vector` signs the entire data
 vector. The default signature buffer is 256 bytes; this existing API shrinks it to
 the signature length and returns it. Use the range variant to preserve capacity.
 
-<a id="digest-verify"></a>
-### digest-verify!
+#### digest-sign-range!
 
-`(digest-verify! key bytes signature) => boolean` verifies the complete vectors.
-
-<a id="digest-sign-range"></a>
-### digest-sign-range!
+```scheme def
+(def (digest-sign-range! (pk    : PrivKey)
+                        (bytes : :u8vector)
+                        (start :~ (in-range-inclusive? 0 (u8vector-length bytes)) :- :fixnum)
+                        (end   :~ (in-range-inclusive? start (u8vector-length bytes)) :- :fixnum)
+                        (sig   : :u8vector))
+  => (:- :fixnum))
+```
 
 `(digest-sign-range! key bytes start end signature-buffer) => fixnum` signs
 `bytes[start,end)` into the beginning of the supplied vector and returns the used
 signature length. There is no default allocation or output shrinking. Invalid
 ranges raise `ContractViolation`; libcrypto failures raise its normal error.
 
-<a id="digest-verify-range"></a>
-### digest-verify-range!
+#### digest-verify!
+
+```scheme def
+(def (digest-verify! (pk    : PubKey)
+                     (bytes : :u8vector)
+                     (sig   : :u8vector))
+  => :boolean)
+```
+
+`(digest-verify! key bytes signature) => boolean` verifies the complete vectors.
+
+#### digest-verify-range!
+
+```scheme def
+(def (digest-verify-range! (pk        : PubKey)
+                          (bytes     : :u8vector)
+                          (start     :~ (in-range-inclusive? 0 (u8vector-length bytes)) :- :fixnum)
+                          (end       :~ (in-range-inclusive? start (u8vector-length bytes)) :- :fixnum)
+                          (sig       : :u8vector)
+                          (sig-start :~ (in-range-inclusive? 0 (u8vector-length sig)) :- :fixnum := 0)
+                          (sig-end   :~ (in-range-inclusive? sig-start (u8vector-length sig)) :- :fixnum := (u8vector-length sig)))
+  => :boolean)
+```
 
 `(digest-verify-range! key bytes start end signature [sig-start sig-end]) => boolean`
 verifies the data range against the signature range. Signature bounds default to
 zero and its vector length. It does not copy or mutate either vector. Invalid
 ranges raise `ContractViolation`; signature mismatch returns false.
+
+#### generate-ed25519-key
+
+```scheme def
+(def (generate-ed25519-key)
+  => PrivKey)
+```
+
+`(generate-ed25519-key) => PrivKey` generates a fresh native key.
+
+#### private-key->private-bytes
+
+```scheme def
+(def (private-key->private-bytes (pk : PrivKey))
+  => :u8vector)
+```
+
+`(private-key->private-bytes key) => u8vector` exports raw private bytes. Treat the
+result as secret material.
+
+#### private-key->public-bytes
+
+```scheme def
+(def (private-key->public-bytes (pk : PrivKey))
+  => :u8vector)
+```
+
+`(private-key->public-bytes key) => u8vector` exports its public bytes.
+
+#### public-key->bytes
+
+```scheme def
+(def (public-key->bytes (pk : PubKey))
+  => :u8vector)
+```
+
+`(public-key->bytes key) => u8vector` exports raw public bytes from a PubKey.

@@ -1,5 +1,7 @@
 # Candidate Handshake
 
+## Overview
+
 `(import :std/ensemble/network/handshake)` implements the initial version-1 exchange for
 one connected transport. It is an internal, staged protocol driver, not a Network
 or Connection implementation. It does not dial, accept, reserve capacity, elect
@@ -7,7 +9,7 @@ between candidates, publish a connection, or run established transport workers.
 `run-handshake!` invokes internal owner hooks in protocol order; policy and actual
 ownership remain the network owner's responsibility.
 
-## Construction And Ownership
+### Construction And Ownership
 
 `make-handshake(socket, context, host, peer, direction, start, deadline, min-auth-expire,
 auth:, adaptive?: #f, config:, limits:)` consumes a connected `StreamSocket`. Failure closes it;
@@ -49,7 +51,7 @@ construction already exposes `peer` and `identity-proven?` for incoming TLS
 registration. The owner must upgrade TLS under the same absolute deadline;
 `ssl-server-upgrade` now accepts `timeout:` just like the client upgrade.
 
-## Owner Sequence
+### Owner Sequence
 
 `run-handshake!(candidate, monitor)` drives the stages below and returns a boolean.
 `HandshakeMonitor.connected!` attaches the candidate; `identified!` registers TLS
@@ -98,7 +100,7 @@ the socket to the connection's workers. This module does not consume stream fram
 so data arriving just after CONFIRM remains available to those workers. A closed
 or failed candidate must never be published, even if its open callback ran.
 
-## Retained State
+### Retained State
 
 The internal Handshake class exposes fields to its owner; it is not a public
 facade export. Apart from cancellation, the driver owns mutations. Important
@@ -125,7 +127,7 @@ fields are:
 - `limits` and `output-limits`: local receive bounds and outbound bounds capped
   by the peer's HELLO advertisements. Advertisements cannot raise local limits.
 
-## Exchange Safety
+### Exchange Safety
 
 HELLO and AUTH exchanges use a temporary output worker while the driver reads,
 avoiding two send-all operations deadlocking before either endpoint reads. The
@@ -169,28 +171,173 @@ Leases come from selected tokens, never a claimed acknowledgment deadline.
 The installed setup expiration remains the actual minimum of the two selected
 token expirations, even when the endpoints offer unequal adaptive horizons.
 
-## Verification
+## Exports
 
-Run `./build.sh test std/ensemble/network/...` after the stdlib build. The
-handshake suite uses real Unix sockets and mutually authenticated TLS connections,
-including both physical DID orientations and post-CONFIRM bidirectional bytes.
-Scripted peers exercise malformed envelopes, unexpected identity, invalid proof,
-malformed tokens with valid proof, refusal, invalid ACCEPT indexes, and missing
-confirmation after commitment. It does not claim to test network election,
-monitor accounting, capacity reservations, or publication races.
+| Binding | Purpose |
+| --- | --- |
+| [`Handshake`](#handshake) | Retain the state of a single negotiation. |
+| [`HandshakeMonitor`](#handshakemonitor) | Observe identification and setup transitions. |
+| [`handshake-authenticate!`](#handshake-authenticate) | Authenticate the peer. |
+| [`handshake-close!`](#handshake-close) | Release the handshake resources. |
+| [`handshake-commit!`](#handshake-commit) | Commit the accepted negotiation. |
+| [`handshake-confirm!`](#handshake-confirm) | Confirm the peer's acceptance. |
+| [`handshake-identify!`](#handshake-identify) | Exchange peer identity information. |
+| [`handshake-ready!`](#handshake-ready) | Record readiness. |
+| [`handshake-reject!`](#handshake-reject) | Reject the pending negotiation. |
+| [`make-handshake`](#make-handshake) | Allocate handshake state. |
+| [`run-handshake!`](#run-handshake) | Run the handshake under its owner. |
 
-Backpressured AUTH cancellation tests use real small socket buffers and large
-credentials on both transports, checking that the temporary writer is joined.
-A delayed real context verification tests deadline enforcement after non-I/O work.
-Large-string credentials exposed a BIO UTF-8 buffer-growth retry bug; the shared
-writer now refreshes its buffer reference/capacity after a drain, with separate
-small-buffer UTF-8 regressions. No network buffer pooling or decoder policy changed.
+## Reference
 
-Adaptive cases cover finite root windows and unequal delegated
-horizons over Unix/TLS, responder mode adoption, version rejection before field
-decoding, invalid mode/target/role combinations, unchanged handshake headroom, and
-the bounded Unix AUTH suffix. Existing scripted HELLOs use version 1 and fixed
-mode. These cases are included in the integrated network regression; see the
-[main-owned current checkpoint](implementation-notes.md#current-checkpoint) for
-verification. Public renewable-policy ownership belongs to the network/connection
-implementation, not this handshake module.
+### Types and templates
+
+#### Handshake
+
+```scheme def
+(defclass Handshake
+  ((socket           :  StreamSocket)
+   (reader           :  Reader)
+   (writer           :  Writer)
+   (context          :  CapabilityContext)
+   (host             :  :string)
+   (expected-peer    :? :string)
+   (peer             :? :string := #f)
+   (initiator?       :  :boolean)
+   (adaptive?        :  :boolean := #f)
+   (unix?            :  :boolean)
+   (smaller?         :  :boolean := #f)
+   (identity-proven? :  :boolean := #f)
+   (deadline         :  :integer)
+   (headroom         :  :integer)
+   (min-auth-expire  :  :integer)
+   (auth-window      :  :integer)
+   (limits           :  ConnectionLimits)
+   (output-limits    :  ConnectionLimits)
+   (parent           :? Token := #f)
+   (local-hello      :  :u8vector := #u8())
+   (peer-hello       :  :u8vector := #u8())
+   (local-bundle     :  (List :u8vector) := [])
+   (local-tokens     :  :vector := #())
+   (peer-bundle      :  (List :u8vector) := [])
+   (selection        :? AuthCandidate := #f)
+   (local-selection  :? Token := #f)
+   (expire           :  :integer := 0)
+   (mutex            :  :mutex := (make-mutex 'network-handshake))
+   (phase            :  :symbol := 'new)
+   (committed?       :  :boolean := #f)
+   (peer-rejected?   :  :boolean := #f)
+   (reason           :  :fixnum := reason-ok))
+  final: #t)
+```
+
+Retain the state of a single negotiation.
+
+#### HandshakeMonitor
+
+```scheme def
+(interface HandshakeMonitor
+  (connected! (candidate : Handshake)) => :void
+  (identified! (candidate : Handshake)) => :void
+  (admit! (candidate : Handshake)) => :boolean
+  (open! (candidate : Handshake)) => :void
+  (complete! (candidate : Handshake)) => :void
+  (closed! (candidate : Handshake)) => :void)
+```
+
+Observe identification and setup transitions.
+
+### Procedures
+
+#### handshake-authenticate!
+
+```scheme def
+(def (handshake-authenticate! (self : Handshake))
+  => :boolean)
+```
+
+Authenticate the peer.
+
+#### handshake-close!
+
+```scheme def
+(def (handshake-close! (self : Handshake))
+  => :void)
+```
+
+Release the handshake resources.
+
+#### handshake-commit!
+
+```scheme def
+(def (handshake-commit! (self : Handshake))
+  => :boolean)
+```
+
+Commit the accepted negotiation.
+
+#### handshake-confirm!
+
+```scheme def
+(def (handshake-confirm! (self : Handshake))
+  => :boolean)
+```
+
+Confirm the peer's acceptance.
+
+#### handshake-identify!
+
+```scheme def
+(def (handshake-identify! (self : Handshake))
+  => :boolean)
+```
+
+Exchange peer identity information.
+
+#### handshake-ready!
+
+```scheme def
+(def (handshake-ready! (self : Handshake))
+  => :boolean)
+```
+
+Record readiness.
+
+#### handshake-reject!
+
+```scheme def
+(def (handshake-reject! (self   : Handshake)
+                        (reason : :fixnum))
+  => :boolean)
+```
+
+Reject the pending negotiation.
+
+#### make-handshake
+
+```scheme def
+(def (make-handshake (socket               :  StreamSocket)
+                     (context              :  CapabilityContext)
+                     (host                 :  :string)
+                     (peer                 :? :string)
+                     (direction            :  :fixnum)
+                     (start                :~ uint64? :- :integer)
+                     (deadline             :~ uint64? :- :integer)
+                     (min-auth-expire      :~ uint64? :- :integer)
+                     auth: (auth           :? Token := #f)
+                     adaptive?: (adaptive? :  :boolean := #f)
+                     config: (config       :  NetworkConfig := (NetworkConfig))
+                     limits: (limits       :  ConnectionLimits := (ConnectionLimits)))
+  => Handshake)
+```
+
+Allocate handshake state.
+
+#### run-handshake!
+
+```scheme def
+(def (run-handshake! (self    : Handshake)
+                     (monitor : HandshakeMonitor))
+  => :boolean)
+```
+
+Run the handshake under its owner.

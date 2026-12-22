@@ -1,19 +1,58 @@
 # Loader runtime integration
 
+## Overview
+
 `:std/ensemble/svc/sys/loader/runtime` loads raw artifacts using their declared
 native loader names while preserving Gerbil runtime module reflection.
 
+When tracing a load, distinguish the path where the upload landed from the
+name the native loader expects. Gerbil's module inventory needs to describe
+the module that the process actually loaded.
+
+```scheme
+(import :std/ensemble/svc/sys/loader/runtime)
+```
+
+### Logging
+
+Logger `/ensemble/svc/sys/loader`. INFO records startup, shutdown, upload offers,
+deletion, and native load completion. DEBUG/VERBOSE records request/transfer details;
+ERROR records failed initialization with `exception:`. Payloads and grants are not
+logged.
+
 ## Exports
 
-| Export | Reference |
+| Binding | Purpose |
 | --- | --- |
-| `loader-load-upload!` | [Native loading](#loader-load-upload) |
-| `loader-list-loaded-modules` | [Reflection](#loader-list-loaded-modules) |
-| `log`, `log.error`, `log.warn`, `log.info`, `log.debug`, `log.verbose` | [Logging](#logging) |
+| [`loader-list-loaded-modules`](#loader-list-loaded-modules) | List modules known to the runtime. |
+| [`loader-load-upload!`](#loader-load-upload) | Load a compiled artifact from a committed upload. |
+| [`log`](#logging), [`log.error`](#logging), [`log.warn`](#logging), [`log.info`](#logging), [`log.debug`](#logging), [`log.verbose`](#logging) | Report module loading events and failures. |
 
 ## Reference
 
-### loader-load-upload!
+### Procedures
+
+#### loader-list-loaded-modules
+
+```scheme def
+(def (loader-list-loaded-modules)
+  => List)
+```
+
+Maps runtime `list-modules` snapshots into sorted LoadedModule objects. Runtime
+exceptions are rendered as strings; builtins and modules loaded by unrelated code
+are included. The upload manifest is not used as a substitute for reflection.
+
+#### loader-load-upload!
+
+```scheme def
+(def (loader-load-upload! (directory : :string)
+                          (name      : :string)
+                          reload: (reload? : :boolean := #f)
+                          reuse: (reuse? : :boolean := #f)
+                          check-version: (check-version? : :boolean := #t))
+  => :void)
+```
 
 Checks the manifest's native target (`arch`) against `system-type-string`, exact
 Gerbil version, and artifact size, then calls core
@@ -28,16 +67,3 @@ load order. The service does not modify private runtime tables. Existing runtime
 entries are rejected. The caller serializes deletion with loading; failed
 initialization is not rolled back. Dependencies must already be loaded or resolve
 through the process's existing load path.
-
-### loader-list-loaded-modules
-
-Maps runtime `list-modules` snapshots into sorted LoadedModule objects. Runtime
-exceptions are rendered as strings; builtins and modules loaded by unrelated code
-are included. The upload manifest is not used as a substitute for reflection.
-
-### Logging
-
-Logger `/ensemble/svc/sys/loader`. INFO records startup, shutdown, upload offers,
-deletion, and native load completion. DEBUG/VERBOSE records request/transfer details;
-ERROR records failed initialization with `exception:`. Payloads and grants are not
-logged.

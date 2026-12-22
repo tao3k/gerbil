@@ -54,6 +54,24 @@ bash:
 check:
 	./build.sh env gxtest ./...
 
+# The documentation site, into build/doc: the pages from the .md files of the tree, then
+# the app (doc/app, with pnpm), and the REPL if build-js has it (src/gerbil/js/README.md).
+doc: doc-pages doc-app
+
+doc-pages:
+	./run.sh gxi doc/make-doc.ss build/doc
+	./run.sh gxi doc/doc-index.ss build/doc/doc-index.js
+
+# the index of the docs of each binding, for (@doc id) in the REPL; make stdlib writes it too
+doc-index:
+	$(BUILD) doc-index
+
+doc-app: doc-pages
+	if [ -d build-js/repl ]; then rm -rf build/doc/repl && cp -R build-js/repl build/doc/repl; \
+	else echo "no build-js/repl: the docs have no REPL"; fi
+	rm -rf build/doc/app
+	cd doc/app && pnpm install && pnpm build
+
 stdlib-clean:
 	rm -rf build/lib/std
 
@@ -77,4 +95,4 @@ real-clean:
 	rm -rf bootstrap
 	cd src/gambit && make real-clean
 
-.PHONY: all build alpine-image install boot stage0 stage1 stdlib tools rebootstrap repl bash check stdlib-clean tools-clean mostly-clean boot-clean clean real-clean
+.PHONY: all build alpine-image install boot stage0 stage1 stdlib tools rebootstrap repl bash check doc doc-pages doc-index doc-app stdlib-clean tools-clean mostly-clean boot-clean clean real-clean

@@ -1,12 +1,98 @@
 # XML
 
-Typed XML trees, a reader and a writer.
+Read an XML document into a tree of typed nodes, inspect element names
+and attributes, and write the tree back as XML. An `XMLName` keeps the
+local name, namespace URI and prefix separately.
+
+A consumer can change a particular attribute while leaving the surrounding
+elements and text intact. For documents containing both prose and elements,
+preserve the order of the children during the walk.
 
 ```scheme
 (import :std/text/markup/xml)
 ```
 
-## Nodes
+## Migration notes {#differences-from-the-sxml-api}
+
+When moving from SXML to typed XML trees, account for the following changes.
+
+- Trees are typed structs instead of lists, and names carry their namespace URI instead of being `uri:local` symbols; there is no `namespaces:` option.
+- `read-xml` checks well-formedness (content after the root element, `--` in comments, names, character references, ...), decodes byte input as UTF-8 instead of ISO-8859-1, and does not return the XML declaration as a processing instruction.
+- There is no indenting printer and no SXPath; walk trees with dotted access or the accessors.
+
+The SXML implementation remains available, deprecated, as `:std/text/markup/sxml`.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`XMLDocument`](#xmldocument), [`XMLName`](#nodes), [`XMLElement`](#nodes), [`XMLAttribute`](#nodes), [`XMLText`](#nodes), [`XMLComment`](#nodes), [`XMLPI`](#nodes), [`XMLCData`](#nodes), [`XMLDoctype`](#nodes), [`XMLParseError`](#nodes) | Represent XML nodes. |
+| [`read-xml`](#read-xml) | Read a document. |
+| [`write-xml`](#write-xml) | Serialize XML. |
+
+## Reference
+
+### Types and templates
+
+#### XMLDocument
+
+```scheme def
+(defstruct (XMLDocument XML)
+  ((prolog  :- (List XMLMisc))
+   (root    :- XMLElement)
+   (epilog  :- (List XMLMisc))
+   (doctype :? XMLDoctype))
+  constructor: :init!
+  final: #t)
+```
+
+Represents a complete XML document with its document element and surrounding
+markup.
+
+##### Nodes
+
+```scheme def
+(defstruct (XMLAttribute XML)
+  ((name  :- XMLName)
+   (value :- :string))
+  constructor: :init!
+  final: #t)
+(defstruct (XMLCData XML)
+  ((data :- :string))
+  constructor: :init!
+  final: #t)
+(defstruct (XMLComment XML)
+  ((data :- :string))
+  constructor: :init!
+  final: #t)
+(defstruct (XMLDoctype XML)
+  ((name      :- :string)
+   (public-id :? :string)
+   (system-id :? :string))
+  constructor: :init!
+  final: #t)
+(defstruct (XMLElement XML)
+  ((name       :- XMLName)
+   (attributes :- (List XMLAttribute))
+   (children   :- (List XML)))
+  constructor: :init!
+  final: #t)
+(defstruct (XMLName XML)
+  ((local  :- :string)
+   (uri    :- :string)
+   (prefix :- :string))
+  constructor: :init!
+  final: #t)
+(defstruct (XMLPI XML)
+  ((target :- :string)
+   (data   :- :string))
+  constructor: :init!
+  final: #t)
+(defstruct (XMLText XML)
+  ((data :- :string))
+  constructor: :init!
+  final: #t)
+```
 
 The node types are final structs derived from `XML`, an empty struct that only roots them: `XML?` is true of all of them and of the HTML node types ([HTML](html.md)), but what an element may hold is decided by `xml-node?`, not by `XML?`. Their slots are typed, so a binding of a known node type reads them with dotted access, nested ones included; the generated accessors (`XMLName-local` and the like) are procedures for the same slots.
 
@@ -50,10 +136,15 @@ What every reader and writer relies on is that slots hold values of their declar
 - `(xml-node? x)`: an element, text, CDATA section, comment or processing instruction: what an element may hold. Names, attributes, doctypes and documents are not.
 - `xml-namespace-uri`, `xmlns-namespace-uri`: the reserved namespace URIs.
 
-## read-xml
+### Procedures
 
-```scheme
-(read-xml source keep-space?: #f keep-comments?: #f) -> XMLDocument
+#### read-xml
+
+```scheme def
+(def (read-xml (source                         : :t)
+               keep-space?:    (keep-space?    : :boolean := #f)
+               keep-comments?: (keep-comments? : :boolean := #f))
+  => XMLDocument)
 ```
 
 Parses a document from a u8vector, a string, an input port or a Reader.
@@ -69,12 +160,16 @@ Raises `XMLParseError` (an IOError; `xml-parse-error?`) at the first well-formed
 - A lone surrogate in a string (Gambit's port decoders return them for encoded surrogates) is a character XML does not allow.
 - Two errors are found before the document is parsed, so they are reported ahead of any earlier error: a lone surrogate in a string, and a non-ASCII byte anywhere after the XML declaration of a document declared US-ASCII.
 
-## write-xml
+#### write-xml
 
-```scheme
-(write-xml node (sink (current-output-port))) -> void
-(xml->string node) -> string
-(xml->u8vector node) -> u8vector
+```scheme def
+(def (write-xml (node :~ xml-writable? :- XML)
+                (sink :  :t := (current-output-port)))
+  => :void)
+(def (xml->string (node :~ xml-writable? :- XML))
+  => :string)
+(def (xml->u8vector (node :~ xml-writable? :- XML))
+  => :u8vector)
 ```
 
 Writes a document or any node as UTF-8 to a Writer or BufferedWriter, a byte port, or a character port.
@@ -90,11 +185,3 @@ Raises ContractViolation for:
 - a name that is not an NCName.
 
 It does not check the other conditions of [Nodes](#nodes), such as the data of CDATA sections and processing instructions or distinct attribute names, which a tree may break when built under the HTML rules. When the writer raises, a port sink receives nothing, but a Writer sink may already have received part of the output.
-
-## Differences from the SXML API
-
-- Trees are typed structs instead of lists, and names carry their namespace URI instead of being `uri:local` symbols; there is no `namespaces:` option.
-- `read-xml` checks well-formedness (content after the root element, `--` in comments, names, character references, ...), decodes byte input as UTF-8 instead of ISO-8859-1, and does not return the XML declaration as a processing instruction.
-- There is no indenting printer and no SXPath; walk trees with dotted access or the accessors.
-
-The SXML implementation remains available, deprecated, as `:std/text/markup/sxml`.

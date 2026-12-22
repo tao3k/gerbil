@@ -20,6 +20,7 @@
     "gxensemble"
     "gxtest"
     "gxpkg"
+    "gxdoc"
     "gxtags"
     "gxprof"
 

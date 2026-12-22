@@ -6,6 +6,7 @@
 (def (build-spec . _)
   `(;; v0.19 stdlib
     (gxc: "build-config" (extra-inputs: ("build-features.ss")))
+    "interactive/doc"
     "interactive"
     "dynamic"
     "error"
@@ -206,7 +207,7 @@
     "text/template"
     "text/include"
 
-    (gxc: "text/parser/ebnf/stream" ,@(include-gambit-sharp))
+    "text/parser/ebnf/stream"
     "text/parser/ebnf/rlang"
     "text/parser/ebnf/lexer"
     "text/parser/ebnf/defparser"

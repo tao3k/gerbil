@@ -1,26 +1,20 @@
 # Actor Supervision Interface
 
+## Overview
+
 `:std/ensemble/host/supervisor/interface` defines local, Host-owned actor supervision.
 The public Host API re-exports these types. `Host.supervisor()` returns a cached borrowed
 Supervisor; ordinary registered actors do not become supervised implicitly.
 
-## Exports
+Registration gives an actor a name. Supervision also tells the Host how to
+manage that actor's lifetime. Choose the supervisor when the application needs
+a policy for what happens after a child exits.
 
-`SupervisorConfig` has a `defobject-untaint` method for format/serde readers,
-including validation of the `shutdown-order` discriminant. Supervisor normalization
-still checks numeric policy constraints.
+```scheme
+(import :std/ensemble/host/supervisor/interface)
+```
 
-| Export | Reference |
-| --- | --- |
-| `ActorParams` | [Startup specification](#actorparams) |
-| `SupervisorConfig` | [Supervisor policy](#supervisorconfig) |
-| `SupervisorParams` | [Subtree startup specification](#supervisorparams) |
-| `ChildStatus` | [Inspection snapshot](#childstatus) |
-| `Supervisor`, `@Supervisor` | [Lifecycle operations](#supervisor) |
-
-Generated type and interface bindings are grouped with their owning definitions.
-
-## Readiness And Name Ownership
+### Readiness And Name Ownership
 
 Before spawning, the supervisor reserves the service name under the same Host mutex
 used by ordinary `register-actor!`. Competing registrations and supervised starts cannot
@@ -51,7 +45,7 @@ releases it after successful shutdown and join. Ordinary registration may reuse 
 Canonical identity changes on restart; old LocalActors and canonical Handles never redirect.
 Messages and partially completed work are not replayed.
 
-## Nested Supervision
+### Nested Supervision
 
 `start-supervisor!` reserves a child name and starts a fresh supervisor owner. Its
 `initialize` procedure receives the borrowed Supervisor in a separate owned actor,
@@ -76,7 +70,7 @@ that leaf failed without implicitly failing the enclosing subtree. An unexpected
 owner failure reaches its parent, which applies that child's restart policy only
 after recursive cleanup and join.
 
-## Shutdown And Failure
+### Shutdown And Failure
 
 Children implement the standard `proto:/actor/control` protocol and `@shutdown` reaction.
 An acknowledgement precedes cleanup; only joined termination permits replacement or
@@ -107,7 +101,7 @@ and shared Host resources remain owned until the whole subtree joins. A blocked
 initializer or leaf cannot be replaced merely because the deadline expired. An initializer
 blocked in application code must return or cooperate with standard actor-control shutdown.
 
-## Dependency Recovery
+### Dependency Recovery
 
 Dependency names identify specifications in the same supervisor, not arbitrary registered
 actors or remote services. Dependencies must already be configured. Admission rejects self,
@@ -141,16 +135,45 @@ restarts are rejected. Intersecting automatic losses supersede the prior operati
 and include its members in the resulting cleanup. Independent closures can progress
 concurrently. A dependent cannot synchronously stop or restart its own prerequisite.
 
+## Exports
+
+`SupervisorConfig` has a `defobject-untaint` method for format/serde readers,
+including validation of the `shutdown-order` discriminant. Supervisor normalization
+still checks numeric policy constraints.
+
+| Binding | Purpose |
+| --- | --- |
+| [`ActorParams`](#actorparams) | Specify how to start and supervise a child actor. |
+| [`ChildStatus`](#childstatus) | Inspect a child's state and restart history. |
+| [`Supervisor`](#supervisor) | Start, inspect and stop supervised children. |
+| [`SupervisorConfig`](#supervisorconfig) | Set restart limits, timeouts and shutdown order. |
+| [`SupervisorParams`](#supervisorparams) | Specify how to initialize a child supervisor. |
+
+Generated type and interface bindings are grouped with their owning definitions.
+
 ## Reference
 
-### ActorParams
+### Types and templates
+
+#### ActorParams
+
+```scheme def
+(defclass ActorParams
+  ((name             : :string)
+   (run              : :procedure)
+   (restart          :~ (one-of temporary transient permanent) := 'transient)
+   (dependencies     :  (List :string) := [])
+   (startup-timeout  : :real := 10)
+   (shutdown-timeout : :real := 10))
+  final: #t)
+```
 
 | Slot | Default | Contract |
 | --- | --- | --- |
 | `name : :string` | required | Nonempty service alias, excluding canonical UUIDs and the reserved Host service name. |
 | `run : :procedure` | required | Called as `(run ready)` in a fresh supervised actor thread with owning Host bindings. |
 | `restart :~ (one-of temporary transient permanent)` | `transient` | `temporary`, `transient`, or `permanent`. |
-| `dependencies : :list` | `[]` | Immutable list of distinct names of configured prerequisites. |
+| `dependencies : List` | `[]` | Immutable list of distinct names of configured prerequisites. |
 | `startup-timeout : :real` | 10 seconds | Positive finite budget through prerequisite waiting, initialization, readiness and registration. |
 | `shutdown-timeout : :real` | 10 seconds | Positive finite budget for each child stop and join. |
 
@@ -160,40 +183,20 @@ Each invocation of run must construct fresh resources and clean them up on exit.
 return supplies the last result; an exception supplies the last failure. Symbolic policies use one-of slot contracts: invalid construction or mutation raises
 ContractViolation before admission. Policy fields are copied at admission; borrowed strings and returned values are immutable by convention.
 
-### SupervisorParams
+#### ChildStatus
 
-| Slot | Default | Contract |
-| --- | --- | --- |
-| `name : :string` | required | Host-wide service alias, with the same restrictions as ActorParams. |
-| `initialize : :procedure` | required | Called as `(initialize supervisor)` in an owned actor; successful return establishes readiness. Its return value is ignored. |
-| `config : SupervisorConfig` | fresh SupervisorConfig | Copied policy for this subtree's children and aggregate shutdown. |
-| `restart :~ (one-of temporary transient permanent)` | `transient` | Parent's restart policy for this subtree. |
-| `dependencies : :list` | `[]` | Immutable list of sibling prerequisite names in the parent. |
-| `startup-timeout : :real` | 10 seconds | Positive finite budget including dependency waiting and initialization. |
-| `shutdown-timeout : :real` | 10 seconds | Positive finite budget for stopping and joining the entire subtree. |
-
-Policy snapshots and fresh-incarnation rules match ActorParams. The initializer should
-construct resources anew on every invocation; descendants own their own cleanup.
-
-### SupervisorConfig
-
-Passed as `supervisor-config:` to `new-host`; copied and validated at construction.
-The root supervisor starts lazily on first access. SupervisorParams.config supplies
-the same policy independently for each nested supervisor.
-
-| Slot | Default | Contract |
-| --- | --- | --- |
-| `restart-limit : :fixnum` | 3 | Nonnegative maximum automatic restarts across all children within the window. Zero disables automatic restarts. |
-| `restart-window : :real` | 60 seconds | Positive finite sliding window. |
-| `shutdown-timeout : :real` | 10 seconds | Positive finite aggregate shutdown/join budget, never reset between dependency waves. |
-| `shutdown-order :~ (one-of parallel dependency)` | `parallel` | `parallel` or `dependency`. |
-
-Recovery includes the triggering child and all its transitive dependents. Exhaustion
-leaves the trigger failed and dependents stopped, retaining their specifications.
-Unrelated children continue. Explicit restart is an administrative action and does not consume
-the automatic-restart budget. Durations use the existing Unix wall-clock time base.
-
-### ChildStatus
+```scheme def
+(defclass ChildStatus
+  ((name        :  :string)
+   (kind        :~ (one-of actor supervisor) := 'actor)
+   (state       :~ (one-of waiting starting running stopping stopped failed))
+   (actor       :? LocalActor := #f)
+   (waiting-for :  List := [])
+   (restarts    :  :fixnum := 0)
+   (result      :  :t := #f)
+   (failure     :  :t := #f))
+  final: #t)
+```
 
 A snapshot with `name`, `kind` (`actor` or `supervisor`, default `actor`), `state`, nullable `actor : LocalActor`, `waiting-for`, `restarts`,
 `result`, and `failure`. States are `waiting`, `starting`, `running`, `stopping`, `stopped`,
@@ -203,7 +206,19 @@ it is empty. A waiting child has no actor thread.
 `restarts` counts explicit and automatic restart attempts. Result/failure describe the
 last exit or lifecycle failure; `#f` denotes no failure. A snapshot is not a liveness lease.
 
-### Supervisor
+#### Supervisor
+
+```scheme def
+(interface Supervisor
+  (start! (params : ActorParams)) => LocalActor
+  (start-supervisor! (params : SupervisorParams)) => Supervisor
+  (supervisor (name : :string)) => (Maybe Supervisor)
+  (stop! (name : :string)) => :boolean
+  (restart! (name : :string)) => LocalActor
+  (remove! (name : :string)) => :boolean
+  (lookup (name : :string)) => (Maybe ChildStatus)
+  (children) => List)
+```
 
 | Method | Result | Contract |
 | --- | --- | --- |
@@ -222,4 +237,57 @@ start. An overlapping restart is rejected while its caller is pending; stop/remo
 remains available during pending work. Once Host shutdown begins, child mutations are
 refused so they cannot bypass shutdown ordering. Caller abandonment does not undo an admitted RPC.
 The facade implements no Closer and exposes no supervisor actor or thread ownership.
-`@Supervisor` is the forward type alias used for self-referential interface results.
+
+#### SupervisorConfig
+
+```scheme def
+(defclass SupervisorConfig
+  ((restart-limit    : :fixnum := 3)
+   (restart-window   : :real := 60)
+   (shutdown-timeout : :real := 10)
+   (shutdown-order   :~ (one-of parallel dependency) := 'parallel))
+  final: #t)
+```
+
+Passed as `supervisor-config:` to `new-host`; copied and validated at construction.
+The root supervisor starts lazily on first access. SupervisorParams.config supplies
+the same policy independently for each nested supervisor.
+
+| Slot | Default | Contract |
+| --- | --- | --- |
+| `restart-limit : :fixnum` | 3 | Nonnegative maximum automatic restarts across all children within the window. Zero disables automatic restarts. |
+| `restart-window : :real` | 60 seconds | Positive finite sliding window. |
+| `shutdown-timeout : :real` | 10 seconds | Positive finite aggregate shutdown/join budget, never reset between dependency waves. |
+| `shutdown-order :~ (one-of parallel dependency)` | `parallel` | `parallel` or `dependency`. |
+
+Recovery includes the triggering child and all its transitive dependents. Exhaustion
+leaves the trigger failed and dependents stopped, retaining their specifications.
+Unrelated children continue. Explicit restart is an administrative action and does not consume
+the automatic-restart budget. Durations use the existing Unix wall-clock time base.
+
+#### SupervisorParams
+
+```scheme def
+(defclass SupervisorParams
+  ((name             : :string)
+   (initialize       : :procedure)
+   (config           : SupervisorConfig := (SupervisorConfig))
+   (restart          :~ (one-of temporary transient permanent) := 'transient)
+   (dependencies     :  (List :string) := [])
+   (startup-timeout  : :real := 10)
+   (shutdown-timeout : :real := 10))
+  final: #t)
+```
+
+| Slot | Default | Contract |
+| --- | --- | --- |
+| `name : :string` | required | Host-wide service alias, with the same restrictions as ActorParams. |
+| `initialize : :procedure` | required | Called as `(initialize supervisor)` in an owned actor; successful return establishes readiness. Its return value is ignored. |
+| `config : SupervisorConfig` | fresh SupervisorConfig | Copied policy for this subtree's children and aggregate shutdown. |
+| `restart :~ (one-of temporary transient permanent)` | `transient` | Parent's restart policy for this subtree. |
+| `dependencies : List` | `[]` | Immutable list of sibling prerequisite names in the parent. |
+| `startup-timeout : :real` | 10 seconds | Positive finite budget including dependency waiting and initialization. |
+| `shutdown-timeout : :real` | 10 seconds | Positive finite budget for stopping and joining the entire subtree. |
+
+Policy snapshots and fresh-incarnation rules match ActorParams. The initializer should
+construct resources anew on every invocation; descendants own their own cleanup.

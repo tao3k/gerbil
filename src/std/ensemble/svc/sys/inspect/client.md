@@ -1,18 +1,34 @@
 # Inspect client
 
-`:std/ensemble/svc/sys/inspect/client` adapts Inspect operations to actor requests.
+Query a running Server through the [Inspect service](../inspect.md).
+The client translates each method call into an actor request and applies
+the configured timeout separately to each request.
+
+A console can issue several queries through one client and display their
+results locally. Refresh a query when you need the latest state of a service
+or connection.
+
+```scheme
+(import :std/ensemble/svc/sys/inspect/client)
+```
 
 ## Exports
 
-| Export | Reference |
+| Binding | Purpose |
 | --- | --- |
-| `new-inspect-client` | [Constructor](#new-inspect-client) |
+| [`new-inspect-client`](#new-inspect-client) | Create a client for the inspection service. |
 
 ## Reference
 
-### new-inspect-client
+### Procedures
 
-`(new-inspect-client peer timeout: 30) => Inspect`
+#### new-inspect-client
+
+```scheme def
+(def (new-inspect-client (peer : Peer)
+                         timeout: (timeout : :real := 30))
+  => Inspect)
+```
 
 Borrows a `Peer` and sends versioned requests through `defcall-actor`. Timeout is
 real seconds per request. Remote failures become actor errors. The client owns no

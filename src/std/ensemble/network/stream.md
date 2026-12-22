@@ -1,5 +1,7 @@
 # Public Streams, Bounded State And IO
 
+## Overview
+
 `stream.ss` implements public `Stream` views over existing blocking `StreamIO`
 Reader/Writer handles, bounded nonblocking `StreamState` transitions and a passive
 shared `StreamWake`. It does **not** implement `Connection`, `Network`, stream
@@ -8,7 +10,11 @@ Construct IO only after the parent has accepted and authorized the stream.
 Raw state primitives may return zero for temporary lack of data/capacity; the
 Reader/Writer implementations below wait instead.
 
-## Public Stream
+```scheme
+(import :std/ensemble/network/stream)
+```
+
+### Public Stream
 
 `new-stream(connection, id, direction, protocol, io) -> Stream` is an internal
 constructor taking five required positional arguments: `Connection`, integer,
@@ -49,27 +55,20 @@ The concrete connection calls `new-stream` and owns publication, stream
 wrapper only uses the IO's existing passive wake path; it installs no callback,
 worker, or scheduler hook.
 
-The later [cooperative cancellation decision](design-notes.md#agreed-cooperative-network-cancellation-2026-09-12)
-governs this contract. Abort publishes state under the directional locks and
-notifies the corresponding CVs while holding their mutexes; blocked operations
-recheck state and existing deadlines. Parent socket closure interrupts transport IO
-structurally, not through production exception-raising `thread-interrupt!` calls.
-vyzo subsequently withdrew the `Interrupt` API and asynchronous raising-recovery
-machinery, rather than deprecating it. The remaining network catches and recovery
-retries are removed, including wake retries. Normal abort, notification and
-ended-borrow cleanup continue; arbitrary external thread interruption and forced
-termination remain unsupported. Main has verified this removal; see Tests below.
+Cancellation is cooperative. Abort updates state under the directional
+locks and signals the corresponding condition variables while holding
+their mutexes. Blocked operations recheck state and deadlines when they wake.
+Closing the parent socket unblocks transport I/O. External interruption
+and forced termination are unsupported.
 
-Pending cancellation belongs to the connection owner and follows the same state/CV
-policy. No early public waiter-cancel API is added; use existing deadlines and global
-close. Credential/admission workers finish their current context, encoder or callback
-call without unsafe preemption. Their quotas, staged work and ownership remain held
-until work, cleanup and eligible callbacks finish. Stream abort does not join them;
-blocking Network shutdown does. Constructor and callback-return failures still
-require cleanup and eligible callback pairing, tested through synchronous faults at
-source-private boundaries rather than production injection hooks.
+The connection owner handles pending cancellation. Callers use deadlines
+or close the network to bound a wait. Credential and admission workers finish
+the current context, encoder or callback call before observing cancellation.
+Their quotas, staged work and ownership remain held until work, cleanup and
+eligible callbacks finish. Stream abort returns without joining these workers.
+Network shutdown waits for them.
 
-## Construction And Storage
+### Construction And Storage
 
 `make-stream-state(limits, peer-window)` returns a concrete `StreamState`, using
 `StreamLimits.recv-window` and `StreamLimits.outbound-buffer` independently. Both
@@ -111,7 +110,7 @@ Returned allocations may remain in the shared cache, outside live stream ownersh
 local capacities are not a bound on total process memory or cache retention.
 Transport framing/decoder storage and caller-owned buffers are separate resources.
 
-## Receive And Credit
+### Receive And Credit
 
 - `stream-receive!(state, bytes)` copies one nonempty DATA payload into reserved
   receive capacity and subtracts granted credit. Over-credit DATA or DATA after FIN
@@ -138,7 +137,7 @@ The Reader consumes and returns credit incrementally while satisfying
 and applies the standard premature-EOF behavior when FIN cannot satisfy `need`.
 The raw state primitives alone do not implement these wait/minimum semantics.
 
-## Send And Completion
+### Send And Completion
 
 - `stream-produce!(state, source, start, end)` copies the accepted prefix into
   remaining local capacity. The caller can mutate the source immediately. It does
@@ -162,7 +161,7 @@ The raw state primitives alone do not implement these wait/minimum semantics.
 Writer.close encloses drain and FIN completion in one captured write deadline and
 aborts on timeout/cancellation. There is no peer-consumption ACK.
 
-## Lifecycle Boundary
+### Lifecycle Boundary
 
 `stream-fin-receive!` marks inbound FIN; a second FIN is a protocol error.
 `stream-eof?` becomes true only after buffered receive data is exhausted, without
@@ -184,7 +183,7 @@ owns acceptance/publication gating before DATA, fatal protocol-error handling,
 RESET scheduling, mandatory-control overflow, late-ID handling, and round-robin
 multiplexing. None of those protections can be inferred from buffer construction.
 
-## Blocking IO
+### Blocking IO
 
 `make-stream-io(limits, peer-window, expire, [config])` returns a concrete `StreamIO`
 with its own `StreamState`. `expire` is the accepted credential's absolute Unix
@@ -267,7 +266,7 @@ serialize operations within each direction. Arbitrary external thread interrupti
 forced termination and arbitrary continuation escapes are not supported cancellation;
 use the explicit abort hook.
 
-## Authorization Installation
+### Authorization Installation
 
 The exported implementation helpers have these exact positional contracts:
 
@@ -315,7 +314,7 @@ established clock. Once installation has occurred, later protocol/output failure
 may close the stream, but must not roll its reported installed expiration backward.
 See [renewal.md](renewal.md) for the parent-owned protocol integration.
 
-## Parent Integration
+### Parent Integration
 
 Framed receive dispatch in `connection.ss` holds the parent operation mutex and
 both stream locks, in input-then-output order, across lookup/lifecycle validation
@@ -467,114 +466,440 @@ neither this helper nor stream notification grants connection authority.
 additionally checks managed control ownership before allowing explicit removal.
 The service does not remove protocol slots or implement callback/publication policy.
 
-## Tests
+## Exports
 
-Current build/regression and final-acceptance evidence belongs to the
-[main-owned checkpoint](implementation-notes.md#current-checkpoint). The results
-below preserve earlier revision-scoped review evidence, not the latest suite counts.
+| Binding | Purpose |
+| --- | --- |
+| [`StreamBuffer`](#streambuffer) | Store a bounded circular sequence of bytes. |
+| [`StreamIO`](#streamio) | Coordinate readers, writers and lease changes. |
+| [`StreamState`](#streamstate) | Track local byte storage, credit and termination. |
+| [`StreamWake`](#streamwake) | Collect pending wakeups. |
+| [`with-stream-io-lock`](#with-stream-io-lock) | Run a body under the stream lock. |
+| [`make-stream-io`](#make-stream-io) | Create the synchronized I/O state. |
+| [`make-stream-state`](#make-stream-state) | Initialize a stream from its limits and peer window. |
+| [`new-stream`](#new-stream) | Create the public stream. |
+| [`stream-abort!`](#stream-abort) | Abort the stream state. |
+| [`stream-credit-commit!`](#stream-credit-commit), [`stream-credit-receive!`](#stream-credit-commit) | Commit or receive flow-control credit. |
+| [`stream-data-commit!`](#stream-data-commit), [`stream-data-release!`](#stream-data-commit) | Commit and release a data range. |
+| [`stream-end-output!`](#stream-end-output) | Request an orderly end of output. |
+| [`stream-eof?`](#stream-eof) | Test for the end of input. |
+| [`stream-fin-commit!`](#stream-fin-commit), [`stream-fin-release!`](#stream-fin-commit), [`stream-fin-receive!`](#stream-fin-commit) | Advance the end-of-stream exchange. |
+| [`stream-io-abort!`](#stream-io-abort), [`stream-io-abort-locked!`](#stream-io-abort) | Abort I/O, optionally with the lock already held. |
+| [`stream-io-control-ready?`](#stream-io-control-ready), [`stream-io-control-commit!`](#stream-io-control-ready) | Check and commit pending control work. |
+| [`stream-io-credit-commit!`](#stream-io-credit-commit) | Commit a window update. |
+| [`stream-io-data-commit!`](#stream-io-data-commit), [`stream-io-data-release!`](#stream-io-data-commit) | Manage data selected for transmission. |
+| [`stream-io-expire!`](#stream-io-expire), [`stream-io-expire-locked!`](#stream-io-expire) | Expire a lease and notify waiters. |
+| [`stream-io-fin-commit!`](#stream-io-fin-commit), [`stream-io-fin-release!`](#stream-io-fin-commit) | Manage the selected end marker. |
+| [`stream-io-input-ready?`](#stream-io-input-ready), [`stream-io-output-ready?`](#stream-io-input-ready) | Test whether I/O can proceed. |
+| [`stream-io-install-lease!`](#stream-io-install-lease), [`stream-io-install-lease-locked!`](#stream-io-install-lease) | Install a replacement lease. |
+| [`stream-io-receive!`](#stream-io-receive), [`stream-io-credit-receive!`](#stream-io-receive), [`stream-io-fin-receive!`](#stream-io-receive) | Deliver data, credit or an end marker. |
+| [`stream-io-retirable?`](#stream-io-retirable) | Check whether the synchronized stream can retire. |
+| [`stream-io-set-input-timeout!`](#stream-io-set-input-timeout), [`stream-io-set-output-timeout!`](#stream-io-set-input-timeout) | Set the input or output timeout. |
+| [`stream-io-status`](#stream-io-status) | Inspect current stream state. |
+| [`stream-produce!`](#stream-produce) | Queue bytes for output. |
+| [`stream-receive!`](#stream-receive), [`stream-consume!`](#stream-receive) | Receive data and account for bytes consumed. |
+| [`stream-retirable?`](#stream-retirable) | Test whether the stream can be retired. |
+| [`stream-wake-signal!`](#stream-wake-signal), [`stream-wake-signal-locked!`](#stream-wake-signal), [`stream-wake-take!`](#stream-wake-signal) | Signal or collect wakeups. |
 
-### Historical Review Checkpoints
+## Reference
 
-The final renewal-review build and focused runtime run passed all 25 StreamIO
-cases and 12 renewal protocol cases. The latter includes real FIN/final-read races
-with ACK receipt and release, preserving peer unread data. The complete 36-module
-regression also passed in 551.305 seconds. Exact commands, logs and residual
-coverage are recorded in [implementation-notes.md](implementation-notes.md).
+### Types and templates
 
-The StreamIO suite now includes internal forward-installation/range/terminal checks,
-expiry after an input-then-output lock wait, actual no-timeout Reader/Writer waits
-surviving the old authorization bound, and a false timed CV return that must queue
-on output rather than start abort on input before reacquisition. Further cases cover
-fixed read/write/drain budgets despite repeated installation, an overdue drain
-rejecting installation, unchanged rings/credits and actual borrowed bytes, passive
-wake bits, half-closed renewal, and full-retirement rejection. The unlimited-drain
-case crosses the old authorization bound without losing close/FIN state.
+#### StreamBuffer
 
-A new 9 MiB transfer uses one `Writer.write` and one full-minimum `Reader.read` on
-the original cached handles, backpressured across renewal through 256 KiB rings and
-windows. Only parent DATA/credit pumping loops; no application retry loop masks a
-short write. These tests use explicit internal installations as **unit seams**,
-not fake public proof of authenticated renewal. Gates observe actual mutex/CV wait
-states and release cooperatively; cleanup aborts, joins and then releases borrows.
-No injected thread interruption, forced termination, substitute Connection, or
-second transport implementation is added.
+```scheme def
+(defclass StreamBuffer
+  ((capacity : :fixnum)
+   (bytes    : :u8vector := #u8())
+   (head     : :fixnum := 0)
+   (size     : :fixnum := 0))
+  final: #t)
+```
 
-`network-e2e-test.ss` additionally verifies basic echo, a single 4 MiB write and ten
-concurrent 4 MiB writes through real public TLS connections with delegated trust.
-Each write is one call and must report the full size; echoed bytes and normal FIN
-completion are checked. The focused StreamIO suite also verifies whole writes
-larger than the ring/window, nonzero slices, empty writes, retained transport
-borrows and timeout/abort after partial progress. No caller retry loop masks a
-short successful write.
+Store a bounded circular sequence of bytes.
 
-The public `Stream` wrapper is exercised through real Networks and Connections in
-the public API and OPEN ownership suites. Earlier eight/six-case counts and the
-35-module regression after an 8-core build on 2026-09-12 are historical checkpoints,
-not verification of later replacements. Before the API withdrawal, main verification passed
-all 11 public API and 12 OPEN cases, the 8-core stdlib build and the broad 33-module
-network/UCAN/shared-IO regression. The latter excludes `std/sync/threads-test` and
-`std/sync/rwlock-test`, unchanged at that checkpoint.
-A formatting-only rebuild and all 23 public API/OPEN cases passed again.
-The StreamIO suite then had 16 source cases. Those earlier results do not verify
-the later withdrawal. The shared Reader
-minimum-read fix and SSL lifetime cleanup remain unchanged. See the main-owned implementation
-handoff for commands and revision scope. No substitute Connection/Network fixtures
-are used for the public byte-path milestone.
+#### StreamIO
 
-Main has now verified the removal: the 8-core `make stdlib` full transitive stdlib
-rebuild after `std/error` changed passed, without a core/full Gambit build. All 54
-focused cases passed (RWLock 3, framed 16, transport 20, native Reader 15), as did the
-revised 33-module network/UCAN/supporting-IO command. That command replaces deleted
-`std/error-test` with cooperative `std/sync/rwlock-test`, and excludes the shared
-`std/sync/threads-test` intentional-termination suite. Main found no `Interrupt`
-references in `src/**/*.ss` and no export through `build/lib` introspection. Static
-review found no normal-cleanup regressions or missed asynchronous-only overhead;
-`released?`/`notified?` flags still protect ordinary errors, and native SSL lifetime
-cleanup and Reader minimum/EOF fixes remain. Main owns authoritative command/revision
-records and any separate final formatting-only rebuild, not yet claimed complete here.
+```scheme def
+(defclass StreamIO
+  ((state          :  StreamState)
+   (expire         :  :integer)
+   (input-mx       :  :mutex)
+   (input-cv       :  :condvar)
+   (output-mx      :  :mutex)
+   (output-cv      :  :condvar)
+   (error          :  :t)
+   (input-timeout  :  IOTimeout)
+   (output-timeout :  IOTimeout)
+   (drain-deadline :  :t)
+   (wake           :? StreamWake)
+   (reader         :  Reader)
+   (writer         :  Writer))
+  final: #t
+  constructor: :init!)
+```
 
-The descriptions below preserve earlier coverage. Interruption-injection cases are
-historical, not current network correctness requirements. The agreed replacement
-policy is cooperative cancellation and synchronous source-private fault injection.
-All network test source is now free of `thread-interrupt!` and `thread-terminate!`;
-production never calls `thread-interrupt!`. The remaining `Interrupt` catches have
-now also been removed, not retained as synchronous fallbacks. The results above do not prove the
-native thread-as-PC crash fixed; the 2000 CV handovers and 20 cooperative real-stage
-iterations that passed under live GDB leave the causal hypothesis unproved.
+Coordinate readers, writers and lease changes.
 
-`stream-test.ss` tests copied short writes, lazy independent limits, circular
-wraparound with a live transport slice, receive/credit invariants, credit exhaustion,
-a finite incremental transfer larger than the receive window, malformed credits and
-DATA/FIN state, graceful unread retention, abort during DATA/FIN ownership, and
-independent streams. Cache-isolated fixtures check actual identity reuse, exact
-capacities, idle storage, distinct receive/send ownership, once-only return counts,
-and transport-owned DATA remaining unavailable for reuse until release. Fixtures
-flush only the BIO buffer cache and clean up stream ownership on exit.
-They discard prior buffer-cache contents rather than snapshotting/restoring them,
-and assume no concurrent users of that cache during count/identity assertions.
-Thirty-two caller-serialized abort/release races have finite
-thread join limits. These are actual buffer/lifecycle tests, not interface probes
-or claims of a working public network or transport multiplexer.
+#### StreamState
 
-`stream-io-test.ss` also retains actual cached Reader/Writer coverage for independent
-directional lock progress (deliberately holding the opposite lock), simultaneous
-bidirectional minimum reads larger than capacity, feed/release wakeups, whole-slice
-writes, EOF and reverse use, DATA/FIN close completion, reset/expiry wakeups, parent
-gates and transport-owned cache retention through abort races. Parent pumping and
-thread joins are finite; cleanup aborts, joins workers and releases transport
-ownership. The suite drives parent progress explicitly, not production connection
-scheduling. Earlier acquisition/release interruption tests are historical, not
-current coverage.
+```scheme def
+(defclass StreamState
+  ((receive        : StreamBuffer)
+   (send           : StreamBuffer)
+   (receive-credit : :fixnum)
+   (pending-credit : :fixnum := 0)
+   (peer-window    : :fixnum)
+   (send-credit    : :fixnum)
+   (in-flight      : :fixnum := 0)
+   (receive-fin?   : :boolean := #f)
+   (output-state   : :symbol := 'open)
+   (aborted?       : :boolean := #f))
+  final: #t)
+```
 
-`connection-parent-test.ss` tests the automatic service and notifications, including
-minimum reads, idle expiry, in-flight ownership, coalesced/lost-wake boundaries,
-remote RESET suppression, registration rejection, shutdown and single raised
-interruptions in waits, releases and first-abort notification. The original raw
-StreamIO tests remain useful for independent directional progress and direct-call
-exception behavior.
+Track local byte storage, credit and termination.
 
-An earlier checkpoint recorded the reviewed custom constructor and adjusted tests
-passing a build and 23-module regression after a `:condvar` predicate change. This
-historical result is not a claim that the later bogus thread-as-PC failure during
-CV wake has been fixed. See the later decision's observations and causal caveat,
-and the historical verification checkpoint in implementation-notes.md.
+#### StreamWake
+
+```scheme def
+(defclass StreamWake
+  ((mx         : :mutex := (make-mutex 'stream-wake))
+   (service-cv : :condvar := (make-condition-variable 'stream-service))
+   (output-cv  : :condvar := (make-condition-variable 'stream-output-work))
+   (service?   : :boolean := #t)
+   (output?    : :boolean := #t))
+  final: #t)
+```
+
+Collect pending wakeups.
+
+### Implemented interfaces
+
+The public stream implements [`Stream`](interface.md#stream). Its input and output
+adapters implement [`Reader`](../../io.md#reader) and [`Writer`](../../io.md#writer).
+
+### Macros
+
+#### with-stream-io-lock
+
+```scheme def
+(with-stream-io-lock mutex body ...)
+```
+
+Run a body under the stream lock.
+
+### Procedures
+
+#### make-stream-io
+
+```scheme def
+(def (make-stream-io (limits      : StreamLimits)
+                     (peer-window : :integer)
+                     (expire      : :integer)
+                     (config      : NetworkConfig := (NetworkConfig)))
+  => StreamIO)
+```
+
+Create the synchronized I/O state.
+
+#### make-stream-state
+
+```scheme def
+(def (make-stream-state (limits      : StreamLimits)
+                        (peer-window : :integer))
+  => StreamState)
+```
+
+Initialize a stream from its limits and peer window.
+
+#### new-stream
+
+```scheme def
+(def (new-stream (connection : Connection)
+                 (id         : :integer)
+                 (direction  : :fixnum)
+                 (protocol   : :string)
+                 (io         : StreamIO))
+  => Stream)
+```
+
+Create the public stream.
+
+#### stream-abort!
+
+```scheme def
+(def (stream-abort! (self : StreamState))
+  => :void)
+```
+
+Abort the stream state.
+
+#### stream-credit-commit!
+
+```scheme def
+(def (stream-credit-commit! (self : StreamState))
+  => :fixnum)
+(def (stream-credit-receive! (self   : StreamState)
+                             (credit : :integer))
+  => :void)
+```
+
+Commit or receive flow-control credit.
+
+#### stream-data-commit!
+
+```scheme def
+(def (stream-data-commit! (self    :  StreamState)
+                          (quantum :~ (? (and fixnum? fxpositive?)) :- :fixnum))
+  => (Values (Maybe :u8vector) :fixnum :fixnum))
+(def (stream-data-release! (self : StreamState))
+  => :void)
+```
+
+`stream-data-commit!` reserves up to `quantum` bytes of send credit and
+returns the buffer, start offset and exclusive end offset. The transport
+borrows this slice without copying it. If no data can be committed, the
+result is `(values #f 0 0)`.
+
+Only one slice can be outstanding. Call `stream-data-release!` once the
+transport has finished with the bytes, even if the stream has since aborted.
+
+#### stream-end-output!
+
+```scheme def
+(def (stream-end-output! (self : StreamState))
+  => :void)
+```
+
+Request an orderly end of output.
+
+#### stream-eof?
+
+```scheme def
+(def (stream-eof? (self : StreamState))
+  => :boolean)
+```
+
+Test for the end of input.
+
+#### stream-fin-commit!
+
+```scheme def
+(def (stream-fin-commit! (self : StreamState))
+  => :boolean)
+(def (stream-fin-release! (self : StreamState))
+  => :void)
+(def (stream-fin-receive! (self : StreamState))
+  => :void)
+```
+
+Advance the end-of-stream exchange.
+
+#### stream-io-abort!
+
+```scheme def
+(def (stream-io-abort! (self  : StreamIO)
+                       (error : :t := (Closed "Stream aborted" where: 'stream-io-abort!)))
+  => :void)
+(def (stream-io-abort-locked! (self  : StreamIO)
+                              (error : :t))
+  => :void)
+```
+
+Abort I/O, optionally with the lock already held.
+
+#### stream-io-control-ready?
+
+```scheme def
+(def (stream-io-control-ready? (self    : StreamIO)
+                               (credit? : :boolean))
+  => :boolean)
+(def (stream-io-control-commit! (self    : StreamIO)
+                                (credit? : :boolean))
+  => :t)
+```
+
+Check and commit pending control work.
+
+#### stream-io-credit-commit!
+
+```scheme def
+(def (stream-io-credit-commit! (self : StreamIO))
+  => :fixnum)
+```
+
+Commit a window update.
+
+#### stream-io-data-commit!
+
+```scheme def
+(def (stream-io-data-commit! (self           :  StreamIO)
+                             (quantum        :~ (? (and fixnum? fxpositive?)) :- :fixnum)
+                             (scan?          :  :boolean := #f)
+                             (defer-cleanup? :  :boolean := #f))
+  => (Values (Maybe :u8vector) :fixnum :fixnum))
+(def (stream-io-data-release! (self              :  StreamIO)
+                              (connection-expire :? :integer := #f))
+  => (Maybe :void))
+```
+
+Reserves a [send buffer slice](#stream-data-commit) under the output lock.
+The results are the buffer and its two offsets. In scan mode an aborted
+or expired stream returns `(values #f 0 0)`, allowing the scheduler to
+continue with the next stream.
+
+Release the slice when transmission finishes. If the optional connection
+lease has expired, release returns `#f` and leaves the slice outstanding.
+The owner must close the socket, abort the stream and retry release without
+the connection deadline.
+
+#### stream-io-expire!
+
+```scheme def
+(def (stream-io-expire! (self : StreamIO))
+  => :void)
+(def (stream-io-expire-locked! (self : StreamIO))
+  => :void)
+```
+
+Expire a lease and notify waiters.
+
+#### stream-io-fin-commit!
+
+```scheme def
+(def (stream-io-fin-commit! (self : StreamIO))
+  => :boolean)
+(def (stream-io-fin-release! (self              :  StreamIO)
+                             (connection-expire :? :integer := #f))
+  => (Maybe :void))
+```
+
+Manage the selected end marker.
+
+#### stream-io-input-ready?
+
+```scheme def
+(def (stream-io-input-ready? (self : StreamIO))
+  => :boolean)
+(def (stream-io-output-ready? (self : StreamIO))
+  => :boolean)
+```
+
+Test whether I/O can proceed.
+
+#### stream-io-install-lease!
+
+```scheme def
+(def (stream-io-install-lease! (self   : StreamIO)
+                               (expire : :integer))
+  => :boolean)
+(def (stream-io-install-lease-locked! (self       : StreamIO)
+                                      (expire     : :integer)
+                                      (committed? : :boolean := #f))
+  => :boolean)
+```
+
+Install a replacement lease.
+
+#### stream-io-receive!
+
+```scheme def
+(def (stream-io-receive! (self  : StreamIO)
+                         (input : :u8vector))
+  => :void)
+(def (stream-io-credit-receive! (self   : StreamIO)
+                                (credit : :integer))
+  => :void)
+(def (stream-io-fin-receive! (self : StreamIO))
+  => :void)
+```
+
+Deliver data, credit or an end marker.
+
+#### stream-io-retirable?
+
+```scheme def
+(def (stream-io-retirable? (self : StreamIO))
+  => :boolean)
+```
+
+Check whether the synchronized stream can retire.
+
+#### stream-io-set-input-timeout!
+
+```scheme def
+(def (stream-io-set-input-timeout! (self    : StreamIO)
+                                   (timeout : IOTimeout))
+  => :void)
+(def (stream-io-set-output-timeout! (self    : StreamIO)
+                                    (timeout : IOTimeout))
+  => :void)
+```
+
+Set the input or output timeout.
+
+#### stream-io-status
+
+```scheme def
+(def (stream-io-status (self : StreamIO))
+  => (Values :boolean (Maybe :time)))
+```
+
+Applies any pending expiration, then returns the abort flag and the next
+deadline as an absolute time. Aborted and fully finished streams have
+no deadline and return `#f` as the second value.
+
+#### stream-produce!
+
+```scheme def
+(def (stream-produce! (self  :  StreamState)
+                      (input :  :u8vector)
+                      (start :~ (in-range-inclusive? 0 (u8vector-length input)) :- :fixnum)
+                      (end   :~ (in-range-inclusive? start (u8vector-length input)) :- :fixnum))
+  => :fixnum)
+```
+
+Queue bytes for output.
+
+#### stream-receive!
+
+```scheme def
+(def (stream-receive! (self  : StreamState)
+                      (input : :u8vector))
+  => :void)
+(def (stream-consume! (self   :  StreamState)
+                      (output :  :u8vector)
+                      (start  :~ (in-range-inclusive? 0 (u8vector-length output)) :- :fixnum)
+                      (end    :~ (in-range-inclusive? start (u8vector-length output)) :- :fixnum))
+  => :fixnum)
+```
+
+Receive data and account for bytes consumed.
+
+#### stream-retirable?
+
+```scheme def
+(def (stream-retirable? (self : StreamState))
+  => :boolean)
+```
+
+Test whether the stream can be retired.
+
+#### stream-wake-signal!
+
+```scheme def
+(def (stream-wake-signal! (self     :? StreamWake)
+                          (service? :  :boolean := #t))
+  => :void)
+(def (stream-wake-signal-locked! (self     : StreamWake)
+                                 (service? : :boolean))
+  => :void)
+(def (stream-wake-take! (self     : StreamWake)
+                        (service? : :boolean)
+                        (deadline : :t)
+                        (wait?    : :boolean := #t))
+  => :void)
+```
+
+Signal or collect wakeups.

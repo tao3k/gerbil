@@ -1,18 +1,21 @@
 # Canonical token signature input
 
+## Overview
+
 `:std/ensemble/ucan/signing` defines the language-independent bytes signed by
 Ensemble capability tokens. Transport encodings are independent: serde, JSON, or
 another representation can carry the same fields and signature. This is an Ensemble
 signature profile for its UCAN-style tokens, not a JWT or DAG-CBOR UCAN encoding.
 
-## Exports
+An implementation in another language can reconstruct the signature input from
+the token fields. Its wire format can therefore differ from the format Gerbil
+uses to persist the token.
 
-| Export | Reference |
-| --- | --- |
-| `token-signing-version` | [Version](#token-signing-version) |
-| `token-signing-bytes` | [Encoder](#token-signing-bytes) |
+```scheme
+(import :std/ensemble/ucan/signing)
+```
 
-## Version 2 binary layout
+### Version 2 binary layout
 
 The input starts with the 7 ASCII bytes `ucan/v2`. There is no extra version byte,
 terminator, byte-order mark, alignment, or padding.
@@ -55,11 +58,10 @@ list containing one empty string. The bytevector encoding
 can represent unsigned or malformed parent records; this does not make them valid
 credentials. Signing generates a fresh 16-byte nonce and an Ed25519 signature.
 Verification still checks identity, signature, expiration, delegation, and trust
-at their existing layers. Argument interpretation belongs to the capability's
-protocol; this change binds the strings cryptographically and does not introduce
-argument attenuation rules or revocation.
+at their respective layers. The signature covers the argument strings. The
+capability's protocol defines how to interpret them.
 
-## Signing and transport
+### Signing and transport
 
 Compute a plain Ed25519 signature over the complete version-2 byte sequence.
 There is no additional prehash or transport serialization step. Store the resulting
@@ -78,7 +80,7 @@ guess versions or fall back to legacy signatures.
 **Version 1 tokens omitted the subject. Reissue them under version 2.**
 Retaining the serde transport format does not preserve their cryptographic validity.
 
-## Interoperability vectors
+### Interoperability vectors
 
 [signing-v2.json](signing-v2.json) contains a root and child token, their canonical
 input as hex, fixed Ed25519 test seeds, and expected signatures. The fields include
@@ -86,24 +88,38 @@ non-ASCII text, an empty argument, embedded NUL, a wildcard subject, post-2038
 expiration, and a signed parent chain. Hex is only a JSON representation of binary
 nonce/signature fields; the encoder writes their decoded bytes.
 
-[signing-v2.py](signing-v2.py) is an independent Python reference using `struct`,
-UTF-8 encoding, and the `cryptography` Ed25519 implementation. Run it without
-arguments to verify the checked-in vectors; `--write` regenerates them. The Gerbil
-tests compare both byte sequences and signatures against those vectors, and verify
-that a serde round trip preserves the signing input.
-
 These fixed seeds are public test data and must not be used as operational keys.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`token-signing-version`](#token-signing-version) | Identify the canonical signing format. |
+| [`token-signing-bytes`](#token-signing-bytes) | Encode the bytes covered by a token's signature. |
 
 ## Reference
 
-### token-signing-version
+### Constants
+
+#### token-signing-version
+
+```scheme def
+(def token-signing-version 2)
+```
 
 Integer `2`, the current canonical signing profile. Its decimal representation
 forms the version component of the ASCII domain prefix `ucan/v2`.
 
-### token-signing-bytes
+### Procedures
 
-`(token-signing-bytes token) => :u8vector` returns a fresh canonical signature input.
+#### token-signing-bytes
+
+```scheme def
+(def (token-signing-bytes (token : Token))
+  => (:- :u8vector))
+```
+
+`token-signing-bytes` returns a fresh canonical signature input.
 It ignores the leaf signature and includes all ancestor signatures. It rejects
 chain cycles and lengths/counts outside unsigned 32-bit range. Token field contracts
 require recognized token kinds, string arguments, a nonempty group or absence, and

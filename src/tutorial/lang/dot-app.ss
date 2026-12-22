@@ -2,7 +2,7 @@
 ;;; (C) vyzo at hackzen.org
 ;;; Custom prelude that rebinds %%app and %%ref
 (import :gerbil/core) ;; so that we can re-export
-(export (import: :gerbil/core)
+(export (except-out (import: :gerbil/core) %%app %%ref)
         (rename: my-%%app %%app)
         (rename: my-%%ref %%ref))
 

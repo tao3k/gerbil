@@ -1,9 +1,9 @@
 #!/usr/bin/env gxi
 ;; -*- Gerbil -*-
-(import :std/build-script)
+(import :std/build-script :std/make)
 
 (defbuild-script
-  '("proto"
+  `("proto"
     "server"
     "kvstore-svc"
-    (exe: "kvstorec")))
+    (exe: "kvstorec" "-ld-options" ,(ldflags "lmdb" "-llmdb"))))

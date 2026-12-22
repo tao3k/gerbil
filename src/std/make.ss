@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; (C) vyzo at hackzen.org
 ;;; support for library build scripts
-;;; build-spec: see documentation in doc/reference/make.md
+;;; build-spec: see documentation in src/std/make.md
 
 (import :gerbil/compiler
         (only-in :gerbil/compiler/base
@@ -69,7 +69,7 @@ TODO:
     (string-append prefix "/" path)
     path))
 
-;;; Settings: see details in doc/reference/make.md
+;;; Settings: see details in src/std/make.md
 (defstruct settings
   ((srcdir                    : :string)
    (libdir                    : :string)

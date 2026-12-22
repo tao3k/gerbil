@@ -1,5 +1,7 @@
 # Multicall Binaries
 
+## Overview
+
 The `:std/cli/multicall` module builds a single binary whose first command-line
 argument selects one of several registered _entry points_ (subcommands),
 like the `gerbil` binary itself, `git`, or `busybox`.
@@ -16,7 +18,7 @@ selects the modules and can configure a default entry point.
 Entry points are registered in a single global table, `entry-points`,
 indexed by symbol. The module itself registers `help`, `meta` and `version`.
 
-## Dispatch
+### Dispatch
 
 `(dispatch-entry-point arg ...)` selects an entry point as follows:
 
@@ -40,7 +42,7 @@ With the stock default, `prog` and `prog help` show general help and exit 0.
 and exits 1. A non-help default rejects the typo unless fallback is enabled.
 `prog help a b` follows the registered topic path without running the command.
 
-## Example
+### Example
 
 An `otp` command where `otp github` shows codes for keys matching `github`,
 while `otp help`, `otp version` and `otp add ...` remain subcommands:
@@ -66,9 +68,33 @@ while `otp help`, `otp version` and `otp add ...` remain subcommands:
 `otp help` still runs the `help` subcommand. A key literally named like a
 subcommand must be selected explicitly, as in `otp keys help`.
 
-## Interface
+## Exports
 
-### Entry point registry
+| Binding | Purpose |
+| --- | --- |
+| [`EntryPoints`](#entry-point-registry), [`entry-point`](#entry-point-registry), [`entry-points`](#entry-point-registry), [`entry-points-getopt-spec`](#entry-point-registry) | Register commands in a shared table. |
+| [`define-entry-point`](#define-entry-point) | Define a named command. |
+| [`define-multicall-main`](#define-multicall-main) | Define the main dispatcher. |
+| [`->getopt-spec`](#-getopt-spec) | Build a parser specification. |
+| [`call-entry-point`](#call-entry-point) | Invoke a registered command. |
+| [`call-with-processed-command-line`](#call-with-processed-command-line) | Process the command line before dispatch. |
+| [`current-program`](#current-program-and-current-program-string), [`current-program-string`](#current-program-and-current-program-string) | Inspect the current program name. |
+| [`dispatch-entry-point`](#dispatch-entry-point) | Select a command. |
+| [`help`](#help-meta-and-version), [`meta`](#help-meta-and-version), [`version`](#help-meta-and-version) | Provide built-in commands. |
+| [`multicall-default`](#multicall-default-and-set-default-entry-point), [`set-default-entry-point!`](#multicall-default-and-set-default-entry-point) | Choose a default command. |
+| [`register-entry-point`](#register-entry-point) | Add a command to the registry. |
+
+## Reference
+
+### Types and templates
+
+#### Entry point registry
+
+```scheme def
+(definstance EntryPoints (Table :symbol entry-point))
+(defstruct entry-point (name function help getopt) transparent: #t)
+(def (entry-points-getopt-spec (h entry-points)))
+```
 
 `entry-points` maps each registered name (a symbol) to an
 `(entry-point name function help getopt)` record. The fields hold the command
@@ -76,10 +102,12 @@ name, handler procedure, help string and argument specification.
 `(entry-points-getopt-spec [table])` returns a list of command specifiers
 sorted by name. It uses the global registry when called without a table.
 
-### define-entry-point
+### Macros
 
-```text
-(define-entry-point (id . formals) (option ...) body ...)
+#### define-entry-point
+
+```scheme def
+(define-entry-point (id . formals) (options ...) body ...)
 ```
 
 Defines the procedure `id` with the given formals and body, and registers it
@@ -87,62 +115,13 @@ as an entry point via `register-entry-point` with `id: 'id` and the options,
 typically `help: string` and `getopt: spec`.
 The getopt results are passed to the procedure as positional and keyword arguments.
 
-### register-entry-point
+#### define-multicall-main
 
-```text
-(register-entry-point function
-                      id:     (id     #f)
-                      name:   (name   #f)
-                      help:   (help   #f)
-                      getopt: (getopt #f))
-```
-
-Registers `function` as the entry point named `(make-symbol name)`, or if no
-`name` is given, the symbol made of the `easy-shell-character?` characters
-(from `:std/cli/shell`) of `id`.
-`getopt` is any spec accepted by `->getopt-spec`: a list of getopt specifiers,
-a `getopt` parser, a natural number, or `#f` (the default) to pass the command
-line to `function` unparsed. It parses the command line for dispatch and
-describes the entry point in `help`. For a parser with subcommands, the
-handler receives two arguments: the selected path (a list of symbols relative
-to the entry point) and the parsed options hash, including positional arguments
-by id. For example, `tree leaf x` gives the `tree` handler the path `(leaf)`.
-
-### multicall-default and set-default-entry-point!
-
-```text
-multicall-default => :symbol                      ; initially 'help
-(set-default-entry-point! (name : :symbol) fallback: (fallback? : :boolean := #f))
-```
-
-The name of the entry point called with no arguments when no arguments are
-given, and, with `fallback: #t`, with all arguments when the first argument isn't a registered
-entry point (see [Dispatch](#dispatch)).
-
-### dispatch-entry-point
-
-```text
-(dispatch-entry-point arg ...) => result
-```
-
-Dispatches the string arguments as described in [Dispatch](#dispatch) and returns the
-entry point's result. Errors, including getopt errors, propagate to the caller.
-Use this to call the dispatcher from your own `main` or from tests.
-
-### call-entry-point
-
-```text
-(call-entry-point arg ...)
-```
-
-`(begin-print-exit (apply dispatch-entry-point args))`: dispatches, then prints
-the result and exits with a status reflecting it, printing any error and
-exiting with status 2 (see `:std/cli/print-exit`).
-
-### define-multicall-main
-
-```text
-(define-multicall-main [ctx] [default: name [fallback: boolean]])
+```scheme def
+(define-multicall-main)
+(define-multicall-main ctx)
+(define-multicall-main default: name opts ...)
+(define-multicall-main ctx default: name opts ...)
 ```
 
 Defines `main` as `call-entry-point`. An optional context identifier `ctx`
@@ -161,35 +140,12 @@ With `default:`, module initialization calls `set-default-entry-point!` with
 the given name. An omitted `fallback:` then defaults to `#f`. The bare form
 preserves the current dispatch settings.
 
-### current-program and current-program-string
+### Procedures
 
-```text
-current-program => parameter of (:list :string)   ; initially [(car (command-line))]
-(current-program-string (program (current-program))) => :string
-```
+#### ->getopt-spec
 
-`current-program` holds the program name and the successive subcommands used
-to invoke the current entry point, most recent first; the dispatcher pushes the
-selected entry point's name. `current-program-string` returns them in order,
-separated by spaces, for usage and help messages.
-
-### call-with-processed-command-line
-
-```text
-(call-with-processed-command-line processor command-line function) => result
-```
-
-Parses the list of strings `command-line` with `processor` and calls
-`function` with the selected path and parsed hash for a command tree, or with the
-corresponding positional and keyword arguments for a leaf
-(see [getopt](getopt.md)). `processor` is a getopt parser, or a spec for
-`->getopt-spec` to make one from, except that `#f` calls `function` with
-`command-line` itself, unparsed, options included.
-
-### ->getopt-spec
-
-```text
-(->getopt-spec spec) => list
+```scheme def
+(def (->getopt-spec spec))
 ```
 
 The list of getopt specifiers for the `getopt:` of an entry point, to
@@ -199,10 +155,55 @@ natural number `n` gives `n` positional `argument`s `arg1` ... `argn`; `#f`
 gives a `rest-arguments` named `rest`, which describes the unparsed arguments
 in `help`. Anything else is an error.
 
-### help, meta and version
+#### call-entry-point
 
-```text
-(help . topics)
+```scheme def
+(def (call-entry-point . args))
+```
+
+`(begin-print-exit (apply dispatch-entry-point args))`: dispatches, then prints
+the result and exits with a status reflecting it, printing any error and
+exiting with status 2 (see `:std/cli/print-exit`).
+
+#### call-with-processed-command-line
+
+```scheme def
+(def (call-with-processed-command-line processor command-line function))
+```
+
+Parses the list of strings `command-line` with `processor` and calls
+`function` with the selected path and parsed hash for a command tree, or with the
+corresponding positional and keyword arguments for a leaf
+(see [getopt](getopt.md)). `processor` is a getopt parser, or a spec for
+`->getopt-spec` to make one from, except that `#f` calls `function` with
+`command-line` itself, unparsed, options included.
+
+#### current-program and current-program-string
+
+```scheme def
+(def current-program (make-parameter [(car (command-line))]))
+(def (current-program-string (program (current-program))))
+```
+
+`current-program` holds the program name and the successive subcommands used
+to invoke the current entry point, most recent first; the dispatcher pushes the
+selected entry point's name. `current-program-string` returns them in order,
+separated by spaces, for usage and help messages.
+
+#### dispatch-entry-point
+
+```scheme def
+(def (dispatch-entry-point . args))
+```
+
+Dispatches the string arguments as described in [Dispatch](#dispatch) and returns the
+entry point's result. Errors, including getopt errors, propagate to the caller.
+Use this to call the dispatcher from your own `main` or from tests.
+
+#### help, meta and version
+
+```scheme def
+(def (help . topics))
 (meta)
 (version all?: (all? #f) layer: (layer #f))
 ```
@@ -214,3 +215,33 @@ stderr and returns zero values (exit 1 through `main`). A direct call to
 `help` uses the current program as its root. `meta` prints the space-separated names of all
 entry points, for shell completion; `version` prints the build manifest head,
 all layers (`-a`), or the given layer (`-l`).
+
+#### multicall-default and set-default-entry-point!
+
+```scheme def
+(defmutable multicall-default 'help : :symbol)
+(def (set-default-entry-point! (name : :symbol) fallback: (fallback? : :boolean := #f)))
+```
+
+The name of the entry point called with no arguments when no arguments are
+given, and, with `fallback: #t`, with all arguments when the first argument isn't a registered
+entry point (see [Dispatch](#dispatch)).
+
+#### register-entry-point
+
+```scheme def
+(def (register-entry-point function
+                           id: (id #f) name: (name #f) help: (help #f)
+                           getopt: (getopt #f)))
+```
+
+Registers `function` as the entry point named `(make-symbol name)`, or if no
+`name` is given, the symbol made of the `easy-shell-character?` characters
+(from `:std/cli/shell`) of `id`.
+`getopt` is any spec accepted by `->getopt-spec`: a list of getopt specifiers,
+a `getopt` parser, a natural number, or `#f` (the default) to pass the command
+line to `function` unparsed. It parses the command line for dispatch and
+describes the entry point in `help`. For a parser with subcommands, the
+handler receives two arguments: the selected path (a list of symbols relative
+to the entry point) and the parsed options hash, including positional arguments
+by id. For example, `tree leaf x` gives the `tree` handler the path `(leaf)`.

@@ -1,7 +1,12 @@
 # gerbil-scheme
 
-[Gerbil Scheme](https://cons.io), compiled to JavaScript. It runs in browsers, workers and
-node, it adds nothing to the global scope, and a page can have as many as it wants.
+Run [Gerbil Scheme](https://cons.io) in a browser, a worker or Node.js.
+Each call to `createGerbil` creates an instance with its own bindings and
+leaves the JavaScript global scope untouched.
+
+Keep the instance to share definitions across calls to `eval`. In the
+example below, the final expression uses `square` from the preceding
+call. A page with several independent REPLs can give each its own instance.
 
 ```js
 import { createGerbil } from 'gerbil-scheme';

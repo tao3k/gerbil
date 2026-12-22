@@ -1,18 +1,34 @@
 # Inspect service actor
 
-`:std/ensemble/svc/sys/inspect/service` supplies the supervised inspection actor.
+Configure the supervised actor that answers [Inspect](../inspect.md)
+requests. It uses the running Server’s own records to report the state
+of actors, streams and other resources.
+
+The actor handles requests for many kinds of resources. To see how a
+particular result is assembled, follow the request to the [snapshot
+procedures](snapshot.md).
+
+```scheme
+(import :std/ensemble/svc/sys/inspect/service)
+```
 
 ## Exports
 
-| Export | Reference |
+| Binding | Purpose |
 | --- | --- |
-| `new-inspect-params` | [Constructor](#new-inspect-params) |
+| [`new-inspect-params`](#new-inspect-params) | Build the supervised actor parameters for the inspection service. |
 
 ## Reference
 
-### new-inspect-params
+### Procedures
 
-`(new-inspect-params [config = #f] directory: (service-directory actor:/sys/inspect)) => ActorParams`
+#### new-inspect-params
+
+```scheme def
+(def (new-inspect-params (config :? InspectConfig := #f)
+                         directory: (directory : :string := (service-directory actor:/sys/inspect)))
+  => ActorParams)
+```
 
 False config selects `InspectConfig` defaults. Captures the absolute service
 directory, creates it on entry, and borrows `current-server`. Posts readiness

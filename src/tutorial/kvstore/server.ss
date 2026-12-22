@@ -1,72 +1,69 @@
 ;;; -*- Gerbil -*-
-;;; © vyzo
-;;; kvstore server
-(import :std/sugar
-        :std/logger
-        :std/actor
-        :std/text/zlib
+;;; © vyzo and Gerbil contributors
+(import :std/actor
+        :std/encoding/zlib
+        :std/ensemble/svc/util
+        :std/error
+        :std/log
+        :std/sync/completion
         :clan/db/lmdb
         ./proto)
-(export run)
+(export run-store call-with-store)
 
-(deflogger kvstore)
+(def (call-with-store (directory : :string) (proc : :procedure))
+  (let* ((ready (make-completion))
+         (thread (spawn/name 'kvstore run-store ready directory))
+         (store (LocalActor thread)))
+    (try
+     (completion-wait! ready)
+     (try (proc store)
+          (finally (shutdown-actor store)))
+     (finally (thread-join! thread)))))
 
-(def (run env)
-  (def db (lmdb-open-db env "kvstore"))
-
-  (def (get key)
-    (let (txn (lmdb-txn-begin env))
+(def (run-store (ready : Completion) (directory : :string))
+  (with-service-error ready log.error "kvstore failed"
+    (let (env (lmdb-open directory))
       (try
-       (let* ((bytes (lmdb-get txn db key))
-              (val (if bytes
-                     (uncompress bytes)
-                     #f)))
-         (lmdb-txn-commit txn)
-         (!ok val))
-       (catch (e)
-         (lmdb-txn-abort txn)
-         (warnf "error getting ~a: ~a" key e)
-         (!error (error-message e))))))
+       (let (db (lmdb-open-db env "kvstore"))
+         (completion-post! ready (void))
+         (serve env db))
+       (finally (lmdb-close env))))))
 
-  (def (put! key bytes)
-    (if (u8vector? bytes)
-      (let* ((bytes (compress bytes))
-             (txn (lmdb-txn-begin env)))
-        (try
-         (lmdb-put txn db key bytes)
-         (lmdb-txn-commit txn)
-         (!ok (u8vector-length bytes))
-         (catch (e)
-           (lmdb-txn-abort txn)
-           (warnf "error putting ~a: ~a" key e)
-           (!error (error-message e)))))
-      (!error "bad value; expected u8vector")))
-
-  (def (remove! key)
-    (let (txn (lmdb-txn-begin env))
-      (try
-       (lmdb-del txn db key)
-       (lmdb-txn-commit txn)
-       (!ok (void))
-       (catch (e)
-         (lmdb-txn-abort txn)
-         (warnf "error removing ~a: ~a" key e)
-         (raise e)))))
-
-  (register-actor! 'kvstore)
-  (let/cc exit
+(def (serve env db)
+  (defrule (reply expr)
+    (with-service-reply @envelope
+      (e (log.warn "kvstore request failed" exception: (exception->string e)))
+      expr))
+  (let/cc done
     (while #t
-      (<- ((!get key)
-           (--> (get key)))
-
-          ((!put key val)
-           (--> (put! key val)))
-
-          ((!remove key)
-           (--> (remove! key)))
-
+      (<- protocol: proto:/app/kvstore
+          (message (reply (dispatch env db message)))
+          protocol: proto:/actor/control
           ,(@ping)
-          ,(@shutdown
-            (infof "kvstore shutting down")
-            (exit 'shutdown))
-          ,(@unexpected warnf)))))
+          ,(@status (reply (pgetq entries: (transaction env (cut lmdb-db-stat <> db)))))
+          ,(@shutdown (done (void)))
+          ,@(@unexpected log.warn)))))
+
+(def (transaction env operation)
+  (let* ((txn (lmdb-txn-begin env))
+         (result (try (operation txn)
+                      (catch (e)
+                        (lmdb-txn-abort txn)
+                        (raise e)))))
+    ;; Commit consumes the transaction, even if it fails.
+    (lmdb-txn-commit txn)
+    result))
+
+(def (dispatch env db message)
+  (match message
+    (['get (? string? key)]
+     (let (bytes (transaction env (cut lmdb-get <> db key)))
+       (and bytes (uncompress bytes))))
+    (['put (? string? key) (? u8vector? value)]
+     (let (bytes (compress value))
+       (transaction env (cut lmdb-put <> db key bytes))
+       (u8vector-length value)))
+    (['remove (? string? key)]
+     (transaction env (cut lmdb-del <> db key))
+     #t)
+    (else (error "invalid kvstore request"))))

@@ -1,21 +1,17 @@
 # Host Outbound Sender
 
+## Overview
+
 `:std/ensemble/host/sender` is the private per-peer outbound worker implementation.
 The owning [Host](../host.md) admits work and runs the shared scheduler; the concrete
 state is in [base](base.md). Neither workers nor state helpers are public facade API.
-The same worker handles actor delivery and connection-only keepalive recovery. See the
-[verification record](implementation-notes.md) for the current checkpoint.
+The same worker handles actor delivery and connection-only keepalive recovery.
 
-## Exports
+```scheme
+(import :std/ensemble/host/sender)
+```
 
-| Export | Reference |
-| --- | --- |
-| `host-sender-connect` | [host-sender-connect](#host-sender-connect) |
-| `host-sender-establish!` | [host-sender-establish](#host-sender-establish) |
-| `host-sender-retryable?` | [host-sender-retryable](#host-sender-retryable) |
-| `host-sender-thread` | [host-sender-thread](#host-sender-thread) |
-
-## Ownership
+### Ownership
 
 One sender per canonical peer owns FIFO processing, at most one current envelope
 and its cached [ActorOutput](output.md). A worker parked with reusable output waits
@@ -33,7 +29,7 @@ access follows. The scheduler joins before clearing its handle or starting anoth
 worker for that record. Empty cooldown history has no dedicated worker, connection,
 stream or compression/message-controller buffers.
 
-## Recovery Policy
+### Recovery Policy
 
 One Host attempt includes optional address discovery and all Network endpoint and
 credential fallback. Connection reuse precedes local AddressBook reads; a usable local
@@ -95,7 +91,7 @@ publication starts, failure is uncertain: settle current exactly once without
 replay, retire output, and recover only untouched live successors. `sent` means
 local output completion, not application delivery or acknowledgment.
 
-## Peer Keepalive
+### Peer Keepalive
 
 The bounded peer record holds pending requests and independent active Closer handles.
 With no actor messages, the worker calls connection setup without opening an actor
@@ -112,7 +108,7 @@ recovery when no messages remain, allowing an already-started Network operation 
 finish normally. Peer interests prevent capacity eviction and connection idle retirement,
 while actor-stream idle retirement remains independent.
 
-## Cleanup And Diagnostics
+### Cleanup And Diagnostics
 
 Output is aborted before wrapper release. Once ActorOutput construction begins,
 its ownership contract includes failure cleanup; the sender does not repeat that
@@ -132,11 +128,25 @@ Full envelopes remain structured verbose fields, with distinct uncertain-publica
 records. Exceptions are formatted inside lazy logging macros. See the
 [sensitive-data warning](../host.md#diagnostics).
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`host-sender-connect`](#host-sender-connect) | Look up a connection to a peer. |
+| [`host-sender-establish!`](#host-sender-establish) | Attempt to establish a connection and optionally open an actor stream. |
+| [`host-sender-retryable?`](#host-sender-retryable) | Decide whether a setup failure permits another attempt. |
+| [`host-sender-thread`](#host-sender-thread) | Deliver queued messages and maintain connectivity for one peer. |
+
 ## Reference
 
-### host-sender-connect
+### Procedures
 
-`(host-sender-connect self record) => Connection`
+#### host-sender-connect
+
+```scheme def
+(def (host-sender-connect (self : local-host) (record : host-sender))
+  => Connection)
+```
 
 Uses the canonical-peer connection index in expected O(1) time. The index includes
 inbound connections without sender records. Empty-address Network.connect! still
@@ -146,9 +156,14 @@ discovery on a miss. No duplicate Network election/fallback/renewal state machin
 special resolver capacity is introduced. Full admission is an ordinary failure. Required
 static upstream bootstrap prevents discovery from depending on its own queried sender.
 
-### host-sender-establish!
+#### host-sender-establish!
 
-`(host-sender-establish! self record (stream? #t)) => (values status result)`
+```scheme def
+(def (host-sender-establish! (self    : local-host)
+                            (record  : host-sender)
+                            (stream? : :boolean := #t))
+  => (Values :symbol :t))
+```
 
 One setup attempt. With `stream? #f`, returns `connected` and the confirmed Connection
 without opening an actor stream. Pending-open ownership is reserved before callbacks,
@@ -165,7 +180,12 @@ authority before that stream expires. If the peer refuses OPEN, a request with
 a reply continuation carries the refusal back to the caller, where the agent
 can obtain a grant before retrying.
 
-### host-sender-retryable?
+#### host-sender-retryable?
+
+```scheme def
+(def (host-sender-retryable? (failure : :t))
+  => :boolean)
+```
 
 Returns true for Network EstablishmentTimeout, or an EstablishmentError with code
 `connect` whose SocketConnectError cause has errno ECONNREFUSED, ECONNRESET,
@@ -173,7 +193,12 @@ ECONNABORTED, EHOSTUNREACH, ENETUNREACH, ENETDOWN or ETIMEDOUT. It does not insp
 exception messages or treat raw IOError/Timeout as transient. Resolver and TLS
 negotiation codes are not on this Host retry whitelist.
 
-### host-sender-thread
+#### host-sender-thread
+
+```scheme def
+(def (host-sender-thread (self : local-host) (record : host-sender))
+  => :void)
+```
 
 The joinable worker body. Selects live FIFO work, establishes/replaces output within
 the budget, prepares credentials, and handles ActorOutput's explicit outcomes.

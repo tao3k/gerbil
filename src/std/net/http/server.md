@@ -1,0 +1,307 @@
+# HTTP server
+
+## Overview
+
+A `Server` owns listeners and connections. A [`ServerMux`](server/mux.md) chooses a
+[`RequestHandler`](server/handlers.md) for each request. Handlers complete the response
+through a `ResponseHandler`. See the [HTTP tutorial](../../../tutorial/httpd/README.md)
+for a working service.
+
+Start with one route and a closure that writes a response. As the service
+grows, add routes to the mux and keep request-specific work in the handlers.
+The listener setup can stay the same.
+
+```scheme
+(import :std/net/http/server)
+```
+
+### Routing
+
+```scheme
+(def (health (req : Request) (res : ResponseHandler))
+  (res.write! OK '(("Content-Type" . "text/plain")) (string->utf8 "ready")))
+(def mux (new-static-mux path: "/health" (new-closure-handler health)))
+(ServerMux? mux)   ; => #t
+```
+
+Rules are tried in declaration order. Put a specific `path:` rule ahead
+of a broad `rest:` rule when the exact path needs its own handler.
+
+### Completing a request
+
+Use exactly one response operation per request. A streaming handler
+owns the returned writer until it closes it. A protocol upgrade or
+proxy handler takes responsibility for the connection. See the
+[local example](../http.md) for startup and shutdown.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`Request`](#request) | Inspect the incoming message. |
+| [`RequestContext`](#requestcontext) | Take over a connection. |
+| [`RequestHandler`](#requesthandler) | Handle one request. |
+| [`ResponseHandler`](#responsehandler) | Choose one response operation. |
+| [`Server`](#server) | Control the server. |
+| [`ServerConfig`](#serverconfig) | Choose listeners, logging and dispatch. |
+| [`ServerMux`](#servermux) | Select a handler. |
+| [`StaticRule`](#staticrule) | Pair a predicate with a handler. |
+| [`Status`](#status) | Represent an HTTP status. |
+| [`defstatus-code`](#defstatus-code) | Declare a status constant. |
+| [`empty-request-handler`](#empty-request-handler) | Return an empty body. |
+| [`match-request-path`](#match-request-path) | Match a path exactly. |
+| [`match-request-rest`](#match-request-rest) | Match a subtree. |
+| [`new-caching-file-handler`](#new-caching-file-handler) | Cache file contents. |
+| [`new-closure-handler`](#new-closure-handler) | Wrap a procedure. |
+| [`new-directory-handler`](#new-directory-handler) | Serve files under a route. |
+| [`new-directory-listing-handler`](#new-directory-listing-handler) | Reserved binding. |
+| [`new-file-handler`](#new-file-handler) | Serve one file. |
+| [`new-http-server`](#new-http-server) | Construct a stopped server. |
+| [`new-static-mux`](#new-static-mux) | Combine rules. |
+| [`status-code->status`](#status-code-status) | Look up a numeric status. |
+
+## Reference
+
+### Types and templates
+
+#### Request
+
+```scheme def
+(defstruct Request
+  ((url     :- URL)
+   (proto   :- :string)
+   (method  :- :string)
+   (headers :- (AList :string :string))
+   (body    :- BufferedReader)
+   (client  :- Address)
+   (log     :- Logger))
+  final: #t)
+```
+
+The server supplies `url`, `proto`, `method`, `headers`, `body`, `client` and `log`. The body is a buffered reader. Consume it during handling.
+
+#### RequestContext
+
+```scheme def
+(defstruct RequestContext
+  ((sock   :- StreamSocket)
+   (reader :- BufferedReader)
+   (writer :- BufferedWriter))
+  final: #t)
+```
+
+Holds the stream socket and the live buffered reader and writer, including bytes already read from the network.
+
+#### RequestHandler
+
+```scheme def
+(interface RequestHandler
+  (handle-request! (req : Request) (resp : ResponseHandler)) => :void)
+```
+
+Finish the response before returning.
+
+#### ResponseHandler
+
+```scheme def
+(interface ResponseHandler
+  (write! (status : Status) (headers : (AList :string :string)) (body : :u8vector)) => :void
+  (begin! (status : Status) (headers : (AList :string :string))) => BufferedWriter
+  (redirect! (url : URL) (headers : (AList :string :string))) => :void
+  (upgrade! (headers : (AList :string :string))) => RequestContext
+  (proxy!) => RequestContext)
+```
+
+`write!` sends a complete byte vector. `begin!` starts a chunked body. `redirect!` redirects internally. `upgrade!` and `proxy!` transfer connection state.
+
+#### Server
+
+```scheme def
+(interface Server
+  (start!) => :void
+  (stop!) => :void
+  (active-connections) => :fixnum
+  (config) => ServerConfig
+  (restart! (cfg : ServerConfig)) => :void)
+```
+
+`config` returns a shallow copy. `restart!` applies a new configuration. Use `stop!` during cleanup.
+
+#### ServerConfig
+
+```scheme def
+(defclass ServerConfig
+  (;; the server mux
+   (mux : ServerMux)
+   (log : LogSink)
+   (listen : (List (U InetAddress :string :pair)))
+   (sockopts : (AList SockOpt :t) := default-listen-sockopts)
+   (backlog  : :fixnum := default-listen-backlog)
+   (max-connections : :fixnum := 1024)
+   (max-request-line : :fixnum := 1024)
+   (max-headers  : :fixnum := 32768)
+   (request-buffer : :fixnum := 32768)
+   (response-buffer : :fixnum := 32768)
+   (request-timeout  : IOTimeout := (IOTimeout 30))
+   (response-timeout : IOTimeout := (IOTimeout 120)))
+  final: #t)
+```
+
+Supply `mux:`, `log:` (a `LogSink`) and `listen:` (a list).
+A listener can be an address, a string, `[ssl: address context]` or
+`[ssl: string cert-path key-path]`. The server validates TLS listener
+specifications at startup. `sockopts:` is an association list and
+`backlog:` controls the listen backlog.
+
+The defaults are 1024 concurrent connections, 1024 for the request
+line, 32768 for headers and 32768 for each buffer. The request and
+response timeouts default to 30 and 120 seconds respectively.
+
+#### ServerMux
+
+```scheme def
+(interface ServerMux
+  (request-handler (req : Request)) => RequestHandler)
+```
+
+Always return a handler. A route miss should return a handler such as `Not-Found-handler`.
+
+#### StaticRule
+
+```scheme def
+(defstruct StaticRule
+  ((match?  : (Fn (Request) :t))
+   (handler : RequestHandler)))
+```
+
+```scheme def
+(StaticRule match? handler)
+```
+
+The predicate receives a `Request`. A true result selects the associated handler.
+
+#### Status
+
+```scheme def
+(defstruct Status
+  ((code :- :fixnum)
+   (text :- :string))
+  final: #t)
+```
+
+```scheme def
+(Status code text)
+```
+
+Each status has an integer `code` and a string `text`. Constants such as `OK` and `Not-Found` are ready to use.
+
+### Macros
+
+#### defstatus-code
+
+```scheme def
+(defstatus-code (code "text"))
+```
+
+The macro derives the constant name from the status text and registers the numeric code.
+
+### Procedures
+
+#### empty-request-handler
+
+```scheme def
+(def (empty-request-handler (status : Status))
+  => RequestHandler)
+```
+
+Send the supplied status without a body. The predefined names include `Not-Found-handler`.
+
+#### match-request-path
+
+```scheme def
+(def (match-request-path (path : :string))
+  => (Fn (Request) :boolean))
+```
+
+Compare only the URL path, excluding its query.
+
+#### match-request-rest
+
+```scheme def
+(def (match-request-rest (path : :string))
+  => (Fn (Request) :boolean))
+```
+
+Match the path itself or the path followed by a slash and a suffix. For example, `/api` matches `/api/users` and excludes `/apix`.
+
+#### new-caching-file-handler
+
+```scheme def
+(def (new-caching-file-handler (path : :string))
+  => RequestHandler)
+```
+
+Serve a file with a cache for small responses.
+
+#### new-closure-handler
+
+```scheme def
+(def (new-closure-handler (proc : :procedure))
+  => RequestHandler)
+```
+
+Pass a procedure of two arguments, a request and response handler.
+
+#### new-directory-handler
+
+```scheme def
+(def (new-directory-handler (rpath : :string) (path : :string))
+  => RequestHandler)
+```
+
+Map the request prefix `rpath` to the filesystem directory `path`.
+
+#### new-directory-listing-handler
+
+```scheme def
+(def (new-directory-listing-handler (path : :string))
+  => RequestHandler)
+```
+
+This procedure is currently unimplemented.
+
+#### new-file-handler
+
+```scheme def
+(def (new-file-handler (path : :string))
+  => RequestHandler)
+```
+
+Determine the response media type from the file path.
+
+#### new-http-server
+
+```scheme def
+(def (new-http-server (cfg : ServerConfig))
+  => Server)
+```
+
+Call `start!` explicitly to open listeners.
+
+#### new-static-mux
+
+```scheme def
+(def (new-static-mux . rules)
+  => ServerMux)
+```
+
+Pass `StaticRule` values or triples of the form `path: path handler`, `rest: path handler`, `file: path filename` or `dir: prefix directory`. The first match wins. A miss returns the 404 handler.
+
+#### status-code->status
+
+```scheme def
+(def (status-code->status (status : :fixnum))
+  => Status)
+```
+
+Return the corresponding registered status or raise an error for an unknown code.

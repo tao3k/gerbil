@@ -3,9 +3,8 @@
 ;;; Custom #lang prelude for a language with a custom surface syntax
 (import :gerbil/core
         (phi: +1
-              :std/sugar
-              :std/parser/base
-              :tutorial/lang/scuby-grammar))
+              :std/text/parser/base
+              ./scuby-grammar))
 
 (export (import: :gerbil/core)
         (rename: begin-module%% %%begin-module)

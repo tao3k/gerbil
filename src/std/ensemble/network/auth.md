@@ -1,12 +1,18 @@
 # Network Authentication Foundations
 
+## Overview
+
 `(import :std/ensemble/network/auth)` supplies internal authentication utilities
 for handshake, stream-opening, and renewal owners. It does not
 implement a transport, monitor admission, timers, credential-retry state, renewal,
 or connection publication. It borrows its capability context and key wrappers.
 It does not close contexts or release context-owned keys.
 
-## Identities And Bundles
+Each caller supplies the context of its own exchange. For example, a stream
+opening can require a decision even though the underlying connection has
+already completed its handshake.
+
+### Identities And Bundles
 
 `proto:/network/connect/v0` is `"/network/connect/v0"`.
 `proto:/network/connect` refers to the current connection capability, presently v0.
@@ -172,7 +178,7 @@ In particular, do not manufacture cyclic candidates or mutate a decoded candidat
 before selection. Owners validate acknowledgment indices against the original
 bundle, not the sorted candidate position, and recheck timing before publication.
 
-## Failure Boundary
+### Failure Boundary
 
 Encoding, decoding and context exceptions propagate unchanged. Noncanonical token
 issuer/audience references yield a failed verification result, not a normalization
@@ -197,7 +203,7 @@ own inability. Reason 13 describes insufficient old-lease headroom, not a peer
 credential failure. Only owners know whether an authenticated peer's reason and
 the current protocol phase permit retry; these utilities do not initiate retries.
 
-## Pure Timing
+### Pure Timing
 
 Timing functions read no clock and own no socket, timer, or renewal state.
 
@@ -225,7 +231,7 @@ captures a new headroom threshold but retains the original operation deadline.
 The owners keep no-override connection reuse separate from new-operation lifetime
 resolution. These functions do not alter the `!NoTimeout` I/O defaults.
 
-## Unix Identity Proof
+### Unix Identity Proof
 
 `unix-auth-transcript(initiator-hello, responder-hello, role, bundle)` accepts raw
 byte vectors and returns exactly:
@@ -261,33 +267,244 @@ to obtain the bundle bytes before signing.
 This is the agreed plaintext-Unix identity proof, not per-frame integrity or
 protection against malicious local relays. TLS and renewal add no such proof.
 
-## Tests
+## Exports
 
-Run from the repository root after `make stdlib`:
+| Binding | Purpose |
+| --- | --- |
+| [`AuthCandidate`](#authcandidate) | Keep a candidate token and its encoded bytes. |
+| [`AuthSelection`](#authselection) | Record the outcome of credential selection. |
+| [`TokenSet`](#tokenset) | Describe the set of usable tokens. |
+| [`proto:/network/connect`](#protonetworkconnect), [`proto:/network/connect/v0`](#protonetworkconnect) | Identify version zero of the connection capability. |
+| [`operation-expired?`](#operation-expired) | Test the operation deadline. |
+| [`auth-headroom`](#auth-headroom) | Measure time available before expiry. |
+| [`auth-lifetime?`](#auth-lifetime) | Check the remaining authorization lifetime. |
+| [`encode-auth-bundle`](#encode-auth-bundle), [`decode-auth-bundle`](#encode-auth-bundle) | Convert between a credential bundle and its wire form. |
+| [`make-auth-bundle`](#make-auth-bundle) | Collect credentials for an exchange. |
+| [`make-auth-tokens`](#make-auth-tokens), [`make-adaptive-auth-tokens`](#make-auth-tokens) | Prepare fixed or adaptive credentials. |
+| [`operation-deadline`](#operation-deadline) | Calculate a setup deadline. |
+| [`order-auth-tokens`](#order-auth-tokens) | Order the available credentials. |
+| [`resolve-auth-expiration`](#resolve-auth-expiration) | Compute the effective authorization expiry. |
+| [`select-auth-candidate`](#select-auth-candidate) | Select a credential for an operation. |
+| [`sign-unix-auth`](#sign-unix-auth), [`verify-unix-auth`](#sign-unix-auth) | Sign or verify the Unix identity transcript. |
+| [`unix-auth-transcript`](#unix-auth-transcript) | Construct the Unix identity transcript. |
 
-```sh
-./build.sh test std/ensemble/network/...
+## Reference
+
+### Types and templates
+
+#### AuthCandidate
+
+```scheme def
+(defclass AuthCandidate
+  ((index : :fixnum)
+   (token : Token)
+   (bytes : :u8vector))
+  final: #t)
 ```
 
-`auth-test.ss` includes integer-second range/deadline/contract tests, actual Ed25519
-transcript tests, empty-bundle bounds, and oversized/cyclic token failures that
-check cached-output return and rejection before memory-buffer growth. With SQLite
-enabled, it also checks fresh token issuance and bounded encoding against
-`map marshal-token` at exact byte boundaries, including count/prefix overhead,
-original order, shared DAG data, UTF-8, and bulk writes. It uses the real capability context
-and encrypted memory keystore for output/input/root trust, delegation, malformed
-blobs, cycles, every proper token truncation, stable ties and wire indices,
-rejection of noncanonical signed DID spellings, explicitly normalized external roots,
-unchanged signed bytes, wildcard-leaf rejection, lifetime rejection, missing keys,
-and invalid signatures.
-Small deliberately failing contexts test unexpected-error propagation. None of
-these tests open a network socket or claim completed transport authentication.
+Keep a candidate token and its encoded bytes.
 
-Adaptive cases add finite direct windows without implicit trust, accepted shorter
-alternatives, explicit-target extension, full-chain horizons, expired-seed context
-refresh, canonical output parents without rewriting parent bytes,
-structural deduplication before signing, stable ties/original indices,
-bounded encoding, numeric contracts, and unchanged exception identity. These cases
-are included in the integrated network regression; see the
-[main-owned current checkpoint](implementation-notes.md#current-checkpoint) for
-revision-scoped build and runtime evidence.
+#### AuthSelection
+
+```scheme def
+(defclass AuthSelection
+  ((candidate :? AuthCandidate := #f)
+   (reason    :  :fixnum       := reason-auth-failed))
+  final: #t)
+```
+
+Record the outcome of credential selection.
+
+#### TokenSet
+
+```scheme def
+(definstance TokenSet (Table Token :boolean))
+```
+
+Describe the set of usable tokens.
+
+### Implemented interfaces
+
+The token output adapter implements [`Writer`](../../io.md#writer) and
+[`Closer`](../../io.md#closer). Closing it closes its output.
+
+### Constants
+
+#### proto:/network/connect
+
+```scheme def
+(def proto:/network/connect/v0 "/network/connect/v0")
+(def proto:/network/connect proto:/network/connect/v0)
+```
+
+Identify version zero of the connection capability.
+
+### Macros
+
+#### operation-expired?
+
+```scheme def
+(operation-expired? deadline now)
+```
+
+Test the operation deadline.
+
+### Procedures
+
+#### auth-headroom
+
+```scheme def
+(def (auth-headroom (start   :~ uint64?           :- :integer)
+                    (timeout :~ positive-integer? :- :integer))
+  => :integer)
+```
+
+Measure time available before expiry.
+
+#### auth-lifetime?
+
+```scheme def
+(def (auth-lifetime? (expire          : :integer)
+                     (min-auth-expire :~ uint64? :- :integer)
+                     (headroom        :~ uint64? :- :integer)
+                     (now             :~ uint64? :- :integer))
+  => :boolean)
+```
+
+Check the remaining authorization lifetime.
+
+#### encode-auth-bundle
+
+```scheme def
+(def (encode-auth-bundle (tokens : (List Token))
+                         (limit  : :fixnum))
+  => (List :u8vector))
+(def (decode-auth-bundle (blobs : (List :u8vector)))
+  => (List AuthCandidate))
+```
+
+Convert between a credential bundle and its wire form.
+
+#### make-auth-bundle
+
+```scheme def
+(def (make-auth-bundle (ctx      :  CapabilityContext)
+                       (issuer   :  :string)
+                       (audience :  :string)
+                       (protocol :  :string)
+                       (expire   :~ uint64? :- :integer)
+                       (headroom :~ uint64? :- :integer)
+                       (now      :~ uint64? :- :integer)
+                       (parent   :? Token := #f))
+  => (List :u8vector))
+```
+
+Collect credentials for an exchange.
+
+#### make-auth-tokens
+
+```scheme def
+(def (make-auth-tokens (ctx      :  CapabilityContext)
+                       (issuer   :  :string)
+                       (audience :  :string)
+                       (protocol :  :string)
+                       (expire   :~ uint64? :- :integer)
+                       (headroom :~ uint64? :- :integer)
+                       (now      :~ uint64? :- :integer)
+                       (parent   :? Token := #f)
+                       (minimum  :~ uint64? :- :integer := expire))
+  => (List Token))
+(def (make-adaptive-auth-tokens (ctx        :  CapabilityContext)
+                                (issuer     :  :string)
+                                (audience   :  :string)
+                                (protocol   :  :string)
+                                (required   :~ uint64? :- :integer)
+                                (headroom   :~ uint64? :- :integer)
+                                (now        :~ uint64? :- :integer)
+                                (window     :~ positive-integer? :- :integer)
+                                seed: (seed :? Token := #f)
+                                preferred: (preferred :~ uint64? :- :integer := required))
+  => (List Token))
+```
+
+Prepare fixed or adaptive credentials.
+
+#### operation-deadline
+
+```scheme def
+(def (operation-deadline (start              :~ uint64?           :- :integer)
+                         (timeout            :~ positive-integer? :- :integer)
+                         deadline: (deadline :~ (? (or not uint64?)) :- (Maybe :integer) := #f))
+  => :integer)
+```
+
+Calculate a setup deadline.
+
+#### order-auth-tokens
+
+```scheme def
+(def (order-auth-tokens (tokens : List))
+  => List)
+```
+
+Order the available credentials.
+
+#### resolve-auth-expiration
+
+```scheme def
+(def (resolve-auth-expiration (start          :~ uint64?          :- :integer)
+                              (default-ttl    :~ positive-integer? :- :integer)
+                              ttl:    (ttl    :~ (? (or not positive-integer?)) :- (Maybe :integer) := #f)
+                              expire: (expire :~ (? (or not uint64?))           :- (Maybe :integer) := #f))
+  => :integer)
+```
+
+Compute the effective authorization expiry.
+
+#### select-auth-candidate
+
+```scheme def
+(def (select-auth-candidate (ctx             : CapabilityContext)
+                            (candidates      : (List AuthCandidate))
+                            (issuer          : :string)
+                            (audience        : :string)
+                            (protocol        : :string)
+                            (min-auth-expire :~ uint64? :- :integer)
+                            (headroom        :~ uint64? :- :integer)
+                            (now             :~ uint64? :- :integer))
+  => AuthSelection)
+```
+
+Select a credential for an operation.
+
+#### sign-unix-auth
+
+```scheme def
+(def (sign-unix-auth (key        : PrivKey)
+                     (initiator  : :u8vector)
+                     (responder  : :u8vector)
+                     (role       : :fixnum)
+                     (bundle     : :u8vector))
+  => :u8vector)
+(def (verify-unix-auth (key        : PubKey)
+                       (initiator  : :u8vector)
+                       (responder  : :u8vector)
+                       (role       : :fixnum)
+                       (bundle     : :u8vector)
+                       (signature  : :u8vector))
+  => :boolean)
+```
+
+Sign or verify the Unix identity transcript.
+
+#### unix-auth-transcript
+
+```scheme def
+(def (unix-auth-transcript (initiator : :u8vector)
+                           (responder : :u8vector)
+                           (role      : :fixnum)
+                           (bundle    : :u8vector))
+  => :u8vector)
+```
+
+Construct the Unix identity transcript.

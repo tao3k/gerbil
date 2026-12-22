@@ -1,19 +1,92 @@
 # HTML
 
-Typed HTML trees, a reader that parses as the WHATWG HTML standard specifies, and a writer that only writes what the parser reads back.
+## Overview
+
+Parse HTML into a tree of typed nodes. The reader supplies implied
+elements and decodes character references. The writer checks that the
+result will parse back into the same tree.
+
+Use a document reader for a complete page and a fragment reader for a snippet.
+The surrounding element matters for fragments such as a table row, which the
+parser interprets in the context of a table.
 
 ```scheme
-(import :std/text/markup/xml :std/text/markup/html)
+(import :std/text/markup/html)
 ```
 
-## Nodes
+Import [`:std/text/markup/xml`](xml.md) as well to work with the node
+types shared by the two formats.
+
+## Migration notes {#differences-from-the-sxml-api}
+
+When moving from SXML to typed HTML trees, account for the following changes.
+
+- `read-html` builds the standard tree (implied elements and end tags, all character references decoded, adjacent text merged) where `html->sxml` kept the markup's structure.
+- The void and raw text elements are fixed by the standard: there are no `current-html-void-tags` and `current-html-raw-tags` parameters.
+- `sxml->html` wrote any tree; `write-html` rejects trees that would not read back.
+- There is no `html-strip`.
+
+The SXML implementation remains available, deprecated, as `:std/text/markup/sxml`.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`HTMLDocument`](#htmldocument), [`HTMLDoctype`](#nodes), [`HTMLRaw`](#nodes), [`HTMLParseError`](#nodes) | Represent HTML nodes. |
+| [`read-html`](#read-html) | Read a document. |
+| [`write-html`](#write-html) | Serialize HTML. |
+
+## Reference
+
+### Types and templates
+
+#### HTMLDocument
+
+```scheme def
+(defstruct (HTMLDocument XML)
+  ((children :- (List HTMLDocumentChild)))
+  constructor: :init!
+  final: #t)
+```
+
+Holds the nodes of a complete HTML document in order, including any doctype and
+comments outside the root element.
+
+##### Nodes
+
+```scheme def
+(defstruct (HTMLDoctype XML)
+  ((name      :- :string)
+   (public-id :? :string)
+   (system-id :? :string))
+  constructor: :init!
+  final: #t)
+(defstruct (HTMLRaw XML)
+  ((data :- :string))
+  constructor: :init!
+  final: #t)
+```
 
 HTML trees are built from the node types of [`:std/text/markup/xml`](xml.md): elements, text, comments and processing instructions, read with dotted access or its accessors. This module adds raw markup, the DOCTYPE and the document: `HTMLRaw`, `HTMLDoctype` and `HTMLDocument`, final structs derived from `XML` like the XML node types. `HTMLDoctype` is not `XMLDoctype`: their names and identifiers follow different rules. HTML elements and their attributes are named in no namespace; the parser names SVG and MathML elements in `svg-namespace-uri` and `mathml-namespace-uri`, and their `xlink:`, `xml:` and `xmlns` attributes in the XLink, XML and XMLNS namespaces (`xlink-namespace-uri`). Nodes are immutable values, as [`:std/text/markup/xml`](xml.md#nodes) describes. `make-html-raw`, `make-html-doctype` and `make-html-document` are the constructors of `HTMLRaw`, `HTMLDoctype` and `HTMLDocument`, the same procedures as applying the types, as the `make-xml-` factories are of the XML types. `make-html-element`, `make-html-attribute` and `make-html-foreign-attribute` are not the same as applying `XMLElement` or `XMLAttribute`, which check the XML rules: they check the HTML rules below, and the element or attribute they return need not meet the XML ones.
 
+```scheme def
+(def (make-html-element (name                 : :string)
+                        (attributes           : (List XMLAttribute))
+                        (children             : (List HTMLNode))
+                        namespace: (namespace : :string := ""))
+  => XMLElement)
+(def (make-html-attribute (name  : :string)
+                          (value : :string))
+  => XMLAttribute)
+(def (make-html-foreign-attribute (qname : :string)
+                                  (value : :string))
+  => XMLAttribute)
+(defalias make-html-raw make-HTMLRaw)
+(defalias make-html-doctype make-HTMLDoctype)
+(defalias make-html-document make-HTMLDocument)
+```
+
 ```scheme
-(make-html-element name attributes children namespace: "") -> XMLElement
-(make-html-attribute name value) -> XMLAttribute
-(make-html-foreign-attribute qname value) -> XMLAttribute
 (make-html-raw data) -> HTMLRaw
 (make-html-doctype name (public-id #f) (system-id #f)) -> HTMLDoctype
 (make-html-document children) -> HTMLDocument
@@ -37,11 +110,18 @@ HTML trees are built from the node types of [`:std/text/markup/xml`](xml.md): el
 ;; => (#f "html" 2)
 ```
 
-## read-html
+### Procedures
 
-```scheme
-(read-html source scripting?: #t) -> HTMLDocument
-(read-html-fragment source context: "body" scripting?: #t) -> list
+#### read-html
+
+```scheme def
+(def (read-html (source                 : :t)
+                scripting?: (scripting? : :boolean := #t))
+  => HTMLDocument)
+(def (read-html-fragment (source                 :  :t)
+                         context:    (context    :~ html-fragment-context? :- :t := "body")
+                         scripting?: (scripting? :  :boolean := #t))
+  => List)
 ```
 
 Parse a u8vector of UTF-8, a string, an input port or a Reader, as browsers do: missing `html`, `head` and `body` elements are created, end tags implied, misnested markup recovered and character references decoded. Malformed markup is never an error.
@@ -59,13 +139,21 @@ Nesting is limited as Go's `x/net/html` limits it:
 
 `read-html-fragment` parses as the content of a context element, as `innerHTML` does, and returns the nodes. `context` is an HTML tag name or an `XMLElement` (the only way to give an SVG or MathML context); `"template"` accepts any content, including table rows and cells.
 
-## write-html
+#### write-html
 
-```scheme
-(write-html node (sink (current-output-port)) scripting?: #t) -> void
-(html->string node scripting?: #t) -> string
-(html->u8vector node scripting?: #t) -> u8vector
-(html-escape str) -> string
+```scheme def
+(def (write-html (node                   : HTMLWritable)
+                 (sink                   : :t := (current-output-port))
+                 scripting?: (scripting? : :boolean := #t))
+  => :void)
+(def (html->string (node                   : HTMLWritable)
+                   scripting?: (scripting? : :boolean := #t))
+  => :string)
+(def (html->u8vector (node                   : HTMLWritable)
+                     scripting?: (scripting? : :boolean := #t))
+  => :u8vector)
+(def (html-escape (str : :string))
+  => :string)
 ```
 
 Writes an `HTMLDocument`, a node, or a list of nodes (a fragment, written in order) as UTF-8 to a Writer or BufferedWriter, a byte port, or a character port (as characters).
@@ -103,22 +191,3 @@ Limits of the round trip:
 When the writer raises, a port sink receives nothing, but a Writer sink may already have received part of the output.
 
 `html-escape` escapes `& < > " '` as `&amp; &lt; &gt; &quot; &#39;` and returns `str` itself when nothing needs escaping.
-
-## Conformance
-
-The reader and writer are checked against the html5lib tokenizer tests and the WPT tree construction tests, which are not in this tree. [`html-conformance.ss`](html-conformance.ss) runs them from local checkouts: its header gives the pinned revisions and the commands to fetch them, compile it and run it. It also writes each tree with `write-html` and reads it back, and lists the tests it skips, with the reason; it fails when a test fails or the skipped tests change.
-
-```sh
-out=$(mktemp -d)
-gxc -O -exe -d "$out" -o "$out/html-conformance" src/std/text/markup/html-conformance.ss
-"$out/html-conformance" html5lib-tests wpt
-```
-
-## Differences from the SXML API
-
-- `read-html` builds the standard tree (implied elements and end tags, all character references decoded, adjacent text merged) where `html->sxml` kept the markup's structure.
-- The void and raw text elements are fixed by the standard: there are no `current-html-void-tags` and `current-html-raw-tags` parameters.
-- `sxml->html` wrote any tree; `write-html` rejects trees that would not read back.
-- There is no `html-strip`.
-
-The SXML implementation remains available, deprecated, as `:std/text/markup/sxml`.

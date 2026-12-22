@@ -1,26 +1,20 @@
 # Parser Combinators
 
-A parser is a value, and combinators make larger parsers from smaller ones. There is no generator and
-no separate lexer, and any Scheme can be in between.
+## Overview
 
-::: tip To use the bindings from this module:
+A parser is a value. Combinators build larger parsers from smaller ones,
+and ordinary Gerbil code can choose the next parser based on the input
+read so far.
+
 ```scheme
 (import :std/text/parsec)
 ```
-:::
 
-- [Syntax and running](#syntax-and-running): `def-parsec`, `do-parsec`, `parse` ...
-- [The parsers](#the-parsers): every parser and combinator
-- [Input, results and extending](#input-results-and-extending): ports and tokens, memory, all the results of an ambiguous
-  grammar, other monads, and methods of your own
-- [Examples](#examples): a lambda calculus with layout, and Org mode
-- [Comparison](#comparison): with the paper this comes from, Parsec, Megaparsec and others
-
-## Overview
+In this expression grammar, each level of precedence has its own parser.
+An expression adds terms, a term multiplies factors, and a factor is a
+natural number or a parenthesized expression.
 
 ```scheme
-(import :std/text/parsec)
-
 (def-parsec-bnf
   EXPR   ::= (.chainl1 TERM (.>> (.char #\+) (.return +)))
   TERM   ::= (.chainl1 FACTOR (.>> (.char #\*) (.return *)))
@@ -46,7 +40,7 @@ For a language with a fixed grammar, `:std/text/parser/ebnf` makes a lexer and a
 monad is for when the grammar depends on the input, as in Markdown, Org or XML, where the end of an
 element depends on how it started.
 
-## Where It Comes From
+### Where It Comes From
 
 The idea is that of [Monadic Parser Combinators](https://people.cs.nott.ac.uk/pszgmh/monparsing.pdf) by Graham
 Hutton and Erik Meijer (NOTTCS-TR-96-4, 1996). There, a parser is a function from a string to a list of results,
@@ -102,107 +96,13 @@ only has to look at that, and a special combinator, `try`, marks where it may lo
 This library has the engine of the second, and keeps the inner monad of the first. So the list of results is still there for when
 you want it.
 
-## Syntax and Running
+### Syntax and Running
 
-### Syntax
+#### Syntax
 
-#### do-parsec
-```
-(do-parsec clause ... last)
+Use [`do-parsec`](#do-parsec) to compose parser actions, [`def-parsec`](#def-parsec) to name a parser, or [`def-parsec-bnf`](#def-parsec-bnf-) for grammar rules.
 
-clause:
-  var <- parser
-  parser
-
-last:
-  parser
-```
-
-A parser that runs the clauses one after the other. The clauses are those of [`du`](../monad.md#du), in the
-[`current-parsec`](#current-parsec).
-
-In the clauses, an application `(.method arg ...)` calls that method of the [`Parsec`](#the-parsers) interface.
-`.?` is the method `label`. If there is a binding with the same name as `.method`, it's an application of that. Only
-applications work: `(.digit)` is a parser, `.digit` isn't.
-
-::: tip Examples:
-```scheme
-> (parse (do-parsec
-           x <- (.any-token)
-           (.any-token)
-           z <- (.any-token)
-           (.return [x z]))
-         "abc")
-(#\a #\c)
-```
-:::
-
-Each clause is an expression, so `if`, `let` and others can choose the parser. For a plain binding, use `let`
-with another `do-parsec` in it.
-
-#### def-parsec
-```
-(def-parsec name clause ... last)
-(def-parsec (name arg ...) clause ... last)
-```
-
-Defines a parser, or a procedure that returns one. The clauses are those of `do-parsec`.
-
-Unlike `(def name (do-parsec ...))`, the parser can refer to itself and to those that are defined later. That
-works because the parser is made when it runs for the first time.
-
-::: tip Examples:
-```scheme
-(def-parsec (parens p)
-  (.between (.char #\() (.char #\)) p))
-
-(def-parsec NESTED
-  (.or (.liftM 1+ (parens NESTED))
-       (.return 0)))
-```
-```scheme
-> (parse NESTED "((()))")
-3
-```
-:::
-
-::: warning
-The first clause is an expression that is evaluated once, and not each time that the parser runs. The others are
-evaluated each time. So a side effect doesn't belong in the first clause.
-:::
-
-#### def-parsec-bnf ::=
-```
-(def-parsec-bnf rule ...)
-
-rule:
-  name ::= clause ... last
-  (name arg ...) ::= clause ... last
-```
-
-The same as a `def-parsec` for each rule. A rule ends where the next `name ::=` starts.
-
-::: tip Examples:
-```scheme
-(def-parsec-bnf
-  PAIR ::=
-    key <- NAME
-    (.char #\=)
-    value <- (.natural)
-    (.return (cons key value))
-  NAME  ::= (.take-while1 char-alphabetic?)
-  PAIRS ::= (.sep-by PAIR (.char #\,)))
-```
-```scheme
-> (parse PAIRS "a=1,b=2")
-(("a" . 1) ("b" . 2))
-```
-:::
-
-A rule that starts with itself, as `E ::= (.or (.>> E ...) ...)`, never ends. Use
-[`chainl1`](#chainl1-chainr1) instead.
-
-#### Indentation
+##### Indentation
 
 For Emacs:
 
@@ -212,112 +112,18 @@ For Emacs:
 (put 'def-parsec-bnf 'gerbil-indent-function 0)
 ```
 
-### Running
+#### Running
 
 In these, `input` is a string, an input port, a list of tokens or a [`Stream`](#stream). A parser
 that succeeds doesn't have to be at the end of the input. If it should, let it finish with `(.eof)`.
 
-#### parse
-```
-(parse (p : :procedure) input user: (user #f)) => value
-```
+See [`parse`](#parse), [`parse/rest`](#parserest) and [`parse-all`](#parse-all) to choose which results to keep.
 
-The value of `p`. Raises a [`ParsecError`](#parsecerror) if it fails. `user` is the first
-[state of the user](#user-user-set).
+#### Errors
 
-::: tip Examples:
-```scheme
-> (parse (do-parsec (.many (.digit))) "12a")
-(#\1 #\2)
-> (parse (do-parsec (.many (.digit)) (.eof)) "12a")
-*** ERROR line 1, column 3: expected a digit or the end of the input, but found #\a
-```
-:::
+A failed [`parse`](#parse) raises a [`ParsecError`](#parsecerror). Use [`run-parser`](#run-parser) to control failure reporting.
 
-#### parse/rest
-```
-(parse/rest (p : :procedure) input user: (user #f)) => (values value rest)
-```
-
-Like `parse`, but also returns the rest of the input, which can be the input of another parser.
-
-::: tip Examples:
-```scheme
-> (let ((values first rest) (parse/rest (do-parsec (.natural)) "12ab"))
-    [first (parse (do-parsec (.any-token)) rest)])
-(12 #\a)
-```
-:::
-
-#### run-parser
-```
-(run-parser (p : :procedure) input (raise? #t)) => value or #f
-```
-
-The value of `p`, or `#f` if it fails. An error of [`throw`](#throw) is raised, or returned if `raise?` is
-`#f`.
-
-::: tip Examples:
-```scheme
-> (run-parser (do-parsec (.digit)) "a")
-#f
-> (run-parser (do-parsec (.throw "no good")) "a")
-*** ERROR line 1, column 1: no good
-```
-:::
-
-#### parse-all
-```
-(parse-all (p : :procedure) input user: (user #f)) => :list
-```
-
-A list of the values of all the results, which is empty if there are none. There can only be more than one for a
-parser that is [made for that](#all-the-results).
-
-#### current-parsec
-```
-(current-parsec [parsec])
-```
-
-A parameter with the `Parsec` that the syntax and the procedures in this section use. By default it's one with
-`Identity` inside.
-
-A parser has to run in the one it was made in, so `parameterize` goes around both.
-
-### Errors
-
-#### ParsecError
-```
-(ParsecError? obj) => :boolean
-(ParsecError-location e) => location
-(ParsecError-expected e) => :list
-```
-
-The error of a parser that failed. It's an `Error` and a `parse-error?` of `:std/text/parser/base`.
-
-| | |
-|---|---|
-| `(Error-message e)` | what went wrong |
-| `(Error-where e)` | the line and column as text, from 1 |
-| `(Error-irritants e)` | those of `fail` or `throw` |
-| `(ParsecError-location e)` | the `location`, with line and column from 0 |
-| `(ParsecError-expected e)` | a list of strings: what would have been right there |
-
-When several alternatives failed, those that got furthest count. What else could have been there, such as another digit,
-is also in the list:
-
-::: tip Examples:
-```scheme
-(def-parsec LIST
-  (.between (.char #\[) (.char #\]) (.sep-by (.natural) (.char #\,))))
-```
-```scheme
-> (parse LIST "[1,2;3]")
-*** ERROR line 1, column 5: expected #\, or #\], but found #\;
-```
-:::
-
-## The Parsers
+### The Parsers
 
 The methods of the `Parsec` interface. In [`do-parsec`](#do-parsec) and the like, `(.many p)` calls the
 method `many`, and the headings here are without that dot.
@@ -346,16 +152,16 @@ The examples in this section also use:
 | [Characters](#characters) | `char` `string` `one-of` `none-of` `take-while` `take-while1` `letter` `digit` `alphanumeric` `space` `spaces` `newline` `end-of-line` `natural` |
 | [State](#state-and-position) | `location` `xoff` `input` `input-set!` `user` `user-set!` `lift` `run` `get` `put!` `state` |
 
-### Basic Parsers
+#### Basic Parsers
 
-#### return
+##### return
 ```
 (return a)
 ```
 
 Succeeds with the value `a`, without consuming anything.
 
-#### >>= >>
+##### >>= >>
 ```
 (>>= p (f : :procedure))
 (>> p q)
@@ -364,7 +170,7 @@ Succeeds with the value `a`, without consuming anything.
 `p`, and then the parser that `f` returns for its value. Or `p` and then `q`, with the value of `q`. The clauses of
 `do-parsec` do the same.
 
-#### liftM
+##### liftM
 ```
 (liftM (f : :procedure) . ps)
 ```
@@ -378,37 +184,37 @@ Runs the parsers `ps` one after the other. The value is `f` of their values.
 ```
 :::
 
-#### satisfy
+##### satisfy
 ```
 (satisfy (pred : :procedure))
 ```
 
 One token for which `pred` is true. Fails at the end of the input, without calling `pred`.
 
-#### any-token
+##### any-token
 ```
 (any-token)
 ```
 
 Any token. Fails at the end of the input.
 
-#### peek-token
+##### peek-token
 ```
 (peek-token)
 ```
 
 The next token, or the eof object at the end. Always succeeds, and doesn't consume it.
 
-#### eof
+##### eof
 ```
 (eof)
 ```
 
 Succeeds at the end of the input.
 
-### Alternatives
+#### Alternatives
 
-#### or
+##### or
 ```
 (or a b)
 ```
@@ -427,28 +233,28 @@ the whole.
 
 In the last one, the `l` was that of `let`. With `(.try (.string "let"))` it works.
 
-#### choice
+##### choice
 ```
 (choice . ps)
 ```
 
 The `or` of any number of parsers. Without any, it's `zero`.
 
-#### option
+##### option
 ```
 (option default (p : :procedure))
 ```
 
 `p`, or the value `default` if that fails without consuming input.
 
-#### optional
+##### optional
 ```
 (optional (p : :procedure))
 ```
 
 `p`, if it's there. The value is void in any case.
 
-#### try
+##### try
 ```
 (try (p : :procedure))
 ```
@@ -481,7 +287,7 @@ this parser, an error after `(let ` is an error in the `let`:
 *** ERROR line 1, column 6: expected #\), but found #\y
 ```
 
-#### look-ahead
+##### look-ahead
 ```
 (look-ahead (p : :procedure))
 ```
@@ -501,7 +307,7 @@ consumed, unless there is a `try` in it.
 ```
 :::
 
-#### not
+##### not
 ```
 (not (p : :procedure))
 ```
@@ -521,7 +327,7 @@ Succeeds with `#t` if `p` fails, and fails if `p` succeeds. Never consumes anyth
 ```
 :::
 
-#### plus
+##### plus
 ```
 (plus a b)
 ```
@@ -529,9 +335,9 @@ Succeeds with `#t` if `p` fails, and fails if `p` succeeds. Never consumes anyth
 The results of both `a` and `b`, if the inner monad has room for them. See
 [All the results](#all-the-results). Otherwise it's the same as `or`.
 
-### Failure
+#### Failure
 
-#### fail zero
+##### fail zero
 ```
 (fail)
 (fail message . irritants)
@@ -540,7 +346,7 @@ The results of both `a` and `b`, if the inner monad has room for them. See
 
 Fails without consuming anything. That means "this isn't it", so an `or` goes on with the next one.
 
-#### throw
+##### throw
 ```
 (throw (message : :string) . irritants)
 ```
@@ -565,7 +371,7 @@ and `catch` get past it.
 ```
 :::
 
-#### catch
+##### catch
 ```
 (catch p (handler : :procedure))
 ```
@@ -583,7 +389,7 @@ starts where `p` started.
 ```
 :::
 
-#### label
+##### label
 ```
 (label (p : :procedure) (what : :string))
 (.? p what)                                  ; in do-parsec
@@ -602,12 +408,12 @@ starts where `p` started.
 ```
 :::
 
-### Repetition
+#### Repetition
 
 Unless it says something else, the value is a list of the values. All but `count` run in constant stack space. There, a parser
 that succeeds without consuming anything is an error, as it would be repeated forever.
 
-#### many many1
+##### many many1
 ```
 (many (p : :procedure))
 (many1 (p : :procedure))
@@ -615,7 +421,7 @@ that succeeds without consuming anything is an error, as it would be repeated fo
 
 `p` as often as it succeeds. `many1` fails if that is never. If `p` fails after consuming input, the whole fails.
 
-#### skip-many skip-many1
+##### skip-many skip-many1
 ```
 (skip-many (p : :procedure))
 (skip-many1 (p : :procedure))
@@ -623,7 +429,7 @@ that succeeds without consuming anything is an error, as it would be repeated fo
 
 The same, but the value is how many there were.
 
-#### many-till
+##### many-till
 ```
 (many-till (p : :procedure) (end : :procedure))
 ```
@@ -641,23 +447,23 @@ token, it needs a `try`.
 ```
 :::
 
-#### count
+##### count
 ```
 (count (n : :fixnum) (p : :procedure))
 ```
 
 `p`, exactly `n` times.
 
-### Separators and Brackets
+#### Separators and Brackets
 
-#### between
+##### between
 ```
 (between (open : :procedure) (close : :procedure) (p : :procedure))
 ```
 
 `open`, `p` and `close`. The value is that of `p`.
 
-#### sep-by sep-by1
+##### sep-by sep-by1
 ```
 (sep-by (p : :procedure) (sep : :procedure))
 (sep-by1 (p : :procedure) (sep : :procedure))
@@ -665,7 +471,7 @@ token, it needs a `try`.
 
 Any number of `p`, or at least one, with a `sep` between them. After a `sep` there has to be a `p`.
 
-#### end-by end-by1
+##### end-by end-by1
 ```
 (end-by (p : :procedure) (sep : :procedure))
 (end-by1 (p : :procedure) (sep : :procedure))
@@ -673,7 +479,7 @@ Any number of `p`, or at least one, with a `sep` between them. After a `sep` the
 
 The same, with a `sep` after each of them.
 
-#### sep-end-by sep-end-by1
+##### sep-end-by sep-end-by1
 ```
 (sep-end-by (p : :procedure) (sep : :procedure))
 (sep-end-by1 (p : :procedure) (sep : :procedure))
@@ -701,9 +507,9 @@ The same, where a `sep` after the last one is optional.
 ```
 :::
 
-### Operators
+#### Operators
 
-#### chainl1 chainr1
+##### chainl1 chainr1
 ```
 (chainl1 (p : :procedure) (op : :procedure))
 (chainr1 (p : :procedure) (op : :procedure))
@@ -726,19 +532,19 @@ values on both sides. With `chainl1`, the first one goes first, and with `chainr
 
 One chain for each level of precedence, as in the [overview](#overview), makes a parser for expressions.
 
-### Characters
+#### Characters
 
 These are for strings and ports. With other tokens they fail, except for `char`, `one-of` and `none-of`, which compare
 with `eqv?`.
 
-#### char
+##### char
 ```
 (char (c : :char))
 ```
 
 That character.
 
-#### string
+##### string
 ```
 (string (str : :string) (c=? :- :procedure := char=?))
 ```
@@ -754,7 +560,7 @@ The characters of `str`. `c=?` compares the one in the input with the one in `st
 
 When only the first characters are right, they have been consumed. See [`or`](#or).
 
-#### one-of none-of
+##### one-of none-of
 ```
 (one-of (chars : :string))
 (none-of (chars : :string))
@@ -762,7 +568,7 @@ When only the first characters are right, they have been consumed. See [`or`](#o
 
 A character that is in `chars`, or one that isn't.
 
-#### take-while take-while1
+##### take-while take-while1
 ```
 (take-while (pred : :procedure))
 (take-while1 (pred : :procedure))
@@ -771,7 +577,7 @@ A character that is in `chars`, or one that isn't.
 A string of the characters for which `pred` is true. `take-while1` fails if there are none. This is faster than `many`, which makes a
 result for each character.
 
-#### letter digit alphanumeric space
+##### letter digit alphanumeric space
 ```
 (letter)
 (digit)
@@ -781,14 +587,14 @@ result for each character.
 
 One character: one that is `char-alphabetic?`, one of `0` to `9`, either of those, or one that is `char-whitespace?`.
 
-#### spaces
+##### spaces
 ```
 (spaces)
 ```
 
 Any amount of white space, including none. The value is a string.
 
-#### newline end-of-line
+##### newline end-of-line
 ```
 (newline)
 (end-of-line)
@@ -796,16 +602,16 @@ Any amount of white space, including none. The value is a string.
 
 `newline` is `#\newline`. `end-of-line` is that, or a return and a newline, or the end of the input.
 
-#### natural
+##### natural
 ```
 (natural)
 ```
 
 An unsigned decimal integer. The value is the number.
 
-### State and Position
+#### State and Position
 
-#### location xoff
+##### location xoff
 ```
 (location)
 (xoff)
@@ -827,7 +633,7 @@ before it. Nothing is consumed.
 ```
 :::
 
-#### input input-set!
+##### input input-set!
 ```
 (input)
 (input-set! input)
@@ -856,7 +662,7 @@ The rest of the input, and continuing with another. This can be anything that [`
 ```
 :::
 
-#### user user-set!
+##### user user-set!
 ```
 (user)
 (user-set! value)
@@ -865,7 +671,7 @@ The rest of the input, and continuing with another. This can be anything that [`
 A state of your own. It starts as the `user:` of `parse`, and goes back together with the input when a parser does. For
 something with several parts, use a struct or an alist that isn't mutated.
 
-#### lift run get put! state
+##### lift run get put! state
 ```
 (lift c)
 (run p input [user])
@@ -878,7 +684,7 @@ Those of the [monad interfaces](../monad.md#interfaces). `lift` is a parser that
 [inner monad](#other-monads), and `run` returns the result in that monad. The state of `get` and `put!` is the
 internal one, with the input and the state of the user in it. You probably want `user`.
 
-## Input, Results and Extending
+### Input, Results and Extending
 
 The examples in this section also use:
 
@@ -888,7 +694,7 @@ The examples in this section also use:
         :std/instance)
 ```
 
-### How It Works
+#### How It Works
 
 A parser is a procedure. It takes the state of the parser, which is a position in the input together with the state of the
 user, and returns either a reply, with a value and the next state, or a failure, with a note of what went wrong. Both
@@ -897,7 +703,13 @@ also say whether any input was consumed, which is all that `or` has to know.
 None of these objects ever change. So going back isn't an operation: the next alternative gets the same state as
 the first one did.
 
-#### parsecT
+##### parsecT
+
+```scheme def
+(defstruct (parsecT transformer) ((monad : Monad))
+  constructor: :init!)
+```
+
 ```
 (make-parsecT [inner])
 ```
@@ -906,7 +718,7 @@ The parser monad, as a [monad transformer](../monad.md#transformers). The replie
 [`Identity`](../monad.md#identity) by default. To make a parser use it, cast it to `Parsec` and make it the
 [`current-parsec`](#current-parsec).
 
-### All the Results
+#### All the Results
 
 With [lists](../monad.md#lists) inside, a parser can have any number of results. `(.plus a b)` has those of both `a`
 and `b`, and what comes next continues from each of them.
@@ -931,7 +743,7 @@ the others.
 All the results are computed, even for `parse`, which returns the first. So there has to be a finite number of
 them. And if every `plus` can go either way, there are exponentially many.
 
-### Other Monads
+#### Other Monads
 
 Any monad can be inside. [`lift`](#lift-run-get-put-state) makes a parser of its monadic values, and `run` gives
 the result in that monad. This one has output:
@@ -958,11 +770,12 @@ Only for `Identity` and lists, `parse` and the others on [that section](#running
 What the inner monad does, stays done when the parser goes back: the output of an alternative that failed is still there. The
 [state of the user](#user-user-set) goes back.
 
-### Input
+#### Input
 
-#### open-stream
-```
-(open-stream input)
+##### open-stream
+
+```scheme def
+(def (open-stream input))
 ```
 
 The input for a parser, made from a string, an input port, a list of tokens or a `Stream`. The procedures that run a
@@ -986,11 +799,12 @@ From a port, one character is read when a parser needs it. When `parse` returns,
 that was consumed, also by an alternative that failed. So if a parser doesn't go back, something else can continue to read from the port.
 Otherwise use the second value of [`parse/rest`](#parserest).
 
-#### Stream
-```
+##### Stream
+
+```scheme def
 (interface Stream
-  (peek)
-  (advance) => @Stream
+  (peek) => :t
+  (advance) => Stream
   (xoff) => :fixnum
   (location) => location)
 ```
@@ -1020,7 +834,7 @@ In errors, a token is written as it is, unless it has a method `describe` that r
 [`:javascript/parser`](../../lang/javascript/parser.md) is an example of a `Stream`: the tokens of a language
 where how to read one depends on the parser.
 
-### Memory
+#### Memory
 
 Text from a port is kept in chunks, for as long as a parser may return to it, and is garbage after that. So what
 matters is which parsers are *waiting*:
@@ -1034,7 +848,7 @@ an `or`.
 
 These three also take constant stack space. Nesting takes stack for each level, which Gerbil allocates on the heap.
 
-### Extending
+#### Extending
 
 A new combinator is only a procedure, so most of the time you need nothing but
 [`def-parsec`](#def-parsec):
@@ -1085,7 +899,7 @@ A method belongs to the interface that declares it. `spaces` is one of `Parsec`,
 `Parsec`. In the one of `LispParsec`, `lexeme` wouldn't see it. And `.parens` doesn't work in `do-parsec`, which is always
 about `Parsec`.
 
-## Examples
+### Examples
 
 ::: tip The examples in this section use:
 ```scheme
@@ -1097,7 +911,7 @@ about `Parsec`.
 There are more in [parsec-test.ss](parsec-test.ss): a calculator, `#include`, Markdown headings, code and containers, and
 the elements of Org mode with their offsets.
 
-### Lambda Expressions
+#### Lambda Expressions
 
 This is the language of sections 6 and 8 of
 [Monadic Parser Combinators](https://people.cs.nott.ac.uk/pszgmh/monparsing.pdf): lambda expressions with a `let` whose
@@ -1195,7 +1009,7 @@ whatever is offside.
 (let ((x (f a)) (y (g b))) (x y))
 ```
 
-### Org Mode
+#### Org Mode
 
 The name of a block says how it ends. No context-free grammar can do that, but here `END-OF` is a procedure that takes the name.
 
@@ -1235,7 +1049,7 @@ The name of a block says how it ends. No context-free grammar can do that, but h
 ((keyword "title" "Parsec") (block "SRC" "(+ 1 2)" "#+end_foo") (text "bye"))
 ```
 
-## Comparison
+### Comparison
 
 How `:std/text/parsec` lines up with the paper it comes from, and with other libraries of this kind. These are as documented in
 December 2026.
@@ -1247,7 +1061,7 @@ The examples in this section use:
         (only-in :std/string/misc string-index))
 ```
 
-### At a Glance
+#### At a Glance
 
 | | going back | results | errors | inner monad | user state | input |
 |---|---|---|---|---|---|---|
@@ -1267,7 +1081,7 @@ So the default is that of Parsec. What is different:
 - There are two ways to fail. `fail` is the usual one, and `throw` is one that a choice doesn't get past, also if nothing was consumed.
 - A port is read while parsing, one character at a time.
 
-### Monadic Parser Combinators
+#### Monadic Parser Combinators
 
 The names in [the paper][hm] by Hutton and Meijer, with the section they are in.
 
@@ -1293,7 +1107,63 @@ The names in [the paper][hm] by Hutton and Meijer, with the section they are in.
 
 Their `set` returns the old state, and so does our `put!`.
 
-### Parsec
+#### Parsec
+
+```scheme def
+(interface (Parsec MonadState MonadError MonadTrans Fail Zero Or Plus)
+
+  (satisfy (pred : :procedure))
+  (eof)
+  (peek-token)
+  (try (p : :procedure))
+  (look-ahead (p : :procedure))
+  (not (p : :procedure))
+  (label (p : :procedure) (what : :string))
+  (xoff)
+  (location)
+  (input)
+  (input-set! input)
+  (user)
+  (user-set! value)
+  (liftM (f : :procedure) . ps)
+
+
+  (any-token)
+  (many  (p : :procedure))
+  (many1 (p : :procedure))
+  (skip-many  (p : :procedure))
+  (skip-many1 (p : :procedure))
+  (many-till (p : :procedure) (end : :procedure))
+  (count (n : :fixnum) (p : :procedure))
+  (choice . ps)
+  (option default (p : :procedure))
+  (optional (p : :procedure))
+  (between (open : :procedure) (close : :procedure) (p : :procedure))
+  (sep-by      (p : :procedure) (sep : :procedure))
+  (sep-by1     (p : :procedure) (sep : :procedure))
+  (end-by      (p : :procedure) (sep : :procedure))
+  (end-by1     (p : :procedure) (sep : :procedure))
+  (sep-end-by  (p : :procedure) (sep : :procedure))
+  (sep-end-by1 (p : :procedure) (sep : :procedure))
+  (chainl1 (p : :procedure) (op : :procedure))
+  (chainr1 (p : :procedure) (op : :procedure))
+
+
+  (char (c : :char))
+  (string (str : :string) (c=? :- :procedure := char=?))
+  (one-of (chars : :string))
+  (none-of (chars : :string))
+  (take-while  (pred : :procedure))
+  (take-while1 (pred : :procedure))
+  (letter)
+  (digit)
+  (alphanumeric)
+  (space)
+  (spaces)
+  (newline)
+  (end-of-line)
+  (natural))
+```
 
 | Haskell | `:std/text/parsec` |
 |---|---|
@@ -1342,7 +1212,7 @@ There is no `parserTrace`, no tables of operators like those of `Text.Parsec.Exp
 (255 16)
 ```
 
-#### Where the 2001 paper differs
+##### Where the 2001 paper differs
 
 In [the paper about Parsec][leijen] by Leijen and Meijer, a choice between two parsers that both succeed takes the second if only that one
 consumes input: the "longest match". Here the first one that succeeds is taken:
@@ -1355,7 +1225,7 @@ first
 That design also depends on lazy evaluation. There, a choice knows that its first parser has consumed something *before* that parser is done, and lets go
 of the input. Scheme is strict, so here a choice holds on to it until the parser returns. See [Memory](#memory).
 
-### Megaparsec
+#### Megaparsec
 
 [Megaparsec][mega] started as a fork of Parsec. Apart from the names above:
 
@@ -1394,14 +1264,14 @@ of the input. Scheme is strict, so here a choice holds on to it until the parser
 (1 bad 3)
 ```
 
-### Attoparsec, Comparse and PEGs
+#### Attoparsec, Comparse and PEGs
 
 In these, every alternative goes back by itself. So `(.or p q)` there is `(.or (.try p) q)` here. That's convenient, at the cost of the errors: the
 failure of the last alternative hides what was wrong in the first.
 
 [Attoparsec][atto] can also stop at the end of a piece of input, and go on when there's more. Here a port does that: the thread waits in `read-char`.
 
-### Racket
+#### Racket
 
 [Parsack][parsack] and [Megaparsack][megaparsack] work like Parsec. The first has the names of Haskell, such as `many1` and `<or>`. In the second, all
 names end in `/p`, and what is called `many+/p` there is `many1` here. `guard/p` is a test after a parser:
@@ -1427,3 +1297,246 @@ names end in `/p`, and what is called `many+/p` there is `many1` here. `guard/p`
 [parsack]: https://docs.racket-lang.org/parsack/index.html
 [megaparsack]: https://docs.racket-lang.org/megaparsack/
 [comparse]: https://wiki.call-cc.org/eggref/5/comparse
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`Parsec`](#parsec) | Compose parsers through interface methods. |
+| [`ParsecError`](#parsecerror), [`ParsecError?`](#parsecerror), [`ParsecError-location`](#parsecerror), [`ParsecError-expected`](#parsecerror) | Inspect a parse failure. |
+| [`Stream`](#stream) | Supply a token stream. |
+| [`open-stream`](#open-stream) | Prepare parser input. |
+| [`parsecT`](#parsect), [`make-parsecT`](#parsect), [`parsecT?`](#parsect) | Select an inner monad. |
+| [`def-parsec`](#def-parsec) | Define a named parser. |
+| [`def-parsec-bnf`](#def-parsec-bnf-) | Write a grammar. |
+| [`do-parsec`](#do-parsec) | Sequence parser actions. |
+| [`current-parsec`](#current-parsec) | Select the parser implementation. |
+| [`parse`](#parse) | Return the first success. |
+| [`parse-all`](#parse-all) | Collect all results. |
+| [`parse/rest`](#parserest) | Keep the unconsumed input. |
+| [`run-parser`](#run-parser) | Choose how to handle failure. |
+
+## Reference
+
+### Types and templates
+
+#### Parser values
+
+The [`Parsec` methods](#the-parsers) construct and compose parsers. [`parsecT`](#parsect) supplies the parser implementation. The [`Stream` interface](#stream) lets parsers read custom token sequences.
+
+#### ParsecError
+
+```scheme def
+(deferror-class (ParsecError ParseError) (location expected))
+```
+
+```
+(ParsecError? obj) => :boolean
+(ParsecError-location e) => location
+(ParsecError-expected e) => List
+```
+
+The error of a parser that failed. It's an `Error` and a `parse-error?` of `:std/text/parser/base`.
+
+| | |
+|---|---|
+| `(Error-message e)` | what went wrong |
+| `(Error-where e)` | the line and column as text, from 1 |
+| `(Error-irritants e)` | those of `fail` or `throw` |
+| `(ParsecError-location e)` | the `location`, with line and column from 0 |
+| `(ParsecError-expected e)` | a list of strings: what would have been right there |
+
+When several alternatives failed, those that got furthest count. What else could have been there, such as another digit,
+is also in the list:
+
+::: tip Examples:
+```scheme
+(def-parsec LIST
+  (.between (.char #\[) (.char #\]) (.sep-by (.natural) (.char #\,))))
+```
+```scheme
+> (parse LIST "[1,2;3]")
+*** ERROR line 1, column 5: expected #\, or #\], but found #\;
+```
+:::
+
+### Implemented interfaces
+
+`parsecT` implements `Parsec`. The [choice of inner monad](#other-monads) determines which results the parser can retain.
+
+- [Syntax and running](#syntax-and-running): `def-parsec`, `do-parsec`, `parse` ...
+- [The parsers](#the-parsers): every parser and combinator
+- [Input, results and extending](#input-results-and-extending): ports and tokens, memory, all the results of an ambiguous
+  grammar, other monads, and methods of your own
+- [Examples](#examples): a lambda calculus with layout, and Org mode
+- [Comparison](#comparison): with the paper this comes from, Parsec, Megaparsec and others
+
+### Macros
+
+#### def-parsec
+
+```scheme def
+(def-parsec name clause ... last)
+(def-parsec (name arg ...) clause ... last)
+```
+
+Defines a parser, or a procedure that returns one. The clauses are those of `do-parsec`.
+
+Unlike `(def name (do-parsec ...))`, the parser can refer to itself and to those that are defined later. That
+works because the parser is made when it runs for the first time.
+
+::: tip Examples:
+```scheme def
+(def-parsec (parens p)
+  (.between (.char #\() (.char #\)) p))
+
+(def-parsec NESTED
+  (.or (.liftM 1+ (parens NESTED))
+       (.return 0)))
+```
+```scheme
+> (parse NESTED "((()))")
+3
+```
+:::
+
+::: warning
+The first clause is an expression that is evaluated once, and not each time that the parser runs. The others are
+evaluated each time. So a side effect doesn't belong in the first clause.
+:::
+
+#### def-parsec-bnf ::=
+
+```scheme def
+(def-parsec-bnf rule ...)
+```
+
+Write a rule as `name ::= clause ... last` or `(name arg ...) ::= clause ... last`.
+
+The same as a `def-parsec` for each rule. A rule ends where the next `name ::=` starts.
+
+::: tip Examples:
+```scheme def
+(def-parsec-bnf
+  PAIR ::=
+    key <- NAME
+    (.char #\=)
+    value <- (.natural)
+    (.return (cons key value))
+  NAME  ::= (.take-while1 char-alphabetic?)
+  PAIRS ::= (.sep-by PAIR (.char #\,)))
+```
+```scheme
+> (parse PAIRS "a=1,b=2")
+(("a" . 1) ("b" . 2))
+```
+:::
+
+A rule that starts with itself, as `E ::= (.or (.>> E ...) ...)`, never ends. Use
+[`chainl1`](#chainl1-chainr1) instead.
+
+#### do-parsec
+
+```scheme def
+(do-parsec clause ... last)
+```
+
+Use `var <- parser` to bind a result or `parser` to discard it. End with a parser whose result becomes the result of the sequence.
+
+A parser that runs the clauses one after the other. The clauses are those of [`du`](../monad.md#du), in the
+[`current-parsec`](#current-parsec).
+
+In the clauses, an application `(.method arg ...)` calls that method of the [`Parsec`](#the-parsers) interface.
+`.?` is the method `label`. If there is a binding with the same name as `.method`, it's an application of that. Only
+applications work: `(.digit)` is a parser, `.digit` isn't.
+
+::: tip Examples:
+```scheme
+> (parse (do-parsec
+           x <- (.any-token)
+           (.any-token)
+           z <- (.any-token)
+           (.return [x z]))
+         "abc")
+(#\a #\c)
+```
+:::
+
+Each clause is an expression, so `if`, `let` and others can choose the parser. For a plain binding, use `let`
+with another `do-parsec` in it.
+
+### Procedures
+
+#### current-parsec
+
+```scheme def
+(def current-parsec
+  (make-parameter (Parsec (make-parsecT))))
+```
+
+A parameter with the `Parsec` that the syntax and the procedures in this section use. By default it's one with
+`Identity` inside.
+
+A parser has to run in the one it was made in, so `parameterize` goes around both.
+
+#### parse
+
+```scheme def
+(def (parse (p : :procedure) input user: (user #f)))
+```
+
+The value of `p`. Raises a [`ParsecError`](#parsecerror) if it fails. `user` is the first
+[state of the user](#user-user-set).
+
+::: tip Examples:
+```scheme
+> (parse (do-parsec (.many (.digit))) "12a")
+(#\1 #\2)
+> (parse (do-parsec (.many (.digit)) (.eof)) "12a")
+*** ERROR line 1, column 3: expected a digit or the end of the input, but found #\a
+```
+:::
+
+#### parse-all
+
+```scheme def
+(def (parse-all (p : :procedure) input user: (user #f))
+  => List)
+```
+
+A list of the values of all the results, which is empty if there are none. There can only be more than one for a
+parser that is [made for that](#all-the-results).
+
+#### parse/rest
+
+```scheme def
+(def (parse/rest (p : :procedure) input user: (user #f)))
+```
+
+Like `parse`, but also returns the rest of the input, which can be the input of another parser.
+
+::: tip Examples:
+```scheme
+> (let ((values first rest) (parse/rest (do-parsec (.natural)) "12ab"))
+    [first (parse (do-parsec (.any-token)) rest)])
+(12 #\a)
+```
+:::
+
+#### run-parser
+
+```scheme def
+(def (run-parser (p : :procedure) input (raise? #t)))
+```
+
+The value of `p`, or `#f` if it fails. An error of [`throw`](#throw) is raised, or returned if `raise?` is
+`#f`.
+
+::: tip Examples:
+```scheme
+> (run-parser (do-parsec (.digit)) "a")
+#f
+> (run-parser (do-parsec (.throw "no good")) "a")
+*** ERROR line 1, column 1: no good
+```
+:::

@@ -55,7 +55,7 @@ results when asked. It has to be good enough for Markdown and Org mode.
 - A method is found under the interface that declares it. To override `spaces`, use an instance of `Parsec`, also if there's
   an interface that inherits from it.
 - Parsers belong to the `current-parsec` in which they were made.
-- A slot or a recursive function with the type `:list` checks the whole list each time. For `token-list` that was quadratic.
+- A `List` check traverses the spine when the compiler lacks proof of properness. Rechecking every suffix made `token-list` quadratic.
 - Don't build a list by recursion through `>>=`: that keeps every reply alive, and 3 MB of input took 6 GB. Use `parser-fold`,
   as `many` and `parser-sep-end` do.
 

@@ -3,18 +3,34 @@
 `:std/ensemble/server/capabilities` constructs the borrowed local implementation of
 [Cap](../svc/sys/cap.md#cap) used by `Server.capabilities()` and the Cap service.
 
+A local service and a remote administrator can both address the same running
+capability context. The Server owns that context and gives each caller a view
+of its operations.
+
+```scheme
+(import :std/ensemble/server/capabilities)
+```
+
 ## Exports
 
-| Export | Reference |
+| Binding | Purpose |
 | --- | --- |
-| `new-cap-facade` | [Construction](#new-cap-facade) |
+| [`new-cap-facade`](#new-cap-facade) | Restrict capability operations to the Server's identity. |
 
 ## Reference
 
-### new-cap-facade
+### Implemented interfaces
 
-```scheme
-(new-cap-facade backend issuer) => Cap
+The server exposes its capability operations through `Cap`.
+
+### Procedures
+
+#### new-cap-facade
+
+```scheme def
+(def (new-cap-facade (backend : CapabilityContext)
+                     (issuer  : :string))
+  => Cap)
 ```
 
 `backend` is the live owning UCAN `CapabilityContext`; `issuer` is the canonical

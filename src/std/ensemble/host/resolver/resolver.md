@@ -1,4 +1,6 @@
-# `:std/ensemble/host/resolver/resolver`
+# :std/ensemble/host/resolver/resolver
+
+## Overview
 
 The resolver actor implementation provides a local registry and bounded upstream lookup. It starts
 one hosted owner actor, registers the configured resolver alias with the ambient
@@ -9,19 +11,13 @@ Connection coalescing, publication writes, announcements, timers,
 production Host authentication and generic decoded-allocation budgets are intentionally
 outside this module.
 
-## Exports
+```scheme
+(import :std/ensemble/host/resolver/resolver)
+```
 
-| Export | Description |
-| --- | --- |
-| [`new-resolver`](#new-resolver) | Construct and start a hosted local resolver registry actor. |
-| [`resolver-test-snapshot`](#resolver-test-snapshot) | Internal test snapshot for runtime topology, publication and lifecycle state. |
-| [`resolver-quiesce!`](#resolver-quiesce) | Private borrowed-resource barrier after owner join. |
-| [`resolver-resolve-host/deadline`](#resolver-resolve-hostdeadline) | Private Host lookup with a previously selected precise deadline. |
+### RPC replies
 
-## Implementation Status
-
-The reviewed actor core uses standard RPC results:
-successful query, registration, upstream-control and private publication replies carry
+Successful query, registration, upstream-control and private publication replies carry
 `!OK value`; failures carry standard `!Error` with public string text, a named
 [error code](interface.md#error-codes), and `proto:/ensemble/resolver` as the code namespace. Local RPC methods
 use `defcall-actor` to unwrap successes and raise `ActorError` for error replies. They do
@@ -30,10 +26,10 @@ not raise resolver wire-error objects or recover numeric error codes from text.
 exception message includes the remote message alongside caller context.
 
 The loop uses protocol-scoped reactions, standard actor control and bounded
-whole-request actors. Message-size enforcement and bounded inbound admission belong
-to the future Host implementation, not a resolver-specific reply-fitting layer.
+whole-request actors. The Host enforces message sizes and inbound admission
+limits.
 
-## Ownership And Actor Model
+### Ownership And Actor Model
 
 `new-resolver` borrows an `AddressBook` and the ambient `ActorHost`. It owns its runtime topology and owner actor, not a topology database.
 Startup work runs inside the fresh owner actor context: the owner resolves
@@ -52,8 +48,7 @@ not the resolver. The final spliced
 are not consumed by envelope receive.
 
 Local convenience methods enqueue ordinary actor envelopes to the owner's `LocalActor`
-and wait with finite deadlines. The owner never performs nested waits or upstream sends
-in Phase 4.
+and wait with finite deadlines. Request handlers own upstream sends and waits.
 
 The owner checks the route, closing state and concurrency limit, then starts a tracked
 response actor with `spawn/name`, retaining the receiving reaction's lexical context. The spawned actor performs validation,
@@ -88,12 +83,9 @@ nonblocking outbound admission, including pending connections. It bounds handler
 execution, not inbound mailbox size or requests per second. Inbound admission limits
 remain separate work, including direct local delivery which bypasses the Host.
 
-## Local Query Semantics
+### Local Query Semantics
 
-Host and name queries can answer from static configuration with finite leases under
-the agreed 2026-09-16 policy. This supersedes static exclusion. The incremental stdlib
-build, 155-case focused suite and optimized test-module compile checks passed; see the
-[verification checkpoint](../implementation-notes.md#phase-5a-build-and-focused-verification-2026-09-16).
+Host and name queries can return static registrations with finite leases.
 
 For each DID, prefer its live dynamic registration as a whole; otherwise use its static
 entry as fallback. This is read-time precedence only. Dynamic updates never delete or
@@ -125,25 +117,19 @@ record. The static entry is left intact, even when it is valid for storage but t
 for a finite wire answer. Name queries fail the whole answer in this case rather than
 silently omitting that record.
 
-Maximum encoded message size is a Host-wide policy. The future Host must enforce it
+The Host enforces its [message size limit](../config.md#configuration)
 for outbound messages and before inbound decoding, including envelope and credential
 overhead. The resolver does not pre-serialize replies, fit them to a separate byte cap,
 or retry an oversized reply with a smaller subset. A Host rejection is a reply-delivery
 failure, not a miss or a reason to undo an already committed registration or topology
-mutation. Exact size-rejection reporting under bounded nonblocking Host admission
-remains Host implementation work. Direct local delivery does not use network encoding.
+mutation. Direct local delivery does not use network encoding.
 
-In the accepted local-only baseline, a miss with no configured upstreams and no refresh
-request is scoped `resolver-result-not-found`. A miss with configured upstreams, a refresh
-request or a trace cycle returns `resolver-result-exhausted`. Phase 5a extends that
-baseline with upstream lookup and finite static answers, covered by the focused
-verification checkpoint above.
+With no upstreams configured, an ordinary miss returns
+`resolver-result-not-found`. A refresh requires an upstream and returns
+`resolver-result-exhausted` if none is configured. A trace cycle also
+returns `resolver-result-exhausted`.
 
-## Phase 5: Sequential Upstream Search
-
-The first implementation draft's reviewed defects and later static-answer policy are
-implemented and covered by the authorized build/tests. The verification checkpoint
-records the failures found and repaired as well as the final passing results.
+### Sequential upstream search
 
 Each incoming host or name query performs one bounded sequential search when the local
 lookup misses or refresh bypasses it and forwarding bounds permit an eligible upstream.
@@ -224,31 +210,14 @@ retire topology. Reconstruction reads only DIDs in the validated answer, filters
 or expired state, and rechecks alias membership; unrelated local alias hits cannot
 substitute for a rejected or stale learned answer.
 
-The receive loop consumes unrelated messages without replying. Discarded replies are
-logged at debug level with a reason, upstream/epoch, source and actual/expected protocol;
-Payloads and credentials are omitted. Logging is assumed not to raise in a viable process;
-the resolver does not wrap logging calls in defensive exception handlers.
-The existing actor macro
-can internally drain expired envelopes without returning to the handler; an unbounded
-expired ingress stream remains an actor/Host follow-up, not a solved starvation bound.
-[lookup-test.ss](lookup-test.ss) adds multi-host routing, explicit trusted-local delegation,
-bounded packet observations, storage faults and cooperative race tests. It does not
-provide production UCAN verification. The accepted Phase 5a checkpoint passed 25 cases;
-Phase 5b adds authored fallback, budget, rotation and retired-continuation regressions
-plus review-repair cases for returned local errors, real receive timeout, fixed deadlines,
-concurrent and topology-normalized rotation, first-found termination, snapshot churn,
-acceptance rejection, terminal storage faults and shutdown between attempts. They require
-a review-authorized run; the current test-only follow-up passed 37 isolated lookup cases
-twice and 167 focused cases, plus the four optimized test-module checks. The fixed-deadline
-regression observes two sequential real receive timeouts, gates the third candidate's
-bootstrap read, then releases it after the original caller expiration and checks that no
-third request or cache write occurs. The shutdown-between-attempts setup waits for its
-control handler's reservation to be released before starting the capacity-one query.
-Static answer coverage checks finite leases, non-destructive precedence, alias shadowing,
-expiry fallback, unchanged learned leases and the timestamp-size boundary. AddressBook
-tests separately check effective selection before LIMIT and preserved raw reads.
+The receive loop consumes unrelated messages without replying. Debug logs
+for discarded replies include the reason, upstream, epoch, source and actual
+and expected protocols. They omit payloads and credentials.
+The receive loop can discard expired
+envelopes before returning control to the handler. A continuous stream of
+expired envelopes can therefore delay the handler.
 
-## Independent Queries
+### Independent Queries
 
 Resolver requests are not coalesced. Each root or forwarded query owns its original
 query ID, result limit, trace, hop/budget bounds, deadline and reply context. Normal
@@ -264,7 +233,7 @@ joins only the owner; handlers observe closure at existing downstream fences or 
 already-started local work. Host uses the separate private handler barrier before
 releasing dependencies. No IO interruption or public close-semantic change is added.
 
-## Query Diagnostics
+### Query Diagnostics
 
 Source `/ensemble/host/resolver` emits structured debug events for query start, local lookup
 versus miss/refresh, upstream attempts, missing bootstrap, transport refusal, receive timeout,
@@ -285,21 +254,21 @@ Registrations, addresses, reply grants, credentials and upstream error text are 
 in these query events. DIDs and aliases are intentional diagnostic data: protect access to
 logs and enable debug selectively on high-volume deployments.
 
-## Registration Policy
+### Registration Policy
 
 Registration uses `/ensemble/resolver/register/v0`. The resolver trusts Host ingress to
 have authenticated the message source and authorized the registration protocol. It then
-enforces the Phase 4 open self-registration rule: a `Handle` source may register only
-its own host DID, and a `LocalActor` source registers this resolver's local host DID.
+restricts a `Handle` source to registering its own host DID. A `LocalActor`
+source registers this resolver's local host DID.
 All codec-valid addresses and aliases are allowed for that DID subject to the existing
 shape, size and lifetime limits. There is no protected alias namespace, address class
-restriction, DNS probe or reachability test in this phase.
+restriction, DNS probe or reachability test.
 
 The address book is authoritative for dynamic retention. The resolver acknowledges only
 accepted, newer retained content is stale, and equal-issuance content conflict returns
 `!Error "conflict"`.
 
-## Upstream Control And Epochs
+### Upstream Control And Epochs
 
 Control uses `/ensemble/resolver/control/v0`. New additions are validated against static,
 nonempty local bootstrap data before runtime mutation. Dynamic-only bootstrap data is not
@@ -321,13 +290,13 @@ restart. During sequential search, even authorized delegated replies must pass t
 selected upstream's epoch fence. Unsolicited replies reaching the owner retain its
 unexpected-message reaction; attempt handlers consume unrelated envelopes without replies.
 
-## Incoming Publication
+### Incoming Publication
 
 The resolver accepts finite `!RegisterHost` requests on the registration protocol.
 Outbound lease preparation, targets, retries and refresh scheduling belong to a separate
 Host-owned publisher; the resolver retains no desired template or publisher state.
 
-## Close And Failure Behavior
+### Close And Failure Behavior
 
 `Resolver.close` is cooperative and idempotent. It stops new local-call admission under a
 short lifecycle mutex, enqueues standard `!Shutdown` to the owner and joins the owner
@@ -362,13 +331,26 @@ inherit `dump-stack-trace? #f`, suppressing automatic console dumps without chan
 the caller's setting or a process-wide exception hook. Fatal owner failures are still
 raised for local joins; logging does not turn failed shutdown into success.
 
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`new-resolver`](#new-resolver) | Construct and start a hosted local resolver registry actor. |
+| [`resolver-quiesce!`](#resolver-quiesce) | Private borrowed-resource barrier after owner join. |
+| [`resolver-resolve-host/deadline`](#resolver-resolve-hostdeadline) | Private Host lookup with a previously selected precise deadline. |
+| [`resolver-test-snapshot`](#resolver-test-snapshot) | Internal test snapshot for runtime topology, publication and lifecycle state. |
+
 ## Reference
 
-### `new-resolver`
+### Procedures
 
-```scheme
-(new-resolver book (config (ResolverConfig))
-                upstreams: (upstreams [])) => Resolver
+#### new-resolver
+
+```scheme def
+(def (new-resolver (book        : AddressBook)
+                   (config      : ResolverConfig := (ResolverConfig))
+                   upstreams:   (upstreams : (List Handle) := []))
+  => Resolver)
 ```
 
 Start a local resolver actor. `book` is a borrowed `AddressBook`; callers must keep it
@@ -380,7 +362,12 @@ The returned `Resolver` supports `peer`, `handle`, `resolve-host`, `resolve-name
 `add-upstream!`, `remove-upstream!`, `upstreams` and inherited
 `close` from `:std/ensemble/host/resolver/interface`.
 
-### `resolver-quiesce!`
+#### resolver-quiesce!
+
+```scheme def
+(def (resolver-quiesce! (resolver : Resolver))
+  => :void)
+```
 
 `(resolver-quiesce! resolver) => void` requires that the owner is already stopped.
 It rejects entry from the `resolver` role of the shared
@@ -391,22 +378,29 @@ resolver worker are rejected. It does not send shutdown or close borrowed resour
 and is not part of the public Resolver interface/facade. Host invokes it even when
 its preceding owner join reported a failure.
 
-### `resolver-resolve-host/deadline`
+#### resolver-resolve-host/deadline
 
-`(resolver-resolve-host/deadline resolver host deadline) => ResolutionResult` is the
+```scheme def
+(def (resolver-resolve-host/deadline (resolver : Resolver)
+                                     (host : :string)
+                                     (deadline : :real))
+  => ResolutionResult)
+```
+
+`resolver-resolve-host/deadline` is the
 private Host entry for an already-selected precise absolute deadline. It uses the same
 request, validation, actor RPC and cache engine as resolve-host, without rebasing a
 relative timeout. It validates remaining time against maximum-query-duration and rounds
 only the wire expiration upward; Host selects a deadline no later than the original
 integer envelope expiration. Public lookup signatures remain unchanged.
 
-### `resolver-test-snapshot`
+#### resolver-test-snapshot
 
-```scheme
-(resolver-test-snapshot resolver) => list
+```scheme def
+(def (resolver-test-snapshot (resolver : Resolver))
+  => List)
 ```
 
-Internal test seam returning the concrete actor's handle, peer, sorted upstreams,
-epoch alist, revision and lifecycle booleans. It is exported only
-from the implementation module for deterministic Phase 4 tests and must not be
-re-exported by a future public facade.
+Returns the actor's handle, peer, sorted upstreams, epoch alist, revision
+and lifecycle flags. This diagnostic is available only from the implementation
+module.

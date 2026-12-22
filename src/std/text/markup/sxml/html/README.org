@@ -1,5 +1,5 @@
 #+TITLE: Hyper Text Markup Language
-#+EXPORT_FILE_NAME: ../../../../../doc/reference/std/markup/sxml/html/README.org
+#+EXPORT_FILE_NAME: ./README.md
 #+OPTIONS: toc:nil
 
 * Contents                                                         :noexport:
@@ -24,7 +24,7 @@
 
 *Deprecated:* kept as =:std/text/markup/sxml=; use the typed [[file:../../xml.md][=:std/text/markup/xml=]] and [[file:../../html.md][=:std/text/markup/html=]].
 
-HTML is a widely used Markup Language that, while very similar to [[./xml.md][XML]],
+HTML is a widely used Markup Language that, while very similar to [[../xml.md][XML]],
 differs enough to have its own specific libraries.
 
 
@@ -37,7 +37,7 @@ differs enough to have its own specific libraries.
 :::
 
 If HTML templates for web development are up your alley have a look at
-our [[file:tal/README.org][Template Attribute Language (TAL)]] which uses this parser and
+our [[file:../../tal.md][Template Attribute Language (TAL)]] which uses this parser and
 printer.
 
 

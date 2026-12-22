@@ -234,11 +234,11 @@ tests pass at the normal stack size of node.
 out). It needs the C stdlib built first (`./build.sh stdlib`): without it, `std-order.ss` stops
 with exit 70 and "cannot find library module :std/build-config". `std-order.ss` takes the modules of `std/build-spec.ss` and puts them in the order of their
 imports, read with the reader, so comments don't count (a `#lang` module imports its language).
-`std.ss` compiles them in one gxi with `compile-module`, target js. The interfaces and the code
-for macros of each go into a directory that is first on the load path, so that the next modules
-see those of js and not those of the C build. Then gsc compiles each `.scm` to js.
+`std.ss` compiles up to 96 modules per gxi with `compile-module`, target js. The batches run
+in order and share a directory of interfaces and macro code at the front of the load path.
+Each process releases its expansion state on exit. Then gsc compiles each `.scm` to js.
 
-- They are two processes because the build spec needs modules of std (`:std/make`). A process
+- Computing the order runs separately because the build spec needs `:std/make`. A process
   that has loaded the C version of a module can't compile the js one: the expander mixes them,
   with errors like `Unbound variable |std/struct/queue[:0:]#...|`. So `std.ss` imports only
   the compiler.

@@ -1,24 +1,58 @@
-# SQL Schema Execution
+# Executing SQL schemas
 
-Import `:std/db/schema`, or the aggregate `:std/db`, for `exec-schema!`.
+## Overview
 
-`exec-schema!` takes a `DB` and a schema string and returns void. It splits
-the string on semicolons, removes full-line `--` comments from each fragment,
-trims whitespace, and executes each remaining statement separately with no
-bound parameters. Empty and comment-only fragments are skipped. Leading
-whitespace before a comment is allowed, and a final semicolon is optional.
+Execute a simple script of table and index definitions on an open database.
+This operation is also available through [`:std/db`](../db.md).
 
-This supports simple table/index creation scripts, including schema text
-embedded with `include-text` from `:std/text/include`. It avoids depending on
-a driver accepting multiple statements in a single prepared statement.
+A test fixture can open a fresh in-memory SQLite database and run
+`exec-schema!` before loading test data. Create tables before the indexes that
+refer to them, since the script runs in order.
 
-It is deliberately not a general SQL parser. Do not place semicolons inside
-string literals, comments, or compound statements such as trigger bodies.
-Block comments are not stripped by the helper. Only use trusted schema text;
-application data should be supplied through parameterized queries instead.
+```scheme
+(import :std/db/schema)
+```
 
-The caller owns the database connection, synchronization, and transaction
-boundaries. Execution stops on the first exception and propagates it. If
-atomic initialization is required, begin a transaction before calling
-`exec-schema!`, commit afterward, and roll back on failure. The helper does
-not commit or roll back an existing transaction.
+### Initializing a database
+
+```scheme
+(import :std/db/db :std/db/interface :std/db/sqlite)
+(def (initialize)
+  (let (db (new-db (sqlite-open ":memory:")))
+    (try
+      (exec-schema! db "CREATE TABLE tags (name TEXT); CREATE INDEX ix ON tags(name);")
+      (db.query "SELECT count(*) FROM tags" [])
+      (finally (db.close)))))
+(initialize)   ; => (0)
+```
+
+For longer scripts, [`include-text`](../text/include.md) can embed a file
+at expansion time. Keep application values in bound parameters.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`exec-schema!`](#exec-schema) | Execute statements in order. |
+
+## Reference
+
+### Procedures
+
+#### exec-schema!
+
+```scheme def
+(def (exec-schema! (db : DB)
+                   (schema : :string))
+  => :void)
+```
+
+Split on semicolons, strip full-line `--` comments from each fragment,
+trim whitespace and skip empty fragments. Each remaining statement runs
+with no parameters. A semicolon inside a literal, a comment or a compound
+statement such as a trigger will also split the input. Block comments are
+left in place.
+
+The caller owns synchronization and transaction boundaries. The first
+exception stops execution. For atomic setup, begin a transaction before
+the call, commit on success and roll back on failure.

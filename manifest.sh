@@ -6,7 +6,7 @@
 #
 # Commit the MANIFEST to git for a release and a release only.
 # Delete it from git immediately after release.
-# See doc/reference/dev/release.md for instructions.
+# See src/dev/release.md for instructions.
 #
 # git grep MANIFEST will tell you which files care about the MANIFEST
 

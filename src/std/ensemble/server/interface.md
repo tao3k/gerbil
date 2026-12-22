@@ -1,17 +1,20 @@
 # Server interface
 
+## Overview
+
 `:std/ensemble/server/interface` defines the live Server interface and its ambient
 parameter. The [runtime](../server.md) owns provisioned storage, a Host, and
 configured service roots.
 
-## Exports
+Pass a `Server` explicitly to code that may work with several instances. Code
+running within a single service can obtain the surrounding Server through
+`current-server`.
 
-| Export | Reference |
-| --- | --- |
-| `Server` and generated interface bindings | [Server](#server) |
-| `current-server` | [Ambient Server](#current-server) |
+```scheme
+(import :std/ensemble/server/interface)
+```
 
-## Execution context
+### Execution context
 
 `current-server` holds the live interface. The separate
 [`current-server-directory`](config.md#current-server-directory) parameter holds
@@ -23,15 +26,63 @@ the execution context of an actor spawned by the supervisor.
 The runtime establishes these bindings inside constructors and supervised entry
 procedures, including service subtrees and restarted incarnations.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`Server`](#server) | Manage the Server's Host and its configured services. |
+| [`current-server`](#current-server) | Get or bind the current Server. |
+
 ## Reference
 
-### Server
+### Types and templates
+
+#### Server
+
+```scheme def
+(interface (Server Closer)
+  (name)
+  => :string
+  (aliases)
+  => List
+  (announce)
+  => (List Address)
+  (state)
+  => :symbol
+  (services)
+  => List
+  (directory)
+  => :string
+  (host)
+  => Host
+  (capabilities)
+  => Cap
+  (subserver-passphrase (slot : :string) (create? : :boolean := #f))
+  => (Maybe :u8vector)
+  (register-subserver-peer! (did : :string))
+  => :procedure
+  (start! (service : :string))
+  => :void
+  (start-service! (service : :string)
+                  (spec :? ServiceModule := #f)
+                  (persist? : :boolean := #f))
+  => Handle
+  (stop! (service : :string))
+  => :boolean
+  (service (name : :string))
+  => (Maybe Handle)
+  (status (service : :string)
+           timeout: (timeout : :real := 5))
+  => :t
+  (restart! (service : :string))
+  => :void)
+```
 
 | Method | Result | Contract |
 | --- | --- | --- |
 | `name()` | string | Configured semantic Server name. |
 | `aliases()` | list of strings | Primary Server name plus configured aliases, deduplicated. |
-| `announce()` | list of addresses | Announcement addresses from the running Server's configuration. |
+| `announce()` | `(List Address)` | Announcement addresses from the running Server's configuration. |
 | `state()` | symbol | `opening`, `running`, `closing`, or `closed`. |
 | `services()` | list of strings | All configured roots in declared order, including those not yet constructed or currently stopped/failed. |
 | `directory()` | string | Absolute Server home. |
@@ -55,7 +106,16 @@ operations address configured roots; internal actors remain managed by their own
 service subtree. Unavailable status requests fail. Stopping a system service also
 stops application services that depend on the system readiness barrier.
 
-### current-server
+### Procedures
+
+#### current-server
+
+```scheme def
+(def current-server
+  (make-parameter #f
+    (lambda ((server :? Server))
+      server)))
+```
 
 A parameter holding a `Server` interface or `#f` when no Server is installed.
 Its value is scoped dynamically with `parameterize`; leaving that scope restores

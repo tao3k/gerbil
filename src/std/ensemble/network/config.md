@@ -1,5 +1,7 @@
 # Network Configuration
 
+## Overview
+
 Import `:std/ensemble/network/config` for `NetworkConfig`, `NetworkLimits`,
 `ConnectionLimits`, and `StreamLimits`. Each is a final typed class with keyword
 construction, generated predicates, accessors, and setters. For example,
@@ -11,7 +13,11 @@ nested limits are freshly constructed; no-timeout defaults use the shared
 preconstructed `!NoTimeout` object. Do not mutate that sentinel. No transport or
 network constructor is implemented by this module.
 
-## Defaults
+```scheme
+(import :std/ensemble/network/config)
+```
+
+### Defaults
 
 All four configuration and limit classes have `defobject-untaint` methods,
 validating slot contracts recursively when read through format/serde. The module
@@ -65,7 +71,7 @@ TTLs are defaults, not lifetime ceilings. Operation code, not configuration
 construction, validates resolved expirations/deadlines against the wire range
 before encoding.
 
-## Resource Limits
+### Resource Limits
 
 | Class | Keyword | Default | Contract |
 | --- | --- | --- | --- |
@@ -112,7 +118,7 @@ zero is not accepted. The field adds generated
 `ConnectionLimits-renewing-streams` and `ConnectionLimits-renewing-streams-set!`
 exports. Construction and checked setters enforce the positive-fixnum contract.
 
-The [connection runtime](connection.ss) enforces these worker bounds and schedules
+The [connection runtime](connection.md) enforces these worker bounds and schedules
 renewal. Connection-round capacity is independent of stream-round worker quotas;
 all renewal output uses the existing aggregate control budgets. Renewable/linked
 policy and connection renewal require four protected control-frame slots and
@@ -180,3 +186,87 @@ including metadata, control work, or transport buffers.
 Invalid constructor fields raise contract exceptions. Checked generated setters
 also enforce field contracts, but mutation while in use is unsupported. There is
 no separate validation framework or live reconfiguration API.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ConnectionLimits`](#connectionlimits) | Bound an individual connection. |
+| [`NetworkConfig`](#networkconfig) | Configure leases, timeouts and limits. |
+| [`NetworkLimits`](#networklimits) | Bound the network as a whole. |
+| [`StreamLimits`](#streamlimits) | Bound an individual stream. |
+
+## Reference
+
+### Types and templates
+
+#### ConnectionLimits
+
+```scheme def
+(defclass ConnectionLimits
+  ((total-streams          :~ nonnegative-fixnum? :- :fixnum  := 128)
+   (pending-streams        :~ nonnegative-fixnum? :- :fixnum  := 16)
+   (renewing-streams       :~ positive-capacity?  :- :fixnum  := 16)
+   (hello-payload          :~ positive-u32?       :- :integer := 4096)
+   (data-payload           :~ positive-u32?       :- :integer := 16384)
+   (control-payload        :~ positive-u32?       :- :integer := 65536)
+   (pending-control-frames :~ positive-capacity?  :- :fixnum  := 256)
+   (pending-control-bytes  :~ positive-capacity?  :- :fixnum  := 262144)
+   (control-burst          :~ positive-capacity?  :- :fixnum  := 8)
+   (stream-limits          :  StreamLimits                   := (StreamLimits)))
+  final: #t)
+```
+
+Connection limits govern admission and the resources shared by the streams on one connection.
+
+#### NetworkConfig
+
+```scheme def
+(defclass NetworkConfig
+  ((connection-ttl            :~ positive-integer?   :- :integer := 3600)
+   (stream-ttl                :~ positive-integer?   :- :integer := 3600)
+   (handshake-timeout         :~ positive-integer?   :- :integer := 10)
+   (stream-open-timeout       :~ positive-integer?   :- :integer := 10)
+   (renewal-timeout           :~ positive-integer?   :- :integer := 10)
+   (connection-input-timeout  :  IOTimeout                      := !NoTimeout)
+   (connection-output-timeout :  IOTimeout                      := !NoTimeout)
+   (stream-input-timeout      :  IOTimeout                      := !NoTimeout)
+   (stream-output-timeout     :  IOTimeout                      := !NoTimeout)
+   (scopes                    :? (List ScopeName)                := ["public"]))
+  final: #t)
+```
+
+`ScopeName` is the internal type of an administrative name accepted by
+[`scope-name?`](../address.md#scope-name). The default list contains
+only `"public"`. Earlier serialized configurations can supply `#f`.
+
+`(NetworkConfig)` creates the configuration with the defaults below. Supply keyword arguments to override individual fields.
+
+#### NetworkLimits
+
+```scheme def
+(defclass NetworkLimits
+  ((pending-connections  :~ nonnegative-fixnum? :- :fixnum := 32)
+   (election-history     :~ nonnegative-fixnum? :- :fixnum := 256)
+   (total-connections    :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (inbound-connections  :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (outbound-connections :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (total-streams        :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (inbound-streams      :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (outbound-streams     :~ nonnegative-fixnum? :- :fixnum := (##greatest-fixnum))
+   (connection-limits    :  ConnectionLimits              := (ConnectionLimits)))
+  final: #t)
+```
+
+Network limits constrain shared resources across connections.
+
+#### StreamLimits
+
+```scheme def
+(defclass StreamLimits
+  ((recv-window     :~ positive-u32-power-of-2?      :- :integer := 262144)
+   (outbound-buffer :~ positive-capacity-power-of-2? :- :fixnum  := 262144))
+  final: #t)
+```
+
+Stream limits constrain the windows and buffers used for one stream.

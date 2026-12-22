@@ -1,5 +1,5 @@
 #+TITLE: Markup languages
-#+EXPORT_FILE_NAME: ../../../doc/reference/std/markup/README.md
+#+EXPORT_FILE_NAME: ./README.md
 #+OPTIONS: toc:nil
 
 * Markup Languages

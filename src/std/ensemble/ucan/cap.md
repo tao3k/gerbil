@@ -1,11 +1,21 @@
 # Capability Utilities
 
+## Overview
+
 Import `:std/ensemble/ucan/cap` for capability inclusion, token signing,
 chain validation, and trust-matching predicates. Types and result constants
 come from [interface](interface.md); canonical signature input comes from
 [signing](signing.md), and serde transport encoding comes from [util](util.md).
 
-## Capability Inclusion
+Start with the capability values to compare the scope of two grants. A
+decision about a presented token also involves its chain and the trust
+configured by the recipient.
+
+```scheme
+(import :std/ensemble/ucan/cap)
+```
+
+### Capability Inclusion
 
 `capability-includes?` takes two strings, the granted capability and the
 requested capability, and returns a boolean. Matching is literal and
@@ -36,7 +46,7 @@ strings, the ordinary capability-inclusion rules apply.
 Protocol and group capability strings are not DIDs and are not subject to DID
 canonicalization.
 
-## Server subjects
+### Server subjects
 
 The signed `subject` is a canonical server DID or the literal `"*"`.
 A child may narrow a wildcard subject to one server. A concrete subject
@@ -46,7 +56,7 @@ destination and must equal its subject when bound. The receiving Host
 also checks its own DID against the invocation audience.
 A broadcast requires a wildcard subject.
 
-## Signing
+### Signing
 
 `sign-token!` takes a `Token` and `CapabilityContext`, modifies the token's
 nonce/signature, and returns void. It obtains the private key through the
@@ -81,7 +91,7 @@ immutable, even though their runtime representations are mutable. Callers must n
 mutate token contents or ancestors concurrently with signing. Changing an ancestor
 after signing a descendant invalidates the descendant's signature too.
 
-## Verification
+### Verification
 
 `verify-token-signature` takes a token and context and returns a
 `VerificationResult`. It first requires a canonical issuer, a canonical audience
@@ -124,7 +134,7 @@ check a root/input anchor or an intended recipient supplied by the caller.
 Those decisions belong to `CapabilityContext.verify` and the surrounding
 operation's policy.
 
-## Trust Predicates
+### Trust Predicates
 
 `(token-rooted-at? token did ctx)` requires a `CapabilityContext` as its last
 argument. It returns true if that DID is
@@ -151,3 +161,122 @@ matching requires a canonical root DID; anchor matching requires a previously
 verified anchor with canonical identities (or wildcard audience). They neither verify signatures nor
 perform their own canonicality, cycle or current-time checks. Use them as
 components of context policy, not as standalone validators.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`nonce-length`](#nonce-length) | Size of the token nonce. |
+| [`capability-includes?`](#capability-includes) | Check whether one capability covers another. |
+| [`group-capability-includes?`](#group-capability-includes) | Check inclusion for a group capability. |
+| [`sign-token!`](#sign-token) | Sign the canonical token representation. |
+| [`subject-includes?`](#subject-includes) | Test whether a parent subject covers a child. |
+| [`token-anchored-at?`](#token-anchored-at) | Test the chain against a trust anchor. |
+| [`token-rooted-at?`](#token-rooted-at) | Test the root of a delegation chain. |
+| [`valid-token-subject?`](#valid-token-subject) | Validate the subject for the token kind. |
+| [`verify-token`](#verify-token) | Verify a token and its delegation chain. |
+| [`verify-token-signature`](#verify-token-signature) | Check the signature of one token. |
+
+## Reference
+
+### Constants
+
+#### nonce-length
+
+```scheme def
+(def nonce-length 16)
+```
+
+A token nonce occupies 16 bytes.
+
+### Procedures
+
+#### capability-includes?
+
+```scheme def
+(def (capability-includes? (cap   : :string)
+                           (other : :string))
+  => :boolean)
+```
+
+Check whether one capability covers another.
+
+#### group-capability-includes?
+
+```scheme def
+(def (group-capability-includes? (group :? :string)
+                                 (other :? :string))
+  => :boolean)
+```
+
+Check inclusion for a group capability.
+
+#### sign-token!
+
+```scheme def
+(def (sign-token! (token : Token)
+                  (cap   : CapabilityContext))
+  => :void)
+```
+
+Sign the canonical token representation.
+
+#### subject-includes?
+
+```scheme def
+(def (subject-includes? (parent : :string) (child : :string))
+  => :boolean)
+```
+
+Test whether a parent subject covers a child.
+
+#### token-anchored-at?
+
+```scheme def
+(def (token-anchored-at? (token  : Token)
+                         (anchor : Token)
+                         (ctx    : CapabilityContext))
+  => :boolean)
+```
+
+Test the chain against a trust anchor.
+
+#### token-rooted-at?
+
+```scheme def
+(def (token-rooted-at? (token : Token)
+                       (did   : :string)
+                       (ctx   : CapabilityContext))
+  => :boolean)
+```
+
+Test the root of a delegation chain.
+
+#### valid-token-subject?
+
+```scheme def
+(def (valid-token-subject? (token : Token))
+  => :boolean)
+```
+
+Validate the subject for the token kind.
+
+#### verify-token
+
+```scheme def
+(def (verify-token (token : Token)
+                   (ctx   : CapabilityContext))
+  => VerificationResult)
+```
+
+Verify a token and its delegation chain.
+
+#### verify-token-signature
+
+```scheme def
+(def (verify-token-signature (token : Token)
+                             (cap   : CapabilityContext))
+  => VerificationResult)
+```
+
+Check the signature of one token.

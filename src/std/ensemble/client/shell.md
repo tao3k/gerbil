@@ -1,18 +1,20 @@
 # Interactive shell client
 
+## Overview
+
 `:std/ensemble/client/shell` connects a local terminal to an execution with a
 controlling PTY. Run the frontend from a registered actor on the Client Host,
 for example inside `call-with-client`.
 
-## Exports
+A PTY is useful when the remote program expects a terminal and responds to
+keystrokes or window changes. For a scripted command, consider whether
+ordinary input and output streams suffice.
 
-| Export | Purpose |
-| --- | --- |
-| [`start-shell`](#start-shell) | Start a remote terminal program and obtain its Execution handle. |
-| [`attach-shell`](#attach-shell) | Interact with a terminal execution until exit, detach, or IO failure. |
-| [`ShellResult`](#shellresult) | Read the exit status and output resume position. |
+```scheme
+(import :std/ensemble/client/shell)
+```
 
-## Running Bash
+### Running Bash
 
 The application supplies the profile passphrase as a u8vector and the remote
 Server's DID as `server-id`. The Server must run Exec, and the named client
@@ -53,7 +55,7 @@ Ctrl-C and Ctrl-Z go to the remote foreground process group. Bash owns job
 control, including `jobs` and `fg`. Commas within a line pass through.
 Use `escapes: #f` for applications that need every input byte unchanged.
 
-### Reattach in a later invocation
+#### Reattach in a later invocation
 
 Use the execution ID printed at startup to obtain a fresh handle to the same
 process. After an explicit detach, pass the previous `ShellResult.position` to
@@ -73,23 +75,45 @@ explicit position outside the retained history raises an error.
 Another client authorized for this execution can also obtain a handle by ID.
 [Exec authorization and replay](../svc/sys/exec.md#io-attachment)
 
+## Exports
+
+| Export | Purpose |
+| --- | --- |
+| [`ShellResult`](#shellresult) | Read the exit status and output resume position. |
+| [`attach-shell`](#attach-shell) | Interact with a terminal execution until exit, detach, or IO failure. |
+| [`start-shell`](#start-shell) | Start a remote terminal program and obtain its Execution handle. |
+
 ## Reference
 
-### start-shell
+### Types and templates
 
-`(start-shell exec [program] arguments: args directory: cwd term: term tty: path on-disconnect: policy)`
-returns an `Execution`. The program defaults to `/bin/sh`, and `arguments` excludes
-the program name. The client opens `tty` (default `/dev/tty`) on the client
-machine, reads its initial window dimensions, and closes it. Exec allocates
-the remote PTY. The terminal type defaults to the client's `TERM`.
-When present it overrides that one entry in the configured execution environment.
-Exec supplies the working directory and environment defaults. A lost attachment
-applies `on-disconnect`, which defaults to `stop`. Explicit detach preserves the
-execution with either policy.
+#### ShellResult
 
-### attach-shell
+```scheme def
+(defclass ShellResult
+  ((exit     :? ExecutionExit)
+   (position :  ExecutionPosition))
+  final: #t)
+```
 
-`(attach-shell job tty: path resume: position escapes: #t)` returns a
+`exit` holds the remote `ExecutionExit` on normal completion, including death by
+signal, or `#f` on explicit detach. `position` holds the absolute
+`ExecutionPosition` following the output written to the terminal. Use it as
+`resume:` on the next attachment to continue after the displayed output.
+
+### Procedures
+
+#### attach-shell
+
+```scheme def
+(def (attach-shell (job : Execution)
+                   tty: (path : :string := "/dev/tty")
+                   resume: (resume :? ExecutionPosition := #f)
+                   escapes: (escapes? : :boolean := #t))
+  => ShellResult)
+```
+
+`attach-shell` returns a
 `ShellResult`. The caller supplies an execution with a PTY and has exclusive
 use of the local terminal for the interaction. Pass the same `tty:` to both
 calls when using a custom local terminal. The frontend enters raw mode,
@@ -105,9 +129,25 @@ propagates to the caller. When a worker failure ends the session,
 Explicit detach and normal exit are quiet, including errors from closing the
 other worker's IO during cleanup.
 
-### ShellResult
+#### start-shell
 
-`exit` holds the remote `ExecutionExit` on normal completion, including death by
-signal, or `#f` on explicit detach. `position` holds the absolute
-`ExecutionPosition` following the output written to the terminal. Use it as
-`resume:` on the next attachment to continue after the displayed output.
+```scheme def
+(def (start-shell (exec    : Exec)
+                  (program : :string := "/bin/sh")
+                  arguments: (arguments :  (List :string) := [])
+                  directory: (directory :? :string := #f)
+                  term: (term :? :string := (getenv "TERM" #f))
+                  tty: (path : :string := "/dev/tty")
+                  on-disconnect: (policy :~ (one-of stop detach) := 'stop))
+  => Execution)
+```
+
+`(start-shell exec [program] arguments: args directory: cwd term: term tty: path on-disconnect: policy)`
+returns an `Execution`. The program defaults to `/bin/sh`, and `arguments` excludes
+the program name. The client opens `tty` (default `/dev/tty`) on the client
+machine, reads its initial window dimensions, and closes it. Exec allocates
+the remote PTY. The terminal type defaults to the client's `TERM`.
+When present it overrides that one entry in the configured execution environment.
+Exec supplies the working directory and environment defaults. A lost attachment
+applies `on-disconnect`, which defaults to `stop`. Explicit detach preserves the
+execution with either policy.

@@ -1,0 +1,162 @@
+# Address parsing
+
+The parsers distinguish numeric addresses, host names and local paths.
+Parsing recognizes the notation without requiring a network lookup.
+
+Parsing an endpoint tells you how the user spelled the destination. A name
+such as `localhost` can remain a name until the caller asks the
+[resolver](resolver.md) for a concrete address.
+
+```scheme
+(import :std/net/address/parser)
+```
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`AddressParsers`](#addressparsers) | Maps address syntax names to procedures that parse a string into an `Address`. |
+| [`dns-host-rx`](#dns-host-rx) | Recognize a DNS host name during address parsing. |
+| [`ip4-address-rx`](#ip4-address-rx) | Recognize an IPv4 address during address parsing. |
+| [`ip6-compression-rx`](#ip6-compression-rx) | Recognize the compressed part of an IPv6 address during address parsing. |
+| [`ip6-group-rx`](#ip6-group-rx) | Recognize one group of an IPv6 address during address parsing. |
+| [`domain-table`](#domain-table) | Character classification table for domain names. |
+| [`parse-ip4-address`](#parse-ip4-address) | Parse a dotted decimal IPv4 literal into a four-byte vector. |
+| [`parse-ip6-address`](#parse-ip6-address) | Expand an IPv6 literal into sixteen address bytes, rejecting malformed forms. |
+| [`string->address`](#string-address) | Parse a canonical address. |
+| [`string->dns-address`](#string-dns-address) | Separate a DNS name from its port and build a `DNSAddress` without resolving the host. |
+| [`string->inet4-address`](#string-inet4-address) | Parse an IPv4 address and port into an Internet endpoint. |
+| [`string->inet6-address`](#string-inet6-address) | Parse an IPv6 endpoint, separating the host from its final port component. |
+| [`string->ip4-address`](#string-ip4-address) | Parse a numeric IPv4 literal and wrap the four octets in an `IP4Address`. |
+| [`string->ip6-address`](#string-ip6-address) | Parse a numeric IPv6 literal and wrap the sixteen octets in an `IP6Address`. |
+
+See also [Network addresses](../address.md).
+
+## Reference
+
+### Types and templates
+
+#### AddressParsers
+
+```scheme def
+(definstance AddressParsers (Table :string (Fn (:string) Address)))
+```
+
+Maps address syntax names to procedures that parse a string into an `Address`.
+
+### Constants
+
+#### dns-host-rx
+
+```scheme def
+dns-host-rx
+```
+
+Recognize a DNS host name during address parsing.
+
+#### ip4-address-rx
+
+```scheme def
+ip4-address-rx
+```
+
+Recognize an IPv4 address during address parsing.
+
+#### ip6-compression-rx
+
+```scheme def
+(def ip6-compression-rx (pregexp "::"))
+```
+
+Recognize the compressed part of an IPv6 address during address parsing.
+
+#### ip6-group-rx
+
+```scheme def
+(def ip6-group-rx (pregexp "^[0-9a-fA-F]{1,4}$"))
+```
+
+Recognize one group of an IPv6 address during address parsing.
+
+#### domain-table
+
+```scheme def
+domain-table
+```
+
+Character classification table for domain names.
+
+### Procedures
+
+#### parse-ip4-address
+
+```scheme def
+(def (parse-ip4-address (str : :string))
+  => :u8vector)
+```
+
+Parse a dotted decimal IPv4 literal into a four-byte vector.
+
+#### parse-ip6-address
+
+```scheme def
+(def (parse-ip6-address (str : :string))
+  => :u8vector)
+```
+
+Expand an IPv6 literal into sixteen address bytes, rejecting malformed forms.
+
+#### string->address
+
+```scheme def
+(def (string->address (addr : :string))
+  => Address)
+```
+
+See [`string->address`](../address.md#string-address) in the Network addresses reference.
+
+#### string->dns-address
+
+```scheme def
+(def (string->dns-address (addr : :string))
+  => DNSAddress)
+```
+
+Separate a DNS name from its port and build a `DNSAddress` without resolving the
+host.
+
+#### string->inet4-address
+
+```scheme def
+(def (string->inet4-address (addr : :string))
+  => InetAddress)
+```
+
+Parse an IPv4 address and port into an Internet endpoint.
+
+#### string->inet6-address
+
+```scheme def
+(def (string->inet6-address (addr : :string))
+  => InetAddress)
+```
+
+Parse an IPv6 endpoint, separating the host from its final port component.
+
+#### string->ip4-address
+
+```scheme def
+(def (string->ip4-address (addr : :string))
+  => IP4Address)
+```
+
+Parse a numeric IPv4 literal and wrap the four octets in an `IP4Address`.
+
+#### string->ip6-address
+
+```scheme def
+(def (string->ip6-address (addr : :string))
+  => IP6Address)
+```
+
+Parse a numeric IPv6 literal and wrap the sixteen octets in an `IP6Address`.

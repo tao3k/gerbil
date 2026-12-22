@@ -1,15 +1,19 @@
 # FS service actor
 
+## Overview
+
 `:std/ensemble/svc/sys/fs/service` owns filesystem roots and transfers through a
 single control actor. Stream I/O runs in Host-owned handler actors.
 
-## Exports
+The control actor keeps track of the roots and active transfers. This gives
+shutdown a place to find outstanding work, even if the request that began a
+transfer has already returned.
 
-| Export | Reference |
-| --- | --- |
-| `new-fs-params` | [Constructor](#new-fs-params) |
+```scheme
+(import :std/ensemble/svc/sys/fs/service)
+```
 
-## Ownership
+### Ownership
 
 Only the control actor changes the transfer list and admits mutations. A reserved
 upload blocks replacement uploads and deletion of its destination or ancestors.
@@ -24,9 +28,23 @@ transfer module under `/ensemble/svc/sys/fs`, with lifecycle at INFO, transfer a
 mutation detail at DEBUG, dispatch at VERBOSE, stream failures at WARN, and fatal
 service errors at ERROR. No message envelope, token, or payload is logged.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`new-fs-params`](#new-fs-params) | Build the supervised actor parameters for the file service. |
+
 ## Reference
 
-### new-fs-params
+### Procedures
+
+#### new-fs-params
+
+```scheme def
+(def (new-fs-params (config :? FSConfig := #f)
+                    directory: (directory : :string := (service-directory actor:/sys/fs)))
+  => ActorParams)
+```
 
 See the [public constructor](../fs.md#new-fs-params). A false config selects defaults.
 Root initialization precedes readiness. The supervisor owns registration and restart;

@@ -1,173 +1,155 @@
 # Zlib Encoding
 
+## Overview
+
 `:std/encoding/zlib` provides zlib and gzip compression, decompression, and
 persistent compressed I/O streams. It is available when Gerbil is built with zlib.
 
+Choose the container the other end expects. For a complete gzip payload, start
+with `compress-gz`. A persistent writer is useful when records arrive in
+batches and belong to one compressed stream.
+
+```scheme
+(import :std/encoding/zlib)
+```
+
+### Streaming and ownership
+
+The deflate constructors return a `Writer`. Use a checked cast to
+[`DeflateWriter`](#deflatewriter) to flush the same compressor between
+messages or batches.
+
+An explicit `flush` completes a zlib sync flush (`Z_SYNC_FLUSH`) and flushes
+the underlying writer if it implements [`BufferedWriter`](../io.md#bufferedwriter).
+The reader can then decode all preceding input while the stream stays open.
+Repeated flushes without new input add no further markers.
+
+With `flush: #t`, each nonempty write performs a sync flush. A downstream
+buffered writer can still hold the compressed bytes until an explicit
+`flush`. With the default `flush: #f`, the caller chooses when to flush.
+Both modes preserve the compression dictionary across messages. Consider
+compression side channels before mixing secrets and attacker-controlled
+input in one stream.
+
+A sync flush does not delimit a message. For length-prefixed messages, see
+[Message I/O](../io/msg.md#compression).
+
+### Closing a writer
+
+Closing the writer emits the final compressed bytes and checksum, flushes
+a buffered sink, closes the sink and releases the compressor and its buffer.
+The internal `DetachableBuffer` operation used by `compress` finishes the
+stream and releases the compressor while leaving the sink open.
+
+If finishing or flushing fails, the writer still attempts cleanup and
+propagates the original exception, including a raised `#f`. It suppresses
+errors from closing the sink. Close and detach are final even on failure.
+Repeating either operation has no effect. Any later write or flush raises
+`Closed`, including a write of zero bytes.
+
+Serialize access to a shared stream. A failed write or flush may already
+have published some output, so retrying it can duplicate data. The sink's
+methods must return or raise without escaping through a continuation.
+
 ## Exports
 
-| Export | Reference |
+| Binding | Purpose |
 | --- | --- |
-| `DeflateWriter` and generated interface bindings | [DeflateWriter](#deflatewriter) |
-| `open-deflate-writer` | [open-deflate-writer](#open-deflate-writer) |
-| `open-deflate-gz-writer` | [open-deflate-gz-writer](#open-deflate-gz-writer) |
-| `open-inflate-reader` | [open-inflate-reader](#open-inflate-reader) |
-| `compress` | [compress](#compress) |
-| `compress-gz` | [compress-gz](#compress-gz) |
-| `uncompress` | [uncompress](#uncompress) |
-
-## Stream Boundaries And Ownership
-
-The deflate constructors return actual `Writer` views, not `DeflateWriter` views.
-Existing `:- Writer` bindings remain valid. A checked `: DeflateWriter` cast of
-the returned view exposes `flush`; both views refer to the same compressor.
-
-Explicit flushing completes `Z_SYNC_FLUSH`, making all preceding input decodable
-without waiting for close. It preserves the dictionary and then flushes the
-underlying writer if that writer implements `BufferedWriter`. It does not finish,
-close, or reset the stream. Repeated flushes without new input succeed and do not
-append further markers once the preceding flush has completed.
-
-The existing `flush: #t` option sync-flushes each nonempty write. It does not
-separately flush a downstream `BufferedWriter`; use explicit `flush` for that.
-Empty writes remain no-ops. The default `flush: #f` allows callers to choose
-message or batch boundaries explicitly. Sharing a dictionary across messages
-also shares compression history; applications must consider compression side
-channels before mixing secrets and attacker-controlled input.
-
-Close retains `Z_FINISH`: it writes the final compressed bytes and checksum,
-flushes a buffered sink, closes the underlying writer, ends the compressor, and
-releases its foreign state and cached buffer. The wrapper becomes terminal before
-finishing starts. Even if finishing output or the buffered sink's flush raises,
-close attempts downstream close and releases the compressor's native state and
-buffer. The original finishing exception propagates unchanged, including raised
-`#f`; ordinary secondary cleanup exceptions do not replace it. Underlying close
-errors remain suppressed.
-The internal `DetachableBuffer` implementation instead finishes and releases the
-compressor without closing the sink, as used by `compress`.
-
-Both operations are idempotent after success or failure: repeated close/detach does
-not retry finalization, downstream close, or storage release. Flush and write
-(including empty writes) after close or detach raise `Closed`. Cleanup uses
-`unwind-protect!`: supplied writer calls must not escape their continuation.
-Continuation escape is outside this cleanup contract.
-
-These streams are not internally synchronized; callers must serialize write,
-flush, detach, and close. Write/flush compression and downstream I/O failures propagate.
-Flushing is not transactional and offers no rollback or retry guarantee after
-partially publishing output. Finalization failure is terminal, not an invitation
-to retry publication.
-
-## Implementation And Verification
-
-Checkpoint 0 repaired writer close/detach retirement on finalization failure.
-An eight-core incremental stdlib build passed, followed by all 13 cases in
-`./build.sh test -v 5 std/encoding/zlib-test.ss` and both modules in
-`./build.sh test std/io/msg/... std/ensemble/host/codec-test.ss`.
-The new case exercises eight combinations of close/detach, direct/buffered finishing
-failure, and symbol/false exceptions; it observes native release, cache return,
-ownership, terminal state and repeated retirement. Native `deflateEnd` failure and
-reporter failure are source-audited rather than fault-injected. IO methods now have
-an explicit nonescaping control-flow contract in `io/interface/base.ss`.
-The results below describe earlier compression/inflate increments, not additional
-Checkpoint 0 execution.
-
-The shared deflate loop continues with empty input when zlib fills the output
-buffer. Consuming all input alone does not establish sync-flush completion.
-Only `Z_BUF_ERROR` with no input remaining and no input/output progress is accepted
-as normal completion; other errors still raise. Output buffers have a minimum
-capacity of seven bytes, following zlib's requirement for more than six bytes of
-space to avoid repeatedly emitting sync markers with tiny buffers. Requested
-sizes are allocation hints, also subject to buffer-cache rounding.
-
-Caller audit (2026-09-18): the live callers are `compress` and the HTTP response
-writer in `net/http/server/request.ss`. Ordinary responses finish on close;
-streaming responses retain `flush: #t`. Their chunked sink already flushes its
-underlying buffered writer on each chunk. The historical ensemble caller under
-`src/v0.19-WIP` is not a live build target. No callers were migrated, and no actor
-remote routing was implemented.
-
-Verification used passing MCP balance and actual-source import expansion checks
-after each edit, followed by `GERBIL_BUILD_CORES=8 make stdlib`. The existing test
-runner worked without a tools rebuild. No full build, clean, or shared-tree
-`gxc -S` was used. Explicit interface exports avoid the checkout's known
-`interface-out` illegal-export expansion bug.
-
-This command passed all 13 cases:
-
-```sh
-./build.sh test -v 5 std/encoding/zlib-test.ss std/net/http/common/chunked-test.ss std/net/http/http-test.ss std/io/bio/writer-test.ss
-```
-
-The six zlib cases include the existing small/large zlib and gzip round trips,
-4,800 deterministic write/flush boundaries across both formats and buffer-size
-hints from zero to 32 KiB, constructor view/cast checks, decoding before close,
-complete sync markers, repeated no-input flushes, dictionary retention, automatic
-flush compatibility, downstream buffered publication, close, and detach ownership.
-The zlib FFI security scan reported no findings.
-
-The subsequent message-I/O integration repair corrected the inflate Reader loop:
-it drains pending decoded output before fetching more compressed input, does not
-confuse a consumed header/sync marker with EOF, and satisfies `need` or raises.
-Each retry consumes input, produces output, or fetches another bounded input chunk;
-no-progress with unconsumed input raises rather than spinning. No compressor or
-resource-lifecycle behavior was refactored.
-
-Four new zlib regression cases were run and failed before the repair; those plus
-two additional EOF/corruption cases pass after the fix. They cover independently
-fragmented transport and inflate buffers, zlib/gzip, positive minimum reads,
-repeated sync flushes, one-byte output
-reads, underlying errors, tolerant unfinished EOF and corrupt input. The message
-integration sweeps 15 transport/buffer combinations, including one-byte fragments,
-with an oversized skipped frame followed by two decoded serde messages.
-
-After sequential 8-core `make stdlib` and `make tools`, the following command passed
-**165 cases across 11 modules**, including 12 zlib and 21 message-I/O cases:
-
-```sh
-./build.sh test -v 5 std/io/msg/... std/io/bio/... std/encoding/zlib-test.ss std/serde/... std/actor/...
-```
-
-The final harness reported `OK`, and the security scans and whitespace checks
-passed. The earlier 13-case result above records the original deflate work;
-HTTP server compliance tests were not rerun for the inflate repair.
-
-A broader run additionally including `std/net/http/server/server-test.ss` failed
-on HTTP request validation and `100 Continue` tests (missing responses, unexpected
-statuses, and timeouts). Those request paths do not use compression. They were
-not repaired or baseline-rebuilt as part of this change, so the full HTTP wire
-suite is not claimed as passing.
+| [`DeflateWriter`](#deflatewriter) | Flush compressed output while keeping the stream open. |
+| [`compress`](#compress) | Compress a byte vector using zlib or gzip framing. |
+| [`compress-gz`](#compress-gz) | Compress a byte vector using gzip framing. |
+| [`open-deflate-gz-writer`](#open-deflate-gz-writer) | Write a gzip stream to an output sink. |
+| [`open-deflate-writer`](#open-deflate-writer) | Compress writes to a sink using zlib or gzip framing. |
+| [`open-inflate-reader`](#open-inflate-reader) | Read decompressed bytes from a zlib or gzip stream. |
+| [`uncompress`](#uncompress) | Decompress a zlib or gzip byte vector. |
 
 ## Reference
 
-### DeflateWriter
+### Types and templates
 
-An interface inheriting `Writer`, adding `(flush) => :void`. Inherited `write`
-and `close` retain the `Writer` contract. The public generated bindings include
-the interface constructor, predicates, checked conversion helpers, type metadata,
-and `DeflateWriter-write`, `DeflateWriter-close`, and `DeflateWriter-flush`.
-Use a checked cast of a deflate constructor's returned `Writer` to access it.
-Its flush, ownership, error, and synchronization semantics are described above.
+#### DeflateWriter
 
-### open-deflate-writer
+```scheme def
+(interface (DeflateWriter Writer)
+  (flush) => :void)
+```
 
-`(open-deflate-writer writer [buffer-size] gzip: #f compression: -1 flush: #f) => Writer`
+`DeflateWriter` extends [`Writer`](../io.md#writer) with `flush`. Call
+`DeflateWriter-flush` when a reader needs the bytes written so far and the
+writer will send more data on the same stream. See
+[Streaming and ownership](#streaming-and-ownership) for how this interacts
+with downstream buffering.
 
-Accepts a `Writer`-compatible sink. `buffer-size` is a nonnegative fixnum,
-defaulting to 32768. `gzip:` selects gzip instead of zlib framing. `compression:`
-is a zlib compression level (default -1; levels 0 through 9 are also supported).
-`flush:` selects automatic per-write sync flushing. Invalid native compression
-parameters raise a zlib error. The returned `Writer` is castable to `DeflateWriter`.
+### Implemented interfaces
 
-### open-deflate-gz-writer
+The inflate stream implements [`Reader`](../io.md#reader). The deflate stream
+implements [`Writer`](../io.md#writer) and `DeflateWriter`. Both implement
+[`Closer`](../io.md#closer). Close the writer to finish the compressed stream.
 
-`(open-deflate-gz-writer writer [buffer-size] compression: -1 flush: #f) => Writer`
+### Procedures
+
+#### compress
+
+```scheme def
+(def (compress (data : :u8vector)
+               gzip:        (gzip? : :boolean := #f)
+               compression: (compression : :fixnum := Z_DEFAULT_COMPRESSION))
+  => :u8vector)
+```
+
+Compresses a u8vector into a complete zlib stream, or gzip stream with `gzip: #t`.
+It finishes the compressor and returns an independently owned output u8vector.
+
+#### compress-gz
+
+```scheme def
+(def (compress-gz (data : :u8vector)
+                  compression: (compression : :fixnum := Z_DEFAULT_COMPRESSION))
+  => :u8vector)
+```
+
+Equivalent to `compress` with `gzip: #t`.
+
+#### open-deflate-gz-writer
+
+```scheme def
+(def (open-deflate-gz-writer (writer      : Writer)
+                             (buffer-size : :fixnum := default-buffer-size)
+                             compression: (compression : :fixnum := Z_DEFAULT_COMPRESSION)
+                             flush:       (flush?      : :boolean := #f))
+  => Writer)
+```
 
 Equivalent to `open-deflate-writer` with `gzip: #t`, including ownership and the
 checked `DeflateWriter` cast.
 
-### open-inflate-reader
+#### open-deflate-writer
 
-`(open-inflate-reader reader [buffer-size] strict: #f) => Reader`
+```scheme def
+(def (open-deflate-writer (writer      : Writer)
+                          (buffer-size : :fixnum := default-buffer-size)
+                          gzip:        (gzip?       : :boolean := #f)
+                          compression: (compression : :fixnum := Z_DEFAULT_COMPRESSION)
+                          flush:       (flush?      : :boolean := #f))
+  => Writer)
+```
+
+Accepts a `Writer`-compatible sink. `buffer-size` is a nonnegative fixnum
+that defaults to 32768. The buffer cache can round the size up, and the
+compressor reserves at least seven bytes for sync flushing. Use `gzip: #t`
+for gzip framing. The compression level defaults to -1 (zlib's default).
+Explicit levels range from 0 to 9.
+`flush:` selects automatic per-write sync flushing. Invalid native compression
+parameters raise a zlib error. The returned `Writer` is castable to `DeflateWriter`.
+
+#### open-inflate-reader
+
+```scheme def
+(def (open-inflate-reader (reader : Reader)
+                          (buffer-size : :fixnum := default-buffer-size)
+                          strict: (strict? : :boolean := #f))
+  => Reader)
+```
 
 Wraps a `Reader`-compatible source and automatically recognizes zlib or gzip
 framing. The default buffer size is 32768. Closing the wrapper closes the source
@@ -180,30 +162,17 @@ stream end before satisfying `need` raises premature end of input. Fragmented
 headers and flush markers do not cause false EOF, and pending decoded output is
 drained before source EOF is reported. Native and underlying read errors propagate.
 
-For compatibility, EOF is still tolerated without a complete trailer when the
-minimum read has been satisfied. Empty and header-only unfinished sources can
-therefore return zero with `need = 0`; this is not strict stream validation.
-Set `strict: #t` to require a complete compressed stream, including its trailer.
-Premature source EOF then raises even when `need` is zero. Upload receivers use
-this mode before publishing received files. Existing callers retain tolerant EOF
-behavior unless they opt in.
+By default the reader tolerates a missing trailer once it has satisfied
+the minimum read. Even an empty or header-only source can return zero with
+`need = 0`. Set `strict: #t` to require a complete stream, including its
+trailer. Premature source EOF then raises even when `need` is zero.
 
-### compress
+#### uncompress
 
-`(compress data gzip: #f compression: -1) => :u8vector`
-
-Compresses a u8vector into a complete zlib stream, or gzip stream with `gzip: #t`.
-It finishes the compressor and returns an independently owned output u8vector.
-
-### compress-gz
-
-`(compress-gz data compression: -1) => :u8vector`
-
-Equivalent to `compress` with `gzip: #t`.
-
-### uncompress
-
-`(uncompress data) => :u8vector`
+```scheme def
+(def (uncompress (data : :u8vector))
+  => :u8vector)
+```
 
 Decompresses zlib or gzip bytes into a u8vector. This reader-based convenience
 operation can return the available data from a sync-flushed, unfinished stream;

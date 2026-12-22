@@ -1,17 +1,14 @@
 ;;; -*- Gerbil -*-
-;;; © vyzo
-;;; kvstore ensemble service
-(import :std/actor
-        :clan/db/lmdb
+;;; © vyzo and Gerbil contributors
+(import :std/ensemble/host/supervisor/interface
+        (only-in :std/ensemble/server/config service-directory)
+        ./proto
         ./server)
-(export main)
+(export new-kvstore-params)
 
-(def (main (path #f))
-  (let* ((path
-          (if path
-            (path-expand path)
-            (path-expand
-             (path-expand "kvstore.db"
-                          (ensemble-server-path (actor-server-identifier))))))
-         (env (lmdb-open path)))
-    (thread-join! (spawn/name 'kvstore run env))))
+(def (new-kvstore-params (config #f)
+                         directory: (directory : :string := (service-directory proto:/app/kvstore)))
+  => ActorParams
+  (let (path (path-expand directory))
+    (ActorParams name: proto:/app/kvstore
+                 run: (lambda (ready) (run-store ready path)))))

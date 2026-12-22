@@ -1,7 +1,19 @@
 # Internal Network Workers
 
+## Overview
+
 `thread.ss` is an implementation-only module. Neither the public network interface
 nor its facade exports its helpers, marker or result wrapper.
+
+Follow `spawn-network-thread` and `network-thread-join!` together when
+investigating a worker failure. The first establishes the worker's context and
+the second reports its outcome to the owner.
+
+```scheme
+(import :std/ensemble/network/thread)
+```
+
+### Worker lifetime
 
 `spawn-network-thread(name, thunk)` starts a named actor with a non-inherited
 thread-local marker. The marker remains set during cleanup. Application children
@@ -38,17 +50,60 @@ proves termination. They retain the first failure while joining remaining worker
 without swallowing a join-operation failure or confusing a worker's `Timeout`
 with an incomplete join. `connection-shutdown!` still suppresses only the exact
 stored parent-close failure, retaining distinct cleanup failures including `#f`.
-Tests that inspect thread state must not equate normal termination with success.
+A normally terminated thread can therefore carry a worker failure.
 
-`thread-test.ss` covers ordinary results and returned exceptions, original raised
-object identity and `#f`, dynamic cleanup before completion, marker retention,
-relative/absolute/polling/omitted timeout semantics and worker-raised native timeout
-identity. Logger behavior is source-reviewed; the test does not mutate the shared
-global logging configuration or assert asynchronous sink delivery.
+## Exports
 
-After the main process rebuilds stdlib, run:
+| Binding | Purpose |
+| --- | --- |
+| [`NetworkThreadError`](#networkthreaderror) | Preserve the exception raised by a worker. |
+| [`network-thread-key`](#network-thread-key) | Mark a network-owned thread. |
+| [`network-thread-join!`](#network-thread-join) | Wait for the worker result. |
+| [`spawn-network-thread`](#spawn-network-thread) | Start a named network worker. |
 
-```sh
-./build.sh test std/ensemble/network/thread-test.ss
-./build.sh test std/ensemble/network/...
+## Reference
+
+### Types and templates
+
+#### NetworkThreadError
+
+```scheme def
+(defclass NetworkThreadError
+  ((exception : :t))
+  final: #t)
 ```
+
+Preserve the exception raised by a worker.
+
+### Constants
+
+#### network-thread-key
+
+```scheme def
+(def network-thread-key (gensym 'network-worker))
+```
+
+Mark a network-owned thread.
+
+### Procedures
+
+#### network-thread-join!
+
+```scheme def
+(def (network-thread-join! (thread        : :thread)
+                           (timeout       : :t := absent-obj)
+                           (timeout-value : :t := absent-obj))
+  => :t)
+```
+
+Wait for the worker result.
+
+#### spawn-network-thread
+
+```scheme def
+(def (spawn-network-thread (name  : :symbol)
+                           (thunk : (Fn () :t)))
+  => :thread)
+```
+
+Start a named network worker.

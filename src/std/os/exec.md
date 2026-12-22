@@ -1,21 +1,20 @@
 # Process replacement
 
+## Overview
+
 `:std/os/exec` exposes the vector forms of the POSIX exec family. A successful
 call replaces the entire process, retaining its PID, and never returns. A failed
 call raises `OSError` with the native errno.
 
-## Exports
+Use `execvp` to find a command on the search path and `execv` when you already
+know the executable path. To resume the caller after the command finishes,
+[launch a child process](process.md).
 
-| Export | Reference |
-| --- | --- |
-| `execv` | [Inherited environment](#execv) |
-| `execve` | [Explicit environment](#execve) |
-| `execvp` | [PATH lookup](#execvp) |
-| `execvpe` (Linux) | [PATH lookup with explicit environment](#execvpe) |
-| `fexecve` (Linux) | [Executable descriptor](#fexecve) |
-| `dup2` | [Descriptor redirection](#dup2) |
+```scheme
+(import :std/os/exec)
+```
 
-## Ownership
+### Ownership
 
 These are raw process operations. The caller must finish application cleanup
 before replacement. All other threads disappear on success. File descriptors
@@ -36,34 +35,28 @@ descriptor, without including argument or environment contents.
 (execve "/bin/sh" '("sh" "-c" "echo hello") '("PATH=/usr/bin:/bin"))
 ```
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`dup2`](#dup2) | Duplicate a file descriptor onto a specified descriptor number. |
+| [`execv`](#execv) | Replace the process using the inherited environment. |
+| [`execve`](#execve) | Replace the process with an explicit environment. |
+| [`execvp`](#execvp) | Search `PATH` for the executable and inherit the environment. |
+| [`execvpe`](#execvpe) | Search `PATH` and supply an explicit environment on Linux. |
+| [`fexecve`](#fexecve) | Execute a file by descriptor on Linux. |
+
 ## Reference
 
-### execv
+### Procedures
 
-`(execv path argv)` replaces the process using the executable path and inherited
-native environment. It does not search PATH.
+#### dup2
 
-### execve
-
-`(execve path argv envp)` uses an explicit executable path and environment.
-
-### execvp
-
-`(execvp file argv)` searches the calling process's PATH when `file` has no slash,
-using the inherited environment and libc's execvp behavior.
-
-### execvpe
-
-`(execvpe file argv envp)` supplies the new environment but searches the **calling
-process's** PATH, not PATH in `envp`. Available on Linux.
-
-### fexecve
-
-`(fexecve fd argv envp)` executes the file referred to by an open descriptor.
-Available on Linux. A close-on-exec descriptor works for binary executables;
-interpreter scripts can fail because their interpreter needs the descriptor.
-
-### dup2
+```scheme def
+(def (dup2 (fd     : :fixnum)
+           (target : :fixnum))
+  => :void)
+```
 
 `(dup2 fd target)` makes the descriptor `target` refer to the same open file as
 `fd`, closing what it referred to before. The duplicate has no close-on-exec
@@ -77,3 +70,55 @@ zero or raising `OSError`. `file-accessible?(path, mode)` uses POSIX `access` wi
 guarantee a subsequent operation succeeds. `open-file-device` accepts
 `noatime: #f` to omit Linux O_NOATIME when opening files/directories owned by
 another user. The default remains true; other platforms ignore the option.
+
+#### execv
+
+```scheme def
+(def (execv (path : :string)
+            (argv : (List :string)))
+  => :void)
+```
+
+`(execv path argv)` replaces the process using the executable path and inherited
+native environment. It does not search PATH.
+
+#### execve
+
+```scheme def
+(def (execve (path : :string)
+             (argv : (List :string))
+             (envp : (List :string)))
+  => :void)
+```
+
+`(execve path argv envp)` uses an explicit executable path and environment.
+
+#### execvp
+
+```scheme def
+(def (execvp (file : :string)
+             (argv : (List :string)))
+  => :void)
+```
+
+`(execvp file argv)` searches the calling process's PATH when `file` has no slash,
+using the inherited environment and libc's execvp behavior.
+
+#### execvpe
+
+```scheme def
+(def (execvpe (file : :string) (argv : (List :string)) (envp : (List :string))) => :void)
+```
+
+`(execvpe file argv envp)` supplies the new environment but searches the **calling
+process's** PATH, not PATH in `envp`. Available on Linux.
+
+#### fexecve
+
+```scheme def
+(def (fexecve (fd : :fixnum) (argv : (List :string)) (envp : (List :string))) => :void)
+```
+
+`(fexecve fd argv envp)` executes the file referred to by an open descriptor.
+Available on Linux. A close-on-exec descriptor works for binary executables;
+interpreter scripts can fail because their interpreter needs the descriptor.

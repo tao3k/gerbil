@@ -1,22 +1,20 @@
 # Filesystem service
 
+## Overview
+
 `:std/ensemble/svc/sys/fs` provides named filesystem roots and capability-authorized
 one-shot uploads and downloads. The Server starts it with `new-fs-params`; callers
 use the borrowed `FS` facade returned by `new-fs-client`.
 
-## Exports
+A client addresses a file by its configured root and a path within that root.
+The same client code can work with different directory layouts on two Servers
+that publish the same root names.
 
-| Export | Reference |
-| --- | --- |
-| `FS` and generated interface bindings | [Client operations](fs/interface.md#fs) |
-| `FSRootConfig`, `FSConfig` | [Configuration](fs/interface.md#fsconfig) |
-| `FSRoot`, `FSEntry`, `FSDownload`, `FSStatus` | [Result records](fs/interface.md#fsroot) |
-| `actor:/sys/fs`, `proto:/sys/fs` | [Names](fs/interface.md#names) |
-| `fs-limit?`, `fs-ttl?` | [Configuration contracts](fs/interface.md#configuration-contracts) |
-| `new-fs-client` | [Client](#new-fs-client) |
-| `new-fs-params` | [Service entry](#new-fs-params) |
+```scheme
+(import :std/ensemble/svc/sys/fs)
+```
 
-## Roots and shared storage
+### Roots and shared storage
 
 The default writable root is `share`, backed by `<server-home>/share/` through
 [`server-share-path`](../../server/config.md#server-share-path). Provisioning creates
@@ -43,7 +41,7 @@ concurrent OS namespace changes. Other services sharing a root must coordinate
 mutation of its directories and files. FS reservations coordinate FS uploads and
 FS mutation requests only. No new filesystem FFI or core changes are introduced.
 
-## Uploads, downloads, and limits
+### Uploads, downloads, and limits
 
 `put-file` reserves a destination and returns a `DataTransfer`. Pass that ticket and
 a source Reader to [`send-data!`](../proto/data.md#send-data). Reception is incremental,
@@ -72,7 +70,7 @@ fixnum. Directory enumeration stops with an explicit error when its limit is exc
 without silently truncating the result. Each transfer's grant expiry also bounds its
 accepted stream. No automatic retry, range/resume, or directory archive is provided.
 
-## Lifecycle and logging
+### Lifecycle and logging
 
 The Server adds Logger as a prerequisite. Readiness follows root initialization.
 The service uses typed actor messages, `defcall-actor`, actor-control status/shutdown,
@@ -94,18 +92,42 @@ failures at WARN, and fatal service errors at ERROR. Exception fields use `excep
 No capability tokens or file contents are logged. This is a source logger integrated
 with the Logger service's sinks, not an independently owned log file.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`FS`](fs/interface.md#fs) | Manage files under named Server roots. |
+| [`FSRoot`](fs/interface.md#fsroot), [`FSEntry`](fs/interface.md#fsentry), [`FSDownload`](fs/interface.md#fsdownload), [`FSStatus`](fs/interface.md#fsstatus) | Inspect roots, directory entries, download tickets and service status. |
+| [`FSRootConfig`](fs/interface.md#fsrootconfig), [`FSConfig`](fs/interface.md#fsconfig) | Configure shared roots and transfer limits. |
+| [`actor:/sys/fs`](fs/interface.md#names), [`proto:/sys/fs`](fs/interface.md#names) | Identify the file service actor and its request protocol. |
+| [`fs-limit?`](fs/interface.md#configuration-contracts), [`fs-ttl?`](fs/interface.md#configuration-contracts) | Check transfer limits and ticket lifetimes. |
+| [`new-fs-client`](#new-fs-client) | Create a client for the file service. |
+| [`new-fs-params`](#new-fs-params) | Build the supervised actor parameters for the file service. |
+
 ## Reference
 
-### new-fs-client
+### Procedures
 
-`(new-fs-client peer timeout: default-reply-timeout) => FS` constructs a borrowed
+#### new-fs-client
+
+```scheme def
+(def (new-fs-client (peer : Peer)
+                    timeout: (timeout : :real := default-reply-timeout))
+  => FS)
+```
+
+`new-fs-client` constructs a borrowed
 actor facade. A Handle uses the current ActorHost and ordinary capability checks.
 The timeout applies to control RPCs; transfer deadlines come from their tickets.
 The facade owns no service or storage resources.
 
-### new-fs-params
+#### new-fs-params
 
-`(new-fs-params [config] directory: (service-directory actor:/sys/fs)) => ActorParams`
+```scheme def
+(def (new-fs-params (config :? FSConfig := #f)
+                    directory: (directory : :string := (service-directory actor:/sys/fs)))
+  => ActorParams)
+```
 
 Returns the supervised actor specification for `/sys/fs/v0`. A missing or false
 config uses FSConfig defaults, so this constructor can be supplied directly to the

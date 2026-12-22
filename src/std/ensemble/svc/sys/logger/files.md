@@ -1,19 +1,20 @@
 # Logger file access
 
+## Overview
+
 `:std/ensemble/svc/sys/logger/files` is the Logger service's internal file capability.
 The standard file sink delegates logging and lifecycle to `:std/log/rotate` and
 adds inventory and finite file snapshots. It does not add a logging worker.
 
-## Exports
+A snapshot gives a download a definite end even when the application keeps
+writing. For an ongoing feed of new records, use the [streaming
+service](stream.md).
 
-| Export | Reference |
-| --- | --- |
-| `LogFiles` and generated interface bindings | [LogFiles](#logfiles) |
-| `ActiveLogFile`, `new-application-log-files`, `follow-log-file!` | [Following a file](#following-a-file) |
-| `LogSource` and generated class bindings | [LogSource](#logsource) |
-| `new-logger-file-sink` | [File sink constructor](#new-logger-file-sink) |
+```scheme
+(import :std/ensemble/svc/sys/logger/files)
+```
 
-## Snapshot and compression ordering
+### Snapshot and compression ordering
 
 Inventory includes the configured basename and archive names with its `~` prefix.
 Only regular files are listed. Opens reject paths outside that name family and
@@ -33,9 +34,26 @@ unlink, and later active-file appends cannot change that byte range under the ro
 sink's append-and-rename behavior. External truncation or rewriting of managed files
 is outside that guarantee. Bytes still buffered by the writer are not included.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`LogFiles`](#logfiles) | List and open log files. |
+| [`LogSource`](#logsource) | Describe a source of log data. |
+| [`ActiveLogFile`](#following-a-file), [`new-application-log-files`](#following-a-file), [`follow-log-file!`](#following-a-file) | Track a live file and follow newly written records. |
+| [`new-logger-file-sink`](#new-logger-file-sink) | Create a rotating file sink. |
+
 ## Reference
 
-### LogFiles
+### Types and templates
+
+#### LogFiles
+
+```scheme def
+(interface LogFiles
+  (list-logs) => List
+  (open-log (name : :string)) => LogSource)
+```
 
 | Method | Result | Ownership |
 | --- | --- | --- |
@@ -47,22 +65,34 @@ is outside that guarantee. Bytes still buffered by the writer are not included.
 the service converts request errors to actor replies. The standard file sink also
 implements Logger and LogSink separately so all three views are available.
 
-### LogSource
+#### LogSource
+
+```scheme def
+(defclass LogSource
+  ((reader      :  Reader)
+   (size        :  :integer)
+   (compression :~ (one-of none gzip)))
+  final: #t)
+```
 
 Internal record containing `reader : Reader`, captured `size : :integer`, and
 `compression` (`none` or `gzip`). The Reader exposes original file bytes. This live
 resource is not serializable and never appears in an actor reply.
 
-### new-logger-file-sink
+#### Following a file
 
-`(new-logger-file-sink name options events) => LogSink` takes a string sink name,
-`LogFileConfig`, and its caller-owned lifecycle Channel. Paths are expanded during
-construction, which the service performs in its own working directory. The returned
-sink is unstarted. The system logger starts/stops it through normal ordered dispatch;
-file access remains available after the sink has stopped.
-
-
-### Following a file
+```scheme def
+(interface ActiveLogFile
+  (active-path (name : :string)) => :string)
+(def (follow-log-file! (path   : :string)
+                       (lines  : :fixnum)
+                       (writer : BufferedWriter)
+                       (cancel : Channel))
+  => :void)
+(def (new-application-log-files (directory : :string)
+                                (file      : :string))
+  => LogFiles)
+```
 
 `new-application-log-files(directory, basename)` exposes files written by a
 separate worker. Register the view with `call-with-application-log-files`.
@@ -75,3 +105,20 @@ to the requested starting line. A zero count waits for new bytes. While
 idle it checks the directory entry every quarter second, drains the old file
 through rotation and resumes at the beginning of the replacement. Closing
 the cancellation channel wakes an idle follower. The caller owns the writer.
+
+### Procedures
+
+#### new-logger-file-sink
+
+```scheme def
+(def (new-logger-file-sink (name    : :string)
+                           (options : LogFileConfig)
+                           (events  : Channel))
+  => LogSink)
+```
+
+`new-logger-file-sink` takes a string sink name,
+`LogFileConfig`, and its caller-owned lifecycle Channel. Paths are expanded during
+construction, which the service performs in its own working directory. The returned
+sink is unstarted. The system logger starts/stops it through normal ordered dispatch;
+file access remains available after the sink has stopped.

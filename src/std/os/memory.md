@@ -1,17 +1,21 @@
 # Available Memory
 
+## Overview
+
 `:std/os/memory` reports a byte-count snapshot for resource planning on Linux,
 Darwin/macOS, FreeBSD, OpenBSD, NetBSD and DragonFly BSD. It contains no
 application-specific budget policy. Native VM statistics are platform-specific
 estimates, not a universal equivalent of Linux's `MemAvailable`.
 
-## Exports
+For example, sample available memory before choosing a batch size and leave
+room for other processes. The value can change between sampling and
+allocation.
 
-| Export | Description |
-| --- | --- |
-| [`available-memory`](#available-memory) | Platform available-memory estimate; includes visible Linux cgroup headroom. |
+```scheme
+(import :std/os/memory)
+```
 
-## Linux
+### Linux
 
 On Linux, detection reads `MemAvailable` from `/proc/meminfo`, not `MemTotal` or
 `MemFree`. Kernel `kB` values are converted to bytes using 1024. It then reads
@@ -43,7 +47,7 @@ requiring a known budget must obtain one from their deployment configuration.
 Likewise, memory reservations, resource-limit policies and hard RSS enforcement
 are outside this API.
 
-## Darwin And BSD
+### Darwin And BSD
 
 The native backend queries Mach or `sysctl`, without running shell commands or
 parsing localized utility output. Native dispatch uses the C target's predefined
@@ -87,36 +91,8 @@ Zero is a successful result. ABI-short responses and invalid counters produce
 Mach return codes are not errno values. Other platforms report `ENOSYS`.
 The Scheme wrapper retries `EINTR` and raises `OSError` for native failures.
 
-## Platform QA
+### Platform counters
 
-The Darwin/BSD implementations were checked against upstream headers and source,
-but **have not been compiled or executed on their native platforms**. The eight-core
-stdlib/tools build and OS/Host regression tests passed on 64-bit Linux on
-2026-09-19, including compilation of the shim's unsupported-platform branch and
-its Scheme error-path smoke test. That does not compile the Darwin/BSD C branches
-or validate their native ABI. MCP source expansion checks do not compile embedded C.
-
-Before release, build on each supported platform and run:
-
-```sh
-./build.sh test -v 5 std/os/memory-native-test.ss std/os/memory-test.ss
-```
-
-The native smoke case exercises both the native wrapper and public dispatch on
-Darwin/BSD. On Linux it checks that the native-only wrapper raises an OS error;
-the public Linux path remains covered by procfs/cgroup fixtures. The fixture module
-and suite in `memory-test.ss` are guarded by `(cond-expand (linux ...))` and are
-not loaded on other platforms.
-
-QA should also compare repeated results with the corresponding kernel counters,
-allowing for sampling races; verify 4 KiB and 16 KiB Darwin page-size systems;
-exercise memory pressure, jail/process limits and restricted `sysctl` access;
-and monitor Mach port-right counts across repeated successful and failed calls.
-Validate the headers/returned ABI on the oldest supported OS release as well as
-current releases. Native arithmetic is 64-bit, but 32-bit Scheme FFI conversion
-still needs execution coverage. The smoke test is not a pressure/ABI fault test.
-
-Implementation references:
 
 - [Darwin VM statistics](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/vm_statistics.h)
 - [FreeBSD VM counters](https://github.com/freebsd/freebsd-src/blob/main/sys/vm/vm_meter.c)
@@ -124,11 +100,22 @@ Implementation references:
 - [NetBSD UVM statistics](https://github.com/NetBSD/src/blob/trunk/sys/uvm/uvm_extern.h)
 - [DragonFly VM statistics](https://github.com/DragonFlyBSD/DragonFlyBSD/blob/master/sys/sys/vmmeter.h)
 
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`available-memory`](#available-memory-1) | Platform available-memory estimate; includes visible Linux cgroup headroom. |
+
 ## Reference
 
-### available-memory
+### Procedures
 
-`(available-memory) => :integer`
+#### available-memory
+
+```scheme def
+(def (available-memory)
+  => :integer)
+```
 
 Return a nonnegative exact byte count, possibly zero. Every call probes anew;
 callers may retain a snapshot for their own configuration lifetime. Unsupported

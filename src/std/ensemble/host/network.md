@@ -3,13 +3,13 @@
 `:std/ensemble/host/network` implements borrowed network/connection metadata and
 application-owned stream access. These constructors are internal to Host.
 
-## Exports
+An application can finish using a stream while the underlying connection
+continues serving other streams. Keep cleanup scoped to the resource the
+application actually opened.
 
-| Export | Description |
-| --- | --- |
-| [new-network-facade](#new-network-facade) | Read-only Network facade over the owning backend. |
-| [new-connection-facade](#new-connection-facade) | Borrowed connection metadata with a narrow Network return path. |
-| [new-stream-facade](#new-stream-facade) | Application-owned Stream I/O and stream-local cleanup. |
+```scheme
+(import :std/ensemble/host/network)
+```
 
 The wrappers implement only the corresponding public interfaces and declared bases.
 Stream registers Closer and NetworkTimeout before its own methods in one grouped
@@ -30,28 +30,49 @@ contracts. Stream/reader close aborts only that stream; writer close drains and 
 FIN. The backend's monitor notifications, rather than wrapper retention or finalizers,
 release Host's live-stream interest. See [NetworkControl](interface.md#networkcontrol).
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`new-connection-facade`](#new-connection-facade) | Borrowed connection metadata with a narrow Network return path. |
+| [`new-network-facade`](#new-network-facade) | Read-only Network facade over the owning backend. |
+| [`new-stream-facade`](#new-stream-facade) | Application-owned Stream I/O and stream-local cleanup. |
+
 ## Reference
 
-### new-network-facade
+### Procedures
 
-`(new-network-facade backend) -> Network`
+#### new-connection-facade
+
+```scheme def
+(def (new-connection-facade (backend : Connection)
+                            (network : public/Network))
+  => public/Connection)
+```
+
+Wrap an owning Connection with its supplied read-only Network facade. Exposes local
+and peer endpoints, peer DID, direction and last installed expiration. No connection
+close, timeout mutation or direct stream opening is exposed.
+
+#### new-network-facade
+
+```scheme def
+(def (new-network-facade (backend : Network))
+  => public/Network)
+```
 
 Wrap an owning backend Network with host, peers, connections, streams and listening queries. Stream snapshots are
 plain readable metadata and retain no IO or control authority.
 Returned connections carry this same read-only facade, never the backend Network or
 the Host's control object. There is no listener mutation or global close method.
 
-### new-connection-facade
+#### new-stream-facade
 
-`(new-connection-facade backend network) -> Connection`
-
-Wrap an owning Connection with its supplied read-only Network facade. Exposes local
-and peer endpoints, peer DID, direction and last installed expiration. No connection
-close, timeout mutation or direct stream opening is exposed.
-
-### new-stream-facade
-
-`(new-stream-facade backend network) -> Stream`
+```scheme def
+(def (new-stream-facade (backend : Stream)
+                        (network : public/Network))
+  => public/Stream)
+```
 
 Wrap an application-owned backend Stream, constructing its Connection facade with
 `network`. Exposes stream metadata, Reader/Writer, input/output timeout setters and

@@ -111,3 +111,19 @@
 
 (def (macro-expand-expr expr)
   (macro-expand expr core-expand-expression))
+
+;; Documentation
+;; (@doc id) shows the section of the docs about the binding of id. The browser REPL has
+;; its own, which gets the index from the site; see gerbil/js/repl.ss.
+(cond-expand
+  (,(compilation-target? C)
+   (import ./interactive/doc)
+
+   (defsyntax (@doc stx)
+     (syntax-case stx ()
+       ((_ id)
+        (identifier? #'id)
+        (let (binding (resolve-identifier #'id))
+          (with-syntax ((full-id (and binding (symbol->string (binding-id binding)))))
+            #'(show-documentation full-id 'id)))))))
+  (else))

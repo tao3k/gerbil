@@ -1,16 +1,20 @@
 # Host Publisher Actor
 
+## Overview
+
 `:std/ensemble/host/publisher/publisher` implements the private publisher owned by Host.
 Its single mailbox owner serializes desired announcements, registry membership and
 bootstrap route updates, and schedules registration RPCs in owned subactors.
 
-## Exports
+A configuration change can arrive while a publication is in progress. The
+publisher keeps the desired state together so that subsequent work uses the
+latest announcement and set of registries.
 
-| Export | Description |
-| --- | --- |
-| [`new-publisher`](#new-publisher) | Internal publisher constructor used by Host. |
+```scheme
+(import :std/ensemble/host/publisher/publisher)
+```
 
-## Logging
+### Logging
 
 The `/ensemble/host/publisher` logger emits DEBUG events for startup/shutdown,
 announcement and registry updates, snapshot refreshes, publication attempts and receipts,
@@ -19,14 +23,14 @@ issuance/expiry and next due time where relevant. Announcement updates log addre
 alias counts rather than registration payloads. Recoverable transport/storage timeouts
 stay at DEBUG; unexpected owner or cleanup failures use ERROR.
 
-## Publication And Ordering
+### Publication And Ordering
 
 Startup creates a finite registration from explicit addresses and aliases and persists
 it through the normal AddressBook dynamic update before sending it to targets. Every
 target in a cycle receives the same semantic snapshot. Regular refresh uses the
 [configured jittered interval](interface.md#publisherconfig); startup and content changes
-are prompt, subject to issuance ordering. Startup fanout is immediate in this increment;
-the steady-state capacity estimate excludes coordinated startup/reconnect bursts.
+are prompt, subject to issuance ordering. Startup sends to all targets
+immediately. Allow for bursts when publishers start or reconnect together.
 
 Each active attempt is a `spawn-host-thread` actor using the existing `->>>` RPC
 helper. That helper owns correlation and the reply wait; the publisher owner remains
@@ -63,7 +67,7 @@ issuance until real wall time exceeds the retained timestamp; it never fabricate
 future issuance. Local retained state and same-second conflicts enforce the same rule.
 Ordinary wall-clock adjustments can shorten or lengthen waits.
 
-## Lifetime
+### Lifetime
 
 Host starts the actor through `spawn-host-thread` after its listeners are bound. The
 publisher's actor state inherits Host bindings without changing the construction
@@ -80,11 +84,28 @@ actor sends a one-way control message and joins the owner before Network/borrowe
 cleanup. A timeout while storage is busy does not authorize releasing its resources.
 Host close from a publisher-owned thread is rejected before Host state changes.
 
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`new-publisher`](#new-publisher) | Internal publisher constructor used by Host. |
+
 ## Reference
 
-### new-publisher
+### Procedures
 
-`(new-publisher book config addresses aliases registries) -> Publisher` validates a
+#### new-publisher
+
+```scheme def
+(def (new-publisher (book       : AddressBook)
+                    (config     : PublisherConfig)
+                    (addresses  : List)
+                    (aliases    : List)
+                    (registries : List))
+  => Publisher)
+```
+
+`new-publisher` validates a
 settings snapshot and desired static template against the book, admits target Handles
 using their static routes, registers the publisher alias, and returns a tagged ready
 result to Host. `book` is borrowed; publisher shutdown does not close it. Host catches

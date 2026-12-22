@@ -6,7 +6,7 @@ protocol rules. Mermaid-capable Markdown viewers, including GitHub, render them 
 sequence diagrams.
 Each section also links to a rendered PNG that can be opened directly in an image
 viewer such as Emacs, without a browser or Mermaid support. The Mermaid blocks
-remain the editable source; [rendering instructions](diagrams/README.md) describe
+remain the editable source; [rendering instructions](diagrams/README.txt) describe
 how to refresh the images.
 
 - [Opening a connection](#opening-a-connection)

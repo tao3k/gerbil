@@ -1,17 +1,20 @@
 # Host Envelope Codec
 
+## Overview
+
 Import `:std/ensemble/host/codec` for the internal actor-frame codec. It is not
 re-exported by the public Host facade. The caller supplies reusable MessageWriter
 and MessageReader controllers; the codec neither constructs nor closes them.
 
-## Exports
+The same controllers can handle a sequence of envelopes. The caller manages
+the stream lifetime and invokes the codec once per message, so a connection
+can outlive any individual exchange.
 
-| Export | Description |
-| --- | --- |
-| [`encode-envelope-frame!`](#encode-envelope-frame) | Prepare and sign one unpublished envelope in an empty MessageWriter. |
-| [`decode-envelope-frame`](#decode-envelope-frame) | Advance a MessageReader, verify its original buffered bytes, then decode. |
+```scheme
+(import :std/ensemble/host/codec)
+```
 
-## Wire Representation And Scratch Space
+### Wire Representation And Scratch Space
 
 ```text
 [u32 big-endian payload length][64-byte detached signature][marshaled envelope B]
@@ -51,7 +54,7 @@ custom serialization callbacks. Nonces, serde contexts, decoded
 objects and native crypto state may still allocate. This avoids redundant framing
 buffers and full-payload copies, not all allocation or arbitrary graph heap growth.
 
-## Ownership And Publication
+### Ownership And Publication
 
 Each caller must exclusively serialize operations on its controllers and borrowed
 storage. The encoder requires an empty MessageWriter. Source resolution,
@@ -76,7 +79,7 @@ within the portable ceiling remain skippable; hard-ceiling violations, truncatio
 and underlying input failures invalidate the MessageReader and require retirement.
 The codec does not close streams, send errors, refresh idle activity or deduplicate.
 
-## Verification Boundary
+### Verification Boundary
 
 Endpoint canonicality is enforced by the codec's structural admission check on
 both encoding and decoding. This validates identity strings without rewriting
@@ -116,27 +119,24 @@ guarantee; the same valid unexpired frame can be decoded repeatedly.
 publication/dispatch. Neither the configured frame size nor this codec bounds the
 decoded graph's total heap footprint or serialization traversal work.
 
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`decode-envelope-frame`](#decode-envelope-frame) | Advance a MessageReader, verify its original buffered bytes, then decode. |
+| [`encode-envelope-frame!`](#encode-envelope-frame) | Prepare and sign one unpublished envelope in an empty MessageWriter. |
+
 ## Reference
 
-### encode-envelope-frame!
+### Procedures
 
-```scheme
-(encode-envelope-frame! messages envelope key [now]) => void
-```
+#### decode-envelope-frame
 
-`messages` is an empty MessageWriter, `envelope` a prepared Envelope, and `key` an
-Ed25519 PrivKey. Optional `now` is an integer Unix timestamp, defaulting to current
-Unix seconds. Prepares the frame in caller-owned storage without publishing.
-
-Nonempty output or a wrong key algorithm raises `ContractViolation`. Invalid
-prepared fields or expired envelopes raise `IOError`; writes exceeding the
-controller limit raise `MessageSizeError`. Serialization, randomness and crypto
-exceptions propagate. Controller construction/size checks are not repeated here.
-
-### decode-envelope-frame
-
-```scheme
-(decode-envelope-frame messages key [now]) => Envelope or EOF
+```scheme def
+(def (decode-envelope-frame (messages : MessageReader)
+                           (key      : PubKey)
+                           (now      : :integer := (current-time-seconds)))
+  => :t)
 ```
 
 `messages` is a MessageReader ready to advance, `key` the authenticated peer's
@@ -148,3 +148,22 @@ A wrong key algorithm raises `ContractViolation`. Controller size/truncation err
 propagate. Invalid signatures, short actor payloads, trailing bytes and invalid
 wire envelope structure raise `IOError`; deserialization/type-contract and crypto
 failures propagate unchanged. The caller retains skip/recovery and close ownership.
+
+#### encode-envelope-frame!
+
+```scheme def
+(def (encode-envelope-frame! (messages : MessageWriter)
+                            (envelope : Envelope)
+                            (key      : PrivKey)
+                            (now      : :integer := (current-time-seconds)))
+  => :void)
+```
+
+`messages` is an empty MessageWriter, `envelope` a prepared Envelope, and `key` an
+Ed25519 PrivKey. Optional `now` is an integer Unix timestamp, defaulting to current
+Unix seconds. Prepares the frame in caller-owned storage without publishing.
+
+Nonempty output or a wrong key algorithm raises `ContractViolation`. Invalid
+prepared fields or expired envelopes raise `IOError`; writes exceeding the
+controller limit raise `MessageSizeError`. Serialization, randomness and crypto
+exceptions propagate. Controller construction/size checks are not repeated here.

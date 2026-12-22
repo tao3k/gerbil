@@ -1,4 +1,4 @@
-# gxensemble command reference
+# gxensemble — Ensemble manager
 
 Use `gerbil ensemble` (or `gxensemble`) to operate an ensemble from a
 workstation. It manages operator profiles, talks to the local approval agent,
@@ -416,7 +416,7 @@ identifiers, and exact Podman invocation examples are in the deployment guide.
 [Container composition](../std/ensemble/server/deployment.md#compose-a-target-native-image) ·
 [Native systemd boot](../std/ensemble/server/deployment.md#unattended-native-boot-and-restart-with-systemd)
 
-[Ensemble Tutorial]: ../../doc/tutorials/ensemble.md
+[Ensemble Tutorial]: ../tutorial/ensemble/README.md
 [Gerbil Ensembles]: ../std/ensemble.md
 [Agent prompts and credentials]: ../std/ensemble/agent.md
 [Declaration and release lifecycle]: ../std/ensemble/server/deployment.md

@@ -1,5 +1,7 @@
 # JavaScript
 
+## Overview
+
 A parser for JavaScript, from text to a struct for each statement, function, expression and so on. It follows the
 [ECMAScript® 2026 Language Specification](https://tc39.es/ecma262/2026/) (ECMA-262, 17th edition), and is made with
 [`:std/text/parsec`](../../std/text/parsec.md).
@@ -15,8 +17,6 @@ A parser for JavaScript, from text to a struct for each statement, function, exp
 - [Nodes](#nodes): what all structs have, and going through a tree
 - [The Structs](#the-structs): every struct with its slots
 - [Conformance](#conformance): what was tested, Annex B, limits and speed
-
-## Overview
 
 ```scheme
 (import :javascript/parser
@@ -50,9 +50,12 @@ parser. So to know what a `LexicalDeclaration` is, look there.
 ## Parsing
 
 ### parse-script parse-module
-```
-(parse-script input early-errors?: (early-errors? #t)) => Script
-(parse-module input early-errors?: (early-errors? #t)) => Module
+
+```scheme def
+(def (parse-script input early-errors?: (early-errors? #t))
+  => Script)
+(def (parse-module input early-errors?: (early-errors? #t))
+  => Module)
 ```
 
 Parses a whole script or module. `input` is a string or an input port. They raise a [`ParsecError`](#errors) for anything
@@ -66,17 +69,18 @@ The caller has to know which of the two it is. Only a module can have `import` a
 all code is strict.
 
 ### parse-javascript
-```
-(parse-javascript nonterminal input
-                  yield?: (yield? #f)
-                  await?: (await? #f)
-                  return?: (return? #f)
-                  module?: (module? #f)
-                  strict?: (strict? #f)
-                  early-errors?: (early-errors? #t))
+
+```scheme def
+(def (parse-javascript (p : :procedure) input
+                       yield?: (yield? #f)
+                       await?: (await? #f)
+                       return?: (return? #f)
+                       module?: (module? #f)
+                       strict?: (strict? #f)
+                       early-errors?: (early-errors? #t)))
 ```
 
-Parses `input` as any of these, up to the end. The value is a node, or a list of them for those with a *.
+The procedure `p` selects a nonterminal from the table. Parsing must consume all of `input`. The value is a node, or a list of them for those with a *.
 
 | | |
 |---|---|
@@ -126,7 +130,8 @@ A `ParsecError`, as in [`:std/text/parsec`](../../std/text/parsec.md#errors). Th
 ## Nodes
 
 ### Node
-```
+
+```scheme def
 (defstruct Node (start end))
 ```
 
@@ -134,15 +139,18 @@ Every other struct extends this one. `start` is the `location` of the first char
 `:std/text/parser/base`: `location-line` and `location-col` count from 0, and `location-xoff` is the offset in the input.
 
 ### Node-fields
-```
-(Node-fields node) => :list
+
+```scheme def
+(def (Node-fields (node : Node))
+  => List)
 ```
 
 The values of all slots except `start` and `end`.
 
 ### for-each-child
-```
-(for-each-child f node)
+
+```scheme def
+(def (for-each-child (f : :procedure) (node : Node)))
 ```
 
 Calls `f` with each node that is directly in this one, in the order of the slots.
@@ -163,8 +171,10 @@ Calls `f` with each node that is directly in this one, in the order of the slots
 :::
 
 ### Node->list
-```
-(Node->list node) => :list
+
+```scheme def
+(def (Node->list (node : Node))
+  => List)
 ```
 
 The node as a list of the name of its struct and its fields, also for all nodes in it. For printing and comparing.
@@ -182,6 +192,22 @@ Parts of the grammar that only choose or group have no struct: a `Statement` is 
 `StatementList` is a list.
 
 ### Names and Literals
+
+```scheme def
+(defstruct (IdentifierReference Node) (name) final: #t)
+(defstruct (BindingIdentifier Node) (name) final: #t)
+(defstruct (LabelIdentifier Node) (name) final: #t)
+(defstruct (IdentifierName Node) (name) final: #t)
+(defstruct (PrivateIdentifier Node) (name) final: #t)
+(defstruct (This Node) () final: #t)
+(defstruct (NullLiteral Node) () final: #t)
+(defstruct (BooleanLiteral Node) (value) final: #t)
+(defstruct (NumericLiteral Node) (value raw) final: #t)
+(defstruct (StringLiteral Node) (value raw) final: #t)
+(defstruct (RegularExpressionLiteral Node) (body flags) final: #t)
+(defstruct (TemplateLiteral Node) (elements expressions) final: #t)
+(defstruct (TemplateElement Node) (cooked raw) final: #t)
+```
 
 | Struct | Slots | |
 |---|---|---|
@@ -204,6 +230,26 @@ So for `'\uD83D'`, `value` is a vector with all the code units.
 
 ### Expressions
 
+```scheme def
+(defstruct (ArrayLiteral Node) (elements) final: #t)
+(defstruct (SpreadElement Node) (expression comma?) final: #t)
+(defstruct (ObjectLiteral Node) (properties) final: #t)
+(defstruct (PropertyDefinition Node) (name value) final: #t)
+(defstruct (ComputedPropertyName Node) (expression) final: #t)
+(defstruct (ParenthesizedExpression Node) (expression) final: #t)
+(defstruct (MemberExpression Node) (object property) final: #t)
+(defstruct (SuperProperty Node) (property) final: #t)
+(defstruct (OptionalExpression Node) (base chain) final: #t)
+(defstruct (Arguments Node) (arguments) final: #t)
+(defstruct (TaggedTemplate Node) (tag template) final: #t)
+(defstruct (CallExpression Node) (callee arguments) final: #t)
+(defstruct (NewExpression Node) (callee arguments) final: #t)
+(defstruct (SuperCall Node) (arguments) final: #t)
+(defstruct (ImportCall Node) (specifier options) final: #t)
+(defstruct (NewTarget Node) () final: #t)
+(defstruct (ImportMeta Node) () final: #t)
+```
+
 | Struct | Slots | |
 |---|---|---|
 | `ArrayLiteral` | `elements` | expressions, `SpreadElement`s, and #f for a hole as in `[a, , b]` |
@@ -225,6 +271,17 @@ So for `'\uD83D'`, `value` is a vector with all the code units.
 
 ### Operators
 
+```scheme def
+(defstruct (UpdateExpression Node) (operator prefix? argument) final: #t)
+(defstruct (UnaryExpression Node) (operator argument) final: #t)
+(defstruct (BinaryExpression Node) (operator left right) final: #t)
+(defstruct (ConditionalExpression Node) (test consequent alternate) final: #t)
+(defstruct (AssignmentExpression Node) (operator target value) final: #t)
+(defstruct (AwaitExpression Node) (argument) final: #t)
+(defstruct (YieldExpression Node) (delegate? argument) final: #t)
+(defstruct (CommaExpression Node) (expressions) final: #t)
+```
+
 | Struct | Slots | |
 |---|---|---|
 | `UpdateExpression` | `operator` `prefix?` `argument` | `++` `--` |
@@ -244,6 +301,12 @@ All functions extend `Function`, which has `name`, `parameters` and `body`.
 - `parameters` is a list of `BindingElement`s. The last one can be a `BindingRestElement`.
 - `body` is a `FunctionBody`. For an arrow function it can also be an expression.
 
+```scheme def
+(defstruct (FunctionBody Node) (statements) final: #t)
+(defstruct (FieldDefinition Node) (name initializer static?) final: #t)
+(defstruct (ClassStaticBlock Node) (statements) final: #t)
+```
+
 | Struct | Slots | |
 |---|---|---|
 | `FunctionDeclaration` `FunctionExpression` | | `function` |
@@ -258,6 +321,22 @@ All functions extend `Function`, which has `name`, `parameters` and `body`.
 | `ClassStaticBlock` | `statements` | in a class |
 
 ### Declarations and Patterns
+
+```scheme def
+(defstruct (LexicalDeclaration Node) (kind bindings) final: #t)
+(defstruct (LexicalBinding Node) (target initializer) final: #t)
+(defstruct (VariableStatement Node) (declarations) final: #t)
+(defstruct (VariableDeclaration Node) (target initializer) final: #t)
+(defstruct (ObjectBindingPattern Node) (properties rest) final: #t)
+(defstruct (BindingProperty Node) (name element) final: #t)
+(defstruct (ArrayBindingPattern Node) (elements rest) final: #t)
+(defstruct (BindingElement Node) (target initializer) final: #t)
+(defstruct (BindingRestElement Node) (target) final: #t)
+(defstruct (ObjectAssignmentPattern Node) (properties rest) final: #t)
+(defstruct (AssignmentProperty Node) (name element) final: #t)
+(defstruct (ArrayAssignmentPattern Node) (elements rest) final: #t)
+(defstruct (AssignmentElement Node) (target initializer) final: #t)
+```
 
 | Struct | Slots | |
 |---|---|---|
@@ -276,6 +355,31 @@ All functions extend `Function`, which has `name`, `parameters` and `body`.
 | `AssignmentElement` | `target` `initializer` (opt) | the target is an expression, such as `a.b`, or an assignment pattern |
 
 ### Statements
+
+```scheme def
+(defstruct (Block Node) (statements) final: #t)
+(defstruct (EmptyStatement Node) () final: #t)
+(defstruct (DebuggerStatement Node) () final: #t)
+(defstruct (ExpressionStatement Node) (expression) final: #t)
+(defstruct (IfStatement Node) (test consequent alternate) final: #t)
+(defstruct (DoWhileStatement Node) (body test) final: #t)
+(defstruct (WhileStatement Node) (test body) final: #t)
+(defstruct (ForStatement Node) (initializer test update body) final: #t)
+(defstruct (ForInStatement Node) (left right body) final: #t)
+(defstruct (ForOfStatement Node) (await? left right body) final: #t)
+(defstruct (ForDeclaration Node) (kind target) final: #t)
+(defstruct (ContinueStatement Node) (label) final: #t)
+(defstruct (BreakStatement Node) (label) final: #t)
+(defstruct (ReturnStatement Node) (argument) final: #t)
+(defstruct (WithStatement Node) (object body) final: #t)
+(defstruct (SwitchStatement Node) (discriminant clauses) final: #t)
+(defstruct (CaseClause Node) (test statements) final: #t)
+(defstruct (DefaultClause Node) (statements) final: #t)
+(defstruct (LabelledStatement Node) (label item) final: #t)
+(defstruct (ThrowStatement Node) (argument) final: #t)
+(defstruct (TryStatement Node) (block handler finalizer) final: #t)
+(defstruct (Catch Node) (parameter block) final: #t)
+```
 
 | Struct | Slots | |
 |---|---|---|
@@ -302,6 +406,20 @@ All functions extend `Function`, which has `name`, `parameters` and `body`.
 
 ### Scripts and Modules
 
+```scheme def
+(defstruct (Script Node) (statements) final: #t)
+(defstruct (Module Node) (items) final: #t)
+(defstruct (ImportDeclaration Node) (default namespace named specifier attributes) final: #t)
+(defstruct (ImportSpecifier Node) (imported local) final: #t)
+(defstruct (WithEntry Node) (key value) final: #t)
+(defstruct (ExportDeclaration Node) (declaration) final: #t)
+(defstruct (ExportDefaultDeclaration Node) (declaration) final: #t)
+(defstruct (ExportNamedDeclaration Node) (specifiers) final: #t)
+(defstruct (ExportSpecifier Node) (local exported) final: #t)
+(defstruct (ExportFromDeclaration Node) (exports specifier attributes) final: #t)
+(defstruct (NameSpaceExport Node) (name) final: #t)
+```
+
 | Struct | Slots | |
 |---|---|---|
 | `Script` | `statements` | |
@@ -315,6 +433,11 @@ All functions extend `Function`, which has `name`, `parameters` and `body`.
 | `ExportSpecifier` | `local` `exported` | the same one twice if there's no `as` |
 | `ExportFromDeclaration` | `exports` `specifier` `attributes` | a list of `ExportSpecifier`s or a `NameSpaceExport` |
 | `NameSpaceExport` | `name` (opt) | `*` or `* as a` |
+
+```scheme def
+(defstruct (CoverInitializedName Node) (name initializer) final: #t)
+(defstruct (CoverParenthesizedExpressionAndArrowParameterList Node) (expressions rest) final: #t)
+```
 
 There are two more, `CoverInitializedName` and `CoverParenthesizedExpressionAndArrowParameterList`, for what can't be decided before the
 parser is further on. The second is never in a result, and the first only with `early-errors?: #f`.

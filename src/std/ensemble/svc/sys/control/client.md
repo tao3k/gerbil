@@ -3,17 +3,31 @@
 `:std/ensemble/svc/sys/control/client` implements the remote Control facade with
 ordinary actor calls and the existing capability checks.
 
+A remote management command can request a restart through this interface.
+Establishing that the replacement has become ready requires a subsequent
+observation of the Server.
+
+```scheme
+(import :std/ensemble/svc/sys/control/client)
+```
+
 ## Exports
 
-| Export | Reference |
+| Binding | Purpose |
 | --- | --- |
-| `new-control-client` | [Constructor](#new-control-client) |
+| [`new-control-client`](#new-control-client) | Create a client for the control service. |
 
 ## Reference
 
-### new-control-client
+### Procedures
 
-`(new-control-client peer timeout: default-reply-timeout) => Control`
+#### new-control-client
+
+```scheme def
+(def (new-control-client (peer : Peer)
+                         timeout: (timeout : :real := default-reply-timeout))
+  => Control)
+```
 
 Borrows a `Peer`. Timeout is real seconds per request. Calls use `defcall-actor`,
 so remote failures propagate as actor errors. The facade owns no thread or

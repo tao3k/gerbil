@@ -1,17 +1,19 @@
 # Server implementation
 
-`:std/ensemble/server/server` implements the owning Server and service-context
-Supervisor facade. The public lifecycle and construction contract is documented
-with the [Server facade](../server.md).
+## Overview
 
-## Exports
+This module implements the [Server](../server.md) and the supervisor view each
+service receives. The Server owns the services it starts.
 
-| Export | Reference |
-| --- | --- |
-| `new-server` | [Construction](#new-server) |
-| `call-with-server` | [Ambient context](#call-with-server) |
+`call-with-server` selects an existing Server, its Host and its home directory
+for the duration of a call. It restores the caller's environment on return and
+leaves the Server running.
 
-## Implementation ownership
+```scheme
+(import :std/ensemble/server/server)
+```
+
+### Implementation ownership
 
 The Server keeps a reverse construction-order list of configured service names.
 The Host Supervisor owns their actual specifications, incarnations, dependency
@@ -31,14 +33,47 @@ rejected. Service lookup remains available during cleanup so a service can conta
 still-running prerequisites. An unsuccessful stop leaves borrowed storage open.
 Successful close releases Host, keystore, and the instance lock in that order.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`call-with-server`](#call-with-server) | Run a procedure with the Server context installed. |
+| [`new-server`](#new-server) | Construct a Server and start its configured services. |
+
 ## Reference
 
-### new-server
+### Implemented interfaces
 
-See [the public constructor](../server.md#new-server) for arguments, ownership,
-factory ordering, startup rollback, and configuration behavior.
+The local server implements `Server` and [`Closer`](../../io.md#closer).
+The service supervisor implements `Supervisor` to manage its children.
 
-### call-with-server
+### Procedures
+
+#### call-with-server
+
+```scheme def
+(def (call-with-server (server : Server)
+                      (thunk  : :procedure))
+  => :t)
+```
 
 See [the public context helper](../server.md#call-with-server). This helper binds
 parameters only; lifecycle ownership stays with its caller.
+
+#### new-server
+
+```scheme def
+(def (new-server (directory  : :string)
+                 (passphrase : :u8vector)
+                 configure: (configure : :procedure := void)
+                 roots: (roots : List := [])
+                 input-anchors: (anchors : List := [])
+                 system: (system : List := [])
+                 application: (application : List := [])
+                 on-error: (on-error :? :procedure := #f)
+                 logger-on-error: (logger-on-error : :procedure := logger-exit-on-error))
+  => Server)
+```
+
+See [the public constructor](../server.md#new-server) for arguments, ownership,
+factory ordering, startup rollback, and configuration behavior.

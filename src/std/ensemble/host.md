@@ -1,5 +1,7 @@
 # Ensemble Host
 
+## Overview
+
 `:std/ensemble/host` provides a closable actor Host owning its Network, capability
 context and address book. It supports local routing, registration, completion
 cleanup, authenticated inbound actor streams and bounded outbound actor delivery
@@ -20,38 +22,9 @@ utilities ([base.md](host/base.md)); the private `sender` module implements the
 per-peer outbound workers ([sender.md](host/sender.md)); the private
 [publisher](host/publisher/publisher.md) owns registration announcements and control.
 
-## Exports
-
-| Export | Description |
-| --- | --- |
-| [`Supervisor`](host/supervisor/interface.md#supervisor) | Borrowed local actor supervision facade. |
-| [`ActorParams`](host/supervisor/interface.md#actorparams) | Child startup procedure, name and lifecycle policy. |
-| [`SupervisorParams`](host/supervisor/interface.md#supervisorparams) | Subtree initializer and parent/nested lifecycle policies. |
-| [`SupervisorConfig`](host/supervisor/interface.md#supervisorconfig) | Restart intensity and aggregate shutdown budget. |
-| [`ChildStatus`](host/supervisor/interface.md#childstatus) | Public child lifecycle snapshot. |
-| [`Host`](host/interface.md#host) | Closable aggregate exposing an `ActorHost` facade. |
-| [`current-host`](host/interface.md#current-host) | Ambient Host parameter. |
-| [`HostConfig`](host/config.md#hostconfig) | Network settings, message size, budget and derived capacities. |
-| [`normalize-host-config`](host/config.md#normalize-host-config) | Resolve and size a Host configuration. |
-| [`PublisherConfig`](host/publisher/interface.md#publisherconfig) | Announcement refresh, TTL, jitter, retry and target limits. |
-| [`normalize-publisher-config`](host/publisher/interface.md#normalize-publisher-config) | Validate publisher settings against book limits. |
-| [`actor:/ensemble/publisher`](host/publisher/interface.md#actorensemblepublisher) | Publisher service alias. |
-| [`proto:/ensemble/publisher/control`](host/publisher/interface.md#protoensemblepublishercontrol) | Publication configuration protocol. |
-| [`!SetAnnouncement`](host/publisher/interface.md#setannouncement) | Replace announced addresses and aliases. |
-| [`!SetRegistries`](host/publisher/interface.md#setregistries) | Replace registry target Handles. |
-| [`!SetRegistryAddresses`](host/publisher/interface.md#setregistryaddresses) | Update shared static registry routes. |
-| [`!GetRegistryAddresses`](host/publisher/interface.md#getregistryaddresses) | Inspect static registry routes. |
-| [`!GetPublication`](host/publisher/interface.md#getpublication) | Inspect publication configuration. |
-| [`!PublicationState`](host/publisher/interface.md#publicationstate) | Desired announcement and targets. |
-| [`!RegistryAddressesResult`](host/publisher/interface.md#registryaddressesresult) | Configured registry address blobs. |
-| [`new-host`](#new-host) | Construct a Host from its DID and capability context. |
-| [`call-with-host`](#call-with-host) | Bind Host and actor facade around a procedure call. |
-| [`actor:/ensemble/host/root`](#actorensemblehostroot) | Reserved Host service actor name. |
-| [`proto:/ensemble/actor`](#protoensembleactor) | Actor transport protocol identifier. |
-| [`proto:/ensemble/host`](#protoensemblehost) | Host delivery-error namespace. |
-| [`host-error-unknown-actor`](#host-error-codes) | Unknown local actor code. |
-| [`host-error-remote-unavailable`](#host-error-codes) | Unavailable remote route code. |
-| [`host-error-unsupported-group`](#host-error-codes) | Unsupported group route code. |
+```scheme
+(import :std/ensemble/host)
+```
 
 The module re-exports the public component interfaces documented in
 [`host/interface.md`](host/interface.md). Host caches borrowed NetworkControl, Resolver
@@ -64,7 +37,7 @@ facades expose application stream I/O and borrowed metadata.
 directional capacities, including pending work. The constructor creates the
 Network internally; it accepts no supplied Network or monitor.
 
-## Outgoing Application Streams
+### Outgoing Application Streams
 
 `host.network-control` provides network metadata and `open-stream!(peer, protocol, auth)`.
 The result owns its stream I/O and close, with borrowed Connection and Network metadata
@@ -84,7 +57,7 @@ A retained closed wrapper does not pin anything, and actor-stream idle retiremen
 independent. Releasing the last interest preserves the existing activity timestamp;
 there is no new idle grace period or automatic application-stream replay/reconnect.
 
-## Incoming Application Streams
+### Incoming Application Streams
 
 Register an exact protocol with `network-control.add-stream-handler!(protocol, handler,
 expire: deadline)`. The optional deadline is an absolute Unix timestamp; by default
@@ -99,7 +72,7 @@ runs once, independently of active handlers. The existing scheduler expires regi
 and reaps completed callback workers. Host close joins them after closing Network.
 See [StreamHandler](host/interface.md#streamhandler) for concurrency and shutdown contracts.
 
-## Actor Supervision
+### Actor Supervision
 
 `host.supervisor` returns a cached Supervisor whose owner starts on first access.
 `start!(ActorParams ...)` reserves the service name before spawning, passes a fresh
@@ -126,7 +99,7 @@ names remain Host-wide, and each supervisor has its own restart budget. Recursiv
 propagates an absolute deadline and joins the entire subtree before replacement or resource
 release. Initializers and descendants cannot synchronously join an ancestor subtree.
 
-## Registration Publication
+### Registration Publication
 
 Explicit `announced-addresses:`, `aliases:` and `registries:` configure the Host-owned
 publisher. Announced addresses are separate from listening addresses; registry Handles
@@ -143,7 +116,7 @@ receipts, with bounded attempts and jittered retries of the same finite snapshot
 Removing an announcement or shutting down sends no withdrawal. Standard `!Shutdown`
 on `proto:/actor/control` stops the publisher; Host joins it during aggregate shutdown.
 
-## Diagnostics
+### Diagnostics
 
 The shared `/ensemble/host` logger emits routing, attempt/exhaustion, retry,
 cooldown entry/expiry/reset, pressure eviction and idle-retirement metadata at debug
@@ -163,7 +136,7 @@ only for explicit diagnostics and protect the resulting logs accordingly. Malfor
 unverified frames are not decoded merely for logging; their diagnostics may contain
 only metadata and an exception rather than an Envelope.
 
-## Local Routing
+### Local Routing
 
 The first hosted send implicitly registers the executing actor under its stable UUID.
 `ActorHost.register!` accepts zero or more string aliases, implicitly registers the
@@ -188,7 +161,7 @@ or waiting indefinitely for application actors. Concurrent closers await the sam
 pending workers. A shadow retired before close has completed all Host cleanup and may
 only be returning from its thread procedure; close need not retain and join that handle.
 
-## Remote Admission Preparation
+### Remote Admission Preparation
 
 The private remote-source preparation helper rewrites an owned envelope's source
 without changing the original source wrapper. A current-thread LocalActor can
@@ -205,7 +178,7 @@ preserves an explicit expiration or assigns admission time plus `message-ttl` on
 then normalizes the source and performs bounded enqueueing into the destination
 peer's FIFO. Local delivery behavior remains unchanged.
 
-## Remote Outbound Delivery
+### Remote Outbound Delivery
 
 Admission is short, local and nonblocking: no AddressBook access, dialing, key
 lookup, signing, serialization or waiting for queue space under the Host mutex. At
@@ -257,7 +230,7 @@ publication settles the current envelope once, without replay; untouched success
 can recover within the remaining budget. `sent` means local publication completion,
 not delivery acknowledgement.
 
-### Resolver Discovery
+#### Resolver Discovery
 
 Host starts a private resolver by default. `resolver-config: #f` disables discovery,
 while the public Resolver facade still supports local lookup and static configuration.
@@ -297,7 +270,7 @@ The resolver itself maps correlated upstream errors, including denied requests, 
 incomplete search; Host does not reconstruct distinctions the resolver does not return.
 Expired or shutdown work receives no late delivery error.
 
-### Recovery And Retention
+#### Recovery And Retention
 
 Retry requires [Network establishment provenance](network/error.md#establishment-provenance).
 Local setup timeout is retryable. A `connect` failure is retryable only for
@@ -330,7 +303,7 @@ resources or keepalive interests can be evicted after its cooldown deadline.
 Otherwise history remains, and a new peer is refused when no slot is reclaimable.
 History-free empty records can be removed after their worker is joined.
 
-### Peer Keepalive
+#### Peer Keepalive
 
 `NetworkControl.ensure-connection!(peer)` synchronously establishes/reuses a renewable
 connection and returns a standard Closer. Each handle retains independent peer interest;
@@ -346,7 +319,7 @@ retirement using the existing activity timestamp and wakes retry waits. Host shu
 fails pending callers, invalidates handles, closes Network and joins recovery workers.
 See [NetworkControl](host/interface.md#networkcontrol) for the full contract.
 
-### Activity Retirement
+#### Activity Retirement
 
 Connections and individual actor streams have separate activity timestamps,
 initialized at establishment and refreshed only by successful actor-message handling.
@@ -375,7 +348,7 @@ continuation protocol and grant and the original expiration. Errors carry no
 continuation, so failed error delivery cannot recurse; invalid traffic gets no
 reply.
 
-## Inbound Actor Streams
+### Inbound Actor Streams
 
 The private monitor admits `/ensemble/actor/v0` streams while Host is live, in
 both directions, alongside application streams governed by NetworkControl. Inbound
@@ -417,7 +390,7 @@ continuation grant and replies to the authenticated peer before looking up the
 destination actor. One-way requests, expired envelopes and invalid proofs are
 dropped. Host errors carry no continuation.
 
-## Ownership And Shutdown
+### Ownership And Shutdown
 
 Host creates and owns its address book. Successful construction also transfers
 ownership of the supplied capability context. Constructor failure closes the internal
@@ -472,17 +445,121 @@ the resolver owner/handlers, admitted readers, senders and tracked shadows befor
 clearing its borrowed references. It closes the internally opened book, leaves the caller-owned context open and
 preserves the original constructor error.
 
+## Exports
+
+| Export | Description |
+| --- | --- |
+| [`!GetPublication`](host/publisher/interface.md#getpublication) | Inspect publication configuration. |
+| [`!GetRegistryAddresses`](host/publisher/interface.md#getregistryaddresses) | Inspect static registry routes. |
+| [`!PublicationState`](host/publisher/interface.md#publicationstate) | Desired announcement and targets. |
+| [`!RegistryAddressesResult`](host/publisher/interface.md#registryaddressesresult) | Configured registry address blobs. |
+| [`!SetAnnouncement`](host/publisher/interface.md#setannouncement) | Replace announced addresses and aliases. |
+| [`!SetRegistries`](host/publisher/interface.md#setregistries) | Replace registry target Handles. |
+| [`!SetRegistryAddresses`](host/publisher/interface.md#setregistryaddresses) | Update shared static registry routes. |
+| [`ActorParams`](host/supervisor/interface.md#actorparams) | Child startup procedure, name and lifecycle policy. |
+| [`ChildStatus`](host/supervisor/interface.md#childstatus) | Public child lifecycle snapshot. |
+| [`Host`](host/interface.md#host) | Closable aggregate exposing an `ActorHost` facade. |
+| [`HostConfig`](host/config.md#hostconfig) | Network settings, message size, budget and derived capacities. |
+| [`PublisherConfig`](host/publisher/interface.md#publisherconfig) | Announcement refresh, TTL, jitter, retry and target limits. |
+| [`Supervisor`](host/supervisor/interface.md#supervisor) | Borrowed local actor supervision facade. |
+| [`SupervisorConfig`](host/supervisor/interface.md#supervisorconfig) | Restart intensity and aggregate shutdown budget. |
+| [`SupervisorParams`](host/supervisor/interface.md#supervisorparams) | Subtree initializer and parent/nested lifecycle policies. |
+| [`actor:/ensemble/publisher`](host/publisher/interface.md#actorensemblepublisher) | Publisher service alias. |
+| [`actor:/ensemble/host/root`](#actorensemblehostroot) | Reserved Host service actor name. |
+| [`host-error-remote-unavailable`](#host-error-codes) | Unavailable remote route code. |
+| [`host-error-unknown-actor`](#host-error-codes) | Unknown local actor code. |
+| [`host-error-unsupported-group`](#host-error-codes) | Unsupported group route code. |
+| [`proto:/ensemble/actor`](#protoensembleactor) | Actor transport protocol identifier. |
+| [`proto:/ensemble/host`](#protoensemblehost) | Host delivery-error namespace. |
+| [`call-with-host`](#call-with-host) | Bind Host and actor facade around a procedure call. |
+| [`current-host`](host/interface.md#current-host) | Ambient Host parameter. |
+| [`new-host`](#new-host) | Construct a Host from its DID and capability context. |
+| [`normalize-host-config`](host/config.md#normalize-host-config) | Resolve and size a Host configuration. |
+| [`normalize-publisher-config`](host/publisher/interface.md#normalize-publisher-config) | Validate publisher settings against book limits. |
+| [`proto:/ensemble/publisher/control`](host/publisher/interface.md#protoensemblepublishercontrol) | Publication configuration protocol. |
+
 ## Reference
 
-### new-host
+### Constants
 
-```scheme
-(new-host host-did context
-          config: normalized-config listen: addresses
-          supervisor-config: supervision-policy
-          resolver-config: resolver-policy upstreams: handles
-          announced-addresses: advertised aliases: names registries: targets
-          publisher-config: publication-policy) -> Host
+#### actor:/ensemble/host/root
+
+```scheme def
+(def actor:/ensemble/host/root "/ensemble/host/root")
+```
+
+The reserved actor name `/ensemble/host/root`. Host-generated delivery errors use
+`Handle(host-did, actor:/ensemble/host/root)` as their source. No backing service
+actor or request protocol is promised yet; one can be added behind the same external
+identity later. The name conveys no administrative or UCAN authority.
+
+#### host-error-codes
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `host-error-unknown-actor` | `0` | No live local recipient: text is `dead actor` when a terminated actor is observed, otherwise `unknown actor`. |
+| `host-error-remote-unavailable` | `1` | Remote operational failure, including capacity, establishment, preparation or uncertain publication; bounded text distinguishes the outcome. |
+| `host-error-unsupported-group` | `2` | Group delivery is not implemented. |
+| `actor-error-auth-required` | `-1` | The actor protocol's common authorization code. The local transport can report it before publication. The destination Host can report it after verifying the request and its return grant and before delivering the request to the actor. |
+
+The Host does not retain tombstones. Once an actor's entry has been reaped, its former
+name is unknown rather than distinguishable as dead.
+
+#### proto:/ensemble/actor
+
+```scheme def
+(def proto:/ensemble/actor "/ensemble/actor/v0")
+```
+
+The actor transport protocol identifier `/ensemble/actor/v0`. It is exported for
+provisioning transport authority and is distinct from delivery-error protocols.
+Host accepts it in both directions: inbound streams belong to reader workers and
+outbound streams belong to per-peer sender workers.
+
+#### proto:/ensemble/host
+
+```scheme def
+(def proto:/ensemble/host "/ensemble/host/v0")
+```
+
+The protocol namespace `/ensemble/host/v0`, used in the `protocol` field of Host
+delivery `!Error` values. The reply envelope itself uses the request continuation's
+protocol.
+
+### Procedures
+
+#### call-with-host
+
+```scheme def
+(def (call-with-host (host  : Host)
+                     (thunk : :procedure))
+  => :t)
+```
+
+Calls `thunk` with `current-host` bound to `host` and `current-actor-host` bound to
+the Host's cached actor facade. Dynamic exit restores both parameters. The procedure
+does not close the Host or clear an actor's previously cached host.
+
+#### new-host
+
+```scheme def
+(def (new-host (host-did : :string)
+               (context  : CapabilityContext)
+               contact-fallback: (fallback :? :string := #f)
+               config: (config : HostConfig := (normalize-host-config (HostConfig)))
+               supervisor-config: (supervisor-config : SupervisorConfig
+                                    := (using (config config : HostConfig) config.supervisor-config))
+               listen: (addresses : (List Address) := [])
+               resolver-config: (resolver-config :? ResolverConfig
+                                  := (using (config config : HostConfig) config.resolver-config))
+               upstreams: (upstreams : (List Handle) := [])
+               announced-addresses: (announced-addresses : (List Address) := [])
+               aliases: (aliases : (List :string) := [])
+               registries: (registries : (List Handle) := [])
+               publisher-config: (publisher-config :? PublisherConfig
+                                   := (and (pair? announced-addresses)
+                                           (using (config config : HostConfig) config.publisher-config))))
+  => Host)
 ```
 
 `host-did` must be an Ed25519 `did:key`; Base58 input is normalized to canonical
@@ -534,45 +611,3 @@ caps is the minimum of the Host cap and the corresponding supplied Network cap;
 pending-connection, election-history and nested per-connection settings are retained.
 Neither the supplied config nor its nested limits is mutated. Native resource or
 principal lookup failures propagate, without transferring component ownership.
-
-### call-with-host
-
-```scheme
-(call-with-host host thunk) -> any
-```
-
-Calls `thunk` with `current-host` bound to `host` and `current-actor-host` bound to
-the Host's cached actor facade. Dynamic exit restores both parameters. The procedure
-does not close the Host or clear an actor's previously cached host.
-
-### actor:/ensemble/host/root
-
-The reserved actor name `/ensemble/host/root`. Host-generated delivery errors use
-`Handle(host-did, actor:/ensemble/host/root)` as their source. No backing service
-actor or request protocol is promised yet; one can be added behind the same external
-identity later. The name conveys no administrative or UCAN authority.
-
-### proto:/ensemble/actor
-
-The actor transport protocol identifier `/ensemble/actor/v0`. It is exported for
-provisioning transport authority and is distinct from delivery-error protocols.
-Host accepts it in both directions: inbound streams belong to reader workers and
-outbound streams belong to per-peer sender workers.
-
-### proto:/ensemble/host
-
-The protocol namespace `/ensemble/host/v0`, used in the `protocol` field of Host
-delivery `!Error` values. The reply envelope itself uses the request continuation's
-protocol.
-
-### host-error-codes
-
-| Constant | Value | Meaning |
-| --- | --- | --- |
-| `host-error-unknown-actor` | `0` | No live local recipient: text is `dead actor` when a terminated actor is observed, otherwise `unknown actor`. |
-| `host-error-remote-unavailable` | `1` | Remote operational failure, including capacity, establishment, preparation or uncertain publication; bounded text distinguishes the outcome. |
-| `host-error-unsupported-group` | `2` | Group delivery is not implemented. |
-| `actor-error-auth-required` | `-1` | The actor protocol's common authorization code. The local transport can report it before publication. The destination Host can report it after verifying the request and its return grant and before delivering the request to the actor. |
-
-The Host does not retain tombstones. Once an actor's entry has been reaped, its former
-name is unknown rather than distinguishable as dead.

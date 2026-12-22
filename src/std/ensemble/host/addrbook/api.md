@@ -1,27 +1,19 @@
 # Address Book API
 
+## Overview
+
 `:std/ensemble/host/addrbook/api` explicitly selects the internal address-book
 surface. It requires SQLite support; value and codec modules remain independent.
 
-## Exports
+A tool that only needs to read a registration from the wire can import the
+[codec](codec.md) directly. Code opening the durable address book needs the
+storage operations assembled here.
 
-| Export | Owning reference |
-| --- | --- |
-| `HostRegistration` and generated bindings | [Registration](interface.md#hostregistration) |
-| `AddressBookLimits` and generated bindings | [Limits](interface.md#addressbooklimits) |
-| `AddressBook` and generated bindings/methods | [Interface](interface.md#addressbook) |
-| `new-address-book` | [Constructor](db.md#new-address-book) |
-| `RegistrationConflict`, `RegistrationConflict?` | [Conflict](db.md#registrationconflict) |
-| `CorruptAddressBook`, `CorruptAddressBook?` | [Corruption](db.md#corruptaddressbook) |
-| `normalize-address-book-limits` | [Policy](codec.md#normalize-address-book-limits) |
-| `normalize-host-did` | [DID](codec.md#normalize-host-did) |
-| `normalize-host-registration` | [Normalization](codec.md#normalize-host-registration) |
-| `encode-host-address` | [Encoding](codec.md#encode-host-address) |
-| `decode-host-address` | [Decoding](codec.md#decode-host-address) |
-| `host-registration-encoded-size` | [Size](codec.md#host-registration-encoded-size) |
-| `host-registration-semantic=?` | [Equality](codec.md#host-registration-semantic) |
+```scheme
+(import :std/ensemble/host/addrbook/api)
+```
 
-## Use And Boundaries
+### Use And Boundaries
 
 Construct a book with a caller-controlled file path and optional effective limits.
 Use `AddressBook` methods for whole dynamic snapshots, static local configuration,
@@ -36,7 +28,23 @@ selection and application message replay are not provided.
 Backend types, SQL constants, captured-time admission, test clocks and fault hooks
 are deliberately excluded. See [SQLite ownership and failures](db.md#persistence-and-ownership).
 
-## Reference
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`AddressBook`](interface.md#addressbook) | Store and query host registrations by DID or alias. |
+| [`AddressBookLimits`](interface.md#addressbooklimits) | Set registration, lookup and retention limits. |
+| [`CorruptAddressBook`](db.md#corruptaddressbook), [`CorruptAddressBook?`](db.md#corruptaddressbook) | Report or recognize a schema or storage policy mismatch. |
+| [`HostRegistration`](interface.md#hostregistration) | Represent a host's addresses, aliases and registration lifetime. |
+| [`RegistrationConflict`](db.md#registrationconflict), [`RegistrationConflict?`](db.md#registrationconflict) | Report or recognize conflicting registrations with the same issue time. |
+| [`decode-host-address`](codec.md#decode-host-address) | Decode a stored host address. |
+| [`encode-host-address`](codec.md#encode-host-address) | Encode a host address for storage. |
+| [`host-registration-encoded-size`](codec.md#host-registration-encoded-size) | Compute the encoded size of a registration. |
+| [`host-registration-semantic=?`](codec.md#host-registration-semantic) | Compare registrations by their contents. |
+| [`new-address-book`](db.md#new-address-book) | Open or create a SQLite address book. |
+| [`normalize-address-book-limits`](codec.md#normalize-address-book-limits) | Validate and resolve the address book limits. |
+| [`normalize-host-did`](codec.md#normalize-host-did) | Validate and normalize a host DID. |
+| [`normalize-host-registration`](codec.md#normalize-host-registration) | Validate and normalize a host registration. |
 
 This module defines no new procedures or types. All public definitions are linked
 in the exports index; generated typed interface dispatch bindings are grouped with

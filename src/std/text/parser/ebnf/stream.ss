@@ -20,7 +20,8 @@
   constructor: :init!
   final: #t)
 
-;; _gambit#.scm
+;; The lexer also runs from source during dependency discovery, before gsc.
+(begin-foreign (include "~~lib/_gambit#.scm"))
 (extern namespace: #f
   macro-character-input-port?
   macro-character-port-rlines

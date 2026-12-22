@@ -1,40 +1,19 @@
 # Server configuration
 
+## Overview
+
 `:std/ensemble/server/config` provides Server home paths and persistence through
 `:std/format`. It does not start a Host or apply configuration to a running Server.
 
-## Exports
+The Server home ties a running installation to its configuration. Use the path
+helpers when inspecting a deployment from another working directory or when
+managing several homes on one machine.
 
-| Export | Reference |
-| --- | --- |
-| `ServerConfig` and generated bindings | [ServerConfig](#serverconfig) |
-| `ServiceModule`, `list-service-modules`, `write-service-module!` | [Application service manifest](#application-service-manifest) |
-| `current-server-directory` | [Ambient Server home](#current-server-directory) |
-| `server-name?` | [Names](#server-name) |
-| `server-directory` | [Server home](#server-directory) |
-| `server-config-path` | [Main configuration path](#server-config-path) |
-| `server-keystore-path` | [Keystore path](#server-keystore-path) |
-| `server-capability-db-path` | [Capability database path](#server-capability-db-path) |
-| `server-address-book-path` | [Address-book path](#server-address-book-path) |
-| `server-share-path` | [Shared service data](#server-share-path) |
-| `create-server-directory!` | [Directory creation](#create-server-directory) |
-| `read-server-config` | [Read main configuration](#read-server-config) |
-| `write-server-config!` | [Write main configuration](#write-server-config) |
-| `service-directory` | [Service directory](#service-directory) |
-| `service-config-path` | [Service configuration file](#service-config-path) |
-| `create-service-directory!` | [Create service directory](#create-service-directory) |
-| `read-service-config` | [Read service configuration](#read-service-config) |
-| `write-service-config!` | [Write service configuration](#write-service-config) |
-| `list-service-configs` | [List service configurations](#list-service-configs) |
-| `remove-service-config!` | [Remove service configuration](#remove-service-config) |
-| `execution-name?` | [Execution names](#execution-name) |
-| `execution-directory` | [Execution directory](#execution-directory) |
-| `execution-config-path` | [Application configuration file](#execution-config-path) |
-| `create-execution-directory!` | [Create an execution directory](#create-execution-directory) |
-| `read-execution-config` | [Read application configuration](#read-execution-config) |
-| `write-execution-config!` | [Write application configuration](#write-execution-config) |
+```scheme
+(import :std/ensemble/server/config)
+```
 
-## Layout and ownership
+### Layout and ownership
 
 With an explicitly set, absolute `XDG_DATA_HOME`, the default home is
 `$XDG_DATA_HOME/gerbil/ensemble/servers/<semantic-name>`. Without an absolute
@@ -85,37 +64,55 @@ assume trusted local directories. Moving or packaging a home requires its users
 and databases to be closed. Reading configuration does not authenticate the
 keystore; [the utility module](util.md) performs that check when opening keys.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ServerConfig`](#serverconfig) | Describe the Server identity, Host settings and configured services. |
+| [`ServiceModule`](#application-service-manifest), [`list-service-modules`](#application-service-manifest), [`write-service-module!`](#application-service-manifest) | Describe, list and save application service module manifests. |
+| [`create-execution-directory!`](#create-execution-directory) | Create a named execution's home directory. |
+| [`create-server-directory!`](#create-server-directory) | Create a Server home and its storage directories. |
+| [`create-service-directory!`](#create-service-directory) | Create a service directory and any missing parents. |
+| [`current-server-directory`](#current-server-directory) | Get or bind the current Server home. |
+| [`execution-config-path`](#execution-config-path) | Locate an execution's application configuration. |
+| [`execution-directory`](#execution-directory) | Locate the home of a named execution group. |
+| [`execution-name?`](#execution-name) | Validate a slash-separated execution name. |
+| [`list-service-configs`](#list-service-configs) | List stored service configurations. |
+| [`read-execution-config`](#read-execution-config) | Read an execution's application configuration. |
+| [`read-server-config`](#read-server-config) | Read the main Server configuration. |
+| [`read-service-config`](#read-service-config) | Read a named service's configuration. |
+| [`remove-service-config!`](#remove-service-config) | Delete a service's configuration while preserving its directory. |
+| [`server-address-book-path`](#server-address-book-path) | Locate the default address book. |
+| [`server-capability-db-path`](#server-capability-db-path) | Locate the capability database. |
+| [`server-config-path`](#server-config-path) | Locate the main configuration file. |
+| [`server-directory`](#server-directory) | Resolve the home directory of a named Server. |
+| [`server-keystore-path`](#server-keystore-path) | Locate the Server keystore. |
+| [`server-name?`](#server-name) | Check the syntax of a Server name. |
+| [`server-share-path`](#server-share-path) | Locate the directory for shared service data. |
+| [`service-config-path`](#service-config-path) | Locate a service's configuration file. |
+| [`service-directory`](#service-directory) | Resolve a service directory relative to the Server home. |
+| [`write-execution-config!`](#write-execution-config) | Atomically replace an execution's application configuration. |
+| [`write-server-config!`](#write-server-config) | Save the main configuration under an exclusive lock. |
+| [`write-service-config!`](#write-service-config) | Create or replace a named service's configuration. |
+
 ## Reference
 
-### Application service manifest
+### Types and templates
 
-`ServiceModule` contains ordered Loader upload names and the fully qualified
-factory symbol. `(write-service-module! name descriptor [base])` adds one
-application to the ordered `services` file under the home configuration lock.
-Rewriting an identical entry is idempotent. `(list-service-modules [base])`
-returns the stored name/descriptor pairs in startup order. The separate
-`svc/<name>/config` file holds the configuration passed to that factory.
+#### ServerConfig
 
-### current-server-directory
-
-A parameter containing the current Server home path, or `#f` when unset. Binding a
-path expands it to an absolute path, so later changes to the working directory do
-not change the service configuration location. This parameter holds a directory,
-not a live Server object.
-
-The service helpers default to this parameter and accept a plain optional `base`
-argument for offline tools. Without either a binding or an explicit path, their directory
-contract raises. The helpers are also re-exported by `:std/ensemble/server/util`.
-
-```scheme
-(parameterize ((current-server-directory server-home))
-  (service-directory "/ensemble/resolver/v0") ; directory, ending in /v0
-  (service-config-path "/ensemble/resolver/v0") ; file, ending in /v0/config
-  (write-service-config! "/ensemble/resolver/v0" config)
-  (read-service-config "/ensemble/resolver/v0"))
+```scheme def
+(defclass ServerConfig
+  ((name        :~ server-name?   :- :string)
+   (identity    :~ canonical-did? :- :string)
+   (host-config :  HostConfig := (HostConfig address-book-path: "addr/db"))
+   (listen      :  (List Address) := [])
+   (announce    :  (List Address) := [])
+   (aliases     :  (List :string) := [])
+   (upstreams   :  (List Handle) := [])
+   (registries  :  (List Handle) := []))
+  final: #t)
 ```
-
-### ServerConfig
 
 Plain object with `name` satisfying `server-name?` and `identity` satisfying
 `canonical-did?`. Deserialization validates slot contracts recursively through
@@ -153,7 +150,242 @@ startup, so provisioning does not size a deployed Server for the provisioning ma
 returned Host configuration can therefore be used without changing the working
 directory. `":memory:"` remains unchanged, as do absolute paths outside the home.
 
-### server-name?
+#### Application service manifest
+
+```scheme def
+(defclass ServiceModule
+  ((uploads :  (List :string))
+   (entry   :  :symbol))
+  final: #t)
+(def (list-service-modules (base : :string := (current-server-directory)))
+  => List)
+(def (write-service-module! (name  :~ service-name? :- :string)
+                            (spec  :  ServiceModule)
+                            (base  :  :string := (current-server-directory)))
+  => :void)
+```
+
+`ServiceModule` contains ordered Loader upload names and the fully qualified
+factory symbol. `(write-service-module! name descriptor [base])` adds one
+application to the ordered `services` file under the home configuration lock.
+Rewriting an identical entry is idempotent. `(list-service-modules [base])`
+returns the stored name/descriptor pairs in startup order. The separate
+`svc/<name>/config` file holds the configuration passed to that factory.
+
+### Procedures
+
+#### create-execution-directory!
+
+```scheme def
+(def (create-execution-directory! (name :~ execution-name? :- :string)
+                                  (base : :string := (current-server-directory)))
+  => :void)
+```
+
+`(create-execution-directory! name [base])` creates missing directories with
+owner-only permissions. Existing application files survive repeated calls.
+
+#### create-server-directory!
+
+```scheme def
+(def (create-server-directory! (directory : :string))
+  => :void)
+```
+
+`create-server-directory!` creates the home and `svc/`, `cap/`,
+`addr/`, and `share/`, with owner-only permissions. Creates missing parent directories but
+refuses an existing home. The keystore backend creates `keys/`; this primitive does
+not initialize stores or write a main configuration. Failure may leave a partial
+directory. Use [`create-server!`](util.md#create-server) for complete provisioning.
+
+#### create-service-directory!
+
+```scheme def
+(def (create-service-directory! (name :~ service-name? :- :string)
+                                (base : :string := (current-server-directory)))
+  => :void)
+```
+
+`(create-service-directory! name [base]) => void` creates the service directory and
+missing parent directories with owner-only permissions. `base` defaults to
+`current-server-directory`. Repeated calls preserve existing configuration and data;
+creation alone does not write a `config` file or start a service.
+
+#### current-server-directory
+
+```scheme def
+(def current-server-directory
+  (make-parameter #f
+    (lambda ((directory :? :string))
+      (and directory (path-expand directory)))))
+```
+
+A parameter containing the current Server home path, or `#f` when unset. Binding a
+path expands it to an absolute path, so later changes to the working directory do
+not change the service configuration location. This parameter holds a directory,
+not a live Server object.
+
+The service helpers default to this parameter and accept a plain optional `base`
+argument for offline tools. Without either a binding or an explicit path, their directory
+contract raises. The helpers are also re-exported by `:std/ensemble/server/util`.
+
+```scheme
+(parameterize ((current-server-directory server-home))
+  (service-directory "/ensemble/resolver/v0") ; directory, ending in /v0
+  (service-config-path "/ensemble/resolver/v0") ; file, ending in /v0/config
+  (write-service-config! "/ensemble/resolver/v0" config)
+  (read-service-config "/ensemble/resolver/v0"))
+```
+
+#### execution-config-path
+
+```scheme def
+(def (execution-config-path (name :~ execution-name? :- :string)
+                            (base : :string := (current-server-directory)))
+  => :string)
+```
+
+`(execution-config-path name [base])` returns the `config` file in the group's
+directory. Exec supplies this path to workers as `GERBIL_EXEC_CONFIG`.
+
+#### execution-directory
+
+```scheme def
+(def (execution-directory (name :~ execution-name? :- :string)
+                          (base : :string := (current-server-directory)))
+  => :string)
+```
+
+`execution-directory` returns `exec/<name>` under the Server
+home. All execution helpers default `base` to `current-server-directory`.
+
+#### execution-name?
+
+```scheme def
+(def (execution-name? (name : :string))
+  => :boolean)
+```
+
+Accepts a relative name made of slash-separated DNS-style components such as
+`web` or `site/web`. Below the first component, `config`, `replicas`, and
+`share` are reserved for the parent group's files and directories.
+
+#### list-service-configs
+
+```scheme def
+(def (list-service-configs (base : :string := (current-server-directory)))
+  => List)
+```
+
+`(list-service-configs [base]) => list` recursively finds service directories
+containing a regular `config` file and returns sorted canonical names with a leading
+slash. Empty directories and other files are ignored, and symbolic links are not
+followed. Temporary configuration files live outside the service tree.
+
+#### read-execution-config
+
+```scheme def
+(def (read-execution-config (name :~ execution-name? :- :string)
+                            (base : :string := (current-server-directory)))
+  => :t)
+```
+
+`(read-execution-config name [base])` reads the application object under the
+Server's shared configuration lock.
+
+#### read-server-config
+
+```scheme def
+(def (read-server-config (directory : :string))
+  => ServerConfig)
+```
+
+`read-server-config` reads the main object under a
+shared configuration lock. Missing files, malformed objects and wrong types raise.
+The address-book path is expanded against `directory`; no working-directory change
+is needed. Other component settings are left unnormalized for Host startup.
+
+#### read-service-config
+
+```scheme def
+(def (read-service-config (name :~ service-name? :- :string)
+                          (base : :string := (current-server-directory)))
+  => :t)
+```
+
+`(read-service-config name [base]) => object` reads the `config`
+file inside the service directory under the shared lock, using the object's class
+deserialization contracts.
+
+#### remove-service-config!
+
+```scheme def
+(def (remove-service-config! (name :~ service-name? :- :string)
+                             (base : :string := (current-server-directory)))
+  => :void)
+```
+
+`remove-service-config!` removes only the service's `config`
+file under the exclusive lock. It preserves the directory, service data, and child
+services. Missing files raise; no service is stopped implicitly.
+
+#### server-address-book-path
+
+```scheme def
+(def (server-address-book-path (base : :string := (current-server-directory)))
+  => :string)
+```
+
+`server-address-book-path` returns `base/addr/db`.
+`base` defaults to `current-server-directory`.
+
+#### server-capability-db-path
+
+```scheme def
+(def (server-capability-db-path (base : :string := (current-server-directory)))
+  => :string)
+```
+
+`server-capability-db-path` returns `base/cap/db`.
+`base` defaults to `current-server-directory`.
+
+#### server-config-path
+
+```scheme def
+(def (server-config-path (base : :string := (current-server-directory)))
+  => :string)
+```
+
+`server-config-path` returns `base/config`, defaulting to
+`current-server-directory` when `base` is omitted.
+
+#### server-directory
+
+```scheme def
+(def (server-directory (name :~ server-name? :- :string)
+                        root: (root :? :string := #f))
+  => :string)
+```
+
+`(server-directory name [root: DIR]) => string` selects the default home above.
+An explicit root returns `DIR/ensemble/name`. It performs no filesystem operations.
+
+#### server-keystore-path
+
+```scheme def
+(def (server-keystore-path (base : :string := (current-server-directory)))
+  => :string)
+```
+
+`server-keystore-path` returns `base/keys`.
+`base` defaults to `current-server-directory`.
+
+#### server-name?
+
+```scheme def
+(def (server-name? (name : :string))
+  => :boolean)
+```
 
 `(server-name? name) => boolean` requires a string and uses the existing stdlib
 DNS-host matcher. Non-string arguments raise a contract violation.
@@ -162,19 +394,40 @@ allowed inside labels. Single-label names are accepted; empty labels and a trail
 dot are rejected. Case is preserved. No label-length or total-name length limit is
 imposed. Filesystem limits still apply when creating the Server directory.
 
-### server-directory
+#### server-share-path
 
-`(server-directory name [root: DIR]) => string` selects the default home above.
-An explicit root returns `DIR/ensemble/name`. It performs no filesystem operations.
+```scheme def
+(def (server-share-path (base : :string := (current-server-directory)))
+  => :string)
+```
 
-### server-config-path
+`server-share-path` returns `base/share`.
+`base` defaults to `current-server-directory`. Services can use this shared
+directory, or a subdirectory of it, without configuring an absolute path. The FS
+service's default root `share` will expose this location. The helper only computes
+the path; provisioning creates the directory. Service working directories remain
+separate under `svc/`.
 
-`(server-config-path [base]) => string` returns `base/config`, defaulting to
-`current-server-directory` when `base` is omitted.
+#### service-config-path
 
-### service-directory
+```scheme def
+(def (service-config-path (name :~ service-name? :- :string)
+                          (base : :string := (current-server-directory)))
+  => :string)
+```
 
-`(service-directory name [base]) => string` returns the directory under
+`(service-config-path name [base]) => string` returns the path to the `config` file
+inside `(service-directory name base)`. `base` defaults to `current-server-directory`.
+
+#### service-directory
+
+```scheme def
+(def (service-directory (name :~ service-name? :- :string)
+                         (base : :string := (current-server-directory)))
+  => :string)
+```
+
+`service-directory` returns the directory under
 `base/svc/` formed by the slash-separated service name. `base` defaults to
 `current-server-directory`. For example, `/ensemble/resolver/v0` maps to
 `base/svc/ensemble/resolver/v0`.
@@ -193,58 +446,26 @@ for configuration files. Names are not restricted to DNS syntax. A parent servic
 and its child can each have configuration: `/ensemble` uses `svc/ensemble/config`,
 while `/ensemble/resolver/v0` uses `svc/ensemble/resolver/v0/config`.
 
-### service-config-path
+#### write-execution-config!
 
-`(service-config-path name [base]) => string` returns the path to the `config` file
-inside `(service-directory name base)`. `base` defaults to `current-server-directory`.
+```scheme def
+(def (write-execution-config! (name :~ execution-name? :- :string)
+                              (config : :t)
+                              (base : :string := (current-server-directory)))
+  => :void)
+```
 
-### create-service-directory!
+`(write-execution-config! name object [base])` creates the directory and
+atomically replaces its application configuration under the exclusive lock.
+The group's launch and supervision settings live in the Exec service profile.
 
-`(create-service-directory! name [base]) => void` creates the service directory and
-missing parent directories with owner-only permissions. `base` defaults to
-`current-server-directory`. Repeated calls preserve existing configuration and data;
-creation alone does not write a `config` file or start a service.
+#### write-server-config!
 
-### server-keystore-path
-
-`(server-keystore-path [base]) => string` returns `base/keys`.
-`base` defaults to `current-server-directory`.
-
-### server-capability-db-path
-
-`(server-capability-db-path [base]) => string` returns `base/cap/db`.
-`base` defaults to `current-server-directory`.
-
-### server-address-book-path
-
-`(server-address-book-path [base]) => string` returns `base/addr/db`.
-`base` defaults to `current-server-directory`.
-
-### server-share-path
-
-`(server-share-path [base]) => string` returns `base/share`.
-`base` defaults to `current-server-directory`. Services can use this shared
-directory, or a subdirectory of it, without configuring an absolute path. The FS
-service's default root `share` will expose this location. The helper only computes
-the path; provisioning creates the directory. Service working directories remain
-separate under `svc/`.
-
-### create-server-directory!
-
-`(create-server-directory! directory) => void` creates the home and `svc/`, `cap/`,
-`addr/`, and `share/`, with owner-only permissions. Creates missing parent directories but
-refuses an existing home. The keystore backend creates `keys/`; this primitive does
-not initialize stores or write a main configuration. Failure may leave a partial
-directory. Use [`create-server!`](util.md#create-server) for complete provisioning.
-
-### read-server-config
-
-`(read-server-config directory) => ServerConfig` reads the main object under a
-shared configuration lock. Missing files, malformed objects and wrong types raise.
-The address-book path is expanded against `directory`; no working-directory change
-is needed. Other component settings are left unnormalized for Host startup.
-
-### write-server-config!
+```scheme def
+(def (write-server-config! (directory : :string)
+                           (config    : ServerConfig))
+  => :void)
+```
 
 `(write-server-config! directory config) => void` replaces the main configuration
 under an exclusive lock. The home must already exist. It does not change keys or
@@ -255,61 +476,17 @@ copies the Server and Host containers before adjusting the path, leaving the
 caller’s configuration unchanged. A read/modify/write cycle therefore preserves
 portability when the home is moved.
 
-### read-service-config
+#### write-service-config!
 
-`(read-service-config name [base]) => object` reads the `config`
-file inside the service directory under the shared lock, using the object's class
-deserialization contracts.
-
-### write-service-config!
+```scheme def
+(def (write-service-config! (name :~ service-name? :- :string)
+                            (config : :t)
+                            (base : :string := (current-server-directory)))
+  => :void)
+```
 
 `(write-service-config! name object [base]) => void` creates or replaces the
 service's `config` file under the exclusive lock. It creates missing service
 directories with owner-only permissions. Service schemas belong to their service
 modules. A failed serialization can leave newly created directories, but preserves
 any previous configuration file.
-
-### list-service-configs
-
-`(list-service-configs [base]) => list` recursively finds service directories
-containing a regular `config` file and returns sorted canonical names with a leading
-slash. Empty directories and other files are ignored, and symbolic links are not
-followed. Temporary configuration files live outside the service tree.
-
-### remove-service-config!
-
-`(remove-service-config! name [base]) => void` removes only the service's `config`
-file under the exclusive lock. It preserves the directory, service data, and child
-services. Missing files raise; no service is stopped implicitly.
-
-### execution-name?
-
-Accepts a relative name made of slash-separated DNS-style components such as
-`web` or `site/web`. Below the first component, `config`, `replicas`, and
-`share` are reserved for the parent group's files and directories.
-
-### execution-directory
-
-`(execution-directory name [base])` returns `exec/<name>` under the Server
-home. All execution helpers default `base` to `current-server-directory`.
-
-### execution-config-path
-
-`(execution-config-path name [base])` returns the `config` file in the group's
-directory. Exec supplies this path to workers as `GERBIL_EXEC_CONFIG`.
-
-### create-execution-directory!
-
-`(create-execution-directory! name [base])` creates missing directories with
-owner-only permissions. Existing application files survive repeated calls.
-
-### read-execution-config
-
-`(read-execution-config name [base])` reads the application object under the
-Server's shared configuration lock.
-
-### write-execution-config!
-
-`(write-execution-config! name object [base])` creates the directory and
-atomically replaces its application configuration under the exclusive lock.
-The group's launch and supervision settings live in the Exec service profile.

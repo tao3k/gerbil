@@ -1,12 +1,22 @@
 # Connector Foundations
 
+## Overview
+
 `connect-handshake` creates the transport for one outgoing candidate and returns
 a new `Handshake`. It is internal implementation code, not `Network.connect!`.
 The module also supplies the attempt's credential-choice queue and sequential
 `connector-connect!` driver. Reservation/election transitions, joining callers and
 actual connection publication belong to [network.ss](network.md).
 
-## Retry Driver
+When several addresses describe a peer, a single logical connection request
+can involve several attempts. Follow the candidate here and the eventual
+choice of connection in the network owner.
+
+```scheme
+(import :std/ensemble/network/connector)
+```
+
+### Retry Driver
 
 `connector-connect!(monitor, context, tls-context, host, peer, addresses, credentials,
 start, deadline, min-auth-expire, adaptive?: #f, config:, limits:)` returns a confirmed Handshake,
@@ -14,8 +24,7 @@ returns false for ordinary terminal rejection/credential exhaustion, or raises a
 failure. It always closes the credential queue when finished. Known final setup
 failures carry [establishment provenance](error.md#establishment-provenance) and
 retain their original exception in the cause slot; unclassified failures propagate
-unchanged. This classification passed the focused
-[Host/Network verification](../host/implementation-notes.md#checkpoint-4-focused-verification-passed).
+unchanged.
 
 The driver selects eligible addresses in [configured scope order](config.md)
 before the monitor reserves a connection or the socket layer resolves a name.
@@ -85,7 +94,7 @@ the existing endpoint driver; it does not add a new Network retry. Attachment
 callback failures receive no origin tag even if they raise one of the raw setup
 exception types. `TLSPeerIdentityError` remains an authorization failure.
 
-## Credential Choices
+### Credential Choices
 
 `make-connector-credentials([auth])` creates an internal `ConnectorCredentials`
 queue. When the initiating caller supplied no auth, its first choice is `provide!`.
@@ -129,7 +138,7 @@ exceptions. The driver requests another choice only for an ordinary eligible
 credential rejection; exceptions abort the operation. Context selection does not
 bypass the recipient's verification or the existing lifetime/headroom checks.
 
-## API And Ownership
+### API And Ownership
 
 `connect-handshake(context, tls-context, host, peer, address, start, deadline,
 min-auth-expire, auth:, adaptive?: #f, config:, limits:, monitor:)` borrows the capability and TLS contexts.
@@ -172,40 +181,7 @@ Resolver calls remain synchronous: the fixed budget is checked when they return,
 not a promise of interruptible DNS lookup. The Network owner remains responsible
 for closing attached sockets, joining workers and retaining reservations through cleanup.
 
-## Tests
-
-`connector-test.ss` exercises real Unix and DNS-address TCP/TLS candidates and
-then drives both application handshake endpoints through confirmation. It checks
-deadline/headroom/input forwarding and bidirectional bytes. DNS fixtures reuse
-the listener's resolved loopback endpoint to avoid randomly selecting a different
-address family for the same ephemeral port.
-
-Negative cases cover a certificate with the expected hostname but a different
-key, expired operations that never dial, and a silent TCP peer causing TLS timeout
-and transport closure. Driver tests cover real address fallback, both DID orderings,
-credential retries, repeated DNS pinning through exhaustion, terminal reservation
-cleanup, exact exception identity, and monitor failures before/after commitment.
-Additional cases cover atomic attachment versus shutdown, silent TLS interruption
-before the original deadline, completed-upgrade rejection after raw closure, and
-terminal attachment callback exceptions with transport-error types. Failure hooks
-observe the closed transport before reservation retirement.
-
-Credential tests cover initial/default ordering, stable ties, structurally equal
-Token copies, lifetime boundaries, additions between choices, close/exhaustion, and
-concurrent add versus exhaustion. A real Unix test drives an initial `provide!`
-grant to rejection and then confirms a fresh candidate using the queued parent.
-These tests use the production retry driver directly; shared Network.connect!
-ownership and Connection publication are outside this suite. Internal election
-transitions have their own [owner tests](network.md).
-
-Adaptive tests exercise both the standalone setup and full driver
-with target zero, an expired explicit seed, fresh context authority, actual finite
-selected expiration, and unchanged deadlines. They also cover invalid nonzero
-adaptive targets before reservation/dialing and fixed-versus-adaptive queue
-filtering. They are included in the integrated network regression; current build
-and runtime evidence is in the [main-owned checkpoint](implementation-notes.md#current-checkpoint).
-
-## Integration Handoff
+### Renewable connections
 
 The public network owner maps new `lease: 'renewable` setup to target zero and
 `connector-connect!(..., adaptive?: #t)`, retaining its original
@@ -215,5 +191,148 @@ arguments. Incoming constructors need no mode argument because the peer HELLO
 chooses it. Setup mode is not persistent automatic-interest state. The
 [network owner](network.md#renewable-policy) implements serialized policy/seed
 attachment and session cutover; the [connection engine](renewal.md#current-implementation)
-owns protected control capacity and renewal scheduling. These are not missing
-connector features or additional public exports.
+owns protected control capacity and renewal scheduling.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ConnectorCredentials`](#connectorcredentials) | Track credentials for the current setup. |
+| [`ConnectorMonitor`](#connectormonitor) | Track outbound setup. |
+| [`connect-handshake`](#connect-handshake) | Run the outgoing handshake. |
+| [`connector-add-credential!`](#connector-add-credential) | Add a candidate credential. |
+| [`connector-close-credentials!`](#connector-close-credentials) | Finish credential selection. |
+| [`connector-connect!`](#connector-connect) | Start the monitored connection attempt. |
+| [`connector-next-credential!`](#connector-next-credential) | Select the next credential. |
+| [`connector-retry-setup?`](#connector-retry-setup) | Classify errors that permit another setup attempt. |
+| [`make-connector-credentials`](#make-connector-credentials) | Initialize credential selection. |
+
+## Reference
+
+### Types and templates
+
+#### ConnectorCredentials
+
+```scheme def
+(defclass ConnectorCredentials
+  ((parents  : (List Token) := [])
+   (seen     : TokenSet := (:> TokenSet (make-hash-table)))
+   (provide? : :boolean := #f)
+   (closed?  : :boolean := #f)
+   (mutex    : :mutex := (make-mutex 'connector-credentials)))
+  final: #t)
+```
+
+This state is scoped to an outgoing connection attempt.
+
+#### ConnectorMonitor
+
+```scheme def
+(interface (ConnectorMonitor HandshakeMonitor)
+  (connecting! (address : Address)
+               (start : :integer))
+  => :void
+  (attach! (socket : StreamSocket)) => :void
+  (failed! (address : Address)
+           (error : :t))
+  => :void)
+```
+
+The connector reports connection attempts and attachment to the setup owner through this interface.
+
+### Procedures
+
+#### connect-handshake
+
+```scheme def
+(def (connect-handshake (context              :  CapabilityContext)
+                        (tls-context          :~ SSL_CTX? :- :foreign)
+                        (host                 :  :string)
+                        (peer                 :  :string)
+                        (address              :  Address)
+                        (start                :~ uint64? :- :integer)
+                        (deadline             :~ uint64? :- :integer)
+                        (min-auth-expire      :~ uint64? :- :integer)
+                        adaptive?: (adaptive? :  :boolean := #f)
+                        auth: (auth           :? Token := #f)
+                        config: (config       :  NetworkConfig := (NetworkConfig))
+                        limits: (limits       :  ConnectionLimits := (ConnectionLimits))
+                        monitor: (monitor     :? ConnectorMonitor := #f))
+  => Handshake)
+```
+
+Run the outgoing handshake.
+
+#### connector-add-credential!
+
+```scheme def
+(def (connector-add-credential! (self   : ConnectorCredentials)
+                                (parent : Token))
+  => :void)
+```
+
+Add a candidate credential.
+
+#### connector-close-credentials!
+
+```scheme def
+(def (connector-close-credentials! (self : ConnectorCredentials))
+  => :void)
+```
+
+Finish credential selection.
+
+#### connector-connect!
+
+```scheme def
+(def (connector-connect! (monitor              :  ConnectorMonitor)
+                         (context              :  CapabilityContext)
+                         (tls-context          :~ SSL_CTX? :- :foreign)
+                         (host                 :  :string)
+                         (peer                 :  :string)
+                         (addresses            :  (List Address))
+                         (credentials          :  ConnectorCredentials)
+                         (start                :~ uint64? :- :integer)
+                         (deadline             :~ uint64? :- :integer)
+                         (min-auth-expire      :~ uint64? :- :integer)
+                         adaptive?: (adaptive? :  :boolean := #f)
+                         config: (config       :  NetworkConfig := (NetworkConfig))
+                         limits: (limits       :  ConnectionLimits := (ConnectionLimits)))
+  => (Maybe Handshake))
+```
+
+Start the monitored connection attempt.
+
+#### connector-next-credential!
+
+```scheme def
+(def (connector-next-credential! (self                 :  ConnectorCredentials)
+                                 (min-auth-expire      :~ uint64? :- :integer)
+                                 (headroom             :~ uint64? :- :integer)
+                                 (now                  :~ uint64? :- :integer)
+                                 adaptive?: (adaptive? :  :boolean := #f))
+  => (Values :boolean (Maybe Token)))
+```
+
+Returns an availability flag and a parent token. Check the flag first.
+`(values #t #f)` selects a direct grant through `provide!`, while
+`(values #f #f)` means the choices are exhausted. Exhaustion closes
+the selection under the same lock, so a later addition raises an error.
+
+#### connector-retry-setup?
+
+```scheme def
+(def (connector-retry-setup? (error : :t))
+  => :boolean)
+```
+
+Classify errors that permit another setup attempt.
+
+#### make-connector-credentials
+
+```scheme def
+(def (make-connector-credentials (auth :? Token := #f))
+  => ConnectorCredentials)
+```
+
+Initialize credential selection.

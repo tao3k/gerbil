@@ -1,11 +1,21 @@
 # Capability Context
 
+## Overview
+
 Import `:std/ensemble/ucan/context` for `open-capability-context`. It implements
 the complete [CapabilityContext interface](interface.md) using an internally
 opened [UCAN database](db.md) and a supplied [Keystore](../keystore.md).
 Only the constructor is exported; the concrete implementation remains private.
 
-## Construction
+Open the context with the store belonging to the active profile. Code using
+the resulting interface can then query or update the profile's grants without
+managing the database connection itself.
+
+```scheme
+(import :std/ensemble/ucan/context)
+```
+
+### Construction
 
 `open-capability-context` takes a database path and an open `Keystore`, and
 returns a `CapabilityContext`. Optional keywords are:
@@ -37,7 +47,7 @@ this incarnation. Verification enforces their expiration.
 SQLite support is required. The context does not take a passphrase: encryption
 and unlocking are responsibilities of the already-constructed keystore.
 
-## Private Keys
+### Private Keys
 
 `get-principal` requires a canonical DID and checks a canonical-keyed hash-table
 cache without normalization. On a miss it calls
@@ -57,7 +67,7 @@ snapshot is captured at opening: keys added later, including via `add-principal!
 become implicit roots when a new context opens. Use `add-root!` to establish
 explicit trust immediately in an already open context.
 
-## Normalization And Public Keys
+### Normalization And Public Keys
 
 All DID arguments to internal context operations are canonical preconditions,
 including key lookups and root management. The explicit `normalize-did` method
@@ -93,7 +103,7 @@ only the cache reference; it does not invalidate a key held by an in-flight
 verifier or another caller. Native storage is reclaimed by normal foreign-object
 garbage collection after the last reference disappears.
 
-## Signing And Trust
+### Signing And Trust
 
 `sign!` calls `sign-token!` with the context's cached interface instance. It
 requires a canonical issuer and canonical audience or `"*"`, and verifies any parent chain. It
@@ -154,7 +164,7 @@ Verification does not infer an intended actor, recipient, or requested operation
 from the call. The surrounding operation must also check the token's applicability
 to its particular subject and capability.
 
-## Concurrency And Close
+### Concurrency And Close
 
 A mutex protects lifecycle checks, the normalization LRU, and both key caches,
 including misses. Normalization rejects unsupported prefixes and validates `u`
@@ -177,3 +187,33 @@ Previously returned key objects remain valid while referenced. Clearing the
 caches therefore does not promise immediate erasure of native private keys.
 Close does not close the borrowed keystore or invalidate caller-owned keys
 originally passed to `add-principal!`.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`open-capability-context`](#open-capability-context) | Open a capability context. |
+
+## Reference
+
+### Implemented interfaces
+
+The concrete context implements [`CapabilityContext`](interface.md#capabilitycontext)
+and [`Closer`](../../io.md#closer). Close it to release the database it opened.
+
+### Procedures
+
+#### open-capability-context
+
+```scheme def
+(def (open-capability-context (path : :string)
+                              (keystore : Keystore)
+                              roots: (roots : (List :string) := [])
+                              input-anchors: (anchors : (List Token) := [])
+                              trust-invocation?: (trust-invocation? : :procedure := false)
+                              public-key-cache-size: (public-key-cache-size : :fixnum := 1024)
+                              cleanup-interval: (cleanup-interval : :real := 3600))
+  => CapabilityContext)
+```
+
+Pass a database path and an open keystore. The context owns the database connection.

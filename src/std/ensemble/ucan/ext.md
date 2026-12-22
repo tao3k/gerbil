@@ -1,5 +1,7 @@
 # Capability Context Extensions
 
+## Overview
+
 Import `:std/ensemble/ucan/ext` to use these extension methods on a typed
 `CapabilityContext`. They construct and sign tokens through the context's
 existing methods; they do not add required methods to the runtime interface.
@@ -9,7 +11,11 @@ for example `CapabilityContext-grant!`, with the context as their first argument
 See [context](context.md) for the concrete implementation and [cap](cap.md)
 for signing and verification semantics.
 
-## Construction Methods
+```scheme
+(import :std/ensemble/ucan/ext)
+```
+
+### Construction Methods
 
 | Method | Arguments after the context | Result |
 | --- | --- | --- |
@@ -69,7 +75,7 @@ capability cannot authorize a broadcast group.
 The context's `sign!` method performs the actual signature operation. These
 methods do not save tokens automatically or establish trust at a recipient.
 
-## Providing Output Tokens
+### Providing Output Tokens
 
 `provide!` takes type, issuer, audience, protocol, and expiration. Its optional
 keywords are `group:` (default `#f`), `subject:`, and `min-expire:`. An invocation
@@ -121,7 +127,180 @@ Convenience methods select the token type:
 
 `provide-broadcast!` uses audience `"*"` and requires a positional string group.
 
-## Revocation
+### Revocation
 
 These extensions do not provide a revocation API or implement revocation token
 construction or revocation policy.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`defcap-ext`](#defcap-ext) | Define a capability context extension. |
+| [`CapabilityContext-broadcast!`](#capabilitycontext-broadcast) | Create a signed broadcast token. |
+| [`CapabilityContext-delegate!`](#capabilitycontext-delegate) | Create a signed delegation. |
+| [`CapabilityContext-grant!`](#capabilitycontext-grant) | Grant a capability. |
+| [`CapabilityContext-invoke!`](#capabilitycontext-invoke) | Create a signed invocation. |
+| [`CapabilityContext-provide!`](#capabilitycontext-provide) | Select output credentials for a request. |
+| [`CapabilityContext-provide-broadcast!`](#capabilitycontext-provide-broadcast) | Provide a broadcast credential. |
+| [`CapabilityContext-provide-delegate!`](#capabilitycontext-provide-delegate) | Provide a delegation. |
+| [`CapabilityContext-provide-invoke!`](#capabilitycontext-provide-invoke) | Provide an invocation. |
+| [`order-auth-tokens`](#order-auth-tokens) | Order candidate credentials. |
+
+## Reference
+
+### Macros
+
+#### defcap-ext
+
+```scheme def
+(defcap-ext head body rest ...)
+```
+
+`(defcap-ext (name ctx arg ...) body ...)` defines a `CapabilityContext`
+extension method. The context is its first argument.
+
+### Procedures
+
+For a `ctx` of type `CapabilityContext`, the dotted call `(ctx.grant! ...)`
+expands to `(CapabilityContext-grant! ctx ...)`. The signatures below
+show the context as the first argument.
+
+#### CapabilityContext-broadcast!
+
+```scheme def
+(def (CapabilityContext-broadcast! (ctx : CapabilityContext)
+                                   (t              :  Token)
+                                   (issuer         :  :string)
+                                   (audience       :  :string)
+                                   (protocol       :  :string)
+                                   expire: (expire :  :integer := (Token-expire t))
+                                   group: (group   :  :string  := (Token-group t)))
+  => Token)
+```
+
+Create a broadcast token. The defaults come from the parent token.
+
+#### CapabilityContext-delegate!
+
+```scheme def
+(def (CapabilityContext-delegate! (ctx : CapabilityContext)
+                                  (t                :  Token)
+                                  (type             :~ (one-of ,DELEGATE ,INVOKE ,BROADCAST)
+                                                    :- :fixnum)
+                                  (issuer           :  :string)
+                                  (audience         :  :string)
+                                  (protocol         :  :string)
+                                  expire: (expire   :  :integer := (Token-expire t))
+                                  group: (group     :? :string := #f)
+                                  subject: (subject :  :string := (Token-subject t)))
+  => Token)
+```
+
+Delegate from a `DELEGATE` token. The child expires no later than its parent.
+
+#### CapabilityContext-grant!
+
+```scheme def
+(def (CapabilityContext-grant! (ctx : CapabilityContext)
+                               (type             :~ (one-of ,DELEGATE ,INVOKE ,BROADCAST)
+                                                 :- :fixnum)
+                               (issuer           :  :string)
+                               (audience         :  :string)
+                               (protocol         :  :string)
+                               (expire           :  :integer)
+                               group: (group     :? :string := #f)
+                               subject: (subject :  :string := "*"))
+  => Token)
+```
+
+Create a signed root token. The subject defaults to `"*"`.
+
+#### CapabilityContext-invoke!
+
+```scheme def
+(def (CapabilityContext-invoke! (ctx : CapabilityContext)
+                                (t              :  Token)
+                                (issuer         :  :string)
+                                (audience       :  :string)
+                                (protocol       :  :string)
+                                expire: (expire :  :integer := (Token-expire t))
+                                group: (group   :? :string := #f))
+  => Token)
+```
+
+Delegate an invocation. The expiry defaults to that of the parent.
+
+#### CapabilityContext-provide!
+
+```scheme def
+(def (CapabilityContext-provide! (ctx : CapabilityContext)
+                                 (type                   :~ (one-of ,DELEGATE ,INVOKE ,BROADCAST)
+                                                         :- :fixnum)
+                                 (issuer                 :  :string)
+                                 (audience               :  :string)
+                                 (protocol               :  :string)
+                                 (expire                 :  :integer)
+                                 group: (group           :? :string := #f)
+                                 subject: (subject       :  :string := (if (fx= type INVOKE) audience "*"))
+                                 min-expire: (min-expire :~ (? (and exact-integer? (cut <= <> expire)))
+                                                         :- :integer := expire))
+  => (List Token))
+```
+
+Choose signed credentials in order of decreasing expiry. The minimum defaults to `expire`.
+
+#### CapabilityContext-provide-broadcast!
+
+```scheme def
+(def (CapabilityContext-provide-broadcast! (ctx : CapabilityContext)
+                                           (issuer                 :  :string)
+                                           (protocol               :  :string)
+                                           (expire                 :  :integer)
+                                           (group                  :  :string)
+                                           min-expire: (min-expire :  :integer := expire))
+  => (List Token))
+```
+
+Request broadcast credentials for `group` with wildcard audience and subject.
+
+#### CapabilityContext-provide-delegate!
+
+```scheme def
+(def (CapabilityContext-provide-delegate! (ctx : CapabilityContext)
+                                          (issuer                 :  :string)
+                                          (audience               :  :string)
+                                          (protocol               :  :string)
+                                          (expire                 :  :integer)
+                                          group: (group           :? :string := #f)
+                                          subject: (subject       :  :string := "*")
+                                          min-expire: (min-expire :  :integer := expire))
+  => (List Token))
+```
+
+Request delegation credentials. The subject defaults to `"*"`.
+
+#### CapabilityContext-provide-invoke!
+
+```scheme def
+(def (CapabilityContext-provide-invoke! (ctx : CapabilityContext)
+                                        (issuer                 :  :string)
+                                        (audience               :  :string)
+                                        (protocol               :  :string)
+                                        (expire                 :  :integer)
+                                        group: (group           :? :string := #f)
+                                        min-expire: (min-expire :  :integer := expire))
+  => (List Token))
+```
+
+Request invocation credentials with the audience as the subject.
+
+#### order-auth-tokens
+
+```scheme def
+(def (order-auth-tokens (tokens : List))
+  => List)
+```
+
+Sort tokens by decreasing expiration time. Tokens with the same expiration
+retain their relative order.

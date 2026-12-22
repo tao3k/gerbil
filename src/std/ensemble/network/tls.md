@@ -1,24 +1,20 @@
 # Ensemble TLS Helpers
 
+## Overview
+
 Import `:std/ensemble/network/tls` for DID-named self-signed TLS contexts and
 certificate identity extraction. The current helpers support Ed25519 keys,
 matching the [DID module](../ucan/did.md).
 
-## Procedures
+The application deals in peer identifiers, while the transport presents
+certificates. This layer is where those representations meet during connection
+setup.
 
-| Procedure | Argument | Result |
-| --- | --- | --- |
-| `make-tls-context` | `PrivKey` | Native `SSL_CTX` object |
-| `did->hostname` | DID string | Internal hostname string |
-| `tls-certificate->hostname+did` | Native X509 certificate | Two values: hostname, canonical DID |
+```scheme
+(import :std/ensemble/network/tls)
+```
 
-`make-tls-context` derives the host name from the supplied key and installs a
-self-signed certificate. It uses the shared SSL context builder, which requires
-TLS 1.3 and a certificate from each peer. The supplied private key remains owned
-by the caller; the context retains its own native reference. Keep the context
-alive while listeners or connections use it.
-
-## Hostname Encoding
+### Hostname Encoding
 
 `did->hostname` decodes the DID before encoding its complete multicodec-plus-key
 payload as lowercase, unpadded RFC 4648 Base32, followed by `.internal`. There is
@@ -32,7 +28,7 @@ Base64url DID suffixes are not copied directly: they can contain underscores and
 use case distinctions that DNS hostnames cannot preserve. The internal domain is
 a certificate naming convention, not a requirement to resolve those names in DNS.
 
-## Peer Identity
+### Peer Identity
 
 `tls-certificate->hostname+did` returns the certificate's claimed common name
 first and a canonical DID derived from its actual public key second. It releases
@@ -60,7 +56,7 @@ of that extracted DID. Hostname checking alone is insufficient.
 Successful TLS setup is also distinct from UCAN authorization. Admission and
 stream capability checks belong to the network and capability-context layers.
 
-## Upgrade Ownership
+### Upgrade Ownership
 
 Both SSL close paths use one internal `with-ssl-socket-close` macro. It catches
 device-close failure inside the shared write lock, releases native SSL there,
@@ -80,6 +76,76 @@ checks device liveness before touching SSL, preventing lookup after release.
 
 The connector attaches raw transport before TLS and the upgraded view before
 constructing Handshake. Rejection of a late upgrade closes the upgraded view.
-Tests cover silent TLS interruption, this late-attachment ordering, explicit native
-release after raw closure, and repeated/concurrent SSL closure. These tests do not
-claim full Network shutdown or Connection publication integration.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`TLSPeerIdentityError`](#tlspeeridentityerror) | Identify a peer certificate failure. |
+| [`raise-tls-peer-identity-error`](#raise-tls-peer-identity-error) | Report a peer identity mismatch. |
+| [`did->hostname`](#did-hostname) | Encode a DID as a TLS hostname. |
+| [`make-tls-context`](#make-tls-context) | Create the network TLS context. |
+| [`tls-certificate->hostname+did`](#tls-certificate-hostnamedid) | Extract the encoded hostname and canonical DID. |
+
+## Reference
+
+### Types and templates
+
+#### TLSPeerIdentityError
+
+```scheme def
+(deferror-class (TLSPeerIdentityError AuthorizationFailure) ())
+```
+
+Identify a peer certificate failure.
+
+### Macros
+
+#### raise-tls-peer-identity-error
+
+```scheme def
+(raise-tls-peer-identity-error where message irritants ...)
+```
+
+Report a peer identity mismatch.
+
+### Procedures
+
+| Procedure | Argument | Result |
+| --- | --- | --- |
+| `make-tls-context` | `PrivKey` | Native `SSL_CTX` object |
+| `did->hostname` | DID string | Internal hostname string |
+| `tls-certificate->hostname+did` | Native X509 certificate | Two values: hostname, canonical DID |
+
+`make-tls-context` derives the host name from the supplied key and installs a
+self-signed certificate. It uses the shared SSL context builder, which requires
+TLS 1.3 and a certificate from each peer. The supplied private key remains owned
+by the caller; the context retains its own native reference. Keep the context
+alive while listeners or connections use it.
+
+#### did->hostname
+
+```scheme def
+(def (did->hostname (did : :string))
+  => :string)
+```
+
+Encode a DID as a TLS hostname.
+
+#### make-tls-context
+
+```scheme def
+(def (make-tls-context (pkey : PrivKey))
+  => :foreign)
+```
+
+Create the network TLS context.
+
+#### tls-certificate->hostname+did
+
+```scheme def
+(def (tls-certificate->hostname+did (cert :~ X509? :- :foreign))
+  => (Values :string :string))
+```
+
+Extract the encoded hostname and canonical DID.

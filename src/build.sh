@@ -292,6 +292,13 @@ debug_stage1_bach() {
 build_stdlib () {
   feedback_low "Building stdlib"
   (cd std && gxi ./build.ss) || die
+  build_doc_index
+}
+
+# for (@doc id) in the REPL
+build_doc_index () {
+  feedback_low "Indexing the documentation"
+  (cd "${GERBIL_BASE}" && gxi doc/doc-index.ss "${GERBIL_BUILD_PREFIX}/lib/doc-index.scm") || die
 }
 
 debug_stdlib () {
@@ -364,13 +371,8 @@ build_tags () {
 }
 
 build_doc () {
-  feedback_low "Building gerbil hyperspec"
-  (## For now we only support old node v18 with this option.
-   ## TODO: update node support to a modern node with a modern SSL module.
-   export NODE_OPTIONS=--openssl-legacy-provider
-   cd "${GERBIL_BASE}/doc" &&
-   npm install &&
-   node_modules/vuepress/cli.js dev)
+  feedback_low "Building the Gerbil documentation"
+  make -C "${GERBIL_BASE}" doc
 }
 
 #===============================================================================
@@ -444,6 +446,9 @@ else
       "tags")
          build_tags || die
          ;;
+      "doc-index")
+         build_doc_index || die
+         ;;
       "doc")
          build_doc || die
          ;;
@@ -460,7 +465,7 @@ else
       *)
          feedback_err "Unknown command."
          feedback_err \
-           "Correct usage: ./build.sh [prepare|gambit|boot-gxi|stage0|stage1|stdlib|libgerbil|lang|r7rs-large|srfi|tools|tags]"
+           "Correct usage: ./build.sh [prepare|gambit|boot-gxi|stage0|stage1|stdlib|libgerbil|lang|r7rs-large|srfi|tools|tags|doc-index|doc]"
          die
          ;;
   esac

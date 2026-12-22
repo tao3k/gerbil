@@ -1,17 +1,23 @@
 # Pretty object output
 
+## Overview
+
 `:std/format/pretty` lays out objects using the same serde traversal, escaping,
 cycle detection, and printable slots as `write-object`. `:std/format` also exports
 this procedure.
 
-## Exports
+Use pretty output when inspecting a nested value at the REPL or writing a file
+people will edit. Line breaks expose the structure of the object without
+having to prepare a format string for each shape.
 
-| Export | Description |
-| --- | --- |
-| [pretty-object](#pretty-object) | Write an object with width-sensitive layout. |
+```scheme
+(import :std/format/pretty)
+```
 
-The default format options use type IDs and omit serial annotations, producing
-readable configuration files:
+### Writing configuration files
+
+The default format options use type IDs and omit serial annotations so
+that you can read the configuration back with `read-object`.
 
 ```scheme
 (import :std/format :std/io/util)
@@ -20,18 +26,61 @@ readable configuration files:
     (pretty-object writer config (FormatOpt))))
 ```
 
-Read the result with `read-object`. As with `write-object`, the corresponding
-classes must be loaded and permit construction with `defobject-untaint`.
+When reading the file, load the corresponding classes first. They must
+permit construction with `defobject-untaint`.
 Cycles, shared tails, hash tables, quoted strings and symbols retain their reader
 representation. Presentation with class names or serial annotations is intended
 for inspection, not portable configuration storage.
 
-## Reference
+### Reading object serial numbers
 
-### pretty-object
+The `ReaderOpt`, `ReaderEnv`, and `reader-environment` bindings are available from
+`:std/format`. `ReaderOpt` has a `serial-number:` option:
+
+| Value | Reading bare decimal `#N` |
+| --- | --- |
+| `#f` (default) | Raise `ParseError`. |
+| `#t` | Return the local object via `serial-number->object`. |
+| A symbol | Return `(SYMBOL N)` without resolving the serial locally. |
 
 ```scheme
-(pretty-object writer value (opt (format-options)) width: 80)
+(read-object-from-string "#123"
+  (reader-environment opt: (ReaderOpt serial-number: 'serial-number->object)))
+;; => (serial-number->object 123)
+```
+
+A missing or reclaimed serial in local mode raises the runtime's serial lookup
+exception. `#N=` and `#N#` are independent cycle labels and remain valid in all
+three modes. A serial reference must end at a datum delimiter or end of input.
+EOF is returned as the EOF object, including after whitespace and line comments.
+
+Local serial lookup preserves the existing object's identity without applying
+deserialization or construction checks to it. Newly read objects still undergo
+the normal reader checks.
+
+String and quoted-symbol output uses terminated hexadecimal escapes (`\xNN;`)
+for control characters without a short escape. The reader also accepts fixed
+four-digit Unicode string escapes (`\uNNNN`). Character literals accept the
+writer's Scheme and ASCII names, as well as literal Unicode characters.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`pretty-object`](#pretty-object) | Write an object with width-sensitive layout. |
+
+## Reference
+
+### Procedures
+
+#### pretty-object
+
+```scheme def
+(def (pretty-object (writer : BufferedWriter)
+                    (value  : :t)
+                    (opt    : FormatOpt := (format-options))
+                    width: (width :~ pretty-width? :- :fixnum := 80))
+  => :fixnum)
 ```
 
 `writer` is a borrowed `BufferedWriter`. Returns the number of UTF-8 bytes written;
@@ -73,34 +122,3 @@ can print as follows.
 The layout tree stores escaped leaves and cached flat widths. The normal serde
 scanner establishes anchors before layout; the renderer does not walk the
 original object graph again.
-
-## Reading object serial numbers
-
-The `ReaderOpt`, `ReaderEnv`, and `reader-environment` bindings are available from
-`:std/format`. `ReaderOpt` has a `serial-number:` option:
-
-| Value | Reading bare decimal `#N` |
-| --- | --- |
-| `#f` (default) | Raise `ParseError`. |
-| `#t` | Return the local object via `serial-number->object`. |
-| A symbol | Return `(SYMBOL N)` without resolving the serial locally. |
-
-```scheme
-(read-object-from-string "#123"
-  (reader-environment opt: (ReaderOpt serial-number: 'serial-number->object)))
-;; => (serial-number->object 123)
-```
-
-A missing or reclaimed serial in local mode raises the runtime's serial lookup
-exception. `#N=` and `#N#` are independent cycle labels and remain valid in all
-three modes. A serial reference must end at a datum delimiter or end of input.
-EOF is returned as the EOF object, including after whitespace and line comments.
-
-Local serial lookup preserves the existing object's identity without applying
-deserialization or construction checks to it. Newly read objects still undergo
-the normal reader checks.
-
-String and quoted-symbol output uses terminated hexadecimal escapes (`\xNN;`)
-for control characters without a short escape. The reader also accepts fixed
-four-digit Unicode string escapes (`\uNNNN`). Character literals accept the
-writer's Scheme and ASCII names, as well as literal Unicode characters.

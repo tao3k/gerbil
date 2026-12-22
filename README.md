@@ -88,9 +88,9 @@ that should get you started:
   hyperspec for general software development practices with Gerbil.
 
 The documentation is automatically rendered online at [cons.io](https://cons.io).
-You can render it locally by running `doc/build.sh`, which will leave
-the html output in `doc/.vuepress/dist`; the script uses vuepress and
-requires npm to be installed.
+Run `make doc-pages` in a built checkout for static HTML in `build/doc`.
+For the interactive site with a REPL, see
+[Previewing Changes](CONTRIBUTING.md#previewing-changes).
 
 ## Deep Dive
 

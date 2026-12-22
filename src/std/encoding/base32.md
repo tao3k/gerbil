@@ -1,32 +1,59 @@
 # Base32 Encoding
 
-The `:std/encoding/base32` module implements the standard RFC 4648 Base32
-alphabet (`A-Z2-7`), not Base32hex or Crockford Base32.
+## Overview
 
-## base32-encode
+The codec uses the RFC 4648 Base32 alphabet (`A-Z2-7`). Base32hex and
+Crockford Base32 use different alphabets.
 
-```text
-(base32-encode (bytes : :u8vector)
-               padding: (padding? : :boolean := #t)
-               lowercase: (lowercase? : :boolean := #f))
-  => :string
+To fit a short binary identifier into a DNS label, use `lowercase: #t` and
+`padding: #f` with `base32-encode`. The result uses only letters and digits.
+Check the label length separately if the input size can vary.
+
+```scheme
+(import :std/encoding/base32)
 ```
 
-Returns a new string encoding all input bytes, preserving leading zero bytes.
-The default is uppercase with `=` padding to a multiple of eight characters.
-`padding: #f` omits padding; `lowercase: #t` uses `a-z2-7`. No line breaks or
-prefixes are inserted. Empty input returns an empty string.
+### DNS-Safe Labels
 
-For `n` input bytes the output length is `8 * ceiling(n / 5)` with padding,
-or `ceiling(8 * n / 5)` without it. An output length outside the fixnum range
-raises `ContractViolation`; allocation failures propagate from the runtime.
+```scheme
+(import :std/encoding/base32)
 
-## base32-decode
+(base32-encode #u8(102 111 111) padding: #f lowercase: #t)
+;; => "mzxw6"
+(base32-decode "mzxw6" no-padding: #t)
+;; => #u8(102 111 111)
+```
 
-```text
-(base32-decode (str : :string)
-               no-padding: (no-padding? : :boolean := #f))
-  => :u8vector
+Lowercase unpadded output uses only DNS-safe letters and digits. The codec
+does not enforce DNS label or hostname limits, add DID prefixes, or split
+labels. A single DNS label must be nonempty and at most 63 octets; without
+additional prefixes, at most 39 input bytes fit in one Base32 label.
+
+All operations run in linear time with a bounded accumulator of at most
+12 bits and constant auxiliary space besides the result. Decoding validates
+without re-encoding and allocates exactly `floor(5 * d / 8)` bytes for `d`
+data characters. Inputs are not modified. There is no application-specific
+size limit beyond runtime string/vector capacity, the encoding fixnum-size
+check, and available memory.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`base32-decode`](#base32-decode) | Decode a Base32 string. |
+| [`base32-decode-lenient`](#base32-decode-lenient) | Accept alternate spellings. |
+| [`base32-encode`](#base32-encode) | Encode bytes. |
+
+## Reference
+
+### Procedures
+
+#### base32-decode
+
+```scheme def
+(def (base32-decode (str : :string)
+                    no-padding: (no-padding? : :boolean := #f))
+  => :u8vector)
 ```
 
 Returns a new byte vector. Uppercase, lowercase and mixed-case letters are
@@ -54,11 +81,11 @@ when required padding is missing). If several rules are violated, length
 and padding validation can report an error before character validation.
 Argument types and boolean options are checked by the declared contracts.
 
-## base32-decode-lenient
+#### base32-decode-lenient
 
-```text
-(base32-decode-lenient (str : :string))
-  => :u8vector
+```scheme def
+(def (base32-decode-lenient (str : :string))
+  => :u8vector)
 ```
 
 Returns a new byte vector decoded from human-entered Base32, such as OTP
@@ -85,25 +112,20 @@ number of data characters.
 A validating counting pass sizes the result and a second pass decodes it,
 skipping ignored characters in place; no cleaned copy of the input is made.
 
-## DNS-Safe Labels
+#### base32-encode
 
-```scheme
-(import :std/encoding/base32)
-
-(base32-encode #u8(102 111 111) padding: #f lowercase: #t)
-;; => "mzxw6"
-(base32-decode "mzxw6" no-padding: #t)
-;; => #u8(102 111 111)
+```scheme def
+(def (base32-encode (bytes : :u8vector)
+                    padding: (padding? : :boolean := #t)
+                    lowercase: (lowercase? : :boolean := #f))
+  => :string)
 ```
 
-Lowercase unpadded output uses only DNS-safe letters and digits. The codec
-does not enforce DNS label or hostname limits, add DID prefixes, or split
-labels. A single DNS label must be nonempty and at most 63 octets; without
-additional prefixes, at most 39 input bytes fit in one Base32 label.
+Returns a new string encoding all input bytes, preserving leading zero bytes.
+The default is uppercase with `=` padding to a multiple of eight characters.
+`padding: #f` omits padding; `lowercase: #t` uses `a-z2-7`. No line breaks or
+prefixes are inserted. Empty input returns an empty string.
 
-All operations run in linear time with a bounded accumulator of at most
-12 bits and constant auxiliary space besides the result. Decoding validates
-without re-encoding and allocates exactly `floor(5 * d / 8)` bytes for `d`
-data characters. Inputs are not modified. There is no application-specific
-size limit beyond runtime string/vector capacity, the encoding fixnum-size
-check, and available memory.
+For `n` input bytes the output length is `8 * ceiling(n / 5)` with padding,
+or `ceiling(8 * n / 5)` without it. An output length outside the fixnum range
+raises `ContractViolation`; allocation failures propagate from the runtime.

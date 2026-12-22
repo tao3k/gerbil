@@ -3,15 +3,37 @@
 `:std/ensemble/network/snapshot` defines readable metadata without live resource
 references. It is re-exported by the public Network, Host, and Inspect facades.
 
+A console can display a snapshot after the corresponding connection has
+closed. For an operation on a live stream, go back to the owning component and
+ask for its current state.
+
+```scheme
+(import :std/ensemble/network/snapshot)
+```
+
 ## Exports
 
-| Export | Reference |
+| Binding | Purpose |
 | --- | --- |
-| `StreamInfo` | [StreamInfo](#streaminfo) |
+| [`StreamInfo`](#streaminfo) | Describe a stream's peer, endpoints and protocol without retaining its I/O handles. |
 
 ## Reference
 
-### StreamInfo
+### Types and templates
+
+#### StreamInfo
+
+```scheme def
+(defclass StreamInfo
+  ((peer         :  :string)
+   (address      :  Address)
+   (peer-address :  Address)
+   (id           :  :integer)
+   (protocol     :  :string)
+   (direction    :~ (one-of ,DIRECTION-IN ,DIRECTION-OUT) :- :fixnum)
+   (expire       :  :integer))
+  final: #t)
+```
 
 | Slot | Value |
 | --- | --- |

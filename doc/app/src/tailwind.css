@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+/* the classes of the components in Gerbil */
+@source "./*.ss";
+
+/* `dark:` follows the host's data-theme, which BaseElement sets from the system scheme:
+   a shadow root doesn't see a class or a media query on <html>. */
+@custom-variant dark (:host([data-theme=dark]) &);
+
+@layer base {
+  :host { display: block; }
+  :host([hidden]) { display: none; }
+}
+
+/* Code in a heading already has the heading's emphasis. */
+.prose :is(h1, h2, h3, h4, h5, h6) code::before,
+.prose :is(h1, h2, h3, h4, h5, h6) code::after {
+  content: none;
+}

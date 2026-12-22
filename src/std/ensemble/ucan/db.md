@@ -1,40 +1,21 @@
 # UCAN Database
 
+## Overview
+
 `:std/ensemble/ucan/db` is the internal SQLite backend for the
 [capability context](context.md). It stores saved tokens, roots, input
 anchors, and output anchors. It does not implement an interface, store private
 keys, sign tokens, or decide whether a token is trusted.
 
-## Procedures
+A saved grant can survive a Server restart. Follow the storage operations here
+to find how it was retained, then the context operations to see how the
+running Server uses it.
 
-| Procedure | Arguments | Result |
-| --- | --- | --- |
-| `open-ucan-db` | database path; optional `cleanup-interval:` | `ucan-db` |
-| `close-ucan-db!` | database | Void |
-| `ucan-db-save-token!` | database, token | Void |
-| `ucan-db-list-tokens` | database, predicate | List of tokens |
-| `ucan-db-add-root!` | database, DID string | Void |
-| `ucan-db-remove-root!` | database, DID string | Void |
-| `ucan-db-roots` | database | Sorted list of DID strings |
-| `ucan-db-add-input-anchor!` | database, token | Void |
-| `ucan-db-remove-input-anchor!` | database, token | Void |
-| `ucan-db-input-anchors` | database, predicate | List of tokens |
-| `ucan-db-add-output-anchor!` | database, token | Void |
-| `ucan-db-remove-output-anchor!` | database, token | Void |
-| `ucan-db-output-anchors` | database, predicate | List of tokens |
+```scheme
+(import :std/ensemble/ucan/db)
+```
 
-Opening checks whether the path exists before opening SQLite, creates the
-schema only for a missing database, deletes expired token rows, and then loads
-the remaining records into memory. `cleanup-interval:` is a positive number
-of seconds, defaulting to 3600; fractional values permit short test intervals.
-Use a dedicated SQLite file, or `":memory:"` for a transient database. An
-unsupported schema version, noncanonical stored root, or malformed stored token
-(including noncanonical identities anywhere in its chain) causes opening to fail
-and releases the connection. Closing wakes and joins the cleanup worker,
-releases the statement cache and connection, and is idempotent. Subsequent
-operations raise `Closed` through `raise-io-closed`.
-
-## Storage And Identity
+### Storage And Identity
 
 `db.sql` contains the schema, included at compile time. Initialization uses
 [`exec-schema!`](../../db/schema.md) from `:std/db/schema` to split it on
@@ -89,7 +70,7 @@ trust policy. Canonical-identity storage admission is not signature verification
 or authorization; those checks remain the context's responsibility. Raw decoded
 tokens have not passed storage admission merely because decoding succeeded.
 
-## Caching And Concurrency
+### Caching And Concurrency
 
 All roots and decoded token records are cached at open. There is one mutex
 around the SQLite connection, its `StatementCache`, and cache access. SQL
@@ -128,3 +109,175 @@ To remove an anchor, supply a token with the same serialized contents as that sn
 
 The module is built only when SQLite support is enabled. Its build specification
 tracks `db.sql` as an extra input so schema edits trigger recompilation.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ucan-db`](#ucan-db) | Hold an open database. |
+| [`close-ucan-db!`](#close-ucan-db) | Close the database and release its resources. |
+| [`open-ucan-db`](#open-ucan-db) | Open the token database. |
+| [`ucan-db-add-input-anchor!`](#ucan-db-add-input-anchor), [`ucan-db-remove-input-anchor!`](#ucan-db-add-input-anchor) | Update anchors for incoming credentials. |
+| [`ucan-db-add-output-anchor!`](#ucan-db-add-output-anchor), [`ucan-db-remove-output-anchor!`](#ucan-db-add-output-anchor) | Update anchors for outgoing credentials. |
+| [`ucan-db-add-root!`](#ucan-db-add-root), [`ucan-db-remove-root!`](#ucan-db-add-root) | Update the set of trust roots. |
+| [`ucan-db-input-anchors`](#ucan-db-input-anchors) | Read input anchors. |
+| [`ucan-db-list-tokens`](#ucan-db-list-tokens) | Retrieve stored tokens. |
+| [`ucan-db-output-anchors`](#ucan-db-output-anchors) | Read output anchors. |
+| [`ucan-db-roots`](#ucan-db-roots) | List trust roots. |
+| [`ucan-db-save-token!`](#ucan-db-save-token) | Persist a token. |
+
+## Reference
+
+### Types and templates
+
+#### ucan-db
+
+```scheme def
+(defstruct ucan-db
+  ((connection   :- DB)
+   (statements   :- StatementCache)
+   (root-cache   :- RootTable)
+   (token-caches :- (Vector TokenTable))
+   (mutex        :- :mutex)
+   (closed?      :- :boolean)
+   (cleanup      :- :thread))
+  final: #t transparent: #f)
+```
+
+The capability context manages this internal SQLite handle and its cache.
+
+### Procedures
+
+| Procedure | Arguments | Result |
+| --- | --- | --- |
+| `open-ucan-db` | database path; optional `cleanup-interval:` | `ucan-db` |
+| `close-ucan-db!` | database | Void |
+| `ucan-db-save-token!` | database, token | Void |
+| `ucan-db-list-tokens` | database, predicate | List of tokens |
+| `ucan-db-add-root!` | database, DID string | Void |
+| `ucan-db-remove-root!` | database, DID string | Void |
+| `ucan-db-roots` | database | Sorted list of DID strings |
+| `ucan-db-add-input-anchor!` | database, token | Void |
+| `ucan-db-remove-input-anchor!` | database, token | Void |
+| `ucan-db-input-anchors` | database, predicate | List of tokens |
+| `ucan-db-add-output-anchor!` | database, token | Void |
+| `ucan-db-remove-output-anchor!` | database, token | Void |
+| `ucan-db-output-anchors` | database, predicate | List of tokens |
+
+Opening checks whether the path exists before opening SQLite, creates the
+schema only for a missing database, deletes expired token rows, and then loads
+the remaining records into memory. `cleanup-interval:` is a positive number
+of seconds, defaulting to 3600; fractional values permit short test intervals.
+Use a dedicated SQLite file, or `":memory:"` for a transient database. An
+unsupported schema version, noncanonical stored root, or malformed stored token
+(including noncanonical identities anywhere in its chain) causes opening to fail
+and releases the connection. Closing wakes and joins the cleanup worker,
+releases the statement cache and connection, and is idempotent. Subsequent
+operations raise `Closed` through `raise-io-closed`.
+
+#### close-ucan-db!
+
+```scheme def
+(def (close-ucan-db! (self : ucan-db))
+  => :void)
+```
+
+Close the database and release its resources.
+
+#### open-ucan-db
+
+```scheme def
+(def (open-ucan-db (path : :string)
+                   cleanup-interval: (cleanup-interval : :real := ucan-db-default-cleanup-interval))
+  => ucan-db)
+```
+
+Open the token database.
+
+#### ucan-db-add-input-anchor!
+
+```scheme def
+(def (ucan-db-add-input-anchor! (self : ucan-db)
+                                (token : Token))
+  => :void)
+(def (ucan-db-remove-input-anchor! (self : ucan-db)
+                                   (token : Token))
+  => :void)
+```
+
+Update anchors for incoming credentials.
+
+#### ucan-db-add-output-anchor!
+
+```scheme def
+(def (ucan-db-add-output-anchor! (self : ucan-db)
+                                 (token : Token))
+  => :void)
+(def (ucan-db-remove-output-anchor! (self : ucan-db)
+                                    (token : Token))
+  => :void)
+```
+
+Update anchors for outgoing credentials.
+
+#### ucan-db-add-root!
+
+```scheme def
+(def (ucan-db-add-root! (self : ucan-db)
+                        (did : :string))
+  => :void)
+(def (ucan-db-remove-root! (self : ucan-db)
+                           (did : :string))
+  => :void)
+```
+
+Update the set of trust roots.
+
+#### ucan-db-input-anchors
+
+```scheme def
+(def (ucan-db-input-anchors (self   : ucan-db)
+                            (filter : (Fn (Token) :t)))
+  => (List Token))
+```
+
+Read input anchors.
+
+#### ucan-db-list-tokens
+
+```scheme def
+(def (ucan-db-list-tokens (self   : ucan-db)
+                          (filter : (Fn (Token) :t)))
+  => (List Token))
+```
+
+Retrieve stored tokens.
+
+#### ucan-db-output-anchors
+
+```scheme def
+(def (ucan-db-output-anchors (self   : ucan-db)
+                             (filter : (Fn (Token) :t)))
+  => (List Token))
+```
+
+Read output anchors.
+
+#### ucan-db-roots
+
+```scheme def
+(def (ucan-db-roots (self : ucan-db))
+  => (List :string))
+```
+
+List trust roots.
+
+#### ucan-db-save-token!
+
+```scheme def
+(def (ucan-db-save-token! (self : ucan-db)
+                          (token : Token))
+  => :void)
+```
+
+Persist a token.

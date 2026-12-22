@@ -1,18 +1,19 @@
 # Supervisor Implementation
 
+## Overview
+
 `:std/ensemble/host/supervisor/supervisor` implements the borrowed Supervisor facade and
 its Host-owned supervisor actor. Public contracts are in [interface.md](interface.md).
 
-## Exports
+The component that starts a child can use the supervisor through a borrowed
+interface. The supervisor actor retains the child state across individual
+calls, including the interval between a start and an exit notification.
 
-| Export | Reference |
-| --- | --- |
-| `new-supervisor` | [Construction](#new-supervisor) |
-| `normalize-supervisor-config` | [Policy snapshot](#normalize-supervisor-config) |
-| `supervisor-shutdown!` | [Aggregate shutdown](#supervisor-shutdown) |
-| `supervisor-on-failure!` | [Owner notification](#supervisor-on-failure) |
+```scheme
+(import :std/ensemble/host/supervisor/supervisor)
+```
 
-## State And Synchronization
+### State And Synchronization
 
 The actor mailbox owns specifications, incarnation indexes, pending request envelopes,
 restart history and lifecycle states. Application procedures never run on this actor or
@@ -37,7 +38,7 @@ requests or reset lifecycle deadlines. The owner remains responsive while initia
 and child cleanup run elsewhere. Automatic restart uses a supervisor-wide sliding window;
 exhaustion marks the triggering child failed without changing other children.
 
-## Subtree Ownership
+### Subtree Ownership
 
 A supervised-supervisor specializes the existing supervised-child record. It adapts its
 initializer to the same Host reservation, launch, readiness and lifetime-shadow bridge as
@@ -72,7 +73,7 @@ sending an RPC. The local request also carries the enclosing child name so the
 owner can reject joins through a prerequisite's transitive dependent closure.
 New application threads do not inherit this ownership marker.
 
-## Dependencies
+### Dependencies
 
 The supervisor retains the immutable list of prerequisite names from ActorParams. Admission only allows edges
 to existing specifications that are not being removed. Referenced specifications cannot
@@ -99,7 +100,7 @@ alone do not. An expired child shutdown deadline pauses progress until explicit 
 and each close attempt has one aggregate deadline rather than a budget per wave. During
 close, inspection remains available but lifecycle mutations cannot bypass ordering.
 
-## Logging
+### Logging
 
 The `/ensemble/host/supervisor` logger emits DEBUG events for owner startup/shutdown,
 child dependency waits/loss, launch/readiness/exit, stop/removal requests and automatic restarts. Child events
@@ -108,22 +109,67 @@ policy and count. Startup and child failures, restart intensity exhaustion and s
 deadlines use WARN. Unexpected owner failure uses ERROR. Return values, run procedures
 and message payloads are not logged.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`new-supervisor`](#new-supervisor) | Create an actor-backed supervisor. |
+| [`normalize-supervisor-config`](#normalize-supervisor-config) | Validate and copy the supervision policy. |
+| [`supervisor-on-failure!`](#supervisor-on-failure) | Register a failure notification for the owner. |
+| [`supervisor-shutdown!`](#supervisor-shutdown) | Shut down the supervisor and wait for its children. |
+
 ## Reference
 
-### new-supervisor
+### Procedures
+
+#### new-supervisor
+
+```scheme def
+(def (new-supervisor (registry : SupervisionRegistry)
+                      (config   : SupervisorConfig))
+  => Supervisor)
+```
 
 `new-supervisor(registry : SupervisionRegistry, config : SupervisorConfig) => Supervisor`.
 Creates an actor-backed owner and waits for its startup completion. The owner inherits
 Host parameters from its construction scope. Host caches this facade on first access;
 construction does not register a public actor alias. Returns no Closer capability.
 
-### normalize-supervisor-config
+#### normalize-supervisor-config
+
+```scheme def
+(def (normalize-supervisor-config (config : SupervisorConfig))
+  => SupervisorConfig)
+```
 
 Validates positive finite durations, a nonnegative fixnum restart limit and the shutdown
 order, then returns an owned policy snapshot with exact durations. Host construction and supervisor creation
 share this validation. This helper is private to the implementation modules.
 
-### supervisor-shutdown!
+#### supervisor-on-failure!
+
+```scheme def
+(def (supervisor-on-failure! (supervisor : Supervisor)
+                            (notify     : :procedure))
+  => :void)
+```
+
+`(supervisor-on-failure! supervisor notify)` installs a private owner callback
+through the supervisor mailbox. It receives `(child-name failure)` on restart
+intensity exhaustion and `(#f failure)` on owner failure. This applies to that
+supervisor's direct children; it is not a recursive subtree event stream.
+
+The callback must only notify its owner, without blocking or synchronously
+calling back into the supervisor. Callback errors are logged and do not replace
+supervision cleanup. The Server runner uses the root callback to select terminal
+system-service exhaustion while leaving application-root failures supervised.
+
+#### supervisor-shutdown!
+
+```scheme def
+(def (supervisor-shutdown! (supervisor : Supervisor))
+  => :void)
+```
 
 Serializes aggregate-close callers with a dedicated mutex, sends a private shutdown
 request carrying the absolute join deadline, and joins the owner under that same deadline.
@@ -135,15 +181,3 @@ order and processes the existing shadow notifications. After every
 child and the initializer are joined it releases holds and exits. A join timeout leaves the owner and children
 tracked; a later call retries. Host must not close shared dependencies before this succeeds.
 Unexpected owner failure is propagated and likewise does not authorize dependency teardown.
-
-### supervisor-on-failure!
-
-`(supervisor-on-failure! supervisor notify)` installs a private owner callback
-through the supervisor mailbox. It receives `(child-name failure)` on restart
-intensity exhaustion and `(#f failure)` on owner failure. This applies to that
-supervisor's direct children; it is not a recursive subtree event stream.
-
-The callback must only notify its owner, without blocking or synchronously
-calling back into the supervisor. Callback errors are logged and do not replace
-supervision cleanup. The Server runner uses the root callback to select terminal
-system-service exhaustion while leaving application-root failures supervised.

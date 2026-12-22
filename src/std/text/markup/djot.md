@@ -1,71 +1,21 @@
 # Djot
 
-Parser and HTML renderer for [Djot](https://github.com/jgm/djot/blob/d77f8a0cbea6785c42b3e2b03463195b5ca6f7c7/doc/syntax.md).
+## Overview
 
-To use the bindings from this module:
+Parse
+[Djot](https://github.com/jgm/djot/blob/d77f8a0cbea6785c42b3e2b03463195b5ca6f7c7/doc/syntax.md)
+into a document with `string->djot`. Use `djot->html` to render a page or
+`djot->html-fragment` to embed its contents in a larger tree of HTML nodes.
+
+The document shares its base classes with Markdown. A tool that already walks
+[markup nodes](base.md) to collect headings or links can reuse that traversal
+for Djot.
 
 ```scheme
 (import :std/text/markup/djot)
 ```
 
-## string->djot
-
-```scheme
-(string->djot string [source-locations: #f]) -> djot-document
-```
-
-Parses a string into an abstract syntax tree. With `source-locations: #t`, nodes include [source ranges](#source-locations). Malformed markup follows Djot's literal-text and implicit-closure rules.
-
-```scheme
-> (djot->html (string->djot "Hello & welcome.\n"))
-"<p>Hello &amp; welcome.</p>\n"
-```
-
-## read-djot
-
-```scheme
-(read-djot input [source-locations: #f]) -> djot-document
-```
-
-Reads and parses a whole document using `:std/io`. Accepts strings, UTF-8 byte vectors, input ports, readers, buffered readers, `#t`/`'stdin`, or file-open argument lists. A string is content, not a pathname: use `(read-djot [path: "input.dj"])` to read a file. Caller-owned ports stay open.
-
-## djot->html-fragment
-
-```scheme
-(djot->html-fragment document) -> list
-```
-
-Returns the document as a list of HTML nodes (`:std/text/markup/html`): elements, unescaped text, and `HTMLRaw` for raw HTML. Custom attribute spelling and order are preserved, with names in ASCII lower case, as HTML parsers read them; U+0000 in text and attribute values becomes U+FFFD. The list can be inspected or transformed, then written with `write-html` from `:std/text/markup/html`. Nodes may be shared between renderings; do not mutate them.
-
-```scheme
-> (html->string (djot->html-fragment (string->djot "Hello.")))
-"<p>Hello.</p>\n"
-```
-
-## djot->html
-
-```scheme
-(djot->html document) -> string
-```
-
-Writes `djot->html-fragment` with `html->string`. Non-HTML raw nodes are omitted; math retains its delimiters inside a classed span. Neither renderer modifies the document or emits source locations.
-
-**HTML is not sanitized.** Text and attribute values are escaped, but raw HTML, arbitrary attributes, and URL schemes are allowed. Sanitize untrusted output before serving it.
-
-## write-djot-html
-
-```scheme
-(write-djot-html output document)
-```
-
-Writes HTML to a `:std/io` output: a writer, buffered writer, port, pathname, file-open arguments, or `#t`/`'stdout`. With `#f` or `'string`, returns a string; with `'u8vector`, returns UTF-8 bytes. The whole document is rendered in memory before anything is written, so a rendering error writes nothing. Caller-owned ports stay open.
-
-```scheme
-> (write-djot-html #f (read-djot "Hello."))
-"<p>Hello.</p>\n"
-```
-
-## Syntax tree
+### Syntax tree
 
 Nodes are transparent typed structs. Constructors, predicates, accessors, and setters are exported. Constructors take inherited fields first. Use `markup-container-children` for child nodes and `markup-textual-text` for text.
 
@@ -116,7 +66,7 @@ A table contains a caption followed by rows of cells; an absent caption has no c
 
 Smart-punctuation kinds are `left-single-quote`, `right-single-quote`, `left-double-quote`, `right-double-quote`, `ellipses`, `en-dash`, and `em-dash`. Their `text` retains the original quote, periods, or hyphens. Matched quote pairs use the corresponding container types.
 
-## Source locations
+### Source locations
 
 With `source-locations: #t`, nodes with a source span have a `markup-source-range` in `markup-node-source`; otherwise it is `#f`. Its six fixnum fields are `start`, `end`, `start-line`, `start-column`, `end-line`, and `end-column`.
 
@@ -124,7 +74,7 @@ Offsets are zero-based, half-open character ranges in the original string, not b
 
 Ranges span the original input, including across stripped quote/list prefixes. Inline containers include delimiters but exclude following attributes. Paragraphs include their final line ending; text excludes stripped indentation and trailing paragraph whitespace. Document ranges cover the entire input. These are bounding spans, not a lossless syntax tree.
 
-## Headings and references
+### Headings and references
 
 Only document-level headings create sections; headings inside quotes, divs, lists, and notes do not. A heading of equal or lower level closes the preceding section. A nonempty explicit heading ID and its attributes move to the section. Without an explicit ID, the section receives a generated ID and other attributes stay on the heading.
 
@@ -132,10 +82,96 @@ Generated IDs preserve letters, digits, combining marks, case, `_`, and `-`; whi
 
 Headings also create automatic references. Labels normalize ASCII whitespace without changing case. Explicit definitions override automatic references; link/image attributes override inherited reference attributes. Undefined references render without destinations. Footnotes are numbered by first use and include backlinks.
 
-## DjotResourceError
+### Compatibility
+
+Compared with djot.js 0.3.2, this implementation follows the linked syntax description for punctuation deletion in heading IDs, retains unattached `^ caption` lines as paragraphs, and trims trailing spaces/tabs from reference URL chunks. Multiline inline-link/image destinations trim spaces/tabs around each line and concatenate; single-line destinations retain their whitespace.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`DjotResourceError`](#djotresourceerror) | Identify a parser resource limit. |
+| [`djot->html`](#djot-html) | Render an HTML document. |
+| [`djot->html-fragment`](#djot-html-fragment) | Render a fragment. |
+| [`read-djot`](#read-djot) | Parse an input stream. |
+| [`string->djot`](#string-djot) | Parse a string. |
+| [`write-djot-html`](#write-djot-html) | Write HTML to a port. |
+
+## Reference
+
+### Types and templates
+
+#### DjotResourceError
+
+```scheme def
+(defalias DjotResourceError MarkupResourceError)
+```
 
 Parsing and rendering limit nesting to 512 containers, counting paragraphs and generated sections but excluding the document root. Exceeding the limit raises `DjotResourceError`, recognized by `DjotResourceError?`. The error includes its source location and the attempted depth and limit as diagnostic irritants. Rendering checks caller-constructed trees too, including image contents and unused footnotes.
 
-## Compatibility
+### Procedures
 
-Compared with djot.js 0.3.2, this implementation follows the linked syntax description for punctuation deletion in heading IDs, retains unattached `^ caption` lines as paragraphs, and trims trailing spaces/tabs from reference URL chunks. Multiline inline-link/image destinations trim spaces/tabs around each line and concatenate; single-line destinations retain their whitespace.
+#### djot->html
+
+```scheme def
+(def (djot->html (document : djot-document))
+  => :string)
+```
+
+Writes `djot->html-fragment` with `html->string`. Non-HTML raw nodes are omitted; math retains its delimiters inside a classed span. Neither renderer modifies the document or emits source locations.
+
+**HTML is not sanitized.** Text and attribute values are escaped, but raw HTML, arbitrary attributes, and URL schemes are allowed. Sanitize untrusted output before serving it.
+
+#### djot->html-fragment
+
+```scheme def
+(def (djot->html-fragment (document : djot-document))
+  => List)
+```
+
+Returns the document as a list of HTML nodes (`:std/text/markup/html`): elements, unescaped text, and `HTMLRaw` for raw HTML. Custom attribute spelling and order are preserved, with names in ASCII lower case, as HTML parsers read them; U+0000 in text and attribute values becomes U+FFFD. The list can be inspected or transformed, then written with `write-html` from `:std/text/markup/html`. Nodes may be shared between renderings; do not mutate them.
+
+```scheme
+> (html->string (djot->html-fragment (string->djot "Hello.")))
+"<p>Hello.</p>\n"
+```
+
+#### read-djot
+
+```scheme def
+(def (read-djot (input : :t)
+                source-locations: (locations? : :boolean := #f))
+  => djot-document)
+```
+
+Reads and parses a whole document using `:std/io`. Accepts strings, UTF-8 byte vectors, input ports, readers, buffered readers, `#t`/`'stdin`, or file-open argument lists. A string is content, not a pathname: use `(read-djot [path: "input.dj"])` to read a file. Caller-owned ports stay open.
+
+#### string->djot
+
+```scheme def
+(def (string->djot (input : :string)
+                   source-locations: (locations? : :boolean := #f))
+  => djot-document)
+```
+
+Parses a string into an abstract syntax tree. With `source-locations: #t`, nodes include [source ranges](#source-locations). Malformed markup follows Djot's literal-text and implicit-closure rules.
+
+```scheme
+> (djot->html (string->djot "Hello & welcome.\n"))
+"<p>Hello &amp; welcome.</p>\n"
+```
+
+#### write-djot-html
+
+```scheme def
+(def (write-djot-html (output   : :t)
+                      (document : djot-document))
+  => :t)
+```
+
+Writes HTML to a `:std/io` output: a writer, buffered writer, port, pathname, file-open arguments, or `#t`/`'stdout`. With `#f` or `'string`, returns a string; with `'u8vector`, returns UTF-8 bytes. The whole document is rendered in memory before anything is written, so a rendering error writes nothing. Caller-owned ports stay open.
+
+```scheme
+> (write-djot-html #f (read-djot "Hello."))
+"<p>Hello.</p>\n"
+```

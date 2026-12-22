@@ -1,7 +1,14 @@
 # gerbil-loader
 
-Import [Gerbil Scheme](https://cons.io) modules in JavaScript. What a module exports is
-what you can import.
+Import [Gerbil Scheme](https://cons.io) modules from JavaScript. The loader
+compiles the Gerbil source when you build the application. You can import
+the module's exports by name, with `make-adder` spelled `makeAdder` in
+JavaScript.
+
+An exported value such as `greeting` is available directly. Calling a
+Gerbil procedure returns a promise, even when the result is another
+procedure. In the example below, the inner `await` yields the adder
+and the outer `await` yields its result.
 
 ```sh
 npm install gerbil-scheme
@@ -24,8 +31,8 @@ await (await makeAdder(5))(1);                         // 6
 greeting;                                              // "hello"
 ```
 
-The modules are compiled when you build, so you don't need to install Gerbil, and the page
-only gets Gerbil's runtime.
+The build uses the compiler in `gerbil-scheme`, so you don't need a
+separate Gerbil installation. The page only needs the runtime.
 
 ## vite and rollup
 

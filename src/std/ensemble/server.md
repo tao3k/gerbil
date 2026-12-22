@@ -1,20 +1,19 @@
 # Server runtime
 
-`:std/ensemble/server` opens a provisioned Server home, owns one Host and its
-keystore, and starts configured service roots using the Host Supervisor.
+## Overview
 
-## Exports
+`new-server` opens a provisioned Server home and starts the configured service
+roots under the Host Supervisor. The services share one Host and its keystore.
 
-| Export | Reference |
-| --- | --- |
-| `Server` and generated interface bindings | [Server interface](server/interface.md#server) |
-| `current-server` | [Ambient Server](server/interface.md#current-server) |
-| Configuration records and path/persistence helpers | [Configuration exports](server/config.md#exports) |
-| `new-server` | [Construction](#new-server) |
-| `call-with-server` | [Execution context](#call-with-server) |
-| `ServerLaunch`, `ServerRunner`, `new-server-runner` | [Process runner](server/runner.md) |
+Use `call-with-server` to run a computation in that Server's environment.
+Closing the Server is a separate operation that stops the services before
+releasing the Host and keystore.
 
-## Service roots and dependencies
+```scheme
+(import :std/ensemble/server)
+```
+
+### Service roots and dependencies
 
 System and application services are logical groups with names beneath `/sys/`
 and `/app/`. Their roots share one supervisor so dependencies across those groups
@@ -50,7 +49,7 @@ establishes the same context for its children, including children started later
 and restarted incarnations. Internal children share their owning service's data
 directory; separately configured service roots have separate directories.
 
-## Ownership and shutdown
+### Ownership and shutdown
 
 An exclusive `server.lock` is held for the running instance. A second opener of
 the same home fails immediately with Timeout. This is separate from `config.lock`,
@@ -79,18 +78,47 @@ errors are logged without replacing the startup error. As with Host, a service
 that refuses cooperative shutdown can prevent full cleanup; no forceful thread
 termination is added.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`Server`](server/interface.md#server) | Manage the Host and its configured services. |
+| [`ServerLaunch`](server/runner.md#serverlaunch), [`ServerRunner`](server/runner.md#serverrunner), [`new-server-runner`](server/runner.md#new-server-runner) | Launch and supervise a Server process. |
+| [`call-with-server`](#call-with-server) | Run a procedure with the Server context installed. |
+| [`:std/ensemble/server/config`](server/config.md#exports) | Locate a Server's files and manage its configuration. |
+| [`current-server`](server/interface.md#current-server) | Get or bind the current Server. |
+| [`new-server`](#new-server) | Construct a Server and start its configured services. |
+
 ## Reference
 
-### new-server
+### Procedures
 
-```scheme
-(new-server directory passphrase
-  configure: void
-  system: []
-  application: []
-  logger-on-error: logger-exit-on-error
-  on-error: #f)
-=> Server
+#### call-with-server
+
+```scheme def
+(def (call-with-server (server : Server)
+                      (thunk  : :procedure))
+  => :t)
+```
+
+`call-with-server` binds the ambient Server, home, Host, actor
+Host, and working directory while calling `thunk`, restoring the caller's parameters
+afterward. It borrows the Server and does not close it. Service entry wrappers
+additionally select the owning service's working directory.
+
+#### new-server
+
+```scheme def
+(def (new-server (directory  : :string)
+                 (passphrase : :u8vector)
+                 configure: (configure : :procedure := void)
+                 roots: (roots : List := [])
+                 input-anchors: (anchors : List := [])
+                 system: (system : List := [])
+                 application: (application : List := [])
+                 on-error: (on-error :? :procedure := #f)
+                 logger-on-error: (logger-on-error : :procedure := logger-exit-on-error))
+  => Server)
 ```
 
 `directory` names an existing provisioned home; `passphrase` is borrowed byte-vector
@@ -115,10 +143,3 @@ semantics; the Server does not introduce another sink-recovery mechanism.
 supervisor on exhausted child restart intensity, or `(#f failure)` on supervisor
 failure. It is a notification callback: do not block, join services, or call back
 into the supervisor. The process runner uses it to select terminal system failures.
-
-### call-with-server
-
-`(call-with-server server thunk) => :t` binds the ambient Server, home, Host, actor
-Host, and working directory while calling `thunk`, restoring the caller's parameters
-afterward. It borrows the Server and does not close it. Service entry wrappers
-additionally select the owning service's working directory.

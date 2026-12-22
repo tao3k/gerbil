@@ -1,19 +1,20 @@
 # Server process control
 
+## Overview
+
 `:std/ensemble/svc/sys/control` provides the `/sys/control/v0` actor and client
 facade for requesting process shutdown or restart. The owning runner performs
 ordered cleanup and process replacement outside the service actor.
 
-## Exports
+A successful request tells the caller that the runner has work to do. The old
+process must still finish shutting down its services before a replacement can
+start.
 
-| Export | Reference |
-| --- | --- |
-| `Control`, `RestartParams`, `ControlAction`, `ControlStatus` | [Interface and values](control/interface.md) |
-| `actor:/sys/control`, `proto:/sys/control` | [Actor and protocol names](control/interface.md#actor-and-protocol-names) |
-| `new-control-client` | [Client constructor](control/client.md#new-control-client) |
-| `new-control-params` | [Supervised service constructor](control/service.md#new-control-params) |
+```scheme
+(import :std/ensemble/svc/sys/control)
+```
 
-## Ownership and acceptance
+### Ownership and acceptance
 
 The runner creates a fresh `Completion` for each Server lifetime and passes it to
 `new-control-params`, together with its restart validation procedure. The service
@@ -44,7 +45,7 @@ Stopping the control actor via `shutdown-actor` only stops that service. It does
 not post a process action. Process requests use the versioned service protocol;
 status, ping and actor shutdown use the existing actor control protocol.
 
-## Example registration
+### Example registration
 
 ```scheme
 (def pending (make-completion 'server-process-control))
@@ -66,6 +67,13 @@ The example assumes the Server and Completion APIs are imported and
 standalone binary need not have a Gerbil installation; that policy must reject
 unsupported installation replacements before acknowledging the request.
 
-## Reference
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`Control`](control/interface.md#control), [`RestartParams`](control/interface.md#restartparams), [`ControlAction`](control/interface.md#controlaction), [`ControlStatus`](control/interface.md#controlstatus) | Control the Server process and inspect pending actions. |
+| [`actor:/sys/control`](control/interface.md#actor-and-protocol-names), [`proto:/sys/control`](control/interface.md#actor-and-protocol-names) | Identify the control actor and its request protocol. |
+| [`new-control-client`](control/client.md#new-control-client) | Create a client for the control service. |
+| [`new-control-params`](control/service.md#new-control-params) | Build the supervised actor parameters for the control service. |
 
 The facade re-exports the documented interface, client and service bindings above.

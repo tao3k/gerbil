@@ -1,31 +1,20 @@
 # Publisher Configuration And Control
 
+## Overview
+
 `:std/ensemble/host/publisher/interface` defines Host publication settings and mailbox
 messages. The public [`:std/ensemble/host`](../../host.md) API re-exports these settings,
 constants and message types, while retaining the owning `Publisher` reference privately.
 
-## Exports
+An announcement describes what the Host wants to publish. The registry
+settings describe where to send it. Keeping them separate lets an operator
+change the destinations without redefining the announcement.
 
-`PublisherConfig` has a `defobject-untaint` method for format/serde readers.
-Reading validates slot contracts; normalization still checks timing relationships
-and compatibility with the address-book policy.
+```scheme
+(import :std/ensemble/host/publisher/interface)
+```
 
-| Export | Description |
-| --- | --- |
-| [`actor:/ensemble/publisher`](#actorensemblepublisher) | Publisher service alias on the local Host. |
-| [`proto:/ensemble/publisher/control`](#protoensemblepublishercontrol) | Announcement and registry control protocol. |
-| [`PublisherConfig`](#publisherconfig) | Refresh, lifetime, retry and membership settings. |
-| [`normalize-publisher-config`](#normalize-publisher-config) | Validate policy and return a configuration snapshot. |
-| [`!SetAnnouncement`](#setannouncement) | Replace announced addresses and aliases. |
-| [`!SetRegistries`](#setregistries) | Replace publication target Handles. |
-| [`!SetRegistryAddresses`](#setregistryaddresses) | Replace one registry DID's static bootstrap addresses. |
-| [`!GetRegistryAddresses`](#getregistryaddresses) | Read configured static bootstrap addresses. |
-| [`!GetPublication`](#getpublication) | Read announcement and target configuration. |
-| [`!PublicationState`](#publicationstate) | Announcement configuration reply. |
-| [`!RegistryAddressesResult`](#registryaddressesresult) | Registry route configuration reply. |
-| [`Publisher`](#publisher) | Private owning interface used by Host cleanup. |
-
-## Host Configuration
+### Host Configuration
 
 `new-host` accepts `announced-addresses:` as runtime `Address` objects, `aliases:` as
 strings, and `registries:` as Handles. Announcements are explicit and separate from
@@ -61,18 +50,145 @@ sent packets and live connections are not cancelled or replaced by a route updat
 Other Handles on the same registry DID share its AddressBook route. Learned dynamic
 registrations retain the book's normal precedence over static bootstrap records.
 
+## Exports
+
+`PublisherConfig` has a `defobject-untaint` method for format/serde readers.
+Reading validates slot contracts; normalization still checks timing relationships
+and compatibility with the address-book policy.
+
+| Export | Description |
+| --- | --- |
+| [`!GetPublication`](#getpublication) | Read announcement and target configuration. |
+| [`!GetRegistryAddresses`](#getregistryaddresses) | Read configured static bootstrap addresses. |
+| [`!PublicationState`](#publicationstate) | Announcement configuration reply. |
+| [`!RegistryAddressesResult`](#registryaddressesresult) | Registry route configuration reply. |
+| [`!SetAnnouncement`](#setannouncement) | Replace announced addresses and aliases. |
+| [`!SetRegistries`](#setregistries) | Replace publication target Handles. |
+| [`!SetRegistryAddresses`](#setregistryaddresses) | Replace one registry DID's static bootstrap addresses. |
+| [`Publisher`](#publisher) | Private owning interface used by Host cleanup. |
+| [`PublisherConfig`](#publisherconfig) | Refresh, lifetime, retry and membership settings. |
+| [`actor:/ensemble/publisher`](#actorensemblepublisher) | Publisher service alias on the local Host. |
+| [`proto:/ensemble/publisher/control`](#protoensemblepublishercontrol) | Announcement and registry control protocol. |
+| [`normalize-publisher-config`](#normalize-publisher-config) | Validate policy and return a configuration snapshot. |
+
 ## Reference
 
-### actor:/ensemble/publisher
+### Types and templates
 
-The string `/ensemble/publisher/v0`, registered by the enabled publisher actor.
+#### !GetPublication
 
-### proto:/ensemble/publisher/control
+```scheme def
+(defclass !GetPublication () final: #t)
+```
 
-The string `/ensemble/publisher/control/v0`. Shutdown uses the separate standard
-`proto:/actor/control` and `!Shutdown`; ping uses `!Ping` on that same actor protocol.
+No slots. Replies with `!PublicationState` for current desired content and target Handles.
 
-### PublisherConfig
+#### !GetRegistryAddresses
+
+```scheme def
+(defclass !GetRegistryAddresses
+  ((registry : Handle))
+  final: #t)
+```
+
+Slot: `registry`, a Handle. Replies with `!RegistryAddressesResult` containing the DID's
+static bootstrap addresses, or `[]` if absent. This does not claim current connectivity.
+
+#### !PublicationState
+
+```scheme def
+(defclass !PublicationState
+  ((addresses  : (List :u8vector))
+   (aliases    : (List :string))
+   (registries : (List Handle)))
+  final: #t)
+```
+
+Slots: `addresses`, endpoint blobs; `aliases`, strings; `registries`, Handles. A runtime
+configuration snapshot, not publication receipt or remote liveness information.
+
+#### !RegistryAddressesResult
+
+```scheme def
+(defclass !RegistryAddressesResult
+  ((registry  :  Handle)
+   (addresses :  (List :u8vector)))
+  final: #t)
+```
+
+Slots: `registry`, the normalized Handle; `addresses`, configured static endpoint blobs.
+
+#### !SetAnnouncement
+
+```scheme def
+(defclass !SetAnnouncement
+  ((addresses : (List :u8vector))
+   (aliases   : (List :string) := []))
+  final: #t)
+```
+
+Slots: `addresses`, a list of endpoint blobs; `aliases`, a string list defaulting to `[]`.
+Replaces the whole desired snapshot; reply is `!PublicationState`. Empty addresses with
+empty aliases disable future publication without withdrawal or deletion of accepted
+leases. Changed content waits until wall time exceeds the previous issuance, avoiding
+same-second conflicts. An already sent RPC remains bounded by its original deadline.
+
+#### !SetRegistries
+
+```scheme def
+(defclass !SetRegistries
+  ((registries : (List Handle)))
+  final: #t)
+```
+
+Slot: `registries`, a list of distinct Handles. Validates the entire list and static
+bootstrap routes before replacing membership; reply is `!PublicationState`. Existing
+members retain their worker/backoff. Removed workers finish under their original
+deadline and remain owned until joined. Re-adding a registry waits for its old worker
+to finish, and cannot accept that old membership's result. Retired workers count toward
+the worker cap. Resolver lookup upstreams are unchanged.
+
+#### !SetRegistryAddresses
+
+```scheme def
+(defclass !SetRegistryAddresses
+  ((registry  :  Handle)
+   (addresses :  (List :u8vector)))
+  final: #t)
+```
+
+Slots: `registry`, a Handle; `addresses`, a list of endpoint blobs. Replaces the static
+registration's addresses for its DID in the shared AddressBook, preserving its static
+aliases; empty addresses clear that static route. Reply is `!RegistryAddressesResult`.
+Membership and learned dynamic records are
+unchanged; future routing follows the AddressBook's normal selection rules.
+
+#### Publisher
+
+```scheme def
+(interface (Publisher Closer)
+  (peer) => LocalActor
+  (handle) => Handle)
+```
+
+Private owning interface extending `Closer`, with `peer() -> LocalActor` and
+`handle() -> Handle`. `close` sends standard actor shutdown and joins the owner before
+returning or propagating its saved failure, including raised `#f`. Host invokes it from
+a fresh lifecycle actor; application access remains through actor messages.
+
+#### PublisherConfig
+
+```scheme def
+(defclass PublisherConfig
+  ((publication-interval : :real := 600)
+   (registration-ttl     : :integer := 3600)
+   (publication-jitter   : :real := .1)
+   (rpc-timeout          : :real := 5)
+   (retry-delay-initial  : :real := 1)
+   (retry-delay-maximum  : :real := 60)
+   (maximum-registries   : :fixnum := 32))
+  final: #t)
+```
 
 Configuration is immutable by convention after passing it to Host. Defaults:
 
@@ -94,57 +210,34 @@ Retries use uniform jitter in `[base/2, base]`, doubling the base to its cap. A 
 accepted receipt resets that target's base. Refresh jitter is sampled independently
 each cycle and each Host; retries keep the original snapshot timestamps and payload.
 
-### normalize-publisher-config
+### Constants
 
-`(normalize-publisher-config config limits) -> PublisherConfig` validates the cross-field
+#### actor:/ensemble/publisher
+
+```scheme def
+(def actor:/ensemble/publisher "/ensemble/publisher/v0")
+```
+
+The string `/ensemble/publisher/v0`, registered by the enabled publisher actor.
+
+#### proto:/ensemble/publisher/control
+
+```scheme def
+(def proto:/ensemble/publisher/control "/ensemble/publisher/control/v0")
+```
+
+The string `/ensemble/publisher/control/v0`. Shutdown uses the separate standard
+`proto:/actor/control` and `!Shutdown`; ping uses `!Ping` on that same actor protocol.
+
+### Procedures
+
+#### normalize-publisher-config
+
+```scheme def
+(def (normalize-publisher-config (config : PublisherConfig)
+                                 (limits : AddressBookLimits))
+  => PublisherConfig)
+```
+
+`normalize-publisher-config` validates the cross-field
 relationships and returns a separate settings snapshot. It changes no storage or actors.
-
-### !SetAnnouncement
-
-Slots: `addresses`, a list of endpoint blobs; `aliases`, a string list defaulting to `[]`.
-Replaces the whole desired snapshot; reply is `!PublicationState`. Empty addresses with
-empty aliases disable future publication without withdrawal or deletion of accepted
-leases. Changed content waits until wall time exceeds the previous issuance, avoiding
-same-second conflicts. An already sent RPC remains bounded by its original deadline.
-
-### !SetRegistries
-
-Slot: `registries`, a list of distinct Handles. Validates the entire list and static
-bootstrap routes before replacing membership; reply is `!PublicationState`. Existing
-members retain their worker/backoff. Removed workers finish under their original
-deadline and remain owned until joined. Re-adding a registry waits for its old worker
-to finish, and cannot accept that old membership's result. Retired workers count toward
-the worker cap. Resolver lookup upstreams are unchanged.
-
-### !SetRegistryAddresses
-
-Slots: `registry`, a Handle; `addresses`, a list of endpoint blobs. Replaces the static
-registration's addresses for its DID in the shared AddressBook, preserving its static
-aliases; empty addresses clear that static route. Reply is `!RegistryAddressesResult`.
-Membership and learned dynamic records are
-unchanged; future routing follows the AddressBook's normal selection rules.
-
-### !GetRegistryAddresses
-
-Slot: `registry`, a Handle. Replies with `!RegistryAddressesResult` containing the DID's
-static bootstrap addresses, or `[]` if absent. This does not claim current connectivity.
-
-### !GetPublication
-
-No slots. Replies with `!PublicationState` for current desired content and target Handles.
-
-### !PublicationState
-
-Slots: `addresses`, endpoint blobs; `aliases`, strings; `registries`, Handles. A runtime
-configuration snapshot, not publication receipt or remote liveness information.
-
-### !RegistryAddressesResult
-
-Slots: `registry`, the normalized Handle; `addresses`, configured static endpoint blobs.
-
-### Publisher
-
-Private owning interface extending `Closer`, with `peer() -> LocalActor` and
-`handle() -> Handle`. `close` sends standard actor shutdown and joins the owner before
-returning or propagating its saved failure, including raised `#f`. Host invokes it from
-a fresh lifecycle actor; application access remains through actor messages.

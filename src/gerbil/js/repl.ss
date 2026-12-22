@@ -40,9 +40,29 @@ package: gerbil/js
   (set-global! ##getenv page-getenv)
   (set-global! setenv page-setenv))
 
+;; (@doc id) shows the documentation of the binding of id. It resolves id where it is written,
+;; as the docs of a name depend on the module that defines it; library.js finds them.
+(def (define-doc!)
+  (eval '(defsyntax (@doc stx)
+           (syntax-case stx ()
+             ((macro id)
+              (identifier? #'id)
+              (let* ((binding (gx#resolve-identifier #'id))
+                     (bid (and binding (symbol->string (gx#binding-id binding)))))
+                (datum->syntax #'macro
+                  (list 'gerbil/js/repl#show-doc bid (symbol->string (stx-e #'id))))))))))
+
+(def (show-doc bid name)
+  (display (page-doc bid name)))
+
+(def page-doc
+  (##inline-host-expression
+   "@host2scm@((bid, name) => globalThis.gerbilPage.doc(bid, name))"))
+
 (def (main)
   (connect-page!)
   (init-gerbil!)
+  (define-doc!)
   (input-port-readtable-set! (current-input-port) __*readtable*)
   (output-port-readtable-set! (current-output-port) __*readtable*)
   (displayln (gerbil-greeting))

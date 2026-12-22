@@ -1,9 +1,30 @@
 # HTTP application service
 
-An ensemble application can run an HTTP server in its service actor or
-supervise a group of native HTTP workers through Exec. Both forms give
-Logger access to the request files. The HTTP request path writes directly
-to a rotating sink in the process that accepted the connection.
+## Overview
+
+Start an HTTP server inside the service actor with `new-httpd-params`. To run
+several native workers on a shared listen address, use
+`new-httpd-worker-params` to supervise the group through Exec.
+
+In either arrangement the process that accepts the connection writes the
+request log directly to a rotating sink. Logger can inspect the resulting
+files.
+
+```scheme
+(import :std/ensemble/svc/app/httpd)
+```
+
+### Application loggers
+
+An embedded server writes to `log/request.log` in its service directory.
+The default sink name is `/net/httpd`. The [Logger service](../sys/logger.md)
+can list, download and search the files by sink name.
+
+Use `call-with-application-log-files` to make another application's files
+available to Logger. Supply the sink name, a `LogFiles` implementation and
+a thunk. The registration lasts for the dynamic extent of the call.
+The application owns the sink and Logger must be running throughout.
+See the [example service](../../../../tutorial/ensemble/web.ss).
 
 ## Exports
 
@@ -15,18 +36,37 @@ to a rotating sink in the process that accepted the connection.
 
 ## Reference
 
-### new-httpd-params
+### Procedures
 
-`(new-httpd-params name listen mux sink: sink-name log: options)` returns
+#### new-httpd-params
+
+```scheme def
+(def (new-httpd-params (name   : :string)
+                       (listen : List)
+                       (mux    : ServerMux)
+                       sink: (name-of-sink : :string := "/net/httpd")
+                       log: (options : LogFileConfig := (LogFileConfig file: "request.log")))
+  => ActorParams)
+```
+
+`new-httpd-params` returns
 `ActorParams`. Supply a list of listen addresses and a constructed
 `ServerMux`. The default sink name is `/net/httpd` and its active file
 is `request.log`. The service owns the listener, sink and file registration
 for its lifetime. Its control status returns the configured listeners.
 
-### new-httpd-worker-params
+#### new-httpd-worker-params
 
-`(new-httpd-worker-params name group-name factory address replicas
-environment: env dependencies: groups)` returns `ActorParams`. Supply an
+```scheme def
+(def (new-httpd-worker-params (name : :string) (group-name : :string)
+                              (factory : :string) (address : :string)
+                              (replicas :~ exec-positive? :- :fixnum)
+                              environment: (environment : List := [])
+                              dependencies: (dependencies : List := []))
+  => ActorParams)
+```
+
+`new-httpd-worker-params` returns `ActorParams`. Supply an
 Exec group name, a fully qualified runtime binding for a zero-argument
 `ServerMux` factory, one listen address string and a positive replica
 count. The factory must be available in the server's release or installed
@@ -47,12 +87,16 @@ file and plain rotated archives under `/app/httpd/v0/worker/2`. A live
 follow keeps the slot’s name when Exec replaces the process.
 [Logger file access](../sys/logger/files.md)
 
-### run-http-worker
+#### run-http-worker
 
-`(run-http-worker home factory address incarnation)` is the `gxrun`
+```scheme def
+(def (run-http-worker (home : :string) (factory : :string) (address : :string) (incarnation : :string)))
+```
+
+`run-http-worker` is the `gxrun`
 entry point used by the service. It loads the active release for `home`,
 calls the factory and starts one HTTP server. It writes an atomic ready
 marker in its private directory and serves until stopped.
 
-The [HTTP Server Tutorial](../../../../../doc/tutorials/httpd.md) exercises
+The [HTTP Server Tutorial](../../../../tutorial/httpd/README.md) exercises
 the service with four workers and a persistent PostgreSQL pod.

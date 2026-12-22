@@ -1,31 +1,21 @@
 # Ensemble Host Interfaces
 
+## Overview
+
 `:std/ensemble/host/interface` defines the application-facing Host hierarchy.
 Host owns its Network, internal address book, resolver, optional publisher and supplied context, while
 exposing borrowed ActorHost, NetworkControl, Resolver and CapabilityContext facades
 and aggregate close. Registered StreamHandlers accept incoming application streams.
 
-## Exports
+Use the narrowest view a component needs. Code that only looks up peers can
+work with the resolver, while a stream handler operates on the stream accepted
+for that interaction.
 
-| Export | Description |
-| --- | --- |
-| [ActorInfo](#actorinfo) | Registered actor Handle and aliases without a thread reference. |
-| [Host](#host) | Closable aggregate exposing cached borrowed component facades. |
-| [current-host](#current-host) | Ambient Host parameter, defaulting to `#f`. |
-| [Network](#network) | Read-only network metadata. |
-| [@Network](#network) | Forward type alias for `Network`. |
-| [Connection](#connection) | Borrowed connection metadata. |
-| [StreamInfo](../network/snapshot.md#streaminfo) | Readable active stream metadata. |
-| [Stream](#stream) | Application-owned stream I/O and cleanup. |
-| [StreamHandler](#streamhandler) | Incoming stream and registration callbacks. |
-| [NetworkControl](#networkcontrol) | Network inspection, peer keepalive, outgoing streams and incoming handler registration. |
-| [Resolver](#resolver) | Address/name lookup, static configuration and upstream administration. |
-| [CapabilityContext](#capabilitycontext) | Capability inspection, verification and Host-bound grants. |
+```scheme
+(import :std/ensemble/host/interface)
+```
 
-Generated interface bindings are documented with their whole interface. The
-module uses `(export #t)` rather than the currently faulty `interface-out`.
-
-## Ownership and Scope
+### Ownership and Scope
 
 The local implementation caches separate concrete facades. Each implements only
 its public interface and declared bases. None is a recast owning object, and the
@@ -36,7 +26,7 @@ These are API and ownership boundaries, not an in-process sandbox or protection
 against reflection. Returned metadata, strings, addresses, public keys, result
 records, and collection snapshots are borrowed and immutable by convention;
 callers must not mutate or destroy them. A snapshot does not promise that its
-connections remain live. `:list` signatures specify the collection shape;
+connections remain live. `List` signatures specify the collection shape;
 element contracts are documented below.
 
 `Host` owns aggregate shutdown through `Closer`; it does not inherit `ActorHost`.
@@ -55,16 +45,43 @@ facades and their owning backend interfaces should prefix the low-level imports:
         (prefix-in :std/ensemble/host/resolver/interface resolver/))
 ```
 
-The address book is internal storage and has no public facade. See the
-[deferred dotted-dispatch bug](design-notes.md#deferred-core-bug-dotted-dispatch-loses-import-prefixes-2026-10-23)
-when calling prefixed interfaces with dotted notation in this checkout.
+When both interfaces define a method with the same name, use the prefixed
+procedure, such as `network/Network-peers`, to select the intended interface
+explicitly. The address book is internal storage and has no public facade.
 
 Outgoing streams follow the connection lease. Explicit peer keepalive returns an
-independent Closer handle; administrative services remain subsequent work.
+independent `Closer` handle.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ActorInfo`](#actorinfo) | Registered actor Handle and aliases without a thread reference. |
+| [`CapabilityContext`](#capabilitycontext) | Capability inspection, verification and Host-bound grants. |
+| [`Connection`](#connection) | Borrowed connection metadata. |
+| [`Host`](#host) | Closable aggregate exposing cached borrowed component facades. |
+| [`Network`](#network) | Read-only network metadata. |
+| [`NetworkControl`](#networkcontrol) | Network inspection, peer keepalive, outgoing streams and incoming handler registration. |
+| [`Resolver`](#resolver) | Address/name lookup, static configuration and upstream administration. |
+| [`Stream`](#stream) | Application-owned stream I/O and cleanup. |
+| [`StreamHandler`](#streamhandler) | Incoming stream and registration callbacks. |
+| [`StreamInfo`](../network/snapshot.md#streaminfo) | Readable active stream metadata. |
+| [`current-host`](#current-host) | Ambient Host parameter, defaulting to `#f`. |
+
+Generated interface bindings are documented with their whole interface.
 
 ## Reference
 
-### ActorInfo
+### Types and templates
+
+#### ActorInfo
+
+```scheme def
+(defclass ActorInfo
+  ((handle  :  Handle)
+   (aliases :  (List :string)))
+  final: #t)
+```
 
 Readable snapshot with `handle : Handle` and `aliases : list-of-strings`. The
 Handle uses the canonical actor identity; aliases include all currently registered
@@ -72,7 +89,117 @@ alternate names. Each live registered actor appears once, including unsupervised
 actors. Reservations awaiting readiness and dead registrations are excluded.
 Snapshots are immutable by convention and convey no capability or liveness guarantee.
 
-### Host
+#### CapabilityContext
+
+```scheme def
+(interface CapabilityContext
+  (normalize-did (did : :string))
+  => :string
+
+  (principals)
+  => List
+
+  (public-key (did : :string))
+  => PubKey
+
+  (verify (token : ucan/Token))
+  => ucan/VerificationResult
+
+  (grant! (type     :~ (one-of ,ucan/DELEGATE ,ucan/INVOKE ,ucan/BROADCAST) :- :fixnum)
+          (audience :  :string)
+          (subject  :  :string)
+          (protocol :  :string)
+          (expire   :  :integer)
+          (group    :? :string := #f))
+  => ucan/Token
+
+  (roots (implicit? : :boolean := #t))
+  => List)
+```
+
+Independent interface preserving the corresponding
+[CapabilityContext](../ucan/interface.md#capabilitycontext) inspection and
+verification signatures.
+
+| Method | Result | Meaning |
+| --- | --- | --- |
+| `normalize-did(did : :string)` | `:string` | Strictly normalize an Ed25519 DID. |
+| `principals()` | `List` of strings | Principal DIDs, not private keys. |
+| `public-key(did : :string)` | `PubKey` | Borrowed public key; do not mutate or destroy it. |
+| `verify(token : Token)` | `VerificationResult` | Check signatures, lifetime, narrowing, and trust. |
+| `roots([implicit?])` | `List` of strings | Effective root DIDs by default. Pass `#f` for explicit roots only. |
+| `grant!(type, audience, subject, protocol, expire, group = #f)` | `Token` | Sign a root grant with this Host’s DID as issuer. Pass the target Server DID as subject, or `"*"` for any Server. |
+
+`grant!` accepts `DELEGATE`, `INVOKE`, or `BROADCAST`, using the underlying
+[UCAN grant operation](../ucan/ext.md#construction-methods) and its validation rules. Issuer is
+fixed to the Host DID even when the context holds other principals. It returns
+the signed token without saving it or installing trust. Signing an expired token
+is allowed by the backend; verification rejects it. Audience DIDs must be canonical
+(or `"*"` where permitted).
+
+No private keys, arbitrary token signing, saved-token enumeration, input/output
+anchor access, trust mutation, or component shutdown is exposed.
+
+#### Connection
+
+```scheme def
+(interface Connection
+  (network)
+  => Network
+
+  (address)
+  => Address
+
+  (peer)
+  => :string
+
+  (peer-address)
+  => Address
+
+  (direction)
+  => :fixnum
+
+  (expire)
+  => :integer)
+```
+
+Independent borrowed metadata interface. It has no close, timeout setters, or
+`open-stream!` method.
+
+| Method | Result | Meaning |
+| --- | --- | --- |
+| `network()` | `Network` | Read-only network facade, not network control. |
+| `address()` | `Address` | Local endpoint. |
+| `peer()` | `:string` | Remote host DID. |
+| `peer-address()` | `Address` | Remote endpoint. |
+| `direction()` | `:fixnum` | Network `DIRECTION-IN` or `DIRECTION-OUT`. |
+| `expire()` | `:integer` | Last installed negotiated expiration, absolute Unix seconds. |
+
+Metadata remains observable after close. Expiration is a current observation,
+not an immutable lease promise or the close time.
+
+#### Host
+
+```scheme def
+(interface (Host Closer)
+  (actor-host)
+  => ActorHost
+
+  (actors)
+  => List
+
+  (supervisor)
+  => Supervisor
+
+  (network-control)
+  => NetworkControl
+
+  (resolver)
+  => Resolver
+
+  (capability-context)
+  => CapabilityContext)
+```
 
 `actors()` returns these `ActorInfo` snapshots under the Host registry lock. This
 is distinct from `ActorHost.actors()`, whose local peers may contain thread references.
@@ -102,110 +229,65 @@ component's closed-state contract; obtaining a facade does not keep its backend
 alive. Active database/crypto work uses the backend's existing synchronization.
 Resolver calls use its existing actor RPCs and require no ambient Host binding.
 
-### Network
+#### Network
+
+```scheme def
+(interface Network
+  (host)
+  => :string
+
+  (peers)
+  => List
+
+  (connections)
+  => List
+
+  (streams)
+  => List
+
+  (listening)
+  => List)
+```
 
 `streams()` returns [StreamInfo](../network/snapshot.md#streaminfo) records for
 admitted application and actor-transport streams, excluding pending/closed streams.
 Records carry no IO authority and do not retain resources.
 
-Independent interface with no owning component base. `@Network` is its
-forward type alias used by `Connection.network`.
+Independent interface with no owning component base.
 
 | Method | Result | Meaning |
 | --- | --- | --- |
 | `host()` | `:string` | Local host DID, retained after network close. |
-| `peers()` | `:list` of strings | Current peer DID snapshot. |
-| `connections()` | `:list` of `Connection` | Borrowed connection facade snapshot, never full connections. |
-| `listening()` | `:list` of `Address` | Bound listening address snapshot. |
+| `peers()` | `List` of strings | Current peer DID snapshot. |
+| `connections()` | `List` of `Connection` | Borrowed connection facade snapshot, never full connections. |
+| `listening()` | `List` of `Address` | Bound listening address snapshot. |
 
 Registry queries follow the underlying network's live-state requirements and
 raise `Closed` after network shutdown. No close, listener mutation, or admission
 operation is available here.
 
-### Connection
+#### NetworkControl
 
-Independent borrowed metadata interface. It has no close, timeout setters, or
-`open-stream!` method.
+```scheme def
+(interface (NetworkControl Network)
+  (ensure-connection! (peer : :string))
+  => Closer
 
-| Method | Result | Meaning |
-| --- | --- | --- |
-| `network()` | `Network` | Read-only network facade, not network control. |
-| `address()` | `Address` | Local endpoint. |
-| `peer()` | `:string` | Remote host DID. |
-| `peer-address()` | `Address` | Remote endpoint. |
-| `direction()` | `:fixnum` | Network `DIRECTION-IN` or `DIRECTION-OUT`. |
-| `expire()` | `:integer` | Last installed negotiated expiration, absolute Unix seconds. |
+  (open-stream! (peer     :  :string)
+                (protocol :  :string)
+                (auth     :? ucan/Token := #f)
+                expire: (expire :? :integer := #f))
+  => Stream
 
-Metadata remains observable after close. Expiration is a current observation,
-not an immutable lease promise or the close time.
+  (add-stream-handler! (protocol : :string)
+                       (handler  : StreamHandler)
+                       expire: (expire :? :integer := #f)
+                       one-shot: (one-shot? : :boolean := #f))
+  => :void
 
-### Stream
-
-Extends `NetworkTimeout` and `Closer`, independently of the backend `network/Stream` interface.
-NetworkTimeout and Closer are implemented explicitly, so casts to either base work.
-Inherited input/output timeout setters affect only this stream. Closing the
-stream or reader aborts it; closing the writer drains output then sends FIN
-under its write timeout. None closes the shared connection or network.
-
-| Method | Result | Meaning |
-| --- | --- | --- |
-| `connection()` | `Connection` | Borrowed connection metadata facade. |
-| `id()` | `:integer` | Logical identifier within the connection. |
-| `direction()` | `:fixnum` | Network `DIRECTION-IN` or `DIRECTION-OUT`. |
-| `protocol()` | `:string` | Protocol identifier. |
-| `expire()` | `:integer` | Last installed stream credential expiration, absolute Unix seconds. |
-| `reader()` | `Reader` | This stream's input handle. |
-| `writer()` | `Writer` | This stream's output handle. |
-
-Stable metadata and I/O handles survive close, not their usability. Timeout
-setters require a live stream. Outgoing application streams follow the connection
-lease, with protocol-specific reauthorization when the connection lease advances.
-
-### StreamHandler
-
-| Method | Result | Contract |
-| --- | --- | --- |
-| `handle-stream!(stream : Stream)` | `:void` | Handle an application-owned incoming stream and close it when finished. |
-| `on-expire()` | `:void` | Notification of automatic handler expiration. |
-| `on-remove()` | `:void` | Notification of explicit removal or Host shutdown for an unconsumed registration. |
-
-Each invocation runs in a fresh Host-owned actor thread with `current-host` and
-`current-actor-host` bound to the owner. It receives only the public Stream facade.
-No application callback runs under Host locks or on Network workers. Callbacks may
-use the Host facades and spawn application actors. Concurrent streams invoke the
-same persistent handler concurrently; removal/expiration notifications may overlap these calls
-and a later registration. Handlers must provide their own synchronization if needed.
-
-Normal return leaves stream cleanup to the application, allowing handoff to another
-actor. An exception aborts that stream and is logged; notification failures are logged
-without failing Host shutdown. Live streams retain connection interest even after their
-handler returns or registration is removed. Registration expiration is not a stream lease.
-
-Each unconsumed registration gets exactly one `on-expire` or `on-remove` notification. Removal
-returns after claiming the registration, without waiting for its callback or active
-streams. Shutdown stops admissions, notifies remaining registrations (using `on-expire`
-if already overdue), closes Network to unblock stream I/O, and joins all callback workers
-before releasing storage/context. Callbacks must finish cooperatively; shutdown does not
-terminate application code. Calling Host.close synchronously from a callback is rejected
-before changing state to prevent self-join.
-
-With `one-shot: #t`, the first authorized stream admission atomically removes the
-registration under the Host mutex before its callback can run. Concurrent and later
-opens are denied, including opens that passed the advisory check before consumption.
-Authorization or capacity rejection does not consume the registration. Successful
-consumption invokes only `handle-stream!`, with no `on-remove` or later `on-expire`
-notification: the accepted stream owns the work and its cleanup. Its lifetime is
-unaffected by removal of the registration. Callback failure still consumes the
-one-shot registration; there is no automatic retry. The same protocol can be
-registered again without the old callback's completion removing its replacement.
-
-Executing and completed-but-unjoined callback tasks share Host's inbound worker capacity
-with actor readers. Closing a stream does not free its executing handler's slot. Locally
-requested removal/expiration notifications are always admitted, but count toward this
-ceiling when considering new inbound streams. Registration is local administration and
-does not grant protocol authority: Network authenticates each incoming stream first.
-
-### NetworkControl
+  (remove-stream-handler! (protocol : :string))
+  => :boolean)
+```
 
 Extends Network for inspection and application stream control. Host caches this
 facade; it exposes no global close, listener changes or owning connection objects.
@@ -275,19 +357,43 @@ activity timestamp. It does not synchronously close the connection or cancel an 
 Network operation. Shutdown fails pending callers, invalidates returned handles, closes
 Network and joins workers. Closing a retained handle after shutdown remains harmless.
 
-### Resolver
+#### Resolver
+
+```scheme def
+(interface Resolver
+  (lookup-addresses (host : :string))
+  => List
+
+  (lookup-hosts (alias : :string)
+                limit: (limit :? :fixnum := #f))
+  => List
+
+  (add-host! (host      :  :string)
+             (addresses :  (List Address))
+             aliases: (aliases : (List :string) := []))
+  => :void
+
+  (add-upstream! (upstream : Handle))
+  => :boolean
+
+  (remove-upstream! (upstream : Handle))
+  => :boolean
+
+  (upstreams)
+  => List)
+```
 
 Combines internal address-book access with optional resolver discovery. Callers do
 not construct or interpret `HostRegistration` or `ResolutionResult` values.
 
 | Method | Result | Meaning |
 | --- | --- | --- |
-| `lookup-addresses(host : :string)` | `:list` of `Address` | Local addresses, or remote discovery on a local miss. |
-| `lookup-hosts(alias : :string, limit: :? :fixnum = #f)` | `:list` of DID strings | Hosts with the effective alias, or remote discovery on a local miss. |
-| `add-host!(host : :string, addresses : :list, aliases: : :list = [])` | `:void` | Replace a host's static addresses and aliases. An empty address list clears the static entry. |
+| `lookup-addresses(host : :string)` | `List` of `Address` | Local addresses, or remote discovery on a local miss. |
+| `lookup-hosts(alias : :string, limit: :? :fixnum = #f)` | `List` of DID strings | Hosts with the effective alias, or remote discovery on a local miss. |
+| `add-host!(host : :string, addresses : List, aliases: : List = [])` | `:void` | Replace a host's static addresses and aliases. An empty address list clears the static entry. |
 | `add-upstream!(upstream : Handle)` | `:boolean` | Admit an upstream with an existing nonempty static bootstrap route; true for new membership. |
 | `remove-upstream!(upstream : Handle)` | `:boolean` | Remove membership; true if present. Static routes remain. |
-| `upstreams()` | `:list` of `Handle` | Current upstream snapshot. |
+| `upstreams()` | `List` of `Handle` | Current upstream snapshot. |
 
 Address results preserve dynamic-before-static order, removing duplicates. Alias
 results contain unique DIDs and respect effective dynamic shadowing of static aliases.
@@ -303,32 +409,116 @@ With `resolver-config: #f`, local lookup and static configuration remain availab
 All operations raise `Closed` after the underlying components close. No component
 shutdown or local resolver actor identity is exposed.
 
-### CapabilityContext
+#### Stream
 
-Independent interface preserving the corresponding
-[CapabilityContext](../ucan/interface.md#capabilitycontext) inspection and
-verification signatures.
+```scheme def
+(interface (Stream NetworkTimeout Closer)
+  (connection)
+  => Connection
+
+  (id)
+  => :integer
+
+  (direction)
+  => :fixnum
+
+  (protocol)
+  => :string
+
+  (expire)
+  => :integer
+
+  (reader)
+  => Reader
+
+  (writer)
+  => Writer)
+```
+
+Extends `NetworkTimeout` and `Closer`, independently of the backend `network/Stream` interface.
+NetworkTimeout and Closer are implemented explicitly, so casts to either base work.
+Inherited input/output timeout setters affect only this stream. Closing the
+stream or reader aborts it; closing the writer drains output then sends FIN
+under its write timeout. None closes the shared connection or network.
 
 | Method | Result | Meaning |
 | --- | --- | --- |
-| `normalize-did(did : :string)` | `:string` | Strictly normalize an Ed25519 DID. |
-| `principals()` | `:list` of strings | Principal DIDs, not private keys. |
-| `public-key(did : :string)` | `PubKey` | Borrowed public key; do not mutate or destroy it. |
-| `verify(token : Token)` | `VerificationResult` | Check signatures, lifetime, narrowing, and trust. |
-| `roots([implicit?])` | `:list` of strings | Effective root DIDs by default. Pass `#f` for explicit roots only. |
-| `grant!(type, audience, subject, protocol, expire, group = #f)` | `Token` | Sign a root grant with this Host’s DID as issuer. Pass the target Server DID as subject, or `"*"` for any Server. |
+| `connection()` | `Connection` | Borrowed connection metadata facade. |
+| `id()` | `:integer` | Logical identifier within the connection. |
+| `direction()` | `:fixnum` | Network `DIRECTION-IN` or `DIRECTION-OUT`. |
+| `protocol()` | `:string` | Protocol identifier. |
+| `expire()` | `:integer` | Last installed stream credential expiration, absolute Unix seconds. |
+| `reader()` | `Reader` | This stream's input handle. |
+| `writer()` | `Writer` | This stream's output handle. |
 
-`grant!` accepts `DELEGATE`, `INVOKE`, or `BROADCAST`, using the underlying
-[UCAN grant operation](../ucan/ext.md#construction-methods) and its validation rules. Issuer is
-fixed to the Host DID even when the context holds other principals. It returns
-the signed token without saving it or installing trust. Signing an expired token
-is allowed by the backend; verification rejects it. Audience DIDs must be canonical
-(or `"*"` where permitted).
+Stable metadata and I/O handles survive close, not their usability. Timeout
+setters require a live stream. Outgoing application streams follow the connection
+lease, with protocol-specific reauthorization when the connection lease advances.
 
-No private keys, arbitrary token signing, saved-token enumeration, input/output
-anchor access, trust mutation, or component shutdown is exposed.
+#### StreamHandler
 
-### current-host
+```scheme def
+(interface StreamHandler
+  (handle-stream! (stream : Stream))
+  => :void
+
+  (on-expire)
+  => :void
+
+  (on-remove)
+  => :void)
+```
+
+| Method | Result | Contract |
+| --- | --- | --- |
+| `handle-stream!(stream : Stream)` | `:void` | Handle an application-owned incoming stream and close it when finished. |
+| `on-expire()` | `:void` | Notification of automatic handler expiration. |
+| `on-remove()` | `:void` | Notification of explicit removal or Host shutdown for an unconsumed registration. |
+
+Each invocation runs in a fresh Host-owned actor thread with `current-host` and
+`current-actor-host` bound to the owner. It receives only the public Stream facade.
+No application callback runs under Host locks or on Network workers. Callbacks may
+use the Host facades and spawn application actors. Concurrent streams invoke the
+same persistent handler concurrently; removal/expiration notifications may overlap these calls
+and a later registration. Handlers must provide their own synchronization if needed.
+
+Normal return leaves stream cleanup to the application, allowing handoff to another
+actor. An exception aborts that stream and is logged; notification failures are logged
+without failing Host shutdown. Live streams retain connection interest even after their
+handler returns or registration is removed. Registration expiration is not a stream lease.
+
+Each unconsumed registration gets exactly one `on-expire` or `on-remove` notification. Removal
+returns after claiming the registration, without waiting for its callback or active
+streams. Shutdown stops admissions, notifies remaining registrations (using `on-expire`
+if already overdue), closes Network to unblock stream I/O, and joins all callback workers
+before releasing storage/context. Callbacks must finish cooperatively; shutdown does not
+terminate application code. Calling Host.close synchronously from a callback is rejected
+before changing state to prevent self-join.
+
+With `one-shot: #t`, the first authorized stream admission atomically removes the
+registration under the Host mutex before its callback can run. Concurrent and later
+opens are denied, including opens that passed the advisory check before consumption.
+Authorization or capacity rejection does not consume the registration. Successful
+consumption invokes only `handle-stream!`, with no `on-remove` or later `on-expire`
+notification: the accepted stream owns the work and its cleanup. Its lifetime is
+unaffected by removal of the registration. Callback failure still consumes the
+one-shot registration; there is no automatic retry. The same protocol can be
+registered again without the old callback's completion removing its replacement.
+
+Executing and completed-but-unjoined callback tasks share Host's inbound worker capacity
+with actor readers. Closing a stream does not free its executing handler's slot. Locally
+requested removal/expiration notifications are always admitted, but count toward this
+ceiling when considering new inbound streams. Registration is local administration and
+does not grant protocol authority: Network authenticates each incoming stream first.
+
+### Procedures
+
+#### current-host
+
+```scheme def
+(def current-host
+  (make-parameter #f))
+```
 
 A parameter containing the ambient `Host`, or `#f` when none is installed. Actors
 can use it to discover their Host and obtain its component views. Bind it with

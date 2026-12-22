@@ -1,26 +1,23 @@
 # Actor Host Interface
 
-Source: [host.ss](host.ss). Import `:std/actor/host`, or use the
-[actor API facade](api.ss). See [messages](message.md), [local state](state.md),
-[interactions](interaction.md), and [serialization](serde.md).
+## Overview
 
-`ActorHost` is the boundary between actor utilities and an ensemble Host. The
-utilities construct envelopes; the Host handles routing and cross-host
-authorization. This interface is not a Host constructor or a transport
-implementation. There is no shipped Host whose old envelope format needs a
-compatibility layer.
+An `ActorHost` registers named actors, looks them up and routes
+[envelopes](message.md#envelope). The [actor state](state.md) selects
+the host for a thread. For a concrete implementation, see the
+[ensemble Host](../ensemble/host.md).
 
-## Exports
+The [actor API](api.md) also exports this interface.
 
-| Symbol | Description |
-| --- | --- |
-| [ActorHost](#actorhost) | Interface for host identity, registration, lookup, and envelope delivery. |
-| [current-actor-host](#current-actor-host) | Dynamic parameter selecting the actor host. |
+Naming separates the address a client uses from the thread that implements the
+service. When tracing a named send, check which host the sender selected and
+where the receiving actor registered.
 
-Generated interface bindings are documented with `ActorHost`.
+```scheme
+(import :std/actor/host)
+```
 
-<a id="host-selection"></a>
-## Host Selection
+### Host Selection
 
 The [state helpers](state.md#host-selection) provide required and optional host
 access with different caching behavior. Changing `current-actor-host` does not
@@ -29,8 +26,7 @@ override an already cached host for the current thread.
 [register-actor!](state.md#register-actor) permits canonical-only or batched alias
 registration in code that also runs without a host. Direct `ActorHost.register!` still requires a host.
 
-<a id="authorization-boundary"></a>
-## Authorization Boundary
+### Authorization Boundary
 
 Actor code can supply opaque hints in `Auth.auth` and `Continue.auth`; it does not
 mint or verify UCAN credentials. For remote delivery, the Host must fill outbound
@@ -42,7 +38,7 @@ Reply construction uses the advertised continuation's protocol and auth hint,
 not the request's opposite-direction credentials. See
 [reply construction](interaction.md#reply-construction) for the exact field flow.
 
-## Send Ownership
+### Send Ownership
 
 Calling `send!` moves the envelope to the Host. The caller must not mutate or
 resend it afterward, including through another reference. The same contract applies
@@ -62,11 +58,40 @@ shared configuration and other immutable objects remain immutable: Host may repl
 references to them, not mutate them. This is an ownership contract, not runtime
 alias detection, freezing, or a deep-copy guarantee.
 
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ActorHost`](#actorhost) | Interface for host identity, registration, lookup, and envelope delivery. |
+| [`current-actor-host`](#current-actor-host) | Dynamic parameter selecting the actor host. |
+
+Generated interface bindings are documented with `ActorHost`.
+
 ## Reference
 
+### Types and templates
+
 <a id="actorhost"></a>
-<a id="methods"></a>
-### ActorHost
+
+#### ActorHost {#methods}
+
+```scheme def
+(interface ActorHost
+  (name)
+  => :string
+
+  (register! . names)
+  => Handle
+
+  (lookup (name : :string))
+  => (Maybe Peer)
+
+  (actors)
+  => List
+
+  (send! (e : Envelope))
+  => :void)
+```
 
 Interface for ensemble-wide host interaction. The signatures below omit the
 interface receiver; all generated interface constituents belong to this entry.
@@ -95,8 +120,14 @@ This outbound admission contract does not bound inbound actor mailboxes. In part
 direct `LocalActor` sends bypass the Host. Inbound admission bounds are separate work;
 a response-worker limit alone is not an end-to-end rate limit.
 
-<a id="current-actor-host"></a>
-### current-actor-host
+### Procedures
+
+#### current-actor-host
+
+```scheme def
+(def current-actor-host
+  (make-parameter #f))
+```
 
 Dynamic parameter, initially `#f`, holding the actor host in the current dynamic
 extent. `(current-actor-host)` reads it; parameter binding supplies a host to

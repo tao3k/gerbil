@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; (C) vyzo at hackzen.org
 ;;; Custom #lang prelude for a language with a custom surface syntax
-(import :std/parser/base)
+(import :std/text/parser/base)
 (export #t)
 
 ;; string token value

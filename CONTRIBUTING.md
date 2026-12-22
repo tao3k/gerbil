@@ -62,78 +62,40 @@ that could be a good place to look. As of now, there are many areas of the Gerbi
 codebase that do not have adequate documentation. The Gerbil Core team is actively
 working to improve this, but help is always appreciated.
 
-Documentation generally lives on the projects main site, [cons.io](https://cons.io).
-
-Code documentation is stored in the
-[`doc/` folder](https://git.cons.io/mighty-gerbils/gerbil/tree/master/doc) as markdown.
-If you're unfamiliar with Markdown,
-the [Markdown Guide](https://www.markdownguide.org/) is a helpful reference.
-We use [VuePress](https://vuepress.vuejs.org/) to process the markdown into HTML,
-follow [their guide](https://vuepress.vuejs.org/guide/#how-it-works)
-for additional information. Of most interest is likely
-the [Markdown Extensions](https://vuepress.vuejs.org/guide/markdown.html) section.
-
 ### Organization of Gerbil Documentation
 
-Gerbil's documentation has 3 main sections, [Guide](https://cons.io/guide/),
-[Tutorials](https://cons.io/tutorials/), and [Reference](https://cons.io/reference/).
+The documentation at [cons.io](https://cons.io) is written in Markdown under
+[`src/`](src/). The generator and browser app live in [`doc/`](doc/).
 
-#### Guides
+- The [Guide](src/guide/intro.md) introduces the language and its tools.
+  Set the reading order in [`doc/nav.ss`](doc/nav.ss). Unlisted chapters
+  follow the ordered ones alphabetically.
+- The [Tutorials](src/tutorial/README.md) walk through working programs.
+  Keep each tutorial with the code it explains under `src/tutorial/`.
+- The [Reference](src/reference.md) covers the language, libraries and
+  [development tools](src/dev/README.md). Place a module's page beside its
+  source. For example, `src/std/format.md` documents `:std/format`.
+  Use a directory's `README.md` for an overview.
 
-Guides are stored under `doc/guide` and should cover topics that a reader will want to
-follow to achieve some goal.
-
-Examples of this are the [Installation Guide](https://cons.io/guide/#installation),
-[Getting Started with Gerbil
-Development](https://cons.io/guide/getting-started.html#install-gerbil), and [Gerbil on
-MacOS](https://cons.io/guide/macos.html#install-dependencies).
-
-#### Tutorials
-
-Tutorials are stored under `doc/tutorials` and focus on providing learning-oriented
-examples that hackers new to Gerbil can use to get familiar with the ins-and-outs of the
-language and standard library.
-
-Some examples include the [Key-Value Store Server](https://cons.io/tutorials/kvstore.html)
-and [Web programming with the Gerbil HTTP server](https://cons.io/tutorials/httpd.html).
-
-
-#### Reference
-
-Reference documentation is stored in in `doc/reference` and further subdivided into
-`dev/`, `gerbil/`, `srfi/`, and `std/`. Reference material contains descriptions of
-systems, functions, and syntax used within the Gerbil language.
-
-The `dev` folder contains reference material for use in the development process using
-Gerbil. It includes topics such as
-[Testing](https://cons.io/reference/dev/test.html#running-tests-with-gxtest) and
-[Debugging](https://cons.io/reference/dev/debug.html) Gerbil code.
-
-`gerbil/` contains documentation on the core Gerbil language. This includes the core
-prelude, runtime, and expander.
-
-`srfi/` largely provides an index for supported [Scheme Requests for
-Implementation](https://srfi.schemers.org/) or "SRFIs" that are implemented or
-re-exported by Gerbil.
-
-Finally, `std/` contains references for the Gerbil Standard Library. This folder's
-substructure mirrors the module structure of the standard library closely. Most new
-modules, syntax, and functions should be documented here.
+Link to other Markdown files using relative paths, including the `.md`
+extension. The generator rewrites links to published pages. To keep an
+existing URL when moving a page, record its id in `doc/nav.ss`. Internal
+development logs belong in `src/notes/`, which is excluded from publication.
 
 ### Previewing Changes
 
-To preview changes, a JavaScript runtime is necessary. [NodeJS](https://nodejs.org/) is
-a good place to start, but other options *may* work.
+From the root of a built checkout, run the following commands for a static
+preview at <http://127.0.0.1:5190/>. Check the generator output for duplicate
+page ids and broken links.
 
-Preview changes to `doc/` with the following commands, run from within `doc/`:
-
-```shell
-npm install
-npm run dev
+```sh
+make doc-pages
+python3 -m http.server --bind 127.0.0.1 --directory build/doc 5190
 ```
 
-This will setup the dependencies and run a development server on port `8080`. Access it
-at <http://localhost:8080>.
+For the interactive site, first [build the JavaScript packages](src/gerbil/js/README.md#build)
+with Node.js and pnpm. Run `make doc` in place of `make doc-pages` above.
+It builds the app and includes the browser REPL when `build-js/repl` is present.
 
 ### Style Guide
 

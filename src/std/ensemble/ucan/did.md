@@ -1,41 +1,27 @@
 # DID Utilities
 
+## Overview
+
 Import `:std/ensemble/ucan/did` for conversion between Ed25519 keys and
 `did:key` identifiers. The identifier contains the public key only; deriving
 a DID from a private key does not disclose its private bytes.
 
-## Exports
+A Host can name a peer before it knows which endpoint to dial. Keep that
+identity separate from the peer's current addresses, which can change as the
+peer moves between networks.
 
-| Procedure | Arguments | Result |
-| --- | --- | --- |
-| [`private-key->did`](#private-key-did) | `PrivKey` | Canonical DID string |
-| [`public-key->did`](#public-key-did) | `PubKey` | Canonical DID string |
-| [`public-key-bytes->did`](#public-key-bytes-did) | Codec bytevector, public-key bytevector | Canonical DID string |
-| [`did->public-key`](#did-public-key) | DID string | Newly imported `PubKey` |
-| [`canonical-did?`](#canonical-did) | Any value | Strict boolean canonical-DID check |
-| [`normalize-did`](#normalize-did) | DID string | Validated canonical DID string |
-| [`DID-KEY-ED25519`](#did-key-ed25519) | Constant | Ed25519 multicodec number |
-| [`DID-KEY-ED25519-code`](#did-key-ed25519-code) | Constant | Canonical codec bytes |
-| [`did-key-prefix`](#did-key-prefix) | Constant | DID method prefix |
+```scheme
+(import :std/ensemble/ucan/did)
+```
 
-Only Ed25519 is supported. The key-to-DID procedures reject other key types.
-`public-key-bytes->did` requires the Ed25519 codec bytes and exactly 32 public
-key bytes. It encodes those bytes; it does not prove possession of a private key.
-
-## Encoding
-
-| Constant | Value |
-| --- | --- |
-| `DID-KEY-ED25519` | Multicodec number `#xed` |
-| `DID-KEY-ED25519-code` | Canonical varint bytes `#u8(#xed #x01)` |
-| `did-key-prefix` | `"did:key:"` |
+### Encoding
 
 The encoded payload is the two codec bytes followed by the 32 public-key
 bytes. Output always uses unpadded Base64url multibase encoding (`u`). Pass
 `DID-KEY-ED25519-code`, not the numeric constant, to `public-key-bytes->did`.
 
-The fixed vector in `did-test.ss` maps public-key hex
-`b4c1edaa41b7147b312782e3c090334237194f107f9c2d15d654261da24b9e2c` to:
+For example, the public key with hexadecimal representation
+`b4c1edaa41b7147b312782e3c090334237194f107f9c2d15d654261da24b9e2c` has the following DID.
 
 ```text
 did:key:u7QG0we2qQbcUezEnguPAkDNCNxlPEH-cLRXWVCYdokueLA
@@ -76,31 +62,60 @@ incorrect lengths and malformed encodings raise contract violations. The returne
 `PubKey` is a new native key object; callers may retain or cache it according
 to their ownership policy.
 
+Only Ed25519 is supported. The key-to-DID procedures reject other key types.
+`public-key-bytes->did` requires the Ed25519 codec bytes and exactly 32 public
+key bytes. It encodes those bytes; it does not prove possession of a private key.
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`DID-KEY-ED25519`](#did-key-ed25519) | Identify the Ed25519 multicodec by number. |
+| [`DID-KEY-ED25519-code`](#did-key-ed25519-code) | Give the canonical Ed25519 codec bytes. |
+| [`did-key-prefix`](#did-key-prefix) | Identify the `did:key:` prefix. |
+| [`canonical-did?`](#canonical-did) | Test whether a value is a canonical Ed25519 DID. |
+| [`did->public-key`](#did-public-key) | Import the public key in a DID as a new `PubKey`. |
+| [`normalize-did`](#normalize-did) | Validate a DID and return its canonical string. |
+| [`private-key->did`](#private-key-did) | Return the canonical DID for the public part of a `PrivKey`. |
+| [`public-key->did`](#public-key-did) | Return the canonical DID for a `PubKey`. |
+| [`public-key-bytes->did`](#public-key-bytes-did) | Encode codec bytes and raw public key bytes as a canonical DID. |
+
 ## Reference
 
-### private-key->did
+### Constants
 
-Returns the canonical DID for an Ed25519 private key's public component. Rejects
-unsupported key types; does not disclose private key bytes.
+#### DID-KEY-ED25519
 
-### public-key->did
+```scheme def
+(def DID-KEY-ED25519 #xed)
+```
 
-Returns the canonical DID for an Ed25519 public key. Rejects unsupported key types.
+The Ed25519 multicodec number, `#xed`.
 
-### public-key-bytes->did
+#### DID-KEY-ED25519-code
 
-Accepts the canonical codec bytevector and exactly 32 public-key bytes, returning
-their `did:key:u` encoding. Does not establish possession of the private key.
+```scheme def
+(def DID-KEY-ED25519-code #u8(#xed #x01))
+```
 
-### did->public-key
+The canonical multicodec varint bytes, `#u8(#xed #x01)`. Treat this shared value as immutable.
 
-Validates a strict Ed25519 DID and imports a new native public key. The caller owns
-the returned key. This generic unsigned-boundary utility accepts canonical
-Base64url DIDs and valid Base58 aliases. Invalid DID encodings raise a contract
-violation. Alias support here does not admit aliases in signed tokens or internal
-context arguments.
+#### did-key-prefix
 
-### canonical-did?
+```scheme def
+(def did-key-prefix "did:key:")
+```
+
+The method prefix `"did:key:"`. Treat this shared string as immutable.
+
+### Procedures
+
+#### canonical-did?
+
+```scheme def
+(def (canonical-did? (did : :t))
+  => :boolean)
+```
 
 Returns `#t` only for a canonical 55-character unpadded Base64url Ed25519
 `did:key:u` string; returns `#f` for all other values. Checks the exact prefix,
@@ -109,7 +124,25 @@ allocating a decoded key or importing a native key. Base58 aliases, padding,
 whitespace and unsupported codecs are not canonical. This is a lexical predicate,
 not proof of possession or token verification.
 
-### normalize-did
+#### did->public-key
+
+```scheme def
+(def (did->public-key (did : :string))
+  => PubKey)
+```
+
+Validates a strict Ed25519 DID and imports a new native public key. The caller owns
+the returned key. This generic unsigned-boundary utility accepts canonical
+Base64url DIDs and valid Base58 aliases. Invalid DID encodings raise a contract
+violation. Alias support here does not admit aliases in signed tokens or internal
+context arguments.
+
+#### normalize-did
+
+```scheme def
+(def (normalize-did (did : :string))
+  => :string)
+```
 
 Returns the canonical `did:key:u` spelling of a valid Ed25519 DID. Canonical input
 is returned as the same string object and is borrowed, not defensively copied.
@@ -118,14 +151,32 @@ Use it only at an explicit unsigned external boundary. Do not replace signed
 token fields with the result or use it to make a noncanonical signed token
 acceptable. Treat input and returned identity strings as immutable while retained.
 
-### DID-KEY-ED25519
+#### private-key->did
 
-The Ed25519 multicodec number, `#xed`.
+```scheme def
+(def (private-key->did (privk : PrivKey))
+  => :string)
+```
 
-### DID-KEY-ED25519-code
+Returns the canonical DID for an Ed25519 private key's public component. Rejects
+unsupported key types; does not disclose private key bytes.
 
-The canonical multicodec varint bytes, `#u8(#xed #x01)`. Treat this shared value as immutable.
+#### public-key->did
 
-### did-key-prefix
+```scheme def
+(def (public-key->did (pubk : PubKey))
+  => :string)
+```
 
-The method prefix `"did:key:"`. Treat this shared string as immutable.
+Returns the canonical DID for an Ed25519 public key. Rejects unsupported key types.
+
+#### public-key-bytes->did
+
+```scheme def
+(def (public-key-bytes->did (code  : :u8vector)
+                            (bytes : :u8vector))
+  => :string)
+```
+
+Accepts the canonical codec bytevector and exactly 32 public-key bytes, returning
+their `did:key:u` encoding. Does not establish possession of the private key.

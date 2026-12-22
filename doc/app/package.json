@@ -1,0 +1,23 @@
+{
+  "name": "gerbil-doc",
+  "private": true,
+  "description": "The documentation of Gerbil Scheme, as a web app written in Gerbil, with a REPL",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@spinal/shadow-css": "link:packages/@spinal/shadow-css",
+    "@tailwindcss/typography": "^0.5.19",
+    "@tailwindcss/vite": "^4.3.3",
+    "gerbil-loader": "link:../../src/gerbil/js/gerbil-loader",
+    "postcss": "^8.5.28",
+    "tailwindcss": "^4.3.3",
+    "vite": "^8.2.2"
+  },
+  "dependencies": {
+    "gerbil-scheme": "link:../../src/gerbil/js/gerbil-scheme"
+  }
+}

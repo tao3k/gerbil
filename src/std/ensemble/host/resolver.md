@@ -1,31 +1,28 @@
 # Host Resolver
 
+## Overview
+
 Import `:std/ensemble/host/resolver` to resolve host DIDs and service aliases through a local
 address book and configured upstream resolvers. The resolver is a hosted actor: it
 answers queries, caches learned registrations, and accepts host self-registration.
 It does not establish application connections or publish registrations on a schedule.
 
-This package is a Host-owned subsystem. Its full interface is available to internal
-composition and tests, but is not exposed through the public Host interface. Host
-startup/discovery and handler-quiescence integration are authored, awaiting source review
-and runtime verification; see [Host](../host.md#resolver-discovery). The old `:std/ensemble/resolver`
-module path has been removed without a compatibility facade.
+The [Host](../host.md#resolver-discovery) owns the resolver, starts it
+during discovery setup and waits for its handlers during shutdown. The
+public Host interface exposes a subset of the resolver's operations.
 
-## Exports
+```scheme
+(import :std/ensemble/host/resolver)
+```
 
-| Export | Reference |
-| --- | --- |
-| `new-resolver` | [Construction](#construction) |
-| `Resolver` and generated interface bindings | [Operations](#operations) |
-| `ResolverConfig`, `normalize-resolver-config` | [Configuration](#configuration) |
-| `ResolutionResult` and generated bindings | [Lookup Results](#lookup-results) |
-| `actor:/ensemble/resolver` | [Construction](#construction) |
-| `resolver-result-found`, `resolver-result-not-found`, `resolver-result-exhausted` | [Lookup Results](#lookup-results) |
-| `resolver-registration-accepted`, `resolver-registration-stale` | [Registration](#registration) |
-| `resolver-error-*`, `ResolverError` and generated bindings, `raise-resolver-error` | [Errors](#errors) |
-| Protocol constants, message types, wire conversion and validation procedures | [Protocol API](#protocol-api) |
+### Construction
 
-## Construction
+```scheme def
+(def (new-resolver (book        : AddressBook)
+                   (config      : ResolverConfig := (ResolverConfig))
+                   upstreams:   (upstreams : (List Handle) := []))
+  => Resolver)
+```
 
 `new-resolver` takes an `AddressBook`, an optional `ResolverConfig` (default:
 `(ResolverConfig)`), and an optional `upstreams:` list of actor `Handle` values
@@ -38,7 +35,38 @@ while requests are using them. The resolver module currently requires a Gerbil b
 SQLite support. Address-book storage and registration types are provided separately by
 [`:std/ensemble/host/addrbook`](addrbook.md).
 
-## Operations
+### Operations
+
+```scheme def
+(interface (Resolver Closer)
+  (peer)
+  => LocalActor
+
+  (handle)
+  => Handle
+
+  (resolve-host (host     :  :string)
+                timeout: (timeout  :? :real    := #f)
+                expire:  (expire   :? :integer := #f)
+                refresh: (refresh? :  :boolean := #f))
+  => ResolutionResult
+
+  (resolve-name (alias    :  :string)
+                limit:   (limit    :? :fixnum  := #f)
+                timeout: (timeout  :? :real    := #f)
+                expire:  (expire   :? :integer := #f)
+                refresh: (refresh? :  :boolean := #f))
+  => ResolutionResult
+
+  (add-upstream! (upstream : Handle))
+  => :boolean
+
+  (remove-upstream! (upstream : Handle))
+  => :boolean
+
+  (upstreams)
+  => List)
+```
 
 `Resolver-peer` returns the local actor peer; `Resolver-handle` returns its hosted
 Handle. The following operations use synchronous actor requests:
@@ -62,7 +90,14 @@ for those outstanding requests before closing the borrowed resources. The owning
 uses a separate private quiescence barrier that joins retained handlers after owner
 shutdown; this does not change public Resolver.close or early protocol acknowledgement.
 
-## Lookup Results
+### Lookup Results
+
+```scheme def
+(defclass ResolutionResult
+  ((status        :  :fixnum)
+   (registrations :  (List HostRegistration)))
+  final: #t)
+```
 
 `ResolutionResult` contains `status` and `registrations`. Registrations are decoded
 `HostRegistration` values with finite issuance and expiration timestamps.
@@ -82,7 +117,7 @@ Live dynamic registrations take precedence over static data. Static records can 
 finite answers without modifying their local storage. Learned leases keep their original
 timestamps when cached and forwarded; forwarding does not renew them.
 
-## Upstream Membership
+### Upstream Membership
 
 Each start uses the supplied `upstreams:` list. Membership changes are runtime-only:
 restarting does not recover a previous actor's additions or removals. The Host owns
@@ -99,7 +134,25 @@ Removing an upstream fences further sends and learned-answer acceptance for that
 membership. Re-adding the same Handle creates a new membership epoch, so an old reply
 cannot regain authority. Previously accepted cache entries are not deleted by removal.
 
-## Configuration
+### Configuration
+
+```scheme def
+(defclass ResolverConfig
+  ((actor-name                :  :string                                  := actor:/ensemble/resolver)
+   (address-book-limits       :  AddressBookLimits                        := (AddressBookLimits))
+   (static-answer-lifetime   :  :fixnum                                  := 300)
+   (rpc-timeout              :  :real                                    := 5)
+   (maximum-query-duration   :  :real                                    := 30)
+   (maximum-response-workers :  :fixnum                                  := 32)
+   (maximum-hops             :  :fixnum                                  := 4)
+   (maximum-budget           :  :fixnum                                  := 16)
+   (maximum-actor-name-bytes :  :fixnum                                  := 256)
+   (maximum-query-id-bytes   :  :fixnum                                  := 256)
+   (maximum-error-bytes      :  :fixnum                                  := 1024))
+  final: #t)
+(def (normalize-resolver-config (config : ResolverConfig))
+  => ResolverConfig)
+```
 
 Configuration values and returned snapshots are immutable by convention.
 `normalize-resolver-config` validates settings and snapshots the nested address-book
@@ -121,7 +174,7 @@ RPC timeout cannot exceed the maximum query duration. Worker capacity bounds act
 request handlers, including handlers waiting on upstream replies. It is not a mailbox
 limit or a request-rate limit. Encoded message-size limits belong to the Host.
 
-## Registration
+### Registration
 
 The registration protocol accepts finite host registrations only when their subject
 matches the source host identity. The address book handles ordering and conflicts.
@@ -130,7 +183,7 @@ retry; `resolver-registration-stale` returns newer retained content. Equal-issua
 conflicting content is rejected. There is no outbound publisher or refresh scheduler
 in this module.
 
-## Errors
+### Errors
 
 Invalid local arguments raise contract errors. Calls after close raise `Closed`.
 Actor RPC failures use `ActorError`, with `ActorError-code` and `ActorError-protocol`
@@ -144,7 +197,7 @@ timeout and unadvertisable errors; `resolver-error-capacity` is reserved.
 `ResolverError` and `raise-resolver-error` support protocol conversion and validation;
 they do not replace standard actor RPC error envelopes.
 
-## Security Boundary
+### Security Boundary
 
 The resolver relies on the Host to authenticate network message sources and authorize
 delivery on the requested protocol. Direct in-process delivery is trusted. Resolver
@@ -152,7 +205,7 @@ validation is not a network authentication layer, and bootstrap admission does n
 establish endpoint reachability or identity. Applications must provide those Host
 guarantees before exposing resolver protocols to untrusted peers.
 
-## Protocol API
+### Protocol API
 
 The wrapper also exports the public [`resolver/proto`](resolver/proto.md) API: query,
 registration and control protocol constants; message types and generated bindings;
@@ -161,7 +214,19 @@ the request, result, error and envelope validation procedures. Use the `Resolver
 methods for ordinary local lookups and membership control; use protocol messages for
 actor-level integration.
 
-## Reference
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ResolutionResult`](#lookup-results) | Represent the outcome and registrations returned by a lookup. |
+| [`Resolver`](#operations) | Query and update the hosted resolver. |
+| [`ResolverConfig`](#configuration), [`normalize-resolver-config`](#configuration) | Set and validate lookup and registration limits. |
+| [`actor:/ensemble/resolver`](#construction) | Identify the resolver actor by its default alias. |
+| [`new-resolver`](#construction) | Start a resolver using an address book and optional upstreams. |
+| [`:std/ensemble/host/resolver/proto`](#protocol-api) | Exchange and validate resolver requests, registrations and replies. |
+| [`resolver-error-*`](#errors), [`ResolverError`](#errors), [`ResolverError?`](#errors), [`raise-resolver-error`](#errors) | Classify and report resolver failures. |
+| [`resolver-registration-accepted`](#registration), [`resolver-registration-stale`](#registration) | Distinguish accepted registrations from stale ones. |
+| [`resolver-result-found`](#lookup-results), [`resolver-result-not-found`](#lookup-results), [`resolver-result-exhausted`](#lookup-results) | Distinguish a match, a miss and an exhausted search. |
 
 This wrapper defines no additional procedures or types. It re-exports
 [`resolver/api`](resolver/api.md). Detailed definitions are documented in

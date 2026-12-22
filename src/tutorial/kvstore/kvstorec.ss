@@ -1,115 +1,65 @@
 ;;; -*- Gerbil -*-
-;;; © vyzo
-;;; kvstore command line client
-(import :gerbil/gambit
-        :std/actor
-        :std/cli/getopt
+;;; © vyzo and Gerbil contributors
+(import :std/cli/getopt
+        :std/error
         :std/misc/ports
-        :std/sugar
-        ./proto)
+        :std/serde/marshal
+        :std/serde/unmarshal
+        ./proto
+        ./server)
 (export main)
 
 (def (main . args)
-  (def server-option
-    (option 'server #f "--server"
-      help: "the kvstore server-id"
-      value: string->symbol
-      default: 'kvstore))
-
-  (def output-option
-    (option 'output "-o" "--output"
-      help: "where to output the result; - for stdout, otherwise a file path"
-      default: "-"))
-
-  (def input-option
-    (option 'input "-i" "--input"
-      help: "where to read input from; - for stdin, otherwise a file path"
-      default: "-"))
-
-  (def key-argument
-    (argument 'key help: "object key"))
-
-  (def get-cmd
-    (command 'get
-      help: "get data from the store"
-      server-option
-      output-option
-      key-argument))
-
-  (def get-object-cmd
-    (command 'get-object
-      help: "get a serialized object from the store"
-      server-option
-      output-option
-      key-argument))
-
-  (def put-cmd
-    (command 'put
-      help: "put data to the store"
-      server-option
-      input-option
-      key-argument))
-
-  (def put-object-cmd
-    (command 'put-object
-      help: "put a serialized object to the store"
-      server-option
-      input-option
-      key-argument))
-
-  (def remove-cmd
-    (command 'remove help: "remove a key from the store"
-      server-option
-      key-argument))
-
-  (def help-cmd
-    (command 'help help: "display help"
-      (optional-argument 'command value: string->symbol)))
-
-  (call-with-getopt kvstorec-main args
+  (def db (option 'db "-d" "--db" default: "kvstore.db" help: "LMDB directory"))
+  (def key (argument 'key help: "string key"))
+  (def input (option 'input "-i" "--input" default: "-" help: "input file or - for stdin"))
+  (def output (option 'output "-o" "--output" default: "-" help: "output file or - for stdout"))
+  (call-with-getopt
+    (lambda (command options)
+      (try (run-command command options)
+           (catch (e)
+             (display (exception->string e) (current-error-port))
+             (exit 1))))
+    args
     program: "kvstorec"
-    help: "A command line client for the key-value store daemon"
-    get-cmd
-            get-object-cmd
-            put-cmd
-            put-object-cmd
-            remove-cmd
-            help-cmd))
+    help: "Read and write a local key-value store"
+    (command 'put help: "store bytes" db input key)
+    (command 'get help: "retrieve bytes" db output key)
+    (command 'put-object help: "read and store a datum" db input key)
+    (command 'get-object help: "retrieve and print a datum" db output key)
+    (command 'remove help: "delete a key" db key)))
 
-(def (kvstorec-main cmd opt)
-  (start-actor-server!)
-  (let-hash opt
-    (case cmd
-      ((get)
-       (write-output (kvstore-get .key .server) .output))
-      ((get-object)
-       (write-object (kvstore-get-object .key .server) .output))
-      ((put)
-       (kvstore-put! .key (read-input .input) .server))
-      ((put-object)
-       (kvstore-put-object! .key (read-object .input) .server))
-      ((remove)
-       (kvstore-remove! .key .server)))))
+(def (run-command command options)
+  (def key (hash-ref options 'key))
+  (call-with-store (hash-ref options 'db)
+    (lambda (store)
+      (case command
+        ((put put-object)
+         (kvstore-put! store key (read-value (hash-ref options 'input) command)))
+        ((get get-object)
+         (let (bytes (kvstore-get store key))
+           (unless bytes (error "no such key" key))
+           (write-value (hash-ref options 'output) command bytes)))
+        ((remove) (kvstore-remove! store key))))))
 
-(def (write-output val output)
-  (when (u8vector? val)
-    (if (equal? output "-")
-      (write-subu8vector val 0 (u8vector-length val) (current-output-port))
-      (call-with-output-file output
-        (cut write-subu8vector val 0 (u8vector-length val) <>)))))
+(def (read-value path command)
+  (def (load-value port)
+    (if (eq? command 'put)
+      (read-all-as-u8vector port)
+      (marshal (read port))))
+  (if (equal? path "-")
+    (load-value (current-input-port))
+    (call-with-input-file path load-value)))
 
-(def (write-object val output)
-  (if (equal? output "-")
-    (write val)
-    (call-with-output-file output
-      (cut write val <>))))
-
-(def (read-input input)
-  (if (equal? input "-")
-    (read-all-as-u8vector (current-input-port))
-    (read-file-u8vector input)))
-
-(def (read-object input)
-  (if (equal? input "-")
-    (read)
-    (call-with-input-file input read)))
+(def (write-value path command (bytes : :u8vector))
+  (def (save-value port)
+    (if (eq? command 'get)
+      (write-subu8vector bytes 0 (u8vector-length bytes) port)
+      (let (env (unmarshal-environment intern-symbol: string->symbol
+                                        intern-keyword: string->keyword
+                                        allow-class: (lambda (_) #f)))
+        (write (unmarshal bytes env) port)
+        (newline port))))
+  (if (equal? path "-")
+    (save-value (current-output-port))
+    (call-with-output-file path save-value)))

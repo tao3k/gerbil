@@ -1,17 +1,21 @@
 # Network Orchestration
 
-`network.ss` implements the concrete public `Network` and retains the independently
-testable owner registry/election transitions below. Applications should import the
-public [`:std/ensemble/network` facade](../network.md), not these internal records.
-It owns Unix and mutual-TLS establishment, shared-connection reuse, renewable policy
+## Overview
+
+`network.ss` implements the public `Network` interface and manages the
+connection registry and election. Applications use the
+[`:std/ensemble/network` facade](../network.md).
+The implementation owns Unix and mutual-TLS establishment, shared-connection reuse, renewable policy
 attachment and delegation of explicit renewal requests to the connection engine.
 Renewal does not establish another physical connection or repeat admission callbacks.
 The [renewal runtime](renewal.md#current-implementation) describes the authenticated
-transactions. See the [facade integration status](../network.md#integration-status)
-and [main-owned current checkpoint](implementation-notes.md#current-checkpoint) for
-current verification; the source-only checkpoints below are historical.
+transactions.
 
-## Diagnostics
+```scheme
+(import :std/ensemble/network/network)
+```
+
+### Diagnostics
 
 The shared `/ensemble/network` logger emits debug listener open/close, connection
 attempt/admission/readiness/close, and stream opening/admission/open/close records.
@@ -25,13 +29,11 @@ formatted inside the logging macro. These diagnostics do not add retries, change
 notification ownership or acknowledge application delivery. Source-level filtering
 avoids evaluating disabled log arguments.
 
-## Constructor
+### Constructor
 
 `new-network(host, context, monitor, limits: (NetworkLimits), config: (NetworkConfig))`
 returns a `Network`. The three positional arguments are the host DID,
-`CapabilityContext` and `NetworkMonitor`, in that order. This is the `new-` naming
-refinement in [design-notes.md](design-notes.md), not the superseded `make-network`
-spelling in the older chronological notes.
+`CapabilityContext` and `NetworkMonitor`, in that order.
 
 Construction canonicalizes the DID, obtains the host's private principal from the
 context, creates an owned mutual-TLS context and starts its owner supervisor. A
@@ -39,7 +41,7 @@ missing principal fails construction. The capability context, its cached private
 key, the monitor and immutable configuration are borrowed; only the TLS context and
 network resources are released by shutdown. Construction neither listens nor dials.
 
-## Public Operations
+### Public Operations
 
 - `listen!(address)` registers a joinable listener-construction job before binding.
   It returns the actual bound address after publication, including an assigned TCP
@@ -69,7 +71,7 @@ network resources are released by shutdown. Construction neither listens nor dia
   They, `listen!` and `connect!` raise `Closed` after network closure. `host` and the
   connection/stream metadata retain their normal post-close interface behavior.
 
-## Renewable Policy
+### Renewable Policy
 
 `lease:` accepts only `#f` (the default) or `'renewable`. Reject a nonfalse policy
 combined with a nonfalse `ttl:` or `expire:` before any work reservation or policy
@@ -119,7 +121,7 @@ phase. It never restarts the whole `connect!` budget. Expiration and liveness us
 the synchronized installed `ConnectionParent.expire`, not the historical handshake
 expiration. The candidate is used only for pre-attachment metadata.
 
-## Publication And Cleanup
+### Publication And Cleanup
 
 `NetworkSetup` explicitly implements both `ConnectorMonitor` and its base
 `HandshakeMonitor`. Implementing the derived interface alone does not install the
@@ -225,18 +227,13 @@ thread, which does not inherit the marker, and let the callback return rather th
 waiting for that thread. `Connection.close` and `Stream.close` are
 callback-safe and do not wait for their invoking callback.
 
-vyzo explicitly withdrew the `Interrupt` API and asynchronous raising-recovery
-machinery, not deprecated it or retained it as a fallback. The remaining network
-catches and abort/release/wake/native-close retries are removed. Normal cleanup,
-including SSL lifetime cleanup, continues. Synchronous faults at source-private test boundaries exercise
-constructor/callback-return cleanup without production injection hooks. Arbitrary
-external thread interruption, forced termination and hard real-time completion of
-a stalled external call are not promised. See the later
-[agreed decision](design-notes.md#agreed-cooperative-network-cancellation-2026-09-12).
+Shutdown relies on cooperative cancellation. An external call that stalls
+can delay shutdown indefinitely. Avoid forcibly interrupting or terminating
+network workers.
 
-## Internal Owner Registry
+### Internal Owner Registry
 
-## Ownership
+### Ownership
 
 `make-network-owner(host, limits)` normalizes the local DID and borrows immutable
 `NetworkLimits`. All registry and record mutations occur under one owner mutex.
@@ -266,7 +263,7 @@ cannot also close it. It then closes the socket outside the public mutex and ret
 the reservation after cleanup. The listener's claim marker prevents a second close
 when the original failure, including `#f`, propagates out of `accept!`.
 
-## Transitions
+### Transitions
 
 | Procedure | Contract |
 | --- | --- |
@@ -292,7 +289,7 @@ It does not join workers, wait for another shutdown caller, close listeners, or
 retire pending capacity prematurely. The public owner orchestration must wait
 for all work and eligible notifications after closing transports.
 
-## Election
+### Election
 
 The smaller canonical DID coordinates. It prefers a started, still-viable logical
 outgoing work item over an incoming fallback. A failed physical reservation does
@@ -354,7 +351,7 @@ as retryable. The orchestrator aborts affected work on terminal errors rather th
 feeding those failures into ordinary fallback selection. An ordinary precommit
 candidate failure can release its opening claim after cleanup.
 
-## Connection Integration
+### Connection Integration
 
 The connection module supplies `NetworkConnection` with `this`, `parent`, `ready?`
 and `candidate` fields, plus these internal helpers:
@@ -388,114 +385,208 @@ At the smaller endpoint, history-capacity failure after a normally returning ope
 callback cleans up and delivers its eligible close callback, rather than changing
 the commit timing.
 
-## Tests And Status
+## Exports
 
-Current public integration and renewal are covered by the main-owned
-[current checkpoint](implementation-notes.md#current-checkpoint), with detailed
-[renewal coverage](renewal.md#coverage). The records below preserve earlier source-only
-and original-lease verification boundaries, not current implementation limitations.
+| Binding | Purpose |
+| --- | --- |
+| [`NetworkOutgoing`](#networkoutgoing) | Track an outgoing attempt. |
+| [`NetworkOwner`](#networkowner) | Keep the peer registry and election state. |
+| [`NetworkReservation`](#networkreservation) | Hold a pending registration. |
+| [`make-network-owner`](#make-network-owner) | Create a registry for a host. |
+| [`network-attach!`](#network-attach) | Attach a connection to its owner. |
+| [`network-claim-opening!`](#network-claim-opening) | Claim the opening transition. |
+| [`network-commit!`](#network-commit) | Publish the elected connection. |
+| [`network-identify!`](#network-identify) | Associate the pending connection with a peer. |
+| [`network-outgoing!`](#network-outgoing), [`network-finish-outgoing!`](#network-outgoing) | Track the lifetime of an outgoing attempt. |
+| [`network-ready!`](#network-ready) | Record readiness before publication. |
+| [`network-reserve!`](#network-reserve) | Reserve a registry entry. |
+| [`network-retire!`](#network-retire) | Retire a registry entry. |
+| [`network-shutdown!`](#network-shutdown) | Start owner shutdown. |
+| [`new-network`](#new-network) | Create the public network interface. |
 
-### Historical Integration Checkpoint
+## Reference
 
-The renewable-policy/public-request integration is source-only at this checkpoint;
-no build, compiler or runtime tests were run by the Network file owner. Main owns
-the integrated verification, including the new connection renewal engine and its
-separate renewal suites. `network-api-test.ss` now requires real same-object forward
-extensions from both Unix/TLS physical roles and from an uncovered establishment
-joiner. It also checks invalid policies/combinations before new, pending and live
-side effects, inadequate protection limits, and accepted seed ordering before
-cutover, before activation and before ready publication, for initially fixed and
-adaptive sessions. The cutover test injects synchronous waiter `Timeout`s, not thread
-interrupts; it invokes the real parent attachment helper and retains the session
-seed after those callers detach. The fallback gate also covers an adaptive outgoing
-target of zero, retaining preference until its real deadline without immediate
-expiry wakes. The owned API tests contain no raw HELLO payload producers to migrate.
+### Types and templates
 
-Source-only checks cover delimiter balance, duplicate definitions, assertion shape
-and changed-source security scanning. The production file has no scanner findings;
-the test fixture's low-severity unused-`mode` warning is a false positive: `mode`
-selects Unix versus TCP addresses in its nested address procedure. These checks do
-not substitute for compilation or execution.
+#### NetworkOutgoing
 
-The descriptions below preserve earlier coverage and review history, not a new
-verification run. Interruption-injection cases are historical, not current network
-requirements or evidence for later replacements. Before the API withdrawal, main
-recorded all 11 public network API and 12 OPEN ownership cases,
-the 8-core stdlib build and the broad 33-module network/UCAN/shared-IO regression
-passed. The regression excludes `std/sync/threads-test` and `std/sync/rwlock-test`,
-unchanged at that checkpoint. A formatting-only
-rebuild and all 23 public API/OPEN cases passed again. Exact commands and revision
-scope belong in the [main-owned implementation handoff](implementation-notes.md).
-Those earlier results do not verify the subsequent removal. Main has now verified
-that revision with an 8-core `make stdlib` full transitive stdlib rebuild after the
-`std/error` change, not a core/full Gambit build. All 54 focused cases passed
-(RWLock 3, framed 16, transport 20, native Reader 15), and the revised 33-module
-network/UCAN/supporting-IO command passed. The latter replaces deleted `std/error-test`
-with cooperative `std/sync/rwlock-test`; it excludes the shared `std/sync/threads-test`
-intentional-termination suite. Main found no `Interrupt` references in `src/**/*.ss`
-and no export through `build/lib` introspection. Static review found no normal-cleanup
-regressions or missed asynchronous-only overhead. CV ownership guards still cover
-ordinary timeout after mutex release; release/notification flags protect ordinary
-errors. Native SSL lifetime cleanup and Reader minimum/EOF fixes remain. Main's
-handoff is authoritative; any final formatting-only rebuild is a separate checkpoint
-for main to document, not yet claimed complete here.
+```scheme def
+(defclass NetworkOutgoing
+  ((peer            : :string)
+   (deadline        : :integer)
+   (min-auth-expire : :integer)
+   (started?        : :boolean := #f)
+   (charged?        : :boolean := #t)
+   (finished?       : :boolean := #f))
+  final: #t)
+```
 
-All network test source is free of `thread-interrupt!` and `thread-terminate!`;
-production network code never calls `thread-interrupt!`. New explicit retry wrappers
-in stage-handler/completion/join paths were removed first. The subsequent withdrawal
-removed the remaining `Interrupt` catches and recovery retries as well.
-The native thread-as-PC crash is not proved fixed: 2000 CV handovers and 20
-cooperative real-stage iterations passed under live GDB, but the causal hypothesis
-remains unproved. Those runs do not verify this renewal integration.
+Track an outgoing attempt.
 
-### Historical Coverage
+#### NetworkOwner
 
-The vertical-slice cases in `network-api-test.ss` use the public network facade for
-network/connection/stream operations, with real keystore-backed capability contexts
-and application monitors. They cover Unix/TLS duplex authorized streams and FIN, original-lease reuse
-and unsupported renewal, refused admission, inbound stream callback isolation, local
-exception identity, callback-safe close and pairing, crossed attempts, joined empty-
-address callers, historical waiter cancellation, borrowed context lifetime and blocking
-shutdown. The earlier explicit waiter cancellation was issued from a rooted fixture
-worker; that fixture required the interrupted caller to retain its original fresh
-`Interrupt` and checked the issuing worker's native abandoned-mutex exception
-separately. This is historical injection coverage, not the current cancellation API.
+```scheme def
+(defclass NetworkOwner
+  ((host       : :string)
+   (limits     : NetworkLimits)
+   (connections : NetworkCapacity)
+   (streams     : NetworkCapacity)
+   (peers      : PeerTable := (:> PeerTable (make-hash-table-string)))
+   (pending    : (List NetworkReservation) := [])
+   (generation : :integer := 0)
+   (commits    : :fixnum := 0)
+   (closed?    : :boolean := #f)
+   (mutex      : :mutex := (make-mutex 'network-owner)))
+  final: #t)
+```
 
-Source-gated cases reload the real owner implementation in a private
-test module, without production injection hooks or replacement Network/Connection/
-Stream implementations. They hold a fallback after physical retirement while a
-fresh public connection establishes, hold actual Unix identity verification before
-credential processing while another peer's seeded history is unpinned, and hold a
-real confirmed handshake before handoff or after activation until its original
-deadline. The last case also verifies that an expired handoff never activates.
-The source loader checks its exact hook boundaries and uses checked handler bindings
-for interpreted `implement` forms. Monitor gates and joins have finite deadlines.
+Keep the peer registry and election state.
 
-Three earlier review regressions covered a fresh `Interrupt` at the real mutex
-acquisition after normal connection callback return, retained pending ownership
-through a held close notification after publication waited past its deadline on
-the parent mutex, and fallback wake on preferred authorization expiry while the
-real preferred worker remains gated between identity proof and credential processing.
-They use real Unix handshakes and public operations, not replacement public methods.
-At that earlier checkpoint, these additions and associated review repairs had
-static checks only, with build/compiler/runtime verification reserved for main.
-The current decision
-requires synchronous callback-return fault tests and cooperative cancellation,
-not the earlier proposed safe-interrupt join recovery.
+#### NetworkReservation
 
-Historically, the preceding eight public cases passed after integration with the concrete connection and
-stream implementations. The final 35-module regression, 8-core stdlib build and
-unchanged no-op follow-up passed on 2026-09-12. These are not current case counts or
-verification of replacement tests. See the main-owned implementation
-handoff for exact commands, development failures and review repairs. Renewal was
-outside that original-lease milestone; the source-only integration above supersedes
-its unsupported-request branch without claiming new runtime results.
+```scheme def
+(defclass NetworkReservation
+  ((peer        :? :string := #f)
+   (generation  :  :integer)
+   (work        :? NetworkOutgoing := #f)
+   (deadline    :  :integer)
+   (expire      :  :integer := 0)
+   (socket      :? StreamSocket := #f)
+   (identified? :  :boolean := #f)
+   (ready?      :  :boolean := #f)
+   (charged?    :  :boolean := #f)
+   (retired?    :  :boolean := #f))
+  final: #t)
+```
 
-`network-test.ss` tests lifecycle transitions, physical capacity contention,
-identity registration, retry-gap preference, viable fallback release, larger-DID
-readiness, no retargeting after commit, independent physical/history limits under
-churn, history exhaustion/recovery, and zero history in both DID roles.
-`connector-test.ss` exercises the
-attachment/shutdown boundary with real sockets, including silent TLS interruption
-and shutdown between successful upgrade and upgraded attachment. `tls-test.ss`
-checks native release after retained raw closure and repeated/concurrent close.
+Hold a pending registration.
+
+### Implemented interfaces
+
+The network implements [`Network`](interface.md#network) and `ListenerMonitor`.
+It accepts inbound sockets and receives listener shutdown notifications.
+
+### Procedures
+
+#### make-network-owner
+
+```scheme def
+(def (make-network-owner (host : :string)
+                         (limits : NetworkLimits))
+  => NetworkOwner)
+```
+
+Create a registry for a host.
+
+#### network-attach!
+
+```scheme def
+(def (network-attach! (self : NetworkOwner)
+                      (candidate : NetworkReservation)
+                      (socket : StreamSocket))
+  => :void)
+```
+
+Attach a connection to its owner.
+
+#### network-claim-opening!
+
+```scheme def
+(def (network-claim-opening! (self      : NetworkOwner)
+                             (candidate : NetworkReservation)
+                             (now       : :integer))
+  => :symbol)
+```
+
+Claim the opening transition.
+
+#### network-commit!
+
+```scheme def
+(def (network-commit! (self : NetworkOwner)
+                      (candidate : NetworkReservation)
+                      (now : :integer))
+  => :void)
+```
+
+Publish the elected connection.
+
+#### network-identify!
+
+```scheme def
+(def (network-identify! (self : NetworkOwner)
+                        (candidate : NetworkReservation)
+                        (peer : :string))
+  => :void)
+```
+
+Associate the pending connection with a peer.
+
+#### network-outgoing!
+
+```scheme def
+(def (network-outgoing! (self            : NetworkOwner)
+                        (peer            : :string)
+                        (deadline        : :integer)
+                        (min-auth-expire : :integer))
+  => (Maybe NetworkOutgoing))
+(def (network-finish-outgoing! (self : NetworkOwner)
+                               (work : NetworkOutgoing))
+  => :void)
+```
+
+Track the lifetime of an outgoing attempt.
+
+#### network-ready!
+
+```scheme def
+(def (network-ready! (self : NetworkOwner)
+                     (candidate : NetworkReservation)
+                     (expire : :integer))
+  => :void)
+```
+
+Record readiness before publication.
+
+#### network-reserve!
+
+```scheme def
+(def (network-reserve! (self     :  NetworkOwner)
+                       (work     :? NetworkOutgoing)
+                       (deadline :  :integer))
+  => (Maybe NetworkReservation))
+```
+
+Reserve a registry entry.
+
+#### network-retire!
+
+```scheme def
+(def (network-retire! (self      : NetworkOwner)
+                      (candidate : NetworkReservation))
+  => :void)
+```
+
+Retire a registry entry.
+
+#### network-shutdown!
+
+```scheme def
+(def (network-shutdown! (self : NetworkOwner))
+  => :void)
+```
+
+Start owner shutdown.
+
+#### new-network
+
+```scheme def
+(def (new-network (host           : :string)
+                  (context        : CapabilityContext)
+                  (monitor        : NetworkMonitor)
+                  limits: (limits : NetworkLimits := (NetworkLimits))
+                  config: (config : NetworkConfig := (NetworkConfig)))
+  => Network)
+```
+
+Create the public network interface.

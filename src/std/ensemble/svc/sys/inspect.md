@@ -1,20 +1,20 @@
 # Inspect service
 
+## Overview
+
 `:std/ensemble/svc/sys/inspect` provides read-only Server inspection through
 `/sys/inspect/v0`. Queries use the owning Server, Host, and supervisor interfaces;
 the service keeps no duplicate resource registry.
 
-## Exports
+A status command can begin with the Server, narrow its view to a particular
+service and then examine the actors or connections involved. Each query
+reports what the owning component knows at that time.
 
-| Export | Reference |
-| --- | --- |
-| `Inspect`, snapshot and configuration classes, protocol constants | [Interface](inspect/interface.md) |
-| `ActorInfo` | [Host actor snapshot](../../host/interface.md#actorinfo) |
-| `StreamInfo` | [Network stream snapshot](../../network/snapshot.md#streaminfo) |
-| `new-inspect-client` | [Client](inspect/client.md#new-inspect-client) |
-| `new-inspect-params` | [Service](inspect/service.md#new-inspect-params) |
+```scheme
+(import :std/ensemble/svc/sys/inspect)
+```
 
-## Use
+### Use
 
 Install the service in the Server's `system:` associations:
 
@@ -36,7 +36,7 @@ a Handle alone conveys no permission.
   (inspect.streams))
 ```
 
-## Observation and lifetime
+### Observation and lifetime
 
 `actors()` lists all live registered actors as canonical Handles and aliases,
 including actors outside the service tree. It returns one `ActorInfo` per actor,
@@ -64,7 +64,7 @@ Treat returned records, lists, strings, and addresses as immutable. Resources ma
 close immediately after observation. Service-specific status payloads must be
 serializable when queried remotely, just like ordinary actor replies.
 
-## Concurrency and logging
+### Concurrency and logging
 
 The controller owns at most `max-requests` query subactors. Excess requests receive
 an actor error; ping and standard `!Status` remain responsive. Each inventory uses
@@ -80,6 +80,23 @@ borrowed Server. It does not close the Server or Host.
 The logger name is `/ensemble/svc/sys/inspect`: lifecycle at INFO, capacity/query
 failures at DEBUG, and individual request operations at VERBOSE.
 
-## Reference
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`ActorInfo`](../../host/interface.md#actorinfo) | Describe a registered actor's handle and aliases. |
+| [`ChildInfo`](inspect/interface.md#childinfo) | Report a supervised child's state. |
+| [`ConnectionInfo`](inspect/interface.md#connectioninfo) | Describe a connection and its peer. |
+| [`Inspect`](inspect/interface.md#inspect) | Query Server, Host and supervision state. |
+| [`InspectConfig`](inspect/interface.md#inspectconfig) | Set inspection limits and timeouts. |
+| [`InspectStatus`](inspect/interface.md#inspectstatus) | Report the inspection service's current state. |
+| [`ServerInfo`](inspect/interface.md#serverinfo) | Summarize Server identity and resource counts. |
+| [`ServiceInfo`](inspect/interface.md#serviceinfo) | Describe a configured service and its state. |
+| [`StreamInfo`](../../network/snapshot.md#streaminfo) | Describe an active stream without retaining its I/O handles. |
+| [`actor:/sys/inspect`](inspect/interface.md#actorsysinspect) | Name the inspection actor. |
+| [`proto:/sys/inspect`](inspect/interface.md#protosysinspect) | Identify the inspection request protocol. |
+| [`inspect-capacity?`](inspect/interface.md#inspect-capacity) | Check an inspection service capacity limit. |
+| [`new-inspect-client`](inspect/client.md#new-inspect-client) | Create a client for the inspection service. |
+| [`new-inspect-params`](inspect/service.md#new-inspect-params) | Build the supervised actor parameters for the inspection service. |
 
 The facade only re-exports the definitions linked in the exports table.

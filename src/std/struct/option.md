@@ -1,226 +1,182 @@
 # Optional values
 
+## Overview
+
+An absent option is `#f`. A present option wraps its payload in an
+instance of `SomeOf`, so even `(Some #f)` represents a present value.
+
+Consider a configuration file with a boolean switch. An omitted setting can
+inherit a default, while an explicit false must override it. Use `option-map`
+to transform a supplied value without having to handle the missing case at
+every step.
+
 ```scheme
 (import :std/struct/option)
 ```
 
-An option is either `#f` (absent) or a member of `SomeOf` (present).
-The usual constructor, `Some`, accepts any payload, including `#f`.
-Declare a concrete instance to give the payload a type.
+### Transforming a present value
+
+Use `option-map` when the result fits the same concrete type. Use
+`option-bind` when the procedure can change the payload type or fail.
+
+```scheme
+(def n (:> Count (value->option 4)))
+(Count? (option-map 1+ n))                 ; => #t
+(option-ref n)                             ; => 4
+(option->list (Some #f))                   ; => (#f)
+(option->list #f)                          ; => ()
+(option-ref (option-bind n (lambda (x) (Some (number->string x))))) ; => "4"
+```
+
+A match can unpack a concrete option directly.
+
+```scheme
+(match (Some #f) ((Some x) (list x)))      ; => (#f)
+```
+
+## Exports
+
+| Binding | Purpose |
+| --- | --- |
+| [`SomeOf`](#someof) | Choose the type of the payload. |
+| [`Some`](#some), [`Some::t`](#some), [`make-Some`](#some), [`Some?`](#some), [`Some-value`](#some) | Wrap and extract any value, including `#f`. |
+| [`option->list`](#option-list) | Produce zero or one element. |
+| [`option-bind`](#option-bind) | Chain optional operations. |
+| [`option-for-each`](#option-for-each) | Act on a present value. |
+| [`option-get`](#option-get) | Use a false default. |
+| [`option-map`](#option-map) | Preserve the wrapper type. |
+| [`option-map/list`](#option-maplist) | Collect optional results. |
+| [`option-ref`](#option-ref) | Extract the payload. |
+| [`option-ref/else`](#option-refelse) | Compute a default on demand. |
+| [`option?`](#option) | Recognize an option. |
+| [`value->option`](#value-option) | Translate a sentinel. |
+
+## Reference
+
+### Types and templates
+
+#### SomeOf
+
+```scheme def
+(deftemplate {T} SomeOf
+  (struct ()
+    ((value : T))
+    transparent: #t final: #t))
+```
+
+In `(SomeOf T)`, `T` is the type of a present value. For example,
+`(Count 4)` holds a fixnum. Absence is still represented by `#f`.
 
 ```scheme
 (definstance Count (SomeOf :fixnum))
-(def n (Count 4))
-(Count? (option-map 1+ n))  ;; => #t
-(option-ref n)              ;; => 4
+(Count-value (Count 4))   ; => 4
 ```
 
-## Some and make-Some
+#### Some
 
-```scheme
-(Some value) => Some
-(make-Some value) => Some
+```scheme def
+(definstance Some (SomeOf :t))
 ```
 
-Construct a transparent, final struct containing `value`. Use `Some` in
-a match pattern to bind the payload, or pass `make-Some` as a procedure.
+`(Some value)` builds a transparent, final struct. Pass `make-Some` as a procedure. `Some::t` is the concrete descriptor, `Some?` its predicate and `Some-value` its accessor. Named instances such as `Count` have their own predicates and accessors.
 
-```scheme
-(match (Some #f) ((Some x) (list x))) ;; => (#f)
+### Procedures
+
+#### option->list
+
+```scheme def
+(def {T} (option->list (opt :? (SomeOf T)))
+  => (:- (List T)))
 ```
 
-## Some::t
+Return an empty list for absence or a singleton containing the payload.
 
-```scheme
-Some::t
+#### option-bind
+
+```scheme def
+(def {T S} (option-bind (opt :? (SomeOf T))
+                        (f   : (Fn (T) S)))
+  => (:- (Maybe S)))
 ```
 
-The type descriptor for instances of `Some`.
+Return `#f` on absence. Otherwise return `(f value)`, which must itself be an option. The option argument comes first.
 
-```scheme
-(eq? (class-of (Some 42)) Some::t) ;; => #t
+#### option-for-each
+
+```scheme def
+(def {T} (option-for-each (f   : (Fn (T) :t))
+                          (opt :? (SomeOf T)))
+  => :void)
 ```
 
-## Some?
+Call `f` once with the payload if present. Ignore its result.
 
-```scheme
-(Some? obj) => :boolean
+#### option-get
+
+```scheme def
+(def {T} (option-get (opt :? (SomeOf T)))
+  => (:- (Maybe T)))
 ```
 
-Returns true when `obj` is an instance of `Some`.
+Return the payload or `#f`. This loses the distinction between absence and a present `#f`.
 
-```scheme
-(Some? (Some #f)) ;; => #t
-(Some? #f)        ;; => #f
+#### option-map
+
+```scheme def
+(def {S} (option-map (f   : :procedure)
+                     (opt : S))
+  => (:- S))
 ```
 
-## option?
+For a present option, allocate a fresh instance of the same type with `f` applied to the payload. The result must satisfy that type’s payload contract. Return `#f` for absence.
 
-```scheme
-(option? obj) => :boolean
+#### option-map/list
+
+```scheme def
+(def {T R} (option-map/list (f     : (Fn (T) (Maybe (SomeOf R))))
+                            (items :^ (List T)))
+  => (Maybe Some))
 ```
 
-Recognizes both forms of an option.
+Apply `f` from left to right until the first absent result, then return `#f`. On success return a plain `Some` holding the list of payloads in order. An empty input succeeds.
 
-```scheme
-(option? (Some #f)) ;; => #t
-(option? #f)        ;; => #t
-(option? [#f])      ;; => #f
+#### option-ref
+
+```scheme def
+(def* {T D} option-ref
+  (((opt :? (SomeOf T)))
+   => (:- T))
+  (((opt :? (SomeOf T)) (default : D))
+   => (:- (U T D))))
 ```
 
-## value->option
+On absence, return `default` if supplied or raise a `ContextError`. The default expression is evaluated before the call.
 
-```scheme
-(value->option value (absent #f)) => (Maybe Some)
-(:> Count (value->option value absent)) => (Maybe Count)
+#### option-ref/else
+
+```scheme def
+(def {T D} (option-ref/else (opt      :? (SomeOf T))
+                            (fallback : (Fn () D)))
+  => (:- (U T D)))
 ```
 
-Returns `#f` when `value` and `absent` are `eqv?`. A present value is
-wrapped in `Some` by default. Use `:>` to select a concrete `SomeOf` instance.
-Only present values must satisfy its payload contract.
+Invoke `fallback` with no arguments only if the option is absent. Otherwise return the payload.
 
-```scheme
-(:> Count (value->option 42))                ;; => (Count 42)
-(:> Count (value->option 'missing 'missing)) ;; => #f
+#### option?
+
+```scheme def
+(def (option? obj)
+  => :boolean)
 ```
 
-Use Gerbil’s `absent-value` sentinel when omission and explicit `#f` have
-different meanings.
+Accept `#f` and all instances of `SomeOf`.
 
-```scheme
-(def (setting (value absent-value)) (value->option value absent-value))
-(setting)    ;; => #f
-(setting #f) ;; => (Some #f)
-(setting 42) ;; => (Some 42)
+#### value->option
+
+```scheme def
+(definline {T :> Result : (SomeOf T) := Some}
+  (value->option value (absent #f))
+  => (Maybe Result))
 ```
 
-## Some-value
-
-```scheme
-(Some-value (opt : Some)) => :t
-```
-
-Returns the payload of `opt`.
-
-```scheme
-(Some-value (Some [])) ;; => ()
-```
-
-## option-ref
-
-```scheme
-(option-ref (opt :? (SomeOf T))) => T
-(option-ref (opt :? (SomeOf T)) (default : D)) => (U T D)
-```
-
-Returns the payload of a present option, including a false payload.
-For an absent option, returns the supplied default, including `absent-value`.
-Calling `option-ref` with an absent option and no default raises a `ContextError`.
-
-```scheme
-(option-ref (Some #f) 'missing) ;; => #f
-(option-ref #f 'missing)        ;; => missing
-```
-
-## option-get
-
-```scheme
-(option-get (opt :? (SomeOf T))) => (Maybe T)
-```
-
-Equivalent to `(option-ref opt #f)`.
-
-## option-ref/else
-
-```scheme
-(option-ref/else (opt :? (SomeOf T)) (fallback : (Fn () D))) => (U T D)
-```
-
-Returns the payload of a present option, including `#f`. For an absent
-option, calls the zero-argument procedure `fallback` and returns its result.
-Use `option-get` for a fallback of `#f`.
-
-Suppose `cached-setting` returns an option. A cache miss (`#f`) triggers
-the database lookup. A cached false setting (`(Some #f)`) returns `#f`
-without querying the database.
-
-```scheme
-(def (read-setting name)
-  (option-ref/else (cached-setting name)
-    (lambda () (database-fetch-setting name))))
-```
-
-## option->list
-
-```scheme
-(option->list (opt :? (SomeOf T))) => (List T)
-```
-
-Returns a singleton list containing the payload of a `Some`, or the
-empty list for `#f`.
-
-```scheme
-(option->list (Some #f)) ;; => (#f)
-(option->list #f)        ;; => ()
-```
-
-## option-map
-
-```scheme
-(option-map f opt)
-```
-
-For a present option, calls `f` on the payload and constructs a fresh
-instance of the same concrete class. Its slot contract checks the result.
-For `#f`, returns `#f` without calling `f`.
-
-```scheme
-(option-map not (Some #t))            ;; => (Some #f)
-(option-map 1+ (Count 4))             ;; => (Count 5)
-(option-map number->string (Count 4)) ;; raises a contract violation
-```
-
-## option-bind
-
-```scheme
-(option-bind (opt :? (SomeOf T)) (f : (Fn (T) S))) => (Maybe S)
-```
-
-For `(Some x)`, calls `f` on `x` and returns its option directly. The
-procedure must return a member of `SomeOf` or `#f`. Any other result raises a contract
-violation. For an absent input, returns `#f` without calling `f`.
-
-```scheme
-(option-bind (Some #t) not) ;; => #f
-(option-bind (Some "four") (lambda (s) (Count (string-length s)))) ;; => (Count 4)
-```
-
-## option-for-each
-
-```scheme
-(option-for-each (f : (Fn (T) :t)) (opt :? (SomeOf T))) => :void
-```
-
-For `(Some x)`, calls `f` once on `x` for effect and discards its result.
-For `#f`, skips the call. Both cases return `(void)`.
-
-```scheme
-(with-output-to-string
-  (lambda () (option-for-each display (Some 42)))) ;; => "42"
-```
-
-## option-map/list
-
-```scheme
-(option-map/list (f : (Fn (T) (Maybe (SomeOf R)))) (items : (List T))) => (Maybe Some)
-```
-
-Applies `f` from left to right. If every call returns a present option, returns
-an ordinary `Some` containing the list of payloads in input order. Empty input
-yields `(Some [])`. A callback result of `#f` stops traversal and returns `#f`.
-Any other result raises a contract violation.
-
-```scheme
-(option-map/list make-Some [1 #f])              ;; => (Some (1 #f))
-(option-map/list identity [(Some 1) #f])       ;; => #f
-```
+Return `#f` if `value` is `eqv?` to `absent`. Otherwise wrap it in `Some` or the instance selected by `:>`. Supply a different sentinel to admit a present `#f`.
