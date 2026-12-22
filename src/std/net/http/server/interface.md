@@ -97,11 +97,15 @@ See [`RequestHandler`](../server.md#requesthandler) in the HTTP server reference
   => RequestContext
 
   (proxy!)
-  => RequestContext)
+  => RequestContext
+
+  (status)
+  => :fixnum)
 ```
 
 ResponseHandler encapsulates the server interface for writing responses.
-handlers must call exactly one of the response methods.
+handlers must call exactly one of the response methods. `status` is not one:
+it is the code of the response begun, 0 before one and after `proxy!`.
 
 See [`ResponseHandler`](../server.md#responsehandler) in the HTTP server reference.
 
@@ -145,11 +149,17 @@ See [`Server`](../server.md#server) in the HTTP server reference.
    (request-buffer : :fixnum := 32768)
    (response-buffer : :fixnum := 32768)
    (request-timeout  : IOTimeout := (IOTimeout 30))
-   (response-timeout : IOTimeout := (IOTimeout 120)))
+   (response-timeout : IOTimeout := (IOTimeout 120))
+   (idle-timeout : (Maybe IOTimeout) := #f)
+   (access-log : (Maybe LogSink) := #f)
+   (target-octets? : :boolean := #f)
+   (chunked-over-length? : :boolean := #f))
   final: #t)
 ```
 
-ServerConfig is the server configuration.
+ServerConfig is the server configuration. `idle-timeout` (`#f`: the request
+timeout), `access-log`, `target-octets?` and `chunked-over-length?` are off by
+default.
 
 See [`ServerConfig`](../server.md#serverconfig) in the HTTP server reference.
 

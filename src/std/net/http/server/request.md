@@ -76,12 +76,17 @@ combining `Transfer-Encoding` and `Content-Length`.
                   (headers : (AList :string :string))
                   (sock    : StreamSocket)
                   (reader  : BufferedReader)
-                  (log     : Logger))
+                  (log     : Logger)
+                  (chunked-over-length? : :boolean := #f))
   => Request)
 ```
 
 Validate the host and body framing, then construct the request that the server
-passes to the handler.
+passes to the handler. A request with both `Transfer-Encoding: chunked` and
+`Content-Length` raises `MalformedRequestFraming`, unless
+`chunked-over-length?`: then its `Content-Length` is dropped from the fields
+and the body is read by its chunks. The server passes its configuration's
+`chunked-over-length?`.
 
 #### new-response-handler
 

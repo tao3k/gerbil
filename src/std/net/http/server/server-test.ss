@@ -54,6 +54,29 @@
 (@implement Logger test-log-sink)
 (@implement LogSink test-log-sink)
 
+;; a sink that counts its starts and stops; with fail?, its first stop! raises
+(defclass (counting-sink BasicLogger)
+  ((fail?  :- :boolean)
+   (starts :- :fixnum)
+   (stops  :- :fixnum))
+  final: #t)
+(defmethod {log counting-sink} void interface: Logger)
+(defmethod {start! counting-sink}
+  (lambda (self) (set! self.starts (fx1+ self.starts)))
+  interface: LogSink)
+(defmethod {stop! counting-sink}
+  (lambda (self)
+    (set! self.stops (fx1+ self.stops))
+    (when (and self.fail? (fx= self.stops 1))
+      (error "the sink failed to stop")))
+  interface: LogSink)
+(@implement Logger counting-sink)
+(@implement LogSink counting-sink)
+
+(def (new-counting-sink fail?)
+  (counting-sink name: "/net/httpd/server-test/counting" level: DEBUG
+                 fail?: fail? starts: 0 stops: 0))
+
 (def (new-test-log-sink name (source #f))
   (let* ((channel (make-channel 32))
          (sink (test-log-sink name: name level: DEBUG
@@ -88,14 +111,16 @@
   (when client
     (with-catch void (lambda () (Socket-close client)))))
 
-(def (start-server handler log (listen [server-listen-address]))
+(def (start-server handler log (listen [server-listen-address])
+                    access-log: (access-log #f))
   (let (server
         (new-http-server
          (ServerConfig
           mux: (new-static-mux rest: "/" (new-closure-handler handler))
           log: log
           listen: listen
-          response-timeout: (IOTimeout 4))))
+          response-timeout: (IOTimeout 4)
+          access-log: access-log)))
     (using (server server : Server) (server.start!))
     server))
 
@@ -149,6 +174,61 @@
                                               (make-os-error 'expected EPIPE)))
                   (string-contains exception (OSError-message
                                               (make-os-error 'expected ECONNRESET))))))))
+
+(def (access-log-scenario)
+  (let-values (((request-log request-records)
+                (new-test-log-sink "/net/httpd/server-test/request"))
+               ((access-log records)
+                (new-test-log-sink "/net/httpd/server-test/access")))
+    (let ((server #f)
+          (client #f))
+      (try
+       (set! server
+         (start-server
+          (lambda (request response)
+            (ResponseHandler-write! response (Status 404 "Not Found") '()
+                                    (string->utf8 "nope")))
+          request-log
+          access-log: access-log))
+       (set! client (open-client))
+       (send-request! client)
+       (let (record (channel-get/bounded records 4 #f))
+         (check (and record (Record-msg record)) => "GET")
+         (check (record-data-ref record 'target:) => "/")
+         (check (record-data-ref record 'proto:) => "HTTP/1.1")
+         (check (record-data-ref record 'host:) => "localhost")
+         (check (record-data-ref record 'client:) => "127.0.0.1")
+         (check (record-data-ref record 'status:) => 404)
+         (check (flonum? (record-data-ref record 'time:)) => #t))
+       (finally
+        (close-client! client)
+        (stop-server! server))))))
+
+(def (sink-stop-failure-scenario request-fails?)
+  (let ((request-log (new-counting-sink request-fails?))
+        (access-log (new-counting-sink (not request-fails?)))
+        (server #f))
+    (try
+     (set! server
+       (start-server
+        (lambda (request response)
+          (ResponseHandler-write! response OK '() #u8()))
+        (LogSink request-log)
+        access-log: (LogSink access-log)))
+     ;; the sink's failure is ignored, and both sinks were stopped
+     (stop-server! server)
+     (check (counting-sink-stops request-log) => 1)
+     (check (counting-sink-stops access-log) => 1)
+     ;; the server is stopped: it starts again, its sinks with it
+     (using (server server : Server) (server.start!))
+     (check (counting-sink-starts request-log) => 2)
+     (check (counting-sink-starts access-log) => 2)
+     (stop-server! server)
+     (set! server #f)
+     (check (counting-sink-stops request-log) => 2)
+     (check (counting-sink-stops access-log) => 2)
+     (finally
+      (ignore-errors (stop-server! server))))))
 
 (def (response-finalization-scenario)
   (let-values (((request-log request-records)
@@ -370,7 +450,9 @@
 ;; EXERCISE borrows the socket, reader, writer and dispatch channel. The owner
 ;; closes the socket and server even when a test assertion escapes its continuation.
 (def (with-wire-client (exercise         : :procedure)
-                       (response-headers : List := []))
+                       (response-headers : List := [])
+                       (lenient?         : :boolean := #f)
+                       (idle             : :t := #f))
   => :void
   (let* ((entered (make-channel 2))
          (log (stderr-log-sink))
@@ -392,7 +474,10 @@
             log: log
             listen: [server-listen-address]
             request-timeout: (IOTimeout 2)
-            response-timeout: (IOTimeout 2)))))
+            response-timeout: (IOTimeout 2)
+            target-octets?: lenient?
+            chunked-over-length?: lenient?
+            idle-timeout: idle))))
     (try
      (LogSink-set-level! log ERROR)
      (Server-start! server)
@@ -469,7 +554,8 @@
 (def (expect-wire-echo (wire      : :string)
                       (expected  : :string := "")
                       (fields    : List := [])
-                      (continue? : :boolean := #f))
+                      (continue? : :boolean := #f)
+                      (lenient?  : :boolean := #f))
   => :void
   (with-wire-client
    (lambda ((client  : StreamSocket)
@@ -483,7 +569,8 @@
         (lambda ((field : :pair))
           => :void
           (check (aget (car field) (Request-headers request)) => (cdr field)))
-        fields)))))
+        fields)))
+   [] lenient?))
 
 ;; Keep the request side open: rejection must not depend on EOF or an unsent body.
 ;; Consume the response through EOF and require no handler dispatch.
@@ -630,6 +717,11 @@
        (expect-wire-rejection
         (string-append "GET /pro" (string (integer->char byte)) "be HTTP/1.1\r\n")))
      [0 9 10 11 12 31 127]))
+  (test-case "octets above 127 in the target reject, unless target-octets? takes them"
+    (let (wire (string-append "GET /probe?s=" (string (integer->char #xe2) (integer->char #x91))
+                              " HTTP/1.1\r\nHost: localhost\r\n\r\n"))
+      (expect-wire-rejection wire)
+      (expect-wire-echo wire "" [] #f #t)))
   (test-case "malformed HTTP version rejects without headers"
     (for-each
      (lambda ((version : :string))
@@ -691,6 +783,25 @@
        (write-wire! writer "GET /two HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
        (check-echo-response! reader entered "")
        (check (BufferedReader-read-u8 reader) ? eof-object?))))
+  (test-case "a kept connection waits idle-timeout for its next request, past the request timeout"
+    (with-wire-client
+     (lambda (client reader writer entered)
+       (write-wire! writer "GET /one HTTP/1.1\r\nHost: localhost\r\n\r\n")
+       (check-echo-response! reader entered "")
+       ;; longer than the request timeout (2 s), shorter than the idle one
+       (thread-sleep! 2.5)
+       (Socket-set-input-timeout! client (timeout->deadline (IOTimeout 2)))
+       (write-wire! writer "GET /two HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+       (check-echo-response! reader entered ""))
+     [] #f (IOTimeout 4)))
+  (test-case "a kept connection idle past idle-timeout ends quietly"
+    (with-wire-client
+     (lambda (client reader writer entered)
+       (write-wire! writer "GET /one HTTP/1.1\r\nHost: localhost\r\n\r\n")
+       (check-echo-response! reader entered "")
+       (thread-sleep! .6)
+       (check (BufferedReader-read-u8 reader) ? eof-object?))
+     [] #f (IOTimeout .3)))
   (test-case "close in a repeated Connection field overrides keep-alive"
     (with-wire-client
      (lambda (client reader writer entered)
@@ -1314,6 +1425,10 @@
               (string-append length-field "X-Note: between\r\n" encoding)])))
         ["0" "4" "0004" "" "-4" "four"]))
      ["HTTP/1.1" "HTTP/1.0"]))
+  (test-case "chunked-over-length? goes by the chunks and drops the Content-Length"
+    (expect-wire-echo
+     "POST /probe HTTP/1.1\r\nHost: localhost\r\nContent-Length: 7\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nwire\r\n0\r\n\r\n"
+     "wire" [["Content-Length" . #f]] #f #t))
   ;; Conservative request-framing policy: only singleton chunked is supported;
   ;; lists, parameters and unknown codings use the same 400/close boundary.
   (test-case "unsupported Transfer-Encoding rejects without body or 100 Continue"
@@ -1382,6 +1497,11 @@
         (test-case "server-owned peer-loss finalization"
           (response-finalization-scenario))
         (unless selector
+          (test-case "the access log has a record as each request ends"
+            (access-log-scenario))
+          (test-case "a log sink that fails to stop leaves the server stopped"
+            (sink-stop-failure-scenario #t)
+            (sink-stop-failure-scenario #f))
           (register-wire-tests!)
           (test-case "application peer errors remain visible"
             (application-error-visible EPIPE 'application-epipe)

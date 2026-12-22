@@ -111,10 +111,17 @@
                   (headers : (AList :string :string))
                   (sock    : StreamSocket)
                   (reader  : BufferedReader)
-                  (log     : Logger))
+                  (log     : Logger)
+                  (chunked-over-length? : :boolean := #f))
   => Request
   (validate-request-host! proto headers)
-  (let* ((content-length (__request-content-length headers))
+  (let* ((headers (if (and chunked-over-length?
+                           (aget "Transfer-Encoding" headers)
+                           (aget "Content-Length" headers))
+                    ;; the chunks frame the body; the Content-Length is dropped
+                    (filter (lambda (field) (not (equal? (car field) "Content-Length"))) headers)
+                    headers))
+         (content-length (__request-content-length headers))
          (chunked? (request-chunked? proto headers content-length))
          (url
           ;; absolute-form (a proxy's request); origin-form starts with "/", whatever its
@@ -151,7 +158,8 @@
    (head?            :- :boolean)
    (redirect         :- (Fn (URL (AList :string :string)) :void))
    (chunked          :- (Maybe Writer))
-   (compressed       :- (Maybe Writer)))
+   (compressed       :- (Maybe Writer))
+   (status           :- :fixnum))
   final: #t)
 
 (def (new-response-handler (ctx      : RequestContext)
@@ -164,7 +172,7 @@
   (ResponseHandler
    (response-handler ctx #f "HTTP/1.1" headers
                      persistent? head?
-                     redirect #f #f)))
+                     redirect #f #f 0)))
 
 ;; Connection options may be repeated or comma-separated. Close takes precedence.
 (def (request-persistent? (proto   : :string)
@@ -223,10 +231,11 @@
     (raise-io-error response-handler-act! "already acted on output"
                     acted: self.acted requested: how)))
 
-(def (response-handler-act! (self : response-handler) (how : :symbol))
+(def (response-handler-act! (self : response-handler) (how : :symbol) (code : :fixnum))
   => :void
   (response-handler-check-act! self how)
-  (set! self.acted how))
+  (set! self.acted how)
+  (set! self.status code))
 
 (def compress-threshold 4096)
 
@@ -234,7 +243,7 @@
 (implement ResponseHandler response-handler
   (write!
    (lambda (self status headers body)
-     (response-handler-act! self 'write!)
+     (response-handler-act! self 'write! status.code)
      (let* ((body-length (u8vector-length body))
             (compress-method
              (cond
@@ -289,7 +298,7 @@
      (if self.persistent? (self.ctx.writer.flush) (self.ctx.writer.close)))))
   (begin!
    (lambda (self status headers)
-     (response-handler-act! self 'begin!)
+     (response-handler-act! self 'begin! status.code)
      (let* ((accept-encoding
              (aget "Accept-Encoding" self.request-headers))
             (compress-method
@@ -335,7 +344,7 @@
   (upgrade!
    (lambda (self headers)
      (set! self.persistent? #f)
-     (response-handler-act! self 'upgrade!)
+     (response-handler-act! self 'upgrade! 101)
      (using (status Switching-Protocols : Status)
        (write-status-line! self.ctx.writer self.proto status.code status.text)
        (write-header! self.ctx.writer "Connection" "upgrade")
@@ -346,7 +355,9 @@
   (proxy!
    (lambda (self)
      (set! self.persistent? #f)
-     self.ctx)))
+     self.ctx))
+  (status
+   (lambda (self) self.status)))
 
 (implement Closer response-handler
   (close

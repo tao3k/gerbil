@@ -415,12 +415,16 @@ Read a line as a string and update the count shared by the head parser.
 ```scheme def
 (def (read-request-line! (reader : BufferedReader)
                          (count  : (Box :fixnum))
-                         (buffer : head-buffer := (new-head-buffer)))
+                         (buffer : head-buffer := (new-head-buffer))
+                         (target-octets? : :boolean := #f))
   => (Values :string :string :string))
 ```
 
 Read and validate the first request line and return the method, request target and
-protocol as separate values.
+protocol as separate values. The target may hold visible ASCII only; with
+`target-octets?`, octets above 127 too, each read as the character of the
+same code (Latin-1), as Go's server takes them. Anything else raises
+[`MalformedRequestLine`](#malformedrequestline).
 
 #### read-status-line!
 

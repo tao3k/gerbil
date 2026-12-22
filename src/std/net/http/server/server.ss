@@ -11,6 +11,7 @@
         :std/net/address
         :std/time/timeout
         :std/os/error
+        :std/string/stringer
         ../common/ioutil
         ./interface
         ./status
@@ -115,6 +116,8 @@
      (raise-io-error server-start! "all configured listeners failed"
                      addresses: self.cfg.listen))
    (self.cfg.log.start!)
+   (when self.cfg.access-log
+     (self.cfg.access-log.start!))
    (set! self.running #t)
    (catch (e)
      (syslog.error "unhandled exception in start"
@@ -148,7 +151,10 @@
          (thread-terminate! thread))
        (self.listeners.clear!)
        (self.handlers.clear!))))
-  (self.cfg.log.stop!)
+  ;; each sink gets its stop! and the server is stopped, whatever fails
+  (ignore-errors (self.cfg.log.stop!))
+  (when self.cfg.access-log
+    (ignore-errors (self.cfg.access-log.stop!)))
   (set! self.running #f))
 
 (def (server-active-connections (self : http-server))
@@ -160,6 +166,31 @@
   => ServerConfig
   (do-with-lock self.mx :- ServerConfig
     (##structure-copy self.cfg)))
+
+(def (client-ip (client : Address))
+  => :string
+  (if (InetAddress? client)
+    (to-string (InetAddress-net client))
+    ""))
+
+(def (log-access! (sink     : LogSink)
+                  (method   : :string)
+                  (target   : :string)
+                  (proto    : :string)
+                  (host     : :string)
+                  (request  : Request)
+                  (response : ResponseHandler)
+                  (start    : :flonum))
+  => :void
+  (deflogger-macros sink "/net/httpd/access")
+  (let (seconds (/ (round (* 1000. (- (time->seconds (current-time)) start))) 1000.))
+    (sink.info method
+               target: target
+               proto: proto
+               host: host
+               client: (client-ip (Request-client request))
+               status: (response.status)
+               time: seconds)))
 
 (def (server-listener (self : http-server)
                       (sock : ServerSocket)
@@ -267,14 +298,19 @@
       (set! reading-request-head? #t)
       (set! reading-request-line? #t)
       (set! reuse? #f)
-      (let* (((values method target proto)
-              (read-request-line! reader (box self.cfg.max-request-line) head))
+      ;; the clock is read only for an access log
+      (let* ((access-log self.cfg.access-log)
+             (start (if access-log (time->seconds (current-time)) 0.))
+             ((values method target proto)
+              (read-request-line! reader (box self.cfg.max-request-line) head
+                                  self.cfg.target-octets?))
              (_ (set! reading-request-line? #f))
              (headers
               (read-headers! reader (box self.cfg.max-headers) head))
              (log (Logger self.cfg.log))
              (request
-              (new-request method target proto headers sock reader log))
+              (new-request method target proto headers sock reader log
+                           self.cfg.chunked-over-length?))
              (_ (set! reading-request-head? #f))
              (response
               (rec response
@@ -326,15 +362,23 @@
             (if (and reuse? (is-Delimited? request.body))
               (buffer-detach! request.body)
               (request.body.close))
-            (finalize-response! response))))))
+            (finalize-response! response)
+            (when access-log
+              (log-access! access-log method target proto
+                           (or (aget "Host" headers) "")
+                           request response start)))))))
 
     (try
      (let loop ()
        (handle-next-request!)
        (when reuse?
-         (sock.set-input-timeout! (timeout->deadline self.cfg.request-timeout))
-         ;; EOF and idle timeout between requests end the connection quietly.
-         (unless (try (eof-object? (reader.peek-u8)) (catch (Timeout? _) #t))
+         (sock.set-input-timeout!
+          (timeout->deadline (or self.cfg.idle-timeout self.cfg.request-timeout)))
+         ;; EOF, a reset and idle timeout between requests end the connection quietly.
+         (unless (try (eof-object? (reader.peek-u8))
+                      (catch (Timeout? _) #t)
+                      (catch (OSError? e)
+                        (if (memv (OSError-errno e) [ECONNRESET EPIPE]) #t (raise e))))
            (loop))))
      (catch (e)
        (try

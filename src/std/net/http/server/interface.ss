@@ -59,6 +59,11 @@
   ;; proxy a connection
   (proxy!)
   => RequestContext
+
+  ;; the status code of the response begun, for a log; 0 before one is
+  ;; begun and after proxy!
+  (status)
+  => :fixnum
   )
 
 ;; RequestHandler encapsulates logic for handling a request
@@ -106,7 +111,21 @@
    ;; request input timeout
    (request-timeout  : IOTimeout := (IOTimeout 30))
    ;; request output timeout
-   (response-timeout : IOTimeout := (IOTimeout 120)))
+   (response-timeout : IOTimeout := (IOTimeout 120))
+   ;; how long a kept connection waits for its next request; #f: the request
+   ;; timeout. A front such as a CDN keeps its connections for minutes, and a
+   ;; request it sends as the server gives up on the connection is lost.
+   (idle-timeout : (Maybe IOTimeout) := #f)
+   ;; an access log: a record as each request ends, with its method, target,
+   ;; host, client, status and time taken (seconds)
+   (access-log : (Maybe LogSink) := #f)
+   ;; octets above 127 in a request's target (obs-text), taken as Go's server takes
+   ;; them; #f: refused with 400, as RFC 9112's grammar has it
+   (target-octets? : :boolean := #f)
+   ;; a request with both Content-Length and chunked Transfer-Encoding: #f refuses
+   ;; it with 400; #t goes by the chunks alone, without the Content-Length, and
+   ;; closes the connection after (RFC 9112 6.3; Go's server does this)
+   (chunked-over-length? : :boolean := #f))
   final: #t)
 
 ;; Server is the http server control interface

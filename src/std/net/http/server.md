@@ -109,10 +109,27 @@ Finish the response before returning.
   (begin! (status : Status) (headers : (AList :string :string))) => BufferedWriter
   (redirect! (url : URL) (headers : (AList :string :string))) => :void
   (upgrade! (headers : (AList :string :string))) => RequestContext
-  (proxy!) => RequestContext)
+  (proxy!) => RequestContext
+  (status) => :fixnum)
 ```
 
 `write!` sends a complete byte vector. `begin!` starts a chunked body. `redirect!` redirects internally. `upgrade!` and `proxy!` transfer connection state.
+
+`status` is not a response: it returns the code of the response begun, the
+status given to `write!` or `begin!`, or 101 after `upgrade!`. It is 0 before
+any response is begun, after `proxy!` (whose handler writes the response
+itself), and when the handler returned without one. A log, or a handler that
+wraps another, reads it after the inner handler returns:
+
+```scheme
+(def (noting-errors (inner : RequestHandler))
+  (new-closure-handler
+   (lambda ((req : Request) (res : ResponseHandler))
+     (inner.handle-request! req res)
+     (when (fx>= (res.status) 500)
+       (display (string-append "error answer for " (URL-path (Request-url req)) "\n")
+                (current-error-port))))))
+```
 
 #### Server
 
@@ -143,7 +160,11 @@ Finish the response before returning.
    (request-buffer : :fixnum := 32768)
    (response-buffer : :fixnum := 32768)
    (request-timeout  : IOTimeout := (IOTimeout 30))
-   (response-timeout : IOTimeout := (IOTimeout 120)))
+   (response-timeout : IOTimeout := (IOTimeout 120))
+   (idle-timeout : (Maybe IOTimeout) := #f)
+   (access-log : (Maybe LogSink) := #f)
+   (target-octets? : :boolean := #f)
+   (chunked-over-length? : :boolean := #f))
   final: #t)
 ```
 
@@ -156,6 +177,23 @@ specifications at startup. `sockopts:` is an association list and
 The defaults are 1024 concurrent connections, 1024 for the request
 line, 32768 for headers and 32768 for each buffer. The request and
 response timeouts default to 30 and 120 seconds respectively.
+
+The four last fields are off by default:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `idle-timeout` | `#f` | How long a kept connection waits for its next request. `#f` waits `request-timeout`, as before. A front such as a CDN or a load balancer keeps its connections for minutes and may send a request just as the server gives up on one, which is then lost: set it above the front's own idle time. A client that closes or resets the connection between requests ends it quietly. |
+| `access-log` | `#f` | A `LogSink` for one record per request as it ends; the server starts and stops it with itself. See below. |
+| `target-octets?` | `#f` | Take octets above 127 in the request target as they come, each as the character of the same code, as Go's server does; some clients send UTF-8 paths without percent-encoding them. With `#f` such a target is answered 400. |
+| `chunked-over-length?` | `#f` | Read a request with both `Transfer-Encoding: chunked` and `Content-Length` by its chunks, drop its `Content-Length` and close the connection after it (RFC 9112, 6.3), as Go's server does. With `#f` it is answered 400, the safer answer to a possible request-smuggling attempt; turn it on only to agree with a server in front that accepts them. |
+
+An access record is logged at the `info` level under `/net/httpd/access`,
+with the method as its message and these fields: `target:` and `proto:` as
+in the request line, `host:` the `Host` field (`""` when there is none),
+`client:` the peer's address without its port, `status:` the
+[`status`](#responsehandler) answered (0 when none was), and `time:` the
+seconds from the start of the request to the end of its response, to the
+millisecond. Without an access log the server does not read the clock.
 
 #### ServerMux
 
