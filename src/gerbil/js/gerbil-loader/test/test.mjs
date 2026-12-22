@@ -1,6 +1,8 @@
 // Compile files and import the results, as a bundler does
 import fs from 'fs';
 import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import loader from 'gerbil-loader';
 import plugin from 'gerbil-loader/vite';
 
@@ -129,6 +131,31 @@ await test('a repaired import', true, async () =>
   (await webpack('app/main.ss')).code.includes('"repaired"'));
 write('bad.ss', '(export f) (def (f) (if))');
 await test('compile error', /bad\.ss/, () => webpack('bad.ss'));
+
+// the JavaScript in Gerbil code is compiled in, for pages with a policy that forbids eval; the
+// pair of repeated characters and the others are encoded in different ways in the output of gsc
+write('host.ss', `
+(import :std/js)
+(export run)
+(def environment (js "[typeof exports, typeof gerbil, typeof std0, typeof _0, typeof $gerbil]"))
+(def literal '#&"/*host-function*/(x) => x")
+(def text "(x) => x")                   ; a string stays one
+(def (run x)
+  (js! "globalThis.queue = @1@; if (!globalThis.queued) { globalThis.queued = true; }" x)
+  (list (js "@1@ * 2" x) (js "'é€😀aaaaaaaa' + @1@" x) (js "(await Promise.resolve(@1@)) + 1" x)
+        (js-get (js-object prototype: x) "prototype") (js-call (js-global 'Math) "max" 1 x)
+        (js-apply (js-global 'String) x) (js-get (js-new "Array" x) "length") \\(\\x + 1) text
+        (js "typeof list") environment (unbox literal)))
+`);
+await test('without eval', [42, 'é€😀aaaaaaaa21', 22, 21, 21, '21', 21, 22, '(x) => x', 'undefined',
+                            Array(5).fill('undefined'), '/*host-function*/(x) => x'], async () => {
+  await build('host.ss');
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    '--disallow-code-generation-from-strings', '--input-type=module', '-e',
+    `const { run } = await import(${JSON.stringify(path.join(tmp, 'host.ss.mjs'))});
+     console.log(JSON.stringify(await run(21))); process.exit();`]);
+  return JSON.parse(stdout);
+});
 
 const watched = [];
 const context = { addWatchFile: (file) => watched.push(path.relative(tmp, file)) };

@@ -88,9 +88,18 @@
      (error "JavaScript is only in the js target" name)))
 
   (,(compilation-target? js)
+   ;; Mark the use of a descriptor in gsc's output. A quoted box in user
+   ;; data has exactly the same representation, but no such use.
+   (defsyntax (js-descriptor stx)
+     (syntax-case stx ()
+       ((_ descr)
+        (if (current-expander-compiling?)
+          #'(##inline-host-expression "/*host-function*/@1@" 'descr)
+          #''descr))))
+
    ;; Evaluates a string of JavaScript, as an async function: it raises the errors of
    ;; JavaScript here and waits for promises (see gerbil/js/init.ss).
-   (def js-eval-descr (box "(async (code) => (1, eval)(code))"))
+   (def js-eval-descr (js-descriptor #&"(async (code) => (1, eval)(code))"))
    (def (js-eval code)
      ((##host-function-memoized js-eval-descr) code))
 
@@ -137,13 +146,13 @@
        ((_ code arg ...) (stx-string? #'code)
         ;; one box for each place in the code, so that it is evaluated once
         (with-syntax ((descr (box (js-source (stx-e #'code) (stx-length #'(arg ...)) #f))))
-          #'((js-function 'descr) arg ...)))))
+          #'((js-function (js-descriptor descr)) arg ...)))))
 
    (defsyntax (js! stx)
      (syntax-case stx ()
        ((_ code arg ...) (stx-string? #'code)
         (with-syntax ((descr (box (js-source (stx-e #'code) (stx-length #'(arg ...)) #t))))
-          #'(begin ((js-function 'descr) arg ...) (void))))))
+          #'(begin ((js-function (js-descriptor descr)) arg ...) (void))))))
 
    ;; SIX, as in the REPL (gerbil/js/init.ss): gambit's expander of SIX works on datums,
    ;; so the expressions of Gerbil in the ast get names, and are put back afterwards with
@@ -197,13 +206,13 @@
             ;; ((##host-function-memoized 'descr) name ...)
             (with-syntax ((descr (cadr (cadar call)))
                           ((arg ...) (map (lambda (name) (cdr (assq name exprs))) (cdr call))))
-              #'((js-function 'descr) arg ...))
+              #'((js-function (js-descriptor descr)) arg ...))
             ;; it raises an error
             (datum->syntax #'macro call))))))
 
    (def (js-object* pairs)
      ((js-function object-descr) (map (lambda (pair) (list (js-key (car pair)) (cdr pair))) pairs)))
-   (def object-descr (box "(pairs) => Object.fromEntries(pairs)"))
+   (def object-descr (js-descriptor #&"(pairs) => Object.fromEntries(pairs)"))
 
    ;; a value of JavaScript for Gerbil, but a function stays one of JavaScript
    (def (js-get1 object key)
@@ -217,15 +226,15 @@
    (def (js-put! object key value)
      ((js-function put-descr) object (js-key key) value)
      (void))
-   (def put-descr (box "(object, key, value) => { object[key] = value; }"))
+   (def put-descr (js-descriptor #&"(object, key, value) => { object[key] = value; }"))
 
    (def (js-call object method . args)
      (apply (js-function call-descr) object (js-key method) args))
-   (def call-descr (box "(object, method, ...args) => object[method](...args)"))
+   (def call-descr (js-descriptor #&"(object, method, ...args) => object[method](...args)"))
 
    (def (js-apply function . args)
      (apply (js-function apply-descr) function args))
-   (def apply-descr (box "(f, ...args) => f(...args)"))
+   (def apply-descr (js-descriptor #&"(f, ...args) => f(...args)"))
 
    (def (js-new constructor . args)
      (when (procedure? constructor)
@@ -235,7 +244,7 @@
                          (js-global constructor)
                          constructor))
        (apply (js-function new-descr) constructor args)))
-   (def new-descr (box "(constructor, ...args) => new constructor(...args)"))
+   (def new-descr (js-descriptor #&"(constructor, ...args) => new constructor(...args)"))
 
    (def (js-global name)
      (##inline-host-expression

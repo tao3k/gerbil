@@ -129,6 +129,8 @@ They are only loaded on the first call of `compile`.
   code that imports them runs; gerbil-loader does that for you. The modules that need C,
   such as `:std/ffi` and processes, aren't there.
 - With a content security policy that forbids `eval`, Gerbil code still runs, but the
-  strings of JavaScript in the section above don't.
+  strings of JavaScript in the section above don't. Those in compiled code do, when they are
+  from `js`, `js!` or infix syntax of `:std/js`: the functions are in the compiled module.
+  They are strict code there: declare each variable, and `this` is undefined in a plain function.
 - Vite and rollup warn about `eval`. It is never called: it keeps other minifiers from
   spending minutes on code that is already minified.

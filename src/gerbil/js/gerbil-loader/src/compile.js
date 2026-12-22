@@ -54,17 +54,21 @@ function moduleCode(file, compiled) {
     const result = path.relative(path.dirname(file), other).replaceAll(path.sep, '/');
     return result.startsWith('.') ? result : `./${result}`;
   };
-  const exports = exportNames(names).flatMap((aliases, i) =>
-    aliases.map((alias) => `_${i} as ${JSON.stringify(alias)}`));
   const { files, library } = imports(compiled);
   // the files are for the expander
   const modules = modulesSource({ ...compiled, files: {}, code: withoutMacros(compiled.code) });
-  return `import { gerbil } from 'gerbil-scheme/shared';
-${library.map((id, i) => `import std${i} from ${JSON.stringify(`gerbil-scheme/${id}`)};\n`).join('')}\
+  // Host expressions are in the scope of this ES module. Give every
+  // generated binding a prefix absent from the source, including imports.
+  let prefix = '$gerbil';
+  while (modules.includes(prefix)) prefix += '$';
+  const exports = exportNames(names).flatMap((aliases, i) =>
+    aliases.map((alias) => `${prefix}_${i} as ${JSON.stringify(alias)}`));
+  return `import { gerbil as ${prefix} } from 'gerbil-scheme/shared';
+${library.map((id, i) => `import ${prefix}std${i} from ${JSON.stringify(`gerbil-scheme/${id}`)};\n`).join('')}\
 ${files.map((file) => `import ${JSON.stringify(relative(file))};\n`).join('')}
-${library.map((id, i) => `await gerbil.load(std${i});\n`).join('')}\
-const exports = await gerbil.import(${modules});
-${names.map((name, i) => `const _${i} = exports[${JSON.stringify(name)}];`).join('\n')}
+${library.map((id, i) => `await ${prefix}.load(${prefix}std${i});\n`).join('')}\
+const ${prefix}exports = await ${prefix}.import(${modules});
+${names.map((name, i) => `const ${prefix}_${i} = ${prefix}exports[${JSON.stringify(name)}];`).join('\n')}
 export { ${exports.join(', ')} };
 `;
 }
