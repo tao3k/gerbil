@@ -18,6 +18,7 @@
     "debug/DBG"
     (gxc: "debug/heap" ,@(include-gambit-sharp))
     "debug/memleak"
+    (gxc: "debug/threads" ,@(include-gambit-sharp))
 
     "list/list-builder"
     "list/list"
