@@ -25,6 +25,8 @@ For applications opening a connection, start with the [client](client.md) or
 | [`make-server-ssl-context`](#make-server-ssl-context) | Configure server TLS. |
 | [`make-server-ssl-context/v`](#make-server-ssl-contextv) | Load server credentials and set the minimum TLS version. |
 | [`make-ssl-diagnostic-buffer`](#make-ssl-diagnostic-buffer) | Allocate storage for the diagnostics of a native TLS operation. |
+| [`ssl-context-add-server-name!`](#ssl-context-add-server-name) | Answer a server name with another context. |
+| [`ssl-context-certificate-names`](#ssl-context-certificate-names) | The names a context's certificate is for. |
 | [`SSL?`](#ssl) | Test whether the value wraps a native TLS connection. |
 | [`SSL_accept`](#ssl_accept) | Advance the server side of the handshake and return its native result. |
 | [`SSL_connect`](#ssl_connect) | Advance the client side of the handshake and return its native result. |
@@ -132,6 +134,22 @@ minimum protocol version.
 
 Allocate storage for the diagnostics of a native TLS operation.
 
+#### ssl-context-add-server-name!
+
+```scheme def
+(def (ssl-context-add-server-name! ctx name named))
+```
+
+See [`ssl-context-add-server-name!`](../ssl.md#ssl-context-add-server-name) in the SSL/TLS Sockets reference.
+
+#### ssl-context-certificate-names
+
+```scheme def
+(def (ssl-context-certificate-names ctx))
+```
+
+See [`ssl-context-certificate-names`](../ssl.md#ssl-context-certificate-names) in the SSL/TLS Sockets reference.
+
 #### SSL?
 
 ```scheme def
@@ -143,18 +161,22 @@ Test whether the value wraps a native TLS connection.
 #### SSL_accept
 
 ```scheme def
-(def (SSL_accept ssl (detail #f)))
+(def (SSL_accept ssl (detail :- :s64vector)))
 ```
 
 Advance the server side of the handshake and return its native result.
 
+`detail` is a buffer from [`make-ssl-diagnostic-buffer`](#make-ssl-diagnostic-buffer), which the call fills with the diagnostics of a failure. In JavaScript it is optional and left unfilled.
+
 #### SSL_connect
 
 ```scheme def
-(def (SSL_connect ssl (detail #f)))
+(def (SSL_connect ssl (detail :- :s64vector)))
 ```
 
 Advance the client side of the handshake and return its native result.
+
+`detail` is a buffer from [`make-ssl-diagnostic-buffer`](#make-ssl-diagnostic-buffer), which the call fills with the diagnostics of a failure. In JavaScript it is optional and left unfilled.
 
 #### SSL_CTX?
 
@@ -201,44 +223,54 @@ Create per-connection TLS state from a reusable context.
 #### SSL_read
 
 ```scheme def
-(def (SSL_read ssl output start end (detail #f)))
+(def (SSL_read ssl buf start end (detail :- :s64vector)))
 ```
 
 Read application data into the specified output range and report the backend
 result.
 
+`detail` is a buffer from [`make-ssl-diagnostic-buffer`](#make-ssl-diagnostic-buffer), which the call fills with the diagnostics of a failure. In JavaScript it is optional and left unfilled.
+
 #### SSL_set_fd
 
 ```scheme def
-(def (SSL_set_fd ssl fd (detail #f)))
+(def (SSL_set_fd ssl fd (detail :- :s64vector)))
 ```
 
 Associate the connection with an open socket descriptor.
 
+`detail` is a buffer from [`make-ssl-diagnostic-buffer`](#make-ssl-diagnostic-buffer), which the call fills with the diagnostics of a failure. In JavaScript it is optional and left unfilled.
+
 #### SSL_set_host
 
 ```scheme def
-(def (SSL_set_host ssl host (detail #f)))
+(def (SSL_set_host ssl host (detail :- :s64vector)))
 ```
 
 Set the expected host name on the client connection.
 
+`detail` is a buffer from [`make-ssl-diagnostic-buffer`](#make-ssl-diagnostic-buffer), which the call fills with the diagnostics of a failure. In JavaScript it is optional and left unfilled.
+
 #### SSL_shutdown
 
 ```scheme def
-(def (SSL_shutdown ssl (detail #f)))
+(def (SSL_shutdown ssl (detail :- :s64vector)))
 ```
 
 Advance the TLS shutdown exchange.
 
+`detail` is a buffer from [`make-ssl-diagnostic-buffer`](#make-ssl-diagnostic-buffer), which the call fills with the diagnostics of a failure. In JavaScript it is optional and left unfilled.
+
 #### SSL_write
 
 ```scheme def
-(def (SSL_write ssl input start end (detail #f)))
+(def (SSL_write ssl buf start end (detail :- :s64vector)))
 ```
 
 Send application data from the specified input range and report the backend
 result.
+
+`detail` is a buffer from [`make-ssl-diagnostic-buffer`](#make-ssl-diagnostic-buffer), which the call fills with the diagnostics of a failure. In JavaScript it is optional and left unfilled.
 
 #### X509?
 

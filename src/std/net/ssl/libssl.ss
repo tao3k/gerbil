@@ -11,9 +11,46 @@
                               (min-protocol-version TLS1_2_VERSION))
   (make-server-ssl-context/v cert-path key-path min-protocol-version))
 
+;; A handshake that asks for `name` (SNI) goes on with the certificate and
+;; chain of the context `named` instead of `ctx`'s. A name is exact
+;; ("www.example.com", any case) or a wildcard for one label more
+;; ("*.example.com"); an exact name wins, and a name not listed keeps `ctx`.
+;; The connection keeps the policy of `ctx`, its protocol versions and its
+;; verification of clients, so `named` must have the same: one that differs
+;; is refused. Add the names before `ctx` serves connections.
+(def (ssl-context-add-server-name! ctx name named)
+  (let (r (ssl-context-add-server-name/c ctx name named))
+    (unless (eqv? r 1)
+      (error (case r
+               ((-2) "a TLS context cannot answer a server name with itself")
+               ((-6) "the named TLS context verifies peers otherwise than the listener's")
+               ((-7) "the named TLS context allows other protocol versions than the listener's")
+               (else "cannot add the server name to the TLS context"))
+             name r))))
+
+;; The DNS names on the certificate of `ctx`, all of them: its subjectAltName,
+;; else its common name; [] without a certificate.
+(def (ssl-context-certificate-names ctx)
+  (let (count (ssl-context-dns-name-count/c ctx))
+    (cond
+     ((fx< count 0) [])
+     ((fxzero? count)
+      (let (name (ssl-context-common-name/c ctx))
+        (if name [name] [])))
+     (else
+      (let loop ((i (fx1- count)) (names []))
+        (if (fx< i 0)
+          names
+          (let (name (ssl-context-dns-name/c ctx i))
+            (unless name
+              (error "a DNS name of the certificate cannot be read" i))
+            (loop (fx1- i) (cons name names)))))))))
+
 (cond-expand
   (,(compilation-target? C)
 (export (except-out #t EVP_PKEY? def-ssl-call
+                    ssl-context-add-server-name/c ssl-context-dns-name-count/c
+                    ssl-context-dns-name/c ssl-context-common-name/c
                     __ssl-connect __ssl-accept __ssl-read __ssl-write
                     __ssl-shutdown __ssl-set-host __ssl-set-fd))
 (import :std/ffi
@@ -228,7 +265,9 @@ static SSL_CTX *ffi_server_ssl_ctx(const char *cert_path, const char *privk_path
  }
 
 
- r = SSL_CTX_use_certificate_file(ctx, cert_path, SSL_FILETYPE_PEM);
+ /* the certificate and the intermediates after it: a client that trusts
+    only the root needs them */
+ r = SSL_CTX_use_certificate_chain_file(ctx, cert_path);
  if (r <= 0) {
   SSL_CTX_free(ctx);
   ERR_print_errors_fp(stderr);
@@ -244,6 +283,121 @@ static SSL_CTX *ffi_server_ssl_ctx(const char *cert_path, const char *privk_path
 
  SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, NULL);
  return ctx;
+}
+
+/* Server names (SNI): a server context keeps the names it answers for, each
+   with a context of its own, and a handshake asking for one of them goes on
+   with that context's certificate and chain. The connection keeps the
+   listener's own policy (its protocol versions and its verification of
+   clients: OpenSSL does not take them from the new context), so a named
+   context must have the same, and one that differs is refused. The table
+   lives in C, on the default context, so that a handshake never calls back
+   into Scheme; it holds a reference to each context and is freed with the
+   default context. It is not locked: names are added before the context
+   serves connections. */
+struct ffi_sni_entry {
+ char *name;
+ SSL_CTX *ctx;
+ struct ffi_sni_entry *next;
+};
+static int ffi_sni_index = -1;
+
+static void ffi_sni_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad, int idx, long argl, void *argp)
+{
+ struct ffi_sni_entry *entry = ptr;
+ while (entry) {
+  struct ffi_sni_entry *next = entry->next;
+  free(entry->name);
+  SSL_CTX_free(entry->ctx);
+  free(entry);
+  entry = next;
+ }
+}
+
+/* "*.example.com" stands for one label more: a.example.com, not example.com
+   nor a.b.example.com */
+static int ffi_sni_wildcard_match(const char *pattern, const char *name)
+{
+ const char *dot = strchr(name, '.');
+ return pattern[0] == '*' && pattern[1] == '.' && dot && dot != name
+   && strcasecmp(pattern + 1, dot) == 0;
+}
+
+/* the handshake goes on with the certificate and chain of ctx; a switch that
+   fails ends it, rather than answering with a certificate not chosen */
+static int ffi_sni_switch(SSL *ssl, SSL_CTX *ctx, int *alert)
+{
+ if (SSL_set_SSL_CTX(ssl, ctx) == NULL) {
+  *alert = SSL_AD_INTERNAL_ERROR;
+  return SSL_TLSEXT_ERR_ALERT_FATAL;
+ }
+ return SSL_TLSEXT_ERR_OK;
+}
+
+static int ffi_sni_callback(SSL *ssl, int *alert, void *arg)
+{
+ const char *name = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
+ struct ffi_sni_entry *entries, *entry;
+ if (!name) {
+  return SSL_TLSEXT_ERR_OK;
+ }
+ entries = SSL_CTX_get_ex_data((SSL_CTX *)arg, ffi_sni_index);
+ /* a name as it is first, then a wildcard; else the default context */
+ for (entry = entries; entry; entry = entry->next) {
+  if (strcasecmp(entry->name, name) == 0) {
+   return ffi_sni_switch(ssl, entry->ctx, alert);
+  }
+ }
+ for (entry = entries; entry; entry = entry->next) {
+  if (ffi_sni_wildcard_match(entry->name, name)) {
+   return ffi_sni_switch(ssl, entry->ctx, alert);
+  }
+ }
+ return SSL_TLSEXT_ERR_OK;
+}
+
+static int ffi_ssl_ctx_add_server_name(SSL_CTX *ctx, const char *name, SSL_CTX *named)
+{
+ struct ffi_sni_entry *entry;
+ /* the index of the table on a context, made on first use */
+ if (ffi_sni_index < 0) {
+  ffi_sni_index = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, ffi_sni_free);
+ }
+ if (ffi_sni_index < 0) {
+  return -1;
+ }
+ if (ctx == named) {
+  return -2;
+ }
+ /* the listener's policy holds for every name */
+ if (SSL_CTX_get_verify_mode(ctx) != SSL_CTX_get_verify_mode(named)) {
+  return -6;
+ }
+ if (SSL_CTX_get_min_proto_version(ctx) != SSL_CTX_get_min_proto_version(named)
+     || SSL_CTX_get_max_proto_version(ctx) != SSL_CTX_get_max_proto_version(named)) {
+  return -7;
+ }
+ entry = malloc(sizeof *entry);
+ if (!entry) {
+  return -3;
+ }
+ entry->name = strdup(name);
+ if (!entry->name || !SSL_CTX_up_ref(named)) {
+  free(entry->name);
+  free(entry);
+  return -4;
+ }
+ entry->ctx = named;
+ entry->next = SSL_CTX_get_ex_data(ctx, ffi_sni_index);
+ if (!SSL_CTX_set_ex_data(ctx, ffi_sni_index, entry)) {
+  SSL_CTX_free(named);
+  free(entry->name);
+  free(entry);
+  return -5;
+ }
+ SSL_CTX_set_tlsext_servername_callback(ctx, ffi_sni_callback);
+ SSL_CTX_set_tlsext_servername_arg(ctx, ctx);
+ return 1;
 }
 
 __thread char openssl_x509_name_buf[16384];
@@ -301,6 +455,75 @@ static char *ffi_X509_get_san_uris(X509 *cert)
 
  openssl_x509_name_buf[cursor] = 0;
  return openssl_x509_name_buf;
+}
+
+/* The DNS names a context's certificate is for (its subjectAltName), one at
+   a time, so that none is lost: their number (-1 without a certificate), and
+   the one at index i, or NULL when it holds a NUL byte or is longer than the
+   buffer. */
+static int ffi_ssl_ctx_dns_name_count(SSL_CTX *ctx)
+{
+ X509 *cert = SSL_CTX_get0_certificate(ctx);
+ GENERAL_NAMES *san_names;
+ int dns = 0;
+ if (!cert) {
+  return -1;
+ }
+ san_names = X509_get_ext_d2i(cert, NID_subject_alt_name, NULL, NULL);
+ if (!san_names) {
+  return 0;
+ }
+ int count = ffi_sk_GENERAL_NAME_num(san_names);
+ for (int i = 0; i < count; i++) {
+  if (ffi_sk_GENERAL_NAME_value(san_names, i)->type == GEN_DNS) {
+   dns++;
+  }
+ }
+ GENERAL_NAMES_free(san_names);
+ return dns;
+}
+
+static char *ffi_ssl_ctx_dns_name(SSL_CTX *ctx, int index)
+{
+ X509 *cert = SSL_CTX_get0_certificate(ctx);
+ GENERAL_NAMES *san_names;
+ char *result = NULL;
+ int dns = 0;
+ if (!cert) {
+  return NULL;
+ }
+ san_names = X509_get_ext_d2i(cert, NID_subject_alt_name, NULL, NULL);
+ if (!san_names) {
+  return NULL;
+ }
+ int count = ffi_sk_GENERAL_NAME_num(san_names);
+ for (int i = 0; i < count; i++) {
+  const GENERAL_NAME *name = ffi_sk_GENERAL_NAME_value(san_names, i);
+  if (name->type == GEN_DNS && dns++ == index) {
+   const ASN1_IA5STRING *dnsname = name->d.dNSName;
+#if OPENSSL_VERSION_NUMBER >= 0x40100000L
+   size_t len = ASN1_STRING_get_length(dnsname);
+#else
+   size_t len = ASN1_STRING_length(dnsname);
+#endif
+   const unsigned char *data = ASN1_STRING_get0_data(dnsname);
+   if (len < sizeof(openssl_x509_name_buf) && !memchr(data, 0, len)) {
+    memcpy(openssl_x509_name_buf, data, len);
+    openssl_x509_name_buf[len] = 0;
+    result = openssl_x509_name_buf;
+   }
+   break;
+  }
+ }
+ GENERAL_NAMES_free(san_names);
+ return result;
+}
+
+/* the common name of a context's certificate, or NULL without one */
+static char *ffi_ssl_ctx_common_name(SSL_CTX *ctx)
+{
+ X509 *cert = SSL_CTX_get0_certificate(ctx);
+ return cert ? ffi_X509_get_common_name(cert) : NULL;
 }
 
 static X509 *ffi_X509_read(const char *path)
@@ -564,6 +787,10 @@ END-C
 (def-C-lambda make-client-ssl-context/v (int) SSL_CTX* "ffi_client_ssl_ctx")
 (def-C-lambda make-insecure-client-ssl-context () SSL_CTX* "ffi_insecure_ssl_ctx")
 (def-C-lambda make-server-ssl-context/v (char-string char-string int) SSL_CTX* "ffi_server_ssl_ctx")
+(def-C-lambda ssl-context-add-server-name/c (SSL_CTX* char-string SSL_CTX*) int "ffi_ssl_ctx_add_server_name")
+(def-C-lambda ssl-context-dns-name-count/c (SSL_CTX*) int "ffi_ssl_ctx_dns_name_count")
+(def-C-lambda ssl-context-dns-name/c (SSL_CTX* int) UTF-8-string "ffi_ssl_ctx_dns_name")
+(def-C-lambda ssl-context-common-name/c (SSL_CTX*) UTF-8-string "ffi_ssl_ctx_common_name")
 
 ;; Mutual TLS for clients and servers. Trust the root in caroot and the
 ;; authorities in ca-file and ca-path. Both peers must present certificates.
@@ -631,6 +858,14 @@ END-C
      (##inline-host-expression
       "((x) => x ? @host2foreign@(x) : @host2scm@(false))(@foreign2host@(@1@).client(undefined, false))"
       tls))
+   (def (ssl-context-add-server-name/c ctx name named)
+     (error "server names (SNI) are not supported in JavaScript" name))
+   (def (ssl-context-dns-name-count/c ctx)
+     (error "certificate names are not supported in JavaScript"))
+   (def (ssl-context-dns-name/c ctx index)
+     (error "certificate names are not supported in JavaScript"))
+   (def (ssl-context-common-name/c ctx)
+     (error "certificate names are not supported in JavaScript"))
    (def (make-server-ssl-context/v cert-path key-path version)
      (with-files ((cert cert-path) (key key-path))
        (##inline-host-expression

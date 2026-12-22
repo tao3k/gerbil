@@ -13,6 +13,8 @@
         make-client-ssl-context
         make-server-ssl-context
         make-mutual-tls-context
+        ssl-context-add-server-name!
+        ssl-context-certificate-names
         make-actor-tls-context
         SSL_CTX?
         ssl-connect

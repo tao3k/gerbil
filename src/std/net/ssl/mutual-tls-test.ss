@@ -104,6 +104,13 @@
     (make-server-ssl-context (test-file (string-append name ".crt"))
                              (test-file (string-append name ".key")))))
 
+;; The context of a server whose certificate file holds its chain, the
+;; intermediates after its own, as an authority issues them.
+(def (chain-context name)
+  (check-pointer mutual-tls-test
+    (make-server-ssl-context (test-file (string-append name ".chain"))
+                             (test-file (string-append name ".key")))))
+
 ;; Connect two peers: what the client and the server say, accepted or refused. With TLS 1.3
 ;; the client is done before the server checks its certificate, so each is on its own.
 (def (connect client server host: (host "peer.test"))
@@ -136,6 +143,11 @@
     (test-case "a chain with an intermediate certificate"
       (check (connect (context "peer" "root") (context "indirect" "root")) => '(accepted accepted))
       (check (connect (context "indirect" "root") (context "peer" "root")) => '(accepted accepted)))
+    (test-case "a server sends its chain: a client that trusts only the root verifies it"
+      ;; the certificate alone: the client cannot reach the root
+      (check (car (connect (context "peer" "root") (plain-context "indirect"))) => 'refused)
+      ;; with the intermediate after it in the file
+      (check (car (connect (context "peer" "root") (chain-context "indirect"))) => 'accepted))
     (test-case "a client refuses a server of another authority"
       (check (car (connect (context "peer" "root") (context "stranger" "other-root"))) => 'refused)
       (check (car (connect (context "peer" "root") (context "forged" "root"))) => 'refused)

@@ -13,6 +13,31 @@ bytes the peer expects first.
 (import :std/net/ssl)
 ```
 
+### Several names on one listener
+
+One TLS listener can serve several sites, each with its certificate: make a
+context for each, and add each one to the listener's context under the names
+it is for. A client's handshake names the site it wants (SNI), and gets
+that site's certificate.
+
+```scheme
+(import :std/net/address :std/net/ssl)
+
+(def (sites-context default-cert default-key others)
+  ;; others: a list of (cert-path . key-path)
+  (let (ctx (make-server-ssl-context default-cert default-key))
+    (for-each (lambda (site)
+                (let (named (make-server-ssl-context (car site) (cdr site)))
+                  (for-each (cut ssl-context-add-server-name! ctx <> named)
+                            (ssl-context-certificate-names named))))
+              others)
+    ctx))
+
+(ssl-listen (string->address "inet4:0.0.0.0:443")
+            (sites-context "default.pem" "default.key"
+                           [["blog.pem" . "blog.key"] ["shop.pem" . "shop.key"]]))
+```
+
 ## Migration notes
 
 Use [make-mutual-tls-context](#make-mutual-tls-context) for mutual TLS.
@@ -31,6 +56,8 @@ The v0.18 name `make-actor-tls-context` remains an alias.
 | [`make-server-ssl-context`](#make-server-ssl-context) | Configure server TLS. |
 | [`ssl-client-upgrade`](#ssl-client-upgrade) | Upgrade a connected client. |
 | [`ssl-connect`](#ssl-connect) | Connect a TLS client. |
+| [`ssl-context-add-server-name!`](#ssl-context-add-server-name) | Answer a server name with another context. |
+| [`ssl-context-certificate-names`](#ssl-context-certificate-names) | The names a context's certificate is for. |
 | [`ssl-error?`](#ssl-error) | Recognize a TLS error. |
 | [`ssl-listen`](#ssl-listen) | Listen for TLS connections. |
 | [`ssl-server-upgrade`](#ssl-server-upgrade) | Upgrade an accepted connection. |
@@ -115,8 +142,15 @@ paths name the local certificate chain and its private key in PEM format.
 ```
 
 Creates a server SSL context:
-- `cert-path` is the path to the PEM encoded certificate.
+- `cert-path` is the path to the PEM encoded certificate, followed in the
+  same file by the intermediate certificates that lead to a root, as a
+  certificate authority issues them (`fullchain.pem` from Let's Encrypt).
+  The whole chain is sent in the handshake: a client that trusts only the
+  root needs the intermediates.
 - `key-path` is the path to the PEM encoded private key.
+
+To answer several server names with their own certificates, see
+[several names on one listener](#several-names-on-one-listener).
 
 Contexts created with this procedure are suitable for servers, for
 example the [embedded HTTP server](http/server.md).
@@ -151,6 +185,52 @@ Connects to `address` using `context` for the SSL context.
 The optional `host` parameter can be used to specify the expected
 hostname for verification; useful if the address is an IP address.  If
 it is not supplied, it defaults to he car of the address.
+
+#### ssl-context-add-server-name!
+
+```scheme def
+(def (ssl-context-add-server-name! ctx name named))
+```
+
+A handshake on the server context `ctx` whose client asks for the server
+name `name` (SNI) goes on with the certificate, chain and key of the context
+`named` instead. `name` is exact, such as `"www.example.com"`, matched
+without regard to case, or a wildcard for one label more: `"*.example.com"`
+matches `a.example.com`, but neither `example.com` nor `a.b.example.com`. An
+exact name wins over a wildcard; a handshake that asks for a name not
+listed, or for none, keeps `ctx` and its certificate.
+
+A name selects a certificate only: the connection keeps the listener's
+policy, the protocol versions and the verification of clients of `ctx`, as
+OpenSSL does not take them from the new context. So `named` must have the
+same verify mode and the same minimum and maximum protocol versions as
+`ctx`, and one that differs is refused: contexts made alike, such as by
+[`make-server-ssl-context`](#make-server-ssl-context) with the same minimum
+version, always agree. When OpenSSL fails to switch a connection to `named`,
+the handshake ends with an `internal_error` alert rather than going on with
+the default certificate.
+
+The names are kept in C on `ctx`, so a handshake never calls back into
+Scheme, and `ctx` holds a reference to each `named` context until it is
+freed itself. Add every name before the context serves connections, as
+OpenSSL's threading rules ask: the table is not locked against handshakes
+in progress. Raises an error when `named` is `ctx` itself, when its policy
+differs from `ctx`'s, when memory runs out, and always in JavaScript, where
+server names are not supported.
+
+#### ssl-context-certificate-names
+
+```scheme def
+(def (ssl-context-certificate-names ctx))
+```
+
+The DNS names the certificate of `ctx` is for: all of its
+`subjectAltName` DNS entries, in their order, or its common name when it has
+none, as a list of strings; `[]` for a context without a certificate. A
+certificate may carry thousands of names, and every one is returned; a name
+that cannot be read (one holding a NUL byte) raises an error rather than
+being left out. Use it to add a context under each of
+its own names. Raises an error in JavaScript.
 
 #### ssl-error?
 
