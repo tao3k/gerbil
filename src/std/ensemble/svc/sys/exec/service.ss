@@ -176,6 +176,6 @@
   (let ((config (or config (ExecConfig)))
         (directory (path-expand directory)))
     (ActorParams name: actor:/sys/exec
-                 startup-timeout: (cond-expand (darwin 60) (else 10))
+                 startup-timeout: default-service-startup-timeout
                  run: (lambda (ready)
                         (exec-thread ready config directory)))))
