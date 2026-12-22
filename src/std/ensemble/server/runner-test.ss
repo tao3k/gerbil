@@ -26,7 +26,7 @@
     => :void
     (call-with-temporary-directory "server-runner-"
       (lambda (root)
-        (let (home (path-expand "server" root))
+        (let (home (path-expand "server" (path-normalize root)))
           (using (config (create-server! "runner.example" passphrase directory: home) : ServerConfig)
             (set! config.host-config.memory-budget (expt 2 27))
             (set! config.host-config.supervisor-config.restart-limit 0)
@@ -247,7 +247,9 @@
               (lambda (root)
                 (create-directory* (path-expand "bin" root))
                 (create-directory* (path-expand "lib" root))
-                (copy-file "/bin/sh" (path-expand "bin/runtime" root))
+                (call-with-output-file (path-expand "bin/runtime" root)
+                  (lambda (port)
+                    (display "#!/bin/sh\nself=$0\nshift\nexec /bin/sh -c \"$1\" \"$self\"\n" port)))
                 (invoke "chmod" ["700" (path-expand "bin/runtime" root)]))
               [old new])
              (check

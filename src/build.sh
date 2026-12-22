@@ -351,6 +351,7 @@ build_container_core () {
     -e '(include "~~lib/_gambit#.scm")' < "$GERBIL_STAGE0/core-modules" || die
   gsi ./build/build-version.scm || die
   env GERBIL_STAGE0="$GERBIL_BUILD_PREFIX" GERBIL_HOME="$GERBIL_BUILD_PREFIX" \
+    DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="${DYLD_FALLBACK_LIBRARY_PATH}" \
     gsi gerbil/boot/gerbil-boot.scm ./build/build-bach.ss || die
   finalize_stage1 "$lib" "$GERBIL_BUILD_PREFIX/bin"
 }

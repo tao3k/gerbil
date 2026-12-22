@@ -14,7 +14,8 @@
 (def fixtures (path-expand "gxhttpd-test" (this-source-directory)))
 
 (def (get-when-ready (worker : Process) url)
-  (let (deadline (+ (##current-time-point) 10))
+  ;; Cold-loading individual .o1 bundles under macOS dyld/AMFI exceeds 10s.
+  (let (deadline (+ (##current-time-point) (cond-expand (darwin 30) (else 10))))
     (let retry ()
       (try (http-get url)
            (catch (SocketConnectError? e)

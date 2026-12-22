@@ -191,6 +191,7 @@
   (def server (current-server))
   (parent.start-supervisor!
    (SupervisorParams name: group.id config: group.spec.supervisor restart: 'temporary
+                     startup-timeout: (cond-expand (darwin 60) (else 10))
                      shutdown-timeout: group.spec.supervisor.shutdown-timeout
                      dependencies: dependencies
                      initialize:
@@ -201,6 +202,7 @@
                             (let-values (((params mounts) (replica-params group.spec config home private)))
                               (scope.start!
                                (ActorParams name: slot.name restart: group.spec.restart
+                                            startup-timeout: (cond-expand (darwin 60) (else 10))
                                             shutdown-timeout: group.spec.supervisor.shutdown-timeout
                                             run: (lambda (ready)
                                                    (parameterize ((current-directory directory)
