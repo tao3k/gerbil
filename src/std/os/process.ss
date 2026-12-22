@@ -246,7 +246,9 @@
                                    (if terminal? "pty" "pipe")
                                    (number->string (inexact->exact (floor (* grace 1000))))
                                    cwd]
-                          (if cgroup [(path-expand cgroup)] [])
+                          (cond-expand
+                            (linux (if cgroup [(path-expand cgroup)] []))
+                            (else []))
                           [executable]
                           argv)))
               (set! self.child (native-raw-spawn! fds executable argv environment cwd terminal?))))
@@ -271,14 +273,16 @@
                     (when inspect
                       (inspect self.container-id)
                       (self.control.write #u8(1))))))
-              (when delegate?
-                (let-values (((kind value) (process-event self.events buffer)))
-                  (case kind
-                    ((4) (set! self.cgroup-root
-                           (path-expand (string-append "gxexec-" (number->string value) "/executions")
-                                        (path-expand cgroup))))
-                    ((3) (raise-os-error start-process! value path: path))
-                    (else (raise-io-error start-process! "expected delegated cgroup" kind)))))
+              (cond-expand
+                (linux
+                 (when delegate?
+                   (let-values (((kind value) (process-event self.events buffer)))
+                     (case kind
+                       ((4) (set! self.cgroup-root
+                              (path-expand (string-append "gxexec-" (number->string value) "/executions")
+                                           (path-expand cgroup))))
+                       ((3) (raise-os-error start-process! value path: path))
+                       (else (raise-io-error start-process! "expected delegated cgroup" kind)))))))
               (let-values (((kind value) (process-event self.events buffer)))
                 (case kind
                   ((1) (set! self.pid value))
