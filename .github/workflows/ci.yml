@@ -49,21 +49,12 @@ jobs:
             echo "CC=$cc_bin"
             echo "CXX=$cxx_bin"
             echo "GERBIL_GCC=$cc_bin"
-            echo "CFLAGS=-pipe"
             echo "GERBIL_BUILD_CORES=$(sysctl -n hw.ncpu)"
             echo "GERBIL_CI_PREFIX=$RUNNER_TEMP/gerbil"
             echo "PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:$(brew --prefix zlib)/lib/pkgconfig"
           } >> "$GITHUB_ENV"
       - name: Configure Gerbil
-        shell: bash
-        run: |
-          native_args=()
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            native_args=(--enable-march= --enable-smp --enable-c-opt=-O1
-                         --enable-c-opt-rts=yes --enable-gcc-opts --enable-inline-jumps
-                         --enable-dynamic-clib --enable-trust-c-tco --enable-single-host=0)
-          fi
-          ./configure --prefix="$GERBIL_CI_PREFIX" "${native_args[@]}" ${{ matrix.gambit-version }} ${{ matrix.shared-mode }}
+        run: ./configure --prefix="$GERBIL_CI_PREFIX" ${{ matrix.gambit-version }} ${{ matrix.shared-mode }}
       - name: Create Gerbil version file
         run: |
           echo "(def (gerbil-version-string) \"git-$(git rev-parse --short=8 HEAD)\")" > src/gerbil/runtime/version.ss
