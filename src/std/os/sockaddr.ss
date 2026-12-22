@@ -1,7 +1,8 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; socket address utilities
-(import ./error)
+(import :std/error
+        ./error)
 (export #t)
 
 (cond-expand
@@ -92,6 +93,8 @@
   => :fixnum
   "sizeof(((struct sockaddr_un*)0)->sun_path)")
 
+;; Bound reads to sizeof(sun_path) (104 on Darwin, 108 on Linux) and zero-fill
+;; any trailing bytes if the destination buffer is wider.
 (def-C (sockaddr_un-path (sa : sockaddr_un)
                          (addr : :u8vector))
   => :void
@@ -101,14 +104,27 @@
      memcpy(___arg2, &___arg1->sun_path, n);
      if (n < dst_len) memset(___arg2 + n, 0, dst_len - n); }")
 
-(def-C (sockaddr_un-path-set! (sa : sockaddr_un)
-                              (addr : :u8vector))
+;; Allow full-width sun_path (both Linux and XNU supply their own terminator),
+;; zero-fill unused tail bytes, and reject oversize input instead of truncating.
+(def-C (sockaddr_un-path-set!/raw (sa : sockaddr_un)
+                                  (addr : :u8vector))
   => :void
   "{ size_t src_len = (size_t)___U8VECTORSIZE(___ARG2);
      size_t max_len = sizeof(___arg1->sun_path);
-     size_t n = src_len < max_len ? src_len : (max_len > 0 ? max_len - 1 : 0);
+     size_t n = src_len < max_len ? src_len : max_len;
      memcpy(&___arg1->sun_path, ___arg2, n);
-     if (n < max_len) memset(&___arg1->sun_path[n], 0, max_len - n); }"))
+     if (n < max_len) memset(&___arg1->sun_path[n], 0, max_len - n); }")
+
+(def (sockaddr_un-path-set! (sa : sockaddr_un)
+                            (addr : :u8vector))
+  => :void
+  (let ((len (u8vector-length addr))
+        (max-len (sockaddr_un-path-max)))
+    (unless (fx<= len max-len)
+      (raise-bad-argument sockaddr_un-path-set!
+                          "unix socket path exceeds sockaddr_un capacity"
+                          length: len limit: max-len))
+    (sockaddr_un-path-set!/raw sa addr))))
 
   (,(compilation-target? js)
    ;; one struct for all families; bytes is the IP address, or the path of a unix socket
@@ -145,5 +161,14 @@
      (sockaddr::sockaddr_in6
       sockaddr_in6-port sockaddr_in6-port-set! sockaddr_in6-addr sockaddr_in6-addr-set!)
      (sockaddr::sockaddr_un
-      sockaddr_un-port sockaddr_un-port-set! sockaddr_un-path sockaddr_un-path-set!))
-   (def (sockaddr_un-path-max) => :fixnum 108)))
+      sockaddr_un-port sockaddr_un-port-set! sockaddr_un-path sockaddr_un-path-set!/raw))
+   (def (sockaddr_un-path-max) => :fixnum 108)
+   (def (sockaddr_un-path-set! (sa : sockaddr) (value : :u8vector))
+     => :void
+     (let ((len (u8vector-length value))
+           (max-len (sockaddr_un-path-max)))
+       (unless (fx<= len max-len)
+         (raise-bad-argument sockaddr_un-path-set!
+                             "unix socket path exceeds sockaddr_un capacity"
+                             length: len limit: max-len))
+       (sockaddr_un-path-set!/raw sa value)))))

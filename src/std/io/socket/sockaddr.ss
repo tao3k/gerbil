@@ -33,14 +33,10 @@
            (set! (sockaddr_in6-addr sa_in6) addr.net.bytes))))
       ((unix)
        (using (addr : UnixAddress)
-         (let ((bytes (string->utf8 addr.path))
-               (max-len (sockaddr_un-path-max)))
-           (unless (fx< (u8vector-length bytes) max-len)
-             (raise-bad-argument address->sockaddr "unix socket path exceeds sockaddr_un limit"
-                                 address: addr length: (u8vector-length bytes) limit: max-len))
-           (set! (sockaddr-family sa) AF_UNIX)
-           (let (sa_un (sockaddr::sockaddr_un sa))
-             (set! (sockaddr_un-path sa_un) bytes)))))
+         (set! (sockaddr-family sa) AF_UNIX)
+         (let (sa_un (sockaddr::sockaddr_un sa))
+           (set! (sockaddr_un-path sa_un)
+             (string->utf8 addr.path)))))
       (else
        (raise-bad-argument address->sockaddr "unexpected address domain" address: addr domain: addr.domain)))
     sa))

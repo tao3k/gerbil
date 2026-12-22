@@ -45,15 +45,6 @@
     "sync/spinlock"
     "sync/threads"
 
-    "net/address/types"
-    "net/address/parser"
-    "net/address/stringer"
-    "net/address/resolver"
-    "net/address/serde"
-    "net/address/api"
-    "net/address"
-    "net/netip"
-
     "ffi"
     "ffi-test-support"
     "os/error"
@@ -67,6 +58,14 @@
         (else '()))
     "os/time"
     "os/sockaddr"
+    "net/address/types"
+    "net/address/parser"
+    "net/address/stringer"
+    "net/address/resolver"
+    "net/address/serde"
+    "net/address/api"
+    "net/address"
+    "net/netip"
     (gxc: "os/socket" "-cc-options" "-D _GNU_SOURCE")
     "os/sockopt"
     "os/hostname"

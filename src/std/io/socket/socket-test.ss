@@ -6,10 +6,14 @@
         :std/net/address
         :std/net/address/parser
         :std/time/timeout
+        :std/os/sockaddr
         :std/os/sockopt
+        :std/os/socket
+        :std/string/utf8
         ../interface
         ../util
         ../tempfile
+        ./sockaddr
         ./api)
 (export stream-socket-test
         datagram-socket-test)
@@ -113,6 +117,41 @@
         (Socket-close cli)
         (Socket-close srv)
         (check-exception (thread-join! server) true)))))
+    (test-case "unix full-width path limit and oversize rejection"
+      (let* ((limit (sockaddr_un-path-max))
+             (sa (sockaddr))
+             (_ (set! (sockaddr-family sa) AF_UNIX))
+             (sa-un (sockaddr::sockaddr_un sa))
+             (oversize (make-u8vector (fx+ limit 1) (char->integer #\a))))
+        (check-exception (set! (sockaddr_un-path sa-un) oversize)
+                         contract-violation-error?)
+        (call-with-temporary-directory "unix-full-"
+          (lambda (dir)
+            (let* ((prefix (string-append dir "/"))
+                   (prefix-bytes (string-utf8-length prefix)))
+              (when (fx<= (fx+ prefix-bytes 4) limit)
+                (let ((exact-ascii (string-append prefix (make-string (fx- limit prefix-bytes) #\a)))
+                      ;; "é" is 2 UTF-8 bytes; verifies byte width rather than character count.
+                      (exact-utf8  (string-append prefix (make-string (fx- limit prefix-bytes 2) #\b) "é"))
+                      (input "full-width unix path"))
+                  (for-each
+                    (lambda (path)
+                      (check (string-utf8-length path) => limit)
+                      (let* ((addr (UnixAddress path))
+                             (roundtrip (sockaddr->address (address->sockaddr addr))))
+                        (check (UnixAddress-path roundtrip) => path)
+                        (let* ((srv (unix-listen addr))
+                               (server (spawn/name 'echo-server echo-server srv))
+                               (_ (thread-yield!))
+                               (cli (unix-connect addr)))
+                          (unwind-protect
+                            (check (do-echo cli input) => input)
+                            (Socket-close cli)
+                            (Socket-close srv)
+                            (check-exception (thread-join! server) true)
+                            (when (file-exists? path)
+                              (delete-file path))))))
+                    [exact-ascii exact-utf8]))))))))
     (test-case "timeout"
       (let* ((input "the quick brown fox jumped over the fence")
              (srv (tcp-listen echo-server-address))
