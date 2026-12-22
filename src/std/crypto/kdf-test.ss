@@ -98,6 +98,20 @@
         (rejected 8 16 1 1 maxmem: -1)
         (rejected 8 16 1 1 maxmem: (expt 2 64))
         (check (open-fds) => before)))
+    (test-case "a job that fails in OpenSSL leaks nothing"
+      ;; N must be a power of 2; the worker reports the error, or the calling thread does
+      (def (failed)
+        (let (e (with-catch values (cut scrypt #u8(1 2) #u8(3 4) 32 1000 1 1)))
+          (check (libcrypto-error? e) => #t)
+          (check (ormap u8vector? (Error-irritants e)) => #f)))
+      ;; a C thread closes its end of the pipe just after it wakes the caller
+      (def (settled-fds) (thread-sleep! .2) (open-fds))
+      (let (before (settled-fds))
+        (for-each (lambda (workers)
+                    (parameterize ((scrypt-workers workers))
+                      (for-each (lambda (n) (failed)) (iota 20))))
+                  [0 1 4])
+        (check (settled-fds) => before)))
     (test-case "errors are LibCryptoErrors"
       ;; N must be a power of 2, and the memory has a limit
       (check-exception (scrypt (string->utf8 "p") (string->utf8 "s") 32 1000 8 1)
