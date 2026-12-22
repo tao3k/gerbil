@@ -643,7 +643,7 @@
      ((_ (native-ref native-set! size ref set) ...)
       (begin
         (begin
-          (def (native-ref v k) (ref v k size))
+          (def (native-ref v k) => :integer (:- (ref v k size) :integer))
           (def (native-set! v k n) (set v k n size)))
         ...)))
    (def-native-int
