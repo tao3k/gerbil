@@ -596,8 +596,10 @@
    (C-ffi-macrology)
    (C-include "<stdint.h>")
 
+   ;; Upstream __LITTLE_ENDIAN is a glibc macro undeclared on Darwin; use
+   ;; Gambit's own ___LITTLE_ENDIAN macro from gambit.h.
    (def-C-lambda native-little-endian? () bool
-     "const uint16_t word = 1; ___return(*(const unsigned char*)&word == 1);")
+     "#ifdef ___LITTLE_ENDIAN\n___return(1);\n#else\n___return(0);\n#endif")
    (def native-endianness (if (native-little-endian?) 'little 'big))
 
    (def-C-lambda &u8vector-u16-ref/native (scheme-object int) unsigned-int16
