@@ -68,6 +68,11 @@
 
 ;; Protocol errors are distinct from EOF, limits and transport failures.
 (deferror-class (HTTPInputError IOError) ())
+;; A head line longer than the reader allows: the client's error, which a
+;; server answers (414 for its request line, 431 for its fields).
+(deferror-class (HeadTooLong HTTPInputError) ())
+(defraise/context (raise-head-too-long where message irritants ...)
+  (HeadTooLong message irritants: [irritants ...]))
 (deferror-class (MalformedRequestLine HTTPInputError) ())
 (defraise/context (raise-malformed-request-line where message irritants ...)
   (MalformedRequestLine message irritants: [irritants ...]))
@@ -224,7 +229,7 @@
        ((eof-object? next)
         (raise-premature-end-of-input read-status-line!))
        ((fx<= (unbox count) 0)
-        (raise-io-error read-line! "maximum length exceeded"))
+        (raise-head-too-long read-line! "maximum length exceeded"))
        ((eq? next (@int #\return))
         (consume-line-feed! reader)
         i)
@@ -269,7 +274,7 @@
        ((eof-object? next)
         (raise-premature-end-of-input read-header!))
        ((fx<= (unbox count) 0)
-        (raise-io-error read-line! "maximum length exceeded"))
+        (raise-head-too-long read-line! "maximum length exceeded"))
        ((eq? next (@int #\return))
         (consume-line-feed! reader)
         (substring buffer.text 0 end))
@@ -295,7 +300,7 @@
        ((eof-object? next)
         (raise-premature-end-of-input read-header!))
        ((fx<= (unbox count) 0)
-        (raise-io-error read-line! "maximum length exceeded"))
+        (raise-head-too-long read-line! "maximum length exceeded"))
        ((vector-ref table next)
         => (lambda (ch)
              (set! (box count) (fx1- (unbox count)))

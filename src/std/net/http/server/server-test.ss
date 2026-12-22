@@ -766,6 +766,8 @@
      "AZaz09!#$%&'*+-.^_`|~ /probe HTTP/1.1\r\nHost: localhost\r\n\r\n"))
   (test-case "HTTP 1.0 without Host is still accepted"
     (expect-wire-echo "GET /probe HTTP/1.0\r\n\r\n"))
+  (test-case "a URL in the query of an origin-form target is only a query"
+    (expect-wire-echo "GET /probe?u=http://example.com/ HTTP/1.1\r\nHost: localhost\r\n\r\n"))
   (test-case "bodyless GET Expect completes with final echo"
     (expect-wire-echo
      "GET /probe HTTP/1.1\r\nHost: native.invalid\r\nExpect: 100-continue\r\n\r\n"
@@ -1232,6 +1234,15 @@
               ["GET /probe HTTP/1.1\rX" "GET /probe HTTP/1.1\r\r"]))
   (test-case "field without colon rejects at CR"
     (expect-wire-rejection "GET /probe HTTP/1.1\r\nHost: localhost\r\nX-Note\r"))
+  (test-case "an over-long request line is answered 414"
+    (expect-wire-rejection
+     (string-append "GET /" (make-string 2000 #\a) " HTTP/1.1\r\nHost: localhost\r\n\r\n")
+     "414 Request-URI Too Long"))
+  (test-case "over-long header fields are answered 431"
+    (expect-wire-rejection
+     (string-append "GET /probe HTTP/1.1\r\nHost: localhost\r\nX-Big: "
+                    (make-string 40000 #\a) "\r\n\r\n")
+     "431 Request Header Fields Too Large"))
   (test-case "fragmented empty field CRLF waits then completes"
     (for-each
      (lambda ((padding : :string))

@@ -58,6 +58,7 @@ See also [HTTP server](../server.md).
 | `Precondition-Failed` | 412 | Precondition Failed |
 | `Proxy-Authentication-Required` | 407 | Proxy Authentication Required |
 | `Request-Entity-Too-Large` | 413 | Request Entity Too Large |
+| `Request-Header-Fields-Too-Large` | 431 | Request Header Fields Too Large |
 | `Request-Timeout` | 408 | Request Timeout |
 | `Request-URI-Too-Long` | 414 | Request-URI Too Long |
 | `Requested-Range-Not-Satisfiable` | 416 | Requested Range Not Satisfiable |

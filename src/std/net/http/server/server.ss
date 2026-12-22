@@ -258,15 +258,18 @@
     ;; merely because it has the same type as a parser error.
     (def head (head-buffer-cache.get))
     (def reading-request-head? #f)
+    (def reading-request-line? #f)
     (def reuse? #f)
 
     (def (handle-next-request!)
       => :void
       (sock.set-input-timeout! (timeout->deadline self.cfg.request-timeout))
       (set! reading-request-head? #t)
+      (set! reading-request-line? #t)
       (set! reuse? #f)
       (let* (((values method target proto)
               (read-request-line! reader (box self.cfg.max-request-line) head))
+             (_ (set! reading-request-line? #f))
              (headers
               (read-headers! reader (box self.cfg.max-headers) head))
              (log (Logger self.cfg.log))
@@ -339,7 +342,12 @@
                  (HTTPInputError? e))
           (begin
             (sock.set-output-timeout! (timeout->deadline self.cfg.response-timeout))
-            (write-status-line! writer "HTTP/1.1" 400 "Bad Request")
+            (let ((values code text)
+                  (cond
+                   ((not (HeadTooLong? e)) (values 400 "Bad Request"))
+                   (reading-request-line? (values 414 "Request-URI Too Long"))
+                   (else (values 431 "Request Header Fields Too Large"))))
+              (write-status-line! writer "HTTP/1.1" code text))
             (write-header! writer "Connection" "close")
             (write-header! writer "Content-Length" "0")
             (write-newline! writer)

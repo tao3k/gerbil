@@ -117,7 +117,9 @@
   (let* ((content-length (__request-content-length headers))
          (chunked? (request-chunked? proto headers content-length))
          (url
-          (if (string-contains target "://")
+          ;; absolute-form (a proxy's request); origin-form starts with "/", whatever its
+          ;; query holds ("/?u=http://x/")
+          (if (and (not (string-prefix? "/" target)) (string-contains target "://"))
             (URL target)
             (URL-from-components
              (if (is-TLS? sock)
