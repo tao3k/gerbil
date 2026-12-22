@@ -1620,11 +1620,29 @@
               ((fx= work.type frame-open-accept)
                (if (connection-opening-register! entry)
                  (begin (set! entry.phase 'accept-sent) #t)
-                 (begin
-                   (connection-opening-cancel! entry
-                                               (connection-opening-timeout entry 'connection-opening-select!
-                                                                           "Stream admission expired before acceptance")
-                                               reason-timeout #t)
+                 (let* ((now (current-time-seconds))
+                        (expired?
+                         (or (>= now entry.deadline)
+                             (>= now (connection-opening-expiration entry))
+                             (and entry.io
+                                  (using (io entry.io :- StreamIO)
+                                    (>= now io.expire)))))
+                        (aborted?
+                         (and (not expired?)
+                              entry.io
+                              (using (io entry.io :- StreamIO)
+                                (let-values (((aborted? _) (stream-io-status io)))
+                                  aborted?)))))
+                   (if aborted?
+                     (connection-opening-cancel! entry
+                                                 (network-rejection-error 'connection-opening-select!
+                                                                          "Stream closed before acceptance"
+                                                                          reason-closed)
+                                                 reason-closed #t)
+                     (connection-opening-cancel! entry
+                                                 (connection-opening-timeout entry 'connection-opening-select!
+                                                                             "Stream admission expired before acceptance")
+                                                 reason-timeout #t))
                    #f)))
               (else #t)))))))
 
