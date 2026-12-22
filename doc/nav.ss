@@ -8,7 +8,7 @@
 ;;; sections: (id title (page ...)) in reading order. Unlisted chapters follow
 ;;; in alphabetical order. A section without a landing page opens its first chapter.
 ((source-url . "https://git.cons.io/mighty-gerbils/gerbil/src/branch/v0.19-staging/")
- (exclude "src/notes" "src/v0.19-WIP")
+ (exclude "src/notes")
  (paths
   ("std" . "std")
   ("gerbil/core" . "gerbil/prelude")
