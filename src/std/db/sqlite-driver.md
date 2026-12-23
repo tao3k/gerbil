@@ -41,6 +41,7 @@ behind Gerbil's database interfaces.
 | [`sqlite3_column_text`](#sqlite3_column_text) | Read the zero-based column of the current row as UTF-8 text. |
 | [`sqlite3_column_type`](#sqlite3_column_type) | Return the SQLite storage class of the value in the current row. |
 | [`sqlite3_data_count`](#sqlite3_data_count) | Return the number of columns in the current result row, or zero outside a row. |
+| [`sqlite3_errmsg`](#sqlite3_errmsg) | Return the message of the last failed call on a database handle. |
 | [`sqlite3_errstr`](#sqlite3_errstr) | Look up the message associated with a SQLite result code. |
 | [`sqlite3_finalize`](#sqlite3_finalize) | Destroy the prepared statement and return its final status. |
 | [`sqlite3_open`](#sqlite3_open) | Open the database with the supplied flags and store its handle in the pointer holder. |
@@ -323,6 +324,17 @@ Return the number of columns in the current result row with
 `sqlite3_data_count`. It is zero when the last `sqlite3_step` did not return
 `SQLITE_ROW`.
 
+#### sqlite3_errmsg
+
+```scheme def
+(def-C-lambda sqlite3_errmsg (sqlite3*) UTF-8-string)
+```
+
+Return the English message of the last failed call on the database handle, with
+`sqlite3_errmsg`. It names the cause, such as `no such access mode: bogus`, where
+`sqlite3_errstr` only names the code. SQLite owns the message and the next call
+on the handle replaces it; the binding returns a copy.
+
 #### sqlite3_errstr
 
 ```scheme def
@@ -351,10 +363,11 @@ The statement is destroyed either way; do not use the handle again.
 
 Open the database named by the path with `sqlite3_open_v2`, using the
 `SQLITE_OPEN_*` flags, and store the handle in the holder. Read it with
-`sqlite3_ptr`. Return the SQLite result code. On failure the binding closes the
-partly opened handle, so do not use the pointer left in the holder. The error
-message of the failed open is lost; `sqlite3_errstr` gives only the generic
-message for the code.
+`sqlite3_ptr`. Return the SQLite result code. As in SQLite, a failed open
+usually leaves a handle in the holder, which only serves to read the message
+with `sqlite3_errmsg`; the caller then closes it with `sqlite3_close`. When
+SQLite cannot allocate a handle, the holder has `#f`, and `sqlite3_errstr` of
+the code is the only message.
 
 #### sqlite3_prepare
 

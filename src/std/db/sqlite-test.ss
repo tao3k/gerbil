@@ -14,7 +14,7 @@
                     make_sqlite3_ptr_ptr sqlite3_open sqlite3_ptr sqlite3_close
                     make_sqlite3_stmt_ptr_ptr sqlite3_prepare sqlite3_stmt_ptr sqlite3_finalize
                     sqlite3_step sqlite3_column_blob SQLITE_ROW
-                    SQLITE_OPEN_READWRITE SQLITE_OPEN_CREATE))
+                    SQLITE_OPEN_READWRITE SQLITE_OPEN_CREATE SQLITE_OPEN_URI SQLITE_OPEN_READONLY))
    (export sqlite-test test-setup! test-cleanup!)
 
    (def (collect q)
@@ -91,6 +91,16 @@
          (using (stmt (DB-prepare db "SELECT x'0102', x'', CAST(NULL AS BLOB)") : Statement)
            (check (collect (stmt.query)) => [#(#u8(1 2) #u8() #f)])
            (stmt.close)))
+
+       (test-case "a failed open raises SQLite's message, with the file and code"
+         ;; the message is the handle's, not the generic "SQL logic error" of the code
+         (def (failure file flags)
+           (with-catch (lambda (e) [(sql-error? e) (error-message e) (error-irritants e)])
+                       (lambda () (sqlite-open file flags) 'opened)))
+         (check (failure "file:bogus.db?mode=bogus"
+                         (fxior SQLITE_OPEN_READWRITE SQLITE_OPEN_CREATE SQLITE_OPEN_URI))
+                => [#t "no such access mode: bogus" ["file:bogus.db?mode=bogus" 1]])
+         (check (car (failure "/nonexistent-directory/x.db" SQLITE_OPEN_READONLY)) => #t))
 
        (test-case "the driver copies at most the blob into the buffer"
          ;; shorter: the first bytes; longer: the blob, with the rest of the buffer unchanged

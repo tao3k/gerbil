@@ -41,8 +41,18 @@
                          := (fxior SQLITE_OPEN_READWRITE
                                    SQLITE_OPEN_CREATE)))
   => Driver
-  (let (ptr (check-pointer sqlite-open (make_sqlite3_ptr_ptr)))
-    (with-sqlite-error (sqlite3_open ptr file flags))
+  (let* ((ptr (check-pointer sqlite-open (make_sqlite3_ptr_ptr)))
+         (result (sqlite3_open ptr file flags)))
+    (unless (eq? result SQLITE_OK)
+      ;; copy the message of the failed handle before closing it; without a handle, SQLite
+      ;; could not allocate one, and there is only the generic message of the code
+      (let* ((db (sqlite3_ptr ptr))
+             (message (if db (sqlite3_errmsg db) (sqlite3_errstr result))))
+        (when db
+          (sqlite3_close db)
+          (foreign-release! db))
+        (foreign-release! ptr)
+        (raise (SQLError message where: 'sqlite-open irritants: [file result]))))
     (let (driver (sqlite-driver (sqlite3_ptr ptr)))
       (foreign-release! ptr)
       (make-will driver __sqlite-driver-close)

@@ -134,12 +134,11 @@
       .then((sqlite) => { install(sqlite); return false; })
       .catch((exn) => { loading = undefined; return `${exn?.message ?? exn}`; }),
     errstr: (code) => capi.sqlite3_errstr(code),
+    errmsg: ({ ptr }) => capi.sqlite3_errmsg(ptr),
 
-    open(target, path, flags) {
-      const result = output(target, (address) => capi.sqlite3_open_v2(path, address, flags, vfs.name));
-      if (result !== 0) capi.sqlite3_close_v2(target.ptr);
-      return result;
-    },
+    // a failed open leaves its handle, if there is one, for the message; the caller closes it
+    open: (target, path, flags) =>
+      output(target, (address) => capi.sqlite3_open_v2(path, address, flags, vfs.name)),
     close: ({ ptr }) => capi.sqlite3_close_v2(ptr),
     prepare: (target, { ptr }, sql, flags) =>
       output(target, (address) => capi.sqlite3_prepare_v3(ptr, sql, -1, flags, address, null)),

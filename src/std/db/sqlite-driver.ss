@@ -20,14 +20,11 @@ END-C
 )
 
 (C-declare #<<END-C
+/* A failed open leaves the handle, if SQLite could allocate one, so that the caller can
+   read its message with sqlite3_errmsg; the caller closes it. */
 static int ffi_sqlite3_open (sqlite3** db, const char *path, int flags)
 {
- int r = sqlite3_open_v2 (path, db, flags, NULL);
- if (r != SQLITE_OK) {
-  sqlite3_close_v2 (*db);
-  *db = NULL;
- }
- return r;
+ return sqlite3_open_v2 (path, db, flags, NULL);
 }
 
 static int ffi_sqlite3_prepare (sqlite3_stmt** stmt, sqlite3* db, const char *sql, int prepFlags)
@@ -103,6 +100,8 @@ END-C
   "___return (*___arg1);")
 (def-C-lambda sqlite3_errstr (int) UTF-8-string
   "___return ((char*)sqlite3_errstr (___arg1));")
+(def-C-lambda sqlite3_errmsg (sqlite3*) UTF-8-string
+  "___return ((char*)sqlite3_errmsg (___arg1));")
 (def-C-lambda sqlite3_open (sqlite3** UTF-8-string int) int
   "ffi_sqlite3_open")
 (def-C-lambda sqlite3_close (sqlite3*) int
@@ -221,6 +220,10 @@ END-C
      (##inline-host-expression
       "@host2scm@(@foreign2host@(@1@).errstr(@scm2host@(@2@)))"
       sqlite code))
+   (def (sqlite3_errmsg db)
+     (##inline-host-expression
+      "@host2scm@(@foreign2host@(@1@).errmsg(@foreign2host@(@2@)))"
+      sqlite db))
    (def (sqlite3_open target path flags)
      (open-database target
                     (if (or (string-empty? path)

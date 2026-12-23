@@ -69,3 +69,8 @@ so it can supply rows directly to a `for` loop.
 ```
 
 By default SQLite opens the file for reading and writing and creates it if missing. The optional argument supplies SQLite open flags. Each `":memory:"` connection has a separate lifetime. Close the returned `Driver` directly or through its [DB wrapper](db.md).
+
+When the open fails, it raises an `SQLError` with SQLite's message for the
+failed handle, such as `unable to open database file` or `no such access mode:
+bogus`, and with the file and the result code as irritants. It closes the failed
+handle first.
