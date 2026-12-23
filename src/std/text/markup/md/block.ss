@@ -206,6 +206,46 @@
                   (memv (string-ref content end) '(#\space #\> #\/)))
               (string-downcase (substring content start end))))))
 
+;;; The end of the complete open or closing tag at the start of content, or #f: <name>,
+;;; with attributes, each name, name=value, name='value' or name="value", and an optional
+;;; / before the >, or </name>.
+(def (complete-tag-end (content : :string)) => :t
+  (let* ((n (string-length content))
+         (closing? (and (fx> n 1) (char=? (string-ref content 1) #\/)))
+         (start (if closing? 2 1)))
+    (def (at i) (and (fx< i n) (string-ref content i)))
+    (def (skip ok? i) (let loop ((i i)) (let (c (at i)) (if (and c (ok? c)) (loop (fx+ i 1)) i))))
+    (def (name-char? c) (or (char-alphabetic? c) (char-numeric? c) (char=? c #\-)))
+    (def (attribute-start? c) (or (char-alphabetic? c) (memv c '(#\_ #\:))))
+    (def (attribute-char? c) (or (name-char? c) (memv c '(#\_ #\. #\:))))
+    (def (unquoted-char? c) (not (or (char-whitespace? c) (memv c '(#\" #\' #\= #\< #\> #\`)))))
+    (def (value-end i)
+      (let (c (at i))
+        (cond
+         ((not c) #f)
+         ((memv c '(#\" #\'))
+          (let (close (let loop ((j (fx+ i 1)))
+                        (let (d (at j)) (cond ((not d) #f) ((char=? d c) j) (else (loop (fx+ j 1)))))))
+            (and close (fx+ close 1))))
+         (else (let (end (skip unquoted-char? i)) (and (fx> end i) end))))))
+    (and (eqv? (at 0) #\<)
+         (let (c (at start)) (and c (char-alphabetic? c)))
+         (let (i (skip name-char? start))
+           (if closing?
+             (let (j (skip char-whitespace? i)) (and (eqv? (at j) #\>) (fx+ j 1)))
+             (let loop ((i i))
+               (let* ((j (skip char-whitespace? i)) (c (at j)))
+                 (cond
+                  ((eqv? c #\>) (fx+ j 1))
+                  ((and (eqv? c #\/) (eqv? (at (fx+ j 1)) #\>)) (fx+ j 2))
+                  ;; an attribute follows whitespace
+                  ((and c (fx> j i) (attribute-start? c))
+                   (let* ((k (skip attribute-char? j)) (m (skip char-whitespace? k)))
+                     (if (eqv? (at m) #\=)
+                       (let (v (value-end (skip char-whitespace? (fx+ m 1)))) (and v (loop v)))
+                       (loop k))))
+                  (else #f)))))))))
+
 ;;; How an HTML block ends: 'comment, a closing tag, or 'blank. With paragraph? true,
 ;;; only those that may interrupt a paragraph.
 (def (html-block (content    : :string)
@@ -218,8 +258,11 @@
           ((and (member name html-raw-tags) (not (char=? (string-ref content 1) #\/)))
            (string-append "</" name ">"))
           ((member name html-block-tags) 'blank)
+          ;; CommonMark's condition 7: a complete tag, other than a raw one, alone on its line
           ((and (not paragraph?)
-                (char=? (string-ref (string-trim content) (fx- (string-length (string-trim content)) 1)) #\>))
+                (not (member name html-raw-tags))
+                (let (end (complete-tag-end content))
+                  (and end (string=? (string-trim (substring content end (string-length content))) ""))))
            'blank)
           (else #f))))
    (else #f)))
@@ -244,6 +287,8 @@
              (and (dialect-has? md-dialect-containers?)
                   (or (container-open content) (container-close? content)))
              (and (dialect-has? md-dialect-raw-html?) (html-block content #t))
+             ;; as in cmark-gfm, so that definitions one under another are separate
+             (and (dialect-has? md-dialect-footnotes?) (footnote-definition content))
              (let (marker (list-marker content))
                (and marker
                     (not (blank? (rest-of content (cadddr marker))))
@@ -690,18 +735,20 @@
                 (marker : List)
                 (tight? : :boolean)) => markup-node
   (let ((ordered? (car marker))
-        (task? (and (dialect-has? md-dialect-task-lists?)
-                    (not (car marker)) (pair? items) (task-box (car (car items))))))
+        (box (lambda (lines)
+               (and (dialect-has? md-dialect-task-lists?) (pair? lines) (task-box (car lines))))))
+    ;; an item with a box is a task, in any list; a bullet list of tasks only is a task list
     (def (item lines)
-      (if task?
-        (let (box (task-box (car lines)))
+      (let (box (box lines))
+        (if box
           (make-md-task-list-item [] [] #f
-                                    (parse-blocks ctx (if box (cons (rest-of (car lines) 4) (cdr lines)) lines))
-                                    (eq? box 'checked)))
-        (make-md-list-item [] [] #f (parse-blocks ctx lines))))
+                                    (parse-blocks ctx (cons (rest-of (car lines) 4) (cdr lines)))
+                                    (eq? box 'checked))
+          (make-md-list-item [] [] #f (parse-blocks ctx lines)))))
     (let (children (map item items))
       (cond
-       (task? (make-md-task-list [] [] #f children tight?))
+       ((and (not ordered?) (pair? items) (andmap box items))
+        (make-md-task-list [] [] #f children tight?))
        (ordered? (make-md-ordered-list [] [] #f children tight?
                                          (string #\1 (cadr marker)) (caddr marker)))
        (else (make-md-bullet-list [] [] #f children tight? (string (cadr marker))))))))

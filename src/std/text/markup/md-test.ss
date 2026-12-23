@@ -39,13 +39,21 @@
       (check (html "    (+ 1 2)\n\n    x") => "<pre><code>(+ 1 2)\n\nx\n</code></pre>\n")
       (check (html "> quoted\nlazy") => "<blockquote>\n<p>quoted\nlazy</p>\n</blockquote>\n")
       (check (html "---") => "<hr>\n")
-      (check (html "<div class=\"x\">\nraw\n</div>") => "<div class=\"x\">\nraw\n</div>\n"))
+      (check (html "<div class=\"x\">\nraw\n</div>") => "<div class=\"x\">\nraw\n</div>\n")
+      ;; CommonMark's condition 7: only a complete tag alone on its line starts an HTML block
+      (check (html "<b>c</b>") => "<p><b>c</b></p>\n")
+      (check (html "<span title='a b' data-x=1 hidden>\nraw\n") => "<span title='a b' data-x=1 hidden>\nraw\n")
+      (check (html "</span>\nraw\n") => "</span>\nraw\n")
+      (check (html "<span\nx") => "<p>&lt;span\nx</p>\n"))
     (test-case "lists"
       (check (html "- a\n- b") => "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n")
       (check (html "- a\n\n- b") => "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n")
       (check (html "3. a\n4. b") => "<ol start=\"3\">\n<li>\na\n</li>\n<li>\nb\n</li>\n</ol>\n")
       (check (html "- a\n  - b") => "<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n")
-      (check (html "- [x] done") => "<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\" checked=\"\">\ndone\n</li>\n</ul>\n"))
+      (check (html "- [x] done") => "<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\" checked=\"\">\ndone\n</li>\n</ul>\n")
+      ;; only the items with a box are tasks, in bullet and ordered lists
+      (check (html "- [ ] a\n- b") => "<ul>\n<li>\n<input disabled=\"\" type=\"checkbox\">\na\n</li>\n<li>\nb\n</li>\n</ul>\n")
+      (check (html "1. [x] a\n2. b") => "<ol>\n<li>\n<input disabled=\"\" type=\"checkbox\" checked=\"\">\na\n</li>\n<li>\nb\n</li>\n</ol>\n"))
     (test-case "tables and containers"
       (check (html "| a | b |\n|:--|--:|\n| 1 | `x\\|y` |")
              => "<table>\n<tr>\n<th style=\"text-align: left;\">a</th>\n<th style=\"text-align: right;\">b</th>\n</tr>\n<tr>\n<td style=\"text-align: left;\">1</td>\n<td style=\"text-align: right;\"><code>x\\|y</code></td>\n</tr>\n</table>\n")
@@ -77,6 +85,9 @@
              => "<p>see <a href=\"https://cons.io\">https://cons.io</a>. and <a href=\"http://www.cons.io\">www.cons.io</a></p>\n")
       (check (html "a[^n]\n\n[^n]: The note." dialect: gfm)
              => "<p>a<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>The note.<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n")
+      ;; a definition directly under another is a new one
+      (check (html "x[^1] y[^n]\n\n[^1]: one\n[^n]: two\n" dialect: gfm)
+             => "<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a> y<a id=\"fnref2\" href=\"#fn2\" role=\"doc-noteref\"><sup>2</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>one<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n<li id=\"fn2\">\n<p>two<a href=\"#fnref2\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n")
       (check (html "$x^2$ and $5 or $6" dialect: gfm)
              => "<p><span class=\"math inline\">\\(x^2\\)</span> and $5 or $6</p>\n")
       (check (html "H~2~O, x^2^, ~~no~~" dialect: pandoc)
