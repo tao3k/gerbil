@@ -23,6 +23,7 @@ modules expose those operations individually.
 | [`:std/os/fcntl`](os/fcntl.md) | Inspect or change descriptor flags. |
 | [`:std/os/flock`](os/flock.md) | Coordinate access with file locks. |
 | [`:std/os/memory`](os/memory.md) | Work with native memory. |
+| [`:std/os/shared-memory`](os/shared-memory.md) | Share 64-bit cells, changed atomically, among processes. |
 | [`:std/os/socket`](os/socket.md) | Create and operate on sockets. |
 | [`:std/os/sockaddr`](os/sockaddr.md) | Represent native socket addresses. |
 | [`:std/os/sockopt`](os/sockopt.md) | Configure socket options. |

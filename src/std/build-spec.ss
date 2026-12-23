@@ -61,6 +61,7 @@
     (gxc: "os/file" "-cc-options" "-D_LARGEFILE64_SOURCE")
     "os/fcntl"
     "os/flock"
+    "os/shared-memory"
     (gxc: "os/pipe" "-cc-options" "-D _GNU_SOURCE")
     ,@(cond-expand
         (linux '("os/inotify"))
