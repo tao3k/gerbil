@@ -102,7 +102,9 @@
 
 (def (before-default xs)
   (let loop ((xs xs) (r []))
-    (if (or (null? xs) (eq? (car xs) ':=)) (reverse r) (loop (cdr xs) (cons (car xs) r)))))
+    (if (or (null? xs) (eq? (car xs) ':=))
+      (reverse r)
+      (loop (cdr xs) (cons (single-union (car xs)) r)))))
 
 (def (doc-formal kind key f)
   (cond
@@ -204,7 +206,7 @@
     [(slot-ref f 'kind) (slot-ref f 'keyword) (unhygienic (syntax->datum (slot-ref f 'name)))
      (and (pair? c) (map single-union c))]))
 
-;; a union of one type, as (U :box) from a macro, is that type
+;; a union of one type, as (U :box) from a macro, is that type, in a head as in a binding
 (def (single-union x)
   (match x
     (['U t] t)
