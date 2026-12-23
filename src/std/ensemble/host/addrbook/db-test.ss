@@ -22,7 +22,7 @@
           ./interface
           ./codec
           (except-in ./db new-address-book)
-          (only-in :std/ensemble/host/addrbook new-address-book))
+          (only-in :std/ensemble/host/addrbook new-address-book new-client-address-book))
   (export addrbook-db-test)
 
   (def did (normalize-host-did "did:key:u7QG0we2qQbcUezEnguPAkDNCNxlPEH-cLRXWVCYdokueLA"))
@@ -243,6 +243,44 @@
                   (address-book-db-close db)
                   (check-exception (open-address-book-db path (AddressBookLimits maximum-lifetime: 101)) CorruptAddressBook?))
                 (address-book-db-close db))))))
+
+      (test-case "a read-only book reads an existing file and changes nothing"
+        (call-with-temporary-directory "addrbook-ro-"
+          (lambda (dir)
+            (let* ((path (path-expand "book.db" dir))
+                   (missing (path-expand "missing.db" dir))
+                   (db (open-address-book-db path limits)))
+              (address-book-db-static! db did (record #f #f ["static"]))
+              (address-book-db-update-at! db (record) 110)
+              (address-book-db-close db)
+              (let* ((before (file-info path))
+                     (ro (open-address-book-db path limits read-only: #t)))
+                (unwind-protect
+                  (using (ro :- address-book-db)
+                    (check ro.cleanup => #f)
+                    (check (ro.connection.query "PRAGMA journal_mode" []) => ["wal"])
+                    (check (map HostRegistration-issued-at (address-book-db-host-at ro did 110)) => [100 #f])
+                    (check (length (address-book-db-name-at ro "static" 1 #f 110)) => 1)
+                    (check-exception (address-book-db-update-at! ro (record 111 120 ["new"]) 111) true))
+                  (address-book-db-close ro))
+                (let (after (file-info path))
+                  (check (file-info-size after) => (file-info-size before))
+                  (check (time->seconds (file-info-last-modification-time after))
+                         => (time->seconds (file-info-last-modification-time before)))))
+              (check-exception (open-address-book-db missing limits read-only: #t) true)
+              (check (file-exists? missing) => #f)
+              ;; a client reads the profile and writes only its personal book
+              (let (before (file-info path))
+                (using (book (new-client-address-book (path-expand "personal.db" dir) path limits 60)
+                             :- AddressBook)
+                  (unwind-protect
+                    (begin
+                      (check (length (book.host-addresses did)) => 1)
+                      (book.set-static-host-registration! other-did (record #f #f ["mine"] other-did))
+                      (check (length (book.host-addresses other-did)) => 1))
+                    (book.close)))
+                (check (time->seconds (file-info-last-modification-time (file-info path)))
+                       => (time->seconds (file-info-last-modification-time before))))))))
 
       (test-case "static and dynamic routes retain their scopes and order across reopen"
         (call-with-temporary-directory "addrbook-scopes-"

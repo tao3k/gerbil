@@ -23,7 +23,8 @@
         host-registration-semantic=?)
 
 ;; A named console can consult its operator's contacts. Personal matches take
-;; precedence on each lookup. Every write goes to the personal book.
+;; precedence on each lookup. Every write goes to the personal book; the profile book
+;; is opened read-only, and its owner maintains it.
 (defstruct client-address-book
   ((personal : AddressBook)
    (profile  : AddressBook)))
@@ -38,7 +39,7 @@
           (unless (file-exists? profile)
             (raise-bad-argument new-client-address-book "existing profile address book" profile))
           (AddressBook
-           (make-client-address-book personal (new-address-book profile limits cleanup-interval: interval)))))
+           (make-client-address-book personal (new-address-book profile limits read-only: #t)))))
       personal)))
 
 (implement Closer client-address-book

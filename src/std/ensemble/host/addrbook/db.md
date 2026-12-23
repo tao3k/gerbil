@@ -248,11 +248,17 @@ and all supplied-time helpers are absent from the public API and facade.
 ```scheme def
 (def (new-address-book (path   : :string)
                        (limits : AddressBookLimits := (AddressBookLimits))
-                       cleanup-interval: (interval : :real := 60))
+                       cleanup-interval: (interval : :real := 60)
+                       read-only: (read-only? : :boolean := #f))
   => AddressBook)
 ```
 
-Opens or creates a book. Limits default to `AddressBookLimits`; cleanup interval is
+Opens or creates a book. With `read-only: #t` it opens an existing file with
+`SQLITE_OPEN_READONLY`, checks its schema version and required objects, and
+changes nothing: no initialization, no journal or synchronous pragmas, and no
+cleanup worker, so `interval` is unused. Lookups already skip expired
+registrations; writes fail. A missing file raises a bad-argument error and is
+not created. Limits default to `AddressBookLimits`; cleanup interval is
 a finite positive real number of seconds. Public methods use the actual clock.
 See [AddressBook](interface.md#addressbook) for method contracts. Closure is
 idempotent; all subsequent live operations, including `limits`, raise `Closed`.
@@ -262,7 +268,8 @@ idempotent; all subsequent live operations, including `limits`, raise `Closed`.
 ```scheme def
 (def (open-address-book-db (path   : :string)
                            (limits : AddressBookLimits := (AddressBookLimits))
-                           cleanup-interval: (interval : :real := 60))
+                           cleanup-interval: (interval : :real := 60)
+                           read-only: (read-only? : :boolean := #f))
   => address-book-db)
 ```
 

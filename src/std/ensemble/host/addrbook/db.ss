@@ -10,6 +10,8 @@
         :std/db/cache
         :std/db/schema
         :std/db/sqlite
+        (only-in :std/db/sqlite-driver
+                 SQLITE_OPEN_READONLY SQLITE_OPEN_READWRITE SQLITE_OPEN_CREATE)
         :std/iter
         :std/text/include
         ../util
@@ -369,9 +371,14 @@
 
 ;; Opening never reinitializes an existing file or removes caller files. Persisted
 ;; registration content is trusted because mutations occur through this interface.
+;; A read-only book, such as another's profile book that a client consults, opens an
+;; existing file with SQLITE_OPEN_READONLY and checks its schema; it initializes
+;; nothing, leaves the journal mode as it is, and has no cleanup worker. Lookups
+;; already skip expired registrations, so maintenance stays with the book's owner.
 (def (open-address-book-db (path   : :string)
                            (limits : AddressBookLimits := (AddressBookLimits))
-                           cleanup-interval: (interval : :real := 60))
+                           cleanup-interval: (interval : :real := 60)
+                           read-only: (read-only? : :boolean := #f))
   => address-book-db
   (unless (and (fx> (string-length path) 0)
                (not (string-prefix? "file:" path))
@@ -381,7 +388,12 @@
          (memory? (string=? path ":memory:"))
          (path (if memory? path (path-expand path)))
          (exists? (and (not memory?) (file-exists? path))))
-    (using (connection (new-db (sqlite-open path)) :- DB)
+    (when (and read-only? (not exists?))
+      (raise-bad-argument open-address-book-db "existing address book file to read" path))
+    (using (connection (new-db (sqlite-open path (if read-only?
+                                                   SQLITE_OPEN_READONLY
+                                                   (fxior SQLITE_OPEN_READWRITE SQLITE_OPEN_CREATE))))
+                       :- DB)
       (let (self #f)
         (with-catch
          (lambda (e)
@@ -397,7 +409,7 @@
            (when exists?
              (unless (equal? (connection.query sql-version []) [book-schema-version])
                (raise-corrupt-book open-address-book-db "unsupported schema version")))
-           (unless memory?
+           (unless (or memory? read-only?)
              (unless (equal? (connection.query sql-enable-wal []) ["wal"])
                (raise-corrupt-book open-address-book-db "WAL unavailable"))
              (connection.exec! sql-enable-full [])
@@ -419,15 +431,18 @@
                 (raise-corrupt-book open-address-book-db "incomplete schema"))
               (book-floor self)
               (set! self.this (AddressBook self))
-             (set! self.cleanup
-               (spawn-thread (lambda () (address-book-db-cleanup-thread self interval))))
+             (unless read-only?
+               (set! self.cleanup
+                 (spawn-thread (lambda () (address-book-db-cleanup-thread self interval)))))
            self)))))))
 
 (def (new-address-book (path   : :string)
                        (limits : AddressBookLimits := (AddressBookLimits))
-                       cleanup-interval: (interval : :real := 60))
+                       cleanup-interval: (interval : :real := 60)
+                       read-only: (read-only? : :boolean := #f))
   => AddressBook
-  (using (self (open-address-book-db path limits cleanup-interval: interval) :- address-book-db)
+  (using (self (open-address-book-db path limits cleanup-interval: interval read-only: read-only?)
+               :- address-book-db)
     self.this))
 
 (def (address-book-db-limits (self : address-book-db)) => AddressBookLimits

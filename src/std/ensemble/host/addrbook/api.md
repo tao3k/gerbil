@@ -71,7 +71,9 @@ Opens or creates the personal book at `path` with
 as the cleanup interval. When `profile` is `#f`, it returns that book.
 
 When `profile` names a file, it also opens that file as a second book with the
-same limits and interval, and returns an `AddressBook` that combines the two.
+same limits and `read-only: #t`, and returns an `AddressBook` that combines the
+two. The profile book belongs to the operator's own Host, which maintains it,
+so the client neither changes its journal mode nor runs a cleanup worker on it.
 The profile file must already exist; otherwise the procedure closes the
 personal book and raises a bad-argument error. Any failure while opening the
 profile book also closes the personal book before the exception propagates.
