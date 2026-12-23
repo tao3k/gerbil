@@ -73,12 +73,14 @@
             (type "printf 'status=%s\\n' \"$?\"\r")
             (expect master "status=130\r\n")
             (expect master "PROMPT>")
-            (type "sh -c 'echo STOP-READY; exec sleep 60'\r")
+            ;; Block in sh's builtin read rather than exec'ing sleep after printing
+            ;; STOP-READY: on Darwin, XNU can drop SIGTSTP arriving during execve().
+            (type "sh -c 'echo STOP-READY; read _'\r")
             (expect master "\r\nSTOP-READY\r\n")
             (keyboard.write #u8(26))
             (expect master "PROMPT>")
             (type "fg\r")
-            (expect master "sleep 60")
+            (expect master "read _")
             (keyboard.write #u8(3))
             (expect master "PROMPT>")
             (type "echo QUOTE-READY; read x; printf 'quoted=%s\\n' \"$x\"\r")

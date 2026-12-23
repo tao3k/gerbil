@@ -47,5 +47,11 @@
         (let (path (make-u8vector size 0))
           (sockaddr_un-path un path)
           (check path => (make-u8vector size 97)))
+        ;; Reusing the address for a shorter path clears the previous suffix.
+        (sockaddr_un-path-set! un #u8(98))
+        (let (path (make-u8vector size 0))
+          (sockaddr_un-path un path)
+          (check (u8vector-ref path 0) => 98)
+          (check (subu8vector path 1 size) => (make-u8vector (fx1- size) 0)))
         (check-exception (sockaddr_un-path-set! un (make-u8vector (fx1+ size) 97)) true)
         (check-exception (sockaddr_un-path un (make-u8vector (fx1+ size))) true)))))

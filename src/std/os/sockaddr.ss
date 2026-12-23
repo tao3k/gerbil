@@ -3,9 +3,14 @@
 ;;; socket address utilities
 (import ./error)
 (export (except-out #t
-                    %sockaddr_in-port-set! %sockaddr_in-addr %sockaddr_in-addr-set!
-                    %sockaddr_in6-port-set! %sockaddr_in6-addr %sockaddr_in6-addr-set!
-                    %sockaddr_un-path %sockaddr_un-path-set!
+                    %sockaddr_in-port-set! __%sockaddr_in-port-set! @%sockaddr_in-port-set!
+                    %sockaddr_in-addr __%sockaddr_in-addr @%sockaddr_in-addr
+                    %sockaddr_in-addr-set! __%sockaddr_in-addr-set! @%sockaddr_in-addr-set!
+                    %sockaddr_in6-port-set! __%sockaddr_in6-port-set! @%sockaddr_in6-port-set!
+                    %sockaddr_in6-addr __%sockaddr_in6-addr @%sockaddr_in6-addr
+                    %sockaddr_in6-addr-set! __%sockaddr_in6-addr-set! @%sockaddr_in6-addr-set!
+                    %sockaddr_un-path __%sockaddr_un-path @%sockaddr_un-path
+                    %sockaddr_un-path-set! __%sockaddr_un-path-set! @%sockaddr_un-path-set!
                     address-bytes? path-bytes?))
 
 (cond-expand
@@ -34,10 +39,27 @@
   => :fixnum
   "___arg1->sa_family")
 
-(def-C (sockaddr-family-set! (sa     : sockaddr)
-                             (family : :fixnum))
-  => :void
-  "___arg1->sa_family = ___arg2")
+(cond-expand
+ (darwin
+  ;; def-C-union sizes sockaddr for its largest member (sockaddr_un).
+  ;; On Darwin, XNU reads the address length from the syscall argument and
+  ;; validates IPv4/IPv6 lengths against the exact family struct size, so
+  ;; record the family struct size in sa_len for os/socket.ss.
+  (def-C (sockaddr-family-set! (sa     : sockaddr)
+                               (family : :fixnum))
+    => :void
+    "___arg1->sa_family = ___arg2;
+     switch (___arg2) {
+       case AF_INET:  ___arg1->sa_len = sizeof(struct sockaddr_in); break;
+       case AF_INET6: ___arg1->sa_len = sizeof(struct sockaddr_in6); break;
+       case AF_UNIX:  ___arg1->sa_len = sizeof(struct sockaddr_un); break;
+       default:       ___arg1->sa_len = sizeof(struct sockaddr); break;
+     }"))
+ (else
+  (def-C (sockaddr-family-set! (sa     : sockaddr)
+                               (family : :fixnum))
+    => :void
+    "___arg1->sa_family = ___arg2")))
 
 (def-C (sockaddr_in-port (sa : sockaddr_in))
   => :fixnum
@@ -90,7 +112,9 @@
 (def-C (%sockaddr_un-path-set! (sa : sockaddr_un)
                                 (addr : :u8vector))
   => :void
-  "memcpy(&___arg1->sun_path, ___arg2, ___U8VECTORSIZE(___ARG2))"))
+  "{ size_t n = ___U8VECTORSIZE(___ARG2);
+     memcpy(___arg1->sun_path, ___arg2, n);
+     memset(___arg1->sun_path + n, 0, sizeof(___arg1->sun_path) - n); }"))
 
   (,(compilation-target? js)
    ;; one struct for all families; bytes is the IP address, or the path of a unix socket

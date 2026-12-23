@@ -62,7 +62,8 @@
                             ":std/ensemble/agent-test" home socket phase]
                 stderr-redirection: #f]))
     (unwind-protect!
-      (let loop ((deadline (+ (current-time-seconds) 15)))
+      ;; Cold-loading individual .o1 bundles under macOS dyld/AMFI can exceed 15s.
+      (let loop ((deadline (+ (current-time-seconds) (cond-expand (darwin 45) (else 15)))))
         (cond
          ((file-exists? socket) (proc))
          ((time-seconds-before? deadline) (thread-sleep! .05) (loop deadline))

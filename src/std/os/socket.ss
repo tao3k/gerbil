@@ -98,9 +98,11 @@
               (else
                (let (fd (do-syscall (__accept sock.fd sa)
                                     EAGAIN EWOULDBLOCK))
-                 (with-error (__close-fd fd)
-                   (fcntl-setfl! fd O_NONBLOCK)
-                   (fcntl-setfd! fd FD_CLOEXEC))
+                 ;; Nonblocking accept returns a negative errno sentinel on EAGAIN/EWOULDBLOCK.
+                 (unless (fx< fd 0)
+                   (with-error (__close-fd fd)
+                     (fcntl-setfl! fd O_NONBLOCK)
+                     (fcntl-setfd! fd FD_CLOEXEC)))
                  fd)))))
       (if (fx< fd 0)
         fd
@@ -198,6 +200,19 @@
            "<sys/un.h>"
            "<errno.h>")
 
+;; def-C-union sizes sockaddr for its largest member (sockaddr_un).
+;; On Darwin, XNU takes the length from the syscall argument and checks
+;; IPv4/IPv6 lengths against the exact family struct size, so pass sa_len
+;; (set by sockaddr-family-set!) instead of the enclosing union size.
+(C-declare #<<END-C
+#ifdef __APPLE__
+#define GERBIL_SOCKADDR_LEN(sa, obj) ((socklen_t)(sa)->sa_len)
+#else
+#define GERBIL_SOCKADDR_LEN(sa, obj) ((socklen_t)___U8VECTORSIZE(obj))
+#endif
+END-C
+)
+
 (def-C-syscall (__socket (domain :- :fixnum)
                          (type   :- :fixnum)
                          (proto  :- :fixnum))
@@ -209,11 +224,11 @@
 
 (def-C-syscall (__bind (fd   :- :fixnum)
                        (addr :- sockaddr))
-  "bind(___arg1, ___arg2, (socklen_t)___U8VECTORSIZE(___ARG2))")
+  "bind(___arg1, ___arg2, GERBIL_SOCKADDR_LEN(___arg2, ___ARG2))")
 
 (def-C-syscall (__connect (fd   :- :fixnum)
                           (addr :- sockaddr))
-  "connect(___arg1, ___arg2, (socklen_t)___U8VECTORSIZE(___ARG2))")
+  "connect(___arg1, ___arg2, GERBIL_SOCKADDR_LEN(___arg2, ___ARG2))")
 
 (def-C-syscall (__listen (fd      :- :fixnum)
                          (backlog :- :fixnum))
@@ -250,15 +265,38 @@
                          (count   :- :fixnum)
                          (flags   :- :fixnum)
                          (dest    :- sockaddr))
-  "sendto(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, (socklen_t)___U8VECTORSIZE(___ARG6))")
+  "sendto(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, GERBIL_SOCKADDR_LEN(___arg6, ___ARG6))")
 
-(def-C-syscall (__recvfrom (fd      :- :fixnum)
-                           (input   :- :u8vector)
-                           (start   :- :fixnum)
-                           (count   :- :fixnum)
-                           (flags   :- :fixnum)
-                           (src     :- sockaddr))
-  "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG6); recvfrom(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, &len);})")
+(cond-expand
+ (darwin
+  ;; On Darwin, recvfrom(..., count=0, ...) returns 0 with addrlen=0 immediately
+  ;; when the receive buffer is empty instead of EAGAIN. Reading into a 1-byte
+  ;; scratch buffer when count == 0 preserves datagram dequeue, EAGAIN, and peer
+  ;; address reporting without touching the caller buffer.
+  (def-C-syscall (__recvfrom (fd      :- :fixnum)
+                             (input   :- :u8vector)
+                             (start   :- :fixnum)
+                             (count   :- :fixnum)
+                             (flags   :- :fixnum)
+                             (src     :- sockaddr))
+    "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG6); \
+       char _scratch; \
+       ssize_t _r; \
+       if (___arg4 == 0) { \
+         _r = recvfrom(___arg1, &_scratch, 1, ___arg5, ___arg6, &len); \
+         if (_r > 0) _r = 0; \
+       } else { \
+         _r = recvfrom(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, &len); \
+       } \
+       _r;})"))
+ (else
+  (def-C-syscall (__recvfrom (fd      :- :fixnum)
+                             (input   :- :u8vector)
+                             (start   :- :fixnum)
+                             (count   :- :fixnum)
+                             (flags   :- :fixnum)
+                             (src     :- sockaddr))
+    "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG6); recvfrom(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, &len);})")))
 
 (def-C-syscall (__getpeername (fd      :- :fixnum)
                               (sa      :- sockaddr))

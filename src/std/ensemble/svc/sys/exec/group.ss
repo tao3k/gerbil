@@ -5,6 +5,7 @@
         :std/error
         (only-in :std/list/list duplicates)
         :std/log
+        :std/ensemble/svc/util
         :std/ensemble/host/supervisor/interface
         (only-in :std/ensemble/server/config current-server-directory)
         (only-in :std/ensemble/server/interface current-server)
@@ -191,6 +192,7 @@
   (def server (current-server))
   (parent.start-supervisor!
    (SupervisorParams name: group.id config: group.spec.supervisor restart: 'temporary
+                     startup-timeout: default-service-startup-timeout
                      shutdown-timeout: group.spec.supervisor.shutdown-timeout
                      dependencies: dependencies
                      initialize:
@@ -201,6 +203,7 @@
                             (let-values (((params mounts) (replica-params group.spec config home private)))
                               (scope.start!
                                (ActorParams name: slot.name restart: group.spec.restart
+                                            startup-timeout: default-service-startup-timeout
                                             shutdown-timeout: group.spec.supervisor.shutdown-timeout
                                             run: (lambda (ready)
                                                    (parameterize ((current-directory directory)

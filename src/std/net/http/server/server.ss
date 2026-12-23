@@ -276,10 +276,12 @@
   (def (finalize-response! response)
     (try
      (Closer-close response)
+     #t
      (catch (OSError? e)
        (let (errno (OSError-errno e))
-         (unless (or (fx= errno EPIPE)
-                     (fx= errno ECONNRESET))
+         (if (or (fx= errno EPIPE)
+                 (fx= errno ECONNRESET))
+           #f
            (raise e))))))
 
   (let ((reader (open-buffered-reader (sock.reader) self.cfg.request-buffer))
@@ -365,7 +367,8 @@
             (if (and reuse? (is-Delimited? request.body))
               (buffer-detach! request.body)
               (request.body.close))
-            (finalize-response! response)
+            (unless (finalize-response! response)
+              (set! reuse? #f))
             (when access-log
               (log-access! access-log method target proto
                            (or (aget "Host" headers) "")

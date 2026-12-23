@@ -1,7 +1,9 @@
 (import :std/test
         :std/error
+        :std/os/sockaddr
         :std/text/rx
         :std/string/stringer
+        :std/string/utf8
         ./types
         ./parser
         ./stringer
@@ -125,7 +127,19 @@
     (test-case "inet6"
       (test-address<->string "inet6:::1:8080"))
     (test-case "unix"
-      (test-address<->string "unix:/tmp/a/b/c"))
+      (test-address<->string "unix:/tmp/a/b/c")
+      (let* ((limit (sockaddr_un-path-size))
+             (exact-ascii (make-string limit #\a))
+             (over-ascii  (make-string (fx+ limit 1) #\a))
+             ;; "é" encodes to 2 UTF-8 bytes so byte length > character count.
+             (exact-utf8  (string-append (make-string (fx- limit 2) #\a) "é"))
+             (over-utf8   (string-append (make-string (fx- limit 1) #\a) "é")))
+        (check (string-utf8-length exact-utf8) => limit)
+        (check (string-utf8-length over-utf8) => (fx+ limit 1))
+        (check (UnixAddress-path (UnixAddress exact-ascii)) => exact-ascii)
+        (check (UnixAddress-path (UnixAddress exact-utf8)) => exact-utf8)
+        (check-exception (UnixAddress over-ascii) contract-violation-error?)
+        (check-exception (UnixAddress over-utf8) contract-violation-error?)))
     (test-case "dns"
       (test-address<->string "dns:localhost:8080")
       (test-address<->string "dns:www.google.com:80"))))

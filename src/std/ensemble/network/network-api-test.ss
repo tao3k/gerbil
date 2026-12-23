@@ -355,7 +355,12 @@
                (unwind-protect
                  (using (ctx-b (open-capability-context ":memory:" store) :- CapabilityContext)
                    (unwind-protect
-                     (let (dir (make-temporary-file-name "network-api-"))
+                     (let (dir (parameterize ((current-temporary-directory
+                                              (if (and (eq? mode 'unix)
+                                                       (> (string-length (current-temporary-directory)) 32))
+                                                "/tmp"
+                                                (current-temporary-directory))))
+                                (make-temporary-file-name "net-")))
                        (unwind-protect
                          (begin
                            (create-directory dir)

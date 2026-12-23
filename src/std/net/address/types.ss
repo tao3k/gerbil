@@ -1,7 +1,8 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; network address types
-(import :std/string/utf8)
+(import :std/string/utf8
+        (only-in :std/os/sockaddr sockaddr_un-path-size))
 (export #t)
 
 ;; address base type
@@ -82,7 +83,7 @@
 
 (defrule (unix-path? o)
   (and (string? o)
-       (fx<= 0 (string-utf8-length o) 108)))
+       (fx<= 0 (string-utf8-length o) (sockaddr_un-path-size))))
 
 (defmethod {:init! IP4Address}
   (lambda (self (addr :~ ip4-u8vector? :- :u8vector))

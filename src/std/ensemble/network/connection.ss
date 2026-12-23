@@ -1558,32 +1558,37 @@
 
 ;; Only this owner attaches a newly accepted IO; no public raw registration after
 ;; startup and no inference of OPEN order from accepted-object insertion order.
-;; Return #f for terminal/expired admission observed under the actual stream locks;
-;; the caller cancels locally AFTER releasing them. Connection expiry still raises.
+;; Return 'ok on registration success (including already registered), or a
+;; rejection reason symbol ('cancelled, 'closed, 'timeout) observed under the
+;; stream locks; the caller cancels locally AFTER releasing them. Connection
+;; expiry still raises.
 (def (connection-opening-register! (entry : ConnectionOpening))
-  => :boolean
-  (or entry.registered?
-      (using ((p entry.owner.parent :- ConnectionParent) (io entry.io :- StreamIO))
-        (with-stream-io-lock io.input-mx
-          (with-stream-io-lock io.output-mx
-            (with-stream-io-lock p.wake.mx
-              (connection-parent-check-live! p)
-              (and (not entry.cancelled?) (not io.state.aborted?)
-                   (< (current-time-seconds) entry.deadline)
-                   (< (current-time-seconds) io.expire)
-                   (begin
-                     (when (and entry.linked? (not entry.renewal))
-                       (set! entry.renewal
-                         (RenewalScope id: entry.id coordinator?: (fx= entry.direction DIRECTION-OUT)
-                                       automatic?: #t seed: entry.auth desired: p.expire
-                                       ;; OPEN already offered credentials for this horizon.
-                                       ;; A shorter selection gets its own renewal timer.
-                                       attempted-target: (if (< io.expire entry.preferred) entry.preferred 0))))
-                     (connection-scheduler-register! p.scheduler entry.id io)
-                     (set! io.wake p.wake)
-                     (set! entry.registered? #t)
-                     (stream-wake-signal-locked! p.wake #t)
-                     #t))))))))
+  => :symbol
+  (if entry.registered?
+    'ok
+    (using ((p entry.owner.parent :- ConnectionParent) (io entry.io :- StreamIO))
+      (with-stream-io-lock io.input-mx
+        (with-stream-io-lock io.output-mx
+          (with-stream-io-lock p.wake.mx
+            (connection-parent-check-live! p)
+            (let (now (current-time-seconds))
+              (cond
+               (entry.cancelled? 'cancelled)
+               (io.state.aborted? 'closed)
+               ((or (>= now entry.deadline) (>= now io.expire)) 'timeout)
+               (else
+                (when (and entry.linked? (not entry.renewal))
+                  (set! entry.renewal
+                    (RenewalScope id: entry.id coordinator?: (fx= entry.direction DIRECTION-OUT)
+                                  automatic?: #t seed: entry.auth desired: p.expire
+                                  ;; OPEN already offered credentials for this horizon.
+                                  ;; A shorter selection gets its own renewal timer.
+                                  attempted-target: (if (< io.expire entry.preferred) entry.preferred 0))))
+                (connection-scheduler-register! p.scheduler entry.id io)
+                (set! io.wake p.wake)
+                (set! entry.registered? #t)
+                (stream-wake-signal-locked! p.wake #t)
+                'ok)))))))))
 
 ;; Selection is parent-serialized and precedes IO. ACCEPT selection may enable
 ;; receive dispatch because the peer can reply before local write release; the
@@ -1618,14 +1623,24 @@
                      (set! entry.phase 'sent)
                      #t))))
               ((fx= work.type frame-open-accept)
-               (if (connection-opening-register! entry)
-                 (begin (set! entry.phase 'accept-sent) #t)
-                 (begin
-                   (connection-opening-cancel! entry
-                                               (connection-opening-timeout entry 'connection-opening-select!
-                                                                           "Stream admission expired before acceptance")
-                                               reason-timeout #t)
-                   #f)))
+               (case (connection-opening-register! entry)
+                 ((ok)
+                  (set! entry.phase 'accept-sent)
+                  #t)
+                 ((closed)
+                  (connection-opening-cancel! entry
+                                              (network-rejection-error 'connection-opening-select!
+                                                                       "Stream closed before acceptance"
+                                                                       reason-closed)
+                                              reason-closed #t)
+                  #f)
+                 ((timeout)
+                  (connection-opening-cancel! entry
+                                              (connection-opening-timeout entry 'connection-opening-select!
+                                                                          "Stream admission expired before acceptance")
+                                              reason-timeout #t)
+                  #f)
+                 (else #f)))
               (else #t)))))))
 
 (def (connection-opening-released! (work : ConnectionWork))
@@ -1723,15 +1738,23 @@
                                                                        (##vector-ref fields 1))
                                                     token.expire self.config.stream-input-timeout
                                                     self.config.stream-output-timeout))
-                           (if (connection-opening-register! entry)
-                             (begin
-                               (set! entry.phase 'accepted)
-                               (set! entry.accepted? #t)
-                               (condition-variable-broadcast! entry.cv))
-                             (connection-opening-cancel! entry
-                                                         (connection-opening-timeout entry 'connection-dispatch-opening!
-                                                                                     "Stream admission expired before acceptance")
-                                                         reason-timeout #t))))))
+                           (case (connection-opening-register! entry)
+                             ((ok)
+                              (set! entry.phase 'accepted)
+                              (set! entry.accepted? #t)
+                              (condition-variable-broadcast! entry.cv))
+                             ((closed)
+                              (connection-opening-cancel! entry
+                                                          (network-rejection-error 'connection-dispatch-opening!
+                                                                                   "Stream closed before acceptance"
+                                                                                   reason-closed)
+                                                          reason-closed #t))
+                             ((timeout)
+                              (connection-opening-cancel! entry
+                                                          (connection-opening-timeout entry 'connection-dispatch-opening!
+                                                                                      "Stream admission expired before acceptance")
+                                                          reason-timeout #t))
+                             (else (void)))))))
                    #t)
                   ((not entry.registered?)
                    (raise-io-error connection-dispatch-opening! "Stream data/control before acceptance" type id))

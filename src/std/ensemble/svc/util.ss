@@ -5,12 +5,18 @@
         :std/actor
         :std/sync/threads
         :std/sync/completion)
-(export join-worker!
+(export default-service-startup-timeout
+        join-worker!
         join-workers!
         prune-workers!
         with-service-reply
         with-service-error
         request-source-host)
+
+;; Cold-loading individual .o1 modules under Darwin dyld/AMFI takes longer than
+;; on Linux when launching supervised service and replica subprocesses.
+(def default-service-startup-timeout
+  (cond-expand (darwin 60) (else 10)))
 
 ;; Join an owned worker without letting its failure take down the controller.
 ;; Accept the caller's logging macro so its logger, level, and message survive.

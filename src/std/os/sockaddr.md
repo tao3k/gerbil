@@ -118,8 +118,9 @@ have no accessors.
 
 Layout of the native `struct sockaddr_un` socket address. `sockaddr_un-path`
 copies as many bytes of `sun_path` as `addr` holds, and
-`sockaddr_un-path-set!` copies all of `addr` into `sun_path`. No terminating
-NUL is added, so set the path on a zero-filled address. `path-bytes?` accepts
+`sockaddr_un-path-set!` copies all of `addr` into `sun_path` and clears any
+remaining bytes in the native field. A full-width path has no trailing NUL.
+`path-bytes?` accepts
 a `u8vector` of at most `(sockaddr_un-path-size)` bytes: the size of
 `sun_path`, 108 on Linux and 104 on macOS and the BSDs. On the js target it
 is 108, the limit of a [`UnixAddress`](../net/address.md) path.
