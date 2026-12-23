@@ -152,7 +152,7 @@ Emit the digits of an integer in the selected radix and accumulate the byte coun
 #### BufferedWriter-write-ampersand
 
 ```scheme def
-(def (BufferedWriter-write-ampersand writer))
+(def (BufferedWriter-write-ampersand (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII ampersand and return the byte count.
@@ -160,7 +160,7 @@ Write one ASCII ampersand and return the byte count.
 #### BufferedWriter-write-backslash
 
 ```scheme def
-(def (BufferedWriter-write-backslash writer))
+(def (BufferedWriter-write-backslash (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII backslash and return the byte count.
@@ -168,7 +168,7 @@ Write one ASCII backslash and return the byte count.
 #### BufferedWriter-write-bang
 
 ```scheme def
-(def (BufferedWriter-write-bang writer))
+(def (BufferedWriter-write-bang (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII exclamation mark and return the byte count.
@@ -176,7 +176,7 @@ Write one ASCII exclamation mark and return the byte count.
 #### BufferedWriter-write-colon
 
 ```scheme def
-(def (BufferedWriter-write-colon writer))
+(def (BufferedWriter-write-colon (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII colon and return the byte count.
@@ -184,7 +184,7 @@ Write one ASCII colon and return the byte count.
 #### BufferedWriter-write-coma
 
 ```scheme def
-(def (BufferedWriter-write-coma writer))
+(def (BufferedWriter-write-coma (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII comma and return the byte count.
@@ -192,7 +192,7 @@ Write one ASCII comma and return the byte count.
 #### BufferedWriter-write-dot
 
 ```scheme def
-(def (BufferedWriter-write-dot writer))
+(def (BufferedWriter-write-dot (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII period and return the byte count.
@@ -200,7 +200,7 @@ Write one ASCII period and return the byte count.
 #### BufferedWriter-write-equal
 
 ```scheme def
-(def (BufferedWriter-write-equal writer))
+(def (BufferedWriter-write-equal (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII equals sign and return the byte count.
@@ -208,7 +208,7 @@ Write one ASCII equals sign and return the byte count.
 #### BufferedWriter-write-fixnum-binary
 
 ```scheme def
-(def (BufferedWriter-write-fixnum-binary writer (int : :fixnum)))
+(def (BufferedWriter-write-fixnum-binary (writer : BufferedWriter) (int : :fixnum)) => :fixnum)
 ```
 
 Write the integer in binary notation.
@@ -216,7 +216,7 @@ Write the integer in binary notation.
 #### BufferedWriter-write-fixnum-decimal
 
 ```scheme def
-(def (BufferedWriter-write-fixnum-decimal writer (int : :fixnum)))
+(def (BufferedWriter-write-fixnum-decimal (writer : BufferedWriter) (int : :fixnum)) => :fixnum)
 ```
 
 Write the integer in decimal notation.
@@ -224,7 +224,7 @@ Write the integer in decimal notation.
 #### BufferedWriter-write-fixnum-HEX
 
 ```scheme def
-(def (BufferedWriter-write-fixnum-HEX writer (int : :fixnum)))
+(def (BufferedWriter-write-fixnum-HEX (writer : BufferedWriter) (int : :fixnum)) => :fixnum)
 ```
 
 Write the integer in hexadecimal with uppercase letters notation.
@@ -232,7 +232,7 @@ Write the integer in hexadecimal with uppercase letters notation.
 #### BufferedWriter-write-fixnum-hex {#bufferedwriter-write-fixnum-hex-binding}
 
 ```scheme def
-(def (BufferedWriter-write-fixnum-hex writer (int : :fixnum)))
+(def (BufferedWriter-write-fixnum-hex (writer : BufferedWriter) (int : :fixnum)) => :fixnum)
 ```
 
 Write the integer in hexadecimal with lowercase letters notation.
@@ -240,7 +240,7 @@ Write the integer in hexadecimal with lowercase letters notation.
 #### BufferedWriter-write-fixnum-octal
 
 ```scheme def
-(def (BufferedWriter-write-fixnum-octal writer (int : :fixnum)))
+(def (BufferedWriter-write-fixnum-octal (writer : BufferedWriter) (int : :fixnum)) => :fixnum)
 ```
 
 Write the integer in octal notation.
@@ -248,7 +248,7 @@ Write the integer in octal notation.
 #### BufferedWriter-write-interned-keyword
 
 ```scheme def
-(def (BufferedWriter-write-interned-keyword writer (key : :keyword)))
+(def (BufferedWriter-write-interned-keyword (writer : BufferedWriter) (key : :keyword)) => :fixnum)
 ```
 
 Write the keyword name as UTF-8 without quoting. Reuse the cached spelling for
@@ -257,7 +257,7 @@ this interned name.
 #### BufferedWriter-write-interned-keyword/quote
 
 ```scheme def
-(def (BufferedWriter-write-interned-keyword/quote writer (key : :keyword)))
+(def (BufferedWriter-write-interned-keyword/quote (writer : BufferedWriter) (key : :keyword)) => :fixnum)
 ```
 
 Write the keyword name, quoting it when required by the reader and appending a
@@ -266,7 +266,7 @@ colon. Reuse the cached spelling for this interned name.
 #### BufferedWriter-write-interned-symbol
 
 ```scheme def
-(def (BufferedWriter-write-interned-symbol writer (sym : :symbol)))
+(def (BufferedWriter-write-interned-symbol (writer : BufferedWriter) (sym : :symbol)) => :fixnum)
 ```
 
 Write the symbol name as UTF-8 without quoting. Reuse the cached spelling for this
@@ -275,7 +275,7 @@ interned name.
 #### BufferedWriter-write-interned-symbol/quote
 
 ```scheme def
-(def (BufferedWriter-write-interned-symbol/quote writer (sym : :symbol)))
+(def (BufferedWriter-write-interned-symbol/quote (writer : BufferedWriter) (sym : :symbol)) => :fixnum)
 ```
 
 Write the symbol name, quoting it when required by the reader. Reuse the cached
@@ -284,7 +284,7 @@ spelling for this interned name.
 #### BufferedWriter-write-interned-symbol/string
 
 ```scheme def
-(def (BufferedWriter-write-interned-symbol/string writer (sym : :symbol)))
+(def (BufferedWriter-write-interned-symbol/string (writer : BufferedWriter) (sym : :symbol)) => :fixnum)
 ```
 
 Write the symbol name with special characters escaped and no surrounding
@@ -293,7 +293,7 @@ delimiters. Reuse the cached spelling for this interned name.
 #### BufferedWriter-write-keyword/quote
 
 ```scheme def
-(def (BufferedWriter-write-keyword/quote writer (key : :keyword)))
+(def (BufferedWriter-write-keyword/quote (writer : BufferedWriter) (key : :keyword)) => :fixnum)
 ```
 
 Write the keyword name, quoting it when required by the reader and appending a
@@ -302,7 +302,7 @@ colon. Interned names use the representation cache.
 #### BufferedWriter-write-keyword/raw
 
 ```scheme def
-(def (BufferedWriter-write-keyword/raw writer (key : :keyword)))
+(def (BufferedWriter-write-keyword/raw (writer : BufferedWriter) (key : :keyword)) => :fixnum)
 ```
 
 Write the keyword name as UTF-8 without quoting. Interned names use the
@@ -311,7 +311,7 @@ representation cache.
 #### BufferedWriter-write-lbrace
 
 ```scheme def
-(def (BufferedWriter-write-lbrace writer))
+(def (BufferedWriter-write-lbrace (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII opening brace and return the byte count.
@@ -319,7 +319,7 @@ Write one ASCII opening brace and return the byte count.
 #### BufferedWriter-write-lbracket
 
 ```scheme def
-(def (BufferedWriter-write-lbracket writer))
+(def (BufferedWriter-write-lbracket (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII opening square bracket and return the byte count.
@@ -327,7 +327,7 @@ Write one ASCII opening square bracket and return the byte count.
 #### BufferedWriter-write-lparen
 
 ```scheme def
-(def (BufferedWriter-write-lparen writer))
+(def (BufferedWriter-write-lparen (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII opening parenthesis and return the byte count.
@@ -335,7 +335,7 @@ Write one ASCII opening parenthesis and return the byte count.
 #### BufferedWriter-write-minus
 
 ```scheme def
-(def (BufferedWriter-write-minus writer))
+(def (BufferedWriter-write-minus (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII minus sign and return the byte count.
@@ -343,7 +343,7 @@ Write one ASCII minus sign and return the byte count.
 #### BufferedWriter-write-newline
 
 ```scheme def
-(def (BufferedWriter-write-newline writer))
+(def (BufferedWriter-write-newline (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII newline and return the byte count.
@@ -351,7 +351,7 @@ Write one ASCII newline and return the byte count.
 #### BufferedWriter-write-pipe
 
 ```scheme def
-(def (BufferedWriter-write-pipe writer))
+(def (BufferedWriter-write-pipe (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII vertical bar and return the byte count.
@@ -359,7 +359,7 @@ Write one ASCII vertical bar and return the byte count.
 #### BufferedWriter-write-plus
 
 ```scheme def
-(def (BufferedWriter-write-plus writer))
+(def (BufferedWriter-write-plus (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII plus sign and return the byte count.
@@ -367,7 +367,7 @@ Write one ASCII plus sign and return the byte count.
 #### BufferedWriter-write-quote
 
 ```scheme def
-(def (BufferedWriter-write-quote writer))
+(def (BufferedWriter-write-quote (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII single quote and return the byte count.
@@ -375,7 +375,7 @@ Write one ASCII single quote and return the byte count.
 #### BufferedWriter-write-raw-keyword
 
 ```scheme def
-(def (BufferedWriter-write-raw-keyword writer (key : :keyword)))
+(def (BufferedWriter-write-raw-keyword (writer : BufferedWriter) (key : :keyword)) => :fixnum)
 ```
 
 Write the keyword name as UTF-8 without quoting directly from the name string.
@@ -383,7 +383,7 @@ Write the keyword name as UTF-8 without quoting directly from the name string.
 #### BufferedWriter-write-raw-keyword/quote
 
 ```scheme def
-(def (BufferedWriter-write-raw-keyword/quote writer (key : :keyword)))
+(def (BufferedWriter-write-raw-keyword/quote (writer : BufferedWriter) (key : :keyword)) => :fixnum)
 ```
 
 Write the keyword name, quoting it when required by the reader and appending a
@@ -392,7 +392,7 @@ colon directly from the name string.
 #### BufferedWriter-write-raw-symbol
 
 ```scheme def
-(def (BufferedWriter-write-raw-symbol writer (sym : :symbol)))
+(def (BufferedWriter-write-raw-symbol (writer : BufferedWriter) (sym : :symbol)) => :fixnum)
 ```
 
 Write the symbol name as UTF-8 without quoting directly from the name string.
@@ -400,7 +400,7 @@ Write the symbol name as UTF-8 without quoting directly from the name string.
 #### BufferedWriter-write-raw-symbol/quote
 
 ```scheme def
-(def (BufferedWriter-write-raw-symbol/quote writer (sym : :symbol)))
+(def (BufferedWriter-write-raw-symbol/quote (writer : BufferedWriter) (sym : :symbol)) => :fixnum)
 ```
 
 Write the symbol name, quoting it when required by the reader directly from the
@@ -409,7 +409,7 @@ name string.
 #### BufferedWriter-write-raw-symbol/string
 
 ```scheme def
-(def (BufferedWriter-write-raw-symbol/string writer (sym : :symbol)))
+(def (BufferedWriter-write-raw-symbol/string (writer : BufferedWriter) (sym : :symbol)) => :fixnum)
 ```
 
 Write the symbol name with special characters escaped and no surrounding
@@ -418,7 +418,7 @@ delimiters directly from the name string.
 #### BufferedWriter-write-rbrace
 
 ```scheme def
-(def (BufferedWriter-write-rbrace writer))
+(def (BufferedWriter-write-rbrace (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII closing brace and return the byte count.
@@ -426,7 +426,7 @@ Write one ASCII closing brace and return the byte count.
 #### BufferedWriter-write-rbracket
 
 ```scheme def
-(def (BufferedWriter-write-rbracket writer))
+(def (BufferedWriter-write-rbracket (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII closing square bracket and return the byte count.
@@ -434,7 +434,7 @@ Write one ASCII closing square bracket and return the byte count.
 #### BufferedWriter-write-rparen
 
 ```scheme def
-(def (BufferedWriter-write-rparen writer))
+(def (BufferedWriter-write-rparen (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII closing parenthesis and return the byte count.
@@ -442,7 +442,7 @@ Write one ASCII closing parenthesis and return the byte count.
 #### BufferedWriter-write-sharp
 
 ```scheme def
-(def (BufferedWriter-write-sharp writer))
+(def (BufferedWriter-write-sharp (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII number sign and return the byte count.
@@ -450,7 +450,7 @@ Write one ASCII number sign and return the byte count.
 #### BufferedWriter-write-slash
 
 ```scheme def
-(def (BufferedWriter-write-slash writer))
+(def (BufferedWriter-write-slash (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII forward slash and return the byte count.
@@ -458,7 +458,7 @@ Write one ASCII forward slash and return the byte count.
 #### BufferedWriter-write-space
 
 ```scheme def
-(def (BufferedWriter-write-space writer))
+(def (BufferedWriter-write-space (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII space and return the byte count.
@@ -466,7 +466,7 @@ Write one ASCII space and return the byte count.
 #### BufferedWriter-write-spaces
 
 ```scheme def
-(def (BufferedWriter-write-spaces writer (count : :fixnum)))
+(def (BufferedWriter-write-spaces (writer : BufferedWriter) (count : :fixnum)) => :fixnum)
 ```
 
 Pad the output with the requested number of spaces.
@@ -474,7 +474,7 @@ Pad the output with the requested number of spaces.
 #### BufferedWriter-write-squote
 
 ```scheme def
-(def (BufferedWriter-write-squote writer))
+(def (BufferedWriter-write-squote (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII double quote and return the byte count.
@@ -482,7 +482,7 @@ Write one ASCII double quote and return the byte count.
 #### BufferedWriter-write-string/escape
 
 ```scheme def
-(def (BufferedWriter-write-string/escape writer (str : :string) (escape : :procedure)))
+(def (BufferedWriter-write-string/escape (writer : BufferedWriter) (str : :string) (escape : :procedure)) => :fixnum)
 ```
 
 Ask `escape` to handle each ASCII code. A false result writes the character
@@ -492,7 +492,7 @@ Non-ASCII characters are encoded as UTF-8.
 #### BufferedWriter-write-string/quote
 
 ```scheme def
-(def (BufferedWriter-write-string/quote writer (str : :string)))
+(def (BufferedWriter-write-string/quote (writer : BufferedWriter) (str : :string)) => :fixnum)
 ```
 
 Surround the string with double quotes and escape special characters inside it.
@@ -500,7 +500,7 @@ Surround the string with double quotes and escape special characters inside it.
 #### BufferedWriter-write-symbol/quote
 
 ```scheme def
-(def (BufferedWriter-write-symbol/quote writer (sym : :symbol)))
+(def (BufferedWriter-write-symbol/quote (writer : BufferedWriter) (sym : :symbol)) => :fixnum)
 ```
 
 Write the symbol name, quoting it when required by the reader. Interned names use
@@ -509,7 +509,7 @@ the representation cache.
 #### BufferedWriter-write-symbol/raw
 
 ```scheme def
-(def (BufferedWriter-write-symbol/raw writer (sym : :symbol)))
+(def (BufferedWriter-write-symbol/raw (writer : BufferedWriter) (sym : :symbol)) => :fixnum)
 ```
 
 Write the symbol name as UTF-8 without quoting. Interned names use the
@@ -518,7 +518,7 @@ representation cache.
 #### BufferedWriter-write-symbol/string
 
 ```scheme def
-(def (BufferedWriter-write-symbol/string writer (sym : :symbol)))
+(def (BufferedWriter-write-symbol/string (writer : BufferedWriter) (sym : :symbol)) => :fixnum)
 ```
 
 Write the symbol name with special characters escaped and no surrounding
@@ -527,7 +527,7 @@ delimiters. Interned names use the representation cache.
 #### BufferedWriter-write-zero
 
 ```scheme def
-(def (BufferedWriter-write-zero writer))
+(def (BufferedWriter-write-zero (writer : BufferedWriter)) => :fixnum)
 ```
 
 Write one ASCII digit zero and return the byte count.
@@ -535,7 +535,7 @@ Write one ASCII digit zero and return the byte count.
 #### BufferedWriter-write-zeros
 
 ```scheme def
-(def (BufferedWriter-write-zeros writer (count : :fixnum)))
+(def (BufferedWriter-write-zeros (writer : BufferedWriter) (count : :fixnum)) => :fixnum)
 ```
 
 Pad the output with the requested number of zero digits.

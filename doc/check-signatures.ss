@@ -12,7 +12,9 @@
 ;;;   MISMATCH     the head and the binding differ
 ;;;   UNTYPED      the head has contracts or a result, but the binding has no type
 ;;;   NOT-EXPORTED the module doesn't export the name
-;;;   SYNTAX       the name is syntax, but the head is a def
+;;;   SYNTAX       the name is syntax, but the head is a def. A macro whose reference
+;;;                expands to a procedure, as an interface method's does, is checked
+;;;                as that procedure
 ;;;   UNREAD       the block doesn't read
 ;;;   MALFORMED    a procedure head that doesn't parse, such as one with a dangling keyword
 ;;;   ERROR        a page that doesn't exist, or whose module fails to import
@@ -167,6 +169,9 @@
   (cond
    ((import-binding? b) (binding-signature (import-binding-e b)))
    ((alias-binding? b) (binding-signature (resolve-identifier (alias-binding-e b))))
+   ((syntax-binding? b)
+    (let (p (macro-procedure b))
+      (if p (binding-signature p) 'syntax)))
    ((not (runtime-binding? b)) 'syntax)
    (else
     (let (t (runtime-binding-type b))
@@ -175,11 +180,20 @@
        ((eq? (type-name t) 'quantified-type-info)
         (cons (map (lambda (p) (syntax->datum (car p))) (slot-ref t 'bindings))
               (map binding-arm (slot-ref (slot-ref t 'signature) 'arms))))
-       ((memq (type-name t) '(lambda-type-info fn-type-info))
+       ((memq (type-name t) '(lambda-type-info fn-type-info interface-method-type-info))
         (cons [] (map binding-arm (slot-ref t 'arms))))
        (else 'other))))))
 
 (def (type-name obj) (##type-name (##structure-type obj)))
+;; the procedure that a macro stands for when it is a value, as an interface method or
+;; a binding of :std/values does, or #f: a reference expands to an identifier of it
+(def (macro-procedure b)
+  (let (id (with-catch (lambda (e) #f)
+             (lambda ()
+               (core-apply-expander (syntax-binding-e b) (datum->syntax #f (binding-id b))))))
+    (and (identifier? id)
+         (let (p (resolve-identifier id))
+           (and (runtime-binding? p) p)))))
 
 (def (binding-arm arm)
   [(map binding-formal (slot-ref arm 'formals))
@@ -188,7 +202,13 @@
 (def (binding-formal f)
   (let (c (let (c (slot-ref f 'contract)) (and c (syntax->datum c))))
     [(slot-ref f 'kind) (slot-ref f 'keyword) (unhygienic (syntax->datum (slot-ref f 'name)))
-     (and (pair? c) c)]))
+     (and (pair? c) (map single-union c))]))
+
+;; a union of one type, as (U :box) from a macro, is that type
+(def (single-union x)
+  (match x
+    (['U t] t)
+    (else x)))
 
 ;; a formal that a macro introduced has a name like $reader3202, for reader
 (def (unhygienic name)

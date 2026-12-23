@@ -186,7 +186,7 @@ to `max-bits`. This path uses the public operations of the supplied reader.
 #### BufferedReader-peek-char-utf8
 
 ```scheme def
-(def (BufferedReader-peek-char-utf8 reader))
+(def (BufferedReader-peek-char-utf8 (reader : BufferedReader)))
 ```
 
 Decode the next UTF-8 character without consuming its bytes, returning end of file
@@ -195,7 +195,7 @@ if there is no input.
 #### BufferedReader-read-char-utf8
 
 ```scheme def
-(def (BufferedReader-read-char-utf8 reader))
+(def (BufferedReader-read-char-utf8 (reader : BufferedReader)))
 ```
 
 Consume one UTF-8 character or return the end-of-file object.
@@ -203,7 +203,7 @@ Consume one UTF-8 character or return the end-of-file object.
 #### BufferedReader-read-char-utf8! {#bufferedreader-read-char-utf8-mutator}
 
 ```scheme def
-(def (BufferedReader-read-char-utf8! reader))
+(def (BufferedReader-read-char-utf8! (reader : BufferedReader)))
 ```
 
 Read a UTF-8 character and raise a premature end-of-input error at EOF.
@@ -211,7 +211,7 @@ Read a UTF-8 character and raise a premature end-of-input error at EOF.
 #### BufferedReader-read-f32
 
 ```scheme def
-(def (BufferedReader-read-f32 reader)
+(def (BufferedReader-read-f32 (reader : BufferedReader))
   => :flonum)
 ```
 
@@ -220,7 +220,7 @@ Read a 32-bit floating-point number in native byte order.
 #### BufferedReader-read-f64
 
 ```scheme def
-(def (BufferedReader-read-f64 reader)
+(def (BufferedReader-read-f64 (reader : BufferedReader))
   => :flonum)
 ```
 
@@ -229,7 +229,7 @@ Read a 64-bit floating-point number in native byte order.
 #### BufferedReader-read-line-utf8
 
 ```scheme def
-(def (BufferedReader-read-line-utf8 reader
+(def (BufferedReader-read-line-utf8 (reader : BufferedReader)
                                (sep          #\newline : :t)
                                (include-sep? #f        : :boolean)
                                (max-chars    0         : :fixnum)))
@@ -242,7 +242,7 @@ the string. Set `include-sep?` to retain the separator or give a positive
 #### BufferedReader-read-s16
 
 ```scheme def
-(def (BufferedReader-read-s16 reader)
+(def (BufferedReader-read-s16 (reader : BufferedReader))
   => :fixnum)
 ```
 
@@ -251,7 +251,7 @@ Read a 16-bit signed two's-complement integer in big-endian order.
 #### BufferedReader-read-s32
 
 ```scheme def
-(def (BufferedReader-read-s32 reader)
+(def (BufferedReader-read-s32 (reader : BufferedReader))
   => :integer)
 ```
 
@@ -260,7 +260,7 @@ Read a 32-bit signed two's-complement integer in big-endian order.
 #### BufferedReader-read-s64
 
 ```scheme def
-(def (BufferedReader-read-s64 reader)
+(def (BufferedReader-read-s64 (reader : BufferedReader))
   => :integer)
 ```
 
@@ -269,7 +269,7 @@ Read a 64-bit signed two's-complement integer in big-endian order.
 #### BufferedReader-read-s8
 
 ```scheme def
-(def (BufferedReader-read-s8 reader)
+(def (BufferedReader-read-s8 (reader : BufferedReader))
   => :fixnum)
 ```
 
@@ -278,7 +278,7 @@ Read a 8-bit signed two's-complement integer.
 #### BufferedReader-read-sint
 
 ```scheme def
-(def (BufferedReader-read-sint reader (len :~ signed-byte-width? :- :fixnum))
+(def (BufferedReader-read-sint (reader : BufferedReader) (len :~ signed-byte-width? :- :fixnum))
   => :integer)
 ```
 
@@ -287,7 +287,7 @@ Decode a big-endian two's-complement integer of the given byte width.
 #### BufferedReader-read-string-utf8
 
 ```scheme def
-(def (BufferedReader-read-string-utf8 reader
+(def (BufferedReader-read-string-utf8 (reader : BufferedReader)
                                  (str   : :string)
                                  (start 0
                                         :~ (in-range? 0 (string-length str))
@@ -309,7 +309,7 @@ EOF before `need` characters raises a premature end-of-input error.
 #### BufferedReader-read-string-utf8-bytes
 
 ```scheme def
-(def (BufferedReader-read-string-utf8-bytes reader
+(def (BufferedReader-read-string-utf8-bytes (reader : BufferedReader)
                                       (byte-count :~ nonnegative-fixnum? :- :fixnum))
   => :string)
 ```
@@ -320,7 +320,7 @@ becomes a replacement character. Missing bytes raise an input error.
 #### BufferedReader-read-u16
 
 ```scheme def
-(def (BufferedReader-read-u16 reader)
+(def (BufferedReader-read-u16 (reader : BufferedReader))
   => :fixnum)
 ```
 
@@ -329,7 +329,7 @@ Read a 16-bit unsigned integer in big-endian order.
 #### BufferedReader-read-u32
 
 ```scheme def
-(def (BufferedReader-read-u32 reader)
+(def (BufferedReader-read-u32 (reader : BufferedReader))
   => :integer)
 ```
 
@@ -338,7 +338,7 @@ Read a 32-bit unsigned integer in big-endian order.
 #### BufferedReader-read-u64
 
 ```scheme def
-(def (BufferedReader-read-u64 reader)
+(def (BufferedReader-read-u64 (reader : BufferedReader))
   => :integer)
 ```
 
@@ -347,7 +347,7 @@ Read a 64-bit unsigned integer in big-endian order.
 #### BufferedReader-read-u8!
 
 ```scheme def
-(def (BufferedReader-read-u8! reader)
+(def (BufferedReader-read-u8! (reader : BufferedReader))
   => :fixnum)
 ```
 
@@ -356,7 +356,7 @@ Read one byte and raise a premature end-of-input error at EOF.
 #### BufferedReader-read-uint
 
 ```scheme def
-(def (BufferedReader-read-uint reader (len : :fixnum))
+(def (BufferedReader-read-uint (reader : BufferedReader) (len : :fixnum))
   => :integer)
 ```
 
@@ -365,7 +365,7 @@ Read exactly `len` bytes as a big-endian unsigned integer.
 #### BufferedReader-read-varint
 
 ```scheme def
-(def (BufferedReader-read-varint reader (max-bits 64 : :fixnum))
+(def (BufferedReader-read-varint (reader : BufferedReader) (max-bits 64 : :fixnum))
   => :integer)
 ```
 
@@ -375,7 +375,7 @@ its sign.
 #### BufferedReader-read-varuint
 
 ```scheme def
-(def (BufferedReader-read-varuint reader (max-bits 64 : :fixnum))
+(def (BufferedReader-read-varuint (reader : BufferedReader) (max-bits 64 : :fixnum))
   => :integer)
 ```
 

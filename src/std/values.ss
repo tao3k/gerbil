@@ -25,7 +25,7 @@
 (defrules nth-value% ()
   ((_ n form) (with ((values . x) form) (list-ref x n)))
   ((_ . _) (syntax-error "Bad syntax; nth-value expects two arguments"))
-  (_ nth-value_))
+  (_ nth-value))
 (def (nth-value n vals) (nth-value% n vals))
 
 (defrules values->vector% ()

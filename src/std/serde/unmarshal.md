@@ -171,7 +171,7 @@ Construct the tag dispatch table for binary input.
 #### BufferedReader-deserialize
 
 ```scheme def
-(def (BufferedReader-deserialize reader (env : UnmarshalEnv)))
+(def (BufferedReader-deserialize (reader : BufferedReader) (env : UnmarshalEnv)))
 ```
 
 Decode one value from the reader and complete reference resolution and validation.

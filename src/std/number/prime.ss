@@ -11,7 +11,7 @@
 ;; 2. Miller-Rabin probabilistic primality test, and deterministic variants
 ;; https://en.wikipedia.org/wiki/Miller%E2%80%93Rabin_primality_test
 
-(export (except-out #t next-prime-above/wheel))
+(export (except-out #t next-prime-above/wheel %nth-prime))
 
 (import
   :std/iter
@@ -66,13 +66,13 @@
             (modulo (fx+ position increment) (vector-length wheel)))))
 
 ;; Given an integer `n`, return the `n`th prime number, starting with prime number 2 at index 1
-(def nth-prime
-  (let (lookup
-        (memoize-recursive-sequence
-         (lambda (n) (next-prime-above/wheel (nth-prime (1- n))))
-         cache: primes))
-    (lambda ((n :~ nonnegative-fixnum? :- :fixnum)) => :integer
-      (: (lookup n) :integer))))
+(def %nth-prime
+  (memoize-recursive-sequence
+   (lambda (n) (next-prime-above/wheel (nth-prime (1- n))))
+   cache: primes))
+
+(def (nth-prime (n :~ nonnegative-fixnum? :- :fixnum)) => :integer
+  (: (%nth-prime n) :integer))
 
 ;; sieve: 1 if the number is prime, 0 if composite. Must be initialized to 1 beyond the fill-pointer.
 ;; To save half the space, we only store a bitmask for odd numbers, so

@@ -156,7 +156,7 @@ writer.
 #### BufferedWriter-write-char-utf8
 
 ```scheme def
-(def (BufferedWriter-write-char-utf8 writer (char : :char)))
+(def (BufferedWriter-write-char-utf8 (writer : BufferedWriter) (char : :char)) => :fixnum)
 ```
 
 Encode one character and write its UTF-8 bytes.
@@ -164,7 +164,7 @@ Encode one character and write its UTF-8 bytes.
 #### BufferedWriter-write-f32
 
 ```scheme def
-(def (BufferedWriter-write-f32 writer (float  : :flonum)))
+(def (BufferedWriter-write-f32 (writer : BufferedWriter) (float  : :flonum)) => :fixnum)
 ```
 
 Write a 32-bit floating-point number in native byte order.
@@ -172,7 +172,7 @@ Write a 32-bit floating-point number in native byte order.
 #### BufferedWriter-write-f64
 
 ```scheme def
-(def (BufferedWriter-write-f64 writer (float  : :flonum)))
+(def (BufferedWriter-write-f64 (writer : BufferedWriter) (float  : :flonum)) => :fixnum)
 ```
 
 Write a 64-bit floating-point number in native byte order.
@@ -180,7 +180,7 @@ Write a 64-bit floating-point number in native byte order.
 #### BufferedWriter-write-line-utf8
 
 ```scheme def
-(def (BufferedWriter-write-line-utf8 writer (str : :string) (separator #\newline : :t)))
+(def (BufferedWriter-write-line-utf8 (writer : BufferedWriter) (str : :string) (separator #\newline : :t)) => :fixnum)
 ```
 
 Write the string as UTF-8 followed by the requested separator, a newline by
@@ -189,7 +189,7 @@ default.
 #### BufferedWriter-write-s16
 
 ```scheme def
-(def (BufferedWriter-write-s16 writer (int  : :fixnum)))
+(def (BufferedWriter-write-s16 (writer : BufferedWriter) (int  : :fixnum)) => :fixnum)
 ```
 
 Write a 16-bit signed two's-complement integer in big-endian order.
@@ -197,7 +197,7 @@ Write a 16-bit signed two's-complement integer in big-endian order.
 #### BufferedWriter-write-s32
 
 ```scheme def
-(def (BufferedWriter-write-s32 writer (int  : :integer)))
+(def (BufferedWriter-write-s32 (writer : BufferedWriter) (int  : :integer)) => :fixnum)
 ```
 
 Write a 32-bit signed two's-complement integer in big-endian order.
@@ -205,7 +205,7 @@ Write a 32-bit signed two's-complement integer in big-endian order.
 #### BufferedWriter-write-s64
 
 ```scheme def
-(def (BufferedWriter-write-s64 writer (int  : :integer)))
+(def (BufferedWriter-write-s64 (writer : BufferedWriter) (int  : :integer)) => :fixnum)
 ```
 
 Write a 64-bit signed two's-complement integer in big-endian order.
@@ -213,7 +213,7 @@ Write a 64-bit signed two's-complement integer in big-endian order.
 #### BufferedWriter-write-s8
 
 ```scheme def
-(def (BufferedWriter-write-s8 writer (int : :fixnum)))
+(def (BufferedWriter-write-s8 (writer : BufferedWriter) (int : :fixnum)) => :fixnum)
 ```
 
 Write a 8-bit signed two's-complement integer.
@@ -221,8 +221,9 @@ Write a 8-bit signed two's-complement integer.
 #### BufferedWriter-write-sint
 
 ```scheme def
-(def (BufferedWriter-write-sint writer (int : :integer)
-                           (len :~ signed-byte-width? :- :fixnum)))
+(def (BufferedWriter-write-sint (writer : BufferedWriter) (int : :integer)
+                           (len :~ signed-byte-width? :- :fixnum))
+  => :fixnum)
 ```
 
 Write the two's-complement representation in the specified number of bytes, most
@@ -231,14 +232,15 @@ significant first.
 #### BufferedWriter-write-string-utf8
 
 ```scheme def
-(def (BufferedWriter-write-string-utf8 writer
+(def (BufferedWriter-write-string-utf8 (writer : BufferedWriter)
                                   (str   : :string)
                                   (start 0
                                          :~ (in-range-inclusive? 0 (string-length str))
                                          :- :fixnum)
                                   (end   (string-length str)
                                          :~ (in-range-inclusive? start (string-length str))
-                                         : :fixnum)))
+                                         : :fixnum))
+  => :fixnum)
 ```
 
 Encode the selected substring and write the resulting UTF-8 bytes.
@@ -246,7 +248,7 @@ Encode the selected substring and write the resulting UTF-8 bytes.
 #### BufferedWriter-write-u16
 
 ```scheme def
-(def (BufferedWriter-write-u16 writer (uint : :fixnum)))
+(def (BufferedWriter-write-u16 (writer : BufferedWriter) (uint : :fixnum)) => :fixnum)
 ```
 
 Write a 16-bit unsigned integer in big-endian order.
@@ -254,7 +256,7 @@ Write a 16-bit unsigned integer in big-endian order.
 #### BufferedWriter-write-u32
 
 ```scheme def
-(def (BufferedWriter-write-u32 writer (uint : :integer)))
+(def (BufferedWriter-write-u32 (writer : BufferedWriter) (uint : :integer)) => :fixnum)
 ```
 
 Write a 32-bit unsigned integer in big-endian order.
@@ -262,7 +264,7 @@ Write a 32-bit unsigned integer in big-endian order.
 #### BufferedWriter-write-u64
 
 ```scheme def
-(def (BufferedWriter-write-u64 writer (int  : :integer)))
+(def (BufferedWriter-write-u64 (writer : BufferedWriter) (int  : :integer)) => :fixnum)
 ```
 
 Write a 64-bit unsigned integer in big-endian order.
@@ -270,7 +272,7 @@ Write a 64-bit unsigned integer in big-endian order.
 #### BufferedWriter-write-uint
 
 ```scheme def
-(def (BufferedWriter-write-uint writer (uint : :integer) (len : :fixnum)))
+(def (BufferedWriter-write-uint (writer : BufferedWriter) (uint : :integer) (len : :fixnum)) => :fixnum)
 ```
 
 Write an unsigned integer in `len` bytes, most significant byte first.
@@ -278,7 +280,7 @@ Write an unsigned integer in `len` bytes, most significant byte first.
 #### BufferedWriter-write-varint
 
 ```scheme def
-(def (BufferedWriter-write-varint writer (int : :integer) (max-bits 64 : :fixnum)))
+(def (BufferedWriter-write-varint (writer : BufferedWriter) (int : :integer) (max-bits 64 : :fixnum)) => :fixnum)
 ```
 
 Map signed integers to alternating even and odd unsigned values and write the
@@ -287,7 +289,7 @@ result as a variable-length integer.
 #### BufferedWriter-write-varuint
 
 ```scheme def
-(def (BufferedWriter-write-varuint writer (uint : :integer) (max-bits 64 : :fixnum)))
+(def (BufferedWriter-write-varuint (writer : BufferedWriter) (uint : :integer) (max-bits 64 : :fixnum)) => :fixnum)
 ```
 
 Emit seven-bit groups, least significant first, setting the continuation bit on

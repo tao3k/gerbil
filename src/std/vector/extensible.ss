@@ -189,7 +189,7 @@
   (##u8vector-set! e.u8vector i x)
   (void))
 
-(def ExtensibleU8Vector-ref-set! ExtensibleU8Vector-set!)
+(defalias ExtensibleU8Vector-ref-set! ExtensibleU8Vector-set!)
 
 (def (ExtensibleU8Vector-extend! (e : ExtensibleU8Vector)
                                  (ll :~ nonnegative-fixnum? :- :fixnum)
@@ -266,7 +266,7 @@
     (##u8vector-set! b ii (if (fxzero? x) (fxand y (fxnot bit)) (fxior y bit)))
     (void)))
 
-(def ExtensibleBitVector-ref-set! ExtensibleBitVector-set!)
+(defalias ExtensibleBitVector-ref-set! ExtensibleBitVector-set!)
 
 (def (ExtensibleBitVector-extend! (e : ExtensibleBitVector)
                                   (ll :~ nonnegative-fixnum?)

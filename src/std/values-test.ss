@@ -17,6 +17,7 @@
       (check (nth-value 5 (f)) => 6)
       (check (call-with-values f first-value) => 1)
       (check (call-with-values f second-value) => 2)
+      (check (map nth-value [0 0] [7 9]) => [7 9])
       (check (first-value 42) => 42)
       (check-exception (first-value (values)) true)
       (check-exception (second-value 3) true)

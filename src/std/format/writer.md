@@ -103,7 +103,7 @@ the C target.
 #### BufferedWriter-format-float
 
 ```scheme def
-(def (BufferedWriter-format-float writer (num : :flonum) flags width precision (flonum-repr :- :fixnum)))
+(def (BufferedWriter-format-float (writer : BufferedWriter) (num : :flonum) flags width precision (flonum-repr :- :fixnum)) => :fixnum)
 ```
 
 Format a floating-point value and send its representation to the buffered output.

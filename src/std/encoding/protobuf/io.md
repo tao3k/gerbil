@@ -60,7 +60,7 @@ See also [Protocol Buffers](../protobuf.md).
 #### BufferedReader-read-boolean
 
 ```scheme def
-(def (BufferedReader-read-boolean buf))
+(def (BufferedReader-read-boolean (buf : BufferedReader)))
 ```
 
 Read one byte and return `#f` for zero and `#t` for any nonzero byte.
@@ -68,7 +68,7 @@ Read one byte and return `#f` for zero and `#t` for any nonzero byte.
 #### BufferedReader-read-delimited
 
 ```scheme def
-(def (BufferedReader-read-delimited buf (read-e : :procedure)))
+(def (BufferedReader-read-delimited (buf : BufferedReader) (read-e : :procedure)))
 ```
 
 Read the length and call the decoder with a reader bounded to that many bytes.
@@ -77,7 +77,7 @@ Skip any bytes left in the field before returning the result.
 #### BufferedReader-read-delimited-string
 
 ```scheme def
-(def (BufferedReader-read-delimited-string buf))
+(def (BufferedReader-read-delimited-string (buf : BufferedReader)))
 ```
 
 Read a UTF-8 string prefixed with its byte length.
@@ -85,7 +85,7 @@ Read a UTF-8 string prefixed with its byte length.
 #### BufferedReader-read-delimited-u8vector
 
 ```scheme def
-(def (BufferedReader-read-delimited-u8vector buf))
+(def (BufferedReader-read-delimited-u8vector (buf : BufferedReader)))
 ```
 
 Read a byte vector prefixed with its length.
@@ -93,7 +93,7 @@ Read a byte vector prefixed with its length.
 #### BufferedReader-read-double
 
 ```scheme def
-(def (BufferedReader-read-double buf))
+(def (BufferedReader-read-double (buf : BufferedReader)))
 ```
 
 Read a 64-bit floating-point field.
@@ -101,7 +101,7 @@ Read a 64-bit floating-point field.
 #### BufferedReader-read-field
 
 ```scheme def
-(def (BufferedReader-read-field buf))
+(def (BufferedReader-read-field (buf : BufferedReader)))
 ```
 
 Read a field header and return the field number and wire tag as two values.
@@ -109,7 +109,7 @@ Read a field header and return the field number and wire tag as two values.
 #### BufferedReader-read-fixed32
 
 ```scheme def
-(def (BufferedReader-read-fixed32 buf))
+(def (BufferedReader-read-fixed32 (buf : BufferedReader)))
 ```
 
 Read a 32-bit unsigned integer in little-endian byte order.
@@ -117,7 +117,7 @@ Read a 32-bit unsigned integer in little-endian byte order.
 #### BufferedReader-read-fixed64
 
 ```scheme def
-(def (BufferedReader-read-fixed64 buf))
+(def (BufferedReader-read-fixed64 (buf : BufferedReader)))
 ```
 
 Read a 64-bit unsigned integer in little-endian byte order.
@@ -125,7 +125,7 @@ Read a 64-bit unsigned integer in little-endian byte order.
 #### BufferedReader-read-float
 
 ```scheme def
-(def (BufferedReader-read-float buf))
+(def (BufferedReader-read-float (buf : BufferedReader)))
 ```
 
 Read a 32-bit floating-point field.
@@ -133,7 +133,7 @@ Read a 32-bit floating-point field.
 #### BufferedReader-read-key-value-pair
 
 ```scheme def
-(def (BufferedReader-read-key-value-pair buf read-key-e read-value-e))
+(def (BufferedReader-read-key-value-pair (buf : BufferedReader) read-key-e read-value-e))
 ```
 
 Read a length-prefixed map entry and return a pair containing the decoded key and
@@ -142,7 +142,7 @@ value. A missing field contributes `#f`.
 #### BufferedReader-read-packed
 
 ```scheme def
-(def (BufferedReader-read-packed buf read-e))
+(def (BufferedReader-read-packed (buf : BufferedReader) read-e))
 ```
 
 Read a length-delimited sequence of elements and return them as a list in wire
@@ -151,7 +151,7 @@ order.
 #### BufferedReader-read-sfixed32
 
 ```scheme def
-(def (BufferedReader-read-sfixed32 buf))
+(def (BufferedReader-read-sfixed32 (buf : BufferedReader)))
 ```
 
 Read a 32-bit signed integer in little-endian byte order.
@@ -159,7 +159,7 @@ Read a 32-bit signed integer in little-endian byte order.
 #### BufferedReader-read-sfixed64
 
 ```scheme def
-(def (BufferedReader-read-sfixed64 buf))
+(def (BufferedReader-read-sfixed64 (buf : BufferedReader)))
 ```
 
 Read a 64-bit signed integer in little-endian byte order.
@@ -167,7 +167,7 @@ Read a 64-bit signed integer in little-endian byte order.
 #### BufferedReader-read-varint*
 
 ```scheme def
-(def (BufferedReader-read-varint* buf))
+(def (BufferedReader-read-varint* (buf : BufferedReader)))
 ```
 
 Read a signed integer using the 64-bit two's-complement varint representation.
@@ -175,7 +175,7 @@ Read a signed integer using the 64-bit two's-complement varint representation.
 #### BufferedReader-read-varint-zigzag*
 
 ```scheme def
-(def (BufferedReader-read-varint-zigzag* buf))
+(def (BufferedReader-read-varint-zigzag* (buf : BufferedReader)))
 ```
 
 Read a signed integer using zigzag mapping and variable-length encoding.
@@ -183,7 +183,7 @@ Read a signed integer using zigzag mapping and variable-length encoding.
 #### BufferedReader-skip-unknown
 
 ```scheme def
-(def (BufferedReader-skip-unknown buf tag))
+(def (BufferedReader-skip-unknown (buf : BufferedReader) tag))
 ```
 
 Skip the payload of an unrecognized field according to its wire tag.
@@ -191,7 +191,7 @@ Skip the payload of an unrecognized field according to its wire tag.
 #### BufferedReader-skip-varint
 
 ```scheme def
-(def (BufferedReader-skip-varint buf))
+(def (BufferedReader-skip-varint (buf : BufferedReader)))
 ```
 
 Discard bytes through the first byte with a clear continuation bit.
@@ -199,7 +199,7 @@ Discard bytes through the first byte with a clear continuation bit.
 #### BufferedWriter-write-boolean
 
 ```scheme def
-(def (BufferedWriter-write-boolean buf x))
+(def (BufferedWriter-write-boolean (buf : BufferedWriter) x) => :fixnum)
 ```
 
 Encode false as a zero byte and true as a one byte.
@@ -207,7 +207,7 @@ Encode false as a zero byte and true as a one byte.
 #### BufferedWriter-write-delimited
 
 ```scheme def
-(def (BufferedWriter-write-delimited buf obj (write-e : :procedure)))
+(def (BufferedWriter-write-delimited (buf : BufferedWriter) obj (write-e : :procedure)) => :fixnum)
 ```
 
 Write a length-prefixed payload using the supplied procedure for its contents.
@@ -215,7 +215,7 @@ Write a length-prefixed payload using the supplied procedure for its contents.
 #### BufferedWriter-write-delimited-string
 
 ```scheme def
-(def (BufferedWriter-write-delimited-string buf (str : :string)))
+(def (BufferedWriter-write-delimited-string (buf : BufferedWriter) (str : :string)) => :fixnum)
 ```
 
 Write a UTF-8 string prefixed with its byte length.
@@ -223,7 +223,7 @@ Write a UTF-8 string prefixed with its byte length.
 #### BufferedWriter-write-delimited-u8vector
 
 ```scheme def
-(def (BufferedWriter-write-delimited-u8vector buf (bytes : :u8vector)))
+(def (BufferedWriter-write-delimited-u8vector (buf : BufferedWriter) (bytes : :u8vector)) => :fixnum)
 ```
 
 Write a byte vector prefixed with its length.
@@ -231,7 +231,7 @@ Write a byte vector prefixed with its length.
 #### BufferedWriter-write-double
 
 ```scheme def
-(def (BufferedWriter-write-double buf x))
+(def (BufferedWriter-write-double (buf : BufferedWriter) x) => :fixnum)
 ```
 
 Write a 64-bit floating-point field.
@@ -239,7 +239,7 @@ Write a 64-bit floating-point field.
 #### BufferedWriter-write-field
 
 ```scheme def
-(def (BufferedWriter-write-field buf x tag))
+(def (BufferedWriter-write-field (buf : BufferedWriter) x tag) => :fixnum)
 ```
 
 Write a field header by combining the field number and wire tag into a single
@@ -248,7 +248,7 @@ varint.
 #### BufferedWriter-write-fixed32
 
 ```scheme def
-(def (BufferedWriter-write-fixed32 buf x))
+(def (BufferedWriter-write-fixed32 (buf : BufferedWriter) x) => :fixnum)
 ```
 
 Write a 32-bit unsigned integer in little-endian byte order.
@@ -256,7 +256,7 @@ Write a 32-bit unsigned integer in little-endian byte order.
 #### BufferedWriter-write-fixed64
 
 ```scheme def
-(def (BufferedWriter-write-fixed64 buf x))
+(def (BufferedWriter-write-fixed64 (buf : BufferedWriter) x) => :fixnum)
 ```
 
 Write a 64-bit unsigned integer in little-endian byte order.
@@ -264,7 +264,7 @@ Write a 64-bit unsigned integer in little-endian byte order.
 #### BufferedWriter-write-float
 
 ```scheme def
-(def (BufferedWriter-write-float buf x))
+(def (BufferedWriter-write-float (buf : BufferedWriter) x) => :fixnum)
 ```
 
 Write a 32-bit floating-point field.
@@ -272,7 +272,7 @@ Write a 32-bit floating-point field.
 #### BufferedWriter-write-key-value-pair
 
 ```scheme def
-(def (BufferedWriter-write-key-value-pair buf k v ktag write-key-e vtag write-value-e))
+(def (BufferedWriter-write-key-value-pair (buf : BufferedWriter) k v ktag write-key-e vtag write-value-e) => :fixnum)
 ```
 
 Write one map entry using the key and value codecs.
@@ -280,7 +280,7 @@ Write one map entry using the key and value codecs.
 #### BufferedWriter-write-packed
 
 ```scheme def
-(def (BufferedWriter-write-packed buf xs write-e))
+(def (BufferedWriter-write-packed (buf : BufferedWriter) xs write-e) => :fixnum)
 ```
 
 Write a list of elements in a single length-prefixed field using the supplied
@@ -289,7 +289,7 @@ element writer.
 #### BufferedWriter-write-sfixed32
 
 ```scheme def
-(def (BufferedWriter-write-sfixed32 buf x))
+(def (BufferedWriter-write-sfixed32 (buf : BufferedWriter) x) => :fixnum)
 ```
 
 Write a 32-bit signed integer in little-endian byte order.
@@ -297,7 +297,7 @@ Write a 32-bit signed integer in little-endian byte order.
 #### BufferedWriter-write-sfixed64
 
 ```scheme def
-(def (BufferedWriter-write-sfixed64 buf x))
+(def (BufferedWriter-write-sfixed64 (buf : BufferedWriter) x) => :fixnum)
 ```
 
 Write a 64-bit signed integer in little-endian byte order.
@@ -305,7 +305,7 @@ Write a 64-bit signed integer in little-endian byte order.
 #### BufferedWriter-write-varint*
 
 ```scheme def
-(def (BufferedWriter-write-varint* buf x))
+(def (BufferedWriter-write-varint* (buf : BufferedWriter) x) => :fixnum)
 ```
 
 Write a signed integer using the 64-bit two's-complement varint representation.
@@ -313,7 +313,7 @@ Write a signed integer using the 64-bit two's-complement varint representation.
 #### BufferedWriter-write-varint-zigzag*
 
 ```scheme def
-(def (BufferedWriter-write-varint-zigzag* buf x))
+(def (BufferedWriter-write-varint-zigzag* (buf : BufferedWriter) x) => :fixnum)
 ```
 
 Write a signed integer using zigzag mapping and variable-length encoding.

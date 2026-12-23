@@ -12,6 +12,12 @@
   '(("doc/testdata/match/src/std/log/level.md" 0 "OK 1,")
     ("doc/testdata/mismatch/src/std/log/level.md" 1 "level.md:3: MISMATCH user-log-level")
     ("doc/testdata/malformed/src/std/log/level.md" 1 "level.md:5: MALFORMED user-log-level" "OK 1,")
+    ("doc/testdata/method/src/std/encoding/json/io.md" 0 "OK 1,")
+    ("doc/testdata/method-mismatch/src/std/encoding/json/io.md" 1
+     "io.md:3: MISMATCH BufferedWriter-write-json"
+     "binding: (BufferedWriter-write-json (writer : BufferedWriter) obj (ctx : JSONWriteContext)) => :fixnum")
+    ("doc/testdata/union/src/std/serde/serialize.md" 0 "OK 1,")
+    ("doc/testdata/syntax/src/std/misc/ports.md" 0 "ports.md:3: SYNTAX with-output")
     ("doc/testdata/overview/src/std/struct.md" 0 "SKIPPED 1,")
     ("doc/testdata/no-such-page.md" 1 "no-such-page.md:0: ERROR" "no such page")))
 

@@ -130,7 +130,7 @@ Emit vector elements in order with the current format's delimiters.
 #### BufferedWriter-serialize
 
 ```scheme def
-(def (BufferedWriter-serialize writer obj (ctx : WriteContext)))
+(def (BufferedWriter-serialize (writer : BufferedWriter) obj (ctx : WriteContext)) => :fixnum)
 ```
 
 Dispatch to the object's writer using the supplied context and return the byte
@@ -139,7 +139,7 @@ count.
 #### BufferedWriter-write-boolean
 
 ```scheme def
-(def (BufferedWriter-write-boolean writer (bool : :boolean) (ctx : WriteContext)))
+(def (BufferedWriter-write-boolean (writer : BufferedWriter) (bool : :boolean) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write the format's true or false representation.
@@ -147,7 +147,7 @@ Write the format's true or false representation.
 #### BufferedWriter-write-box
 
 ```scheme def
-(def (BufferedWriter-write-box writer (v : :box) (ctx : WriteContext)))
+(def (BufferedWriter-write-box (writer : BufferedWriter) (v : :box) (ctx : WriteContext)) => :fixnum)
 ```
 
 Emit a box and recursively serialize its contents.
@@ -155,7 +155,7 @@ Emit a box and recursively serialize its contents.
 #### BufferedWriter-write-builtin-object
 
 ```scheme def
-(def (BufferedWriter-write-builtin-object writer (obj : :builtin) (ctx : WriteContext)))
+(def (BufferedWriter-write-builtin-object (writer : BufferedWriter) (obj : :builtin) (ctx : WriteContext)) => :fixnum)
 ```
 
 Emit a builtin object's class within the format's object delimiters.
@@ -163,7 +163,7 @@ Emit a builtin object's class within the format's object delimiters.
 #### BufferedWriter-write-char
 
 ```scheme def
-(def (BufferedWriter-write-char writer (char : :char) (ctx : WriteContext)))
+(def (BufferedWriter-write-char (writer : BufferedWriter) (char : :char) (ctx : WriteContext)) => :fixnum)
 ```
 
 Encode one character using the current format.
@@ -171,7 +171,7 @@ Encode one character using the current format.
 #### BufferedWriter-write-class
 
 ```scheme def
-(def (BufferedWriter-write-class writer (klass : :class) (ctx : WriteContext)))
+(def (BufferedWriter-write-class (writer : BufferedWriter) (klass : :class) (ctx : WriteContext)) => :fixnum)
 ```
 
 Emit the identity used to look up this class during reconstruction.
@@ -179,7 +179,7 @@ Emit the identity used to look up this class during reconstruction.
 #### BufferedWriter-write-cpxnum
 
 ```scheme def
-(def (BufferedWriter-write-cpxnum writer (num : :cpxnum) (ctx : WriteContext)))
+(def (BufferedWriter-write-cpxnum (writer : BufferedWriter) (num : :cpxnum) (ctx : WriteContext)) => :fixnum)
 ```
 
 Serialize the real and imaginary parts of a complex number.
@@ -187,7 +187,7 @@ Serialize the real and imaginary parts of a complex number.
 #### BufferedWriter-write-f32vector
 
 ```scheme def
-(def (BufferedWriter-write-f32vector writer (v : :f32vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-f32vector (writer : BufferedWriter) (v : :f32vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a packed vector of 32-bit floating-point values.
@@ -195,7 +195,7 @@ Write a packed vector of 32-bit floating-point values.
 #### BufferedWriter-write-f64vector
 
 ```scheme def
-(def (BufferedWriter-write-f64vector writer (v : :f64vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-f64vector (writer : BufferedWriter) (v : :f64vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a packed vector of 64-bit floating-point values.
@@ -203,7 +203,7 @@ Write a packed vector of 64-bit floating-point values.
 #### BufferedWriter-write-field
 
 ```scheme def
-(def (BufferedWriter-write-field writer (slot : :symbol) (obj : :t) (ctx : WriteContext)))
+(def (BufferedWriter-write-field (writer : BufferedWriter) (slot : :symbol) (obj : :t) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a named field and recursively serialize its value.
@@ -211,7 +211,7 @@ Write a named field and recursively serialize its value.
 #### BufferedWriter-write-flonum
 
 ```scheme def
-(def (BufferedWriter-write-flonum writer (num : :flonum) (ctx : WriteContext)))
+(def (BufferedWriter-write-flonum (writer : BufferedWriter) (num : :flonum) (ctx : WriteContext)) => :fixnum)
 ```
 
 Encode a floating-point number in the current format.
@@ -219,7 +219,7 @@ Encode a floating-point number in the current format.
 #### BufferedWriter-write-foreign
 
 ```scheme def
-(def (BufferedWriter-write-foreign writer (obj : :foreign) (ctx : WriteContext)))
+(def (BufferedWriter-write-foreign (writer : BufferedWriter) (obj : :foreign) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write identifying information about a foreign object, including its tags.
@@ -227,7 +227,7 @@ Write identifying information about a foreign object, including its tags.
 #### BufferedWriter-write-hash-table
 
 ```scheme def
-(def (BufferedWriter-write-hash-table writer (ht : Table::template) (ctx : WriteContext)))
+(def (BufferedWriter-write-hash-table (writer : BufferedWriter) (ht : Table::template) (ctx : WriteContext)) => :fixnum)
 ```
 
 Serialize a table's entries using the format's table representation.
@@ -235,7 +235,7 @@ Serialize a table's entries using the format's table representation.
 #### BufferedWriter-write-integer
 
 ```scheme def
-(def (BufferedWriter-write-integer writer (int : :integer) (ctx : WriteContext)))
+(def (BufferedWriter-write-integer (writer : BufferedWriter) (int : :integer) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write an exact integer subject to the format's integer width limit.
@@ -243,7 +243,7 @@ Write an exact integer subject to the format's integer width limit.
 #### BufferedWriter-write-interface-instance
 
 ```scheme def
-(def (BufferedWriter-write-interface-instance writer (inst : interface-instance) (ctx : WriteContext)))
+(def (BufferedWriter-write-interface-instance (writer : BufferedWriter) (inst : interface-instance) (ctx : WriteContext)) => :fixnum)
 ```
 
 Serialize an interface wrapper, taking shared references into account.
@@ -251,7 +251,7 @@ Serialize an interface wrapper, taking shared references into account.
 #### BufferedWriter-write-interface-instance-raw
 
 ```scheme def
-(def (BufferedWriter-write-interface-instance-raw writer (inst : interface-instance) (ctx : WriteContext)))
+(def (BufferedWriter-write-interface-instance-raw (writer : BufferedWriter) (inst : interface-instance) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write the concrete interface type and the wrapped object as its `object` field.
@@ -259,7 +259,7 @@ Write the concrete interface type and the wrapped object as its `object` field.
 #### BufferedWriter-write-keyword
 
 ```scheme def
-(def (BufferedWriter-write-keyword writer (sym : :keyword) (ctx : WriteContext)))
+(def (BufferedWriter-write-keyword (writer : BufferedWriter) (sym : :keyword) (ctx : WriteContext)) => :fixnum)
 ```
 
 Emit the name using the format's keyword representation.
@@ -267,7 +267,7 @@ Emit the name using the format's keyword representation.
 #### BufferedWriter-write-list
 
 ```scheme def
-(def (BufferedWriter-write-list writer (lst : (U :pair :null)) (ctx : WriteContext)))
+(def (BufferedWriter-write-list (writer : BufferedWriter) (lst : (U :pair :null)) (ctx : WriteContext)) => :fixnum)
 ```
 
 Traverse list elements, handling a dotted tail or shared suffix through the
@@ -276,7 +276,7 @@ current context.
 #### BufferedWriter-write-object
 
 ```scheme def
-(def (BufferedWriter-write-object writer (obj : :object) (ctx : WriteContext)))
+(def (BufferedWriter-write-object (writer : BufferedWriter) (obj : :object) (ctx : WriteContext)) => :fixnum)
 ```
 
 Serialize an instance using its class and the graph's reference information.
@@ -284,7 +284,7 @@ Serialize an instance using its class and the graph's reference information.
 #### BufferedWriter-write-object-raw
 
 ```scheme def
-(def (BufferedWriter-write-object-raw writer obj (klass : :class) (ctx : WriteContext)))
+(def (BufferedWriter-write-object-raw (writer : BufferedWriter) obj (klass : :class) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write an object's type and slots directly inside object delimiters.
@@ -292,7 +292,7 @@ Write an object's type and slots directly inside object delimiters.
 #### BufferedWriter-write-object-slots
 
 ```scheme def
-(def (BufferedWriter-write-object-slots writer obj (klass : :class) (ctx : WriteContext)))
+(def (BufferedWriter-write-object-slots (writer : BufferedWriter) obj (klass : :class) (ctx : WriteContext)) => :fixnum)
 ```
 
 Visit and emit the fields selected by the class for serialization.
@@ -300,7 +300,7 @@ Visit and emit the fields selected by the class for serialization.
 #### BufferedWriter-write-object-type
 
 ```scheme def
-(def (BufferedWriter-write-object-type writer (klass : :class) (ctx : WriteContext)))
+(def (BufferedWriter-write-object-type (writer : BufferedWriter) (klass : :class) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write the class identifier that precedes the fields of a serialized instance.
@@ -308,7 +308,7 @@ Write the class identifier that precedes the fields of a serialized instance.
 #### BufferedWriter-write-procedure
 
 ```scheme def
-(def (BufferedWriter-write-procedure writer (proc : :procedure) (ctx : WriteContext)))
+(def (BufferedWriter-write-procedure (writer : BufferedWriter) (proc : :procedure) (ctx : WriteContext)) => :fixnum)
 ```
 
 Emit identifying information for a procedure, including its name when available.
@@ -316,7 +316,7 @@ Emit identifying information for a procedure, including its name when available.
 #### BufferedWriter-write-promise
 
 ```scheme def
-(def (BufferedWriter-write-promise writer (v : :promise) (ctx : WriteContext)))
+(def (BufferedWriter-write-promise (writer : BufferedWriter) (v : :promise) (ctx : WriteContext)) => :fixnum)
 ```
 
 Force the promise and serialize the resulting value. This can run the delayed
@@ -325,7 +325,7 @@ computation.
 #### BufferedWriter-write-ratnum
 
 ```scheme def
-(def (BufferedWriter-write-ratnum writer (num : :ratnum) (ctx : WriteContext)))
+(def (BufferedWriter-write-ratnum (writer : BufferedWriter) (num : :ratnum) (ctx : WriteContext)) => :fixnum)
 ```
 
 Serialize an exact rational using its numerator and denominator.
@@ -333,7 +333,7 @@ Serialize an exact rational using its numerator and denominator.
 #### BufferedWriter-write-s16vector
 
 ```scheme def
-(def (BufferedWriter-write-s16vector writer (v : :s16vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-s16vector (writer : BufferedWriter) (v : :s16vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a packed vector of 16-bit signed integers.
@@ -341,7 +341,7 @@ Write a packed vector of 16-bit signed integers.
 #### BufferedWriter-write-s32vector
 
 ```scheme def
-(def (BufferedWriter-write-s32vector writer (v : :s32vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-s32vector (writer : BufferedWriter) (v : :s32vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a packed vector of 32-bit signed integers.
@@ -349,7 +349,7 @@ Write a packed vector of 32-bit signed integers.
 #### BufferedWriter-write-s64vector
 
 ```scheme def
-(def (BufferedWriter-write-s64vector writer (v : :s64vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-s64vector (writer : BufferedWriter) (v : :s64vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a packed vector of 64-bit signed integers.
@@ -357,7 +357,7 @@ Write a packed vector of 64-bit signed integers.
 #### BufferedWriter-write-s8vector
 
 ```scheme def
-(def (BufferedWriter-write-s8vector writer (v : :s8vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-s8vector (writer : BufferedWriter) (v : :s8vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a packed vector of 8-bit signed integers.
@@ -365,7 +365,7 @@ Write a packed vector of 8-bit signed integers.
 #### BufferedWriter-write-slot
 
 ```scheme def
-(def (BufferedWriter-write-slot writer (obj : :object) (slot : :symbol) (offset : :fixnum) (ctx : WriteContext)))
+(def (BufferedWriter-write-slot (writer : BufferedWriter) (obj : :object) (slot : :symbol) (offset : :fixnum) (ctx : WriteContext)) => :fixnum)
 ```
 
 Fetch the value at the slot offset and write it under the supplied field name.
@@ -373,7 +373,7 @@ Fetch the value at the slot offset and write it under the supplied field name.
 #### BufferedWriter-write-special
 
 ```scheme def
-(def (BufferedWriter-write-special writer (atom : :special) (ctx : WriteContext)))
+(def (BufferedWriter-write-special (writer : BufferedWriter) (atom : :special) (ctx : WriteContext)) => :fixnum)
 ```
 
 Emit the format's representation of a distinguished runtime value.
@@ -381,7 +381,7 @@ Emit the format's representation of a distinguished runtime value.
 #### BufferedWriter-write-string
 
 ```scheme def
-(def (BufferedWriter-write-string writer (str : :string) (ctx : WriteContext)))
+(def (BufferedWriter-write-string (writer : BufferedWriter) (str : :string) (ctx : WriteContext)) => :fixnum)
 ```
 
 Encode the characters of a string using the format's string writer.
@@ -389,7 +389,7 @@ Encode the characters of a string using the format's string writer.
 #### BufferedWriter-write-structure
 
 ```scheme def
-(def (BufferedWriter-write-structure writer (obj : :structure) (ctx : WriteContext)))
+(def (BufferedWriter-write-structure (writer : BufferedWriter) (obj : :structure) (ctx : WriteContext)) => :fixnum)
 ```
 
 Look up the structure's class and emit the corresponding object representation.
@@ -397,7 +397,7 @@ Look up the structure's class and emit the corresponding object representation.
 #### BufferedWriter-write-symbol
 
 ```scheme def
-(def (BufferedWriter-write-symbol writer (sym : :symbol) (ctx : WriteContext)))
+(def (BufferedWriter-write-symbol (writer : BufferedWriter) (sym : :symbol) (ctx : WriteContext)) => :fixnum)
 ```
 
 Emit the name using the format's symbol representation.
@@ -405,7 +405,7 @@ Emit the name using the format's symbol representation.
 #### BufferedWriter-write-thread
 
 ```scheme def
-(def (BufferedWriter-write-thread writer (thread : :thread) (ctx : WriteContext)))
+(def (BufferedWriter-write-thread (writer : BufferedWriter) (thread : :thread) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a description containing the thread name. Execution state is not captured.
@@ -413,7 +413,7 @@ Write a description containing the thread name. Execution state is not captured.
 #### BufferedWriter-write-u16vector
 
 ```scheme def
-(def (BufferedWriter-write-u16vector writer (v : :u16vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-u16vector (writer : BufferedWriter) (v : :u16vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a packed vector of 16-bit unsigned integers.
@@ -421,7 +421,7 @@ Write a packed vector of 16-bit unsigned integers.
 #### BufferedWriter-write-u32vector
 
 ```scheme def
-(def (BufferedWriter-write-u32vector writer (v : :u32vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-u32vector (writer : BufferedWriter) (v : :u32vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a packed vector of 32-bit unsigned integers.
@@ -429,7 +429,7 @@ Write a packed vector of 32-bit unsigned integers.
 #### BufferedWriter-write-u64vector
 
 ```scheme def
-(def (BufferedWriter-write-u64vector writer (v : :u64vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-u64vector (writer : BufferedWriter) (v : :u64vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a packed vector of 64-bit unsigned integers.
@@ -437,7 +437,7 @@ Write a packed vector of 64-bit unsigned integers.
 #### BufferedWriter-write-u8vector
 
 ```scheme def
-(def (BufferedWriter-write-u8vector writer (v : :u8vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-u8vector (writer : BufferedWriter) (v : :u8vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write a packed vector of 8-bit unsigned integers.
@@ -445,7 +445,7 @@ Write a packed vector of 8-bit unsigned integers.
 #### BufferedWriter-write-values
 
 ```scheme def
-(def (BufferedWriter-write-values writer (v : :values) (ctx : WriteContext)))
+(def (BufferedWriter-write-values (writer : BufferedWriter) (v : :values) (ctx : WriteContext)) => :fixnum)
 ```
 
 Writes the elements of a runtime `:values` object in order. The writer
@@ -456,7 +456,7 @@ the signature of a procedure that returns several values.
 #### BufferedWriter-write-vector
 
 ```scheme def
-(def (BufferedWriter-write-vector writer (v : :vector) (ctx : WriteContext)))
+(def (BufferedWriter-write-vector (writer : BufferedWriter) (v : :vector) (ctx : WriteContext)) => :fixnum)
 ```
 
 Write an ordinary vector, recursively serializing the value at each index.
