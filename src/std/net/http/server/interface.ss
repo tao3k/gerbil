@@ -17,7 +17,9 @@
    (headers :- (AList :string :string))
    (body    :- BufferedReader)
    (client  :- Address)
-   (log     :- Logger))
+   (log     :- Logger)
+   ;; the request line's target, as it came
+   (target  :- :string))
   final: #t)
 
 ;; RequestContext encapsulates connection network state

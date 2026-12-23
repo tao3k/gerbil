@@ -12,6 +12,7 @@ on this page.
 | Serve a single file | [`new-file-handler`](../server.md#new-file-handler) or [`new-caching-file-handler`](../server.md#new-caching-file-handler) |
 | Serve files below a URL prefix | [`new-directory-handler`](../server.md#new-directory-handler) |
 | Pass requests to another HTTP server | [`new-proxy-handler`](handlers/proxy.md) |
+| Guard a handler with a web application firewall | [`new-waf-handler`](handlers/waf.md), imported from `:std/net/http/server/handlers/waf` |
 
 A directory request serves `index.html` if present. Otherwise the handler
 returns a forbidden response. The directory listing constructor is still

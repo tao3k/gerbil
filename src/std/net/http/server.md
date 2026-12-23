@@ -77,11 +77,37 @@ proxy handler takes responsibility for the connection. See the
    (headers :- (AList :string :string))
    (body    :- BufferedReader)
    (client  :- Address)
-   (log     :- Logger))
+   (log     :- Logger)
+   (target  :- :string))
   final: #t)
 ```
 
-The server supplies `url`, `proto`, `method`, `headers`, `body`, `client` and `log`. The body is a buffered reader. Consume it during handling.
+The server supplies `url`, `proto`, `method`, `headers`, `body`, `client`, `log` and `target`. The body is a buffered reader. Consume it during handling.
+
+`target` is the request line's target exactly as the client sent it, before `url` is parsed from it: not decoded, not normalised, its query and any `..` or `//` kept. It is in the form the client used: usually `/a/b?q=1` (origin-form), or `http://example.com/a/b?q=1` (absolute-form, from a client that takes the server for a proxy). Each octet is one character: printable ASCII, or any octet above 127 too when [`ServerConfig`](#serverconfig)'s `target-octets?` lets those through. A handler that must see the request as it came, such as a [firewall](server/handlers/waf.md), reads `target`; others read `url`.
+
+##### Migrating to `target`
+
+`target` is a new last field, so the constructor takes one more argument. Code that only reads a `Request` (`Request-url`, `using`, `.url`) is unchanged. Code that calls `Request` itself must pass the target last: a test that makes a request by hand, an adapter that turns another server's request into one, or a handler that hands on a copy with another body.
+
+```scheme
+;; before
+(Request (URL "http://localhost/a?q=1") "HTTP/1.1" "GET" [] body
+         (InetAddress localhost4 0) (Logger (stderr-log-sink)))
+
+;; after: the target the client would have sent
+(Request (URL "http://localhost/a?q=1") "HTTP/1.1" "GET" [] body
+         (InetAddress localhost4 0) (Logger (stderr-log-sink))
+         "/a?q=1")
+```
+
+What to pass:
+
+- A test fixture: the path and query the request stands for, as a client would write them (`"/a?q=1"`).
+- An adapter that builds a `Request` from another server's or protocol's request: the target it received, unchanged; failing that, the path and query of the URL it built, in origin-form.
+- A copy of a request with another body: the original's `(Request-target req)`, as the [firewall handler](server/handlers/waf.md) does.
+
+The server's own requests (from [`new-http-server`](#new-http-server)) always carry it; nothing changes for handlers that it calls.
 
 #### RequestContext
 

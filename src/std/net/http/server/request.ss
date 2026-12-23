@@ -149,7 +149,8 @@
             (open-buffered-reader '#u8())))))
     (Request url proto method headers body-reader
              (sock.peer-address)
-             log)))
+             log
+             target)))
 
 (defstruct response-handler
   ((ctx              :- RequestContext)

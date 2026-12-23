@@ -35,7 +35,7 @@ GERBIL
     (unwind-protect!
       (mux.request-handler
        (Request (URL (string-append "http://localhost" path)) "HTTP/1.1" "GET" []
-                body (InetAddress localhost4 0) (Logger (stderr-log-sink))))
+                body (InetAddress localhost4 0) (Logger (stderr-log-sink)) path))
       (body.close))))
 
 (def dynamic-mux-test

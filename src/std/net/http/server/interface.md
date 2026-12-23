@@ -41,7 +41,8 @@ See also [HTTP server](../server.md).
    (headers :- (AList :string :string))
    (body    :- BufferedReader)
    (client  :- Address)
-   (log     :- Logger))
+   (log     :- Logger)
+   (target  :- :string))
   final: #t)
 ```
 
