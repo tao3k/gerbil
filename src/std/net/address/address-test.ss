@@ -1,5 +1,6 @@
 (import :std/test
         :std/error
+        :std/text/rx
         :std/string/stringer
         ./types
         ./parser
@@ -42,6 +43,11 @@
 
 (def ip-address-test
   (test-suite "IP address to string conversion"
+    (test-case "Compiled address patterns"
+      (check (rx-match? dns-host-rx "example.org") => #t)
+      (check (rx-search ip4-address-rx "127.0.0.1") => '("127.0.0.1" "127" "0" "0" "1"))
+      (check (rx-match? ip6-compression-rx "2001:db8::1") => #t)
+      (check (rx-match? ip6-group-rx "db8") => #t))
     (test-case "IPv4"
       (test-ip4<->string "0.0.0.0" inaddr-any4)
       (test-ip4<->string "127.0.0.1" localhost4)
@@ -59,6 +65,7 @@
        (string->ip4-address "192.168.1")
        contract-violation-error?))
     (test-case "IPv6"
+      (check-exception (string->ip6-address "π::") contract-violation-error?)
       (test-ip6<->string "::" inaddr-any6)
       (test-ip6<->string "::1" localhost6)
       (test-ip6<->string "f::1"

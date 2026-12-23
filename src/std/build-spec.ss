@@ -201,6 +201,7 @@
     "cli/shell"
 
     "text/pregexp"
+    "text/rx"
     "text/glob"
     "text/parser/char-set"
     "text/parser/base"

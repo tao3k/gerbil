@@ -1,0 +1,504 @@
+# Regular expressions that never backtrack
+
+`:std/text/rx` matches a fixed regular expression in time linear in the length
+of the subject. It accepts a subset of RE2 syntax with a few extensions.
+Compile once and reuse the result, especially when filtering many inputs.
+
+```scheme
+(import :std/text/rx)
+```
+
+## Overview
+
+```scheme
+(import :std/text/rx)
+
+(def email (compile-rx "(\\w+)@(\\w+(?:\\.\\w+)*)"))
+
+> (rx-match? email "write to drew@example.com today")
+#t
+> (rx-match email "write to drew@example.com today")
+#(9 25 9 13 14 25)
+> (rx-search email "write to drew@example.com today")
+("drew@example.com" "drew" "example.com")
+> (rx-search email "no address here")
+#f
+```
+
+A pattern is compiled once with [`compile-rx`](#compile-rx) and can then be matched any number of
+times, by any number of threads. [`rx-match?`](#rx-match-p) only says whether there is a match, and
+is the fastest. [`rx-match`](#rx-match) also gives where the match and each group are, and
+[`rx-search`](#rx-search) gives their text. A subject is a string, matched as its UTF-8, or a
+u8vector of bytes; [`rx-match-octets?`](#rx-match-octets-p) and
+[`rx-match-octets`](#rx-match-octets) take an octet string, whose characters are bytes.
+
+### rx or pregexp?
+
+Use `rx` for repeated searches and for matching input whose length can vary
+widely. The automaton tracks alternatives together. When a later character
+rules out one alternative, the engine never has to revisit earlier input.
+For large patterns, compiling and building the first few states can still
+cost more than matching a short string.
+
+Use [`:std/text/pregexp`](pregexp.md) when you need backreferences, lookaround,
+replacement or splitting. It also works in character offsets, which makes
+the results convenient for `substring`. It backtracks, so the cost of a
+match can depend strongly on the input.
+
+| | `:std/text/rx` | `:std/text/pregexp` |
+|---|---|---|
+| Compile a pattern | `compile-rx` | `pregexp` |
+| Test for a match | `rx-match?` | truth value of `pregexp-match` |
+| Extract matched text | `rx-search` | `pregexp-match` |
+| Positions | `rx-match`, byte offsets | `pregexp-match-positions`, character offsets |
+| Subjects | strings, byte vectors, octet strings | strings |
+| Backreferences and lookaround | unsupported | supported |
+
+## Syntax
+
+### Characters
+
+| Pattern | Matches |
+|---|---|
+| any character but the ones below | itself |
+| `\` followed by punctuation | that character: `\.` `\*` `\\` `\/` `\-` … |
+| `\n` `\r` `\t` `\f` `\v` `\a` `\e` | newline, return, tab, form feed, vertical tab (11), bell, escape |
+| `\xhh` | the character with that code: two hexadecimal digits, `\x41` is `A` |
+| `\x{h…}` | the character with that code, any number of digits: `\x{e9}` is `é` |
+| `\0`, `\0oo`, `\ooo` | the character with that octal code: `\012` and `\12` are a newline |
+| `\Q…\E` | the characters in between, all literal: `\Q.*\E` matches `.*` |
+
+A letter or digit after `\` that isn't listed here (or under classes and assertions) is refused, so
+that a pattern meant for another engine fails to compile rather than matching something else. A
+lone `\1` to `\7` is a backreference, which RE2 doesn't have, and is refused; two or three octal
+digits are a character code.
+
+### Classes
+
+| Pattern | Matches one |
+|---|---|
+| `.` | character but a newline; with `(?s)` any character |
+| `[abc]` | of the characters listed |
+| `[a-z]` | character in the range, inclusive |
+| `[^abc]` | character not listed, newline included |
+| `\d` `\D` | digit `[0-9]`, or not |
+| `\w` `\W` | word character `[0-9A-Za-z_]`, or not |
+| `\s` `\S` | space `[\t\n\f\r ]`, or not (as RE2, `\v` is not a space) |
+| `[[:name:]]` | character of a POSIX class, inside brackets |
+| `[[:^name:]]` | character not of it |
+
+Inside brackets:
+
+- `]` first is literal: `[]a]` matches `]` or `a`.
+- `-` first or last is literal: `[-a]`, `[a-]`.
+- Escapes keep their meaning, and `\d`, `\w`, `\s` and their negations add their class:
+  `[\w.-]` matches a word character, a dot or a dash.
+- `\b` is a backspace (8).
+- A range must be in order: `[b-a]` is refused.
+
+The POSIX classes, all ASCII:
+
+| Name | Characters |
+|---|---|
+| `alnum` | `0-9A-Za-z` |
+| `alpha` | `A-Za-z` |
+| `ascii` | codes 0 to 127 |
+| `blank` | tab and space |
+| `cntrl` | codes 0 to 31 and 127 |
+| `digit` | `0-9` |
+| `graph` | `!` to `~` |
+| `lower` | `a-z` |
+| `print` | space to `~` |
+| `punct` | ``!-/ :-@ [-` {-~`` |
+| `space` | tab, newline, vertical tab, form feed, return, space |
+| `upper` | `A-Z` |
+| `word` | `0-9A-Za-z_` |
+| `xdigit` | `0-9A-Fa-f` |
+
+### Repeats
+
+| Pattern | Matches `x` |
+|---|---|
+| `x*` | zero or more times |
+| `x+` | one or more times |
+| `x?` | zero or one time |
+| `x{n}` | exactly _n_ times |
+| `x{n,}` | _n_ or more times |
+| `x{n,m}` | from _n_ to _m_ times |
+
+Each is greedy: the match takes as many repetitions as it can. Followed by `?` (`x*?`, `x{2,5}?`)
+it is lazy and takes as few as it can. This only changes which match [`rx-match`](#rx-match)
+reports, never whether there is one. Followed by `+` (`x*+`), Perl's possessive form, it is read as
+greedy: without backtracking there is nothing for it to forbid.
+
+A count may be up to 1000. A `{` that doesn't start a count is literal: `a{,2}` matches the five
+characters `a{,2}`, as in RE2.
+
+### Alternatives and groups
+
+| Pattern | Means |
+|---|---|
+| `x\|y` | `x` or `y`; `x` is preferred when both match at the same place |
+| `(x)` | a capturing group |
+| `(?<name>x)`, `(?P<name>x)` | a capturing group with a name (numbered like the others; the names aren't kept) |
+| `(?:x)` | a group that doesn't capture |
+| `(?flags:x)` | a group that doesn't capture, with its own flags |
+
+### Flags
+
+| Flag | Means |
+|---|---|
+| `i` | letters match either case (ASCII: see [Case](#case)) |
+| `s` | `.` matches a newline |
+| `m` | `^` and `$` match at each line's start and end |
+| `U` | accepted and ignored (RE2's "ungreedy"; use `*?`) |
+
+`(?flags)` sets them from there to the end of the enclosing group, `(?flags:x)` for `x` alone, and
+`(?-flags)` or `(?on-off)` clears them: `(?i)abc`, `a(?i:b)c`, `(?i)a(?-i)b`. The options of
+[`compile-rx`](#compile-rx) set them for the whole pattern.
+
+### Assertions
+
+These match no character, only a place:
+
+| Pattern | Matches where |
+|---|---|
+| `^` | the text starts; with `(?m)` also after each newline |
+| `$` | the text ends; with `(?m)` also before each newline |
+| `\A` | the text starts |
+| `\z` | the text ends |
+| `\Z` | the text ends (as `\z`: see [Compatibility](#compatibility)) |
+| `\b` | a word character `\w` is on one side and not on the other |
+| `\B` | not at a `\b` |
+
+As in RE2 and Go, `$` without `(?m)` is the end of the text only, not "the end or before a final
+newline" as in Perl: `^abc$` doesn't match `"abc\n"`.
+
+### Refused
+
+`rx` refuses, with an error, what it cannot do without backtracking or doesn't know:
+
+- backreferences: `\1` … `\9`, `\k<name>`;
+- lookahead and lookbehind: `(?=…)`, `(?!…)`, `(?<=…)`, `(?<!…)`;
+- atomic groups, conditionals, recursion, callouts: `(?>…)`, `(?(…)…)`, `(?R)`;
+- Unicode properties: `\p{L}`, `\pN` (for now);
+- any other escape of a letter or digit it doesn't know.
+
+## Bytes, UTF-8 and case
+
+### Text patterns
+
+By default `.` and each character class consume one Unicode scalar. A string
+subject is encoded as UTF-8. A u8vector supplies the encoded bytes directly.
+The octet procedures take a string whose character codes represent bytes.
+In all three cases, offsets refer to **bytes**. Use the same offsets to
+select the next search range. For a character index into a Scheme string,
+use [`pregexp-match-positions`](pregexp.md#pregexp-match-positions) instead.
+
+The selected range is decoded independently. Each malformed byte counts as
+one replacement character (U+FFFD) for matching. Captures retain the original
+bytes. If a range cuts a multibyte character, request byte vectors to keep
+those fragments.
+
+### Characters beyond ASCII in classes
+
+```scheme
+(rx-match? (compile-rx "^[α-ω]+$") "λπ") ; #t
+(rx-match? (compile-rx "^[^é]$") "é")   ; #f
+(rx-match (compile-rx "(.)(.)") "é日")  ; #(0 5 0 2 2 5)
+```
+
+The shorthand classes `\d`, `\s` and `\w` retain their ASCII definitions.
+For instance `λ` matches `[α-ω]` and `\W`, and fails to match `\w`.
+
+### Patterns of bytes
+
+With `bytes:`, none of the above applies: the pattern is bytes, and so is what it matches. `.`
+is one byte (not a newline, unless `(?s)`), `[^a]` is any byte but `a`, `\xff` is the byte 255,
+not the character ÿ. This is what Coraza does with a pattern whose `\x` escapes aren't valid UTF-8.
+
+### Case
+
+`(?i)` and `caseless:` fold the ASCII letters only (with `bytes:`, Latin-1's as well): `(?i)é` doesn't match `É`, and `(?i)k` doesn't
+match the Kelvin sign as it does in Go.
+
+## How it works
+
+The compiler uses Thompson's construction to turn the pattern into a program
+of character tests, branches, assertions, capture boundaries and a final
+match instruction. A counted repeat expands to copies of its operand.
+
+[`rx-match?`](#rx-match-p) builds deterministic states on demand. A state
+collects the program positions still possible at a given point and the
+context needed for assertions. Its transition table has 256 entries. A byte
+pattern indexes the table directly. Text patterns use the lower half for
+ASCII and the upper half to cache transitions tagged with the full code point.
+A collision replaces the cached entry. Unanchored searches also consider
+the beginning of the pattern at each new input position.
+
+[`rx-match`](#rx-match) and [`rx-search`](#rx-search) first run the predicate.
+On success a second pass runs a Pike virtual machine over the selected range.
+It keeps capture offsets for the active alternatives in preference order.
+When several paths reach the same instruction at one position, the first
+wins. Use the predicate alone when you can skip that extra work.
+
+## Limits and guarantees
+
+- **Time.** For a fixed pattern both passes take linear time in the input
+  length. Building a missing transition examines the active instructions.
+  Capturing groups also cost space and time to copy capture positions.
+  Passing a string incurs a UTF-8 conversion, even if the match ends early.
+- **Memory.** The state table is cleared when inserting a new state would
+  take it past 10,000 entries. States still in use can outlive that reset.
+  A pattern can compile to at most 100,000 instructions. Counts are limited
+  to 1,000.
+- **Threads.** Threads can share a compiled pattern. Each pattern has a lock
+  for constructing missing transitions. Cached transitions can be read directly.
+- **Errors.** The matcher checks the input range. Asking for string captures
+  from bytes that cannot be decoded as UTF-8 raises a `ContractViolation`.
+
+## Performance
+
+Compile repeated patterns at module initialization. For a workload such as
+testing each line of a log, measure the predicate separately from extracting
+groups. The predicate reuses transitions across lines. Extracting groups
+requires keeping the start and end of each group for every active alternative.
+
+## Compatibility
+
+Some syntax and matching differences matter when moving patterns between engines.
+
+| | `rx` | RE2 / Go | Perl / PCRE |
+|---|---|---|---|
+| `$` without `m` | end of text | end of text | end, or before a final newline |
+| `\Z` | end of text | refused | end, or before a final newline |
+| `\s` | `[\t\n\f\r ]` | `[\t\n\f\r ]` | also `\v` |
+| `\v` | vertical tab | vertical tab | vertical space class (PCRE) |
+| `(?U)` | ignored | swaps greedy and lazy | (PCRE) swaps greedy and lazy |
+| `x*+` (possessive) | greedy | refused | possessive |
+| `x**` (nested repeat) | accepted | refused | refused |
+| `\Q…\E` | yes | yes | yes |
+| `\pL`, `\p{Greek}` | refused | yes | yes |
+| Backreferences, lookaround | refused | refused | yes |
+| Case folding | ASCII | Unicode | Unicode with `/u` |
+| `.` and `[^…]` beyond ASCII | one character | a character | a character (UTF mode) |
+| Byte patterns | `bytes:` | `binaryregexp` (a fork) | without UTF mode |
+| Leftmost match, preferred groups | as Perl | as Perl | — |
+| POSIX leftmost-longest | no | optional (`Longest`) | no |
+
+## Exports
+
+| Binding | Description |
+| --- | --- |
+| [`rx`](#rx) | A compiled pattern; `rx?`, `rx-source`, `rx-groups`. |
+| [`compile-rx`](#compile-rx) | Compile a pattern. |
+| [`rx-match`](#rx-match) | Where the leftmost match and its groups are. |
+| [`rx-match-octets`](#rx-match-octets) | `rx-match` on an octet string. |
+| [`rx-match-octets?`](#rx-match-octets-p) | `rx-match?` on an octet string. |
+| [`rx-match?`](#rx-match-p) | Whether the pattern matches. |
+| [`rx-search`](#rx-search) | The text of the leftmost match and its groups. |
+| [`rx-state-count`](#rx-state-count) | How many states the pattern has made. |
+
+## Reference
+
+### Types and templates
+
+#### rx
+
+```scheme def
+(defstruct rx (source binary? code start groups states initial mutex marks mark) final: #t)
+```
+
+A compiled pattern, made by [`compile-rx`](#compile-rx). It holds its automaton and the
+deterministic states made so far, so it grows as it is used, up to its
+[limit](#limits-and-guarantees); any number of threads may match with it at once. Only these of
+its bindings are exported:
+
+```scheme
+(rx? x)                  ; => #t when x is a compiled pattern
+(rx-source (re : rx))    ; => the pattern it was compiled from, a string
+(rx-groups (re : rx))    ; => how many capturing groups it has, a fixnum
+```
+
+`rx-groups` counts each `(…)` and each named group, not `(?:…)`:
+
+```scheme
+> (rx-groups (compile-rx "(a)(?:b)(?<c>d)"))
+2
+```
+
+### Procedures
+
+The matching procedures take `start` and `end`, offsets into the subject (bytes, or the characters
+of an octet string), by default the whole of it. `start` is the beginning of the text for `^`, `\A`
+and `\b`, and `end` its end for `$` and `\z`, as if the subject were cut there. A `start` or `end`
+outside the subject, `start` after `end`, or a subject that is neither a string nor a u8vector
+raises a `ContractViolation`.
+
+#### compile-rx
+
+```scheme def
+(def (compile-rx (pattern : :string)
+                 caseless: (caseless? #f)
+                 dotall: (dotall? #f)
+                 multiline: (multiline? #f)
+                 bytes: (bytes? #f))
+  => rx)
+```
+
+Compile `pattern` into an [`rx`](#rx). The options are the flags a pattern can also set for
+itself (see [Flags](#flags)):
+
+- `caseless:` letters match either case: `(?i)`.
+- `dotall:` `.` matches a newline too: `(?s)`.
+- `multiline:` `^` and `$` match at the start and end of each line, not only of the text: `(?m)`.
+- `bytes:` the pattern's characters are bytes, with no UTF-8 at all, as Go's `binaryregexp`: a
+  character up to `\xff` in the pattern is that one byte, `.` and every class match exactly one
+  byte, a class may hold any byte (`[\x80-\xff]`), and `caseless:` or `(?i)` folds Latin-1's letters
+  (`\xe9` and `\xc9`) as well as ASCII's. A character beyond `\xff` is refused. This is the mode
+  for matching binary data, or text in a single-byte encoding.
+
+A pattern that isn't valid, or asks for what `rx` doesn't do (a backreference, lookaround: see
+[Refused](#refused)), raises a `ContractViolation` whose irritants are what was expected, the
+pattern and the position in it where reading stopped:
+
+```scheme
+> (compile-rx "a(b")
+*** ERROR IN "std/text/rx.ss"@150.25-150.35 [ContractViolation]: contract violation
+--- irritants: compile-rx expectation: "\")\"" "a(b" 3
+> (compile-rx "(?=a)b")
+*** ERROR IN "std/text/rx.ss"@150.25-150.35 [ContractViolation]: contract violation
+--- irritants: compile-rx expectation: "a group RE2 knows" "(?=a)b" 3
+> (compile-rx "(x)\\1")
+*** ERROR IN "std/text/rx.ss"@150.25-150.35 [ContractViolation]: contract violation
+--- irritants: compile-rx expectation: "no backreference" "(x)\\1" 5
+```
+
+Compilation creates the program. The first searches build and cache the
+[deterministic states](#how-it-works) they visit. Keep the compiled pattern
+to reuse both the program and those states.
+
+#### rx-match
+
+```scheme def
+(def (rx-match (re : rx) subject (start : :fixnum := 0) (end : (Maybe :fixnum) := #f))
+  => (Maybe :vector))
+```
+
+Return the leftmost match in `subject` between `start` and `end`, and the groups in it: a vector of
+`2 × (groups + 1)` byte offsets, the start and end of the whole match first, then the start and end
+of each group in the order of their opening parentheses. A group that took no part in the match is
+`#f` in both places. `#f` if there is no match. For a string, the offsets are into its UTF-8.
+
+Among the matches that start leftmost, the one chosen is the one Perl, PCRE and Go choose: an
+alternative on the left is preferred to one on its right, a greedy repeat takes as much as it can and
+a lazy one as little. It first checks with [`rx-match?`](#rx-match-p), and works out the groups
+only when there is a match.
+
+```scheme
+> (rx-match (compile-rx "(\\w+)@(\\w+)(x)?") "mail drew@example now")
+#(5 17 5 9 10 17 #f #f)
+> (rx-match (compile-rx "z") "abc")
+#f
+```
+
+#### rx-match-octets
+
+```scheme def
+(def (rx-match-octets (re : rx) (subject : :string) (start : :fixnum := 0) (end : (Maybe :fixnum) := #f))
+  => (Maybe :vector))
+```
+
+As [`rx-match`](#rx-match), for an octet string (see
+[`rx-match-octets?`](#rx-match-octets-p)): the positions are indexes into it.
+
+```scheme
+> (rx-match-octets (compile-rx "(b+)") "abbc")
+#(1 3 1 3)
+```
+
+#### rx-match-octets? {#rx-match-octets-p}
+
+```scheme def
+(def (rx-match-octets? (re : rx) (subject : :string) (start : :fixnum := 0) (end : (Maybe :fixnum) := #f))
+  => :boolean)
+```
+
+As [`rx-match?`](#rx-match-p), for an *octet string*: a string whose characters are bytes, codes 0
+to 255, as a program holds raw bytes it hasn't decoded (a server's request values, say). Each
+character is matched as the byte it stands for, so a UTF-8 pattern matches the UTF-8 in it:
+
+```scheme
+> (def octets (lambda (s) (list->string (map integer->char (u8vector->list (string->utf8 s))))))
+> (rx-match-octets? (compile-rx "^caf.$") (octets "café"))
+#t
+> (rx-match-octets? (compile-rx "^..$" bytes: #t) (octets "é"))
+#t
+```
+
+It is as fast as `rx-match?` on a u8vector: the same loop, reading the string, with no conversion.
+
+#### rx-match? {#rx-match-p}
+
+```scheme def
+(def (rx-match? (re : rx) subject (start : :fixnum := 0) (end : (Maybe :fixnum) := #f))
+  => :boolean)
+```
+
+Return `#t` if the pattern matches anywhere in `subject` between `start` and `end`. `subject` is a
+u8vector of bytes, or a string, which is matched as its UTF-8 (see
+[Bytes, UTF-8 and case](#bytes-utf-8-and-case)).
+
+The predicate stops as soon as a match is certain. For ASCII and binary
+input each cached transition takes a single table lookup. The matcher
+does no work to recover captures.
+
+```scheme
+> (rx-match? (compile-rx "\\bselect\\b" caseless: #t) "id=1 SELECT name")
+#t
+> (rx-match? (compile-rx "\\bselect\\b" caseless: #t) "selected=1")
+#f
+> (rx-match? (compile-rx "^b") "abc" 1)
+#t
+```
+
+#### rx-search
+
+```scheme def
+(def (rx-search (re : rx) subject (start : :fixnum := 0) (end : (Maybe :fixnum) := #f)
+                bytes: (raw? (or (rx-binary? re) (u8vector? subject))))
+  => (:- (Maybe (List :t))))
+```
+
+Return the matched text followed by the text of each group. An unmatched
+group contributes `#f`. If the whole pattern fails, the result is `#f`.
+
+On [`compile-rx`](#compile-rx), `bytes:` determines what one character
+test consumes. On `rx-search`, `bytes:` selects the **result representation**.
+The default is byte vectors for a byte pattern or a u8vector subject,
+and strings otherwise. Override it to request the other representation.
+Requesting strings raises a `ContractViolation` if any captured range
+is invalid UTF-8, including a partial character.
+
+```scheme
+(rx-search (compile-rx "a(b*?)") "abbb")        ; ("a" "")
+(rx-search (compile-rx "a(b*)") "abbb")         ; ("abbb" "bbb")
+(rx-search (compile-rx ".") "é" bytes: #t)      ; (#u8(195 169))
+(rx-search (compile-rx ".") #u8(195 169) bytes: #f) ; ("é")
+
+(def byte-pair (compile-rx ".." bytes: #t))
+(rx-search byte-pair "é")                       ; (#u8(195 169))
+(rx-search byte-pair "é" bytes: #f)             ; ("é")
+```
+
+A group in a repeat holds its last repetition.
+
+#### rx-state-count
+
+```scheme def
+(def (rx-state-count (re : rx))
+  => :fixnum)
+```
+
+Return how many deterministic states the pattern has made so far: a measure of the memory it uses,
+for tests and tuning. See [Limits and guarantees](#limits-and-guarantees).

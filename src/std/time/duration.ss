@@ -2,14 +2,14 @@
 ;;; © Gerbil contributors
 (import :std/error
         :std/string/misc
-        :std/text/pregexp
+        :std/text/rx
         ./date
         ./time)
 (export string->duration
         string->expiry)
 
 (def quantity-rx
-  (pregexp "^([0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(ns|us|ms|s|m|h|d)?$"))
+  (compile-rx "^([0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(ns|us|ms|s|m|h|d)?$"))
 
 ;; Keep decimal fractions exact, including when scaling subsecond units.
 (def (decimal-value str)
@@ -28,7 +28,7 @@
 
 (def (string->duration (str : :string))
   => (:- :real)
-  (match (pregexp-match quantity-rx (string-trim str))
+  (match (rx-search quantity-rx (string-trim str))
     ([_ count (? string? unit)] (duration-seconds count unit))
     (else (raise-bad-argument string->duration "expected a duration with a unit" str))))
 
@@ -50,7 +50,7 @@
                      (base : :real := (##current-time-point)))
   => (:- :real)
   (let (text (string-trim str))
-    (match (pregexp-match quantity-rx text)
+    (match (rx-search quantity-rx text)
       ([_ count #f] (decimal-value count))
       ([_ count unit] (+ (exact base) (duration-seconds count unit)))
       (else (utc-date-seconds text)))))

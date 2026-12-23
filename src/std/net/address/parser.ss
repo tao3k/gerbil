@@ -2,14 +2,14 @@
 ;;; © vyzo
 ;;; inet address utilities
 (import :std/error
-        :std/text/pregexp
+        :std/text/rx
         ./types)
 (export #t)
 
 (def ip4-address-rx
-  (pregexp "^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$"))
+  (compile-rx "^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$"))
 (def dns-host-rx
-  (pregexp "^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$"))
+  (compile-rx "^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$"))
 
 (def (string->ip4-address (addr : :string))
   => IP4Address
@@ -17,7 +17,7 @@
 
 (def (parse-ip4-address (str : :string))
   => :u8vector
-  (match (pregexp-match ip4-address-rx str)
+  (match (rx-search ip4-address-rx str)
     ([_ . octets]
      (let (octets (map string->number octets))
        (unless (andmap (cut fx< <> 256) octets)
@@ -30,8 +30,8 @@
   => IP6Address
   (IP6Address (parse-ip6-address addr)))
 
-(def ip6-group-rx (pregexp "^[0-9a-fA-F]{1,4}$"))
-(def ip6-compression-rx (pregexp "::"))
+(def ip6-group-rx (compile-rx "^[0-9a-fA-F]{1,4}$"))
+(def ip6-compression-rx (compile-rx "::"))
 
 ;; RFC 4291: eight 16-bit groups, with at most one run elided by "::".
 ;; A final dotted quad occupies two groups.
@@ -45,7 +45,7 @@
      ((or (string-prefix? ":" part) (string-suffix? ":" part)) (invalid))
      (else
       (map (lambda (word)
-             (unless (pregexp-match ip6-group-rx word) (invalid))
+             (unless (rx-match? ip6-group-rx word) (invalid))
              (string->number word 16))
            (string-split part #\:)))))
   (when (or (string-empty? str) (fx> (string-length str) 45)) (invalid))
@@ -58,8 +58,8 @@
                                          (u8vector-ref ip (fx1+ i))) 16))
                   (string-append (substring str 0 start) (pair-at 0) ":" (pair-at 2)))
                 str))
-         (split (alet (positions (pregexp-match-positions ip6-compression-rx hex))
-                  (caar positions)))
+         ;; substring takes character indices, even on malformed input.
+         (split (string-contains hex "::"))
          (left (words (if split (substring hex 0 split) hex)))
          (right (if split (words (substring hex (fx+ split 2) (string-length hex))) []))
          (gap (fx- 8 (length left) (length right))))
@@ -121,7 +121,7 @@
            (cond
             ((not (inet-port? port))
              (raise-bad-argument string->inet-address "bad port" addr port))
-            ((pregexp-match dns-host-rx host)
+            ((rx-match? dns-host-rx host)
              (DNSAddress host port))
             (else
              (raise-bad-argument string->inet-address "bad host" addr host))))))

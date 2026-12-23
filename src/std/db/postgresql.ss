@@ -10,7 +10,7 @@
         :std/net/ssl
         :std/net/address
         :std/net/address/types
-        :std/text/pregexp
+        :std/text/rx
         :std/sync/channel
         :std/time/timeout
         :std/time/date
@@ -72,8 +72,11 @@
                                            timeout: timeo)))
     (Driver (postgresql-connection driver host port user db))))
 
+(def postgres-url-rx
+  (compile-rx "^postgres://(([^:/@?]+)(:([^:/@?]*))?@)?([^:/@?]+)(:([0-9]+))?/([^:/@?]+)([?](.*))?$"))
+
 (def (parse-postgres-database-url url)
-  (match (pregexp-match "^postgres://(([^:/@?]+)(:([^:/@?]*))?@)?([^:/@?]+)(:([0-9]+))?/([^:/@?]+)([?](.*))?$" url)
+  (match (rx-search postgres-url-rx url)
     ([_ userpass user pass? pass host port? port database params? params]
      [host (and port (string->number port)) database
            (and userpass user) (and pass? pass) (and params? params)])

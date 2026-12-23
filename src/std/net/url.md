@@ -24,6 +24,19 @@ link on the page.
 (URL-query (URL-with-query base '(("n" . "3")))) ; => "n=3"
 ```
 
+### Migration notes
+
+As of v0.19, `url-rx` and `url-path-rx` are compiled [rx patterns](../text/rx.md).
+Use `rx-search` in place of `pregexp-match` to get the same capture order.
+Use `rx-match?` if you only need a predicate.
+
+```scheme
+(import :std/text/rx)
+(rx-search url-rx "https://example.org/λ?q=é")
+;; => ("https://example.org/λ?q=é" "https" "example.org" "/λ" "q=é")
+(rx-search url-path-rx "/λ#anchor") ; => ("/λ#anchor" "/λ" #f)
+```
+
 ## Exports
 
 | Binding | Purpose |

@@ -9,7 +9,7 @@
         :std/serde/interface
         :std/serde/deserialize
         :std/string/stringer
-        (only-in :std/text/pregexp pregexp-match))
+        (only-in :std/text/rx rx-match?))
 (export (struct-out ScopedAddress)
         scope-name?
         scope-chain
@@ -18,7 +18,7 @@
 ;; A DNS-style administrative name. Membership is configured locally.
 (def (scope-name? (name : :t))
   => :boolean
-  (and (string? name) (pregexp-match dns-host-rx name) #t))
+  (and (string? name) (rx-match? dns-host-rx name)))
 
 ;; Return eligible dial scopes from the leaf through the administrative root.
 (def (scope-chain (leaf :~ scope-name? :- :string)

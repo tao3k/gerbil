@@ -12,7 +12,7 @@
         :std/net/address
         :std/net/address/parser
         :std/net/uri
-        :std/text/pregexp)
+        :std/text/rx)
 
 (defstruct URL
   ((string   :  :string)
@@ -27,13 +27,13 @@
   constructor: :init!)
 
 (def url-rx
-  (pregexp "^(?:([a-z]+(?=://))://)?([a-zA-Z0-9][^/?#:]*(?::[0-9]+)?)(/(?:[^/?#][^?#]*)?)?(?:[?]([^#]+))?(?:#.*)?$"))
+  (compile-rx "^(?:([a-z]+)://)?([a-zA-Z0-9][^/?#:]*(?::[0-9]+)?)(/(?:[^/?#][^?#]*)?)?(?:[?]([^#]+))?(?:#.*)?$"))
 (def url-path-rx
-  (pregexp "^([^?#]*)(?:[?]([^#]*))?(?:#.*)?$"))
+  (compile-rx "^([^?#]*)(?:[?]([^#]*))?(?:#.*)?$"))
 
 (defmethod {:init! URL}
   (lambda (self (str : :string))
-    (match (pregexp-match url-rx str)
+    (match (rx-search url-rx str)
       ([_ proto host path query]
        (set! self.proto (or proto "https"))
        (set! self.host host)
@@ -98,10 +98,10 @@
 (def (url-host->address (host : :string) (proto : :string))
   => Address
   (cond
-   ((pregexp-match ip4-address-rx host)
+   ((rx-match? ip4-address-rx host)
     (InetAddress (string->ip4-address host)
                  (default-protocol-port proto)))
-   ((pregexp-match dns-host-rx host)
+   ((rx-match? dns-host-rx host)
     (DNSAddress host (default-protocol-port proto)))
    (else
     (try-parse-address
@@ -135,7 +135,7 @@
   => (:- (Values :string (Maybe :string)))
   (cond
    ((or (string-index str #\?) (string-index str #\#))
-    (match (pregexp-match url-path-rx str)
+    (match (rx-search url-path-rx str)
       ([_ path query] (values path query))
       (else (raise-bad-argument split-url-path "bad url path" str))))
    (else

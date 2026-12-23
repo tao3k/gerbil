@@ -1,6 +1,7 @@
 (import :std/test
         :std/error
         :std/text/pregexp
+        :std/text/rx
         (only-in ./address/types DNSAddress-port)
         ./url)
 
@@ -8,13 +9,14 @@
         url-relative-test
         url-with-query-test)
 
-(def url-rx
+;; Compare the URL fields with the original pregexp captures.
+(def url-pregexp
   (pregexp "^(?:([a-z]+(?=://))://)?([a-zA-Z0-9][^/?#:]*(?::[0-9]+)?)(/(?:[^/?#][^?#]*)?)?(?:[?]([^#]+))?(?:#.*)?$"))
 
 (defrule (check-well-formed-URLs string ...)
   (begin
     (let (url (URL string))
-      (match (pregexp-match url-rx string)
+      (match (pregexp-match url-pregexp string)
         ([_ proto host path query]
          (check (URL-proto url) => (or proto "https"))
          (check (URL-host url) => host)
@@ -45,6 +47,10 @@
 
 (def url-constructor-test
   (test-suite "URL from string"
+    (test-case "Compiled URL patterns"
+      (check (rx-search url-rx "https://example.org/λ?q=é")
+             => '("https://example.org/λ?q=é" "https" "example.org" "/λ" "q=é"))
+      (check (rx-search url-path-rx "/λ#anchor") => '("/λ#anchor" "/λ" #f)))
     (test-case "Protocol ports"
       (def (port url) (DNSAddress-port (URL-address (URL url))))
       (check (port "http://example.org") => 80)

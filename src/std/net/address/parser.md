@@ -1,5 +1,7 @@
 # Address parsing
 
+## Overview
+
 The parsers distinguish numeric addresses, host names and local paths.
 Parsing recognizes the notation without requiring a network lookup.
 
@@ -10,6 +12,22 @@ such as `localhost` can remain a name until the caller asks the
 ```scheme
 (import :std/net/address/parser)
 ```
+
+### Migration notes
+
+As of v0.19, `dns-host-rx`, `ip4-address-rx`, `ip6-group-rx` and
+`ip6-compression-rx` are compiled [rx patterns](../../text/rx.md).
+Replace `pregexp-match` with `rx-match?` for a predicate or `rx-search`
+for captures. `rx-match` reports byte offsets, even for string input.
+
+```scheme
+(import :std/text/rx)
+(rx-match? dns-host-rx "example.org")   ; => #t
+(rx-search ip4-address-rx "127.0.0.1")  ; => ("127.0.0.1" "127" "0" "0" "1")
+```
+
+The IPv4 pattern checks the shape of the four decimal fields.
+Use `string->ip4-address` to check the numeric range of each octet.
 
 ## Exports
 
@@ -65,7 +83,7 @@ Recognize an IPv4 address during address parsing.
 #### ip6-compression-rx
 
 ```scheme def
-(def ip6-compression-rx (pregexp "::"))
+(def ip6-compression-rx (compile-rx "::"))
 ```
 
 Recognize the compressed part of an IPv6 address during address parsing.
@@ -73,7 +91,7 @@ Recognize the compressed part of an IPv6 address during address parsing.
 #### ip6-group-rx
 
 ```scheme def
-(def ip6-group-rx (pregexp "^[0-9a-fA-F]{1,4}$"))
+(def ip6-group-rx (compile-rx "^[0-9a-fA-F]{1,4}$"))
 ```
 
 Recognize one group of an IPv6 address during address parsing.

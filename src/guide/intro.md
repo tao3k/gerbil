@@ -794,6 +794,55 @@ declares the type of the procedure it accepts. That's where the
 expander gets the type of `reader`, even
 though the call leaves the optional `flags:` argument out.
 
+### Regular expressions without backtracking
+
+Suppose a service writes one event per line. We want to count hits and
+sometimes extract the byte count. Compile the pattern once at module
+initialization and reuse it across the log.
+
+```scheme
+(import :std/text/rx)
+
+(def hit-line (compile-rx "^hit ([0-9]+)$"))
+
+(rx-match? hit-line "miss")          ; #f
+(rx-match? hit-line "hit 120")       ; #t
+(rx-search hit-line "hit 120")       ; ("hit 120" "120")
+
+(def (line-bytes line)
+  (match (rx-search hit-line line)
+    ([_ digits] (string->number digits))
+    (else 0)))
+
+(line-bytes "hit 120")               ; 120
+```
+
+For a fixed pattern, [`:std/text/rx`](../std/text/rx.md) takes time
+linear in the input length. It builds and caches transitions as it reads
+the input. Use `rx-match?` when a yes or no is enough. When you need the
+groups, call `rx-search` directly. It already checks for a match before
+doing the extra work of recovering the captures.
+
+By default, a dot matches one Unicode character. For a string,
+[`rx-match`](../std/text/rx.md#rx-match) reports UTF-8 byte offsets.
+Use [`bytes: #t`](../std/text/rx.md#patterns-of-bytes) on `compile-rx`
+to match individual bytes instead.
+
+Choose [`:std/text/pregexp`](../std/text/pregexp.md) for character
+offsets, replacement, lookaround or backreferences. Suppose the log
+occasionally contains a duplicated word. The first pattern below
+recognizes two words. The second uses a backreference to require that
+the words be identical.
+
+```scheme
+(import :std/text/pregexp)
+
+(rx-match? (compile-rx "^[a-z]+ [a-z]+$") "hit miss") ; #t
+(def repeated-word (pregexp "^([a-z]+) \\1$"))
+(pregexp-match repeated-word "hit miss")              ; #f
+(pregexp-match repeated-word "hit hit")               ; ("hit hit" "hit")
+```
+
 ### JSON and XML
 
 Use [`:std/encoding/json`](../std/encoding/json.md) to read a log received from another program.
@@ -1082,7 +1131,9 @@ well as the tools to coordinate them.
 
 | Task | Start with |
 | --- | --- |
-| Match text or format a report | [`:std/text/pregexp`](../std/text/pregexp.md) and [`:std/format`](../std/format.md) |
+| Match text without backtracking | [`:std/text/rx`](../std/text/rx.md) for repeated searches, captures and byte offsets |
+| Use backreferences, lookaround or replacement | [`:std/text/pregexp`](../std/text/pregexp.md) for Perl-style expressions and character offsets |
+| Format a report | [`:std/format`](../std/format.md) |
 | Exchange JSON | [`:std/encoding/json`](../std/encoding/json.md) |
 | Serialize Gerbil values | [`:std/serde/marshal`](../std/serde/marshal.md) and [`:std/serde/unmarshal`](../std/serde/unmarshal.md) |
 | Interpret binary representation tags | [`:std/serde/binary`](../std/serde/binary.md) |

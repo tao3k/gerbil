@@ -3,7 +3,7 @@
 ;;; Numeric IP prefixes and address scope
 (import :std/error
         :std/string/stringer
-        :std/text/pregexp
+        :std/text/rx
         ./address/types
         ./address/parser
         ./address/stringer)
@@ -36,11 +36,11 @@
     (set! self.address address)
     (set! self.bits bits)))
 
-(def cidr-rx (pregexp "^([^/]+)/(0|[1-9][0-9]{0,2})$"))
+(def cidr-rx (compile-rx "^([^/]+)/(0|[1-9][0-9]{0,2})$"))
 
 (def (string->ip-prefix (text : :string))
   => IPPrefix
-  (match (pregexp-match cidr-rx text)
+  (match (rx-search cidr-rx text)
     ([_ host bits]
      (IPPrefix (if (string-index host #\:) (string->ip6-address host) (string->ip4-address host))
                (string->number bits)))

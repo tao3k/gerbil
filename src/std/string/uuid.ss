@@ -7,7 +7,7 @@
         :std/encoding/hex
         :std/error
         :std/number/misc
-        :std/text/pregexp)
+        :std/text/rx)
 
 (export UUID uuid-length UUID::t make-UUID uuid
         UUID? uuid-hash
@@ -215,7 +215,7 @@
 ;;; ---- internal helpers ----
 
 (def uuid-re-capture
-  (pregexp "^([0-9a-fA-F]{8})-([0-9a-fA-F]{4})-([0-9a-fA-F]{4})-([0-9a-fA-F]{4})-([0-9a-fA-F]{12})$"))
+  (compile-rx "^([0-9a-fA-F]{8})-([0-9a-fA-F]{4})-([0-9a-fA-F]{4})-([0-9a-fA-F]{4})-([0-9a-fA-F]{12})$"))
 
 (def (uuid-hex-digit? (char : :char))
   => :boolean
@@ -256,7 +256,7 @@
 
 (def (string->uuid (str : :string))
   => UUID
-  (match (pregexp-match uuid-re-capture str)
+  (match (rx-search uuid-re-capture str)
     ([_ a b c d e]
      (UUID (u8vector-append (hex-decode a) (hex-decode b)
                             (hex-decode c) (hex-decode d)

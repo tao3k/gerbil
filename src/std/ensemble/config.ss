@@ -9,7 +9,7 @@
         :std/os/flock
         (only-in :std/net/address/parser dns-host-rx)
         (only-in :std/string/path absolute-path? path-enough subpath)
-        (only-in :std/text/pregexp pregexp-match))
+        (only-in :std/text/rx rx-match?))
 (export ensemble-name?
         profile-directory
         profile-console-directory
@@ -21,7 +21,7 @@
 
 (def (ensemble-name? (name : :string))
   => :boolean
-  (and (pregexp-match dns-host-rx name) #t))
+  (rx-match? dns-host-rx name))
 
 (def (profile-directory (name :~ ensemble-name? :- :string)
                         (base : :string := (path-expand "gerbil/ensemble"
