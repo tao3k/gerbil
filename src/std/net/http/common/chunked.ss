@@ -73,6 +73,11 @@
            ((fx> need 0)
             (raise-premature-end-of-input chunked-reader-read))
            (else read))))
+       ;; a chunk's end, with enough read: what has come is returned at once,
+       ;; not held until the next chunk's size (a stream's line), and a
+       ;; failure there is left to the next read
+       ((and (fx> read 0) (fx<= need 0))
+        read)
        (else
         (read-next-chunk! self)
         (loop start need read))))))

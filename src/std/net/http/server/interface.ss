@@ -60,6 +60,26 @@
   (proxy!)
   => RequestContext
 
+  ;; begin a response framed as another server framed it, for a proxy:
+  ;; the status and headers are written as given, with no compression and
+  ;; no field added but Connection and the framing. The body is `length`
+  ;; bytes, sent with a Content-Length; with #f it is sent in chunks, or
+  ;; until the connection closes when the connection is not kept. A HEAD
+  ;; response or a status without a body keeps the Content-Length and
+  ;; sends no body. The connection stays open for the next request when
+  ;; the body is complete. Close the writer when the body is done.
+  (relay! (status  : Status)
+          (headers : (AList :string :string))
+          (length  : (Maybe :fixnum)))
+  => BufferedWriter
+
+  ;; replace the connection's input and output deadlines, counted from now:
+  ;; a long upload, a long download or an event stream outlasts the
+  ;; server's request and response timeouts.
+  (timeouts! (input  : IOTimeout)
+             (output : IOTimeout))
+  => :void
+
   ;; the status code of the response begun, for a log; 0 before one is
   ;; begun and after proxy!
   (status)

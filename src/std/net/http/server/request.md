@@ -127,6 +127,7 @@ and `Connection` fields.
 
 ```scheme def
 (response-persistent? response)
+  => :boolean
 ```
 
 Check whether the response permits another request on this connection.

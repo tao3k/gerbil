@@ -57,7 +57,10 @@ proxy handler takes responsibility for the connection. See the
 | [`new-directory-listing-handler`](#new-directory-listing-handler) | Reserved binding. |
 | [`new-file-handler`](#new-file-handler) | Serve one file. |
 | [`new-http-server`](#new-http-server) | Construct a stopped server. |
+| [`new-proxy-handler`](#new-proxy-handler) | Pass requests to another server. |
 | [`new-static-mux`](#new-static-mux) | Combine rules. |
+| [`proxy-request-headers`](#proxy-request-headers) | The fields a proxied request sends up. |
+| [`proxy-response-headers`](#proxy-response-headers) | The fields a proxied answer passes back. |
 | [`status-code->status`](#status-code-status) | Look up a numeric status. |
 
 ## Reference
@@ -99,7 +102,13 @@ Holds the stream socket and the live buffered reader and writer, including bytes
   (handle-request! (req : Request) (resp : ResponseHandler)) => :void)
 ```
 
-Finish the response before returning.
+Finish the response before returning. A handler that raises before any
+response is begun is answered `500 Internal Server Error`. One that raises
+after it began a response (`begin!`, `relay!`) has the response cut: its
+framing is not finished (no last chunk, a `Content-Length` not reached) and
+the connection is closed, so the client sees an incomplete response
+([RFC 9112, 8](https://www.rfc-editor.org/rfc/rfc9112.html#section-8)) and
+never a second one after it. Either way the exception is logged.
 
 #### ResponseHandler
 
@@ -110,10 +119,12 @@ Finish the response before returning.
   (redirect! (url : URL) (headers : (AList :string :string))) => :void
   (upgrade! (headers : (AList :string :string))) => RequestContext
   (proxy!) => RequestContext
+  (relay! (status : Status) (headers : (AList :string :string)) (length : (Maybe :fixnum))) => BufferedWriter
+  (timeouts! (input : IOTimeout) (output : IOTimeout)) => :void
   (status) => :fixnum)
 ```
 
-`write!` sends a complete byte vector. `begin!` starts a chunked body. `redirect!` redirects internally. `upgrade!` and `proxy!` transfer connection state.
+`write!` sends a complete byte vector. `begin!` starts a chunked body. `redirect!` redirects internally. `upgrade!` and `proxy!` transfer connection state. `relay!` passes on another server's response as it was framed, and `timeouts!` extends the connection's deadlines; see [below](#relay-and-timeouts).
 
 `status` is not a response: it returns the code of the response begun, the
 status given to `write!` or `begin!`, or 101 after `upgrade!`. It is 0 before
@@ -130,6 +141,36 @@ wraps another, reads it after the inner handler returns:
        (display (string-append "error answer for " (URL-path (Request-url req)) "\n")
                 (current-error-port))))))
 ```
+
+#### relay! and timeouts! {#relay-and-timeouts}
+
+`relay!` starts a response framed as another server framed it, for a proxy,
+and returns the writer for its body. The status and `headers` are written as
+given, without compression and without any field of the server's own but
+`Connection` and the framing; `Connection`, `Keep-Alive`, `Content-Length`
+and `Transfer-Encoding` among `headers` are dropped. The body is:
+
+- `length` bytes, sent with that `Content-Length`. Writing more raises an
+  `IOError`; closing the writer short of it closes the connection, since the
+  client still waits for the rest.
+- With `length` `#f`, sent in chunks on a kept connection, or until the
+  connection closes on one that is not kept (an HTTP/1.0 client).
+- None for a `HEAD` request or a `1xx`, `204` or `304` status: the
+  `Content-Length` given is kept, as the answer to a `GET` would have it,
+  and what is written is dropped.
+
+Close the writer when the body is done. The connection is kept for the next
+request when the body was whole and both sides allow it.
+[`new-proxy-handler`](#new-proxy-handler) is built on it.
+
+`timeouts!` replaces the connection's input and output deadlines, counted
+from now, for the rest of this request: `(res.timeouts! (IOTimeout 3600)
+(IOTimeout 3600))` gives a large upload or a long download an hour, and
+`!NoTimeout` lifts a deadline entirely, for an event stream. The server's
+`request-timeout` and `response-timeout` are deadlines for the whole
+request, so these outlast them; the next request on the connection gets the
+configured ones again. Like `status`, it is no response: call it before or
+after one.
 
 #### Server
 
@@ -326,6 +367,24 @@ Determine the response media type from the file path.
 
 Call `start!` explicitly to open listeners.
 
+#### new-proxy-handler
+
+```scheme def
+(def (new-proxy-handler upstream
+                        connect-timeout: (connect-timeout (IOTimeout 10))
+                        response-timeout: (response-timeout (IOTimeout 300))
+                        max-body: (max-body #f)
+                        headers: (headers #f)
+                        keep-alive: (keep-alive 32)
+                        idle-timeout: (idle-timeout 30))
+  => RequestHandler)
+```
+
+A reverse proxy: each request is passed to the HTTP/1.1 server at
+`upstream` and its answer passed back as it comes, upgrades included. See
+[reverse proxy handlers](server/handlers/proxy.md) for what goes up, what
+comes back, kept connections and errors.
+
 #### new-static-mux
 
 ```scheme def
@@ -334,6 +393,27 @@ Call `start!` explicitly to open listeners.
 ```
 
 Pass `StaticRule` values or triples of the form `path: path handler`, `rest: path handler`, `file: path filename` or `dir: prefix directory`. The first match wins. A miss returns the 404 handler.
+
+#### proxy-request-headers
+
+```scheme def
+(def (proxy-request-headers (req : Request))
+  => (AList :string :string))
+```
+
+The fields a proxied request sends up: its own without those of one hop,
+with `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` from the
+connection. See [what goes up](server/handlers/proxy.md#what-goes-up).
+
+#### proxy-response-headers
+
+```scheme def
+(def (proxy-response-headers (headers : (AList :string :string)))
+  => (AList :string :string))
+```
+
+An answer's fields without those of one hop, ready for
+[`relay!`](#relay-and-timeouts).
 
 #### status-code->status
 

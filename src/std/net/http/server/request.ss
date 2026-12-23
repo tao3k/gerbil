@@ -12,6 +12,7 @@
         :std/encoding/zlib
         :std/string/misc
         :std/string/stringer
+        :std/time/timeout
         ../common/ioutil
         ../common/chunked
         ./interface
@@ -20,6 +21,7 @@
         new-response-handler
         request-persistent?
         response-persistent?
+        response-abort!
         validate-request-host!
         request-content-length
         (struct-out MalformedHost)
@@ -200,10 +202,32 @@
 (implement ResponsePersistence response-handler
   (persistent?
    (lambda (self)
-     (and self.persistent? (memq self.acted '(write! begin!)) #t))))
+     (and self.persistent? (memq self.acted '(write! begin! relay!)) #t))))
 
 (defcall-interface-method ResponsePersistence persistent?
   (response-persistent? response)
+  :- :boolean)
+
+;; Used by the connection loop when the handler fails. A response not begun
+;; is left for the loop's 500 (#f). One already begun is cut (#t): its
+;; framing is not finished (no last chunk, a length not reached) and its
+;; connection is closed, so that the client sees it incomplete (RFC 9112,
+;; 8) instead of whole, and no second response follows it.
+(interface ResponseAbort
+  (abort!) => :boolean)
+
+(implement ResponseAbort response-handler
+  (abort!
+   (lambda (self)
+     (and self.acted
+          (begin
+            (set! self.persistent? #f)
+            (set! self.chunked #f)
+            (set! self.compressed #f)
+            #t)))))
+
+(defcall-interface-method ResponseAbort abort!
+  (response-abort! response)
   :- :boolean)
 
 ;; Application response headers bypass the request parser's name normalization.
@@ -356,8 +380,93 @@
    (lambda (self)
      (set! self.persistent? #f)
      self.ctx))
+  (relay!
+   (lambda (self status headers length)
+     (response-handler-act! self 'relay! status.code)
+     (let* ((no-body? (or self.head?
+                          (fx< status.code 200)
+                          (and (memv status.code '(204 304)) #t)))
+            (chunked? (and (not length) (not no-body?) self.persistent?)))
+       ;; a body without a length and without chunks ends with the connection
+       (when (and (not length) (not no-body?) (not chunked?))
+         (set! self.persistent? #f))
+       (write-status-line! self.ctx.writer self.proto status.code status.text)
+       (write-header! self.ctx.writer "Connection"
+                      (if self.persistent? "keep-alive" "close"))
+       (cond
+        (length
+         (write-header! self.ctx.writer "Content-Length" (number->string length)))
+        (chunked?
+         (write-header! self.ctx.writer "Transfer-Encoding" "chunked")))
+       (__write-headers! self.ctx.writer (relayed-fields headers))
+       (write-newline! self.ctx.writer)
+       (self.ctx.writer.flush)
+       (cond
+        (chunked?
+         (let (chunked (open-chunked-writer self.ctx.writer #f))
+           (set! self.chunked chunked)
+           (open-buffered-writer chunked)))
+        (else
+         (open-buffered-writer
+          (Writer (relayed-writer self
+                                  (if (or no-body? (not length)) 0 length)
+                                  (cond (no-body? 'none) (length 'counted) (else 'open))))))))))
+  (timeouts!
+   (lambda (self input output)
+     (self.ctx.sock.set-input-timeout! (timeout->deadline input))
+     (self.ctx.sock.set-output-timeout! (timeout->deadline output))))
   (status
    (lambda (self) self.status)))
+
+;; A relayed response's own framing fields are the server's to write.
+(def (relayed-fields (headers : (AList :string :string)))
+  => (AList :string :string)
+  (filter (lambda (field)
+            (not (member (string-downcase (car field))
+                         '("connection" "keep-alive" "content-length" "transfer-encoding"))))
+          headers))
+
+;; A relayed body written through to the connection: `left` bytes at most
+;; when 'counted, any number until the connection closes when 'open, and
+;; none when 'none (HEAD, 1xx, 204, 304: what is written is dropped, as
+;; write! does). Closed short of its length, the connection is not kept:
+;; the client still waits for the rest.
+(defstruct relayed-writer
+  ((response :- response-handler)
+   (left     :- :fixnum)
+   (mode     :- :symbol))
+  final: #t)
+
+(def (relayed-writer-write (self   : relayed-writer)
+                           (buffer : :u8vector)
+                           (start  : :fixnum)
+                           (end    : :fixnum))
+  => :fixnum
+  (let ((n (fx- end start))
+        (writer (RequestContext-writer (response-handler-ctx self.response))))
+    (when (eq? self.mode 'counted)
+      (when (fx> n self.left)
+        (raise-io-error relayed-writer-write "more than the relayed length"
+                        left: self.left))
+      (set! self.left (fx- self.left n)))
+    (when (and (fx> n 0) (not (eq? self.mode 'none)))
+      (BufferedWriter-write writer buffer start end)
+      (BufferedWriter-flush writer))
+    n))
+
+(def (relayed-writer-close (self : relayed-writer))
+  => :void
+  (when (fx> self.left 0)
+    (set! (response-handler-persistent? self.response) #f)
+    (set! self.left 0)))
+
+(implement
+  (Closer
+   (relayed-writer
+    (close __relayed-writer-close)))
+  (Writer
+   (relayed-writer
+    (write __relayed-writer-write))))
 
 (implement Closer response-handler
   (close

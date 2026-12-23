@@ -45,6 +45,7 @@ the body.
 | [`consume-line-feed!`](#consume-line-feed) | A CR can end a head line only when followed by LF, even across reader fills. |
 | [`consume-newline!`](#consume-newline) | Consume a carriage return followed by a line feed, raising an error on a mismatch. |
 | [`consume-next-token!`](#consume-next-token) | Read one byte and require it to match the supplied token. |
+| [`fill-octets!`](#fill-octets) | Store a string's characters as octets in a vector, unchecked. |
 | [`grow-head-buffer!`](#grow-head-buffer) | Increase the storage available for the current line while retaining the bytes already read. |
 | [`head-buffer-cache.get`](#head-buffer-cacheget) | Borrow scratch space for parsing an HTTP head. |
 | [`head-buffer-cache.put!`](#head-buffer-cacheput) | Return the head buffer for reuse once parsing has finished. |
@@ -317,6 +318,17 @@ Consume a carriage return followed by a line feed, raising an error on a mismatc
 Read one byte and require it to match the supplied token. Premature end of input
 is an error.
 
+#### fill-octets!
+
+```scheme def
+(def (fill-octets! (octets :- :u8vector) (at :- :fixnum) (str :- :string))
+  => :fixnum)
+```
+
+Store each character of `str` as one octet in `octets` from index `at`, and
+return the index after the last. `octets` must have room: nothing is checked.
+The writers use it to build a line before writing it whole.
+
 #### grow-head-buffer!
 
 ```scheme def
@@ -404,11 +416,14 @@ association list.
 
 ```scheme def
 (def (read-line! (reader : BufferedReader)
-                 (count  : (Box :fixnum)))
+                 (count  : (Box :fixnum))
+                 (buffer : head-buffer := (new-head-buffer)))
   => :string)
 ```
 
-Read a line as a string and update the count shared by the head parser.
+Read a line as a string and update the count shared by the head parser. Pass
+a `buffer` from [`head-buffer-cache.get`](#head-buffer-cacheget) to read many
+heads without allocating a workspace for each.
 
 #### read-request-line!
 
@@ -430,12 +445,14 @@ same code (Latin-1), as Go's server takes them. Anything else raises
 
 ```scheme def
 (def (read-status-line! (reader : BufferedReader)
-                        (count  : (Box :fixnum)))
+                        (count  : (Box :fixnum))
+                        (buffer : head-buffer := (new-head-buffer)))
   => (Values :number :string))
 ```
 
 Return the numeric status and the entire response line as two values. Raise an I/O
-error if the line has no readable status code.
+error if the line has no readable status code. `buffer` is the workspace, as
+for [`read-line!`](#read-line).
 
 #### write-header!
 
@@ -446,7 +463,9 @@ error if the line has no readable status code.
   => :void)
 ```
 
-Write a name, colon, space and field value followed by CRLF.
+Write a name, colon, space and field value followed by CRLF, in one write to
+`writer`. Each character is written as one octet: the caller keeps names and
+values to Latin-1.
 
 #### write-headers!
 
@@ -487,7 +506,8 @@ Write the protocol, status and reason text as an HTTP response line.
 
 ```scheme def
 (def (write-string! (writer : BufferedWriter)
-                    (str    : :string)))
+                    (str    : :string))
+  => :void)
 ```
 
-Write each string character as a single byte for the HTTP head.
+Write each string character as a single byte for the HTTP head, in one write.

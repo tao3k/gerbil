@@ -44,12 +44,25 @@
 (defrule (write-colon! writer)
   (write-char->u8 writer #\:))
 
+;; each character as its octet, in one write (a call per octet costs more than the copy)
 (def (write-string! (writer : BufferedWriter)
                     (str    : :string))
-  (for (i (in-range 0 (string-length str)))
-    (let* ((char (##string-ref str i))
-           (int  (##char->integer char)))
-      (writer.write-u8 int))))
+  => :void
+  (let* ((n (string-length str))
+         (octets (make-u8vector n)))
+    (fill-octets! octets 0 str)
+    (writer.write octets 0 n)
+    (void)))
+
+(def (fill-octets! (octets :- :u8vector) (at :- :fixnum) (str :- :string))
+  => :fixnum
+  (let ((n (string-length str)))
+    (let loop ((i 0 :- :fixnum))
+      (if (fx< i n)
+        (begin
+          (u8vector-set! octets (fx+ at i) (char->integer (string-ref str i)))
+          (loop (fx1+ i)))
+        (fx+ at n)))))
 
 (def (write-request-line! (writer : BufferedWriter)
                           (url    : URL)
@@ -186,9 +199,10 @@
   (write-newline! writer))
 
 (def (read-status-line! (reader : BufferedReader)
-                        (count  : (Box :fixnum)))
+                        (count  : (Box :fixnum))
+                        (buffer : head-buffer := (new-head-buffer)))
   => (Values :number :string)
-  (let* ((line   (read-line! reader count))
+  (let* ((line   (read-line! reader count buffer))
          (space1 (string-index line #\space))
          (space2 (and space1
                       (string-index line #\space (fx1+ space1))))
@@ -215,11 +229,11 @@
       (raise-malformed-line-ending consume-line-feed! "expected LF after CR" next))))
 
 (def (read-line! (reader : BufferedReader)
-                 (count  : (Box :fixnum)))
+                 (count  : (Box :fixnum))
+                 (buffer : head-buffer := (new-head-buffer)))
   => :string
-  (using (buffer (new-head-buffer) :- head-buffer)
-    (let (end (read-head-line! reader count buffer))
-      (substring buffer.text 0 end))))
+  (let (end (read-head-line! reader count buffer))
+    (substring buffer.text 0 end)))
 
 (def (read-head-line! (reader : BufferedReader)
                       (count  : (Box :fixnum))
@@ -230,7 +244,7 @@
       (cond
        ((eof-object? next)
         (raise-premature-end-of-input read-status-line!))
-       ((fx<= (unbox count) 0)
+       ((fx<= (:- (##unbox count) :fixnum) 0)
         (raise-head-too-long read-line! "maximum length exceeded"))
        ((eq? next (@int #\return))
         (consume-line-feed! reader)
@@ -238,7 +252,7 @@
        ((eq? next (@int #\newline))
         (raise-malformed-line-ending read-line! "LF without CR"))
        (else
-        (set! (box count) (fx1- (unbox count)))
+        (set! (box count) (fx1- (:- (##unbox count) :fixnum)))
         (head-buffer-put! buffer i (integer->char next))
         (loop (fx1+ i)))))))
 
@@ -269,13 +283,13 @@
                    (count  : (Box :fixnum))
                    (buffer : head-buffer := (new-head-buffer)))
   => (:- (Maybe (Pair :string :string)))
-  (def (read-value! (i : :fixnum) (end : :fixnum))
+  (def (read-value! (i :- :fixnum) (end :- :fixnum))
     => :string
     (let (next (reader.read-u8))
       (cond
        ((eof-object? next)
         (raise-premature-end-of-input read-header!))
-       ((fx<= (unbox count) 0)
+       ((fx<= (:- (##unbox count) :fixnum) 0)
         (raise-head-too-long read-line! "maximum length exceeded"))
        ((eq? next (@int #\return))
         (consume-line-feed! reader)
@@ -283,7 +297,7 @@
        ((eq? next (@int #\newline))
         (raise-malformed-line-ending read-header! "LF without CR"))
        (else
-        (set! (box count) (fx1- (unbox count)))
+        (set! (box count) (fx1- (:- (##unbox count) :fixnum)))
         (cond
          ((or (eq? next (@int #\space)) (eq? next (@int #\tab)))
           (if (fxzero? i)
@@ -301,21 +315,21 @@
       (cond
        ((eof-object? next)
         (raise-premature-end-of-input read-header!))
-       ((fx<= (unbox count) 0)
+       ((fx<= (:- (##unbox count) :fixnum) 0)
         (raise-head-too-long read-line! "maximum length exceeded"))
        ((vector-ref table next)
         => (lambda (ch)
-             (set! (box count) (fx1- (unbox count)))
+             (set! (box count) (fx1- (:- (##unbox count) :fixnum)))
              (head-buffer-put! buffer i ch)
              (read-name (fx1+ i) (if (eq? ch #\-) header-uppercase header-lowercase))))
        ((eq? next (@int #\:))
-        (set! (box count) (fx1- (unbox count)))
+        (set! (box count) (fx1- (:- (##unbox count) :fixnum)))
         (when (fxzero? i)
           (raise-malformed-header-name read-header! "empty header name"))
         (let (key (substring buffer.text 0 i))
           (cons key (read-value! 0 0))))
        ((eq? next (@int #\return))
-        (set! (box count) (fx- (unbox count) 2))
+        (set! (box count) (fx- (:- (##unbox count) :fixnum) 2))
         (unless (fxzero? i)
           (raise-malformed-header-name read-header! "incomplete header name"))
         (consume-line-feed! reader)
@@ -333,8 +347,14 @@
                     (head   : :string)
                     (value  : :string))
   => :void
-  (write-string! writer head)
-  (write-colon! writer)
-  (write-space! writer)
-  (write-string! writer value)
-  (write-newline! writer))
+  (let* ((hn (string-length head))
+         (n (fx+ hn (string-length value) 4))
+         (octets (make-u8vector n))
+         (at (fill-octets! octets 0 head)))
+    (u8vector-set! octets at 58)          ; :
+    (u8vector-set! octets (fx1+ at) 32)   ; space
+    (let (at (fill-octets! octets (fx+ at 2) value))
+      (u8vector-set! octets at 13)
+      (u8vector-set! octets (fx1+ at) 10))
+    (writer.write octets 0 n)
+    (void)))

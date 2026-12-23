@@ -306,7 +306,8 @@
                                   self.cfg.target-octets?))
              (_ (set! reading-request-line? #f))
              (headers
-              (read-headers! reader (box self.cfg.max-headers) head))
+              (read-headers! reader (box self.cfg.max-headers) head)
+              :- (AList :string :string))
              (log (Logger self.cfg.log))
              (request
               (new-request method target proto headers sock reader log
@@ -326,7 +327,7 @@
                    (let (handler (self.cfg.mux.request-handler request))
                      (handler.handle-request! request response)))
                  (and (member proto '("HTTP/1.1" "HTTP/1.0"))
-                      (request-persistent? proto headers)
+                      (request-persistent? proto (:- headers (AList :string :string)))
                       ;; Chunked input includes a trailer section after the body.
                       (not (aget "Transfer-Encoding" headers)))
                  (string=? method "HEAD"))))
@@ -344,7 +345,7 @@
                               target: target
                               proto: proto)
            (sock.set-output-timeout! (timeout->deadline self.cfg.response-timeout))
-           (when (request-expects-continue? proto headers)
+           (when (request-expects-continue? proto (:- headers (AList :string :string)))
              (write-status-line! writer "HTTP/1.1" 100 "Continue")
              (write-newline! writer)
              (writer.flush))
@@ -357,7 +358,9 @@
              (self.cfg.log.error "unhandled exception in handler"
                            exception: (call-with-output-string ""
                                         (cut display-exception e <>)))
-             (response.write! Internal-Server-Error '(("Connection" . "close")) #u8()))
+             ;; a response already begun is cut, not followed by a second one
+             (unless (response-abort! response)
+               (response.write! Internal-Server-Error '(("Connection" . "close")) #u8())))
            (finally
             (if (and reuse? (is-Delimited? request.body))
               (buffer-detach! request.body)

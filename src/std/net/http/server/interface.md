@@ -99,6 +99,15 @@ See [`RequestHandler`](../server.md#requesthandler) in the HTTP server reference
   (proxy!)
   => RequestContext
 
+  (relay! (status  : Status)
+          (headers : (AList :string :string))
+          (length  : (Maybe :fixnum)))
+  => BufferedWriter
+
+  (timeouts! (input  : IOTimeout)
+             (output : IOTimeout))
+  => :void
+
   (status)
   => :fixnum)
 ```
@@ -106,6 +115,9 @@ See [`RequestHandler`](../server.md#requesthandler) in the HTTP server reference
 ResponseHandler encapsulates the server interface for writing responses.
 handlers must call exactly one of the response methods. `status` is not one:
 it is the code of the response begun, 0 before one and after `proxy!`.
+`relay!` begins a response framed as another server framed it, and
+`timeouts!` replaces the connection's deadlines; see
+[`ResponseHandler`](../server.md#relay-and-timeouts) in the HTTP server reference.
 
 See [`ResponseHandler`](../server.md#responsehandler) in the HTTP server reference.
 

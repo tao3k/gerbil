@@ -8,7 +8,8 @@
         ./handlers/empty
         ./handlers/file
         ./handlers/directory
-        ./handlers/closure)
+        ./handlers/closure
+        ./handlers/proxy)
 (export (import: ./interface
                  ./status
                  ./server
@@ -16,4 +17,5 @@
                  ./handlers/empty
                  ./handlers/file
                  ./handlers/directory
-                 ./handlers/closure))
+                 ./handlers/closure
+                 ./handlers/proxy))

@@ -374,6 +374,7 @@
     "net/http/server/handlers/file"
     "net/http/server/handlers/directory"
     "net/http/server/handlers/closure"
+    "net/http/server/handlers/proxy"
     "net/http/server/mux/static"
     "net/http/server/request"
     "net/http/server/server"
