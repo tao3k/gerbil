@@ -8,11 +8,9 @@
           module-id->path-string pending-compile-jobs raise-compile-error)
         (only-in :gerbil/compiler/driver
           source-build-outputs source-build-native-jobs
-          execute-native-compile-job! queue-native-compile-job!)
+          execute-native-compile-job!)
         :gerbil/expander
         :std/sync/completion
-        :std/sync/channel
-        :std/sync/barrier
         :std/list/list
         :std/list/list-builder
         :std/list/plist
@@ -256,16 +254,113 @@ TODO:
 ;; parent retains only dependency names and scheduling state.
 (defstruct ProcessBuild
   ((directory :- :string) (mx :- :mutex) (active :- HashTable)
-   (jobs :- List) (pending :- List) (failed? :- :boolean))
+   (pending :- List) (failed? :- :boolean))
   final: #t)
 
 (def current-process-build (make-parameter #f))
 (def current-build-module-id (make-parameter #f))
 (def current-build-provider? (make-parameter #f))
+(def current-build-native-scheduler (make-parameter #f))
 
 (defstruct DependencyJob
   ((index : :fixnum) (paths : List))
   final: #t)
+
+(defstruct SourceTask
+  (spec (height :- :fixnum) (dependents :- :fixnum) (weight :- :integer))
+  final: #t)
+
+(defstruct NativeTask
+  ((srcpath :- :string) (stem :- :string) job
+   (height :- :fixnum) (dependents :- :fixnum) (weight :- :integer)
+   on-done)
+  final: #t)
+
+(def (safe-file-size (path : :string))
+  => :integer
+  (with-catch (lambda (_) 0)
+    (lambda () (file-info-size (file-info path)))))
+
+(def (native-job-weight job)
+  => :integer
+  (match job
+    (['gsc 1 path directory . _]
+     (safe-file-size (path-expand path directory)))
+    (else 0)))
+
+(def (priority>? (h1 : :fixnum) (d1 : :fixnum) (w1 : :integer)
+                 (h2 : :fixnum) (d2 : :fixnum) (w2 : :integer))
+  => :boolean
+  (or (fx> h1 h2)
+      (and (fx= h1 h2)
+           (or (fx> d1 d2)
+               (and (fx= d1 d2) (> w1 w2))))))
+
+(def (source-task>? (a : SourceTask) (b : SourceTask))
+  => :boolean
+  (priority>? a.height a.dependents a.weight
+              b.height b.dependents b.weight))
+
+(def (native-task>? (a : NativeTask) (b : NativeTask))
+  => :boolean
+  (priority>? a.height a.dependents a.weight
+              b.height b.dependents b.weight))
+
+(def (insert-ordered (queue : List) item (higher? : :procedure))
+  => List
+  (let loop ((rest queue) (acc []))
+    (cond
+     ((null? rest)
+      (reverse (cons item acc)))
+     ((higher? item (car rest))
+      (append (reverse acc) (cons item rest)))
+     (else
+      (loop (cdr rest) (cons (car rest) acc))))))
+
+;; Compute (height . dependent-count) for every module id in the build graph.
+;; height is the longest dependent chain blocked by this module (0 for leaves);
+;; dependent-count is its immediate in-build fan-out.
+(def (compute-module-priorities (ids : List) (deps-of : :procedure))
+  => HashTable
+  (def in-build (make-hash-table-eq))
+  (def dependents (make-hash-table-eq))
+  (for-each (cut hash-put! in-build <> #t) ids)
+  (for-each
+    (lambda (id)
+      (for-each
+        (lambda (dep)
+          (when (and (not (eq? dep id)) (hash-get in-build dep))
+            (let (cur (hash-ref dependents dep []))
+              (unless (memq id cur)
+                (hash-put! dependents dep (cons id cur))))))
+        (deps-of id)))
+    ids)
+  (def heights (make-hash-table-eq))
+  (def visiting (make-hash-table-eq))
+  (def (height-of id)
+    => :fixnum
+    (cond
+     ((hash-get heights id) => (lambda (h) (: h :fixnum)))
+     ((hash-get visiting id) 0)
+     (else
+      (hash-put! visiting id #t)
+      (let* ((children (hash-ref dependents id []))
+             (h (if (null? children)
+                  0
+                  (fx1+ (foldl (lambda (child (best : :fixnum))
+                                 (let (ch (height-of child))
+                                   (if (fx> ch best) ch best)))
+                               0 children)))))
+        (hash-remove! visiting id)
+        (hash-put! heights id h)
+        h))))
+  (def priorities (make-hash-table-eq))
+  (for-each
+    (lambda (id)
+      (hash-put! priorities id
+        (cons (height-of id) (length (hash-ref dependents id [])))))
+    ids)
+  priorities)
 
 (def (build-marker (id : :symbol)
                    (config : settings))
@@ -275,14 +370,15 @@ TODO:
 
 (def (start-process-build (config : settings))
   => ProcessBuild
-  (let loop ()
-    (let (directory (path-expand (string-append ".make/run-" (number->string (random-integer 4294967296)))
-                                 (settings-libdir config)))
-      (if (file-exists? directory)
-        (loop)
-        (begin
-          (create-directory* directory)
-          (ProcessBuild directory (make-mutex 'make-processes) (make-hash-table-eq) [] [] #f))))))
+  (let (libdir (path-expand (settings-libdir config)))
+    (let loop ()
+      (let (directory (path-expand (string-append ".make/run-" (number->string (random-integer 4294967296)))
+                                   libdir))
+        (if (file-exists? directory)
+          (loop)
+          (begin
+            (create-directory* directory)
+            (ProcessBuild directory (make-mutex 'make-processes) (make-hash-table-eq) [] #f)))))))
 
 (def (signal-build-processes (processes : List)
                              (signal : :string))
@@ -405,17 +501,20 @@ TODO:
   (unless (andmap file-exists? outputs)
     (error "source compiler did not finish its outputs" srcpath outputs))
   (call-with-output-file (build-marker id config) (cut write result <>))
-  ;; Finish a provider's outputs before releasing its dependents.
-  (if (current-build-provider?)
-    (for-each
-      (lambda (job)
-        (execute-native-compile-job! job
-          (lambda (program args)
-            (run-worker-process srcpath (string-append stem "-native")
-              (cons program args) state #t))))
-      jobs)
-    (with-lock state.mx
-      (lambda () (set! state.jobs (append jobs state.jobs))))))
+  (cond
+   ((current-build-native-scheduler)
+    => (lambda (schedule!) (schedule! srcpath stem jobs)))
+   (else
+    (let loop ((rest jobs) (idx 0))
+      (match rest
+        ([job . more]
+         (execute-native-compile-job! job
+           (lambda (program args)
+             (run-worker-process srcpath
+               (string-append stem "-native-" (number->string idx))
+               (cons program args) state #t)))
+         (loop more (fx1+ idx)))
+        (else (void)))))))
 
 ;; Each batch uses one compiler process; only the graph packet returns.
 (def (discover-graph-in-process (paths : List)
@@ -502,11 +601,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
       (parameterize ((current-process-build state))
         (try
          (make-build buildspec config)
-         ;; Complete independent leaf jobs after the source workers have exited.
-         (for-each (if (> (settings-parallelize config) 1)
-                     queue-native-compile-job!
-                     execute-native-compile-job!)
-                   (reverse state.jobs))
+         ;; Drain any native jobs queued by in-process or foreground builds.
          (execute-pending-compile-jobs! (max 1 (settings-parallelize config)))
          (for-each (lambda (marker)
                      (when (file-exists? marker) (delete-file marker)))
@@ -542,33 +637,50 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     ;; table of module id -> completion, indicating completion of a build
     (def completions (make-hash-table-eq))
     (def imported (make-hash-table-eq))
-    ;; the build coordinator barrier
-    (def build-barrier
-      (make-barrier (length buildspec)))
-    ;; channel of compilation work ready to be performed
-    (def workch (make-channel))
+    ;; module id -> (height . dependent-count) computed after discovery
+    (def priorities (make-hash-table-eq))
+    ;; Unified bounded 3-tier priority scheduler shared by all build workers:
+    ;;   Tier 1: provider native jobs (unblock dependents; LPT within priority)
+    ;;   Tier 2: ready source builds (critical-path height/fan-out, then LPT)
+    ;;   Tier 3: leaf native jobs (backfill idle slots; LPT)
+    (def sched-mx (make-mutex 'make-scheduler))
+    (def sched-cv (make-condition-variable 'make-scheduler))
+    (def provider-native-q [])
+    (def source-q [])
+    (def leaf-native-q [])
+    (def pending-coordinators (length buildspec))
+    (def active-workers 0)
+    (def sched-cancelled? #f)
     (def failure-mx (make-mutex 'make-failure))
     (def failure #f)
     (def (failed?) (with-lock failure-mx (lambda () failure)))
     (def (complete! id)
-      (with-lock failure-mx
-        (lambda ()
-          (unless failure (completion-post! (hash-ref completions id) 'done)))))
+      (when (with-lock failure-mx
+              (lambda ()
+                (and (not failure)
+                     (begin
+                       (completion-post! (hash-ref completions id) 'done)
+                       #t))))
+        ;; Let newly unblocked dependent coordinators enqueue high-priority
+        ;; tasks before workers fall back to lower-priority work.
+        (thread-yield!)))
     (def (fail-build! exn)
       (when (with-lock failure-mx
               (lambda ()
                 (and (not failure)
                      (begin
                        (set! failure exn)
-                       (channel-close workch)
                        ;; Wake dependency waiters normally; they observe failure
                        ;; before dispatching any further work.
                        (for-each (lambda (completion)
                                    (unless (completion-ready? completion)
                                      (completion-post! completion 'cancelled)))
                                  (hash-values completions))
-                       (barrier-error! build-barrier exn)
                        #t))))
+        (with-lock sched-mx
+          (lambda ()
+            (set! sched-cancelled? #t)
+            (condition-variable-broadcast! sched-cv)))
         (stop-process-build! (current-process-build))))
     ;; the build workers
     (def build-worker-count
@@ -578,6 +690,109 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     ;; spec module id
     (def (module-id spec)
       (ModuleDependencies-id (module-info spec)))
+
+    (def (enqueue-source! spec)
+      (let* ((id (module-id spec))
+             (prio (hash-ref priorities id '(0 . 0)))
+             (task (SourceTask spec (car prio) (cdr prio)
+                               (safe-file-size (spec-file spec config)))))
+        (with-lock sched-mx
+          (lambda ()
+            (unless sched-cancelled?
+              (set! source-q (insert-ordered source-q task source-task>?)))
+            (set! pending-coordinators (fx1- pending-coordinators))
+            (condition-variable-broadcast! sched-cv)))))
+
+    (def (coordinator-done!)
+      (with-lock sched-mx
+        (lambda ()
+          (set! pending-coordinators (fx1- pending-coordinators))
+          (when (and (fxzero? pending-coordinators) (fxzero? active-workers))
+            (condition-variable-broadcast! sched-cv)))))
+
+    (def (schedule-native-jobs! id srcpath stem provider? jobs)
+      (if (null? jobs)
+        #f
+        (let* ((prio (if provider? (hash-ref priorities id '(0 . 0)) '(0 . 0)))
+               (height (car prio))
+               (dep-count (cdr prio))
+               (remaining (length jobs))
+               (on-done
+                (and provider?
+                     (lambda ()
+                       (let (done?
+                             (with-lock sched-mx
+                               (lambda ()
+                                 (set! remaining (fx1- remaining))
+                                 (fxzero? remaining))))
+                         (when (and done? (not (failed?)))
+                           (complete! id)))))))
+          (with-lock sched-mx
+            (lambda ()
+              (unless sched-cancelled?
+                (let loop ((rest jobs) (idx 0))
+                  (match rest
+                    ([job . more]
+                     (let (task (NativeTask srcpath
+                                            (string-append stem "-native-" (number->string idx))
+                                            job height dep-count
+                                            (native-job-weight job)
+                                            on-done))
+                       (if provider?
+                         (set! provider-native-q
+                           (insert-ordered provider-native-q task native-task>?))
+                         (set! leaf-native-q
+                           (insert-ordered leaf-native-q task native-task>?))))
+                     (loop more (fx1+ idx)))
+                    (else (void))))
+                (condition-variable-broadcast! sched-cv))))
+          provider?)))
+
+    (def (pop-task!)
+      (mutex-lock! sched-mx)
+      (let loop ()
+        (cond
+         (sched-cancelled?
+          (mutex-unlock! sched-mx)
+          #f)
+         ((pair? provider-native-q)
+          (let (task (car provider-native-q))
+            (set! provider-native-q (cdr provider-native-q))
+            (set! active-workers (fx1+ active-workers))
+            (mutex-unlock! sched-mx)
+            task))
+         ((pair? source-q)
+          (let (task (car source-q))
+            (set! source-q (cdr source-q))
+            (set! active-workers (fx1+ active-workers))
+            (mutex-unlock! sched-mx)
+            task))
+         ((pair? leaf-native-q)
+          (let (task (car leaf-native-q))
+            (set! leaf-native-q (cdr leaf-native-q))
+            (set! active-workers (fx1+ active-workers))
+            (mutex-unlock! sched-mx)
+            task))
+         ((and (fxzero? pending-coordinators)
+               (fxzero? active-workers))
+          (condition-variable-broadcast! sched-cv)
+          (mutex-unlock! sched-mx)
+          #f)
+         (else
+          (mutex-unlock! sched-mx sched-cv)
+          (mutex-lock! sched-mx)
+          (loop)))))
+
+    (def (finish-task!)
+      (with-lock sched-mx
+        (lambda ()
+          (set! active-workers (fx1- active-workers))
+          (when (and (fxzero? pending-coordinators)
+                     (fxzero? active-workers)
+                     (null? provider-native-q)
+                     (null? source-q)
+                     (null? leaf-native-q))
+            (condition-variable-broadcast! sched-cv)))))
 
     ;; Bound discovery concurrency just like compilation concurrency. No source
     ;; jobs start until every module name and dependency edge has been collected.
@@ -672,21 +887,45 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     ;; the build worker itself
     (def (build-worker)
       (try
-       (for (spec workch)
-         (unless (failed?)
-           (let* ((id (module-id spec))
-                  (marker (build-marker id config)))
-             ;; Keep the marker until native compilation succeeds as well.
-             ;; This also repairs interrupted builds when processes: is disabled.
-             (create-directory* (path-directory marker))
-             (call-with-output-file marker (cut write ['build-incomplete id] <>))
-             (using (state (current-process-build) :- ProcessBuild)
-               (with-lock state.mx
-                 (lambda () (set! state.pending (cons marker state.pending)))))
-             (parameterize ((current-build-module-id id)
-                            (current-build-provider? (hash-get imported id)))
-               (build spec config))
-             (complete! id))))
+       (let loop ()
+         (alet (task (pop-task!))
+           (try
+            (unless (failed?)
+              (cond
+               ((SourceTask? task)
+                (let* ((spec (SourceTask-spec task))
+                       (id (module-id spec))
+                       (provider? (and (hash-get imported id) #t))
+                       (marker (build-marker id config))
+                       (deferred? #f)
+                       (schedule! (lambda (srcpath stem jobs)
+                                    (when (schedule-native-jobs! id srcpath stem provider? jobs)
+                                      (set! deferred? #t)))))
+                  ;; Keep the marker until native compilation succeeds as well.
+                  ;; This also repairs interrupted builds when processes: is disabled.
+                  (create-directory* (path-directory marker))
+                  (call-with-output-file marker (cut write ['build-incomplete id] <>))
+                  (using (state (current-process-build) :- ProcessBuild)
+                    (with-lock state.mx
+                      (lambda () (set! state.pending (cons marker state.pending)))))
+                  (parameterize ((current-build-module-id id)
+                                 (current-build-provider? provider?)
+                                 (current-build-native-scheduler schedule!))
+                    (build spec config))
+                  (unless deferred?
+                    (complete! id))))
+               ((NativeTask? task)
+                (using ((task :- NativeTask)
+                        (state (current-process-build) :- ProcessBuild))
+                  (execute-native-compile-job! task.job
+                    (lambda (program args)
+                      (run-worker-process task.srcpath task.stem
+                        (cons program args) state #t)))
+                  (alet (done! task.on-done)
+                    (done!))))))
+            (finally
+             (finish-task!)))
+           (loop)))
        (catch (e)
          (fail-build! e))))
 
@@ -699,15 +938,17 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
             (alet (completion (hash-get completions id))
               (completion-wait! completion)))
           (ModuleDependencies-imports info))
-        (unless (failed?)
-          (if (or (build? spec)
-                  (build-dependent? spec))
-            ;; it needs to be built, put it to the work channel
-            (channel-put workch spec)
-            ;; no need to build, unblock dependents
-            (complete! (module-id spec))))
-        ;; clear the barrrier
-        (barrier-post! build-barrier))
+        (cond
+         ((failed?)
+          (coordinator-done!))
+         ((or (build? spec)
+              (build-dependent? spec))
+          ;; it needs to be built, put it in the priority scheduler
+          (enqueue-source! spec))
+         (else
+          ;; no need to build, unblock dependents
+          (complete! (module-id spec))
+          (coordinator-done!))))
        (catch (e) (fail-build! e))))
 
     ;; prepare the build
@@ -722,30 +963,48 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                  (- (time->seconds (current-time)) start) "s, processes: "
                  (settings-dependency-processes config))))
 
-    ;; prepare the completion table
-    (for (spec buildspec)
-      (for-each (cut hash-put! imported <> #t)
-        (ModuleDependencies-imports (module-info spec)))
-      (let (id (module-id spec))
-        (hash-put! completions id (make-completion `(build ,id)))))
+    ;; prepare the completion table and critical-path priorities
+    (let (imports-by-id (make-hash-table-eq))
+      (for (spec buildspec)
+        (let* ((info (module-info spec))
+               (id (ModuleDependencies-id info))
+               (imports (ModuleDependencies-imports info)))
+          (hash-put! imports-by-id id imports)
+          (for-each (cut hash-put! imported <> #t) imports)
+          (hash-put! completions id (make-completion `(build ,id)))))
+      (set! priorities
+        (compute-module-priorities (map module-id buildspec)
+          (lambda (id) (hash-ref imports-by-id id [])))))
 
-    ;; spawn a thread for each spec that waits for the dependency completions
-    ;; and pushes to the work channel if necessary.
-    (let* ((coordinators
-            (map (lambda (spec)
-                   (spawn/name `(build ,(spec-file spec config)) build-coordinator spec))
-                 buildspec))
-           (workers (map (lambda (i) (spawn/name `(worker ,i) build-worker))
-                         (iota build-worker-count))))
-      ;; wait for the coordinators to complete
-      (with-catch fail-build! (cut barrier-wait! build-barrier))
-      ;; close the channel (no more work)
-      (channel-close workch)
-      ;; No thread termination: every waiter is released and every worker reaped.
-      (for-each thread-join! coordinators)
-      (for-each thread-join! workers)
-      (when failure
-        (raise failure)))))
+    ;; spawn a thread for each spec (highest critical-path priority first) that
+    ;; waits for dependency completions and pushes to the scheduler if necessary.
+    (let* ((ordered-specs
+            (foldl
+              (lambda (spec acc)
+                (let* ((id (module-id spec))
+                       (prio (hash-ref priorities id '(0 . 0)))
+                       (w (safe-file-size (spec-file spec config))))
+                  (insert-ordered acc (cons spec (vector (car prio) (cdr prio) w))
+                    (lambda (a b)
+                      (let ((va (cdr a)) (vb (cdr b)))
+                        (priority>? (vector-ref va 0) (vector-ref va 1) (vector-ref va 2)
+                                    (vector-ref vb 0) (vector-ref vb 1) (vector-ref vb 2)))))))
+              [] buildspec))
+           (coordinators
+            (map (lambda (entry)
+                   (let (spec (car entry))
+                     (spawn/name `(build ,(spec-file spec config)) build-coordinator spec)))
+                 ordered-specs)))
+      ;; Give immediately-ready coordinators a turn to populate source-q
+      ;; before workers begin popping tasks.
+      (thread-yield!)
+      (let (workers (map (lambda (i) (spawn/name `(worker ,i) build-worker))
+                         (iota build-worker-count)))
+        ;; No thread termination: every waiter is released and every worker reaped.
+        (for-each thread-join! coordinators)
+        (for-each thread-join! workers)
+        (when failure
+          (raise failure))))))
 
 ;; Dependencies may have been rebuilt since an earlier freshness check, including
 ;; in this invocation. Always observe the current file and library timestamps.

@@ -642,6 +642,163 @@
      directory))
   (void))
 
+(def (test-process-scheduler)
+  => :void
+  (call-with-temporary-directory
+   "gerbil-make-sched-"
+   (lambda (directory)
+     (def srcdir (path-expand "src" directory))
+     (def libdir (path-expand "lib" directory))
+     (def bindir (path-expand "bin" directory))
+     (def state (path-expand "state" directory))
+     (def gxc-wrap (path-expand "gxc-wrap" directory))
+     (def gsc-wrap (path-expand "gsc-wrap" directory))
+     (def prefix (path-strip-directory directory))
+     (def saved-load-path (load-path))
+     (def saved-gxc (getenv "GERBIL_GXC" #f))
+     (def saved-gsc (getenv "GERBIL_GSC" #f))
+     (def saved-state (getenv "GERBIL_MAKE_SCHED_STATE" #f))
+     (def real-gxc (or saved-gxc (path-expand "~~bin/gxc")))
+     (def real-gsc (or saved-gsc (path-expand "~~bin/gsc")))
+     (def (write-source name forms)
+       (call-with-output-file (path-expand name srcdir)
+         (lambda (port)
+           (for-each (lambda (form) (write form port) (newline port)) forms))))
+     (def (list-index pred lst)
+       (let loop ((rest lst) (i 0))
+         (cond
+          ((null? rest) #f)
+          ((pred (car rest)) i)
+          (else (loop (cdr rest) (fx1+ i))))))
+     (def (write-wrapper path target check-parallel?)
+       (with-output-to-file [path: path permissions: #o755]
+         (lambda ()
+           (display "#!/bin/sh\n")
+           (display "touch \"$GERBIL_MAKE_SCHED_STATE/active.$$\"\n")
+           (display "count=$(ls \"$GERBIL_MAKE_SCHED_STATE\"/active.* 2>/dev/null | wc -l | tr -d ' ')\n")
+           (display "echo \"$count\" >> \"$GERBIL_MAKE_SCHED_STATE/counts.log\"\n")
+           (when check-parallel?
+             (display "case \"$*\" in *root*.scm*)\n")
+             (display "  touch \"$GERBIL_MAKE_SCHED_STATE/root-native.$$\"\n")
+             (display "  i=0\n")
+             (display "  while [ \"$i\" -lt 100 ]; do\n")
+             (display "    n=$(ls \"$GERBIL_MAKE_SCHED_STATE\"/root-native.* 2>/dev/null | wc -l | tr -d ' ')\n")
+             (display "    if [ \"$n\" -ge 2 ]; then\n")
+             (display "      echo parallel > \"$GERBIL_MAKE_SCHED_STATE/root-native-parallel\"\n")
+             (display "      break\n")
+             (display "    fi\n")
+             (display "    sleep 0.05\n")
+             (display "    i=$((i + 1))\n")
+             (display "  done;;\n")
+             (display "esac\n"))
+           (write target)
+           (display " \"$@\"\n")
+           (display "rc=$?\n")
+           (display "rm -f \"$GERBIL_MAKE_SCHED_STATE/active.$$\" \"$GERBIL_MAKE_SCHED_STATE/root-native.$$\"\n")
+           (display "exit $rc\n"))))
+     (try
+      (create-directory srcdir)
+      (create-directory state)
+      (write-source "gerbil.pkg" `((package: ,(string->symbol prefix))))
+      ;; root emits multiple native units (~0, ~1, ~0~types, loader).
+      (write-source "root.ss"
+        '((export root-val root-box make-root-box root-box-v make-root)
+          (defrule (root-val) 10)
+          (defstruct root-box ((v :- :fixnum)))
+          (def (make-root) => root-box (make-root-box (root-val)))))
+      (write-source "mid.ss"
+        '((import ./root)
+          (export mid-val)
+          (def (mid-val) => :integer (+ (root-box-v (make-root)) (root-val)))))
+      (write-source "top.ss"
+        '((import ./mid)
+          (export answer)
+          (def answer (+ (mid-val) 22))))
+      (write-source "leaf1.ss" '((export a) (def a 1)))
+      (write-source "leaf2.ss" '((export b) (def b 2)))
+      ;; 1. Critical-path ordering: leaves appear first in buildspec, yet root
+      ;; and mid must compile ahead of independent leaves when serialized.
+      (let* ((output
+              (with-output-to-string
+                (lambda ()
+                  (make '("leaf1" "leaf2" "top" "mid" "root")
+                        srcdir: srcdir libdir: libdir bindir: bindir
+                        parallelize: 1))))
+             (compiled (filter (cut string-prefix? "... compile " <>)
+                               (string-split output #\newline)))
+             (i-root (list-index (cut equal? <> "... compile root") compiled))
+             (i-mid  (list-index (cut equal? <> "... compile mid") compiled))
+             (i-l1   (list-index (cut equal? <> "... compile leaf1") compiled))
+             (i-l2   (list-index (cut equal? <> "... compile leaf2") compiled)))
+        (check (< i-root i-mid) => #t)
+        (check (< i-mid i-l1) => #t)
+        (check (< i-mid i-l2) => #t)
+        (check (compiled-answer libdir (make-symbol ":" prefix "/top")) => 42))
+      ;; 2. Parallel provider native fan-out and strict N-slot concurrency bound.
+      (delete-file-or-directory libdir #t)
+      (write-wrapper gxc-wrap real-gxc #f)
+      (write-wrapper gsc-wrap real-gsc #t)
+      (setenv "GERBIL_GXC" gxc-wrap)
+      (setenv "GERBIL_GSC" gsc-wrap)
+      (setenv "GERBIL_MAKE_SCHED_STATE" state)
+      (with-output-to-string
+        (lambda ()
+          (make '("top" "mid" "root")
+                srcdir: srcdir libdir: libdir bindir: bindir
+                parallelize: 2)))
+      (check (file-exists? (path-expand "root-native-parallel" state)) => #t)
+      (with-output-to-string
+        (lambda ()
+          (make '("leaf1" "leaf2" "top" "mid" "root")
+                srcdir: srcdir libdir: libdir bindir: bindir
+                parallelize: 2 force: #t)))
+      (let* ((lines (call-with-input-file (path-expand "counts.log" state)
+                      (lambda (p) (read-all p read-line))))
+             (peak (foldl max 0 (filter-map string->number lines))))
+        (check (> peak 0) => #t)
+        (check (<= peak 2) => #t))
+      (check (compiled-answer libdir (make-symbol ":" prefix "/top")) => 42)
+      ;; 3. Leaf native failure preserves the pending marker and recovers on retry.
+      (let ((leaf-marker (path-expand (string-append ".make/pending/" prefix "/leaf1.pending") libdir))
+            (diagnostics (open-output-string)))
+        (try
+         (if saved-gxc (setenv "GERBIL_GXC" saved-gxc) (setenv "GERBIL_GXC"))
+         (setenv "GERBIL_GSC" "/bin/false")
+         (delete-file (path-expand (string-append prefix "/leaf1.ssi") libdir))
+         (parameterize ((current-error-port diagnostics))
+           (check-exception
+            (with-output-to-string
+              (lambda ()
+                (make '("leaf1" "leaf2")
+                      srcdir: srcdir libdir: libdir bindir: bindir
+                      parallelize: 2)))
+            (lambda (exn)
+              (syntax-error? (if (uncaught-exception? exn)
+                               (uncaught-exception-reason exn)
+                               exn)))))
+         (check (file-exists? leaf-marker) => #t)
+         (if saved-gsc (setenv "GERBIL_GSC" saved-gsc) (setenv "GERBIL_GSC"))
+         (with-output-to-string
+           (lambda ()
+             (make '("leaf1" "leaf2")
+                   srcdir: srcdir libdir: libdir bindir: bindir
+                   parallelize: 2)))
+         (check (file-exists? leaf-marker) => #f)
+         (check (with-output-to-string
+                  (lambda ()
+                    (make '("leaf1" "leaf2")
+                          srcdir: srcdir libdir: libdir bindir: bindir
+                          parallelize: 2)))
+                => "")
+         (finally (close-port diagnostics))))
+      (finally
+       (if saved-gxc (setenv "GERBIL_GXC" saved-gxc) (setenv "GERBIL_GXC"))
+       (if saved-gsc (setenv "GERBIL_GSC" saved-gsc) (setenv "GERBIL_GSC"))
+       (if saved-state (setenv "GERBIL_MAKE_SCHED_STATE" saved-state) (setenv "GERBIL_MAKE_SCHED_STATE"))
+       (set-load-path! saved-load-path)))
+     directory))
+  (void))
+
 (def make-test
   (test-suite "test :std/make"
     (test-case "defbuild-script needs no source import from its caller"
@@ -728,4 +885,6 @@
     (test-case "dependency worker failure cancels and reaps discovery processes"
       (test-process-cancellation 'module))
     (test-case "copied inputs preserve foreground and native compiler options"
-      (test-process-build-options))))
+      (test-process-build-options))
+    (test-case "scheduler prioritizes critical path, fans out provider native jobs, and bounds concurrency"
+      (test-process-scheduler))))
