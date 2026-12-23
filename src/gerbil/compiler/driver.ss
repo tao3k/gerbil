@@ -1022,14 +1022,22 @@ namespace: gxc
   (def (compile-phi part)
     (match part
       ([phi-ctx phi n code]
-       (let (code
-             (parameterize ((current-expander-context phi-ctx)
-                            (current-expander-phi phi))
-               (generate-runtime-phi code)))
+       (let ((code
+              (parameterize ((current-expander-context phi-ctx)
+                             (current-expander-phi phi))
+                (generate-runtime-phi code)))
+             (types? (string? n)))
          ;; Numbered syntax sections share the outer compilation unit.
          ;; Named type sections belong to the module that declares the types.
-         (compile-scm-file (compile-output-file (if (string? n) phi-ctx ctx) n ".scm")
-                           code #t)))))
+         ;; Type sections are compiler-synthesized one-shot descriptors, so they
+         ;; need neither user gsc options (such as _gambit#.scm) nor inlining.
+         (if types?
+           (parameterize ((current-compile-gsc-options
+                           ["-target" (symbol->string (current-compilation-target))]))
+             (compile-scm-file (compile-output-file phi-ctx n ".scm")
+                               code #t #f))
+           (compile-scm-file (compile-output-file ctx n ".scm")
+                             code #t))))))
 
   (let ((values ssi-code phi-code)
         (generate-meta-code ctx))
@@ -1066,7 +1074,7 @@ namespace: gxc
     (reverse (unbox modules))))
 
 ;;; utilities
-(def (compile-scm-file path code (phi? #f))
+(def (compile-scm-file path code (phi? #f) (inline? phi?))
   (verbose "compile " path)
   (with-output-to-scheme-file path
     (lambda ()
@@ -1075,7 +1083,7 @@ namespace: gxc
           (block)
           (standard-bindings)
           (extended-bindings)
-          ,@(if phi? '((inlining-limit 200)) '())))
+          ,@(if inline? '((inlining-limit 200)) '())))
       (pretty-print code)))
   (when (or (current-compile-native-job-collector) (current-compile-invoke-gsc))
     (let (job (make-native-compile-job path phi?))

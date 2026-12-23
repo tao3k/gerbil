@@ -11,6 +11,7 @@
         :gerbil/expander/ast
         :gerbil/runtime/init)
 (export compiler-object-lock-test
+        compiler-meta-jobs-test
         compiler-specializer-test
         compiler-safety-test
         compiler-typed-test
@@ -40,6 +41,79 @@
               (build #f)
               (check (contents) => "xx"))
             (check-exception (build source) syntax-error?)))))))
+
+(def compiler-meta-jobs-test
+  (test-suite "compiler meta and type section compilation"
+    (test-case "type sections skip inlining and user gsc options while preserving target"
+      (call-with-temporary-directory "gxc-meta-jobs"
+        (lambda (dir)
+          (def src (path-expand "sample.ss" dir))
+          (call-with-output-file src
+            (lambda (port)
+              (display "package: test\n" port)
+              (for-each (lambda (form) (write form port) (newline port))
+                '((export Point make-point add-one)
+                  (defstruct Point ((x : :fixnum) (y : :fixnum)))
+                  (defsyntax (add-one stx)
+                    (syntax-case stx ()
+                      ((_ v) #'(fx+ v 1))))
+                  (def (make-point (x : :fixnum) (y : :fixnum)) => Point
+                    (Point x y))))))
+          (def (has-flag? opts flag value)
+            (let lp ((rest opts))
+              (match rest
+                ([a b . tl]
+                 (if (and (equal? a flag) (equal? b value))
+                   #t
+                   (lp (cdr rest))))
+                (else #f))))
+          (def (first-form path)
+            (call-with-input-file path read))
+          (for-each
+            (lambda (target)
+              (let* ((outdir (path-expand (symbol->string target) dir))
+                     (result
+                      (parameterize ((current-expander-context (make-top-context)))
+                        (compile-module-source src
+                          [output-dir: outdir
+                           target: target
+                           optimize: #t
+                           gsc-options: ["-e" "(include \"~~lib/_gambit#.scm\")"]])))
+                     (jobs (source-build-native-jobs result))
+                     (find-job
+                      (lambda (suffix)
+                        (find (lambda (job)
+                                (match job
+                                  (['gsc 1 path _ _ _] (string-suffix? suffix path))
+                                  (else #f)))
+                              jobs)))
+                     (job-path (lambda (job) (caddr job)))
+                     (job-opts (lambda (job) (list-ref job 5)))
+                     (runtime-job (find-job "sample~0.scm"))
+                     (loader-job  (find-job "sample.scm"))
+                     (meta-job    (find-job "sample~1.scm"))
+                     (types-job   (find-job "sample~0~types.scm"))
+                     (target-str  (symbol->string target)))
+                (check runtime-job ? pair?)
+                (check loader-job ? pair?)
+                (check meta-job ? pair?)
+                (check types-job ? pair?)
+                ;; Only numbered syntax sections enable inlining-limit.
+                (check (and (member '(inlining-limit 200) (first-form (job-path runtime-job))) #t) => #f)
+                (check (and (member '(inlining-limit 200) (first-form (job-path loader-job))) #t) => #f)
+                (check (and (member '(inlining-limit 200) (first-form (job-path meta-job))) #t) => #t)
+                (check (and (member '(inlining-limit 200) (first-form (job-path types-job))) #t) => #f)
+                ;; Runtime and syntax sections keep user gsc options (e.g. _gambit#.scm).
+                (check (has-flag? (job-opts runtime-job) "-target" target-str) => #t)
+                (check (and (member "-e" (job-opts runtime-job)) #t) => #t)
+                (check (has-flag? (job-opts meta-job) "-target" target-str) => #t)
+                (check (and (member "-e" (job-opts meta-job)) #t) => #t)
+                ;; Type sections drop user -e options while preserving -target.
+                (check (has-flag? (job-opts types-job) "-target" target-str) => #t)
+                (check (and (member "-e" (job-opts types-job)) #t) => #f)
+                ;; Loader stubs keep upstream behavior (no user options).
+                (check (and (member "-e" (job-opts loader-job)) #t) => #f)))
+            '(C js)))))))
 
 (def (must-compile-and-execute path (dependencies []) (inspect-source #f))
   (let ((output-dir (make-temporary-file-name "compiler.out"))
