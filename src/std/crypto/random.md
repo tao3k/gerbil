@@ -49,4 +49,4 @@ Return a new vector containing `len` bytes. The optional argument is forwarded t
   => :void)
 ```
 
-Write the entire vector. On C the current implementation selects `RAND_bytes` for positive `strength` and `RAND_priv_bytes` otherwise. The JavaScript implementation ignores this argument.
+Write the entire vector. On C it uses the private generator, `RAND_priv_bytes_ex`, with `strength` as the requested security strength in bits; 0 asks for the default. It raises a `LibCryptoError` if OpenSSL cannot supply that strength. The JavaScript implementation ignores this argument.

@@ -24,12 +24,14 @@
 (def (generate-ed25519-key)
   => PrivKey
   (let (ctx (check-pointer generate-ed25519-key (EVP_PKEY_CTX_new_id EVP_PKEY_ED25519 #f)))
-    (with-libcrypto-error generate-ed25519-key
-      (EVP_PKEY_keygen_init ctx)
-      (cut >= <> 0))
-    (let (evp (check-pointer generate-ed25519-key (EVP_PKEY_keygen ctx)))
-      (foreign-release! ctx)
-      (PrivKey EVP_PKEY_ED25519 evp))))
+    (unwind-protect!
+      (begin
+        ;; 1 on success; 0 or a negative value is a failure
+        (with-libcrypto-error generate-ed25519-key
+          (EVP_PKEY_keygen_init ctx))
+        (PrivKey EVP_PKEY_ED25519
+                 (check-pointer generate-ed25519-key (EVP_PKEY_keygen ctx))))
+      (foreign-release! ctx))))
 
 (def (private-key->private-bytes (pk : PrivKey))
   => :u8vector

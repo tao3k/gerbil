@@ -61,8 +61,8 @@
             (resolver (host.resolver) : Resolver))
       (match (resolver.lookup-hosts target limit: 2)
         ([did] (: did :string))
-        ([] (raise-context-error inspect "unknown server alias" target))
-        (else (raise-context-error inspect "ambiguous server alias" target))))))
+        ([] (raise-context-error console-peer "unknown server alias" target))
+        (else (raise-context-error console-peer "ambiguous server alias" target))))))
 
 ;; Return each matching DID with its announced addresses. Saving a static
 ;; contact is an explicit operator action through addr set.

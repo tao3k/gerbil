@@ -107,14 +107,12 @@ Test whether the value wraps a native SQLite database pointer.
 #### sqlite3_bind_blob
 
 ```scheme def
-(def-C-lambda sqlite3_bind_blob (sqlite3_stmt* int scheme-object) int)
-(def (sqlite3_bind_blob %sqlite3_stmt* %int %scheme-object) => :integer)
+(def (sqlite3_bind_blob stmt col (data : :u8vector)) => :integer)
 ```
 
 Bind the bytes of a `u8vector` as a BLOB at a one-based parameter index. This
 calls `sqlite3_bind_blob` with `SQLITE_TRANSIENT`, so SQLite copies the bytes
-and the vector can change afterwards. The binding does not check that the
-argument is a `u8vector`. Return the SQLite result code; an index out of range
+and the vector can change afterwards. Return the SQLite result code; an index out of range
 gives `SQLITE_RANGE`.
 
 #### sqlite3_bind_double
@@ -216,11 +214,13 @@ then frees it. Do not use the handle after this call.
 #### sqlite3_column_blob
 
 ```scheme def
-(def-C-lambda sqlite3_column_blob (sqlite3_stmt* int scheme-object) void)
+(def (sqlite3_column_blob stmt col (bytes : :u8vector)) => :void)
 ```
 
-Copy the current row's BLOB column into the supplied buffer. Use
-`sqlite3_column_bytes` to size it.
+Copy the current row's BLOB column into the start of `bytes`. Use
+`sqlite3_column_bytes` to size it. It copies at most the length of `bytes`, and
+leaves the rest of a longer vector unchanged; it copies nothing for an empty or
+NULL BLOB.
 
 #### sqlite3_column_bytes
 

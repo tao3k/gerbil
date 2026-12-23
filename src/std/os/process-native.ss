@@ -5,7 +5,7 @@
         ./error
         ./device
         ./file)
-(export #t)
+(export (except-out #t %native-process-take-fd!))
 
 (C-ffi-macrology)
 (C-include-file "pty-native.h")
@@ -58,9 +58,14 @@
         (when (fx>= fd 0) (__close-fd fd)))
       (loop (fx1+ index)))))
 
-(def-C (native-process-take-fd! (fds :- process_fds) (index :- :fixnum))
+(def-C (%native-process-take-fd! (fds :- process_fds) (index :- :fixnum))
   => :fixnum
   "({ int fd = ___arg1->fd[___arg2]; ___arg1->fd[___arg2] = -1; fd; })")
+
+;; fd has 5 slots: owner command, events, stdin, stdout and stderr (process-native.h)
+(def (native-process-take-fd! (fds : process_fds) (index :~ (in-range? 0 5) :- :fixnum))
+  => :fixnum
+  (%native-process-take-fd! fds index))
 
 (def-C (native-process-prepare! (fds       :- process_fds)
                                 (monitored :- :fixnum)

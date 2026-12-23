@@ -2,7 +2,11 @@
 ;;; © vyzo
 ;;; socket address utilities
 (import ./error)
-(export #t)
+(export (except-out #t
+                    %sockaddr_in-port-set! %sockaddr_in-addr %sockaddr_in-addr-set!
+                    %sockaddr_in6-port-set! %sockaddr_in6-addr %sockaddr_in6-addr-set!
+                    %sockaddr_un-path %sockaddr_un-path-set!
+                    address-bytes? path-bytes?))
 
 (cond-expand
   (,(compilation-target? C)
@@ -39,18 +43,18 @@
   => :fixnum
   "ntohs(___arg1->sin_port)")
 
-(def-C (sockaddr_in-port-set! (sa : sockaddr_in)
-                              (port : :fixnum))
+(def-C (%sockaddr_in-port-set! (sa : sockaddr_in)
+                                (port : :fixnum))
   => :void
   "___arg1->sin_port = htons(___arg2)")
 
-(def-C (sockaddr_in-addr (sa : sockaddr_in)
-                         (addr : :u8vector))
+(def-C (%sockaddr_in-addr (sa : sockaddr_in)
+                           (addr : :u8vector))
   => :void
   "memcpy(___arg2, &___arg1->sin_addr, 4)")
 
-(def-C (sockaddr_in-addr-set! (sa : sockaddr_in)
-                              (addr : :u8vector))
+(def-C (%sockaddr_in-addr-set! (sa : sockaddr_in)
+                                (addr : :u8vector))
   => :void
   "memcpy(&___arg1->sin_addr, ___arg2, 4)")
 
@@ -58,28 +62,33 @@
   => :fixnum
   "ntohs(___arg1->sin6_port)")
 
-(def-C (sockaddr_in6-port-set! (sa : sockaddr_in6)
-                               (port : :fixnum))
+(def-C (%sockaddr_in6-port-set! (sa : sockaddr_in6)
+                                 (port : :fixnum))
   => :void
   "___arg1->sin6_port = htons(___arg2)")
 
-(def-C (sockaddr_in6-addr (sa : sockaddr_in6)
-                          (addr : :u8vector))
+(def-C (%sockaddr_in6-addr (sa : sockaddr_in6)
+                            (addr : :u8vector))
   => :void
   "memcpy(___arg2, &___arg1->sin6_addr, 16)")
 
-(def-C (sockaddr_in6-addr-set! (sa : sockaddr_in6)
-                               (addr : :u8vector))
+(def-C (%sockaddr_in6-addr-set! (sa : sockaddr_in6)
+                                 (addr : :u8vector))
   => :void
   "memcpy(&___arg1->sin6_addr, ___arg2, 16)")
 
-(def-C (sockaddr_un-path (sa : sockaddr_un)
-                         (addr : :u8vector))
+;; the size of sun_path: 108 on Linux, 104 on macOS and the BSDs
+(def-C (sockaddr_un-path-size)
+  => :fixnum
+  "sizeof(((struct sockaddr_un *)0)->sun_path)")
+
+(def-C (%sockaddr_un-path (sa : sockaddr_un)
+                           (addr : :u8vector))
   => :void
   "memcpy(___arg2, &___arg1->sun_path, ___U8VECTORSIZE(___ARG2))")
 
-(def-C (sockaddr_un-path-set! (sa : sockaddr_un)
-                              (addr : :u8vector))
+(def-C (%sockaddr_un-path-set! (sa : sockaddr_un)
+                                (addr : :u8vector))
   => :void
   "memcpy(&___arg1->sun_path, ___arg2, ___U8VECTORSIZE(___ARG2))"))
 
@@ -112,10 +121,68 @@
          (def (bytes-set! (sa : sockaddr) (value : :u8vector)) => :void
            (set! sa.bytes (u8vector-copy value))))
        ...))
+   ;; no native buffer here; it is the limit of a UnixAddress path
+   (def (sockaddr_un-path-size) => :fixnum 108)
+
+   ;; the families are views of the one struct
+   (defalias sockaddr_in sockaddr)
+   (defalias sockaddr_in6 sockaddr)
+   (defalias sockaddr_un sockaddr)
+
    (defsockaddr-family
      (sockaddr::sockaddr_in
-      sockaddr_in-port sockaddr_in-port-set! sockaddr_in-addr sockaddr_in-addr-set!)
+      sockaddr_in-port %sockaddr_in-port-set! %sockaddr_in-addr %sockaddr_in-addr-set!)
      (sockaddr::sockaddr_in6
-      sockaddr_in6-port sockaddr_in6-port-set! sockaddr_in6-addr sockaddr_in6-addr-set!)
+      sockaddr_in6-port %sockaddr_in6-port-set! %sockaddr_in6-addr %sockaddr_in6-addr-set!)
      (sockaddr::sockaddr_un
-      sockaddr_un-port sockaddr_un-port-set! sockaddr_un-path sockaddr_un-path-set!))))
+      sockaddr_un-port sockaddr_un-port-set! %sockaddr_un-path %sockaddr_un-path-set!))))
+
+;;; The checked accessors, the same on both targets, over the storage operations of each
+
+;; the address bytes of a family: exactly as many as the native field holds
+(defrule (address-bytes? size)
+  (lambda (v) (and (u8vector? v) (fx= (u8vector-length v) size))))
+
+;; a unix socket path that fits in sun_path
+(defrule (path-bytes? v)
+  (and (u8vector? v) (fx<= (u8vector-length v) (sockaddr_un-path-size))))
+
+(def (sockaddr_in-port-set! (sa : sockaddr_in)
+                            (port :~ (in-range-inclusive? 0 65535) :- :fixnum))
+  => :void
+  (%sockaddr_in-port-set! sa port))
+
+(def (sockaddr_in-addr (sa : sockaddr_in)
+                       (addr :~ (address-bytes? 4) :- :u8vector))
+  => :void
+  (%sockaddr_in-addr sa addr))
+
+(def (sockaddr_in-addr-set! (sa : sockaddr_in)
+                            (addr :~ (address-bytes? 4) :- :u8vector))
+  => :void
+  (%sockaddr_in-addr-set! sa addr))
+
+(def (sockaddr_in6-port-set! (sa : sockaddr_in6)
+                             (port :~ (in-range-inclusive? 0 65535) :- :fixnum))
+  => :void
+  (%sockaddr_in6-port-set! sa port))
+
+(def (sockaddr_in6-addr (sa : sockaddr_in6)
+                        (addr :~ (address-bytes? 16) :- :u8vector))
+  => :void
+  (%sockaddr_in6-addr sa addr))
+
+(def (sockaddr_in6-addr-set! (sa : sockaddr_in6)
+                             (addr :~ (address-bytes? 16) :- :u8vector))
+  => :void
+  (%sockaddr_in6-addr-set! sa addr))
+
+(def (sockaddr_un-path (sa : sockaddr_un)
+                       (addr :~ path-bytes? :- :u8vector))
+  => :void
+  (%sockaddr_un-path sa addr))
+
+(def (sockaddr_un-path-set! (sa : sockaddr_un)
+                            (addr :~ path-bytes? :- :u8vector))
+  => :void
+  (%sockaddr_un-path-set! sa addr))

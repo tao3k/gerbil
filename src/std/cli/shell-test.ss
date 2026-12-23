@@ -5,6 +5,7 @@
   :std/format
   :std/string/misc
   :std/test
+  :std/io
   :std/text/pregexp
   :std/cli/shell)
 
@@ -15,6 +16,17 @@
                        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789%+,-./:=@_")
       (string-for-each (lambda (c) (check (easy-shell-character? c) => #f))
                        "!`~#$^&*()[{]}\\|;'\"<>? \r\n\t\v"))
+    (test-case "write-double-quoted-shell-string-content counts every byte"
+      ;; the count, and what it wrote
+      (defrule (written str)
+        (let* ((n #f)
+               (out (with-buffered-writer (writer #f)
+                      (set! n (write-double-quoted-shell-string-content writer str)))))
+          [n out]))
+      (check (written "") => [0 ""])
+      (check (written "a$b") => [4 "a\\$b"])
+      (check (written "\u00e9\"") => [4 "\u00e9\\\""])
+      (check (written "`\\") => [4 "\\`\\\\"]))
     (test-case "needs-shell-escape?, escape-shell-token"
       (defrules checks+1 ()
         ((_ (s e)) (begin

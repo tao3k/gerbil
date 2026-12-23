@@ -9,11 +9,30 @@
            :std/io/tempfile
            ./interface
            ./db
-           ./sqlite)
+           ./sqlite
+           (only-in ./sqlite-driver
+                    make_sqlite3_ptr_ptr sqlite3_open sqlite3_ptr sqlite3_close
+                    make_sqlite3_stmt_ptr_ptr sqlite3_prepare sqlite3_stmt_ptr sqlite3_finalize
+                    sqlite3_step sqlite3_column_blob SQLITE_ROW
+                    SQLITE_OPEN_READWRITE SQLITE_OPEN_CREATE))
    (export sqlite-test test-setup! test-cleanup!)
 
    (def (collect q)
      (for/collect (x q) x))
+
+;; the first column of the one row of sql, read by the driver into bytes
+   (def (driver-column-blob sql bytes)
+     (let (dbs (make_sqlite3_ptr_ptr))
+       (sqlite3_open dbs ":memory:" (fxior SQLITE_OPEN_READWRITE SQLITE_OPEN_CREATE))
+       (let* ((handle (sqlite3_ptr dbs))
+              (stmts (make_sqlite3_stmt_ptr_ptr)))
+         (sqlite3_prepare stmts handle sql 0)
+         (let (stmt (sqlite3_stmt_ptr stmts))
+           (sqlite3_step stmt)
+           (sqlite3_column_blob stmt 0 bytes)
+           (sqlite3_finalize stmt)
+           (sqlite3_close handle)
+           bytes))))
 
    (def db #f)
    (def (test-setup!)
@@ -67,6 +86,19 @@
                     (query.close))))
               [#f 1 4294967296 1.5 "text" #u8(1 2)])
              (stmt.close))))
+
+       (test-case "blobs, including empty and NULL ones"
+         (using (stmt (DB-prepare db "SELECT x'0102', x'', CAST(NULL AS BLOB)") : Statement)
+           (check (collect (stmt.query)) => [#(#u8(1 2) #u8() #f)])
+           (stmt.close)))
+
+       (test-case "the driver copies at most the blob into the buffer"
+         ;; shorter: the first bytes; longer: the blob, with the rest of the buffer unchanged
+         (check (driver-column-blob "SELECT x'010203'" (make-u8vector 2 0)) => #u8(1 2))
+         (check (driver-column-blob "SELECT x'010203'" (make-u8vector 5 9)) => #u8(1 2 3 9 9))
+         (check (driver-column-blob "SELECT x''" (make-u8vector 2 9)) => #u8(9 9))
+         (check (driver-column-blob "SELECT CAST(NULL AS BLOB)" (make-u8vector 2 9)) => #u8(9 9))
+         (check-exception (driver-column-blob "SELECT x'01'" (vector 0)) true))
 
        (test-case "read and modify table"
          (using (stmt (DB-prepare db "SELECT * FROM Users")

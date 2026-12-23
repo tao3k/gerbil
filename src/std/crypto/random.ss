@@ -16,11 +16,9 @@
 
    (def (random-bytes! (bytes : :u8vector) (strength 0 : :fixnum))
      => :void
-       (if (fx> strength 0)
-         (with-libcrypto-error random-bytes!
-           (RAND_bytes bytes))
-         (with-libcrypto-error random-bytes!
-           (RAND_priv_bytes bytes strength)))))
+     ;; the private generator; a strength of 0 is its default security strength
+     (with-libcrypto-error random-bytes!
+       (RAND_priv_bytes bytes strength))))
   (,(compilation-target? js)
    ;; getRandomValues is the same for all strengths, and limited to 64 KB
    (def (random-bytes! (bytes : :u8vector) (strength 0 : :fixnum))

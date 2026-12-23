@@ -22,7 +22,7 @@
    (C-include "<sys/types.h>"
               "<stdio.h>")
 
-   (def (buffer-write-digits (buf : :u8vector) (i : :fixnum) (int : :fixnum))
+   (def (buffer-write-digits (buf : :u8vector) (i : :fixnum) (int :~ nonnegative-fixnum? :- :fixnum))
      => :fixnum
      (let loop ((i i :- :fixnum) (int int :- :fixnum))
        => :fixnum

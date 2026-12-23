@@ -1,7 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
 ;;; SQLite3 DB ffi driver
-(export #t)
+(export (except-out #t %sqlite3_bind_blob %sqlite3_column_blob))
 
 (cond-expand
   (,(compilation-target? C)
@@ -25,6 +25,7 @@ static int ffi_sqlite3_open (sqlite3** db, const char *path, int flags)
  int r = sqlite3_open_v2 (path, db, flags, NULL);
  if (r != SQLITE_OK) {
   sqlite3_close_v2 (*db);
+  *db = NULL;
  }
  return r;
 }
@@ -41,7 +42,7 @@ static int ffi_sqlite3_prepare (sqlite3_stmt** stmt, sqlite3* db, const char *sq
 
 static int ffi_sqlite3_bind_blob (sqlite3_stmt* stmt, int col, ___SCMOBJ data)
 {
- return sqlite3_bind_blob (stmt, col, U8_DATA (data), U8_LEN (data), SQLITE_TRANSIENT);
+ return sqlite3_bind_blob64 (stmt, col, U8_DATA (data), (sqlite3_uint64)U8_LEN (data), SQLITE_TRANSIENT);
 }
 
 static int ffi_sqlite3_bind_text (sqlite3_stmt* stmt, int col, const char *str)
@@ -51,8 +52,12 @@ static int ffi_sqlite3_bind_text (sqlite3_stmt* stmt, int col, const char *str)
 
 static void ffi_sqlite3_column_blob (sqlite3_stmt* stmt, int col, ___SCMOBJ bytes)
 {
+ /* sqlite3_column_bytes after sqlite3_column_blob, so that it counts the blob's bytes */
  const void *blob = sqlite3_column_blob (stmt, col);
- memcpy (U8_DATA (bytes), blob, U8_LEN (bytes));
+ int size = sqlite3_column_bytes (stmt, col);
+ size_t len = U8_LEN (bytes);
+ if (blob != NULL && size > 0)
+  memcpy (U8_DATA (bytes), blob, (size_t)size < len ? (size_t)size : len);
 }
 END-C
 )
@@ -108,8 +113,12 @@ END-C
   "sqlite3_stmt_readonly")
 (def-C-lambda sqlite3_stmt_busy (sqlite3_stmt*) bool
   "sqlite3_stmt_busy")
-(def-C-lambda sqlite3_bind_blob (sqlite3_stmt* int scheme-object) int
+(def-C-lambda %sqlite3_bind_blob (sqlite3_stmt* int scheme-object) int
   "ffi_sqlite3_bind_blob")
+;; the C side reads the object as a u8vector
+(def (sqlite3_bind_blob stmt col (data : :u8vector))
+  => :integer
+  (%sqlite3_bind_blob stmt col data))
 (def-C-lambda sqlite3_bind_int (sqlite3_stmt* int int) int
   "sqlite3_bind_int")
 (def-C-lambda sqlite3_bind_int64 (sqlite3_stmt* int int64) int
@@ -140,8 +149,13 @@ END-C
   "sqlite3_column_type")
 (def-C-lambda sqlite3_column_bytes (sqlite3_stmt* int) int
   "sqlite3_column_bytes")
-(def-C-lambda sqlite3_column_blob (sqlite3_stmt* int scheme-object) void
+(def-C-lambda %sqlite3_column_blob (sqlite3_stmt* int scheme-object) void
   "ffi_sqlite3_column_blob")
+
+;; the C side writes the object as a u8vector, at most its length
+(def (sqlite3_column_blob stmt col (bytes : :u8vector))
+  => :void
+  (%sqlite3_column_blob stmt col bytes))
 (def-C-lambda sqlite3_column_text (sqlite3_stmt* int) UTF-8-string
   "___return ((char*)sqlite3_column_text (___arg1, ___arg2));")
 (def-C-lambda sqlite3_column_int (sqlite3_stmt* int) int
@@ -235,7 +249,7 @@ END-C
      (##inline-host-expression
       "@host2scm@(@foreign2host@(@1@).busy(@foreign2host@(@2@)))"
       sqlite stmt))
-   (def (sqlite3_bind_blob stmt index bytes)
+   (def (sqlite3_bind_blob stmt index (bytes : :u8vector))
      (##inline-host-expression
       "@host2scm@(@foreign2host@(@1@).bindBlob(@foreign2host@(@2@), @scm2host@(@3@), @4@.@elems@))"
       sqlite stmt index bytes))
@@ -301,7 +315,7 @@ END-C
      (##inline-host-expression
       "@host2scm@(@foreign2host@(@1@).columnBytes(@foreign2host@(@2@), @scm2host@(@3@)))"
       sqlite stmt index))
-   (def (sqlite3_column_blob stmt index bytes)
+   (def (sqlite3_column_blob stmt index (bytes : :u8vector))
      (##inline-host-expression
       "@host2scm@(@foreign2host@(@1@).columnBlob(@foreign2host@(@2@), @scm2host@(@3@), @4@.@elems@))"
       sqlite stmt index bytes))

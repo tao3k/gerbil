@@ -152,11 +152,12 @@ endpoint requests monitor cleanup. Already transferred descriptors are untouched
                                   (index     : :fixnum)
                                   (direction : :fixnum))
   => (Maybe FileDevice))
-(def (native-process-take-fd! (fds :- process_fds) (index :- :fixnum)) => :fixnum)
+(def (native-process-take-fd! (fds : process_fds) (index :~ (in-range? 0 5) :- :fixnum))
+  => :fixnum)
 ```
 
 `native-process-take-fd!` transfers one descriptor and clears its bundle slot.
 It returns the descriptor, or -1 for an empty slot, and the caller then owns
-it. The index must be 0 to 4; it is not checked.
+it. The index must be 0 to 4: the owner command, events, stdin, stdout and stderr.
 `native-process-take-device!` wraps it as FileDevice, closing it if wrapping fails.
 The latter returns false for an empty slot. Index/direction are internal contracts.

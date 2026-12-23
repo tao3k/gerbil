@@ -169,9 +169,11 @@
     columnType: ({ ptr }, i) => capi.sqlite3_column_type(ptr, i),
     columnBytes: ({ ptr }, i) => capi.sqlite3_column_bytes(ptr, i),
     columnBlob({ ptr }, i, bytes) {
-      if (bytes.length === 0) return;
+      // the size after the blob, so that it counts the blob's bytes; copy at most bytes.length
       const address = Number(capi.sqlite3_column_blob(ptr, i));
-      bytes.set(wasm.heap8u().subarray(address, address + bytes.length));
+      const count = Math.min(capi.sqlite3_column_bytes(ptr, i), bytes.length);
+      if (address === 0 || count <= 0) return;
+      bytes.set(wasm.heap8u().subarray(address, address + count));
     },
     columnText: ({ ptr }, i) => text(capi.sqlite3_column_text(ptr, i)),
     columnInt: ({ ptr }, i) => capi.sqlite3_column_int(ptr, i),

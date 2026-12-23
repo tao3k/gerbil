@@ -81,13 +81,13 @@ This procedure exists only on the C target.
 #### buffer-write-digits
 
 ```scheme def
-(def (buffer-write-digits (buf : :u8vector) (i : :fixnum) (int : :fixnum))
+(def (buffer-write-digits (buf : :u8vector) (i : :fixnum) (int :~ nonnegative-fixnum? :- :fixnum))
   => :fixnum)
 ```
 
 Write the decimal digits of the nonnegative `int` as ASCII into `buf`
 starting at index `i`, and return the index after the last digit.
-A negative `int` writes one wrong byte rather than a sign. When the digits
+A negative `int` is a contract violation. When the digits
 do not fit, `u8vector-set!` raises an out-of-range error after writing the
 digits that fit. This procedure exists only on
 the C target.
