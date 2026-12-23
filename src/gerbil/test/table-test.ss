@@ -118,6 +118,18 @@
 
 (def table-test ;; gambit tables
   (test-suite "table" ;; gambit tables
+    (test-case "the mutators return void, not the table or its storage"
+      (for-each
+        (lambda (h)
+          (check (hash-put! h 1 2) => (void))
+          (check (hash-put! h 1 3) => (void))
+          (check (hash-update! h 1 1+) => (void))
+          (check (hash-update! h 5 1+ 0) => (void))
+          (check (hash-remove! h 1) => (void))
+          (check (hash-for-each (lambda (k v) k) h) => (void))
+          (check (hash-clear! h) => (void))
+          (check (hash-length h) => 0))
+        [(make-hash-table) (make-hash-table-eq) (make-hash-table-eqv)]))
     (test-case "explicit table casts share storage and preserve distinct wrapper types"
       (let* ((counters (:> Counters (list->hash-table '((hits . 4)))))
              (copy (hash-copy counters))

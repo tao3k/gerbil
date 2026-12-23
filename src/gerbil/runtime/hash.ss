@@ -491,19 +491,23 @@ namespace: #f
 
 (def {K V} (hash-put! (h : (Table K V)) (key : K) (value : V))
   => :void
-  (h.set! key value))
+  (h.set! key value)
+  (void))
 
 (def* {K V D} hash-update!
   (((h : (Table K V)) (key : K) (update : (Fn ((U V :void)) V)))
    => :void
-   (h.update! key update #!void))
+   (h.update! key update #!void)
+   (void))
   (((h : (Table K V)) (key : K) (update : (Fn ((U V D)) V)) (default : D))
    => :void
-   (h.update! key update default)))
+   (h.update! key update default)
+   (void)))
 
 (def {K V} (hash-remove! (h : (Table K V)) (key : K))
   => :void
-  (h.delete! key))
+  (h.delete! key)
+  (void))
 
 (def {K V} (hash-key? (h : (Table K V)) (key : K))
   => :boolean
@@ -523,7 +527,8 @@ namespace: #f
 
 (def {K V} (hash-for-each (proc : (Fn (K V) :t)) (h : (Table K V)))
   => :void
-  (h.for-each proc))
+  (h.for-each proc)
+  (void))
 
 (def {K V R} (hash-map (proc : (Fn (K V) R)) (h : (Table K V)))
   => (:- (List R))
@@ -570,7 +575,8 @@ namespace: #f
 
 (def {K V} (hash-clear! (h : (Table K V)))
   => :void
-  (h.clear!))
+  (h.clear!)
+  (void))
 
 (def {K V} (hash-merge (h : (Table K V)) . rest)
   => (:- (Table K V))
