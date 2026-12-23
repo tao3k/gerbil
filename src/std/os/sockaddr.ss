@@ -3,7 +3,10 @@
 ;;; socket address utilities
 (import :std/error
         ./error)
-(export #t)
+(export (except-out #t
+          sockaddr_un-path-set!/raw
+          __sockaddr_un-path-set!/raw
+          @sockaddr_un-path-set!/raw))
 
 (cond-expand
   (,(compilation-target? C)
