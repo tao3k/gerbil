@@ -25,7 +25,7 @@
     => :void
     (call-with-temporary-directory "ensemble-server-"
       (lambda (root)
-        (let (home (path-expand "server" root))
+        (let (home (path-expand "server" (path-normalize root)))
           (using (config (create-server! "test.example" test-passphrase directory: home) : ServerConfig)
             (set! config.host-config.memory-budget (expt 2 27))
             (write-server-config! home config))

@@ -23,6 +23,11 @@
           ./exec ./fs)
   (export exec-test with-exec-server)
 
+  (def true-program
+    (if (file-exists? "/bin/true") "/bin/true" "/usr/bin/true"))
+  (def false-program
+    (if (file-exists? "/bin/false") "/bin/false" "/usr/bin/false"))
+
   (def (add-grants! (issuer : ucan/CapabilityContext) (receiver : ucan/CapabilityContext)
                     from to protocols)
     (for-each
@@ -35,6 +40,11 @@
   (def (test-host-config)
     (normalize-host-config (HostConfig memory-budget: (expt 2 28))
                            max-connections: 8 max-streams: 16))
+
+  (def (with-exec-temp-dir prefix proc)
+    (call-with-temporary-directory prefix
+      (lambda (dir)
+        (proc (path-strip-trailing-directory-separator (path-normalize dir))))))
 
   (def (with-exec-server root proc (exec-config (ExecConfig capacity: 1 replay-size: 16 grace: .1))
                          (provision void) (extra-system []))
@@ -77,7 +87,7 @@
                                (lambda ()
                                  (register-actor!)
                                  (proc (new-exec-client (Handle server-id actor:/sys/exec)
-                                                        timeout: 10))))))))
+                                                        timeout: (cond-expand (darwin 60) (else 10))))))))))
                       (client.close)))
                   (server.close))))
             (ucan/CapabilityContext-close caps)))
@@ -105,7 +115,7 @@
   (def exec-test
     (test-suite "Exec service"
       (test-case "published ports in an execution config"
-        (call-with-temporary-directory "exec-ports-"
+        (with-exec-temp-dir "exec-ports-"
           (lambda (home)
             (write-execution-config! "site"
               (ExecContainer image: "site" ports: [(ExecPort container-port: 8080
@@ -132,7 +142,7 @@
 
       (test-case "local Podman image, isolated IO, retained exit and terminal resize"
         (alet (image (getenv "GERBIL_TEST_PODMAN_IMAGE" #f))
-          (call-with-temporary-directory "exec-container-"
+          (with-exec-temp-dir "exec-container-"
             (lambda (root)
               (with-exec-server root
                 (lambda ((exec : Exec))
@@ -251,7 +261,7 @@
                       (lambda (port) (display "site content\n" port))))))))))
       (test-case "killing a Server removes its container and preserves an independent sibling"
         (alet (image (getenv "GERBIL_TEST_PODMAN_IMAGE" #f))
-          (call-with-temporary-directory "exec-container-owner-"
+          (with-exec-temp-dir "exec-container-owner-"
             (lambda (root)
               (def home (path-expand "victim" root))
               (def pass #u8(2 8))
@@ -303,7 +313,7 @@
                         (owner.close)))))
                 config)))))
       (test-case "parent can control both home types and named children inherit its other roots"
-        (call-with-temporary-directory "subserver-trust-"
+        (with-exec-temp-dir "subserver-trust-"
           (lambda (root)
             (def pass #u8(2 3))
             (def home (path-expand "parent" root))
@@ -342,7 +352,8 @@
                        (spawn/name 'subserver-admin
                          (lambda ()
                            (register-actor!)
-                           (using ((exec (new-exec-client (server.service actor:/sys/exec) timeout: 30) : Exec)
+                           (using ((exec (new-exec-client (server.service actor:/sys/exec)
+                                                          timeout: (cond-expand (darwin 90) (else 30))) : Exec)
                                    (host (server.host) : Host)
                                    (resolver (host.resolver) : Resolver)
                                    (cap (server.capabilities) : Cap))
@@ -410,7 +421,7 @@
                                       ;; Shutdown may close the connection before the acknowledgement arrives.
                                       ;; The process exit below establishes the outcome independently.
                                       (try (control.shutdown!) (catch (Timeout? _) (void)))
-                                      (using ((result (job.wait timeout: 10) : ExecutionExit)
+                                      (using ((result (job.wait timeout: (cond-expand (darwin 30) (else 10))) : ExecutionExit)
                                               (after-exit (cap.verify link) : CapVerification))
                                         (check result.code => 0)
                                         (check after-exit.valid? => #f))))))
@@ -424,7 +435,7 @@
                                  []) ...])))))))
                   (server.close)))))))
       (test-case "a managed subserver reports its bound port and reuses its identity"
-        (call-with-temporary-directory "exec-subserver-"
+        (with-exec-temp-dir "exec-subserver-"
           (lambda (root)
             (with-exec-server root
               (lambda ((exec : Exec))
@@ -447,7 +458,7 @@
               (ExecConfig environment: [(string-append "GAMBOPT=~~=" (path-expand ".." (path-expand "~~bin")))]
                           grace: .1)))))
       (test-case "a provisioned child supervises a subserver that launches a worker"
-        (call-with-temporary-directory "exec-nested-"
+        (with-exec-temp-dir "exec-nested-"
           (lambda (root)
             (def delegated (getenv "GERBIL_TEST_CGROUP_ROOT" #f))
             (def contained? (and delegated #t))
@@ -495,7 +506,7 @@
                                  (ExecParams program: grandchild cgroup: contained?)))
                   (prepare b #u8(42) "exec/nested/replicas/0/subservers/grandchild" grandchild "worker" worker)))))))
       (test-case "a supervised module restarts from its uploaded release"
-        (call-with-temporary-directory "exec-modules-"
+        (with-exec-temp-dir "exec-modules-"
           (lambda (root)
             (def lib (path-expand "lib" root))
             (def dep (path-expand "dep.ss" root))
@@ -623,7 +634,7 @@
                => (##cpu-count)))
 
       (test-case "persisted startup groups and their packaged configuration are ready at Server open"
-        (call-with-temporary-directory "exec-startup-"
+        (with-exec-temp-dir "exec-startup-"
           (lambda (root)
             (with-exec-server root
               (lambda ((exec : Exec))
@@ -643,7 +654,7 @@
               (lambda (home) (write-execution-config! "site/web" 8080 home))))))
 
       (test-case "a failed startup group rolls back earlier processes and the home can restart"
-        (call-with-temporary-directory "exec-rollback-"
+        (with-exec-temp-dir "exec-rollback-"
           (lambda (root)
             (let* ((home (path-expand "server" root))
                    (pid-file (path-expand "pid" home))
@@ -665,7 +676,7 @@
               (check (process-gone? (call-with-input-file pid-file read)) => #t)))))
 
       (test-case "supervised slots replace one worker and shutdown reaps the whole pool"
-        (call-with-temporary-directory "exec-pool-"
+        (with-exec-temp-dir "exec-pool-"
           (lambda (home)
             (let (pids
                   (with-exec-server home
@@ -690,12 +701,12 @@
                         (check (map ExecutionGroupStatus-name (exec.groups)) => ["web"])
                         (check-exception (exec.execute-group spec) actor-error?)
                         (check-exception (pool.execution 2) actor-error?)
-                        (check-exception (exec.execute (ExecParams program: "/bin/true")) actor-error?)
+                        (check-exception (exec.execute (ExecParams program: true-program)) actor-error?)
                         (using ((io (first.attach) : ExecutionIO)
                                 (output (io.stdout) : Reader))
                           (let (expected (string->utf8
-                                         (string-append (path-expand "server/exec/web/replicas/0" home)
-                                                        "|" (path-expand "server/exec/web/share" home) "\n")))
+                                          (string-append (path-expand "server/exec/web/replicas/0" home)
+                                                         "|" (path-expand "server/exec/web/share" home) "\n")))
                             (check (read-exact output (u8vector-length expected)) => expected))
                           (first.detach))
                         (first.signal SIGKILL)
@@ -715,7 +726,7 @@
               (check (map process-gone? pids) => [#t #t])))))
 
       (test-case "short commands, exhausted restart budget and intentional member stop"
-        (call-with-temporary-directory "exec-policy-"
+        (with-exec-temp-dir "exec-policy-"
           (lambda (home)
             (with-exec-server home
               (lambda ((exec : Exec))
@@ -732,7 +743,7 @@
                   (pool.remove))
                 (using (once (exec.execute-group
                               (ExecutionSpec name: "task" restart: 'transient
-                                params: (ExecParams program: "/bin/true")))
+                                params: (ExecParams program: true-program)))
                              : ExecutionGroup)
                   (using (member (wait-member once 0 (lambda ((m : ExecutionMember))
                                                        (eq? m.state 'stopped))) : ExecutionMember)
@@ -742,7 +753,7 @@
                 (using (failing (exec.execute-group
                                  (ExecutionSpec name: "task" restart: 'transient
                                    supervisor: (SupervisorConfig restart-limit: 1)
-                                   params: (ExecParams program: "/bin/false")))
+                                   params: (ExecParams program: false-program)))
                                 : ExecutionGroup)
                   (using (member (wait-member failing 0 (lambda ((m : ExecutionMember))
                                                           (eq? m.state 'failed))) : ExecutionMember)
@@ -769,7 +780,7 @@
               (ExecConfig capacity: 1 replay-size: 2048 grace: .1)))))
 
       (test-case "group dependency lifecycle, admission rollback and stale group handles"
-        (call-with-temporary-directory "exec-dependencies-"
+        (with-exec-temp-dir "exec-dependencies-"
           (lambda (home)
             (with-exec-server home
               (lambda ((exec : Exec))
@@ -812,7 +823,7 @@
               (ExecConfig capacity: 2 grace: .1)))))
 
       (test-case "detach, reacquire by id, reattach to same PID, and stop on Server shutdown"
-        (call-with-temporary-directory "exec-service-"
+        (with-exec-temp-dir "exec-service-"
           (lambda (home)
             (let (pid
                   (with-exec-server home
@@ -838,14 +849,14 @@
               (check (process-gone? pid) => #t)))))
 
       (test-case "stdin EOF, separate stderr, retained exit, signals and disconnect policy"
-        (call-with-temporary-directory "exec-pipes-"
+        (with-exec-temp-dir "exec-pipes-"
           (lambda (home)
             (with-exec-server home
               (lambda ((exec : Exec))
                 (check-exception (exec.execute (ExecParams program: "/missing-exec-test")) actor-error?)
                 (check-exception (exec.execute (ExecParams program: (ExecContainer image: "localhost/test")))
                                  actor-error?)
-                (check-exception (exec.execute (ExecParams program: "/bin/true" cgroup: #t)) actor-error?)
+                (check-exception (exec.execute (ExecParams program: true-program cgroup: #t)) actor-error?)
                 (using ((job (exec.execute
                               (ExecParams program: "/bin/sh"
                                           arguments: ["-c" "cat; printf err >&2; exit 7"]))
@@ -858,7 +869,7 @@
                   (check (read-all-from-reader (io.stderr)) => (string->utf8 "err"))
                   (using (result (job.wait timeout: 10) : ExecutionExit)
                     (check result.code => 7))
-                  (check-exception (exec.execute (ExecParams program: "/bin/true")) actor-error?)
+                  (check-exception (exec.execute (ExecParams program: true-program)) actor-error?)
                   (io.close))
                 (using ((job (exec.execute (ExecParams program: "/bin/cat")) : Execution)
                         (io (job.attach) : ExecutionIO)

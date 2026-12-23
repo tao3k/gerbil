@@ -4,6 +4,9 @@
  * The payload inherits only stdin/stdout/stderr, never either control endpoint.
  */
 #define _GNU_SOURCE 1
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE 1
+#endif
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/ioctl.h>
@@ -17,6 +20,9 @@
 #include <errno.h>
 #include <time.h>
 #include <string.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 #ifdef __linux__
 #include <dirent.h>
 #include <linux/magic.h>
@@ -123,6 +129,54 @@ static void child_error(int fd) {
   int error = errno;
   while (write(fd, &error, sizeof error) < 0 && errno == EINTR) {}
   _exit(127);
+}
+
+#ifdef __APPLE__
+/* Returns 0 when the process group has no non-zombie members, 1 when a live
+ * member exists (or cannot be ruled out), and -1 on sysctl/allocation failure. */
+static int pgrp_has_live_members(pid_t pgid) {
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PGRP, pgid};
+  for (int attempt = 0; attempt < 4; ++attempt) {
+    size_t len = 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) < 0) return -1;
+    if (len == 0) return 0;
+    size_t cap = len + 4 * sizeof(struct kinfo_proc);
+    struct kinfo_proc *procs = malloc(cap);
+    if (!procs) return -1;
+    size_t got = cap;
+    if (sysctl(mib, 4, procs, &got, NULL, 0) < 0) {
+      int err = errno;
+      free(procs);
+      if (err == ENOMEM) continue;
+      return -1;
+    }
+    size_t count = got / sizeof(struct kinfo_proc);
+    int live = 0;
+    for (size_t i = 0; i < count; ++i) {
+      if (procs[i].kp_proc.p_stat != SZOMB) {
+        live = 1;
+        break;
+      }
+    }
+    free(procs);
+    return live;
+  }
+  return 1;
+}
+#endif
+
+static int kill_group(pid_t pgid, int sig) {
+  if (kill(-pgid, sig) == 0 || errno == ESRCH) return 0;
+#ifdef __APPLE__
+  /* XNU killpg1 skips SZOMB members and returns EPERM instead of ESRCH when a
+   * process group contains only zombies. Treat EPERM as success only when no
+   * non-zombie members remain in the process group; otherwise preserve EPERM. */
+  if (errno == EPERM) {
+    if (pgrp_has_live_members(pgid) == 0) return 0;
+    errno = EPERM;
+  }
+#endif
+  return -1;
 }
 
 /* Only the monitor owns the leaf. Its child joins by writing 0 (self) before
@@ -520,7 +574,7 @@ int main(int argc, char **argv) {
       /* Keep the leader unreaped while signaling: its PID cannot be reused.
        * No delayed signal is ever sent after waitpid releases that identity.
        */
-      if (kill(-child, SIGKILL) < 0 && errno != ESRCH) { error = errno; break; }
+      if (kill_group(child, SIGKILL) < 0) { error = errno; break; }
       int status;
       do { n = waitpid(child, &status, 0); } while (n < 0 && errno == EINTR);
       if (n < 0) { error = errno; break; }
@@ -531,7 +585,7 @@ int main(int argc, char **argv) {
     if (!owner && !stopping) {
       stopping = 1;
       deadline = milliseconds() + grace;
-      if (kill(-child, SIGTERM) < 0 && errno != ESRCH) { error = errno; break; }
+      if (kill_group(child, SIGTERM) < 0) { error = errno; break; }
       /* A stopped job must be allowed to handle TERM. */
       kill(-child, SIGCONT);
     }
@@ -539,7 +593,7 @@ int main(int argc, char **argv) {
     if (stopping && !killed) {
       int64_t left = deadline - milliseconds();
       if (left <= 0) {
-        if (kill(-child, SIGKILL) < 0 && errno != ESRCH) { error = errno; break; }
+        if (kill_group(child, SIGKILL) < 0) { error = errno; break; }
         if (kill_cgroup() < 0) { error = errno; break; }
         killed = 1;
       } else timeout = (int)left;
@@ -560,7 +614,11 @@ int main(int argc, char **argv) {
         have = 0;
         if (command[0] == 3) { owner = 0; continue; }
         if (command[0] != 1 && command[0] != 2) { error = EINVAL; break; }
-        if (kill(command[0] == 1 ? child : -child, command[1]) < 0 && errno != ESRCH) {
+        if (command[0] == 1) {
+          if (kill(child, command[1]) < 0 && errno != ESRCH) {
+            error = errno; break;
+          }
+        } else if (kill_group(child, command[1]) < 0) {
           error = errno; break;
         }
       }

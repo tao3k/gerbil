@@ -139,6 +139,7 @@
                           connection-service-openings!
                          connection-opening-control!
                          connection-opening-select!
+                         connection-opening-register!
                          connection-dispatch-opening!
                           current-unit-clock
                           current-spawn-hook
@@ -495,6 +496,63 @@
            ;; Too short for the captured requirement; expired since then; exactly
            ;; at the current clock. Parent renewal must not extend any of them.
            '(109 110 119 120)))
+
+       (test-case "pre-ACCEPT close and admission timeout are classified under registration locks"
+         ;; Case 1: handler aborts IO before ACCEPT selection -> reason-closed,
+         ;; even if a later clock read would have crossed deadline.
+         (let ((reads 0))
+           (parameterize ((source#current-unit-clock
+                           (lambda ()
+                             (set! reads (fx1+ reads))
+                             (if (fx<= reads 3) 100 160))))
+             (call-with-opening-unit #f
+               (lambda ((entry : ConnectionOpening))
+                 (using (p entry.owner.parent :- ConnectionParent)
+                   (set! p.expire 200)
+                   (set! entry.direction DIRECTION-IN)
+                   (set! entry.id 2)
+                   (set! entry.expire 180)
+                   (set! entry.io (StreamIO (make-stream-state p.scheduler.limits.stream-limits 8)
+                                            180 opening-test-config.stream-input-timeout
+                                            opening-test-config.stream-output-timeout))
+                   (set! entry.control
+                     (source#connection-opening-control! entry frame-open-accept [0 8] #t))
+                   (stream-io-abort! entry.io)
+                   (check (source#connection-opening-select! entry.control) => #f)
+                   (check entry.cancelled? => #t)
+                   (check entry.cancel-reason => reason-closed)
+                   (check entry.error ? Closed?)
+                   (check (Timeout? entry.error) => #f)
+                   (check entry.registered? => #f)
+                   (check entry.accepted? => #f))))))
+         ;; Case 2: IO stays live and deadline expires right when registration
+         ;; checks the clock under the stream locks -> reason-timeout.
+         (let ((reads 0))
+           (parameterize ((source#current-unit-clock
+                           (lambda ()
+                             (set! reads (fx1+ reads))
+                             ;; Reads 1-2 happen in connection-opening-select! pre-check;
+                             ;; read 3 happens inside connection-opening-register! under locks.
+                             (if (fx<= reads 2) 100 160))))
+             (call-with-opening-unit #f
+               (lambda ((entry : ConnectionOpening))
+                 (using (p entry.owner.parent :- ConnectionParent)
+                   (set! p.expire 200)
+                   (set! entry.direction DIRECTION-IN)
+                   (set! entry.id 2)
+                   (set! entry.expire 180)
+                   (set! entry.io (StreamIO (make-stream-state p.scheduler.limits.stream-limits 8)
+                                            180 opening-test-config.stream-input-timeout
+                                            opening-test-config.stream-output-timeout))
+                   (set! entry.control
+                     (source#connection-opening-control! entry frame-open-accept [0 8] #t))
+                   (check (source#connection-opening-select! entry.control) => #f)
+                   (check entry.cancelled? => #t)
+                   (check entry.cancel-reason => reason-timeout)
+                   (check entry.error ? Timeout?)
+                   (check (Closed? entry.error) => #f)
+                   (check entry.registered? => #f)
+                   (check entry.accepted? => #f)))))))
 
        (test-case "ordinary encoding failure releases staging and preserves caller failure identity"
          (let ((control (APIMonitor)) (encoding-error (Error "Injected encoding failure")))
