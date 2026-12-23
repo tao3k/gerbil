@@ -1,0 +1,88 @@
+The firewall in std/net/waf (and std/net/waf.ss beside it) is written in Gerbil Scheme to behave
+as OWASP Coraza v3.8.1 does, so that the OWASP Core Rule Set gives the same answers. Parts of it
+are translations of other projects' source, or tables generated from their data. Their notices
+follow. Each file's header says what it is translated from.
+
+The firewall is distributed under Gerbil's licences (LGPL or Apache 2.0), and keeps these notices,
+as their licences ask.
+
+Changes: the code was rewritten in Gerbil Scheme from the projects below; the tables were
+generated from their data.
+
+------------------------------------------------------------------------------------------------
+OWASP Coraza v3.8.1 (https://github.com/corazawaf/coraza)
+
+    Copyright 2022 Juan Pablo Tosso and the OWASP Coraza contributors
+    SPDX-License-Identifier: Apache-2.0
+
+Licensed under the Apache License, Version 2.0, whose text is LICENSE-APACHE-2.0.txt at the root
+of this repository. Translated from it: the engine's semantics throughout (rules, phases,
+collections, transactions, macros and setvar, operators, transformations, body processors);
+in waf/tables.ss, the best-fit table, from Coraza's internal/transformations/unicode_bestfit.go,
+which mirrors the codepage 20127 section of ModSecurity's unicode.mapping (ModSecurity is
+also under the Apache License, Version 2.0).
+
+------------------------------------------------------------------------------------------------
+The Go programming language (https://go.dev): net/url (go1.27), the query parser of net/url,
+encoding/xml, mime, mime/multipart, mime/quotedprintable, net/textproto; and golang.org/x/net/html
+v0.64.0's entity table and UnescapeString. Translated in waf/url.ss, waf/body.ss and
+waf/transform.ss; the entity table generated into waf/tables.ss. The Go project's licence, the
+same for Go and for golang.org/x/net:
+
+    Copyright 2009 The Go Authors.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+       * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+       * Redistributions in binary form must reproduce the above
+    copyright notice, this list of conditions and the following disclaimer
+    in the documentation and/or other materials provided with the
+    distribution.
+       * Neither the name of Google LLC nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+------------------------------------------------------------------------------------------------
+tidwall/gjson v1.18.0 (https://github.com/tidwall/gjson): its lenient reading of JSON, translated in
+waf/body.ss.
+
+    The MIT License (MIT)
+
+    Copyright (c) 2016 Josh Baker
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy of
+    this software and associated documentation files (the "Software"), to deal in
+    the Software without restriction, including without limitation the rights to
+    use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software is furnished to do so,
+    subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+    FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+    COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+    IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------------------------
+libinjection-go v0.3.3 (https://github.com/corazawaf/libinjection-go): translated in
+waf/libinjection.ss, its tables generated into waf/libinjection-data.ss. Its licence is in
+those files' headers.

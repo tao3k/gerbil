@@ -260,8 +260,18 @@
     "crypto/pkey"
     "crypto/kdf"
     "crypto/hmac"
+    "net/waf/seclang"
+    "net/waf/tables"
+    "net/waf/transform"
     "net/waf/libinjection-data"
     "net/waf/libinjection"
+    "net/waf/collection"
+    "net/waf/transaction"
+    "net/waf/body"
+    "net/waf/operator"
+    "net/waf/rule"
+    "net/waf/url"
+    "net/waf"
 
     ,(cond-expand
       (darwin

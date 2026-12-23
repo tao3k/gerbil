@@ -20,6 +20,7 @@ relay.
 | [`:std/net/url`](net/url.md) | Parse URLs and resolve relative references. |
 | [`:std/net/mime/types`](net/mime.md) | Look up media types and filename extensions. |
 | [`:std/net/ssl`](net/ssl.md) | Configure TLS connections. |
+| [`:std/net/waf`](net/waf.md) | Run ModSecurity rules, such as the OWASP Core Rule Set, over requests, as Coraza does. |
 | [`:std/net/waf/libinjection`](net/waf/libinjection.md) | Detect SQL injection and cross-site scripts in request values, as libinjection does. |
 | [`:std/net/socks`](net/socks.md) | Connect through a SOCKS proxy. |
 | [`:std/net/smtp`](net/smtp.md) | Send mail through an SMTP server. |
