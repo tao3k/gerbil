@@ -127,10 +127,12 @@ context is released before the call returns. The input is not modified.
 When the backend has no descriptor for the algorithm, the call raises a
 contract violation, "digest is not available in this configuration".
 `keccak256` always does so, because the binding has no native descriptor.
-The availability predicate only tests for the descriptor. With OpenSSL 3 or
-later, algorithms in the legacy provider, such as `whirlpool`, can still fail
-in `EVP_DigestInit` and raise a `LibCryptoError` when that provider is not
-loaded.
+With OpenSSL 3 or later, a digest that only the legacy provider implements,
+such as `whirlpool`, has a descriptor but fails in `EVP_DigestInit` with a
+`LibCryptoError` unless the application loads that provider. The availability
+predicate, `Digest::NAME-available?`, tests that the digest initializes under
+the current provider configuration, so it is false in both cases. The probe
+leaves OpenSSL's error queue as it was.
 
 `shake128` and `shake256` are extendable-output functions (XOFs): they make
 `size` bytes, by default 16 for SHAKE128 and 32 for SHAKE256, the security

@@ -66,6 +66,8 @@
      (##inline-host-expression "@host2scm@(@foreign2host@(@1@).block)" md))
    (def (EVP_MD_name md)
      (##inline-host-expression "@host2scm@(@foreign2host@(@1@).name)" md))
+   ;; every digest here is implemented; whirlpool and keccak256 have no descriptor
+   (def (EVP_MD_usable md) #t)
    (def (EVP_MD_xof md)
      (##inline-host-expression "@host2scm@(!!@foreign2host@(@1@).xof)" md))
 

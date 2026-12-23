@@ -144,9 +144,11 @@
         (available? #'name #'klass "-available?")
         (:init      ,:init!))
      #'(begin
+         ;; whether the digest works here, not only whether OpenSSL knows it
          (def (available?)
            => :boolean
-           (and (evp-digest) #t))
+           (let (type (evp-digest))
+             (and type (EVP_MD_usable type) #t)))
          (defstruct (klass Digest) ())
          (defmethod {:init! klass}
            (lambda (self)

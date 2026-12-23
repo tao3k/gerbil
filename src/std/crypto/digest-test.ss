@@ -67,6 +67,22 @@
         ("" "46b9dd2b0ba88d13233b3feb743eeb243fcd52ea62b81b82b50c27646ed5762f")
         ("abc" "483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739"))))
 
+    (test-case "a digest is available exactly when it works"
+      ;; whirlpool is only in OpenSSL's legacy provider, which isn't loaded here
+      (defsyntax-case check-usable ()
+        ((_ name)
+         (with-identifier (available? #'name "Digest::" #'name "-available?")
+           #'(check (available?)
+                    => (with-catch (lambda (e) #f) (lambda () (name #u8(1 2 3)) #t))))))
+      (check-usable md5)
+      (check-usable sha256)
+      (check-usable ripemd160)
+      (check-usable whirlpool)
+      (check-usable blake2b512)
+      (check-usable sha3_256)
+      (check-usable shake128)
+      (check-usable keccak256))
+
     ;; from openssl dgst -shake128|-shake256 -xoflen N; 300 bytes is more than a block of either
     (test-case "SHAKE of any length, one-shot and incremental"
       (def abc (string->utf8 "abc"))

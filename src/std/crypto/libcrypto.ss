@@ -51,6 +51,21 @@ static int ffi_EVP_DigestFinal (EVP_MD_CTX *ctx, ___SCMOBJ bytes)
   return EVP_DigestFinal_ex (ctx, U8_DATA (bytes), NULL);
 }
 
+/* whether the digest initializes under the current providers: OpenSSL 3 has
+   descriptors for digests, such as whirlpool, that only the legacy provider implements.
+   The mark keeps the probe's errors out of the queue. */
+static int ffi_EVP_MD_usable (const EVP_MD *md)
+{
+  EVP_MD_CTX *ctx = EVP_MD_CTX_new ();
+  int ok;
+  if (ctx == NULL) return 0;
+  ERR_set_mark ();
+  ok = EVP_DigestInit_ex (ctx, md, NULL) == 1;
+  ERR_pop_to_mark ();
+  EVP_MD_CTX_free (ctx);
+  return ok;
+}
+
 /* an XOF, such as SHAKE, writes as many bytes as the vector has */
 static int ffi_EVP_DigestFinalXOF (EVP_MD_CTX *ctx, ___SCMOBJ bytes)
 {
@@ -571,6 +586,7 @@ END-C
 (def-C-lambda EVP_MD_size (EVP_MD*) int)
 (def-C-lambda EVP_MD_block_size (EVP_MD*) int)
 (def-C-lambda EVP_MD_name (EVP_MD*) char-string)
+(def-C-lambda EVP_MD_usable (EVP_MD*) bool "ffi_EVP_MD_usable")
 (def-C-lambda EVP_MD_xof (EVP_MD*) bool
   "___return ((EVP_MD_flags (___arg1) & EVP_MD_FLAG_XOF) != 0);")
 
