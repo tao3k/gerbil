@@ -41,14 +41,13 @@ See also [Formatting](../format.md).
   => :u8vector)
 ```
 
-Take a 32-byte buffer from [`buffer-cache.get`](../io/bio/cache.md#buffer-cacheget)
-and write a NUL-terminated C `printf` conversion into it: `%`, then the
+Take a buffer from [`buffer-cache.get`](../io/bio/cache.md#buffer-cacheget),
+sized for the conversion, and write a NUL-terminated C `printf` conversion into it: `%`, then the
 characters of the `flags` list, the `width` digits, `.` and the `precision`
 digits, and the conversion character with code `flonum-repr`. `flags`,
 `width` and `precision` may each be `#f` to omit that part. Return the
 buffer to the cache with [`buffer-cache.put!`](../io/bio/cache.md#buffer-cacheput)
-when done. Nothing checks that the conversion fits; a specification longer
-than the buffer fails on an out-of-range `u8vector-set!`.
+when done.
 This procedure exists only on the C target.
 
 ```scheme
@@ -60,7 +59,7 @@ This procedure exists only on the C target.
 #### buffer-cache-get-float-output-buffer
 
 ```scheme def
-(def (buffer-cache-get-float-output-buffer flags width precision (flonum-repr :- :fixnum))
+(def (buffer-cache-get-float-output-buffer flags width precision (flonum-repr : :fixnum))
   => :u8vector)
 ```
 
@@ -107,6 +106,9 @@ the C target.
 ```
 
 Format a floating-point value and send its representation to the buffered output.
+On the C target it formats with `snprintf`, which takes an `int` width and
+precision: a `width` or `precision` above 2147483647 raises a
+`ContractViolation` before any buffer is allocated.
 
 #### hvector-prefix
 

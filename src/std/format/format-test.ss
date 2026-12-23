@@ -127,7 +127,18 @@
       (let (s (format '"%f" 1e300))
         (check (string-length s) => 308)  ; 301 integer digits + "." + 6 decimal digits
         (check (string-ref s 0)   => #\1)
-        (check (substring s (- (string-length s) 7) (string-length s)) => ".000000")))
+        (check (substring s (- (string-length s) 7) (string-length s)) => ".000000"))
+      (cond-expand
+       (,(compilation-target? C)
+        ;; the format string for snprintf holds every flag, the width and the precision
+        (check-format "%-+ 0#12.3e" 1.5 => "+1.500e+00  ")
+        ;; snprintf takes an int width and precision: a larger one is refused
+        ;; before a buffer is allocated for it
+        (check-format
+         "%-+ 0#1234567890123.1234567890123e" 1.0 =>! ContractViolation?
+         "%3000000000f" 1.0 =>! ContractViolation?
+         "%.3000000000f" 1.0 =>! ContractViolation?))
+       (else (void))))
     (test-case "format integers with width"
       (check-format
         ;; right-align (default), space-pad

@@ -37,7 +37,15 @@
              (fx+ i 1))))))
 
    (def (buffer-cache-get-float-format-buffer flags width precision (flonum-repr : :fixnum)) => :u8vector
-     (let (buf (buffer-cache.get 32))
+     (def (digits (int :- :fixnum)) => :fixnum
+       (let loop ((int int :- :fixnum) (n 1 :- :fixnum))
+         => :fixnum
+         (if (fx< int 10) n (loop (fx/ int 10) (fx+ n 1)))))
+     ;; %, the flags, the width, . and the precision, the conversion and NUL
+     (let (buf (buffer-cache.get (fx+ 3
+                                      (if flags (length flags) 0)
+                                      (if width (digits width) 0)
+                                      (if precision (fx+ 1 (digits precision)) 0))))
        (u8vector-set! buf 0 (@char->int #\%))
        (let* ((i (if flags
                    (for/fold (i 1) (flag (in-list flags) : :char)
@@ -56,7 +64,7 @@
          (u8vector-set! buf (fx+ i 1) 0)
          buf)))
 
-   (def (buffer-cache-get-float-output-buffer flags width precision (flonum-repr :- :fixnum)) => :u8vector
+   (def (buffer-cache-get-float-output-buffer flags width precision (flonum-repr : :fixnum)) => :u8vector
      (let* (;; %f/%F output can have up to 309 integer digits for IEEE double max (~1e308)
             ;; plus sign, decimal separator, total 311 for fractional digits---plus precision.
             ;; %e precision plus 5 for exponent (and its sign and "e" indicator),
@@ -98,6 +106,11 @@ END-C
      => :fixnum
      "ffi_print_float((char*)___arg1, ___U8VECTORSIZE(___ARG1), (char*) ___arg2, ___arg3)")
    (defwriter-ext (format-float writer (num : :flonum) flags width precision (flonum-repr :- :fixnum))
+     ;; snprintf takes an int width and precision, at most INT_MAX
+     (when (and width (> width 2147483647))
+       (raise-bad-argument format-float "width at most 2147483647" width))
+     (when (and precision (> precision 2147483647))
+       (raise-bad-argument format-float "precision at most 2147483647" precision))
      (let* ((fmt-buf (buffer-cache-get-float-format-buffer flags width precision flonum-repr))
             (str-buf (buffer-cache-get-float-output-buffer flags width precision flonum-repr))
             (buflen  (u8vector-length str-buf))
