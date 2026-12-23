@@ -260,6 +260,8 @@
     "crypto/pkey"
     "crypto/kdf"
     "crypto/hmac"
+    "net/waf/libinjection-data"
+    "net/waf/libinjection"
 
     ,(cond-expand
       (darwin
