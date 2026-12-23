@@ -29,7 +29,7 @@ indexed by symbol. The module itself registers `help`, `meta` and `version`.
 4. If the application passed `fallback: #t`, call the `multicall-default` entry point with _all_ the
    arguments, as if its name had been typed first.
    This includes a first argument that looks like an option, such as `-w`.
-5. Otherwise, raise an unknown-command error.
+5. Otherwise, raise an [`UnknownCommand`](#unknowncommand) error.
 
 An unregistered `multicall-default` raises an "Unknown command" error naming it.
 In every case the selected entry point's name is pushed, as a string,
@@ -82,6 +82,7 @@ subcommand must be selected explicitly, as in `otp keys help`.
 | [`dispatch-entry-point`](#dispatch-entry-point) | Select a command. |
 | [`help`](#help-meta-and-version), [`meta`](#help-meta-and-version), [`version`](#help-meta-and-version) | Provide built-in commands. |
 | [`multicall-default`](#multicall-default-and-set-default-entry-point), [`multicall-default-set!`](#multicall-default-and-set-default-entry-point), [`multicall-fallback?`](#multicall-default-and-set-default-entry-point), [`multicall-fallback?-set!`](#multicall-default-and-set-default-entry-point), [`set-default-entry-point!`](#multicall-default-and-set-default-entry-point) | Choose a default command. |
+| [`UnknownCommand`](#unknowncommand), [`unknown-command-error?`](#unknowncommand) | The error of an unregistered command. |
 | [`raise-unknown-command`](#raise-unknown-command) | Report an unregistered command. |
 | [`register-entry-point`](#register-entry-point) | Add a command to the registry. |
 
@@ -102,6 +103,18 @@ subcommand must be selected explicitly, as in `otp keys help`.
 name, handler procedure, help string and argument specification.
 `(entry-points-getopt-spec [table])` returns a list of command specifiers
 sorted by name. It uses the global registry when called without a table.
+
+#### UnknownCommand
+
+```scheme def
+(deferror-class UnknownCommand (command program) unknown-command-error?)
+```
+
+The error of a command that names no entry point. `UnknownCommand-command` is
+the command as given, a string or symbol, and `UnknownCommand-program` is the
+program path as a string, such as `"prog sub"`. Its message is the line that
+the command line prints, `PROGRAM: Unknown command COMMAND.`, and its irritants
+are `[command]`. `unknown-command-error?` recognizes it.
 
 ### Macros
 
@@ -164,7 +177,9 @@ in `help`. Anything else is an error.
 
 `(begin-print-exit (apply dispatch-entry-point args))`: dispatches, then prints
 the result and exits with a status reflecting it, printing any error and
-exiting with status 2 (see `:std/cli/print-exit`).
+exiting with status 2 (see `:std/cli/print-exit`). An `UnknownCommand` is the
+exception: it prints only its message, one line on stderr, and exits with
+status 1, as `help` does for an unknown topic.
 
 #### call-with-processed-command-line
 
@@ -243,9 +258,8 @@ parameters.
 (def (raise-unknown-command command (program (current-program-string))))
 ```
 
-Raises the string `"PROGRAM: Unknown command COMMAND.\n"`, where `command` is
-a string or symbol. The raised object is the plain string, not an error
-object. The dispatcher calls this when neither a registered entry point nor
+Raises an [`UnknownCommand`](#unknowncommand) for `command`, a string or
+symbol, and `program`. The dispatcher calls this when neither a registered entry point nor
 the fallback handles a command, and when `multicall-default` is not
 registered.
 

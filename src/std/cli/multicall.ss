@@ -52,8 +52,18 @@
   (multicall-default-set! name)
   (multicall-fallback?-set! fallback?))
 
+;; A command that names no entry point. command is as given, and program is the path of
+;; programs as a string. The message is the line that the CLI prints: PROGRAM: Unknown
+;; command COMMAND.
+(deferror-class UnknownCommand (command program) unknown-command-error?
+  (lambda (self command program)
+    (Error:::init! self (string-append program ": Unknown command " (as-string command) ".")
+                   where: 'multicall irritants: [command])
+    (set! (@ self command) command)
+    (set! (@ self program) program)))
+
 (def (raise-unknown-command command (program (current-program-string)))
-  (raise (string-append program ": Unknown command " (as-string command) ".\n")))
+  (raise (UnknownCommand command program)))
 
 (def (help . topics)
   (call-with-getopt-topic (apply getopt (entry-points-getopt-spec))
@@ -129,13 +139,20 @@
       ;; After cleanup, format the saved path for the diagnostic.
       (with-catch
        (lambda (e)
-         (if error-program
-           (begin
-             (getopt-display-help e (current-program-string error-program) (current-error-port))
-             (ignore-errors (force-output (current-output-port)))
-             (ignore-errors (force-output (current-error-port)))
-             (exit 2))
-           (raise e)))
+         (cond
+          (error-program
+           (getopt-display-help e (current-program-string error-program) (current-error-port))
+           (ignore-errors (force-output (current-output-port)))
+           (ignore-errors (force-output (current-error-port)))
+           (exit 2))
+          ;; the one-line diagnostic of the help command, and its status
+          ((and (exit-on-error?) (unknown-command-error? e))
+           (ignore-errors (force-output (current-output-port)))
+           (display (error-message e) (current-error-port))
+           (newline (current-error-port))
+           (ignore-errors (force-output (current-error-port)))
+           (exit 1))
+          (else (raise e))))
        (lambda ()
          ;; Unwinding restores the parent’s current-program. Save the active
          ;; path for getopt errors handled here. #f tells the catcher to re-raise.

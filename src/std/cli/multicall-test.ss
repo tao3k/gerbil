@@ -62,10 +62,6 @@
 (defrule (with-saved-multicall-settings body ...)
   (call-with-saved-multicall-settings (lambda () body ...)))
 
-;; Does the raised object e say "Unknown command"? Accept a raised string or an error object.
-(def (unknown-command-error? e)
-  (let (msg (if (string? e) e (error-message e)))
-    (and (string? msg) (string-contains msg "Unknown command") #t)))
 
 (def multicall-test
   (test-suite "test :std/cli/multicall"
@@ -88,7 +84,8 @@
             `(main ,@args)])))
       (check-function run
         'old '(define-multicall-main default: 'keys) => (cons 0 "()")
-        'old '(define-multicall-main default: 'keys) "typo" => (cons 2 #f)
+        ;; an unknown command: one line on stderr, and status 1
+        'old '(define-multicall-main default: 'keys) "typo" => (cons 1 #f)
         'old '(define-multicall-main default: 'keys fallback: #t) "a" "-b"
         => (cons 0 "(\"a\" \"-b\")")
         'old '(define-multicall-main here default: 'keys fallback: #t) "x"
@@ -124,7 +121,22 @@
       (with-saved-multicall-settings
        (set-default-entry-point! 'multicall-test-greet)
        (check (dispatch-entry-point) => (list 'greet #f ["multicall-test-greet" "prog"]))
-       (check (dispatch-entry-point "typo") =>! unknown-command-error?)))
+       (check (dispatch-entry-point "typo") =>! unknown-command-error?)
+       ;; library callers get the command and the program, not a string
+       (let (e (with-catch identity (cut dispatch-entry-point "typo")))
+         (check (UnknownCommand-command e) => "typo")
+         (check (UnknownCommand-program e) => "prog")
+         (check (error-message e) => "prog: Unknown command typo."))))
+
+    (test-case "main reports an unknown command in one line, with status 1"
+      (check (gxi-exit-output
+              (lambda (file)
+                ['(import :std/cli/multicall)
+                 '(define-multicall-main default: 'version)
+                 `(parameterize ((current-program '("demo"))
+                                 (current-error-port (open-output-file ,file)))
+                    (main "bad"))]))
+             => (cons 1 "demo: Unknown command bad.\n")))
 
     (test-case "unknown command goes to default with all arguments with fallback: #t"
       (with-saved-multicall-settings
