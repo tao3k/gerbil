@@ -234,6 +234,15 @@
             ; on-error handler called, not the default error output
             (check errors => '("oops"))))))
 
+    (test-case "by default a template writes to the current output port of the time"
+      (check (current-tal-output-port) => #f)
+      (check (with-output-to-string render-static) => "<p>Hello, world!</p>")
+      (check (call-with-output-string
+              (lambda (port)
+                (parameterize ((current-output-port port))
+                  (tal:write "hello"))))
+             => "hello"))
+
     (test-case "tal:write writes to current-tal-output-port"
       (check (capture-tal (lambda ()
                             (tal:write "hello")

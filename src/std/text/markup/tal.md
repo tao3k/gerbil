@@ -14,7 +14,7 @@ when the application renders the page.
 
 ### Output and errors
 
-- `current-tal-output-port`: the port templates write to; the default is the current output port when the module is loaded. A template writes its whole output there when it returns, or what it rendered so far when it raises (an error that `current-tal:on-error` or a `tal:on-error` handler raises); templates called while another renders join its output.
+- `current-tal-output-port`: the port templates write to; the default, `#f`, is the current output port at the time a template writes, so `with-output-to-string` captures it. A template writes its whole output there when it returns, or what it rendered so far when it raises (an error that `current-tal:on-error` or a `tal:on-error` handler raises); templates called while another renders join its output.
 - `(tal:write thing)`: writes a u8vector as bytes, a string as UTF-8 or anything else as `display` does, in place, and returns `""`.
 - `current-tal:on-error`: the handler of an error in a statement outside every `tal:on-error`; by default it writes `ERROR: ` and the escaped error message. The output of the failing statement is discarded first, including what user code wrote to `current-tal-output-port`.
 
@@ -110,10 +110,19 @@ Static markup is written by the HTML writer: character references are decoded an
 #### current-tal-output-port
 
 ```scheme def
-(def current-tal-output-port (make-parameter (current-output-port)))
+(def current-tal-output-port (make-parameter #f))
 ```
 
-Dynamic output port for the active template.
+Dynamic output port for the active template. With `#f`, the default, a
+template writes to `(current-output-port)` as it is when the template
+writes, so rebinding the current output port redirects it. During a render
+it is the render's own port, which collects what user code writes to it.
+
+```scheme
+> (define-TAL (hello) "<p>Hello</p>")
+> (with-output-to-string hello)
+"<p>Hello</p>"
+```
 
 #### current-tal:on-error
 

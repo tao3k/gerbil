@@ -54,8 +54,19 @@
         repeat-Letter
         repeat-roman
         repeat-Roman)
-;;; The port templates write to.
-(def current-tal-output-port (make-parameter (current-output-port)))
+;;; The port templates write to; #f, the default, is the current output
+;;; port at the time they write, so that a template follows its rebinding.
+(def current-tal-output-port (make-parameter #f))
+
+(def (tal-output-port)
+  (or (current-tal-output-port) (current-output-port)))
+
+;;; Writes the first end bytes of UTF-8 to the port, as text to a port that
+;;; only takes characters, such as a string port.
+(def (write-bytes (bytes : :u8vector) (end : :fixnum) port)
+  (if (byte-port? port)
+    (write-subu8vector bytes 0 end port)
+    (write-string (utf8->string (subu8vector bytes 0 end)) port)))
 
 ;;; A render in progress: its buffer, its spill port, and the number of
 ;;; tal:on-error statements it is inside, which make failing statements
@@ -88,7 +99,7 @@
 ;;; written to the port when body returns (or raises), or the render this
 ;;; call is nested in.
 (def (tal-render-template (body :- :procedure)) => :void
-  (let (port (current-tal-output-port))
+  (let (port (tal-output-port))
     (using (r (current-tal-render) :? TALRender)
       (if (and r (eq? port r.spill))
         (begin
@@ -102,7 +113,7 @@
                (body r))
              (finally
               (tal-drain! r)
-              (write-subu8vector r.out.buf 0 r.out.whi port)))))))
+              (write-bytes r.out.buf r.out.whi port)))))))
     (void)))
 
 ;;; user expressions
@@ -241,10 +252,11 @@
 
 ;;; tal:write
 
-;;; Writes thing to current-tal-output-port: a u8vector as bytes, a string
+;;; Writes thing to current-tal-output-port: a u8vector as bytes (as UTF-8 text
+;;; to a port that only takes characters), a string
 ;;; as UTF-8, anything else as display writes it. Returns "".
 (def (tal:write (thing : :t)) => :string
-  (let (port (current-tal-output-port))
+  (let (port (tal-output-port))
     (using (r (current-tal-render) :? TALRender)
       (if (and r (eq? port r.spill))
         (begin
@@ -253,8 +265,10 @@
             (tal-emit-bytes! r thing)
             (emit-html-string! r.out (value-string thing) verbatim-escapes)))
         (cond
-         ((u8vector? thing) (write-u8vector thing port))
-         ((string? thing) (write-u8vector (string->utf8 thing) port))
+         ((u8vector? thing) (write-bytes thing (u8vector-length thing) port))
+         ((string? thing) (if (byte-port? port)
+                            (write-u8vector (string->utf8 thing) port)
+                            (write-string thing port)))
          (else (display thing port)))))
     ""))
 
