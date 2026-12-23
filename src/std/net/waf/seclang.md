@@ -423,9 +423,16 @@ Return the directives of the file at `path`, with those of the files it includes
 the path as the `Include` wrote it, and returns a list of directives for it, or `#f` to read the
 file. It lets a program give some files from memory, or leave one out (by returning `[]`).
 
-Given `main.conf` holding `Include rules/*.conf`, and two files in `rules/`:
+Given `main.conf` holding a directive and then `Include rules/*.conf`, and two files in `rules/`, which
+the example writes:
 
 ```scheme
+(def (write-file path text) (call-with-output-file path (lambda (port) (display text port) (newline port))))
+(unless (file-exists? "rules") (create-directory "rules"))
+(write-file "main.conf" "SecRuleEngine On\nInclude rules/*.conf")
+(write-file "rules/10-setup.conf" "SecRequestBodyAccess On")
+(write-file "rules/20-attacks.conf" "SecRule ARGS \"@detectSQLi\" \"id:1002,phase:2,deny\"")
+
 > (map path-strip-directory (map directive-source (read-seclang-file "main.conf")))
 ("main.conf" "10-setup.conf" "20-attacks.conf")
 > (map directive-line (read-seclang-file "main.conf"))

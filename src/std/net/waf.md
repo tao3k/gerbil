@@ -16,10 +16,11 @@ of their own.
 
 ## Overview
 
-A firewall is loaded once from its configuration, a SecLang file:
+A firewall is loaded once from its configuration, a SecLang file. Here the example writes its own,
+`firewall.conf` in the current directory:
 
-```
-# /etc/waf/firewall.conf
+```scheme
+(def rules #<<END
 SecRuleEngine On
 SecRequestBodyAccess On
 
@@ -28,6 +29,9 @@ SecRule REQUEST_HEADERS:User-Agent "@contains sqlmap" \
 SecRule ARGS "@detectSQLi" \
     "id:1002,phase:2,deny,status:403,log,severity:CRITICAL,tag:'attack-sqli',\
      msg:'SQL injection',logdata:'%{MATCHED_VAR_NAME}: %{MATCHED_VAR}'"
+END
+)
+(call-with-output-file "firewall.conf" (lambda (port) (display rules port)))
 ```
 
 Each request then gets a *transaction*, fed the request's parts in order. Each phase answers `#f`
@@ -35,7 +39,7 @@ to go on, or the [interruption](#interruption) that stops the request:
 
 ```scheme
 (def firewall
-  (load-waf "/etc/waf/firewall.conf"
+  (load-waf "firewall.conf"
             log: (lambda (tx rule matches) (displayln (error-log-line tx rule matches)))))
 
 (def tx (waf-transaction firewall "r2"))      ; "r2": the request's id, for the log
@@ -47,7 +51,7 @@ to go on, or the [interruption](#interruption) that stops the request:
 > (process-request-headers! tx)                ; phase 1
 #f
 > (process-request-body! tx "")                ; phase 2
-[client "203.0.113.5"] Coraza: Access denied (phase 2). SQL injection [file "/etc/waf/firewall.conf"] [line "6"] [id "1002"] [rev ""] [msg "SQL injection"] [data "ARGS:q: 1' or '1'='1"] [severity "critical"] [ver ""] [maturity "0"] [accuracy "0"] [tag "attack-sqli"] [hostname "192.0.2.1"] [uri "/search?q=1'+or+'1'='1"] [unique_id "r2"]
+[client "203.0.113.5"] Coraza: Access denied (phase 2). SQL injection [file ".../firewall.conf"] [line "6"] [id "1002"] [rev ""] [msg "SQL injection"] [data "ARGS:q: 1' or '1'='1"] [severity "critical"] [ver ""] [maturity "0"] [accuracy "0"] [tag "attack-sqli"] [hostname "192.0.2.1"] [uri "/search?q=1'+or+'1'='1"] [unique_id "r2"]
 #<interruption #6 rule-id: 1002 action: "deny" status: 403 data: "">
 > (interruption-status (transaction-interruption tx))
 403
@@ -341,10 +345,13 @@ and `REQBODY_PROCESSOR_ERROR` to 1, with their messages, for the rules to refuse
 Returns `#f` before phase 1 has run, and the interruption if the transaction has one.
 
 ```scheme
+(def tx (waf-transaction firewall "r3"))      ; a new request: the one above was stopped
+(process-uri! tx "/login" "POST" "HTTP/1.1")
 (add-request-header! tx "Content-Type" "application/x-www-form-urlencoded")
 > (process-request-headers! tx)
 #f
 > (interruption-rule-id (process-request-body! tx "user=admin'--&pass=x"))
+[client ""] Coraza: Access denied (phase 2). SQL injection [file ".../firewall.conf"] [line "6"] [id "1002"] ... [data "ARGS:user: admin'--"] ... [unique_id "r3"]
 1002
 ```
 
