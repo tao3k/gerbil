@@ -54,6 +54,7 @@ context before finalizing either branch.
 | [`digest-size`](#digest-size) | Compute the result size. |
 | [`digest-update!`](#digest-update) | Add a byte range. |
 | [`digest-update-from-reader!`](#digest-update-from-reader) | Consume a reader. |
+| [`xof-default-size`](#xof-default-size) | Default output size of an XOF. |
 
 ## Reference
 
@@ -227,3 +228,21 @@ Process bytes from `start` up to but excluding `end`. Repeated calls concatenate
 ```
 
 Read until a zero-byte read and return the input byte count. The caller retains the reader and can continue updating the digest.
+
+#### xof-default-size
+
+```scheme def
+(def (xof-default-size (digest : Digest))
+  => :fixnum)
+```
+
+Return the size in bytes of the output that [`digest-final!`](#digest-final)
+makes for an XOF context when it isn't given a vector: the security strength
+of the digest, 16 for SHAKE128 and 32 for SHAKE256. OpenSSL has no implicit
+default since 3.4, so Gerbil keeps its own. Any other digest raises a
+`ContractViolation`.
+
+```scheme
+> (xof-default-size (Digest::shake256))
+32
+```

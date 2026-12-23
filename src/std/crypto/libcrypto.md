@@ -93,6 +93,7 @@ when tracing how a Gerbil value becomes a native argument.
 | [`EVP_DecryptInit`](#evp_decryptinit) | Initialize the context for decryption with the cipher, key and initialization vector. |
 | [`EVP_DecryptUpdate`](#evp_decryptupdate) | Decrypt the selected input range into the destination starting at the supplied offset. |
 | [`EVP_DigestFinal`](#evp_digestfinal) | Finish the digest calculation and write the result into the output buffer. |
+| [`EVP_DigestFinalXOF`](#evp_digestfinalxof) | Finish an XOF digest, filling the whole output buffer. |
 | [`EVP_DigestInit`](#evp_digestinit) | Initialize the context with the selected digest algorithm. |
 | [`EVP_DigestSign`](#evp_digestsign) | Sign the supplied message using the initialized context and fill the signature buffer. |
 | [`EVP_DigestSignInit`](#evp_digestsigninit) | Prepare the digest context for signing with the given key. |
@@ -124,6 +125,8 @@ when tracing how a Gerbil value becomes a native argument.
 | [`EVP_MD_pkey_type`](#evp_md_pkey_type) | Return the identifier for the public-key signature algorithm associated with the digest. |
 | [`EVP_MD_size`](#evp_md_size) | Return the digest output size in bytes for the algorithm descriptor. |
 | [`EVP_MD_type`](#evp_md_type) | Return the numeric identifier of the digest algorithm. |
+| [`EVP_MD_usable`](#evp_md_usable) | Test whether a loaded provider implements the digest. |
+| [`EVP_MD_xof`](#evp_md_xof) | Test whether the digest is an extendable-output function. |
 | [`EVP_PKEY?`](#evp_pkey) | Test whether the value represents a public-key object. |
 | [`EVP_PKEY_CTX?`](#evp_pkey_ctx) | Test whether the value represents a public-key operation context. |
 | [`EVP_PKEY_CTX_dup`](#evp_pkey_ctx_dup) | Duplicate a public-key context with its current settings. |
@@ -871,6 +874,19 @@ the byte vector, which must hold [EVP_MD_CTX_size](#evp_md_ctx_size) bytes.
 Returns `1` on success and `0` on failure. The context cannot be updated
 again until it is reinitialized. Use [digest-final!](digest.md#digest-final).
 
+#### EVP_DigestFinalXOF
+
+```scheme def
+(def-C-lambda EVP_DigestFinalXOF (EVP_MD_CTX* scheme-object) int)
+(def (EVP_DigestFinalXOF %EVP_MD_CTX* %scheme-object) => :integer)
+```
+
+Calls OpenSSL `EVP_DigestFinalXOF` and fills the whole byte vector with the
+output of an extendable-output digest, such as SHAKE, whatever its length.
+Returns `1` on success and `0` on failure; a digest that isn't an XOF fails.
+The context cannot be updated again until it is reinitialized. Use
+[digest-final!](digest.md#digest-final).
+
 #### EVP_DigestInit
 
 ```scheme def
@@ -1191,6 +1207,44 @@ size in bytes, for example `32` for SHA-256. Use
 Wraps OpenSSL `EVP_MD_type` on an `EVP_MD*` descriptor. Returns the
 algorithm's numeric identifier, which
 [EVP_get_digestbynid](#evp_get_digestbynid) accepts.
+
+#### EVP_MD_usable
+
+```scheme def
+(def-C-lambda EVP_MD_usable (EVP_MD*) bool)
+(def (EVP_MD_usable %EVP_MD*) => :boolean)
+```
+
+Return `#t` when a digest context can be initialized with the descriptor.
+OpenSSL 3 returns descriptors for digests, such as whirlpool, that only the
+legacy provider implements; without that provider loaded they can't be used.
+The probe keeps its errors out of OpenSSL's error queue.
+[`Digest::NAME-available?`](digest.md#one-shot-digests) uses it.
+
+```scheme
+> (EVP_MD_usable (EVP_sha256))
+#t
+> (EVP_MD_usable (EVP_whirlpool)) ; no legacy provider
+#f
+```
+
+#### EVP_MD_xof
+
+```scheme def
+(def-C-lambda EVP_MD_xof (EVP_MD*) bool)
+(def (EVP_MD_xof %EVP_MD*) => :boolean)
+```
+
+Return `#t` when the descriptor has OpenSSL's `EVP_MD_FLAG_XOF`, that is, when
+it is an extendable-output function such as SHAKE, whose output is finished
+with [EVP_DigestFinalXOF](#evp_digestfinalxof) at any length.
+
+```scheme
+> (EVP_MD_xof (EVP_shake128))
+#t
+> (EVP_MD_xof (EVP_sha256))
+#f
+```
 
 #### EVP_PKEY?
 
