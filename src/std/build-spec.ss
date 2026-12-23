@@ -204,6 +204,7 @@
     "text/pregexp"
     "text/rx"
     "text/glob"
+    "text/diff"
     "text/parser/char-set"
     "text/parser/base"
     "text/parser/ll1"

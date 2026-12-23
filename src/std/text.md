@@ -16,6 +16,7 @@ a grammar.
 | Import | Use it to |
 | --- | --- |
 | [`:std/text/glob`](text/glob.md) | Match names with glob patterns. |
+| [`:std/text/diff`](text/diff.md) | Compare texts by character or line, and write unified diffs. |
 | [`:std/text/pregexp`](text/pregexp.md) | Match and replace text with Perl-style regular expressions. |
 | [`:std/text/rx`](text/rx.md) | Match text or bytes without backtracking and extract captures. |
 | [`:std/text/include`](text/include.md) | Embed a text file in a module at expansion time. |
