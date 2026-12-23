@@ -106,8 +106,8 @@ The binding generator derives the backend procedure, availability predicate, con
 (def (sha3_384 (bytes : :u8vector)) => :u8vector)
 (def (sha3_512 (bytes : :u8vector)) => :u8vector)
 (def (sha512 (bytes : :u8vector)) => :u8vector)
-(def (shake128 (bytes : :u8vector)) => :u8vector)
-(def (shake256 (bytes : :u8vector)) => :u8vector)
+(def (shake128 (bytes : :u8vector) (size 16 :~ fxpositive? :- :fixnum)) => :u8vector)
+(def (shake256 (bytes : :u8vector) (size 32 :~ fxpositive? :- :fixnum)) => :u8vector)
 (def (whirlpool (bytes : :u8vector)) => :u8vector)
 ```
 
@@ -132,9 +132,15 @@ later, algorithms in the legacy provider, such as `whirlpool`, can still fail
 in `EVP_DigestInit` and raise a `LibCryptoError` when that provider is not
 loaded.
 
-`shake128` and `shake256` are extendable-output functions. Their contexts
-report no fixed size, so with the current OpenSSL backend `digest-final!`
-cannot allocate the result and the call fails.
+`shake128` and `shake256` are extendable-output functions (XOFs): they make
+`size` bytes, by default 16 for SHAKE128 and 32 for SHAKE256, the security
+strength of each. They finish with `EVP_DigestFinalXOF`, so the length is
+always explicit; OpenSSL 3.4 dropped the implicit default lengths.
+
+```scheme
+(hex-encode (shake128 (string->utf8 "abc")))     ; => "5881092dd818bf5cf8a3ddb793fbcba7"
+(u8vector-length (shake256 (string->utf8 "abc") 64)) ; => 64
+```
 
 #### digest-context
 
@@ -163,6 +169,11 @@ Use on an active named context. The new instance has its own state initialized f
 ```
 
 Return a new byte vector or fill and return the supplied vector, which must be exactly `digest-size` bytes long. Success releases the context.
+
+For an XOF context, such as `(Digest::shake128)`, the output has no fixed
+size: `digest-final!` fills the whole supplied vector, of any length, or
+returns a new one of the default size, 16 bytes for SHAKE128 and 32 for
+SHAKE256.
 
 #### digest-from-reader!
 

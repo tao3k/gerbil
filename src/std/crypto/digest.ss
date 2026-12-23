@@ -73,23 +73,45 @@
   (with-libcrypto-error digest-update!
     (EVP_DigestUpdate (digest-context digest) bytes start end)))
 
+;; An XOF, such as SHAKE, has no output size of its own: digest-final! writes as many bytes
+;; as the vector it is given, or the default here, the security strength of the digest.
+;; OpenSSL dropped its implicit defaults in 3.4.
+(def xof-default-sizes
+  '(("SHAKE128" . 16)
+    ("SHAKE256" . 32)))
+
+(def (xof-default-size (digest : Digest))
+  => :fixnum
+  (let (name (EVP_MD_name (Digest-type digest)))
+    (cond
+     ((assoc name xof-default-sizes) => (lambda (entry) (: (cdr entry) :fixnum)))
+     (else
+      (raise-contract-violation digest-final! "an output vector for this XOF digest" name)))))
+
 (def (digest-final! (digest : Digest)
                     (bytes  :? :u8vector := #f))
   => :u8vector
-  (let* ((ctx (digest-context digest))
-         (size (EVP_MD_CTX_size ctx))
-         (bytes
-          (if bytes
-            (begin
-              (unless (fx= (u8vector-length bytes) size)
-                (raise-contract-violation digest-final! "invalid u8vector size" bytes size))
-              bytes)
-            (make-u8vector size))))
-    (with-libcrypto-error digest-final!
-      (EVP_DigestFinal ctx bytes))
-    (set! digest.ctx #f)
-    (foreign-release! ctx)
-    bytes))
+  (let (ctx (digest-context digest))
+    (if (EVP_MD_xof (Digest-type digest))
+      (let (bytes (or bytes (make-u8vector (xof-default-size digest))))
+        (with-libcrypto-error digest-final!
+          (EVP_DigestFinalXOF ctx bytes))
+        (set! digest.ctx #f)
+        (foreign-release! ctx)
+        bytes)
+      (let* ((size (EVP_MD_CTX_size ctx))
+             (bytes
+              (if bytes
+                (begin
+                  (unless (fx= (u8vector-length bytes) size)
+                    (raise-contract-violation digest-final! "invalid u8vector size" bytes size))
+                  bytes)
+                (make-u8vector size))))
+        (with-libcrypto-error digest-final!
+          (EVP_DigestFinal ctx bytes))
+        (set! digest.ctx #f)
+        (foreign-release! ctx)
+        bytes))))
 
 (def (digest-update-from-reader! (digest : Digest)
                                  (reader : Reader))
@@ -115,7 +137,7 @@
   (digest-final! digest))
 
 (defsyntax-case defdigest ()
-  ((_ name)
+  ((_ name . xof-size)
    (with-identifiers
        ((evp-digest #'name "EVP_" #'name)
         (klass      #'name "Digest::" #'name)
@@ -135,11 +157,22 @@
                    (set! (Digest-type self) type)
                    (set! (Digest-ctx self) ctx))
                  (raise-contract-violation Digest:::init! "digest is not available in this configuration" 'name)))))
-         (def (name (bytes : :u8vector))
-           => :u8vector
-           (let (digest (klass))
-             (digest-update! digest bytes)
-             (digest-final! digest)))))))
+         (defdigest-procedure name klass . xof-size)))))
+
+;; (name bytes) of a digest; that of an XOF, (name bytes (size default)), makes size bytes
+(defrules defdigest-procedure ()
+  ((_ name klass)
+   (def (name (bytes : :u8vector))
+     => :u8vector
+     (let (digest (klass))
+       (digest-update! digest bytes)
+       (digest-final! digest))))
+  ((_ name klass default)
+   (def (name (bytes : :u8vector) (size default :~ fxpositive? :- :fixnum))
+     => :u8vector
+     (let (digest (klass))
+       (digest-update! digest bytes)
+       (digest-final! digest (make-u8vector size))))))
 
 (defdigest md5)
 (defdigest sha1)
@@ -159,8 +192,8 @@
 (defdigest sha3_256)
 (defdigest sha3_384)
 (defdigest sha3_512)
-(defdigest shake128)
-(defdigest shake256)
+(defdigest shake128 16)
+(defdigest shake256 32)
 
 ;; NB: keccak256 still not actually available as of openssl 3.0.0-alpha6. Will return #f.
 (defdigest keccak256)

@@ -51,6 +51,12 @@ static int ffi_EVP_DigestFinal (EVP_MD_CTX *ctx, ___SCMOBJ bytes)
   return EVP_DigestFinal_ex (ctx, U8_DATA (bytes), NULL);
 }
 
+/* an XOF, such as SHAKE, writes as many bytes as the vector has */
+static int ffi_EVP_DigestFinalXOF (EVP_MD_CTX *ctx, ___SCMOBJ bytes)
+{
+  return EVP_DigestFinalXOF (ctx, U8_DATA (bytes), U8_LEN (bytes));
+}
+
 /* ciphers */
 
 /* like EVP_MD_CTX_create, no EVP_CIPHER_CTX_create available */
@@ -526,6 +532,7 @@ END-C
 (def-C-lambda EVP_DigestInit (EVP_MD_CTX* EVP_MD*) int "ffi_EVP_DigestInit")
 (def-C-lambda EVP_DigestUpdate (EVP_MD_CTX* scheme-object int int) int "ffi_EVP_DigestUpdate")
 (def-C-lambda EVP_DigestFinal (EVP_MD_CTX* scheme-object) int "ffi_EVP_DigestFinal")
+(def-C-lambda EVP_DigestFinalXOF (EVP_MD_CTX* scheme-object) int "ffi_EVP_DigestFinalXOF")
 (def-C-lambda EVP_MD_CTX_copy (EVP_MD_CTX* EVP_MD_CTX*) int "EVP_MD_CTX_copy_ex")
 
 (defsyntax-case def-C-thunk/guard ()
@@ -564,6 +571,8 @@ END-C
 (def-C-lambda EVP_MD_size (EVP_MD*) int)
 (def-C-lambda EVP_MD_block_size (EVP_MD*) int)
 (def-C-lambda EVP_MD_name (EVP_MD*) char-string)
+(def-C-lambda EVP_MD_xof (EVP_MD*) bool
+  "___return ((EVP_MD_flags (___arg1) & EVP_MD_FLAG_XOF) != 0);")
 
 (def-C-lambda EVP_MD_CTX_md (EVP_MD_CTX*) EVP_MD*)
 (def-C-lambda EVP_MD_CTX_type (EVP_MD_CTX*) int)

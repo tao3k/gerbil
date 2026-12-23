@@ -201,15 +201,21 @@
     for (let i = 0; i < length; i += 4) s[i >> 2] ^= littleWord(b, at + i);
     keccak(s);
   };
+  // SHAKE (suffix 0x1f) is an XOF: final squeezes any length, a block at a time
   const sha3 = (name, size, block, suffix) => ({
-    name, size, block, init: () => new Int32Array(50),
+    name, size, block, xof: suffix === 0x1f, init: () => new Int32Array(50),
     compress: (s, b, at) => absorb(s, b, at, block),
-    final(c) {
+    final(c, length = size) {
       c.buffer.fill(0, c.n);
       c.buffer[c.n] = suffix;
       c.buffer[block - 1] |= 0x80;
       absorb(c.h, c.buffer, 0, block);
-      return littleBytes(c.h, size);
+      const out = new Uint8Array(length);
+      for (let at = 0; at < length; at += block) {
+        if (at > 0) keccak(c.h);
+        out.set(littleBytes(c.h, Math.min(block, length - at)), at);
+      }
+      return out;
     },
   });
 
@@ -307,6 +313,7 @@
     return c;
   };
   const final = (c) => c.md.final(c);
+  const finalXOF = (c, length) => c.md.final(c, length);
   const copy = (to, from) => Object.assign(to, from, { h: from.h.slice(), buffer: from.buffer.slice() });
   const hmac = (md, key, bytes, start, end) => {
     const pad = new Uint8Array(md.block);
@@ -362,5 +369,5 @@
     out.set(pbkdf2(sha256, password, bytes, out.length));
     return true;
   };
-  return { digests, init, update, final, copy, hmac, scrypt };
+  return { digests, init, update, final, finalXOF, copy, hmac, scrypt };
 })()

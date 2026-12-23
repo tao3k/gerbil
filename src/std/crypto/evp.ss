@@ -66,6 +66,8 @@
      (##inline-host-expression "@host2scm@(@foreign2host@(@1@).block)" md))
    (def (EVP_MD_name md)
      (##inline-host-expression "@host2scm@(@foreign2host@(@1@).name)" md))
+   (def (EVP_MD_xof md)
+     (##inline-host-expression "@host2scm@(!!@foreign2host@(@1@).xof)" md))
 
    ;; The rest returns 1, or 0 for an error.
    (def (EVP_MD_CTX_new)
@@ -83,6 +85,11 @@
    (def (EVP_DigestFinal ctx bytes)
      (##inline-host-expression
       "(@3@.@elems@.set(@foreign2host@(@1@).final(@foreign2host@(@2@))), @host2scm@(1))"
+      libcrypto ctx bytes))
+   ;; as many bytes as the vector has
+   (def (EVP_DigestFinalXOF ctx bytes)
+     (##inline-host-expression
+      "(@3@.@elems@.set(@foreign2host@(@1@).finalXOF(@foreign2host@(@2@), @3@.@elems@.length)), @host2scm@(1))"
       libcrypto ctx bytes))
    (def (EVP_MD_CTX_copy to from)
      (##inline-host-expression
