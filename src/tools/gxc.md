@@ -10,10 +10,26 @@ installs the results under `$GERBIL_PATH/lib`. Use `-exe` for a program
 with a `main` procedure. For a project with a build script, use
 [gerbil build](gxpkg.md#build).
 
+If `hello.ss` imports `./util`, put the compiled library on the load path
+when compiling the program. The `-d` option only sets the output directory.
+
 ```sh
 gxc -d lib util.ss
-gxc -exe -o hello hello.ss
+GERBIL_LOADPATH="$PWD/lib${GERBIL_LOADPATH:+:$GERBIL_LOADPATH}" gxc -exe -o hello hello.ss
 ./hello
+```
+
+The same compilation from Scheme, for example in a REPL or a build tool,
+uses the [compiler driver](../gerbil/compiler/driver.md). Unlike `gxc`, the
+driver only runs `gsc` when `invoke-gsc:` is true. As `gxc -exe` does, compile
+the program's module before linking the executable:
+
+```scheme nocheck
+(import :gerbil/compiler)
+(compile-module "util.ss" [output-dir: "lib" invoke-gsc: #t])
+(add-load-path! "lib")
+(compile-module "hello.ss" [output-dir: "lib"])
+(compile-exe "hello.ss" [output-dir: "lib" output-file: "hello" invoke-gsc: #t])
 ```
 
 ## Output and target
