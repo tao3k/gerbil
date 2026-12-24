@@ -6140,9 +6140,10 @@ package: gerbil/core
       ;; Collect each logical slot once and compare declarations reached through
       ;; different parents. Keep the predicate's defining scope when a subclass
       ;; reuses its check.
+      ;; Slot tables are serialized into the class metadata in iteration order.
       (def (collect-slots id slots super)
-        (def types (make-hash-table-eq))
-        (def contracts (make-hash-table-eq))
+        (def types (make-hash-table-eq seed: 0))
+        (def contracts (make-hash-table-eq seed: 0))
         (def inherited [])
         (def guards [])
         (def (record! slot type contract)
@@ -6187,7 +6188,7 @@ package: gerbil/core
         (values (reverse! inherited) types contracts (reverse! guards)))
 
       (def (get-slot-table slots mixin-slots super contract-e getf mixf)
-        (def tab (make-hash-table-eq))
+        (def tab (make-hash-table-eq seed: 0))
         (for-each
           (lambda (slot)
             (for-each
