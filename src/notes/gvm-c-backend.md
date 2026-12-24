@@ -1,7 +1,11 @@
 # A second C backend for Gambit
 
-Post-v0.19 experiment for Mighty Gerbils Gambit. Try this before committing
-to a native backend. Can we express the calling convention we want in C
+**v0.19 status.** Gerbil enables split C entries on supported x86-64 Linux
+builds. We left the additional placement hints out. The
+[release measurements](#split-c-entries-in-v019) explain both decisions.
+The broader experiment with a second C backend remains open.
+
+Can we express the calling convention we want in C
 and still get good code for both a tight local loop and a chain of calls
 across modules?
 
@@ -317,7 +321,106 @@ code, and assembler alignment directives can affect section alignment.
 The loop address alone is a poor predictor of the result. Keep this as
 a diagnostic experiment and leave assembly rewriting out of the build.
 
-## Decision
+## Split C entries in v0.19
+
+We could test part of this design in the existing emitter. In a multiple-host
+module, a single C function can still serve several Scheme entry points.
+Giving each externally reachable label a small C function lets it pass a
+constant selector to the inlined body. GCC can then eliminate the dispatch
+and discard unreachable blocks. Local jumps stay local. An indirect closure
+call enters the code for the lambda with the usual environment, and a
+continuation keeps its frame and GC information. Ordinary calls still
+check arity. The rules for issuing `##fast-call` are unchanged.
+
+The cost is duplication when several entries reach the same loop. In
+`cpstak`, splitting without a limit grew the object's text from 18,434
+to 123,233 bytes. A limit of 12 brought it down to 23,119 bytes. The
+[prototype and measurements][entries] preserve that early configuration.
+
+With the sibling hardware thread offline, the prototype cut median
+bootstrap generation time from 35.515 to 33.646 seconds across three
+consecutive runs per build. Branches fell 12.2% and branch misses fell
+15.1%. Regex throughput rose 11.9% and Markdown parsing rose 4.3%.
+The one-worker HTTP sample ranges overlapped on all eight comparisons.
+These measurements compare implementations within that experiment.
+The later placement experiments used a newer compiler and library.
+
+[Gambit #17](https://git.cons.io/mighty-gerbils/gambit/pulls/17) and
+[Gerbil #1708](https://git.cons.io/mighty-gerbils/gerbil/pulls/1708)
+introduced the release configuration. Gerbil counts externally reachable
+labels per outer GVM procedure, including nested lambdas, continuations
+and poll returns. Local branch targets do not count. Above the limit,
+entries share a body and dispatch on the label index. The default limit
+is 32 on builders with at most 8 GiB available and 192 above that,
+accounting for cgroup memory limits. The lower limit bounds code growth
+during parallel C compilation. Use `--enable-c-entries=N` to override it
+or `--disable-c-entries` to compare against ordinary dispatch.
+Single-host modules retain their existing layout.
+
+## Separating loop placement from link layout
+
+We repeated the experiment on Gerbil `529c27c23` and Gambit `e46b88bb`
+with the limit set to 192. We used GCC 16.2.1 on an Intel Core 7 240H,
+pinned the process to CPU 4 and kept CPU 5 online. Each block comprised
+three consecutive runs after a cooldown. We flagged blocks where any run
+had a wall versus CPU time gap over 1% or sibling activity over 2%.
+
+Moving the 38-byte loop in idiomatic `takl` by one byte moved its back
+edge across a 64-byte boundary. Time rose from 1.3644 to 1.6875 seconds
+with essentially the same 25.75 billion retired instructions. A second
+list traversal unrolled to 102 bytes varied by less than 0.1%. The
+[loop experiments][loops] describe the padding controls and selection rules.
+
+A bounded `.p2align 6,,31` directive before short polled loops improved
+`takl` by 17.8%. The other 15 affected programs lost 0.6% in geometric
+mean speed. We narrowed the rule to loops with two distinct conditional
+exits and two different register updates. In the stage1 compiler this
+matched 12 sites across six modules. Of 98 short native back edges in
+those procedures, 76 now fit in one line, up from 43. Text grew by 896
+bytes. Median bootstrap generation time barely moved, from 28.6289 to
+28.6405 seconds.
+
+The directive also raised the alignment of the entire object's text
+section. In a separate run, `takl` took 1.6215 seconds with the stock
+layout, 1.3741 with the hint and 1.3356 with section alignment alone.
+The frontend-bound fraction of pipeline slots changed substantially.
+The counters did not isolate L1 instruction cache misses as the cause.
+
+In three native applications, the only affected module was the format
+string parser. We kept its original instructions, aligned its text
+section and linked 127 bytes of padding after it. This reproduced the
+addresses of every checked Gerbil host and entry outside the parser,
+over 40,000 per program. The first three columns show throughput changes
+relative to stock.
+
+| Workload | Section alignment only | Matched layout, original loop | Loop hint | Hint vs matched layout |
+|---|---:|---:|---:|---:|
+| JSON reader | +1.43% | +2.24% | +2.43% | +0.19% |
+| Regex | +2.17% | +2.47% | +2.76% | +0.28% |
+| Actor ring | +0.62% | +2.75% | +3.05% | +0.29% |
+
+Moving the surrounding code accounted for almost the entire gain.
+Three runs cannot establish an effect as small as the residual.
+Keep the existing placement policy for v0.19. Future experiments should
+include a matched-layout control alongside the stock executable.
+
+### Reproducing the compiler comparison
+
+Use the normal stage1 build. A standalone compilation into an empty
+output directory lacked dependency `.ssxi` files and emitted only 115
+fixed calls across three modules. Supplying metadata restored 1,907.
+Both stage1 compilers emitted 2,064. We excluded the standalone timings.
+
+After [Gerbil #1716](https://git.cons.io/mighty-gerbils/gerbil/pulls/1716),
+three bootstrap generations matched the same 496-file manifest.
+The [full results][results] include the individual timings, scheduling
+checks, hardware counters and the controls for link layout.
+
+[entries]: https://git.cons.io/mighty-gerbils/gambit/src/commit/303eb950e3f763601e24001129da2fe9da1385a1/gambit-patches/c-entries.md
+[loops]: https://git.cons.io/mighty-gerbils/gambit/src/commit/303eb950e3f763601e24001129da2fe9da1385a1/gambit-patches/loop-placement.md
+[results]: https://git.cons.io/mighty-gerbils/gambit/src/commit/303eb950e3f763601e24001129da2fe9da1385a1/gambit-patches/placement-results.md
+
+## Open question
 
 The decision to write a native backend can wait until we know which costs
 survive this experiment. If C gets the transfers right, the next question
