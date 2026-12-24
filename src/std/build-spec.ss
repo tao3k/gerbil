@@ -185,6 +185,7 @@
     "func"
     "shuffle"
     "stxparam"
+    "six"
 
     "hash/types"
     "hash/misc"
