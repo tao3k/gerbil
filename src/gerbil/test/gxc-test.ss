@@ -211,7 +211,43 @@
           (check (string-contains
                   (call-with-input-file (path-expand "test/inc~0.scm" dir) (cut read-line <> #f))
                   "// answer\\n)")
-                 ? integer?))))))
+                 ? integer?))))
+
+    (test-case "a module named by a macro-introduced identifier compiles"
+      (call-with-test-compiler "marked-module"
+        (lambda (dir write-source! compile!)
+          ;; The module id comes from the identifier of the inner macro, which
+          ;; the outer macro introduces, so it carries the outer macro's mark.
+          (write-source! "mdep.ss"
+            '((export #t)
+              (defsyntax (define-endpoint stx)
+                (syntax-case stx ()
+                  ((macro id)
+                   (with-syntax ((n (datum->syntax (syntax macro) 'endpoint)))
+                     (syntax (begin (module n (export id) (def id 42)) (import n)))))))))
+          (write-source! "mjep.ss"
+            '((export #t)
+              (import ./mdep)
+              (defsyntax (define-json-endpoint stx)
+                (syntax-case stx ()
+                  ((macro id) (syntax (define-endpoint id)))))))
+          (write-source! "muse.ss"
+            '((import ./mjep)
+              (export answer)
+              (define-json-endpoint answer)))
+          (write-source! "consumer.ss"
+            '((import ./muse)
+              (export answer*)
+              (def answer* answer)))
+          (for-each (cut compile! <> #t) ["mdep.ss" "mjep.ss" "muse.ss" "consumer.ss"])
+          (let* ((child (open-input-process
+                         [path: "gxi"
+                          arguments: ["-e" (object->string `(add-load-path! ,dir))
+                                      "-e" "(import :test/consumer)"
+                                      "-e" "(display answer*)"]]))
+                 (out (read-line child #f)))
+            (close-port child)
+            (check out => "42")))))))
 
 (def procedure-specializer-test
   (test-suite "procedure specializers"
