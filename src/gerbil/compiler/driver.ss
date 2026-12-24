@@ -268,6 +268,20 @@ namespace: gxc
    (cond-expand (darwin "-Wl,-rpath,") (else "-Wl,-rpath="))
    gerbil-libdir))
 
+;; The LDFLAGS that Gerbil was configured with, which Gambit records in its configure
+;; command as 'LDFLAGS=...'. An executable links with them as gxi did, so that a library
+;; from another prefix (-L) is also found when it runs (-Wl,-rpath=).
+(def (gerbil-configured-ld-options (command (configure-command-string)))
+  (let loop ((parts (string-split command #\')))
+    (match parts
+      ([part . rest]
+       (if (and (fx> (string-length part) 8)
+                (string=? (substring part 0 8) "LDFLAGS="))
+         (filter not-string-empty?
+                 (string-split (substring part 8 (string-length part)) #\space))
+         (loop rest)))
+      (else []))))
+
 (def compiler-obj-suffix
   (cond-expand
     (visualc ".obj")
@@ -572,6 +586,7 @@ namespace: gxc
            (gsc-cc-opts      (gsc-cc-options static: #f))
            (gsc-static-opts  (gsc-static-include-options gerbil-staticdir))
            (output-ld-opts   (gcc-ld-options))
+           (configured-ld-opts (gerbil-configured-ld-options))
            (rpath (gerbil-rpath gerbil-libdir))
            (builtin-modules
             (remove-duplicates
@@ -606,6 +621,7 @@ namespace: gxc
                          output-o output_-o
                          libgerbil-o ...
                          output-ld-opts ...
+                         configured-ld-opts ...
                          (if (gerbil-enable-shared?) [rpath] []) ...
                          "-L" gerbil-libdir "-lgambit"
                          (module-link-options [libgerbil-scm ... src-deps-scm ... src-bin-scm]) ...])
@@ -709,6 +725,7 @@ namespace: gxc
            (gsc-cc-opts (gsc-cc-options static: #t))
            (gsc-static-opts (gsc-static-include-options (path-expand "static" gerbil-libdir)))
            (output-ld-opts (gcc-ld-options))
+           (configured-ld-opts (gerbil-configured-ld-options))
            (gsc-gx-macros
             (if (gerbil-runtime-smp?)
               ["-e" "(define-cond-expand-feature|enable-smp|)"
@@ -732,7 +749,7 @@ namespace: gxc
                            output-c output-c_])
                   (invoke (gerbil-gcc)
                           ["-w" "-o" output-bin
-                           output-o output-o_ output-ld-opts ...
+                           output-o output-o_ output-ld-opts ... configured-ld-opts ...
                            (if (gerbil-enable-shared?) [rpath] []) ...
                            "-L" gerbil-libdir "-lgambit" ld ...]))))
           (if (current-compile-parallel)

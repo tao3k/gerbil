@@ -9,6 +9,7 @@
 
 (extern namespace: #f this-source-file)
 (extern namespace: gxc gambit-c-compiler gambuild-c-compiler)
+(extern namespace: gxc gerbil-configured-ld-options)
 
 (def this-directory
   (path-expand (path-directory (this-source-file))))
@@ -133,6 +134,15 @@
 
 (def compilation-target-test
   (test-suite "compilation targets"
+    (test-case "an executable links with the LDFLAGS that Gerbil was configured with"
+      ;; as Gambit records them in its configure command
+      (check (gerbil-configured-ld-options
+              "./configure '--prefix=/opt/gerbil' 'CFLAGS=-O2' 'LDFLAGS=-L/opt/ssl/lib -Wl,-rpath=/opt/ssl/lib'")
+             => ["-L/opt/ssl/lib" "-Wl,-rpath=/opt/ssl/lib"])
+      (check (gerbil-configured-ld-options "./configure '--prefix=/opt/gerbil' 'LDFLAGS='") => [])
+      (check (gerbil-configured-ld-options "./configure '--prefix=/opt/gerbil'") => [])
+      (check (gerbil-configured-ld-options) ? list?))
+
     (test-case "an unknown target fails before expansion, even with -S"
       (call-with-test-compiler "targets"
         (lambda (dir write-source! compile!)
