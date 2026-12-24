@@ -484,14 +484,37 @@ namespace: gxc
      ((zero? (shell-command "command -v lockf >/dev/null 2>&1")) '("lockf" "-k"))
      (else (raise-compile-error "Object compilation requires flock or lockf on PATH" #f)))))
 
-(def (invoke-with-object-file-lock object source program args)
-  ;; Keep the lock file: waiters must all lock the same inode. The command
-  ;; under the lock rechecks freshness and, if needed, becomes the compiler.
-  (let (command (force object-file-lock-command))
+(def (make-atomic-temp-path target)
+  (string-append (path-strip-extension target)
+                 ".tmp."
+                 (number->string (##os-getpid))
+                 "."
+                 (symbol->string (gensym))
+                 (path-extension target)))
+
+;; Keep the lock file: waiters must all lock the same inode. Recheck
+;; freshness inside the lock and publish via atomic rename so concurrent
+;; builds reuse compiled outputs without racing on partial writes.
+(def (invoke-with-object-file-lock lock-path target source program arguments)
+  (let ((command (force object-file-lock-command))
+        (tmp (make-atomic-temp-path target)))
     (invoke (car command)
-      [(cdr command) ... (string-append object ".lock") "/bin/sh" "-c"
-       "[ -z \"$1\" ] || [ ! -f \"$2\" ] || [ \"$1\" -nt \"$2\" ] || exit 0; shift 2; exec \"$@\""
-       "sh" (or source "") object program args ...])))
+      [(cdr command) ... lock-path "/bin/sh" "-c"
+       "src=$1; dst=$2; tmp=$3; shift 3
+        [ ! -f \"$dst\" ] || [ \"$src\" -nt \"$dst\" ] || exit 0
+        trap 'rm -f \"$tmp\"' EXIT
+        \"$@\" && mv -f \"$tmp\" \"$dst\""
+       "sh" source target tmp program (arguments tmp) ...])))
+
+(def (writable-lock-path? lock-path)
+  (with-catch
+   (lambda (_) #f)
+   (lambda ()
+     (let (dir (path-directory lock-path))
+       (and (not (fxzero? (fxand (file-info-mode (file-info dir)) #o222)))
+            (let (port (open-output-file [path: lock-path append: #t create: 'maybe]))
+              (close-output-port port)
+              #t))))))
 
 ;; The stub and its intermediate files sit beside the executable. The stub is
 ;; written without a lock, so no other build can be waiting on its object
@@ -525,66 +548,13 @@ namespace: gxc
   (def (replace-extension-with-object path)
     (replace-extension path compiler-obj-suffix))
 
-  (def (userlib-module? ctx)
-    (and (not (exclude-module? ctx))
-         (not (libgerbil-module? ctx))))
-
-  (def (libgerbil-module? ctx)
-    (let (id-str (symbol->string (expander-context-id ctx)))
-      (and (not (exclude-module? id-str))
-           (or (string-prefix? "gerbil/" id-str)
-               (string-prefix? "std/" id-str)))))
-
-  (def (exclude-module? ctx-or-str)
-    (let (str (if (string? ctx-or-str)
-                ctx-or-str
-                (symbol->string (expander-context-id ctx-or-str))))
-      (string-prefix? "gerbil/core" str)))
-
-  (def (not-file-empty? path)
-    (not (file-empty? path)))
-
-  (def (fold-libgerbil-runtime-scm gerbil-staticdir libgerbil-scm)
-    (let (gerbil-runtime-scm
-          (map (lambda (rtm)
-                 (path-expand
-                  (string-append
-                   (string-join (string-split rtm #\/) "__")
-                   ".scm")
-                  gerbil-staticdir))
-               gerbil-runtime-modules))
-      (remove-duplicates (append gerbil-runtime-scm libgerbil-scm))))
-
-  (def (remove-duplicates strlst)
-    (let loop ((rest strlst) (result []))
-      (match rest
-        ([path . rest]
-         (if (member path result)
-           (loop rest result)
-           (loop rest (cons path result))))
-        (else (reverse! result)))))
-
   (def (compile-stub output-scm output-bin)
     (let* ((keep-scm?        (current-compile-keep-scm))
            (gerbil-home      (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
            (gerbil-libdir    (path-expand "lib" gerbil-home))
            (gerbil-staticdir (path-expand "static" gerbil-libdir))
-           (deps             (find-runtime-module-deps ctx))
-           (libgerbil-deps   (filter libgerbil-module? deps))
-           (libgerbil-scm    (map find-static-module-file libgerbil-deps))
-           (libgerbil-scm    (fold-libgerbil-runtime-scm gerbil-staticdir libgerbil-scm))
-           (libgerbil-c      (map replace-extension-with-c libgerbil-scm))
-           (libgerbil-o      (map replace-extension-with-object libgerbil-scm))
-           (src-deps         (filter userlib-module? deps))
-           (src-deps-scm     (map find-static-module-file src-deps))
-           (src-deps-scm     (filter not-file-empty? src-deps-scm))
-           (src-deps-scm     (map path-expand src-deps-scm))
-           (src-deps-c       (map replace-extension-with-c src-deps-scm))
-           (src-deps-o       (map replace-extension-with-object src-deps-scm))
-           (src-bin-scm      (find-static-module-file ctx))
-           (src-bin-scm      (path-expand src-bin-scm))
-           (src-bin-c        (replace-extension-with-c src-bin-scm))
-           (src-bin-o        (replace-extension-with-object src-bin-scm))
+           (modules          (resolve-link-modules ctx gerbil-libdir #t))
+           (link-modules     (filter-map cdr modules))
            (output-bin       (path-expand output-bin))
            (output-scm       (path-expand output-scm))
            (output-c         (replace-extension-with-c output-scm))
@@ -592,20 +562,25 @@ namespace: gxc
            (output_-c        (replace-extension output-scm "_.c"))
            (output_-o        (replace-extension output-scm (string-append "_" compiler-obj-suffix)))
            (gsc-link-opts    (gsc-link-options))
+           (gambit-sharp     (path-expand "lib/_gambit#.scm" gerbil-home))
+           (include-gambit-sharp (include-source gambit-sharp))
+           (gsc-gx-macros
+            (let (base ["-e" include-gambit-sharp
+                        "-e" "(define-cond-expand-feature|gerbil-separate-compilation|)"])
+              (if (gerbil-runtime-smp?)
+                (cons* "-e" "(define-cond-expand-feature|enable-smp|)" base)
+                base)))
+           (gsc-c-opts       (append gsc-link-opts gsc-gx-macros))
            (gsc-cc-opts      (gsc-cc-options static: #f))
            (gsc-static-opts  (gsc-static-include-options gerbil-staticdir))
            (output-ld-opts   (gcc-ld-options))
            (configured-ld-opts (gerbil-configured-ld-options))
            (rpath (gerbil-rpath gerbil-libdir))
-           (builtin-modules
-            (remove-duplicates
-             (append gerbil-runtime-modules
-                     (map (lambda (mod) (symbol->string (expander-context-id mod)))
-                          (cons ctx deps))))))
+           (builtin-modules  (map car modules)))
 
-      (def (compile-obj scm-path c-path)
-        (invoke-with-object-file-lock (replace-extension c-path compiler-obj-suffix)
-          scm-path (gerbil-gsc) ["-obj" gsc-cc-opts ... gsc-static-opts ... c-path]))
+      (def (compile-stub-obj c-path)
+        (invoke (gerbil-gsc)
+                ["-obj" gsc-cc-opts ... gsc-static-opts ... c-path]))
 
       (with-driver-mutex (create-directory* (path-directory output-bin)))
       (with-output-to-scheme-file output-scm
@@ -613,32 +588,67 @@ namespace: gxc
       (when (current-compile-invoke-gsc)
         (let (compile-it
               (lambda ()
-                (invoke (gerbil-gsc)
-                        ["-link"
-                         gsc-link-opts ...
-                         libgerbil-c ...
-                         src-deps-scm ...
-                         src-bin-scm
-                         output-scm])
-                (for-each compile-obj
-                          [src-deps-scm ... src-bin-scm output-scm #f]
-                          [src-deps-c ...   src-bin-c   output-c   output_-c])
-                (invoke (gerbil-gcc)
-                        ["-w" "-o" output-bin
-                         src-deps-o ...
-                         src-bin-o
-                         output-o output_-o
-                         libgerbil-o ...
-                         output-ld-opts ...
-                         configured-ld-opts ...
-                         (if (gerbil-enable-shared?) [rpath] []) ...
-                         "-L" gerbil-libdir "-lgambit"
-                         (module-link-options [libgerbil-scm ... src-deps-scm ... src-bin-scm]) ...])
-                ;; clean up
-                (for-each delete-file [output-c output_-c output-o output_-o])
-                (delete-exe-stub-files output-scm keep-scm?
-                                       [(string-append output-o ".lock")
-                                        (string-append output_-o ".lock")])))
+                (let ((private #f))
+                  (def (ensure-private!)
+                    (unless private
+                      (set! private
+                        (create-temporary-directory
+                         [path: (string-append output-scm ".objects") permissions: #o700])))
+                    private)
+                  ;; Writable static directories reuse .c/.o across builds under
+                  ;; a shared lock with atomic publication. Read-only directories
+                  ;; emit into a per-executable private temporary directory.
+                  (def (prepare-module scm)
+                    (let* ((c (replace-extension-with-c scm))
+                           (o (replace-extension-with-object scm))
+                           (lock (string-append o ".lock"))
+                           (ref (path-strip-directory (path-strip-extension scm))))
+                      (def (compile-c output)
+                        ["-c" "-o" output "-module-ref" ref "-linker-name" ref
+                         gsc-c-opts ... scm])
+                      (def (compile-object input output)
+                        (let-values (((cc _) (module-build-options [scm])))
+                          ["-obj" "-o" output cc ... gsc-cc-opts ... gsc-static-opts ... input]))
+                      (cond
+                       ;; Reuse depends on freshness, independently of who owns the ID.
+                       ((and (file-exists? c) (file-exists? o)
+                             (not (file-newer? scm c)) (not (file-newer? c o)))
+                        [scm c o])
+                       ((writable-lock-path? lock)
+                        (invoke-with-object-file-lock lock c scm (gerbil-gsc) compile-c)
+                        (invoke-with-object-file-lock lock o c (gerbil-gsc) (cut compile-object c <>))
+                        [scm c o])
+                       (else
+                        (let* ((tmp (path-expand (path-strip-directory c) (ensure-private!)))
+                               (obj (replace-extension-with-object tmp)))
+                          (invoke (gerbil-gsc) (compile-c tmp))
+                          (invoke (gerbil-gsc) (compile-object tmp obj))
+                          [scm tmp obj])))))
+                  (unwind-protect
+                    (let* ((resolved (map prepare-module link-modules))
+                           (all-scm  (map car resolved))
+                           (all-c    (map cadr resolved))
+                           (all-o    (map caddr resolved)))
+                      (invoke (gerbil-gsc)
+                              ["-link"
+                               gsc-link-opts ...
+                               all-c ...
+                               output-scm])
+                      (for-each compile-stub-obj [output-c output_-c])
+                      (invoke (gerbil-gcc)
+                              ["-w" "-o" output-bin
+                               all-o ...
+                               output-o output_-o
+                               output-ld-opts ...
+                               configured-ld-opts ...
+                               (if (gerbil-enable-shared?) [rpath] []) ...
+                               "-L" gerbil-libdir "-lgambit"
+                               (module-link-options all-scm) ...])
+                      ;; clean up
+                      (for-each delete-file [output-c output_-c output-o output_-o])
+                      (delete-exe-stub-files output-scm keep-scm? []))
+                    (when (and private (file-exists? private))
+                      (delete-directory* private))))))
           (if (current-compile-parallel)
             (add-compile-job! compile-it)
             (compile-it))))))
@@ -721,14 +731,9 @@ namespace: gxc
     (let* ((keep-scm? (current-compile-keep-scm))
            (gerbil-home (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
            (gerbil-libdir (path-expand "lib" gerbil-home))
-           (runtime (map find-static-module-file gerbil-runtime-modules))
+           (sources (filter-map cdr (resolve-link-modules ctx gerbil-libdir #f)))
            (gambit-sharp (path-expand "lib/_gambit#.scm" gerbil-home))
            (include-gambit-sharp (include-source gambit-sharp))
-           (bin-scm (find-static-module-file ctx))
-           (deps (find-runtime-module-deps ctx))
-           (deps (map find-static-module-file deps))
-           (deps (filter (? (not file-empty?)) deps))
-           (deps (filter (lambda (f) (not (member f runtime))) deps))
            (output-base (string-append (path-strip-extension output-scm)))
            (output-c (string-append output-base ".c"))
            (output-o (string-append output-base compiler-obj-suffix))
@@ -750,13 +755,13 @@ namespace: gxc
             (gerbil-rpath gerbil-libdir)))
       (with-driver-mutex (create-directory* (path-directory output-bin)))
       (with-output-to-scheme-file output-scm
-        (cut generate-stub [runtime ... deps ... bin-scm]))
+        (cut generate-stub sources))
       (when (current-compile-invoke-gsc)
         (let (compile-it
               (lambda ()
                 (invoke (gerbil-gsc)
                         ["-link" "-o" output-c_ gsc-link-opts ... output-scm])
-                (let-values (((cc ld) (module-build-options [runtime ... deps ... bin-scm])))
+                (let-values (((cc ld) (module-build-options sources)))
                   (invoke (gerbil-gsc)
                           ["-obj" cc ... gsc-cc-opts ... gsc-static-opts ...
                            output-c output-c_])
@@ -887,13 +892,8 @@ namespace: gxc
       (else (module-context-import ctx)))
      []))))
 
-(def (find-static-module-file ctx)
-  (let* ((context-id
-          (if (module-context? ctx)
-            (expander-context-id ctx)
-            (string->symbol ctx)))
-         (scm (string-append (static-module-name context-id) ".scm"))
-         (dirs (load-path))
+(def (static-module-search-path staticdir)
+  (let* ((dirs (load-path))
          (dirs
           (let (user-libpath (getenv "GERBIL_PATH" #f))
             ;; this might have changed if we programmatically set it
@@ -910,15 +910,66 @@ namespace: gxc
             => (cut cons <> dirs))
            (else dirs)))
          (dirs (map (cut path-expand "static" <>) dirs)))
-    (let lp ((rest dirs))
-      (match rest
-        ([dir . rest]
-         (let (path (path-expand scm dir))
-           (if (file-exists? path)
-             path
-             (lp rest))))
-        (else
-         (raise-compile-error "cannot find static module" (expander-context-id ctx) scm))))))
+    (if (member staticdir dirs) dirs (append dirs [staticdir]))))
+
+;; Both executable linkers must choose the same implementation. Keep the
+;; builtin IDs of empty re-exports, but omit them from the native inputs.
+(def (resolve-link-modules ctx libdir separate?)
+  (def staticdir (path-expand "static" libdir))
+  (def dirs (static-module-search-path staticdir))
+  (def seen (make-hash-table))
+  (def result [])
+
+  ;; A new std/ ID is an overlay. A replacement can disagree with callers
+  ;; already compiled against the installed interface (including fast calls).
+  ;; Test ownership against distribution files, never cached C or object files.
+  (def (check-origin id selected installed)
+    (def (same-file?)
+      (and (file-exists? installed)
+           (equal? (path-normalize selected) (path-normalize installed))))
+    (unless (equal? selected installed)
+      (cond
+       ((or (equal? id "gerbil") (string-prefix? "gerbil/" id))
+        (unless (same-file?)
+          (raise-compile-error "the :gerbil namespace is reserved" id selected installed)))
+       ((or (equal? id "std") (string-prefix? "std/" id))
+        (when (and (file-exists? installed) (not (same-file?)))
+          (raise-compile-error "cannot replace an installed :std module" id selected installed))))))
+
+  (def (resolve id)
+    (let (file (string-append (static-module-name id) ".scm"))
+      (let lp ((rest dirs))
+        (match rest
+          ([dir . rest]
+           (let (path (path-expand file dir))
+             (if (file-exists? path)
+               (begin
+                 (check-origin id path (path-expand file staticdir))
+                 path)
+               (lp rest))))
+          (else (raise-compile-error "cannot find static module" id file))))))
+
+  (def (add! mod)
+    (let* ((runtime? (string? mod))
+           (id (if runtime? mod (symbol->string (expander-context-id mod)))))
+      ;; Check the imported interface independently: the load path may
+      ;; supply only an .ssi while the static source comes from Gerbil.
+      (when (module-context? mod)
+        (alet (path (module-source-path mod))
+          (when (equal? (path-extension path) ".ssi")
+            (let* ((owner (module-file-id (expander-context-id mod)))
+                   (ssi (string-append (module-id->path-string owner) ".ssi")))
+              (check-origin id path (path-expand ssi libdir))))))
+      (unless (hash-get seen id)
+        (hash-put! seen id #t)
+        (let* ((scm (resolve id))
+               (core? (and separate? (string-prefix? "gerbil/core" id)))
+               (source (and (not core?) (or runtime? (eq? ctx mod) (not (file-empty? scm))) scm)))
+          (set! result (cons (cons id source) result))))))
+  (for-each add! gerbil-runtime-modules)
+  (for-each add! (find-runtime-module-deps ctx))
+  (add! ctx)
+  (reverse! result))
 
 (def (file-empty? path)
   (zero? (file-info-size (file-info path #t))))

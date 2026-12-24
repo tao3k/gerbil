@@ -168,6 +168,43 @@ name is resolved through Gerbil's load path, which can contain source
 trees and compiled libraries. Relative library names require a module
 context. At the REPL, use the full name, such as `:tour/stats/rates`.
 
+### Reserved names and standard library overlays
+
+Gerbil reserves the entire `:gerbil` namespace for the distribution.
+That includes the prelude, runtime, expander, compiler and tools, as well
+as names that no release has used yet.
+
+A package can add a **new** module to `:std`. This is useful for a
+compatibility library that restores an import path retired by Gerbil.
+For example, a package with the following layout supplies
+`:std/compat/legacy` alongside the installed standard library.
+
+```text
+gerbil.pkg                  (package: std prelude: :gerbil/base)
+compat/legacy.ss
+```
+
+Build and install the package like any other library. Clients can then
+use `(import :std/compat/legacy)`. Resolution works one module at a time,
+so the overlay leaves other imports such as `:std/struct/queue` alone.
+Prefer your own package namespace for new APIs. If a later release ships
+the same module ID, remove or rename the overlay before upgrading.
+
+**Replacing an installed module is unsafe.** Putting a different
+`:std/struct/queue` earlier on the load path can change the interface
+seen by the expander while the running process still uses the original
+implementation. Compiled callers can contain inlined code, fixed slot
+offsets and calls that omit checks. A cross-module `##fast-call` can
+skip the arity check entirely. Changing the number of arguments can
+therefore crash the process on the first call instead of reporting an
+arity error. Keeping the same arity does not preserve the other assumptions.
+
+Both separate and whole-program executable linking reject attempts to
+replace distribution modules. Expansion and interactive loading still
+follow the usual load path rules. A successful import alone gives no
+assurance that the implementations agree. To change a shipped module,
+rebuild Gerbil and its dependent packages together.
+
 ### Controlling the public vocabulary
 
 These are alternative imports for clients of the installed library.

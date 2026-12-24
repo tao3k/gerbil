@@ -32,6 +32,16 @@ the program's module before linking the executable:
 (compile-exe "hello.ss" [output-dir: "lib" output-file: "hello" invoke-gsc: #t])
 ```
 
+## Linking standard library overlays
+
+Both `gxc -exe` and `gxc -exe -full-program-optimization` allow new
+`:std/` modules. Gerbil reserves `:gerbil` and rejects replacements for
+installed `:std/` modules at link time. A local interface or static file
+can conflict with a module already used by compiled callers. Remove the
+conflicting entry from the build output or load path and rebuild the
+affected packages. See [Reserved names and standard library overlays](../guide/module-system.md#reserved-names-and-standard-library-overlays)
+for a compatibility package example and the risks of unchecked calls.
+
 ## Output and target
 
 | Option | Effect |

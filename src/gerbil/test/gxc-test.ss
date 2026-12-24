@@ -277,7 +277,79 @@
                                       "-e" "(display answer*)"]]))
                  (out (read-line child #f)))
             (close-port child)
-            (check out => "42")))))))
+            (check out => "42")))))
+
+    (test-case "a new module in the reserved gerbil namespace cannot be linked"
+      (call-with-test-compiler "reserved-prefix"
+        (lambda (dir write-source! compile!)
+          (call-with-output-file (path-expand "tool.ss" dir)
+            (lambda (p)
+              (display "package: gerbil/local\n(export main)\n(def (main) (void))\n" p)))
+          ;; Expansion and library compilation remain available for development.
+          (compile! "tool.ss" #t "-S")
+          (for-each
+           (lambda (flags)
+             (let (out (apply compile! "tool.ss" #f "-S" "-exe" flags))
+               (check (string-contains out "the :gerbil namespace is reserved") ? integer?)
+               (check (string-contains out "gerbil/local/tool") ? integer?)))
+           [[] ["-full-program-optimization"]]))))
+
+    (test-case "an overlay cannot shadow an installed std interface or static source"
+      (call-with-test-compiler "std-shadow"
+        (lambda (dir write-source! compile!)
+          (def lib (path-expand "lib" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home))))
+          (def (reject! file)
+            (let ((installed (path-expand file lib)) (override (path-expand file dir)))
+              (create-directory* (path-directory override))
+              (copy-file installed override)
+              (for-each
+               (lambda (flags)
+                 (let (out (apply compile! "use.ss" #f "-S" "-exe" flags))
+                   (check (string-contains out "cannot replace an installed :std module") ? integer?)
+                   (check (string-contains out installed) ? integer?)
+                   (check (string-contains out override) ? integer?)))
+               [[] ["-full-program-optimization"]])
+              (delete-file override)))
+          (write-source! "use.ss" '((import :std/struct/queue) (export main) (def (main) (void))))
+          (reject! "static/std__struct__queue.scm")
+          (create-directory* (path-expand "std/struct" dir))
+          (copy-file (path-expand "std/struct/queue.ssxi" lib) (path-expand "std/struct/queue.ssxi" dir))
+          (reject! "std/struct/queue.ssi"))))
+
+    (test-case "an executable can use a distribution tool"
+      (call-with-test-compiler "tool-link"
+        (lambda (dir write-source! compile!)
+          (write-source! "tool.ss"
+            '((import :gerbil/tools/env) (export main)
+              (def (main) (displayln (if global-env-flag "linked" "missing")))))
+          (compile! "tool.ss" #t "-exe" "-o" (path-expand "tool" dir))
+          (check (execute (path-expand "tool" dir)) => "linked"))))
+
+    (test-case "an executable links a user package that uses the std/ prefix"
+      (call-with-test-compiler "std-prefix"
+        (lambda (dir write-source! compile!)
+          ;; The empty re-export and its provider both belong to the overlay.
+          (def (write-module! name package forms)
+            (call-with-output-file (path-expand name dir)
+              (lambda (port)
+                (display (string-append "package: " package "\n") port)
+                (for-each (lambda (form) (write form port) (newline port)) forms))))
+          (write-module! "value.ss" "std/import-check"
+            '((export echo) (def (echo value) value)))
+          (write-module! "public.ss" "std/import-check"
+            '((import ./value) (export (import: ./value))))
+          (write-module! "main.ss" "std/import-check"
+            '((import ./public)
+              (export main)
+              (def (main . _) (displayln (echo "linked")))))
+          (compile! "value.ss" #t)
+          (compile! "public.ss" #t)
+          (compile! "main.ss" #t)
+          (compile! "main.ss" #t "-exe" "-o" (path-expand "linked" dir))
+          (let* ((child (open-input-process [path: (path-expand "linked" dir)]))
+                 (out (read-line child)))
+            (close-port child)
+            (check out => "linked")))))))
 
 (def procedure-specializer-test
   (test-suite "procedure specializers"
