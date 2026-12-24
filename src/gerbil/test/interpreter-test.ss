@@ -112,6 +112,23 @@
           (run-process ["gxi" "-e" (object->string `(add-load-path! ,dir))
                         "-e" "(import :loops)" "-e" "(test)"]))))
 
+    (test-case "values forms bind rest formals"
+      (check (run-process
+              ["gxi" "-e"
+               (object->string
+                '(write
+                  [(let-values (((a . b) (values 1 2 3)) ((c . d) 4)) [a b c d])
+                   (let-values (((a b . c) (values 1 2)) ((_ . e) (values 5 6))) [a b c e])
+                   (letrec-values (((a . b) (values 1 2 3))) [a b])
+                   (letrec*-values (((a . b) (values 1 2 3)) ((c) (length b))) [a b c])]))])
+             => "((1 (2 3) 4 ()) (1 2 () (6)) (1 (2 3)) (1 (2 3) 2))")
+      (check (run-process
+              ["gxi" "-e"
+               (object->string
+                '(display (with-catch error-message
+                            (lambda () (let-values (((a b . c) (values 1))) c)))))])
+             => "Too few values for context"))
+
     (test-case "source module honors a user-defined operation with a nonleading receiver"
       (call-with-temporary-directory "interpret"
         (lambda (dir)
