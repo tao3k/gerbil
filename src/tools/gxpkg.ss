@@ -661,7 +661,7 @@
      (displayln "... build in current directory")
      (pkg-manifest! pkg)
      (let (build.ss (path-expand "build.ss" (current-directory)))
-       (run-process [build.ss "compile" build-options ...]
+       (run-process [(build-script-command build.ss) ... "compile" build-options ...]
                     stdout-redirection: #f)))
     (else
      (case (pkg-build-env-status pkg)
@@ -676,7 +676,7 @@
                (build.ss (pkg-build-script pkg)))
           (displayln "... build " pkg)
           (pkg-manifest! pkg)
-          (run-process [build.ss "compile" build-options ...]
+          (run-process [(build-script-command build.ss) ... "compile" build-options ...]
                        directory: path
                        coprocess: void
                        stdout-redirection: #f)
@@ -771,7 +771,7 @@
    ((equal? pkg ".")
     (displayln "... clean current package")
     (let (build.ss (path-expand "build.ss" (current-directory)))
-      (run-process [build.ss "clean"]
+      (run-process [(build-script-command build.ss) ... "clean"]
                    stdout-redirection: #f)))
    (else
      (let* ((root (pkg-root-dir))
@@ -780,7 +780,7 @@
                  (error "Cannot build unknown package" pkg)))
             (build.ss (pkg-build-script pkg)))
        (displayln "... clean " pkg)
-       (run-process [build.ss "clean"]
+       (run-process [(build-script-command build.ss) ... "clean"]
                     directory: path
                     coprocess: void
                     stdout-redirection: #f)))))
@@ -1256,6 +1256,13 @@ clean:
 
 END
 )
+
+;; A build script that lost its executable bit, as in an archive or a
+;; checkout without file modes, runs through gxi like its #! line would.
+(def (build-script-command build.ss)
+  (if (zero? (bitwise-and (file-info-mode (file-info build.ss #t)) #o100))
+    ["gxi" build.ss]
+    [build.ss]))
 
 (def build.ss-template #<<END
 #!/usr/bin/env gxi

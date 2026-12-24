@@ -48,6 +48,10 @@ build installed packages or `all` to build every installed package.
 | `--debug` | Build with debugging symbols. |
 | `-g`, `--global-env` | Use the user's global environment even inside a project. |
 
+The build runs the package's `build.ss` with `compile`, and `clean` runs it
+with `clean`. A script without the owner's executable bit, as from an archive
+or a checkout that lost file modes, runs as `gxi build.ss`.
+
 See [Building](../dev/build.md) and [build scripts](../std/build-script.md)
 for defining the targets.
 
