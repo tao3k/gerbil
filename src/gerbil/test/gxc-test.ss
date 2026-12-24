@@ -43,6 +43,12 @@
   (displayln "compile " source " -> " bin)
   (invoke "gxc" ["-O" "-exe" "-o" bin opts ... source]))
 
+;; Files the executable link left beside the binary, such as its stub.
+(def (exe-leftovers bin)
+  (let (stub (string-append (path-strip-directory bin) "__exe"))
+    (filter (lambda (file) (string-prefix? stub file))
+            (directory-files (path-directory (path-expand bin))))))
+
 (def (execute bin)
   (let* ((proc (open-input-process [path: bin stderr-redirection: #f]))
          (result (read-line proc)))
@@ -397,6 +403,7 @@
     (test-case "executable"
       (let (bin (string-append (path-strip-extension program-source-file) ".bin"))
         (check (compile-exe program-source-file bin) => 0)
+        (check (exe-leftovers bin) => [])
         (check (execute bin) => (string-append "hello " (gerbil-system-version-string)))))
 
     (unless (member "--enable-shared" (string-split (configure-command-string) #\'))
@@ -408,6 +415,7 @@
     (test-case "optimized executable"
       (let (bin (string-append (path-strip-extension program-source-file) ".opt-bin"))
         (check (compile-exe program-source-file bin "-full-program-optimization") => 0)
+        (check (exe-leftovers bin) => [])
         (check (execute bin) => (string-append "hello " (gerbil-system-version-string)))))
 
     (unless (member "--enable-shared" (string-split (configure-command-string) #\'))

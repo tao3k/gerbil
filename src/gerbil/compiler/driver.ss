@@ -493,6 +493,14 @@ namespace: gxc
        "[ -z \"$1\" ] || [ ! -f \"$2\" ] || [ \"$1\" -nt \"$2\" ] || exit 0; shift 2; exec \"$@\""
        "sh" (or source "") object program args ...])))
 
+;; The stub and its intermediate files sit beside the executable. The stub is
+;; written without a lock, so no other build can be waiting on its object
+;; locks once the link is done.
+(def (delete-exe-stub-files (output-scm : :string) keep-scm? (files : List))
+  (for-each (lambda (file) (when (file-exists? file) (delete-file file))) files)
+  (unless keep-scm?
+    (delete-file output-scm)))
+
 (def (compile-executable-module/separate ctx opts)
   (def (generate-stub builtin-modules)
     (let (mod-main (find-runtime-symbol ctx 'main))
@@ -557,7 +565,8 @@ namespace: gxc
         (else (reverse! result)))))
 
   (def (compile-stub output-scm output-bin)
-    (let* ((gerbil-home      (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
+    (let* ((keep-scm?        (current-compile-keep-scm))
+           (gerbil-home      (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
            (gerbil-libdir    (path-expand "lib" gerbil-home))
            (gerbil-staticdir (path-expand "static" gerbil-libdir))
            (deps             (find-runtime-module-deps ctx))
@@ -626,7 +635,10 @@ namespace: gxc
                          "-L" gerbil-libdir "-lgambit"
                          (module-link-options [libgerbil-scm ... src-deps-scm ... src-bin-scm]) ...])
                 ;; clean up
-                (for-each delete-file [output-c output_-c output-o output_-o])))
+                (for-each delete-file [output-c output_-c output-o output_-o])
+                (delete-exe-stub-files output-scm keep-scm?
+                                       [(string-append output-o ".lock")
+                                        (string-append output_-o ".lock")])))
           (if (current-compile-parallel)
             (add-compile-job! compile-it)
             (compile-it))))))
@@ -706,7 +718,8 @@ namespace: gxc
              (cons 'declare (reverse user-decls))))))))
 
   (def (compile-stub output-scm output-bin)
-    (let* ((gerbil-home (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
+    (let* ((keep-scm? (current-compile-keep-scm))
+           (gerbil-home (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
            (gerbil-libdir (path-expand "lib" gerbil-home))
            (runtime (map find-static-module-file gerbil-runtime-modules))
            (gambit-sharp (path-expand "lib/_gambit#.scm" gerbil-home))
@@ -751,7 +764,9 @@ namespace: gxc
                           ["-w" "-o" output-bin
                            output-o output-o_ output-ld-opts ... configured-ld-opts ...
                            (if (gerbil-enable-shared?) [rpath] []) ...
-                           "-L" gerbil-libdir "-lgambit" ld ...]))))
+                           "-L" gerbil-libdir "-lgambit" ld ...]))
+                (delete-exe-stub-files output-scm keep-scm?
+                                       [output-c output-c_ output-o output-o_])))
           (if (current-compile-parallel)
             (add-compile-job! compile-it)
             (compile-it))))))
