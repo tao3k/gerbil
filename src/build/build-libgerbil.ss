@@ -285,6 +285,12 @@
   +gerbil-static-dir+)
 
 (def +gerbil-gsc+ #f)
+;; Parallel workers print progress; write each line whole and flush it, so lines
+;; don't interleave or sit in the buffer while the compiler runs.
+(def (progress . args)
+  (write-string (with-output-to-string (lambda () (for-each display args) (newline))))
+  (force-output))
+
 (def (invoke-gsc args)
   (unless +gerbil-gsc+
     (set! +gerbil-gsc+ (getenv "GERBIL_GSC" default-gerbil-gsc)))
@@ -350,7 +356,7 @@
       (for (scm-path static-module-scm-paths)
         (wg-add! wg
           (lambda ()
-            (displayln "... compile " scm-path)
+            (progress "... compile " scm-path)
             (invoke-gsc ["-c"
                          gsc-debug-opts ...
                          gsc-gx-macros ...
@@ -363,7 +369,7 @@
       (for (c-path static-module-c-paths)
         (wg-add! wg
           (lambda ()
-            (displayln "... compile " c-path)
+            (progress "... compile " c-path)
             (invoke-gsc ["-obj"
                          "-cc-options" cc-options
                          c-path]))))
