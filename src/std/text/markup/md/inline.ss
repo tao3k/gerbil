@@ -66,8 +66,28 @@
 (def (alnum? (c : :char)) => :boolean
   (or (char-alphabetic? c) (char-numeric? c)))
 
-(def (special? (c : :char)) => :boolean
-  (and (memv c '(#\\ #\` #\* #\_ #\~ #\^ #\= #\$ #\[ #\] #\! #\< #\& #\newline #\space)) #t))
+(def (ordinary? (c : :char)) => :boolean
+  (case c
+    ((#\\ #\` #\* #\_ #\~ #\^ #\= #\$ #\[ #\] #\! #\< #\& #\newline) #f)
+    (else #t)))
+
+;;; Keep spaces within a line in the same text run as the surrounding words.
+;;; At a line boundary the spaces belong to the break, not the text.
+(def (trim-end-spaces (str : :string)) => :string
+  (let (n (string-length str))
+    (let loop ((end n))
+      (cond
+       ((and (> end 0) (char=? (string-ref str (1- end)) #\space)) (loop (1- end)))
+       ((= end n) str)
+       (else (substring str 0 end))))))
+
+(def (line-break (text : :string)
+                 (pos  : :fixnum))
+  (if (and (>= pos 2)
+           (char=? (string-ref text (- pos 1)) #\space)
+           (char=? (string-ref text (- pos 2)) #\space))
+    (make-md-hard-break [] [] #f)
+    (make-md-soft-break [] [] #f)))
 
 ;;; Named entities that the docs use; others stay as they are.
 (def entities
@@ -147,25 +167,23 @@
                         (if (md-dialect-raw-html? dialect) (.try HTML) (.zero))
                         (one-char "<")))
         ((#\&) (.or (.try ENTITY) (one-char "&")))
-        ((#\newline) (.>> (.char #\newline) (.return (make-md-soft-break [] [] #f))))
-        ((#\space) SPACES)
+        ((#\newline)
+         (do-parsec
+           pos <- (.xoff)
+           (.any-token)
+           (.return (line-break (inline-context-text ctx) pos))))
         ((#\]) (one-char "]"))
         (else TEXT)))
 
   ;; A character that is only text here.
   (one-char str) ::= (.>> (.any-token) (.return (text-node str)))
 
-  TEXT ::= (.liftM text-node (.take-while1 (lambda (c) (not (special? c)))))
-
-  ;; Two spaces or more before the end of a line are a hard break.
-  SPACES ::=
-    spaces <- (.take-while1 (cut char=? <> #\space))
-    (.choice (.>> (.char #\newline)
-              (.return (if (fx>= (string-length spaces) 2)
-                         (make-md-hard-break [] [] #f)
-                         (make-md-soft-break [] [] #f))))
-         (.>> (.eof) (.return (text-node "")))
-         (.return (text-node spaces)))
+  TEXT ::=
+    str <- (.take-while1 ordinary?)
+    next <- (.peek-token)
+    (.return (text-node (if (or (eof-object? next) (eqv? next #\newline))
+                          (trim-end-spaces str)
+                          str)))
 
   ESCAPE ::=
     (.char #\\)

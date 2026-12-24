@@ -26,6 +26,10 @@
       (check (html "x <kbd>C-c</kbd> y") => "<p>x <kbd>C-c</kbd> y</p>\n")
       (check (html "<https://cons.io>") => "<p><a href=\"https://cons.io\">https://cons.io</a></p>\n")
       (check (html "a < b") => "<p>a &lt; b</p>\n"))
+    (test-case "inline spaces and line endings"
+      (check (html "a   b \nc  \nd") => "<p>a   b\nc<br>\nd</p>\n")
+      (check (html "*x*  \ny") => "<p><em>x</em><br>\ny</p>\n")
+      (check (html "a \\*  b \nλ   \nend ") => "<p>a *  b\nλ<br>\nend</p>\n"))
     (test-case "links"
       (check (html "[Gerbil](https://cons.io)") => "<p><a href=\"https://cons.io\">Gerbil</a></p>\n")
       (check (html "[a *b*](x.md \"T\")") => "<p><a href=\"x.md\" title=\"T\">a <em>b</em></a></p>\n")
@@ -49,6 +53,8 @@
       (check (html "- a\n- b") => "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n")
       (check (html "- a\n\n- b") => "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n")
       (check (html "3. a\n4. b") => "<ol start=\"3\">\n<li>\na\n</li>\n<li>\nb\n</li>\n</ol>\n")
+      (check (html "9. a\n10. b\n    c") => "<ol start=\"9\">\n<li>\na\n</li>\n<li>\nb\nc\n</li>\n</ol>\n")
+      (check (html "- a\n- b\n\n* c") => "<ul>\n<li>\na\n</li>\n<li>\nb\n</li>\n</ul>\n<ul>\n<li>\nc\n</li>\n</ul>\n")
       (check (html "- a\n  - b") => "<ul>\n<li>\na\n<ul>\n<li>\nb\n</li>\n</ul>\n</li>\n</ul>\n")
       (check (html "- [x] done") => "<ul class=\"task-list\">\n<li>\n<input disabled=\"\" type=\"checkbox\" checked=\"\">\ndone\n</li>\n</ul>\n")
       ;; only the items with a box are tasks, in bullet and ordered lists
@@ -85,6 +91,8 @@
              => "<p>see <a href=\"https://cons.io\">https://cons.io</a>. and <a href=\"http://www.cons.io\">www.cons.io</a></p>\n")
       (check (html "a[^n]\n\n[^n]: The note." dialect: gfm)
              => "<p>a<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>The note.<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n")
+      (check (html "a[^n]\n\n[^n]: first\n    second" dialect: gfm)
+             => (html "a[^n]\n\n[^n]: first\nsecond" dialect: gfm))
       ;; a definition directly under another is a new one
       (check (html "x[^1] y[^n]\n\n[^1]: one\n[^n]: two\n" dialect: gfm)
              => "<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a> y<a id=\"fnref2\" href=\"#fn2\" role=\"doc-noteref\"><sup>2</sup></a></p>\n<section role=\"doc-endnotes\">\n<hr>\n<ol>\n<li id=\"fn1\">\n<p>one<a href=\"#fnref1\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n<li id=\"fn2\">\n<p>two<a href=\"#fnref2\" role=\"doc-backlink\">↩︎</a></p>\n</li>\n</ol>\n</section>\n")
@@ -100,5 +108,7 @@
              => "<h1 id=\"top\" class=\"big red\">Title</h1>\n")
       (check (html "## 1. Getting Started" dialect: pandoc)
              => "<h2 id=\"getting-started\">1. Getting Started</h2>\n")
+      (check (html "Term\n: first\n\n: second\n\nNext\n: third" dialect: pandoc)
+             => "<dl>\n<dt>Term</dt>\n<dd>\n<p>first</p>\n</dd>\n<dd>\n<p>second</p>\n</dd>\n<dt>Next</dt>\n<dd>\n<p>third</p>\n</dd>\n</dl>\n")
       (check (html "Term\n: Its definition." dialect: markdown-extra)
              => "<dl>\n<dt>Term</dt>\n<dd>\n<p>Its definition.</p>\n</dd>\n</dl>\n"))))

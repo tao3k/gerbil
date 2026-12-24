@@ -66,8 +66,9 @@ the global environment with `-g`.
 
 ## Packages
 
-Use `gerbil pkg search` to find packages, `list` to see installed
-packages, and `install`, `update` and `uninstall` to manage them.
+Use `gerbil pkg search` to find packages. Search terms are case-insensitive
+[rx patterns](../std/text/rx.md#syntax) matched against package names and descriptions.
+Use `list` to see installed packages, and `install`, `update` and `uninstall` to manage them.
 `link` and `unlink` let you work from a local checkout. `dir` manages
 the package directories used for discovery. See the
 [package manager guide](../guide/package-manager.md) for workflows and

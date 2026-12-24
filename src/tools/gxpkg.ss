@@ -31,7 +31,7 @@
         :std/misc/process
         :std/net/request
         :std/string/misc
-        :std/text/pregexp
+        :std/text/rx
         :std/text/template
         ./env)
 (export main
@@ -581,10 +581,10 @@
           (else other)))))))
 
 (def +rx-semver+
-  (pregexp "v(\\d+\\.)*\\d+"))
+  (compile-rx "v(\\d+\\.)*\\d+"))
 
 (def (pkg-tag-semver? tag)
-  (pregexp-match +rx-semver+ tag))
+  (rx-match? +rx-semver+ tag))
 
 (def (pkg-tag-semver tag)
   (map string->number
@@ -798,9 +798,9 @@
 (def (pkg-search keywords dir as-list?)
   (def (search lst)
     (def (try-match kw)
-      (let (rx (pregexp (string-append "(?i:" kw ")")))
+      (let (rx (compile-rx kw caseless: #t))
         (lambda (pkg desc)
-          (or (pregexp-match rx pkg) (pregexp-match rx desc)))))
+          (or (rx-match? rx pkg) (rx-match? rx desc)))))
 
     (def matching
       (map try-match keywords))

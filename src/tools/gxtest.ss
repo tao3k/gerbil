@@ -9,7 +9,7 @@
         (only-in :std/io/util with-buffered-reader)
         :std/os/process
         :std/sync/wg
-        :std/text/pregexp
+        :std/text/rx
         :std/test/base
         ./env)
 (export main)
@@ -154,8 +154,8 @@
 
   (let* ((files   (collect-files args))
          (allow   (if filter
-                    (let (rx (pregexp filter))
-                      (lambda (sym) (pregexp-match rx (if (symbol? sym) (symbol->string sym) sym))))
+                    (let (rx (compile-rx filter))
+                      (lambda (sym) (rx-match? rx (if (symbol? sym) (symbol->string sym) sym))))
                     (lambda (sym) #t)))
          (harness (prepare-harness files allow verbosity))
          (result  (test-run! harness)))

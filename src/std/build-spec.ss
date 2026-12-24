@@ -202,7 +202,6 @@
     "cli/print-exit"
     "cli/shell"
 
-    "text/pregexp"
     "text/rx"
     "text/glob"
     "text/diff"
