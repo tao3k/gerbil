@@ -136,7 +136,8 @@ readonly default_gambit_tag=7e8280b2cd5c7f4d07c024c5ed3a51c9b5114e12
 readonly default_gambit_config="--enable-targets=${gerbil_targets} --enable-dynamic-clib --enable-default-runtime-options=tE8,f8,-8 --enable-trust-c-tco --enable-inline-jumps --enable-structure-tag"
 prefix="/opt/gerbil"
 # Keep the host calling convention consistent in Gambit and generated C.
-readonly cflags_opt="-foptimize-sibling-calls -D___PASS_HOT_PS_IN_HOST_PROC_PARAMS"
+cflags_opt="-foptimize-sibling-calls -D___PASS_HOT_PS_IN_HOST_PROC_PARAMS"
+probe_cc="${CC:-}"
 readonly ldflags_rpath="-Wl,-rpath"
 
 if [ $(uname) = "Darwin" ];
@@ -271,6 +272,12 @@ while [ $# -gt 0 ]; do
             exit 42
             ;;
 
+        CC=*)
+            probe_cc=$(echo "$1" | cut -d = -f 2-)
+            gambit_config="${gambit_config} $1"
+            shift
+            ;;
+
         CFLAGS=*)
             flags=$(echo "$1" | cut -d = -f 2-)
             if [ -z "$CFLAGS" ]; then
@@ -307,6 +314,26 @@ fi
 
 readonly gerbil_version="$(gerbil_version)"
 gerbil_prefix="${prefix}/${gerbil_version}"
+
+if [ -z "${probe_cc}" ]; then
+    if command -v gcc >/dev/null 2>&1; then
+        probe_cc="gcc"
+    else
+        probe_cc="cc"
+    fi
+fi
+
+# Gambit generates macro-dense C; GCC's default macro-expansion tracking spikes
+# peak RSS without affecting generated code.
+case " ${CFLAGS:-} " in
+    *" -ftrack-macro-expansion "*|*" -ftrack-macro-expansion="*)
+        ;;
+    *)
+        if (set -f; ${probe_cc} -Werror -ftrack-macro-expansion=0 -x c -fsyntax-only /dev/null) >/dev/null 2>&1; then
+            cflags_opt="${cflags_opt} -ftrack-macro-expansion=0"
+        fi
+        ;;
+esac
 
 if [ -z "${CFLAGS}" ]; then
     CFLAGS="${cflags_opt}"
