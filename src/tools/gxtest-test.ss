@@ -291,4 +291,88 @@
             (lambda (value)
               (let-values (((status _) (run-cli directory ["--parallel" value])))
                 (check (zero? status) => #f)))
-            '("0" "-1" "1.5" "nope")))))))
+            '("0" "-1" "1.5" "nope")))))
+
+    (test-case "installed tools and gerbil dispatch load expander in both AOT and symlink modes"
+      (call-with-temporary-directory "gxtest-installed-"
+        (lambda (directory)
+          (write-fixture directory "support-test.ss"
+            '((import :std/test :std/make)
+              (export support-test)
+              (def support-test
+                (test-suite "support"
+                  (test-case "make proc available"
+                    (check (procedure? make) => #t))))))
+          (let ((gxtest (path-expand "~~bin/gxtest"))
+                (gxtags (path-expand "~~bin/gxtags"))
+                (gerbil (path-expand "~~bin/gerbil"))
+                (override (path-expand "override" directory)))
+            (create-directory* (path-expand "std" override))
+            (when (file-exists? gxtest)
+              (let (status #f)
+                (invoke gxtest ["-v" "0" "support-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! status value)))
+                (check status => 0)))
+            (when (file-exists? gxtags)
+              (let ((status #f)
+                    (tags (path-expand "TAGS" directory)))
+                (invoke gxtags ["-o" tags "support-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! status value)))
+                (check status => 0)
+                (check (file-exists? tags) => #t)))
+            (for-each
+              (lambda (spec)
+                (let ((bin (path-expand (string-append "~~bin/" (car spec))))
+                      (args (cdr spec)))
+                  (when (file-exists? bin)
+                    (let (status #f)
+                      (invoke bin args
+                              directory: directory
+                              coprocess: read-all-as-string
+                              stdout-redirection: #t stderr-redirection: #t
+                              check-status: (lambda (value _) (set! status value)))
+                      (check status => 0)))))
+              '(("gxpkg" "help")
+                ("gxdoc" "-h")
+                ("gxrun" "-h")
+                ("gxensemble" "help")
+                ("gxhttpd" "-h")))
+            (when (file-exists? gerbil)
+              (let (status #f)
+                (invoke gerbil ["httpd" "-h"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! status value)))
+                (check status => 0))
+              (let (status #f)
+                (invoke gerbil ["test" "-v" "0" "support-test.ss"]
+                        directory: directory
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! status value)))
+                (check status => 0))
+              ;; A load-path entry containing std/ must fall back cleanly instead of
+              ;; bypassing load-path overrides via a precompiled AOT tool.
+              (let* ((status #f)
+                     (existing (getenv "GERBIL_LOADPATH" #f))
+                     (loadpath (if (and existing (not (string-empty? existing)))
+                                 (string-append override ":" existing)
+                                 override))
+                     (env (cons (string-append "GERBIL_LOADPATH=" loadpath)
+                                (map (lambda (e) (string-append (car e) "=" (cdr e)))
+                                     (filter (lambda (e) (not (string=? (car e) "GERBIL_LOADPATH")))
+                                             (get-environment-variables))))))
+                (invoke gerbil ["test" "-v" "0" "support-test.ss"]
+                        directory: directory
+                        environment: env
+                        coprocess: read-all-as-string
+                        stdout-redirection: #t stderr-redirection: #t
+                        check-status: (lambda (value _) (set! status value)))
+                (check status => 0)))))))))
