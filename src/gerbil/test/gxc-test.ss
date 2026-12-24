@@ -4,7 +4,7 @@
 (import :std/test
         :std/io/tempfile)
 (export gxc-test module-options-test procedure-specializer-test traversal-warning-test budget-warning-test
-        compilation-target-test
+        compilation-target-test constructor-signature-test
         make-test test-setup! test-cleanup!)
 
 (extern namespace: #f this-source-file)
@@ -80,6 +80,36 @@
             (close-port child))
           (if (string? out) out "")))
       (test dir write-source! compile!))))
+
+(def constructor-signature-test
+  (test-suite "constructor signatures"
+    (test-case "local and imported calls honor the declared initializer arguments"
+      (call-with-test-compiler "constructor"
+        (lambda (dir write-source! compile!)
+          (def point
+            '((defstruct Point (x y) constructor: :init!)
+              (defmethod {:init! Point}
+                (lambda (self (x : :fixnum) y: (y : :fixnum := 0))
+                  (set! self.x x)
+                  (set! self.y y)))))
+          (write-source! "point.ss" (cons '(export #t) point))
+          (check (compile! "point.ss" #t) => "")
+          (for-each
+           (lambda (level)
+             (def (probe name definitions expr ok? message)
+               (write-source! name
+                 (append definitions [(list 'def '(construct arg) expr)]))
+               (let (output (compile! name ok? level "-S"))
+                 (if ok?
+                   (check output => "")
+                   (check (string-contains output message) ? integer?))))
+             (def client '((import ./point)))
+             (probe "local.ss" point '(make-Point "bad") #f "signature type mismatch")
+             (probe "named.ss" client '(make-Point "bad") #f "signature type mismatch")
+             (probe "keyword.ss" client '(Point arg y: "bad") #f "signature type mismatch")
+             (probe "missing.ss" client '(Point) #f "signature arity mismatch")
+             (probe "valid.ss" client '(list (Point 1) (make-Point arg y: 2)) #t #f))
+           '("-O0" "-O1")))))))
 
 (def traversal-warning-test
   (test-suite "traversal warnings"

@@ -5972,6 +5972,25 @@ package: gerbil/core
                (syntax-error! "missing tail argument" tail)))
             (_ (syntax-error! "unexpected formal in lambda" rest-args)))))
 
+      ;; A class with constructor: :init! gets a constructor that applies
+      ;; {:init! self arg ...} to its arguments, so the class's constructor
+      ;; method gives the constructor its signature, without self. The
+      ;; method may come after the class, so declare it here, when the
+      ;; constructor is defined in this module.
+      (def (constructor-declaration method-id type-id args)
+        (let (klass (syntax-local-value type-id false))
+          (if (and (class-type-info? klass)
+                   (eq? (stx-e method-id) (!class-type-constructor-method klass))
+                   (!class-type-constructor klass)
+                   ;; the class is defined here, and so its constructor, if its
+                   ;; name doesn't resolve to an import: core-resolve-identifier
+                   ;; doesn't follow imports
+                   (not (import-binding? (core-resolve-identifier type-id))))
+            (with-syntax ((make (!class-type-constructor klass))
+                          (decl (procedure-type-repr args type-id #f)))
+              [#'(%#bind-runtime-properties! (make) (type: decl))])
+            [])))
+
       (def (generate-class-method method-id type-id impl rest)
         (syntax-case impl ()
           ((form (self . args) body ...)
@@ -5988,9 +6007,13 @@ package: gerbil/core
                              (lambda/c (self . args) body ...)))
                           ((rest ...) rest)
                           (method method-id)
-                          (Type type-id))
-             #'(defmethod (@method~ method Type)
-                 procedure rest ...)))
+                          (Type type-id)
+                          ((constructor-decl ...)
+                           (constructor-declaration method-id type-id #'args)))
+             #'(begin
+                 (defmethod (@method~ method Type)
+                   procedure rest ...)
+                 constructor-decl ...)))
           ((form ((self . args) body ...) ...)
            (and (identifier? #'form)
                 (or (free-identifier=? #'form #'case-lambda/c)
