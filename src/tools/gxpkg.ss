@@ -711,11 +711,13 @@
           (let lp ((rest deps) (result gerbil-system-manifest))
             (match rest
               ([dep . rest]
-               (let (manifest
-                     (call-with-input-file
-                         (path-expand (string-append dep ".manifest")
-                           (pkg-root-dir))
-                       read))
+               (let* ((path (path-expand (string-append dep ".manifest")
+                                         (pkg-root-dir)))
+                      (manifest
+                       (if (file-exists? path)
+                         (call-with-input-file path read)
+                         (error "Missing dependency manifest. Install or build the dependency first"
+                                dep))))
                  (lp rest (append result manifest))))
               (else
                (remove-duplicates result)))))
