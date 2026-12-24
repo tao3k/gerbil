@@ -2,7 +2,8 @@
 ;;; © vyzo
 ;;; buffered input
 (import :std/error
-        ../interface
+        ../interface/base
+        ../interface/bio
         ./types
         ./buffer
         ./cache
