@@ -170,6 +170,138 @@
 
 (def compilation-target-test
   (test-suite "compilation targets"
+    (test-case "dotted extensions follow runtime dependencies across SSI boundaries"
+      (call-with-test-compiler "extensions"
+        (lambda (dir write-source! compile!)
+          (def (client! imports)
+            (write-source! "client.ss"
+              [(cons 'import (cons '(prefix-in :test/probe backend/) imports))
+               '(export main)
+               '(defstruct Impl ())
+               '(defmethod {value Impl} (lambda (self) 21) interface: backend/Probe)
+               '(def (run (p : backend/Probe)) (p.twice))
+               '(def (main . _) (displayln (run (backend/Probe (Impl)))))]))
+          (write-source! "probe.ss"
+            '((export #t) (interface Probe (value) => :fixnum)))
+          (compile! "probe.ss" #t)
+          (for-each
+           (lambda (file)
+             (write-source! file
+               `((import (prefix-in :test/probe p/))
+                 (export Probe-twice)
+                 (definterface-extension-method p/Probe (twice self) => :fixnum
+                   (fx* ,(if (equal? file "left.ss") 2 3) (self.value)))))
+             (compile! file #t))
+           ["left.ss" "right.ss"])
+          ;; Loading a provider at expansion time alone cannot supply code
+          ;; to the runtime linker.
+          (client! '((for-syntax :test/left)))
+          (check (string-contains (compile! "client.ss" #f "-S") "Unknown interface method")
+                 ? integer?)
+          (client! '((prefix-in :test/left a/) (prefix-in :test/right b/)))
+          (check (string-contains (compile! "client.ss" #f "-S") "Ambiguous interface extension")
+                 ? integer?)
+          ;; Asking for a result type must yield no evidence on a tie.
+          ;; Expanding the call itself is what reports the ambiguity above.
+          (write-source! "query.ss"
+            '((import :test/probe (prefix-in :test/left a/) (prefix-in :test/right b/)
+                      (only-in :gerbil/core/contract shallow-type))
+              (defsyntax (expect-unknown stx)
+                (when (shallow-type (stx-car (stx-cdr stx)))
+                  (raise-syntax-error #f "Unexpected result type" stx))
+                #'(void))
+              (def (run (p : Probe)) (expect-unknown (p.twice)))))
+          (compile! "query.ss" #t "-S")
+          ;; A private transitive provider must not shadow a direct import,
+          ;; even if the transitive provider is registered first.
+          (write-source! "bridge.ss"
+            '((import :test/right) (export dummy) (def dummy 0)))
+          (compile! "bridge.ss" #t)
+          (client! '(:test/bridge (prefix-in :test/left a/)))
+          (compile! "client.ss" #t "-S")
+          (client! '((prefix-in :test/left a/) :test/bridge))
+          (compile! "client.ss" #t "-S")
+          (write-source! "invalid.ss"
+            '((definterface-extension-method Missing (twice self) 42)))
+          (check (string-contains (compile! "invalid.ss" #f "-S") "Expected an interface")
+                 ? integer?)
+          ;; A renamed re-export and a direct import of the same provider
+          ;; still denote one extension.
+          (write-source! "facade.ss"
+            '((import (rename-in :test/left (Probe-twice double)))
+              (export double)))
+          (compile! "facade.ss" #t)
+          (client! '(:test/facade))
+          (compile! "client.ss" #t "-S")
+          (write-source! "nested.ss"
+            '((import (prefix-in :test/probe backend/) :test/facade)
+              (module inner
+                (export run)
+                (def (run (p : backend/Probe)) (p.twice)))
+              (import inner)
+              (export run)))
+          (compile! "nested.ss" #t "-S")
+          (client! '(:test/facade (prefix-in :test/left a/) :test/bridge))
+          (let (bin (path-expand "client" dir))
+            (compile! "client.ss" #t "-exe" "-o" bin)
+            (check (execute bin) => "42")))))
+
+    (test-case "extension receiver positions count only positional arguments"
+      (call-with-test-compiler "keyword-extension"
+        (lambda (dir write-source! compile!)
+          (write-source! "provider.ss"
+            '((export lookup)
+              (def (lookup key (table : HashTable) fallback: (fallback #f))
+                (table.ref key fallback))
+              (definterface-extension-method HashTable at lookup receiver: 1)))
+          (compile! "provider.ss" #t)
+          (write-source! "client.ss"
+            '((import (prefix-in :test/provider ext/))
+              (export main)
+              (def (run (t : HashTable))
+                (list (t.at 'a fallback: 21) (t.at fallback: 42 'b)))
+              (def (main . _) (displayln (run (make-hash-table))))))
+          (let (bin (path-expand "client" dir))
+            (compile! "client.ss" #t "-exe" "-o" bin)
+            (check (execute bin) => "(21 42)"))
+          (write-source! "missing.ss"
+            '((import :test/provider)
+              (def (run (t : HashTable)) (t.at fallback: 42))))
+          (check (string-contains (compile! "missing.ss" #f "-S")
+                                  "Missing argument before extension receiver")
+                 ? integer?))))
+
+    (test-case "a concrete extension only shadows its own selector"
+      (call-with-test-compiler "template-extensions"
+        (lambda (dir write-source! compile!)
+          (write-source! "bad.ss"
+            '((definterface-extension-method (Table :symbol :number) (invalid self) (void))))
+          (check (string-contains (compile! "bad.ss" #f "-S") "Expected a fresh type parameter")
+                 ? integer?)
+          (write-source! "provider.ss"
+            '((export Table-find-point)
+              (definterface-extension-method (Table K V) (find-point self (key : K))
+                => (:- (Maybe V))
+                (self.get key))))
+          (compile! "provider.ss" #t)
+          (write-source! "client.ss"
+            '((import (prefix-in :test/provider extra/))
+              (export main)
+              (defstruct Point ((x : :fixnum)))
+              (definstance Points (Table :symbol Point))
+              (definterface-extension-method Points (origin self) => Point (Point 0))
+              (def (run (p : Points))
+                (let ((a (p.get 'a)) (b (p.find-point 'b)) (c (p.origin)))
+                  (and a b (+ a.x b.x c.x))))
+              (def (main . _)
+                (def p (:> Points (make-hash-table)))
+                (p.set! 'a (Point 19))
+                (p.set! 'b (Point 23))
+                (displayln (run p)))))
+          (let (bin (path-expand "client" dir))
+            (compile! "client.ss" #t "-exe" "-o" bin)
+            (check (execute bin) => "42")))))
+
     (test-case "an executable links with the LDFLAGS that Gerbil was configured with"
       ;; as Gambit records them in its configure command
       (check (gerbil-configured-ld-options

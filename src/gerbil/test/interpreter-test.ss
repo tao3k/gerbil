@@ -4,6 +4,32 @@
 
 (def interpreter-test
   (test-suite "source interpretation"
+    (test-case "dotted extensions in a module entered at the REPL"
+      (check
+       (run-process
+        ["gxi" "-e" "(import :gerbil/base)"
+         "-e" "(module example (export lookup) (def (lookup (h : HashTable)) (h.get 'x)))"
+         "-e" "(import example)"
+         "-e" "(let (h (make-hash-table)) (hash-put! h 'x 42) (display (lookup h)))"])
+       => "42"))
+
+    (test-case "reloading an extension provider replaces the old context"
+      (call-with-temporary-directory "reload"
+        (lambda (dir)
+          (def path (path-expand "provider.ss" dir))
+          (call-with-output-file path
+            (lambda (out)
+              (display "package: test\n(import :gerbil/base)\n(export #t)\n" out)
+              (write '(definterface-extension-method HashTable (answer self) 42) out)))
+          (check
+           (run-process
+            ["gxi" "-e" "(import :gerbil/base :gerbil/expander)"
+             "-e" (object->string
+                   `(begin (import-module ,path #t #t) (import-module ,path #t #t) (void)))
+             "-e" "(def (lookup (h : HashTable)) (h.answer))"
+             "-e" "(display (lookup (make-hash-table)))"])
+           => "42"))))
+
     (test-case "read-syntax and expansion use the same AST"
       (run-process
        ["gxi" "-e" "(import :gerbil/expander)"

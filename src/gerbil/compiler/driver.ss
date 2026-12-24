@@ -800,98 +800,6 @@ namespace: gxc
     (raise-compile-error "module does not export symbol"
                          (expander-context-id ctx) id))))
 
-(def (find-runtime-module-deps ctx)
-  (def ht (make-hash-table-eq))
-
-  (def (import-set-template in phi)
-    (let ((iphi (fx+ phi (import-set-phi in)))
-          (imports (module-context-import (import-set-source in))))
-      (let lp ((rest imports) (r []))
-        (match rest
-          ([in . rest]
-           (cond
-            ((module-context? in)
-             (if (fxzero? iphi)
-               (lp rest (cons in r))
-               (lp rest r)))
-            ((module-import? in)
-             (let (iphi (fx+ phi (module-import-phi in)))
-               (if (fxzero? iphi)
-                 (lp rest (cons (module-export-context (module-import-source in)) r))
-                 (lp rest r))))
-            ((import-set? in)
-             (let (xphi (fx+ iphi (import-set-phi in)))
-               (cond
-                ((fxzero? xphi)
-                 (lp rest (cons (import-set-source in) r)))
-                ((fxpositive? xphi)
-                 (lp rest (foldl cons r (import-set-template in iphi))))
-                (else
-                 (lp rest r)))))
-            (else
-             (lp rest r))))
-          (else r)))))
-
-  (def (find-deps rest deps)
-    (match rest
-      ([hd . rest]
-       (cond
-        ((module-context? hd)
-         (let ((id (expander-context-id hd))
-               (imports (module-context-import hd)))
-           (cond
-            ((hash-get ht id)
-             (find-deps rest deps))
-            ((core-context-prelude hd)
-             => (lambda (pre)
-                  (let (xdeps (find-deps (cons pre imports) deps))
-                    (hash-put! ht id hd)
-                    (find-deps rest (cons hd xdeps)))))
-            (else
-             (let (xdeps (find-deps imports deps))
-               (hash-put! ht id hd)
-               (find-deps rest (cons hd xdeps)))))))
-        ((prelude-context? hd)
-         (let (id (expander-context-id hd))
-           (cond
-            ((hash-get ht id)
-             (find-deps rest deps))
-            (else
-             (let (xdeps (find-deps (prelude-context-import hd) deps))
-               (if (hash-get ht id)     ; imports picked up the module
-                 (find-deps rest xdeps)
-                 (begin
-                   (hash-put! ht id hd)
-                   (find-deps rest (cons hd xdeps)))))))))
-        ((module-import? hd)
-         (if (fxzero? (module-import-phi hd))
-           (find-deps (cons (module-import-source hd) rest) deps)
-           (find-deps rest deps)))
-        ((module-export? hd)
-         (find-deps (cons (module-export-context hd) rest) deps))
-        ((import-set? hd)
-         (cond
-          ((fxzero? (import-set-phi hd))
-           (find-deps (cons (import-set-source hd) rest) deps))
-          ((fxpositive? (import-set-phi hd))
-           (let (xdeps (import-set-template hd 0))
-             (find-deps (foldl cons rest xdeps) deps)))
-          (else
-           (find-deps rest deps))))
-        (else
-         (error "Unexpected module import" hd))))
-      (else deps)))
-
-  (reverse
-   (filter
-    expander-context-id
-    (find-deps
-     (cond
-      ((core-context-prelude ctx)
-       => (lambda (pre) (cons pre (module-context-import ctx))))
-      (else (module-context-import ctx)))
-     []))))
-
 (def (static-module-search-path staticdir)
   (let* ((dirs (load-path))
          (dirs
@@ -967,7 +875,7 @@ namespace: gxc
                (source (and (not core?) (or runtime? (eq? ctx mod) (not (file-empty? scm))) scm)))
           (set! result (cons (cons id source) result))))))
   (for-each add! gerbil-runtime-modules)
-  (for-each add! (find-runtime-module-deps ctx))
+  (for-each add! (core-runtime-module-deps ctx))
   (add! ctx)
   (reverse! result))
 
