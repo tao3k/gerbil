@@ -18,6 +18,13 @@
    (pending    : List))
   final: #t)
 
+;;; The lines, each with a line end. However many they are: a procedure takes only so
+;;; many arguments.
+(def (lines->string (lines : List)) => :string
+  (let (port (open-output-string))
+    (for-each (lambda (line) (write-string line port) (newline port)) lines)
+    (get-output-string port)))
+
 ;;; The dialect being parsed; md-blocks sets it.
 (def current-dialect (make-parameter commonmark))
 
@@ -420,7 +427,7 @@
 (def (code-block (lines    : List)
                  (language :? :string)) => markup-node
   (make-md-code-block [] [] #f
-                        (apply string-append (map (cut string-append <> "\n") lines))
+                        (lines->string lines)
                         language))
 
 (def (join-lines (lines : List)) => :string
@@ -813,7 +820,7 @@
     (let loop ((rest (cdr lines)) (yaml []))
       (cond ((null? rest) (values #f lines))
             ((member (car rest) '("---" "..."))
-             (values (apply string-append (map (cut string-append <> "\n") (reverse yaml)))
+             (values (lines->string (reverse yaml))
                      (cdr rest)))
             (else (loop (cdr rest) (cons (car rest) yaml)))))
     (values #f lines)))
