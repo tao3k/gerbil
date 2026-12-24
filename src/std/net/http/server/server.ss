@@ -8,6 +8,7 @@
         :std/io
         :std/io/bio/buffer
         :std/net/ssl
+        (only-in :std/net/ssl/error ssl-connection-lost?)
         :std/net/address
         :std/time/timeout
         :std/os/error
@@ -413,7 +414,8 @@
          (unless (try (eof-object? (reader.peek-u8))
                       (catch (Timeout? _) #t)
                       (catch (OSError? e)
-                        (if (memv (OSError-errno e) [ECONNRESET EPIPE]) #t (raise e))))
+                        (if (memv (OSError-errno e) [ECONNRESET EPIPE]) #t (raise e)))
+                      (catch (ssl-connection-lost? e) #t))
            (loop))))
      (catch (e)
        (try
