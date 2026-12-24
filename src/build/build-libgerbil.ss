@@ -4,6 +4,7 @@
 ;;; libgerbil build script
 
 (import :gerbil/expander
+        (only-in :gerbil/compiler gambit-c-compiler)
         :std/build-config
         :std/make
         :std/iter
@@ -16,7 +17,6 @@
 
 (def default-gerbil-gsc
   (path-expand "bin/gsc" build-home))
-(def default-gerbil-gcc "gcc")
 (def default-gerbil-ar "ar")
 
 (def stdlib-exclude
@@ -306,7 +306,8 @@
 (def +gerbil-gcc+ #f)
 (def (invoke-gcc args)
   (unless +gerbil-gcc+
-    (set! +gerbil-gcc+ (getenv "GERBIL_GCC" default-gerbil-gcc)))
+    (set! +gerbil-gcc+ (or (getenv "GERBIL_GCC" #f)
+                            (gambit-c-compiler (getenv "GERBIL_GSC" default-gerbil-gsc)))))
   (invoke-process +gerbil-gcc+ args))
 
 (def +gerbil-ar+ #f)

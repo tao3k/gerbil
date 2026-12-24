@@ -8,6 +8,7 @@
         make-test test-setup! test-cleanup!)
 
 (extern namespace: #f this-source-file)
+(extern namespace: gxc gambit-c-compiler gambuild-c-compiler)
 
 (def this-directory
   (path-expand (path-directory (this-source-file))))
@@ -360,6 +361,25 @@
               (check status ? positive?)
               (check (string-contains diagnostic "interface method declaration") ? true)))
           [["-O0"] ["-O1"]])))
+
+    (test-case "link with the C compiler recorded in gambuild-C next to gsc"
+      (call-with-temporary-directory "gambuild"
+        (lambda (dir)
+          (def script (path-expand "gambuild-C" dir))
+          (def gsc (path-expand "gsc" dir))
+          (def (cc line)
+            (call-with-output-file [path: script truncate: #t]
+              (lambda (port) (display "#!/bin/sh\n" port) (display line port) (newline port)))
+            (gambuild-c-compiler script))
+          (check (cc "C_COMPILER=\"clang\"") => "clang")
+          (check (cc "C_COMPILER=\"/usr/local/bin/gcc13\"") => "/usr/local/bin/gcc13")
+          (check (cc "C_COMPILER=\"ccache gcc\"") => #f)
+          (check (cc "C_COMPILER=\"\"") => #f)
+          (check (cc "CC=clang") => #f)
+          (cc "C_COMPILER=\"cc\"")
+          (check (gambit-c-compiler gsc) => "cc")
+          (delete-file script)
+          (check (gambit-c-compiler gsc) => "gcc"))))
 
     (test-case "library module"
       (check (compile-module module-source-file) => 0))

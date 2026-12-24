@@ -18,13 +18,13 @@ namespace: gxc
         compile-dependency-graph dependency-graph-modules
         (struct-out ModuleDependencies)
         module-build-dependencies module-dependencies->datum datum->module-dependencies
-        module-source-file? module-source-changed? module-stale-source module-file-id)
+        module-source-file? module-source-changed? module-stale-source module-file-id
+        gambit-c-compiler)
 
 (extern namespace: #f gerbil-path) ;; needed until bootstrap re-generated
 
 (def default-gerbil-gsc
   (path-expand "gsc" (path-expand "bin" (path-expand "~~"))))
-(def default-gerbil-gcc "gcc")
 (def default-gerbil-ar "ar")
 
 (def +driver-mutex+ (make-mutex 'compiler/driver))
@@ -229,8 +229,33 @@ namespace: gxc
 (def +gerbil-gcc+ #f)
 (def (gerbil-gcc)
   (unless +gerbil-gcc+
-    (set! +gerbil-gcc+ (getenv "GERBIL_GCC" default-gerbil-gcc)))
+    (set! +gerbil-gcc+ (or (getenv "GERBIL_GCC" #f) (gambit-c-compiler))))
   +gerbil-gcc+)
+
+;; The C compiler that Gambit was configured with, which gsc uses to compile
+;; the objects we link; it is recorded in gambuild-C next to gsc.
+(def (gambit-c-compiler (gsc (gerbil-gsc)))
+  (or (gambuild-c-compiler (path-expand "gambuild-C" (path-directory gsc)))
+      "gcc"))
+
+(def (gambuild-c-compiler script)
+  (def prefix "C_COMPILER=\"")
+  (and (file-exists? script)
+       (call-with-input-file script
+         (lambda (port)
+           (let lp ()
+             (let (line (read-line port))
+               (cond
+                ((eof-object? line) #f)
+                ((and (string-prefix? prefix line)
+                      (string-suffix? "\"" line))
+                 (let (cc (substring line (string-length prefix)
+                                     (fx- (string-length line) 1)))
+                   ;; a command with arguments can't be invoked as one program
+                   (and (not (string-empty? cc))
+                        (not (string-index cc #\space))
+                        cc)))
+                (else (lp)))))))))
 
 (def +gerbil-ar+ #f)
 (def (gerbil-ar)
