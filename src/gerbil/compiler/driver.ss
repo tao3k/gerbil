@@ -324,9 +324,17 @@ namespace: gxc
   +gerbil-ar+)
 
 (def (gerbil-rpath gerbil-libdir)
-  (string-append
-   (cond-expand (darwin "-Wl,-rpath,") (else "-Wl,-rpath="))
-   gerbil-libdir))
+  ;; During Gerbil's own build (GERBIL_BUILD_PREFIX + GERBIL_PREFIX), link
+  ;; against the staging build/lib (-L) but record only the installed
+  ;; GERBIL_PREFIX/lib in RPATH, matching build-bach.ss.
+  (let* ((install-prefix (and (getenv "GERBIL_BUILD_PREFIX" #f)
+                              (getenv "GERBIL_PREFIX" #f)))
+         (rpath-libdir (if (and install-prefix (fx> (string-length install-prefix) 0))
+                         (path-expand "lib" install-prefix)
+                         gerbil-libdir)))
+    (string-append
+     (cond-expand (darwin "-Wl,-rpath,") (else "-Wl,-rpath="))
+     rpath-libdir)))
 
 ;; The LDFLAGS that Gerbil was configured with, which Gambit records in its configure
 ;; command as 'LDFLAGS=...'. An executable links with them as gxi did, so that a library
