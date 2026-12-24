@@ -66,6 +66,11 @@ Options understood and processed by Gerbil:
   --enable-single-host  use Gambit's single-host policy for all modules
   --enable-multiple-hosts
                         compile each procedure as a separate C host function
+  --enable-c-entries[=N]
+                        split C entries on supported hosts (default on Linux
+                        x86-64). Limit N counts value labels per procedure.
+                        Automatic: 32 up to 8 GiB, 192 above. 0 is unlimited.
+  --disable-c-entries    use ordinary C host dispatch
   --enable-march=ARCH   specify the machine architecture; it can be empty.
                         defaults to native
   --enable-shared[=no]  do (not) use shared libraries for libgerbil and libgambit
@@ -87,6 +92,31 @@ std_patch_feature() {
     sed -i -e "$1" src/std/build-features.ss
 }
 
+# Use the builder's memory budget, including limits inherited from parent
+# cgroups. A larger cutoff can make several concurrent GCC jobs very large.
+c_entry_limit() {
+    {
+        if [ -r /proc/meminfo ]; then
+            awk '/^MemTotal:/ {printf "%.0f\n", $2 * 1024}' /proc/meminfo
+        else
+            sysctl -n hw.memsize 2>/dev/null || sysctl -n hw.physmem 2>/dev/null || :
+        fi
+        if [ -r /proc/self/cgroup ]; then
+            group=$(sed -n 's/^0:://p' /proc/self/cgroup)
+            while :; do
+                file="/sys/fs/cgroup${group%/}/memory.max"
+                if [ -r "$file" ]; then cat "$file"; fi
+                [ -n "${group%/}" ] || break
+                group=${group%/*}
+            done
+        fi
+        if [ -r /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then
+            cat /sys/fs/cgroup/memory/memory.limit_in_bytes
+        fi
+    } | awk '$1 ~ /^[0-9]+$/ && $1 > 0 && $1 <= 8 * 1024^3 { small = 1 }
+             END { print small ? 32 : 192 }'
+}
+
 std_enable_feature() {
     std_patch_feature "s/$1 #f/$1 #t/"
 }
@@ -102,7 +132,7 @@ package_out_of_tree() {
 }
 
 readonly gerbil_targets=""
-readonly default_gambit_tag=eb48a8e6197bba1d0e641c99ef846b78785be06b
+readonly default_gambit_tag=d9eda84cfd59992e01d000410ce0cec34274c28f
 readonly default_gambit_config="--enable-targets=${gerbil_targets} --enable-dynamic-clib --enable-default-runtime-options=tE8,f8,-8 --enable-trust-c-tco --enable-inline-jumps --enable-structure-tag"
 prefix="/opt/gerbil"
 # Keep the host calling convention consistent in Gambit and generated C.
@@ -129,6 +159,10 @@ gerbil_shared=f
 gambit_tag="${default_gambit_tag}"
 gambit_config="${default_gambit_config}"
 gambit_shared="--disable-shared"
+case $(uname -sm) in
+    "Linux x86_64") c_entries=auto ;;
+    *) c_entries=no ;;
+esac
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -154,6 +188,19 @@ while [ $# -gt 0 ]; do
 
         --enable-multiple-hosts)
             gambit_config="${gambit_config} --disable-single-host"
+            shift
+            ;;
+
+        --enable-c-entries|--enable-c-entries=yes)
+            c_entries=auto
+            shift
+            ;;
+        --enable-c-entries=*)
+            c_entries=${1#*=}
+            shift
+            ;;
+        --disable-c-entries)
+            c_entries=no
             shift
             ;;
 
@@ -249,6 +296,14 @@ while [ $# -gt 0 ]; do
         ;;
     esac
 done
+
+if [ "$c_entries" = auto ]; then
+    c_entries=$(c_entry_limit)
+fi
+if [ "$c_entries" != no ]; then
+    echo "Gerbil split C entry limit on supported hosts: $c_entries"
+    gambit_config="$gambit_config --enable-c-entries=$c_entries"
+fi
 
 readonly gerbil_version="$(gerbil_version)"
 gerbil_prefix="${prefix}/${gerbil_version}"
