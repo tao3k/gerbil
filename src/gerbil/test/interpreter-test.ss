@@ -153,4 +153,7 @@
       ;; the first error opens the nested prompt
       (check (and (string-contains output "1> ") #t) => #t)
       (check (string-contains output "Ill-formed") => #f)
-      (check (and (string-contains output "(result 42)") #t) => #t))))
+      (check (and (string-contains output "(result 42)") #t) => #t))
+
+    (test-case "an empty import is a no-op, as in a compiled module"
+      (check (run-process ["gxi" "-e" "(import)" "-e" "(display 'ok)"]) => "ok"))))
