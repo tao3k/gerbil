@@ -238,7 +238,10 @@ after one.
 Supply `mux:`, `log:` (a `LogSink`) and `listen:` (a list).
 A listener can be an address, a string, `[ssl: address context]` or
 `[ssl: string cert-path key-path]`. The server validates TLS listener
-specifications at startup. `sockopts:` is an association list and
+specifications at startup. A TLS listener accepts plain connections, and each
+connection's thread does its handshake: a client that connects and says
+nothing (a browser's preconnect) holds up no other, and a failed handshake
+closes only its own connection. `sockopts:` is an association list and
 `backlog:` controls the listen backlog.
 
 The defaults are 1024 concurrent connections, 1024 for the request

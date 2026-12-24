@@ -261,7 +261,7 @@ Listens for incoming TLS connections in `addr`
 
 ```scheme def
 (def (ssl-server-upgrade (clisock : StreamSocket)
-                         (ctx      :~ SSL_CTX? :- :foreign)
+                         ctx
                          timeout: (timeo : IOTimeout := default-connect-timeout))
   => StreamSocket)
 ```
@@ -269,3 +269,7 @@ Listens for incoming TLS connections in `addr`
 Upgrades a server-side `StreamSocket` (see the [Standard IO
 Interfaces](../io.md) for details of this interface) to
 use SSL; this is the programmatic equivalent of responding of `STARTTLS`.
+
+The upgrade owns `clisock`: if it fails, for whatever reason, `clisock` is
+closed before the error is raised, whether the handshake failed or a step
+before it, such as a `ctx` that isn't a context (a `ContractViolation`).
