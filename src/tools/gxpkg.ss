@@ -688,6 +688,17 @@
                   (pkg-build p #t #t)))
               (pkg-dependents pkg))))))))))
 
+;; A linked or unpacked package need not be in a git checkout.
+(def (pkg-source-version dir)
+  (with-catch
+   (lambda (_) "unknown")
+   (lambda ()
+     (let (version (run-process ["git" "describe" "--tags" "--always"]
+                                directory: dir
+                                stderr-redirection: #t
+                                coprocess: read-line))
+       (if (string? version) version "unknown")))))
+
 (def (pkg-manifest! pkg)
   (let* (((values pkg _) (pkg+tag pkg))
          (plist (pkg-plist pkg))
@@ -734,23 +745,17 @@
              output))))
 
     (if (equal? pkg ".")
-      (let* ((version
-              (if (file-exists? ".git")
-                (run-process ["git" "describe" "--tags" "--always"]
-                             coprocess: read-line)
-                "unknown"))
+      (let* ((version (pkg-source-version (current-directory)))
              (manifest1
               (cons (path-strip-directory
-                     (path-normalize (current-directory)))
+                     (path-strip-trailing-directory-separator
+                      (path-normalize (current-directory))))
                     version)))
         (call-with-output-file [path: "manifest.ss" create: 'maybe truncate: #t]
           (cut write-version-manifest manifest1 <>)))
       (let (pkg-path (pkg-dir pkg))
         (when (file-exists? pkg-path)
-          (let* ((version
-                  (run-process ["git" "describe" "--tags" "--always"]
-                               directory: pkg-path
-                               coprocess: read-line))
+          (let* ((version (pkg-source-version pkg-path))
                  (manifest1
                   (cons pkg version)))
             (call-with-output-file [path: (path-expand "manifest.ss" pkg-path)
