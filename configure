@@ -324,6 +324,16 @@ else
 fi
 
 if [ ! -f MANIFEST -o ! -f src/gambit/configure ] ; then
+  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1 ; then
+    cat >&2 <<EOF
+This source tree is not a git checkout, and src/gambit has no Gambit sources.
+Gerbil builds its integrated Gambit from the src/gambit git submodule, which
+an archive such as GitHub's "Download ZIP" leaves empty. Build from a clone:
+  git clone https://git.cons.io/mighty-gerbils/gerbil.git
+or from a release tarball, which includes Gambit.
+EOF
+    die
+  fi
   git submodule init || die
   git submodule update --force || die
   (cd src/gambit && git fetch origin && git checkout "${gambit_tag}" && touch configure config.status) || die
