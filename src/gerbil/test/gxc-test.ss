@@ -3,7 +3,7 @@
 ;;; gxc compilation test
 (import :std/test
         :std/io/tempfile)
-(export gxc-test procedure-specializer-test traversal-warning-test budget-warning-test
+(export gxc-test module-options-test procedure-specializer-test traversal-warning-test budget-warning-test
         compilation-target-test
         make-test test-setup! test-cleanup!)
 
@@ -284,28 +284,42 @@
           (check (string-contains (compile! "client.ss" #f "-S" "-Wno-specializer" "-Wspecializer" "-Werror")
                                   "[-Wspecializer]") ? integer?))))))
 
-(def gxc-test
-  (test-suite "executable compilation"
-    (when (file-exists? gerbil-path)
-      (delete-file-or-directory gerbil-path #t))
+(def module-options-test
+  (test-suite "module build options"
     (create-directory* gerbil-path)
 
     (test-case "link only the selected modules' libraries in archive search order"
       (def (scm name)
         (path-expand (string-append name ".scm") gerbil-path))
-      (def (metadata name flags)
+      (def (metadata name flags (cc #f))
         (call-with-output-file (path-expand (string-append name ".ldd") gerbil-path)
-          (cut write flags <>)))
+          (lambda (port)
+            (write flags port)
+            (when cc
+              (newline port)
+              (write cc port)))))
       (let (defaults (gxc#module-link-options []))
         (metadata "crypto" ["-L/lib1" "-lcrypto"])
         (metadata "tls" ["-L/lib1" "-lssl" "-lcrypto"])
-        (metadata "storage" ["-lsqlite3"])
+        (metadata "storage" ["-lsqlite3"] "-I/storage")
+        (metadata "socket" [] "-D _GNU_SOURCE")
+        (metadata "ssl" ["-lssl"] "-I/ssl -DSSL")
+        (let-values (((cc ld) (gxc#module-build-options
+                               [(scm "socket") (scm "crypto") (scm "ssl") (scm "main")])))
+          (check cc => ["-cc-options" "-D _GNU_SOURCE" "-cc-options" "-I/ssl -DSSL"])
+          (check ld => ["-lssl" "-L/lib1" "-lcrypto" defaults ...]))
         (check (gxc#module-link-options [(scm "crypto") (scm "tls") (scm "main")])
                => ["-L/lib1" "-lssl" "-lcrypto" defaults ...])
         (check (gxc#module-link-options [(scm "storage")]) => ["-lsqlite3" defaults ...])
         (metadata "frameworks" ["-framework" "CoreFoundation" "-framework" "Security"])
         (check (gxc#module-link-options [(scm "frameworks")])
-               => ["-framework" "CoreFoundation" "-framework" "Security" defaults ...])))
+               => ["-framework" "CoreFoundation" "-framework" "Security" defaults ...])))))
+
+(def gxc-test
+  (test-suite "executable compilation"
+    (when (file-exists? gerbil-path)
+      (delete-file-or-directory gerbil-path #t))
+    (create-directory* gerbil-path)
 
     (test-case "optimization levels verify declarations before publishing an interface"
       (let ((source (path-expand "level-probe.ss" gerbil-path))

@@ -389,39 +389,54 @@ namespace: gxc
     (compile-executable-module/full-program-optimization ctx opts)
     (compile-executable-module/separate ctx opts)))
 
-(def (module-link-options (modules : List))
-  ;; Modules are linked dependency first. Unix archive search needs libraries
-  ;; requested by their dependents first, keeping the last mention of a library.
+(def (module-build-options (modules : List))
+  ;; The first datum in a .ldd is the linker argument list. A second,
+  ;; optional string holds the module's -cc-options for whole-program builds.
   (def system-options
     (cond-expand
      ((or freebsd netbsd) ["-lutil" "-lm" "-lpthread"])
      (else ["-ldl" "-lm"])))
-  (let (options
-        (foldl
-         (lambda ((scm : :string) (options : List))
-           (let (path (string-append (path-strip-extension scm) ".ldd"))
-             (if (file-exists? path)
-               (append (call-with-input-file path read) options)
-               options)))
-         system-options modules))
-    ;; Preserve groups, framework operands and other positional linker options.
-    (if (andmap (lambda ((opt : :string))
-                  (or (string-prefix? "-l" opt) (string-prefix? "-L" opt)))
-                options)
-      (let loop ((rest options) (dirs []) (result []))
-        (match rest
-          ([opt . rest]
-           (cond
-            ((string-prefix? "-L" opt)
-             (if (member opt dirs)
-               (loop rest dirs result)
-               (loop rest (cons opt dirs) (cons opt result))))
-            ((member opt rest)
-             (loop rest dirs result))
-            (else
-             (loop rest dirs (cons opt result)))))
-          (else (reverse result))))
-      options)))
+  (let loop ((rest modules) (cc []) (ld system-options))
+    (match rest
+      ([scm . rest]
+       (let (path (string-append (path-strip-extension scm) ".ldd"))
+         (if (file-exists? path)
+           (let-values (((libs flags)
+                         (call-with-input-file path
+                           (lambda (port)
+                             (let (libs (read port))
+                               (values libs (read port)))))))
+             (loop rest
+                   (if (eof-object? flags) cc (cons* flags "-cc-options" cc))
+                   (append libs ld)))
+           (loop rest cc ld))))
+      (else (values (reverse cc) (order-link-options ld))))))
+
+(def (module-link-options modules)
+  (let-values (((cc ld) (module-build-options modules)))
+    ld))
+
+(def (order-link-options (options : List))
+  ;; Modules are linked dependency first. Unix archive search needs libraries
+  ;; requested by their dependents first, keeping the last mention of a library.
+  ;; Preserve groups, framework operands and other positional linker options.
+  (if (andmap (lambda ((opt : :string))
+                (or (string-prefix? "-l" opt) (string-prefix? "-L" opt)))
+              options)
+    (let loop ((rest options) (dirs []) (result []))
+      (match rest
+        ([opt . rest]
+         (cond
+          ((string-prefix? "-L" opt)
+           (if (member opt dirs)
+             (loop rest dirs result)
+             (loop rest (cons opt dirs) (cons opt result))))
+          ((member opt rest)
+           (loop rest dirs result))
+          (else
+           (loop rest dirs (cons opt result)))))
+        (else (reverse result))))
+    options))
 
 (def object-file-lock-command
   (delay-atomic
@@ -686,15 +701,15 @@ namespace: gxc
               (lambda ()
                 (invoke (gerbil-gsc)
                         ["-link" "-o" output-c_ gsc-link-opts ... output-scm])
-                (invoke (gerbil-gsc)
-                        ["-obj" gsc-cc-opts ... gsc-static-opts ...
-                         output-c output-c_])
-                (invoke (gerbil-gcc)
-                        ["-w" "-o" output-bin
-                         output-o output-o_ output-ld-opts ...
-                         (if (gerbil-enable-shared?) [rpath] []) ...
-                         "-L" gerbil-libdir "-lgambit"
-                         (module-link-options [runtime ... deps ... bin-scm]) ...])))
+                (let-values (((cc ld) (module-build-options [runtime ... deps ... bin-scm])))
+                  (invoke (gerbil-gsc)
+                          ["-obj" cc ... gsc-cc-opts ... gsc-static-opts ...
+                           output-c output-c_])
+                  (invoke (gerbil-gcc)
+                          ["-w" "-o" output-bin
+                           output-o output-o_ output-ld-opts ...
+                           (if (gerbil-enable-shared?) [rpath] []) ...
+                           "-L" gerbil-libdir "-lgambit" ld ...]))))
           (if (current-compile-parallel)
             (add-compile-job! compile-it)
             (compile-it))))))

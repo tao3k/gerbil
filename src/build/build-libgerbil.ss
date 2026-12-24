@@ -105,8 +105,9 @@
   (let (base (string-append "-I " (gerbil-static-dir)))
     (fold-options "-cc-options" stdlib-spec base)))
 
-(def (write-module-link-options spec)
+(def (write-module-build-options spec)
   (let* ((path (static-file-path (file-replace-extension (static-module-scm-file (car spec)) ".ldd")))
+         (cc (pget "-cc-options" (cdr spec)))
          (flags (pget "-ld-options" (cdr spec)))
          (options
           (filter
@@ -117,8 +118,14 @@
                    (else #t))))
            (if flags (string-split flags #\space) []))))
     (cond
-     ((pair? options)
-      (call-with-output-file path (cut write options <>)))
+     ((or (pair? options) (and cc (not (string-empty? cc))))
+      ;; Older drivers read only the first datum, the linker argument list.
+      (call-with-output-file path
+        (lambda (port)
+          (write options port)
+          (when (and cc (not (string-empty? cc)))
+            (newline port)
+            (write cc port)))))
      ((file-exists? path)
       (delete-file path)))))
 
@@ -375,7 +382,7 @@
                          c-path]))))
       (wg-wait! wg))
 
-    (for-each write-module-link-options stdlib-spec)))
+    (for-each write-module-build-options stdlib-spec)))
 
 (def (remove-duplicates lst)
   (let lp ((rest lst) (result []))
