@@ -161,7 +161,9 @@ to a library, depending on how it is written.
 | `./rates` | The library `:tour/stats/rates` |
 | `Helpers` | A module bound in the current lexical environment |
 
-A string names a file relative to the importing source. A library
+A string names a file relative to the importing source. Without an
+extension, `"rates"` finds `rates.ss`, then `rates.sld`, then `rates.scm`,
+the same order as a library name. A library
 name is resolved through Gerbil's load path, which can contain source
 trees and compiled libraries. Relative library names require a module
 context. At the REPL, use the full name, such as `:tour/stats/rates`.

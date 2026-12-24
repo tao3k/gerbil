@@ -427,12 +427,21 @@ namespace: gx
   (string->symbol (core-module-path->namespace path)))
 
 ;; rel: source-location/path
+;; Without an extension, try .ss, .sld and .scm like a library module path;
+;; when none exists, resolve the .ss path so the error names it.
 (def (core-resolve-module-path stx-path (rel #f))
-  (let* ((path (stx-e stx-path))
-         (path (if (string-empty? (path-extension path))
-                 (string-append path ".ss")
-                 path)))
-    (core-resolve-path path (or (stx-source stx-path) rel))))
+  (let ((path (stx-e stx-path))
+        (rel (or (stx-source stx-path) rel)))
+    (if (string-empty? (path-extension path))
+      (let lp ((exts '(".ss" ".sld" ".scm")) (default #f))
+        (match exts
+          ([ext . rest]
+           (let (resolved (core-resolve-path (string-append path ext) rel))
+             (if (file-exists? resolved)
+               resolved
+               (lp rest (or default resolved)))))
+          (else default)))
+      (core-resolve-path path rel))))
 
 ;; for each path in load-path look for subpath with .ssi
 ;; (compiled module interface), then .ss, .sld or .scm source.

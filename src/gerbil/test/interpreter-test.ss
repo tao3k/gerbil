@@ -155,5 +155,26 @@
       (check (string-contains output "Ill-formed") => #f)
       (check (and (string-contains output "(result 42)") #t) => #t))
 
+    (test-case "a string import without an extension finds .scm like a library path"
+      (call-with-temporary-directory "string-import"
+        (lambda (dir)
+          (def (write-module! name forms)
+            (call-with-output-file (path-expand name dir)
+              (lambda (port)
+                (for-each (lambda (form) (write form port) (newline port)) forms))))
+          (write-module! "a.scm" '((export which) (define (which) "scm")))
+          (write-module! "b.ss" '((export which) (def (which) "ss")))
+          (write-module! "c.scm" '((export which) (define (which) "c.scm")))
+          (write-module! "c.ss" '((export which) (def (which) "c.ss")))
+          (def (run-import path)
+            (run-process ["gxi" "-e" (object->string `(import ,path))
+                          "-e" "(display (which))"]
+                         directory: dir))
+          (check (run-import "a") => "scm")
+          (check (run-import "./a") => "scm")
+          (check (run-import "b") => "ss")
+          ;; .ss wins when both exist
+          (check (run-import "c") => "c.ss"))))
+
     (test-case "an empty import is a no-op, as in a compiled module"
       (check (run-process ["gxi" "-e" "(import)" "-e" "(display 'ok)"]) => "ok"))))
