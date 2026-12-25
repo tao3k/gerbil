@@ -251,25 +251,42 @@
         (lambda (dir write-source! compile!)
           (write-source! "provider.ss"
             '((export lookup)
-              (def (lookup key (table : HashTable) fallback: (fallback #f))
-                (table.ref key fallback))
+              (def (lookup key (table : HashTable) fallback: (fallback 0) offset: (offset 0))
+                (+ offset (table.ref key fallback)))
               (definterface-extension-method HashTable at lookup receiver: 1)))
           (compile! "provider.ss" #t)
           (write-source! "client.ss"
             '((import (prefix-in :test/provider ext/))
               (export main)
               (def (run (t : HashTable))
-                (list (t.at 'a fallback: 21) (t.at fallback: 42 'b)))
+                (list (t.at 'a fallback: 21) (t.at fallback: 42 'b)
+                      (t.at offset: 1 'c fallback: 9)))
               (def (main . _) (displayln (run (make-hash-table))))))
           (let (bin (path-expand "client" dir))
             (compile! "client.ss" #t "-exe" "-o" bin)
-            (check (execute bin) => "(21 42)"))
+            (check (execute bin) => "(21 42 10)"))
           (write-source! "missing.ss"
             '((import :test/provider)
               (def (run (t : HashTable)) (t.at fallback: 42))))
           (check (string-contains (compile! "missing.ss" #f "-S")
                                   "Missing argument before extension receiver")
-                 ? integer?))))
+                 ? integer?)
+          ;; A procedure without keyword parameters receives a keyword
+          ;; literal as an ordinary value.
+          (write-source! "plain.ss"
+            '((export tag)
+              (def (tag x (table : HashTable)) [x (hash-length table)])
+              (definterface-extension-method HashTable tagged tag receiver: 1)))
+          (compile! "plain.ss" #t)
+          (write-source! "data.ss"
+            '((import :test/plain)
+              (export main)
+              (def (run (t : HashTable))
+                (list (t.tagged init:) (t.fold (lambda (k v acc) acc) init:)))
+              (def (main . _) (write (run (make-hash-table))) (newline))))
+          (let (bin (path-expand "data" dir))
+            (compile! "data.ss" #t "-exe" "-o" bin)
+            (check (execute bin) => "((init: 0) init:)")))))
 
     (test-case "a concrete extension only shadows its own selector"
       (call-with-test-compiler "template-extensions"

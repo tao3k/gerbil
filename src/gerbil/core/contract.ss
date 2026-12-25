@@ -2485,6 +2485,16 @@ package: gerbil/core
                   (else (loop rest best nearest)))))
               (else nearest)))))))
 
+    ;; Only a procedure declared with keyword parameters takes pairs. Any
+    ;; other procedure, or one without a known signature, receives a keyword
+    ;; literal as an ordinary positional value.
+    (def (extension-keywords? extension)
+      (let* ((sig (binding-dot-type (resolve-identifier (interface-extension-procedure extension))))
+             (sig (if (quantified-type-info? sig) (quantified-type-info-signature sig) sig)))
+        (and (lambda-type-info? sig)
+             (ormap (lambda (arm) (ormap procedure-formal-info-keyword (procedure-arm-info-formals arm)))
+                    (lambda-type-info-arms sig)))))
+
     ;; Count positional arguments only. Share the untouched tail in the usual
     ;; case. If keywords precede the receiver, move the pairs behind the
     ;; positionals so a checked procedure can dispatch the same call.
@@ -2496,7 +2506,10 @@ package: gerbil/core
             (cons obj args)
             (alet (tail (loop #f args keys)) (cons obj tail))))
          ((not (stx-pair? args)) (and (not i) (reverse! keys)))
-         ((stx-keyword? (stx-car args))
+         ;; Only a keyword before the receiver needs a signature lookup.
+         ;; Once we have collected a pair, the signature is known.
+         ((and (stx-keyword? (stx-car args))
+               (or (pair? keys) (extension-keywords? extension)))
           (let (rest (stx-cdr args))
             (and (stx-pair? rest)
                  (loop i (stx-cdr rest) (cons* (stx-car rest) (stx-car args) keys)))))
