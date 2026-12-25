@@ -308,10 +308,7 @@
      (setenv "GERBIL_BUILD_OPTIMIZED" "t"))
    (when debug?
      (setenv "GERBIL_BUILD_DEBUG" "t"))
-   (if (null? pkgs)
-     ;; do local build
-     (pkg-build "." dependencies? dependents?)
-     (for-each pkg-build pkgs))))
+   (pkg-build-selected (if (null? pkgs) ["."] pkgs) dependencies? dependents?)))
 
 (def (clean-pkgs pkgs global?)
   (with-pkg-build-env
@@ -637,6 +634,20 @@
       (delete-file dest))))
 
 (def (pkg-build pkg (dependencies? #f) (dependents? #f))
+  (pkg-build-selected [pkg] dependencies? dependents?))
+
+;; Select all roots before sorting. A dependency can occur later on the
+;; command line, or be selected by a different root's -d or -r traversal.
+(def (pkg-build-selected pkgs dependencies? dependents?)
+  (def (select pkg rest)
+    (cond
+     ((equal? pkg "all") (append (pkg-list) rest))
+     (else
+      (append (if dependencies? (pkg-installed-dependencies* pkg) [])
+              [pkg]
+              (if (and dependents? (not (equal? pkg "."))) (pkg-dependents* pkg) [])
+              rest))))
+
   (def build-options
     (let* ((options [])
            (options (if (getenv "GERBIL_BUILD_RELEASE" #f)
@@ -649,44 +660,73 @@
                       (cons "--debug" options)
                       options)))
       options))
+
+  ;; build one installed package, without its dependencies or dependents
+  (def (build1 pkg)
+    (case (pkg-build-env-status pkg)
+      ((built) (void)) ;; already built, do not rebuild.
+      ((installing-dependencies building) (error "Circular dependency building" pkg))
+      ((#f dependencies-installed)
+       (pkg-build-env-status-set! pkg 'building)
+       (let* ((path (pkg-dir pkg))
+              (_ (unless (file-exists? path)
+                   (error "Cannot build unknown package" pkg)))
+              (build.ss (pkg-build-script pkg)))
+         (displayln "... build " pkg)
+         (pkg-manifest! pkg)
+         (run-process [(build-script-command build.ss) ... "compile" build-options ...]
+                      directory: path
+                      coprocess: void
+                      stdout-redirection: #f)
+         (pkg-build-env-status-set! pkg 'built)))))
+
   (with-pkg-build-env
-   (cond
-    ((equal? pkg "all")
-     (let* ((pkgs (pkg-list))
-            (deps (map (cut pkg-dependents* <> pkgs) pkgs))
-            (pkgs+deps (map cons pkgs deps))
-            (sorted (list-sort (lambda (pa pb) (member (car pb) (cdr pa))) pkgs+deps)))
-       (for-each (cut pkg-build <> #f) (map car sorted))))
-    ((equal? pkg ".")
-     (displayln "... build in current directory")
-     (pkg-manifest! pkg)
-     (let (build.ss (path-expand "build.ss" (current-directory)))
-       (run-process [(build-script-command build.ss) ... "compile" build-options ...]
-                    stdout-redirection: #f)))
-    (else
-     (case (pkg-build-env-status pkg)
-       ((built) (void)) ;; already built, do not rebuild.
-       ((installing-dependencies building) (error "Circular dependency building" pkg))
-       ((#f dependencies-installed)
-        (pkg-build-env-status-set! pkg 'building)
-        (let* ((root (pkg-root-dir))
-               (path (pkg-dir pkg))
-               (_ (unless (file-exists? path)
-                    (error "Cannot build unknown package" pkg)))
-               (build.ss (pkg-build-script pkg)))
-          (displayln "... build " pkg)
-          (pkg-manifest! pkg)
-          (run-process [(build-script-command build.ss) ... "compile" build-options ...]
-                       directory: path
-                       coprocess: void
-                       stdout-redirection: #f)
-          (pkg-build-env-status-set! pkg 'built)
-          (when dependents?
-            (for-each
-              (lambda (p)
-                (unless (pkg-build-env-status p)
-                  (pkg-build p #t #t)))
-              (pkg-dependents pkg))))))))))
+   (for (pkg (pkg-build-order (foldr select [] pkgs)))
+     (if (equal? pkg ".")
+       (begin
+         (displayln "... build in current directory")
+         (pkg-manifest! pkg)
+         (let (build.ss (path-expand "build.ss" (current-directory)))
+           (run-process [(build-script-command build.ss) ... "compile" build-options ...]
+                        stdout-redirection: #f)))
+       (build1 pkg)))))
+
+;; The packages named in a package's depend: list, without their tags.
+(def (pkg-direct-dependencies pkg)
+  (map (lambda (dep) (let ((values dep _) (pkg+tag dep)) dep))
+       (pgetq depend: (pkg-plist pkg) [])))
+
+;; The installed packages that a package depends on, transitively.
+(def (pkg-installed-dependencies* pkg)
+  (let lp ((rest (pkg-direct-dependencies pkg)) (r []))
+    (match rest
+      ([dep . rest]
+       (cond
+        ((member dep r) (lp rest r))
+        ((file-exists? (pkg-plist-path dep))
+         (lp (append (pkg-direct-dependencies dep) rest) (cons dep r)))
+        (else (lp rest r))))
+      (else (reverse r)))))
+
+;; Order packages so that each comes after the packages it depends on among them.
+(def (pkg-build-order pkgs)
+  (let ((visiting (make-hash-table))
+        (done (make-hash-table))
+        (order []))
+    (def (visit pkg)
+      (cond
+       ((hash-get done pkg) (void))
+       ((hash-get visiting pkg)
+        (error "Circular package dependency" pkg))
+       (else
+        (hash-put! visiting pkg #t)
+        (for-each (lambda (dep) (when (member dep pkgs) (visit dep)))
+                  (pkg-direct-dependencies pkg))
+        (hash-remove! visiting pkg)
+        (hash-put! done pkg #t)
+        (set! order (cons pkg order)))))
+    (for-each visit pkgs)
+    (reverse order)))
 
 ;; A linked or unpacked package need not be in a git checkout.
 (def (pkg-source-version dir)

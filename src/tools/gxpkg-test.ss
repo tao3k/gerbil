@@ -26,6 +26,28 @@
 
 (def gxpkg-test
   (test-suite "test gxpkg"
+    (test-case "order all requested packages together"
+      (def (package name deps)
+        (let (dir (test-path (string-append "pkg/" name)))
+          (create-directory* dir)
+          (call-with-output-file (path-expand "gerbil.pkg" dir)
+            (cut write [depend: deps] <>))
+          (write-file-string (path-expand "build.ss" dir)
+            (string-append
+             "(call-with-output-file [path: (path-expand \"order\" (getenv \"GERBIL_PATH\")) append: #t]"
+             " (lambda (port) (display \"" name "\" port)))"))))
+      (def (check-order . args)
+        (write-file-string (test-path "order") "")
+        (apply main "build" "-g" args)
+        (check (read-file-string (test-path "order")) => "abc"))
+      (package "a" [])
+      (package "b" ["a"])
+      (package "c" ["a" "b"])
+      (check-order "c" "b" "a")
+      (check-order "-r" "a")
+      (check-order "-d" "c")
+      (check-order "-d" "-r" "b" "a")
+      (check-order "all"))
     (test-case "package names stay in the package root"
       (check (valid-pkg-name? "github.com/user/repo") => #t)
       (check (valid-pkg-name? "repo") => #t)
