@@ -308,7 +308,7 @@ namespace: gxc
       (emit-method decl)))
   ;; Verification walks rich arms in place. Lifting rewrites nested module contexts.
   (let* ((predicate-facts (infer-predicate-summaries! stx rules candidates))
-         (arithmetic (make-arithmetic-context rules predicate-facts))
+         (arithmetic (make-arithmetic-context rules predicate-facts sources))
          (stx (if generate-specializers?
                 (apply-lift-top-lambdas (apply-generate-method-specializers stx))
                 stx)))
