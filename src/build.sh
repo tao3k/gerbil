@@ -333,6 +333,9 @@ build_tools () {
   ${CC:-cc} -std=c11 -O2 -Wall -Wextra tools/gxexec.c -o "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" || die
   mv -f "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" "${GERBIL_BUILD_PREFIX}/bin/gxexec" || die
   link_tools
+  if [ "${GERBIL_BUILD_AOT_TOOLS:-no}" = yes ]; then
+    (cd tools && gxi ./build-aot.ss) || die
+  fi
 }
 
 link_tools () {

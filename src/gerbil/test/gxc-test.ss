@@ -2,13 +2,14 @@
 ;;; © vyzo
 ;;; gxc compilation test
 (import :std/test
-        :std/io/tempfile)
+        :std/io/tempfile
+        (only-in :gerbil/compiler/driver gambit-c-compiler))
 (export gxc-test module-options-test procedure-specializer-test traversal-warning-test budget-warning-test
         compilation-target-test constructor-signature-test constructor-initialization-test warning-pragma-test
         make-test test-setup! test-cleanup!)
 
 (extern namespace: #f this-source-file)
-(extern namespace: gxc gambit-c-compiler gambuild-c-compiler)
+(extern namespace: gxc gambuild-c-compiler)
 (extern namespace: gxc gerbil-configured-ld-options)
 
 (def this-directory

@@ -75,6 +75,9 @@ Options understood and processed by Gerbil:
                         defaults to native
   --enable-shared[=no]  do (not) use shared libraries for libgerbil and libgambit
   --disable-shared      default is to enable shared libraries
+  --enable-aot-tools[=no]
+                        build standalone AOT Gerbil tools (default on Darwin)
+  --disable-aot-tools   dispatch tools through the gerbil binary
 
 Gerbil Standard Library features:
   --enable-deprecated   Enable building of deprecated packages; disabled by default
@@ -157,6 +160,14 @@ case $(uname) in
 esac
 
 gerbil_shared=f
+case $(uname) in
+    Darwin)
+        gerbil_aot_tools=yes
+        ;;
+    *)
+        gerbil_aot_tools=no
+        ;;
+esac
 gambit_tag="${default_gambit_tag}"
 gambit_config="${default_gambit_config}"
 gambit_shared="--disable-shared"
@@ -219,6 +230,16 @@ while [ $# -gt 0 ]; do
         --disable-shared|--enable-shared=no)
             gerbil_shared=f
             gambit_shared="--disable-shared"
+            shift
+            ;;
+
+        --enable-aot-tools|--enable-aot-tools=yes)
+            gerbil_aot_tools=yes
+            shift
+            ;;
+
+        --disable-aot-tools|--enable-aot-tools=no)
+            gerbil_aot_tools=no
             shift
             ;;
 
@@ -392,7 +413,8 @@ rm -f build-env.sh
 cat > build-env.sh <<EOF
 GERBIL_PREFIX=${gerbil_prefix}
 GERBIL_VERSION=${gerbil_version}
-export GERBIL_PREFIX GERBIL_VERSION
+GERBIL_BUILD_AOT_TOOLS=${gerbil_aot_tools}
+export GERBIL_PREFIX GERBIL_VERSION GERBIL_BUILD_AOT_TOOLS
 EOF
 
 if [ -n "$gerbil_version_string" ] ;
