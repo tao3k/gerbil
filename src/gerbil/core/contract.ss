@@ -862,6 +862,23 @@ package: gerbil/core
             (stx-e (core-apply-expander (stx-e type) type 'apply-type-expander)))
            (else (raise-syntax-error #f "Expected a type or type macro application" stx type))))))
 
+    ;; Resolve inherited slot contracts after the whole module has expanded.
+    ;; A type alias may still be a forward reference at the defmethod site.
+    ;; A procedural contract is opaque: never run its predicate in the compiler.
+    ;; Its declared type, if any, still describes the slot.
+    (defmethod {:initializer-slots class-type-info}
+      (lambda (klass)
+        (map (lambda (entry)
+               (let ((slot (car entry)) (contract (cdr entry)))
+                 [slot (agetq slot (!class-type-mutators klass))
+                  (syntax-case contract (: ::- :~)
+                    ((: type) (resolve-type #'type))
+                    ((::- type) (resolve-type #'type))
+                    ((:~ pred : type) (resolve-type #'type))
+                    ((:~ pred ::- type) (resolve-type #'type))
+                    (_ #f))]))
+             (!class-type-slot-contracts klass))))
+
     (def (resolve-type->identifier stx type)
       (call-method (resolve-type stx type) ':runtime-type))
 
@@ -6155,6 +6172,15 @@ package: gerbil/core
             [])))
 
       (def (generate-class-method method-id type-id impl rest)
+        (def info
+          (alet* ((_ (current-expander-compiling?))
+                  (klass (syntax-local-value type-id false))
+                  (_ (class-type-info? klass))
+                  (_ (eq? (stx-e method-id) (!class-type-constructor-method klass)))
+                  (_ (pair? (!class-type-slot-contracts klass))))
+            klass))
+        (def (class-body receiver body)
+          (method-body (if info [receiver info] receiver) body #f))
         (syntax-case impl ()
           ((form (self . args) body ...)
            (and (identifier? #'form)
@@ -6164,7 +6190,7 @@ package: gerbil/core
            (with-syntax* ((receiver (lambda-receiver #'self))
                           (self     (method-receiver #'self type-id))
                           ((body ...)
-                           (method-body #'receiver #'(body ...) #f))
+                           (class-body #'receiver #'(body ...)))
                           (procedure
                            (syntax/loc stx
                              (lambda/c (self . args) body ...)))
@@ -6183,7 +6209,7 @@ package: gerbil/core
                     (free-identifier=? #'form #'case-lambda))
                 (stx-map method-receiver? #'(self ...)))
            (with-syntax* (((receiver ...) (stx-map lambda-receiver #'(self ...)))
-                          (((body ...) ...) (stx-map (cut method-body <> <> #f)
+                          (((body ...) ...) (stx-map class-body
                                                      #'(receiver ...)
                                                      #'((body ...) ...)))
                           ((self ...) (stx-map (cut method-receiver <> type-id)
@@ -6199,7 +6225,11 @@ package: gerbil/core
           (_
            (with-syntax ((method method-id)
                          (Type type-id)
-                         (procedure impl)
+                         (procedure
+                          (if info
+                            (with-syntax ((expr impl) (klass info))
+                              (syntax/loc stx (begin-annotation (@initializer #f klass) expr)))
+                            impl))
                          ((rest ...) rest))
              #'(defmethod (@method~ method Type)
                  procedure rest ...)))))
@@ -6218,7 +6248,14 @@ package: gerbil/core
     ;; Preserve the lexical receiver across generated wrappers. The compiler's
     ;; method specializer uses this marker to recognize operations on self.
     (defsyntax (with-receiver stx)
-      (syntax-case stx ()
+      (syntax-case stx (declare)
+        ;; An initializer's own declarations also govern its exit diagnostic.
+        ((recur receiver (declare clause ...) body ...)
+         #'(let () (declare clause ...) (recur receiver body ...)))
+        ((_ (receiver klass) expr)
+         (with-syntax* ((receiver (core-quote-syntax #'receiver))
+                        (checked (syntax/loc stx (begin-annotation (@initializer receiver klass) expr))))
+           #'(begin-annotation (@receiver receiver) checked)))
         ((_ receiver expr)
          (with-syntax ((receiver (core-quote-syntax #'receiver)))
            #'(begin-annotation (@receiver receiver) expr)))

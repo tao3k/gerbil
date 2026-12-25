@@ -78,9 +78,42 @@ the compiler proves.
 | `-g` | Compile with debug symbols. |
 | `-V` | Show compilation steps. Lowercase `-v` prints the version. |
 
-The groups `specializer`, `traversal`, `fixpoint` and `inference` are
+The groups `constructor`, `specializer`, `traversal`, `fixpoint` and `inference` are
 enabled by default. For example, `-Werror -Wno-traversal` makes warnings
 fatal while allowing implicit traversals without a diagnostic.
+
+### Warning pragmas
+
+Use `declare` to change the warning policy in source. For example, an
+imported initializer can fill the inherited slots of a subclass even
+though the compiler cannot see those writes.
+
+```scheme
+(defmethod {:init! Packet}
+  (lambda (self payload)
+    (declare (pragma -Wno-constructor))
+    (initialize-header! self)
+    (set! self.payload payload)))
+```
+
+Here the exception applies only to this initializer. A proven missing
+write is still a compilation error. See
+[Constructor analysis](../gerbil/core/objects.md#constructor-analysis) for the
+distinction between an error and an inconclusive check.
+
+A top-level pragma applies to its module. An internal declaration
+overrides the enclosing settings inside its body. The last setting for
+each option wins. The initial settings come from the command line.
+Use `-Werror` or `-Wno-error` to change the severity of enabled warnings.
+Set budget warnings at module scope since inference can run across
+definitions.
+
+```scheme
+(declare (pragma -Werror -Wno-traversal))
+```
+
+Only `gxc` consumes the pragma. Other clauses in the same declaration
+still reach the backend.
 
 ## Backend options
 

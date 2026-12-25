@@ -4,7 +4,7 @@
 (import :std/test
         :std/io/tempfile)
 (export gxc-test module-options-test procedure-specializer-test traversal-warning-test budget-warning-test
-        compilation-target-test constructor-signature-test
+        compilation-target-test constructor-signature-test constructor-initialization-test warning-pragma-test
         make-test test-setup! test-cleanup!)
 
 (extern namespace: #f this-source-file)
@@ -111,6 +111,145 @@
              (probe "valid.ss" client '(list (Point 1) (make-Point arg y: 2)) #t #f))
            '("-O0" "-O1")))))))
 
+(def constructor-initialization-test
+  (test-suite "constructor initialization"
+    (test-case "only normal returns must establish the slot contracts"
+      (call-with-test-compiler "initialization"
+        (lambda (dir write-source! compile!)
+          (def point
+            '(defstruct Point ((x : :fixnum) (y : :fixnum) (name :? :string)
+                               (visible : :boolean) extra)
+               constructor: :init!))
+          (def (program name body . helpers)
+            (write-source! name
+              [(quote (export #t)) point helpers ...
+               `(defmethod {:init! Point} (lambda (self arg) ,body))]))
+          (def parent
+            '((defclass A ((x : :fixnum)) constructor: :init!)
+              (defmethod {:init! A} (lambda (self) (set! self.x 1)))))
+          (program "partial.ss" '(set! self.x 1))
+          (program "branch.ss" '(begin (set! self.x 1) (when arg (set! self.y 2))))
+          (program "valid.ss"
+            '(if arg
+               (let (p self) (finish! 1 p) (set! self.y 2))
+               (error "bad input"))
+            '(def (finish! value (p :- Point)) (set! p.x value)))
+          (program "captured.ss"
+            '(let (finish! (lambda () (set! self.y 2)))
+               (set! self.x 1)
+               (finish!)))
+          (write-source! "named.ss"
+            [point '(def (init! (p :- Point)) (set! p.x 1) (set! p.y 2))
+             '(defmethod {:init! Point} init!)])
+          (program "legacy.ss" '(struct-instance-init! self 1 2))
+          (program "opaque.ss" '(arg self))
+          (write-source! "helper.ss" '((export initialize!) (def (initialize! obj) (void))))
+          (check (compile! "helper.ss" #t) => "")
+          (program "imported.ss" '(initialize! self) '(import ./helper))
+          ;; At -O1 the method specializer rewrites receiver writes in its copy
+          ;; of the body. Only the general entry is checked.
+          (write-source! "class.ss" parent)
+          (write-source! "literal.ss"
+            [(car parent) '(defmethod {:init! A} (lambda (self) (slot-set! self 'x 1)))])
+          (program "dynamic.ss" '(begin (set! self.x 1) (slot-set! self arg 2)))
+          (program "mutable.ss"
+            '(let (slot 'y)
+               (set! self.x 1)
+               (when arg (set! slot 'x))
+               (slot-set! self slot 2)))
+          (program "wrong-slot.ss" '(begin (set! self.x 1) (slot-set! self 'x 2)))
+          (write-source! "inherited.ss"
+            [parent ... '(defclass (B A) ((y : :fixnum) (label :? :string)))])
+          (write-source! "nullable.ss"
+            [parent ... '(defclass (B A) ((label :? :string)))])
+          (write-source! "override.ss"
+            [parent ... '(defclass (B A) ((y : :fixnum)))
+             '(defmethod {:init! B} (lambda (self) (set! self.x 1) (set! self.y 2)))])
+          ;; A predicate contract with a type, and an unchecked one, still
+          ;; declare the slot's type.
+          (write-source! "predicate.ss"
+            '((defstruct P ((x :~ fixnum? : :fixnum)) constructor: :init!)
+              (defmethod {:init! P} (lambda (self) (void)))))
+          (write-source! "unchecked.ss"
+            '((defstruct P ((x ::- :fixnum)) constructor: :init!)
+              (defmethod {:init! P} (lambda (self) (void)))))
+          (for-each
+           (lambda (level)
+             (for-each
+              (lambda (name) (check (compile! name #t level "-S" "-Werror") => ""))
+              '("class.ss" "literal.ss" "nullable.ss" "override.ss"))
+             (let (out (compile! "inherited.ss" #t level "-S"))
+               (check (string-contains out "B::t (y) [-Wconstructor]") ? integer?))
+             (for-each
+              (lambda (name)
+                (check (string-contains (compile! name #f level "-S" "-Wno-constructor")
+                                        "Uninitialized constructor slots") ? integer?))
+              '("predicate.ss" "unchecked.ss" "wrong-slot.ss"))
+             (check (string-contains (compile! "partial.ss" #f level "-S" "-Wno-constructor")
+                                     "Uninitialized constructor slots") ? integer?)
+             (for-each
+              (lambda (name)
+                (check (string-contains (compile! name #t level "-S") "[-Wconstructor]") ? integer?))
+              '("branch.ss" "opaque.ss" "imported.ss" "dynamic.ss" "mutable.ss"))
+             (check (string-contains (compile! "opaque.ss" #f level "-S" "-Werror")
+                                     "[-Wconstructor]") ? integer?)
+             (check (compile! "opaque.ss" #t level "-S" "-Werror" "-Wno-constructor") => "")
+             (check (compile! "valid.ss" #t level "-S" "-Werror") => "")
+             (check (compile! "captured.ss" #t level "-S" "-Werror") => "")
+             (check (compile! "named.ss" #t level "-S" "-Werror") => "")
+             (check (compile! "legacy.ss" #t level "-S" "-Werror") => ""))
+           '("-O0" "-O1")))))))
+
+(def warning-pragma-test
+  (test-suite "warning pragmas"
+    (test-case "module and body overrides stay local and leave Gambit declarations intact"
+      (call-with-test-compiler "warning-pragma"
+        (lambda (dir write-source! compile!)
+          (def point '(defstruct Point ((x : :fixnum)) constructor: :init!))
+          (def opaque '(defmethod {:init! Point} (lambda (self f) (f self))))
+          (def quiet '(defmethod {:init! Point}
+                        (lambda (self f)
+                          (declare (pragma -Wno-constructor) (not safe))
+                          (f self))))
+          (write-source! "quiet.ss" [point quiet])
+          (write-source! "loud.ss"
+            ['(declare (pragma -Wno-constructor)) point
+             '(defmethod {:init! Point}
+                (lambda (self f) (declare (pragma -Wconstructor)) (f self)))])
+          (write-source! "module.ss"
+            ['(declare (not interrupts-enabled) (pragma -Wno-constructor)) point opaque])
+          (write-source! "strict.ss" ['(declare (pragma -Werror)) point opaque])
+          (write-source! "relaxed.ss" ['(declare (pragma -Wno-error)) point opaque])
+          (write-source! "leak.ss"
+            [point quiet
+             '(defstruct Line ((y : :fixnum)) constructor: :init!)
+             '(defmethod {:init! Line} (lambda (self f) (f self)))])
+          (write-source! "unknown.ss" '((declare (pragma -Wno-misspelled)) (def x 1)))
+          (write-source! "missing.ss"
+            [point '(defmethod {:init! Point}
+                      (lambda (self) (declare (pragma -Wno-constructor)) (void)))])
+          (for-each
+           (lambda (level)
+             (check (compile! "quiet.ss" #t level "-Werror") => "")
+             (check (compile! "module.ss" #t level "-S" "-Werror") => "")
+             (let (code (call-with-input-file (path-expand "test/module~0.scm" dir)
+                           (cut read-line <> #f)))
+               (check (string-contains code "(not interrupts-enabled)") ? integer?)
+               (check (string-contains code "(pragma ") => #f))
+             (check (string-contains (compile! "strict.ss" #f level "-S")
+                                     "[-Wconstructor]") ? integer?)
+             (check (string-contains (compile! "relaxed.ss" #t level "-S" "-Werror")
+                                     "[-Wconstructor]") ? integer?)
+             (check (string-contains (compile! "loud.ss" #f level "-S" "-Werror")
+                                     "[-Wconstructor]") ? integer?)
+             (check (string-contains (compile! "leak.ss" #f level "-S" "-Werror")
+                                     "[-Wconstructor]") ? integer?)
+             (check (string-contains (compile! "missing.ss" #f level "-S")
+                                     "Uninitialized constructor slots") ? integer?)
+             (check (string-contains (compile! "unknown.ss" #f level "-S")
+                                     "Unknown compiler warning group") ? integer?))
+           '("-O0" "-O1")))))))
+
 (def traversal-warning-test
   (test-suite "traversal warnings"
     (test-case "warn only for a residual scan on a recursive path"
@@ -127,6 +266,14 @@
           (check (string-contains (compile! "walk.ss" #t "-S" "-Wtraversal") "[-Wtraversal]") ? integer?)
           (check (compile! "walk.ss" #t "-S" "-Werror" "-Wno-traversal") => "")
           (check (string-contains (compile! "walk.ss" #f "-S" "-Werror") "[-Wtraversal]") ? integer?)
+          (write-source! "walk.ss"
+            '((export #t)
+              (def (peek (xs : List)) (car xs))
+              (def (walk (xs : List) advance)
+                (declare (pragma -Wno-traversal))
+                (let loop ((rest xs))
+                  (when (pair? rest) (peek rest) (loop (advance rest)))))))
+          (check (compile! "walk.ss" #t "-S" "-Werror") => "")
           (write-source! "walk.ss"
             '((export #t)
               (def (peek (xs : List)) (car xs))
