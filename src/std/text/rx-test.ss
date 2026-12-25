@@ -9,6 +9,9 @@
 (def (m? pattern subject . options)
   (rx-match? (apply compile-rx pattern options) subject))
 
+(def (where pattern subject)
+  (rx-match (compile-rx pattern) subject))
+
 (def (refused? pattern)
   (with-catch (lambda (e) #t) (lambda () (compile-rx pattern) #f)))
 
@@ -170,9 +173,78 @@
         (check (rx-match? re subject) => #f)
         (check (fx< (rx-state-count re) 10) => #t)))
 
+    (test-case "lookahead and lookbehind"
+      (check (where "foo(?=bar)" "foofoobar") => #(3 6))
+      (check (where "foo(?!bar)" "foobarfoo") => #(6 9))
+      (check (where "(?<=\\$)[0-9]+" "a12 $34") => #(5 7))
+      (check (where "(?<!\\$)\\b[0-9]+" "$34 12") => #(4 6))
+      (check (where "(?=a)" "ba") => #(1 1))
+      (check (where "(?!a)" "a") => #(1 1))
+      (check (where "x(?=$)" "xx") => #(1 2))
+      (check (where "x(?=\\b)" "xax") => #(2 3))
+      (check (where "(?<=^|,)x" "a,x") => #(2 3))
+      (check (where "(?:(?=a)a)+b" "aaab") => #(0 4))
+      (check (where "^(?=.*[0-9])(?=.*[a-z])[a-z0-9]{3,}$" "abc1") => #(0 4))
+      (check (where "^(?=.*[0-9])(?=.*[a-z])[a-z0-9]{3,}$" "abcd") => #f)
+      (check (m? "^(?=.*[0-9])(?=.*[a-z])[a-z0-9]{3,}$" "abcd") => #f)
+      ;; one in another, one after another, and an assertion after one
+      (check (where "a(?=b(?!c))" "abc ab") => #(4 5))
+      (check (where "(?<!a)(?<!b)c" "acbcc") => #(4 5))
+      (check (where "(?<=a)(?=..)\\bb" "ab a.b") => #f)
+      (check (where "(?=b..)\\bb(.)" "abbb bcd") => #(5 7 6 7))
+      ;; offsets are bytes, also where a subject isn't UTF-8
+      (check (where "(?<=é)(.)(?=日)" "é日é語日") => #(7 10 7 10))
+      (check (rx-match (compile-rx "(?<=\\x{fffd}).(?!\\x{fffd})") #u8(97 255 98 255 99)) => #(4 5))
+      (check (rx-match (compile-rx "(?<=\\xff)." bytes: #t) #u8(1 255 3)) => #(2 3))
+      (check (rx-match-octets (compile-rx "b(?=c)") "abbc") => #(2 3))
+      ;; only what lies between the bounds is there
+      (check (rx-match (compile-rx "(?<!a)b") "ab" 1) => #(1 2))
+      (check (rx-match (compile-rx "a(?!b)") "ab" 0 1) => #(0 1))
+      (check (rx-search (compile-rx "(\\w+)(?=@)") "to drew@example") => '("drew" "drew"))
+      (check (refused? "(?=(a))") => #t)
+      (check (refused? "(?=a") => #t))
+
+    (test-case "all lookaround bits fit in a transition key"
+      (let* ((limit (- (+ 1 (integer-length (##greatest-fixnum))) 21))
+             (prefix (apply string-append (make-list limit "(?=xy)")))
+             (re (compile-rx (string-append prefix "(x)"))))
+        (check (rx-match? re "xy") => #t)
+        (check (rx-match re "xy") => #(0 1 0 1))
+        (check (rx-match? re "xz") => #f)
+        (check (refused? (string-append prefix "(?=xy)")) => #t)))
+
+    (test-case "lookaround takes linear time too"
+      (let ((re (compile-rx "(?=(?:a+)+$)(?<!(?:a+)+b)c|(?=.*z)a"))
+            (subject (make-string 100000 #\a)))
+        (check (rx-match? re subject) => #f)
+        (check (rx-match re subject) => #f)))
+
+    (test-case "a backreference to a group of few texts"
+      (check (where "(['\"])(.*?)\\1" "say \"it's\" now") => #(4 10 4 5 5 9))
+      (check (where "<(b|i|em)>(.*?)</\\1>" "<b><i>x</b></i>") => #(0 11 1 2 3 7))
+      (check (where "(a?)b\\1" "bab") => #(0 1 0 0))
+      (check (where "(a|ab)(c|bcd)(d*)\\1" "abcdab") => #(0 5 0 1 1 4 4 4))
+      (check (where "([ab])([cd])(?:\\2|\\1)+" "xadadd") => #(1 6 1 2 2 3))
+      ;; Crossing, nested and disjoint capture lifetimes.
+      (check (where "([ab])([cd])\\1\\2" "acac") => #(0 4 0 1 1 2))
+      (check (where "([ab])([cd])\\1\\2" "acad") => #f)
+      (check (where "([ab])([cd])\\1([ef])\\2\\3" "bdbfdf") => #(0 6 0 1 1 2 3 4))
+      (check (where "([ab])([cd])\\2\\1" "acca") => #(0 4 0 1 1 2))
+      (check (where "([a-z])\\1([a-z])\\2([a-z])\\3([a-z])\\4" "aabbccdd")
+             => #(0 8 0 1 2 3 4 5 6 7))
+      (check-exception (compile-rx "([a-z])([a-z])([a-z])([a-z])\\1\\2\\3\\4") ContractViolation?)
+      (check (where "(?i)(a)x\\1" "AxA") => #(0 3 0 1))
+      (check (refused? "(.*)\\1") => #t)
+      (check (refused? "(a+)\\1") => #t)
+      (check (refused? "(a)|b\\1") => #t)
+      (check (refused? "(a\\1)") => #t))
+
+    (test-case "a count up to 10000"
+      (check (where "^x{3000}$" (make-string 3000 #\x)) => #(0 3000))
+      (check (m? "^x{3000}$" (make-string 2999 #\x)) => #f)
+      (check (refused? "x{10001}") => #t))
+
     (test-case "what RE2 can't do is refused"
-      (check (refused? "(?=a)") => #t)
-      (check (refused? "(?<!a)b") => #t)
       (check (refused? "a(b") => #t)
       (check (refused? "a)b") => #t)
       (check (refused? "*a") => #t)

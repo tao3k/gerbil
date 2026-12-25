@@ -40,7 +40,7 @@ rules out one alternative, the engine never has to revisit earlier input.
 For large patterns, compiling and building the first few states can still
 cost more than matching a short string.
 
-The external [`:clan/pregexp` package](https://git.cons.io/mighty-gerbils/gerbil-pregexp) supports backreferences, lookaround,
+The external [`:clan/pregexp` package](https://git.cons.io/mighty-gerbils/gerbil-pregexp) supports any backreference,
 replacement and splitting. It also works in character offsets, which makes
 the results convenient for `substring`. It backtracks, so the cost of a
 match can depend strongly on the input.
@@ -52,7 +52,8 @@ match can depend strongly on the input.
 | Extract matched text | `rx-search` | `pregexp-match` |
 | Positions | `rx-match`, byte offsets | `pregexp-match-positions`, character offsets |
 | Subjects | strings, byte vectors, octet strings | strings |
-| Backreferences and lookaround | unsupported | supported |
+| Lookaround | supported, no groups inside | supported |
+| Backreferences | to a group that can only match a few texts | supported |
 
 ## Syntax
 
@@ -70,8 +71,8 @@ match can depend strongly on the input.
 
 A letter or digit after `\` that isn't listed here (or under classes and assertions) is refused, so
 that a pattern meant for another engine fails to compile rather than matching something else. A
-lone `\1` to `\7` is a backreference, which RE2 doesn't have, and is refused; two or three octal
-digits are a character code.
+lone `\1` to `\9` is a [backreference](#backreferences); two or three octal digits are a
+character code.
 
 ### Classes
 
@@ -131,7 +132,7 @@ it is lazy and takes as few as it can. This only changes which match [`rx-match`
 reports, never whether there is one. Followed by `+` (`x*+`), Perl's possessive form, it is read as
 greedy: without backtracking there is nothing for it to forbid.
 
-A count may be up to 1000. A `{` that doesn't start a count is literal: `a{,2}` matches the five
+A count may be up to 10,000. A `{` that doesn't start a count is literal: `a{,2}` matches the five
 characters `a{,2}`, as in RE2.
 
 ### Alternatives and groups
@@ -174,12 +175,72 @@ These match no character, only a place:
 As in RE2 and Go, `$` without `(?m)` is the end of the text only, not "the end or before a final
 newline" as in Perl: `^abc$` doesn't match `"abc\n"`.
 
+### Lookaround
+
+These match no character either, only a place:
+
+| Pattern | Matches where |
+|---|---|
+| `(?=x)` | `x` matches from here on |
+| `(?!x)` | `x` doesn't match from here on |
+| `(?<=x)` | `x` matches something that ends here |
+| `(?<!x)` | `x` matches nothing that ends here |
+
+```scheme
+> (rx-search (compile-rx "\\w+(?=@)") "write to drew@example.com")
+("drew")
+> (rx-match? (compile-rx "^(?=.*[0-9])(?=.*[a-z])\\w{8,}$") "passw0rd")
+#t
+> (rx-search (compile-rx "(?<!\\$)\\b[0-9]+") "$34 12")
+("12")
+```
+
+`x` may be any pattern, of any length in a lookbehind too, with other lookaround in it, but without
+groups that capture: write `(?:...)`. The cache key has room for 40 lookaround
+bits on a native 64-bit build and fewer on targets with narrower fixnums.
+A one-character assertion compiled directly uses no bit. A lookbehind sees
+nothing before the `start` of a search, nor a lookahead beyond its `end`.
+
+They keep the engine's promise: the time is linear in the subject's length. What they cost beside
+that depends on their form:
+
+- `(?=x)` and `(?!x)` with one character or class for `x`, as in `a(?!b)` or `\d+(?![\d.])`, cost
+  no more than `\b`.
+- For any other, the subject is first decoded to its end, and walked through once for each
+  lookaround, to find where it holds; then comes the search itself. So a search takes several times as long as
+  one without, takes memory in proportion to the subject, and doesn't stop early at a match. Prefer a
+  group where one will do: `(\w+)@` rather than `\w+(?=@)`.
+
+A pattern without lookaround pays nothing for it.
+
+### Backreferences
+
+`\1` to `\9` match what the group with that number matched, if the group can only match a few short
+texts: 64 at most, of 256 characters at most. What follows the group is then compiled once for each, as if
+`(['"])(.*?)\1` were written `(?:'(.*?)'|"(.*?)")`, with the groups still numbered as in the
+pattern. The backreference has to come after its group, in the same group or deeper.
+
+Captures can overlap in use. For example, `([ab])([cd])\1\2` matches `acac`.
+Both captures must be remembered at once, so the compiler considers four combinations.
+In `([ab])\1([cd])\2` it can finish the first pair before considering the second.
+The compiler limits the work of copying branches and inserting literal characters
+to 100,000 nodes, independently of the instruction limit.
+
+```scheme
+> (rx-search (compile-rx "(['\"])(.*?)\\1") "say \"it's\" now")
+("\"it's\"" "\"" "it's")
+> (rx-search (compile-rx "<(b|i|em)>.*?</\\1>") "<b><i>x</b></i>")
+("<b><i>x</b>" "b")
+```
+
+One to a group that can match anything, such as `(\w+) \1`, is refused: no automaton can follow it.
+
 ### Refused
 
 `rx` refuses, with an error, what it cannot do without backtracking or doesn't know:
 
-- backreferences: `\1` … `\9`, `\k<name>`;
-- lookahead and lookbehind: `(?=…)`, `(?!…)`, `(?<=…)`, `(?<!…)`;
+- backreferences to a group that can match many texts, and by name: `\k<name>`;
+- capturing groups and backreferences inside lookaround;
 - atomic groups, conditionals, recursion, callouts: `(?>…)`, `(?(…)…)`, `(?R)`;
 - Unicode properties: `\p{L}`, `\pN` (for now);
 - any other escape of a letter or digit it doesn't know.
@@ -244,6 +305,12 @@ can still extend it. The engine caches these decisions and which capture
 slots to update. The byte offsets themselves belong to each call, so the
 same pattern can be reused with different subjects and search ranges.
 
+Lookaround is worked out beforehand. A lookbehind `(?<=x)` holds wherever a
+search for `x` that goes on after each match finds one ending; a lookahead
+does so for a reader coming from the end of the subject, so it runs the reversed
+pattern backwards. Each leaves a bit at each character. The two passes above
+then treat a lookaround as an assertion that looks at its bit.
+
 ## Limits and guarantees
 
 - **Time.** For a fixed pattern both passes take linear time in the input
@@ -253,7 +320,8 @@ same pattern can be reused with different subjects and search ranges.
 - **Memory.** Predicate and capture states share a table. Adding a state
   beyond 10,000 entries clears the table. States still in use can outlive that reset.
   A pattern can compile to at most 100,000 instructions. Counts are limited
-  to 1,000.
+  to 10,000. A search with lookaround also takes three words for each character
+  of the subject while it runs.
 - **Threads.** Threads can share a compiled pattern. Each pattern has a lock
   for constructing missing transitions. Cached transitions can be read directly.
 - **Errors.** The matcher checks the input range. Asking for string captures
@@ -281,7 +349,8 @@ Some syntax and matching differences matter when moving patterns between engines
 | `x**` (nested repeat) | accepted | refused | refused |
 | `\Q…\E` | yes | yes | yes |
 | `\pL`, `\p{Greek}` | refused | yes | yes |
-| Backreferences, lookaround | refused | refused | yes |
+| Lookaround | yes, without groups inside | refused | yes; lookbehind of limited length |
+| Backreferences | to a group of few texts | refused | yes |
 | Case folding | ASCII | Unicode | Unicode with `/u` |
 | `.` and `[^…]` beyond ASCII | one character | a character | a character (UTF mode) |
 | Byte patterns | `bytes:` | `binaryregexp` (a fork) | without UTF mode |
@@ -308,7 +377,7 @@ Some syntax and matching differences matter when moving patterns between engines
 #### rx
 
 ```scheme def
-(defstruct rx (source binary? code start groups states initial captures mutex marks mark) final: #t)
+(defstruct rx (source binary? code start groups states initial captures mutex marks mark looks) final: #t)
 ```
 
 A compiled pattern, made by [`compile-rx`](#compile-rx). It holds its automaton and the
@@ -360,20 +429,16 @@ itself (see [Flags](#flags)):
   (`\xe9` and `\xc9`) as well as ASCII's. A character beyond `\xff` is refused. This is the mode
   for matching binary data, or text in a single-byte encoding.
 
-A pattern that isn't valid, or asks for what `rx` doesn't do (a backreference, lookaround: see
-[Refused](#refused)), raises a `ContractViolation` whose irritants are what was expected, the
+A pattern that isn't valid, or asks for what `rx` doesn't do (see [Refused](#refused)), raises a `ContractViolation` whose irritants are what was expected, the
 pattern and the position in it where reading stopped:
 
 ```scheme
 > (compile-rx "a(b")
 *** ERROR IN "std/text/rx.ss"@150.25-150.35 [ContractViolation]: contract violation
 --- irritants: compile-rx expectation: "\")\"" "a(b" 3
-> (compile-rx "(?=a)b")
+> (compile-rx "(?>a)b")
 *** ERROR IN "std/text/rx.ss"@150.25-150.35 [ContractViolation]: contract violation
---- irritants: compile-rx expectation: "a group RE2 knows" "(?=a)b" 3
-> (compile-rx "(x)\\1")
-*** ERROR IN "std/text/rx.ss"@150.25-150.35 [ContractViolation]: contract violation
---- irritants: compile-rx expectation: "no backreference" "(x)\\1" 5
+--- irritants: compile-rx expectation: "a group RE2 knows" "(?>a)b" 3
 ```
 
 Compilation creates the program. The first searches build and cache the

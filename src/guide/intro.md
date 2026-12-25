@@ -828,9 +828,16 @@ By default, a dot matches one Unicode character. For a string,
 Use [`bytes: #t`](../std/text/rx.md#patterns-of-bytes) on `compile-rx`
 to match individual bytes instead.
 
-The [pattern language](../std/text/rx.md#syntax) covers regular expressions without backtracking.
+The [pattern language](../std/text/rx.md#syntax) includes lookahead and
+lookbehind. A lookahead can check the unit after a number without including
+it in the result.
+
+```scheme
+(rx-search (compile-rx "[0-9]+(?= bytes)") "hit 120 bytes") ; ("120")
+```
+
 Use the external [`:clan/pregexp` package](https://git.cons.io/mighty-gerbils/gerbil-pregexp) for character
-offsets, replacement, lookaround or backreferences. Suppose the log
+offsets, replacement or general backreferences. Suppose the log
 occasionally contains a duplicated word. The first pattern below
 recognizes two words. The second uses a backreference to require that
 the words be identical.
@@ -1133,7 +1140,7 @@ well as the tools to coordinate them.
 | Task | Start with |
 | --- | --- |
 | Match text without backtracking | [`:std/text/rx`](../std/text/rx.md) for repeated searches, captures and byte offsets |
-| Use backreferences, lookaround or replacement | The external [`:clan/pregexp` package](https://git.cons.io/mighty-gerbils/gerbil-pregexp) |
+| Use character offsets, replacement or splitting | The external [`:clan/pregexp` package](https://git.cons.io/mighty-gerbils/gerbil-pregexp) |
 | Format a report | [`:std/format`](../std/format.md) |
 | Exchange JSON | [`:std/encoding/json`](../std/encoding/json.md) |
 | Serialize Gerbil values | [`:std/serde/marshal`](../std/serde/marshal.md) and [`:std/serde/unmarshal`](../std/serde/unmarshal.md) |
