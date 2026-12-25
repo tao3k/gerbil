@@ -372,8 +372,9 @@ you can inspect the generated Scheme. `-s` keeps intermediate Scheme
 while compiling.
 
 For modules that use foreign code, the executable builder reads linker
-options from the modules' `.ldd` files. Whole-program builds also apply
-the C compiler flags recorded there, since they recompile the selected
+options from the modules' `.ldd` files. A build script writes one for each
+`gxc:` target with `-ld-options` or `-cc-options`. Whole-program builds also
+apply the C compiler flags recorded there, since they recompile the selected
 modules together.
 `-static` requests static linking of external
 dependencies. A native executable can still depend on shared libraries.
