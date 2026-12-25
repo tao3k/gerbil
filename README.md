@@ -60,9 +60,10 @@ $ sudo apt install libssl-dev zlib1g-dev libsqlite3-dev
 
 **Note** If you want to install the latest release (v0.18.2), you can also use the precompiled binary packages for Ubuntu, Debian, Fedora, and CentOS. They are available in the [v0.18.2 release](https://github.com/mighty-gerbils/gerbil/releases/tag/v0.18.2) page.
 
-**If you are on MacOS** you can install Gerbil using our [brew formula](https://github.com/mighty-gerbils/homebrew-gerbil):
+**If you are on MacOS** you can install Gerbil using our [Homebrew tap](https://git.cons.io/mighty-gerbils/homebrew-gerbil):
 
 ```shell
+$ brew tap mighty-gerbils/gerbil https://git.cons.io/mighty-gerbils/homebrew-gerbil
 $ brew install mighty-gerbils/gerbil/gerbil-scheme
 ```
 
