@@ -26,6 +26,7 @@
             path: "/simple" (new-closure-handler simple-handler)
             path: "/chunked" (new-closure-handler chunked-handler)
             path: "/echo" (new-closure-handler echo-handler)
+            path: "/headers" (new-closure-handler headers-handler)
             path: "/cached-file" (new-caching-file-handler test-file-path)
             path: "/plain-file" (new-file-handler test-file-path)
             file: "/index" "index.html"
@@ -62,6 +63,13 @@
 
 (def greeting
   "hello there!")
+
+(def (headers-handler (req :- Request) (res :- ResponseHandler))
+  (res.write! OK '(("Content-Type" . "text/plain"))
+              (string->utf8
+               (apply string-append
+                 (map (lambda (h) (string-append (string-downcase (car h)) ": " (cdr h) "\n"))
+                      req.headers)))))
 
 (def (simple-handler (req :- Request) (res :- ResponseHandler))
   (res.write! OK '(("Content-Type" . "text/plain"))
@@ -144,6 +152,19 @@
       (check-file-responses 404)
       (create-directory test-file-path)
       (check-file-responses 403))
+
+    (test-case "a caller's header replaces the client's own"
+      (def (sent headers)
+        (let (req (client.http-get (string-append server-url "/headers") headers: headers))
+          (string-split (utf8->string (client.Request-content req)) #\newline)))
+      (def (about name lines)
+        (filter (lambda (line) (string-prefix? (string-append name ": ") line)) lines))
+      (let (lines (sent '(("User-Agent" . "test/1") ("accept" . "text/plain") ("X-Two" . "1") ("X-Two" . "2"))))
+        (check (about "user-agent" lines) => ["user-agent: test/1"])
+        (check (about "accept" lines) => ["accept: text/plain"])
+        (check (about "connection" lines) => ["connection: close"])
+        (check (about "x-two" lines) => ["x-two: 1" "x-two: 2"]))
+      (check (about "accept" (sent [])) => ["accept: */*"]))
 
     (test-case "Expect 100-continue returns the fixed-length final response"
       (let (req (client.http-post (string-append server-url "/simple")

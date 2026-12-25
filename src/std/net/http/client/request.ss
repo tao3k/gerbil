@@ -180,7 +180,11 @@
   => :void
   (write-header! writer "Host" url.host)
   ;; Defaults are checked at module initialization and user fields at http-request.
-  (__write-headers! writer __std-headers)
+  (for-each
+   (lambda ((header :- (Pair :string :string)))
+     (unless (assoc (car header) user string-ci=?)
+       (__write-header! writer (car header) (cdr header))))
+   __std-headers)
   (when (fx> (u8vector-length body) 0)
     (write-header! writer "Content-Length" (number->string (u8vector-length body))))
   (__write-headers! writer user))

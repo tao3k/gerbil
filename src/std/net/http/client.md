@@ -14,6 +14,13 @@ headers, call `Request-close` once you have them.
 (import :std/net/http/client)
 ```
 
+### Request headers
+
+The client sends `Host`, `User-Agent`, `Connection: close`, `Accept` and
+`Accept-Encoding`, and `Content-Length` when there is a body. A `User-Agent`,
+`Connection`, `Accept` or `Accept-Encoding` in `headers:` replaces the client's
+own, whatever the case of its name. Other headers are added as they are given.
+
 ### Reading or discarding a response
 
 ```scheme
