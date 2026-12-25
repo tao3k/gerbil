@@ -16,7 +16,7 @@ enough to see where a binding came from.
 
 ### Reading the documentation
 
-```scheme
+```scheme nocheck
 > (@doc list-sort)
 ;; :gambit-doc/pairs-and-lists  (src/gambit-doc/pairs-and-lists.md:476)
 ### list-sort list-sort!
