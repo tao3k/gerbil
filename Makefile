@@ -11,7 +11,7 @@ alpine_image ?= localhost/gerbil/alpine-build:$(shell git rev-parse --short HEAD
 alpine_jobs = $(or $(GERBIL_BUILD_CORES),$(patsubst -j%,%,$(filter -j%,$(MAKEFLAGS))),1)
 
 alpine-image:
-	sh dist/docker/build-alpine.sh "$(docker)" "$(alpine_base)" "$(alpine_image)" "$(alpine_jobs)"
+	sh dist/container/alpine-build/build.sh "$(docker)" "$(alpine_base)" "$(alpine_image)" "$(alpine_jobs)"
 
 install:
 	DESTDIR="$(DESTDIR)" ./install.sh

@@ -91,6 +91,19 @@ uses the recorded stamps and the bundled source, and never runs Git.
 Publish that same file. The same revision gives the same tarball with
 the same `tar` and `gzip`, but others may give one with another checksum.
 
+## Build the packages
+
+Build the Linux packages from that same tarball, on a machine of each
+architecture. Each one is installed and tried in a clean container before it
+appears in `dist/container/out`.
+
+```sh
+make -C dist/container packages tarball=/tmp/gerbil-v0.19.tar.gz jobs=4
+```
+
+`dist/container/README.md` has the distributions and how to build for another
+release of one.
+
 ## Publish and follow up
 
 - Publish the release notes, source archive and verified binary packages

@@ -6,7 +6,7 @@ engine=$1
 base=$2
 image=$3
 jobs=$4
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 commit=$(git rev-parse HEAD)
 gambit=$(git rev-parse "$commit:src/gambit")
 if [ ! -x build/bin/gxi ] || [ ! -f build/lib/std/make.ssi ] || [ ! -f build/lib/gerbil/tools/gxrun.ssi ]; then
@@ -43,7 +43,7 @@ else
     version=$(./run.sh gxi -e '(display (gerbil-version-string))')
     ./manifest.sh "$version" "$context/MANIFEST" "$gambit"
 fi
-cp dist/docker/Dockerfile.alpine "$context/Dockerfile"
+cp dist/container/alpine-build/Dockerfile "$context/Dockerfile"
 cp src/build/build-container.ss "$context/"
 "$engine" build --platform "$platform" --build-arg "ALPINE_BASE=$base" --build-arg "JOBS=$jobs" \
     --label "org.opencontainers.image.revision=$commit" --iidfile "$context/gerbil.id" -t "$image" "$context"
