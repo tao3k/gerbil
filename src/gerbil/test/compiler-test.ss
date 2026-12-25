@@ -1439,7 +1439,47 @@
             (check (gx#syntax->datum ca) => 'baz)
             (check (eq? (gx#syntax-e (gx#stx-apply-mark ca m1)) ca) => #t)))))
     (test-case "interface mixins"
-      (must-compile-and-execute "compiler-test-support/interface-mixin.ss"))))
+      (must-compile-and-execute "compiler-test-support/interface-mixin.ss"))
+    (test-case "compact scm emission when debug and keep-scm are off"
+      (let* ((tmp (path-expand
+                   (string-append "gerbil-compact-scm-" (number->string (##current-time-point)))
+                   (or (getenv "TMPDIR" #f) "/tmp")))
+             (src (path-expand "sample.ss" tmp))
+             (out-compact (path-expand "compact" tmp))
+             (out-keep (path-expand "keep" tmp))
+             (out-debug (path-expand "debug" tmp)))
+        (create-directory* out-compact)
+        (create-directory* out-keep)
+        (create-directory* out-debug)
+        (unwind-protect
+          (begin
+            (call-with-output-file src
+              (lambda (p)
+                (display "(export add1-pair)\n" p)
+                (display "(def (add1-pair (x : :fixnum) (y : :fixnum)) => :fixnum\n" p)
+                (display "  (fx+ (fx+ x 1) (fx+ y 1)))\n" p)))
+            (compile-module src [output-dir: out-compact optimize: #t invoke-gsc: #f keep-scm: #f debug: #f])
+            (compile-module src [output-dir: out-keep optimize: #t invoke-gsc: #f keep-scm: #t debug: #f])
+            (compile-module src [output-dir: out-debug optimize: #t invoke-gsc: #f keep-scm: #f debug: 'src])
+            (let* ((f-compact (path-expand "sample~0.scm" out-compact))
+                   (f-keep    (path-expand "sample~0.scm" out-keep))
+                   (f-debug   (path-expand "sample~0.scm" out-debug))
+                   (s-compact (call-with-input-file f-compact read-all))
+                   (s-keep    (call-with-input-file f-keep read-all))
+                   (s-debug   (call-with-input-file f-debug read-all))
+                   (lines-of  (lambda (path)
+                                (call-with-input-file path
+                                  (lambda (p) (length (read-all p read-line)))))))
+              (check (length s-compact) => 2)
+              (check (caar s-compact) => 'declare)
+              (check (car s-compact) => (car s-keep))
+              (check (car s-compact) => (car s-debug))
+              ;; Compact mode writes one line per top-level form (declare + code).
+              (check (lines-of f-compact) => 2)
+              (check (fx> (lines-of f-keep) 2) => #t)
+              (check (fx> (lines-of f-debug) 2) => #t)))
+          (when (file-exists? tmp)
+            (delete-file-or-directory tmp #t)))))))
 
 (def compiler-builtins-test
   (test-suite "compiler builtins support"

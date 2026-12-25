@@ -1397,18 +1397,25 @@ namespace: gxc
     (reverse (unbox modules))))
 
 ;;; utilities
+(def (emit-scm-code code)
+  (if (or (current-compile-debug) (current-compile-keep-scm))
+    (pretty-print code)
+    (begin
+      (write code)
+      (newline))))
+
 ;; The object file goes in output-dir, or next to path.
 (def (compile-scm-file path code (phi? #f) (inline? phi?) (output-dir #f))
   (verbose "compile " path)
   (with-output-to-scheme-file path
     (lambda ()
-      (pretty-print
+      (emit-scm-code
        `(declare
           (block)
           (standard-bindings)
           (extended-bindings)
           ,@(if inline? '((inlining-limit 200)) '())))
-      (pretty-print code)))
+      (emit-scm-code code)))
   ;; Only target C has objects. For js the code of a module stays Scheme: -exe or a loader
   ;; makes the JavaScript, and the compiler runs the code of the macros from the .scm.
   (when (native-phase-section?)
