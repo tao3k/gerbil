@@ -59,7 +59,7 @@ offsets for each concrete layout and the compiler can exploit a known one.
 (defstruct Batch ((items : :vector) (used : :fixnum))
   constructor: :init!)
 (defmethod {:init! Batch}
-  (lambda (self capacity)
+  (lambda (self (capacity : :fixnum))
     (set! self.items (make-vector capacity #f))
     (set! self.used 0)))
 (Batch-used (Batch 8))              ; 0
@@ -68,6 +68,14 @@ offsets for each concrete layout and the compiler can exploit a known one.
 The initializer is responsible for establishing every slot invariant.
 The constructor returns the receiver. Calling the runtime allocator
 directly skips this initialization.
+
+When the class and its `:init!` method are in the same module, the
+method's signature, without `self`, becomes the constructor's. `gxc`
+checks calls to `Batch` and `make-Batch` against it, including calls
+from other modules and keyword arguments. A wrong argument count
+fails with `signature arity mismatch`. An argument that is provably
+the wrong type fails with `signature type mismatch`. Arguments of
+unknown type still go through the initializer's own checks at run time.
 
 ### Constructor analysis
 
@@ -112,7 +120,7 @@ suppress the warning for this initializer alone.
 
 ```scheme
 (defmethod {:init! Batch}
-  (lambda (self capacity)
+  (lambda (self (capacity : :fixnum))
     ;; initialize-items! writes self.items on every return.
     (declare (pragma -Wno-constructor))
     (initialize-items! self capacity)

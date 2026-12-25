@@ -167,7 +167,7 @@ than the literal slot values.
   constructor: :init!)
 
 (defmethod {:init! Batch}
-  (lambda (self capacity)
+  (lambda (self (capacity : :fixnum))
     (set! self.items (make-vector capacity #f))
     (set! self.used 0)))
 
@@ -181,6 +181,12 @@ returns the receiver. The initializer's own result is immaterial.
 The expander knows the receiver type in an inline method, hence
 `self.used`. If a subclass needs additional initialization, arrange for
 the inherited part to run too.
+
+The initializer also gives the constructor its signature, so the
+compiler checks constructor calls like any other call. With the
+definitions above in the same module, `(Batch)` fails to compile with
+`signature arity mismatch` and `(Batch "big")` with `signature type
+mismatch`. Callers in other modules get the same checks.
 
 Every slot starts as `#f`. At both `-O0` and `-O1`, `gxc` checks custom
 initializers for slots whose contracts exclude that value. Remove the
