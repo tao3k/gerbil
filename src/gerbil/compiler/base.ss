@@ -59,6 +59,10 @@ namespace: gxc
          verbosity))))
 (def current-compile-optimize
   (make-parameter #f))
+;; Use ##fast-call for known fixed-arity procedures by default.
+;; Build workers inherit the explicit opt-out from the environment.
+(def current-compile-fast-call
+  (make-parameter (not (equal? (getenv "GERBIL_BUILD_NO_FAST_CALL" #f) "1"))))
 
 ;; The generated bootstrap is distributed as Scheme for both 32- and 64-bit
 ;; Gambit. A future cross target can supply its bounds at the same boundary.

@@ -812,6 +812,37 @@
               (check (string-contains diagnostic "interface method declaration") ? true)))
           [["-O0"] ["-O1"]])))
 
+    (test-case "-no-fast-call and GERBIL_BUILD_NO_FAST_CALL keep cross-module calls checked"
+      (call-with-test-compiler "fast-call"
+        (lambda (dir write-source! compile!)
+          (def (code)
+            (call-with-input-file (path-expand "test/caller~0.scm" dir)
+              (cut read-line <> #f)))
+          (write-source! "callee.ss"
+            '((export add2) (def (add2 x y) (displayln x) (displayln y) (+ x y))))
+          (compile! "callee.ss" #t)
+          (write-source! "caller.ss"
+            '((import :test/callee) (export f) (def (f x) (add2 x 1))))
+          (let* ((key "GERBIL_BUILD_NO_FAST_CALL")
+                 (saved (getenv key #f)))
+            (unwind-protect
+              (begin
+                (setenv key)
+                (compile! "caller.ss" #t "-S")
+                (check (string-contains (code) "##fast-call") ? integer?)
+                (compile! "caller.ss" #t "-S" "-no-fast-call")
+                (check (string-contains (code) "##fast-call") => #f)
+                (for-each
+                  (lambda (value)
+                    (setenv key value)
+                    (compile! "caller.ss" #t "-S")
+                    (check (string-contains (code) "##fast-call") ? integer?))
+                  ["" "0"])
+                (setenv key "1")
+                (compile! "caller.ss" #t "-S")
+                (check (string-contains (code) "##fast-call") => #f))
+              (if saved (setenv key saved) (setenv key)))))))
+
     (test-case "link with the C compiler recorded in gambuild-C next to gsc"
       (call-with-temporary-directory "gambuild"
         (lambda (dir)
