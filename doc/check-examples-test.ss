@@ -21,7 +21,11 @@
      "OK 0, STALE 0, RAISES 0, UNREAD 0, TIMEOUT 0, ERROR 1, SKIPPED 0")
     ("doc/testdata/examples/src/guide/hang.md" 1
      "hang.md:0: TIMEOUT its gxi was killed after 5 seconds"
-     "OK 0, STALE 0, RAISES 0, UNREAD 0, TIMEOUT 1, ERROR 0, SKIPPED 0")))
+     "OK 0, STALE 0, RAISES 0, UNREAD 0, TIMEOUT 1, ERROR 0, SKIPPED 0")
+    ;; examples that run as at the REPL: pp, shared structure, continuations, the
+    ;; readtable of the REPL, a deadlock
+    ("doc/testdata/examples/src/guide/repl.md" 0
+     "OK 14, STALE 0, RAISES 0, UNREAD 0, TIMEOUT 0, ERROR 0, SKIPPED 0")))
 
 ;; whether sub appears in str
 (def (contains? str sub)

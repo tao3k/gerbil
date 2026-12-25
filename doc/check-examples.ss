@@ -1,21 +1,33 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil contributors
-;;; Check the REPL examples of the standard library reference against a build. Run it in
-;;; the checkout, after make stdlib:
+;;; Check the REPL examples of the reference and the guide against a build. Run it in the
+;;; checkout, after make stdlib:
 ;;;   ./run.sh gxi doc/check-examples.ss [-v] [src/std/page.md ...]
+;;; Without pages, it checks those of src/std, src/gambit-doc, src/guide and src/lang. The
+;;; tutorials run in JavaScript, at the REPL in the browser.
 ;;; An example is a line of a ```scheme block that starts with "> ": the input, which goes on
 ;;; over the next lines until its data are complete, then what the REPL prints, the lines up
 ;;; to the next example or the end of the block. Each page runs in its own gxi, which imports
 ;;; the page's module, :std/<path> for src/std/<path>.md, and runs the examples in order, so
 ;;; a definition is seen by the examples after it.
+;;; It runs them as the REPL does: it reads them with the readtable of the REPL's input port,
+;;; which an example can change for the rest of its block; what pp and time print at the REPL
+;;; is in their output; a continuation that an example captured returns to the example that
+;;; resumes it; and a deadlock is raised in the example that blocks.
 ;;; What an input prints is what it displays, then each of its values with write, one per
-;;; line; a void value prints nothing. It matches the page when the two are the same up to
-;;; whitespace, where a run of spaces and newlines counts as one space, and object serials,
-;;; such as the 6 in #<procedure #6 car>. On the page, ... matches any text. A page that
-;;; shows *** ERROR expects the input to raise. Code in a block with examples, before the
-;;; first one or after a blank line that ends an output, runs too, as setup: it prints nothing,
-;;; but its error is reported. A block without examples runs quietly, for its definitions,
-;;; since it can be a sketch that doesn't run. A block fenced ```scheme nocheck doesn't run.
+;;; line, or right after what it displayed, as the REPL prints it, with labels for shared
+;;; structure, as the REPL writes it, or only for cycles; a void value prints nothing. It
+;;; matches the page when the two are the same up to whitespace, where a run of spaces and
+;;; newlines counts as one space, object serials, such as the 6 in #<procedure #6 car>, and
+;;; the counters of uninterned symbols, such as the 12 in #:g12. A > that ends the output
+;;; on the page can be the prompt after it. On the page, ... matches any text. A page that
+;;; shows *** ERROR, or error ; why, expects the input to raise. Code in a block with
+;;; examples, before the first one or after a blank line that ends an output, runs too, as
+;;; setup: it prints nothing, but its error is reported. A block without examples runs
+;;; quietly, for its definitions, since it can be a sketch that doesn't run. A block fenced
+;;; ```scheme nocheck doesn't run: one whose examples depend on the machine, as its files,
+;;; the network, or what is typed at the console, or that changes the session for the rest
+;;; of the page.
 ;;; It reports:
 ;;;   STALE    the example prints something else than the page shows
 ;;;   RAISES   the example raises, but the page shows no error
@@ -40,6 +52,10 @@
   (or (alet (t (getenv "DOC_EXAMPLES_TIMEOUT" #f)) (string->number t)) 120))
 
 ;;; Pages
+
+;; src/gerbil/runtime/gambit has the text that doc/gambit-doc.ss adds to the pages of
+;; src/gambit-doc, which are those of the site
+(def page-directories '("src/std" "src/gambit-doc" "src/guide" "src/lang"))
 
 (def skipped-directories '("node_modules" "testdata"))
 (def skipped-files '("AGENTS.md" "CLAUDE.md"))
@@ -113,10 +129,15 @@
 
 (def (prompt? line) (string-prefix? "> " line))
 
-;; whether the text reads as complete data
+;; whether the text reads as complete data: it doesn't end inside a datum. Other errors are
+;; the input's own, as #. that an example allows with the readtable of the REPL.
 (def (complete? text)
-  (with-catch (lambda (e) #f)
+  (with-catch (lambda (e) (not (eof-in-datum? e)))
               (lambda () (call-with-input-string text (cut read-all <> read)) #t)))
+
+(def (eof-in-datum? e)
+  (and (datum-parsing-exception? e)
+       (eq? (datum-parsing-exception-kind e) 'incomplete-form-eof-reached)))
 
 ;; the code and examples of a block, in order: (example line input expected), and
 ;; (setup line code) for code that isn't an example, before the first one or after a blank
@@ -150,33 +171,115 @@
 
 ;;; Running an example, in the page's gxi
 
-;; what the input prints, and whether it raised
-(def (run-input text)
-  (let* ((raised #f)
-         (out (call-with-output-string
-               (lambda (port)
-                 (parameterize ((current-output-port port))
-                   (with-catch
-                    (lambda (e)
-                      (set! raised #t)
-                      (display-exception e port))
-                    (lambda ()
-                      (for-each
-                        (lambda (datum)
-                          (for-each (lambda (v)
-                                      (unless (void? v)
-                                        (newline port)
-                                        (write v port)
-                                        (newline port)))
-                                    (call-with-values (lambda () (eval datum)) list)))
-                        (call-with-input-string text (cut read-all <> read))))))))))
-    (values out raised)))
+;; the continuation of the input that runs now
+(def return-to #f)
 
-;; the text, with whitespace runs as one space, serials as #N, and no backtrace
+;; the values of the datum, as a list. As at the REPL, a continuation that an earlier input
+;; captured returns to the input that resumes it, and not to the examples after its own.
+(def (eval-values datum)
+  (call/cc
+    (lambda (k)
+      (set! return-to k)
+      ;; return-to is read after eval, when it may be a later input's
+      (let (vs (call-with-values (lambda () (eval datum)) list))
+        (return-to vs)))))
+
+;; where the reports go, and where the examples print: the page's output and REPL port, as
+;; pp and time print at the REPL. It holds what was printed since it was last read.
+(def console (current-output-port))
+(def page-port (open-output-string))
+
+;; the REPL's input port, whose readtable an example can change, as the REPL reads with it
+(def page-input (open-input-string ""))
+
+;; with the readtables of the console, as the REPL's ports: it writes shared structure
+(input-port-readtable-set! page-input (input-port-readtable (repl-input-port)))
+(output-port-readtable-set! page-port (output-port-readtable (repl-output-port)))
+
+;; each block is a session of its own, as in the manual: one that changes how the REPL
+;; reads or writes changes it for the rest of the block
+(def page-readtables
+  [(input-port-readtable page-input) (output-port-readtable page-port)])
+
+(def (reset-readtables!)
+  (input-port-readtable-set! page-input (car page-readtables))
+  (output-port-readtable-set! page-port (cadr page-readtables)))
+
+;; what the input prints, in the ways the page can show it, the REPL's first; then whether
+;; it raised, and whether it didn't read
+(def (run-input text)
+  (let ((raised #f) (unread #f) (segments []))
+    ;; what was displayed since the last value, and the value as written, if any
+    (def (printed! v)
+      (set! segments (cons (cons (get-output-string page-port) v) segments)))
+    (get-output-string page-port)
+    (with-catch
+     (lambda (e)
+       (set! raised #t)
+       (when (datum-parsing-exception? e) (set! unread #t))
+       (display-exception e page-port))
+     (lambda ()
+       (let (port (open-input-string text))
+         (input-port-readtable-set! port (input-port-readtable page-input))
+         (let loop ()
+           (let (datum (read port))
+             (unless (eof-object? datum)
+               (for-each (lambda (v) (unless (void? v) (printed! [(written v #t) (written v #f)])))
+                         (eval-values datum))
+               (loop)))))))
+    (printed! #f)
+    (values (printed-ways (reverse segments)) raised unread)))
+
+;; The ways: each value written with labels for shared structure, as the REPL does, or only
+;; for cycles, as pages often show it; and on a line of its own, or, as the REPL prints it,
+;; right after what the input displayed.
+(def (printed-ways segments)
+  (map (lambda (way)
+         (let ((shared? (car way)) (own-line? (cdr way)))
+           (apply string-append
+                  (map (match <>
+                         ([out . #f] out)
+                         ([out . values]
+                          (string-append out (if own-line? "\n" "")
+                                         (if shared? (car values) (cadr values)) "\n")))
+                       segments))))
+       '((#t . #t) (#t . #f) (#f . #t) (#f . #f))))
+
+;; the value as the REPL writes it, with the readtable of its output port, or with labels
+;; only for cycles
+(def (written v shared?)
+  (call-with-output-string
+   (lambda (port)
+     (let (rt (output-port-readtable page-port))
+       (output-port-readtable-set!
+        port (if shared? rt (readtable-sharing-allowed?-set rt 'default)))
+       (write v port)))))
+
+;; run the page in a thread that has the page port for its output and its REPL. A
+;; deadlock is raised in this thread, which waits for it: it goes to the page's, as at the
+;; REPL, where the example that blocks has it.
+(def (call-with-page-port thunk)
+  (##thread-make-repl-channel-set!
+   (lambda (thread) (##make-repl-channel-ports page-input page-port page-port)))
+  (let (page (spawn (lambda () (parameterize ((current-output-port page-port)) (thunk)))))
+    (let loop ()
+      (when (with-catch
+             (lambda (e)
+               (unless (deadlock-exception? e) (raise e))
+               ;; thread-interrupt! waits for the action's result, which a raise
+               ;; never gives, until the page ends and abandons it
+               (spawn (lambda ()
+                        (with-catch void (cut thread-interrupt! page (lambda () (raise e))))))
+               #t)
+             (lambda () (thread-join! page) #f))
+        (loop)))))
+
+;; the text, with whitespace runs as one space, serials as #N, the counters of
+;; uninterned symbols as N, as #:g12 is #:gN, and no backtrace
 (def (normalize text)
   (let* ((end (string-index-of text "--- continuation backtrace"))
          (text (if end (substring text 0 end) text))
-         (text (collapse-whitespace (normalize-serials text))))
+         (text (collapse-whitespace (normalize-counters (normalize-serials text)))))
     (string-trim-right (if (string-prefix? " " text) (substring text 1 (string-length text)) text))))
 
 ;; #<procedure #6 car> as #<procedure #N car>: the serial after the type of an object
@@ -221,18 +324,47 @@
             (begin (when space? (write-char #\space out)) (write-char c out) (loop rest #f))))
          (else (when space? (write-char #\space out))))))))
 
-;; whether the printed text matches the page's, where ... matches any text
+;; #:g12 as #:gN: the counter at the end of an uninterned symbol
+(def (normalize-counters text)
+  (let (n (string-length text))
+    (call-with-output-string
+     (lambda (out)
+       (let loop ((i 0))
+         (cond
+          ((>= i n))
+          ((and (< (1+ i) n) (char=? (string-ref text i) #\#) (char=? (string-ref text (1+ i)) #\:))
+           (let name ((k (+ i 2)))
+             (if (and (< k n) (not (counter-end? (string-ref text k))))
+               (name (1+ k))
+               (let digits ((d k))
+                 (if (and (< d n) (char-numeric? (string-ref text d)))
+                   (digits (1+ d))
+                   (begin (write-string (substring text i k) out)
+                          (when (> d k) (write-char #\N out))
+                          (loop d)))))))
+          (else (write-char (string-ref text i) out) (loop (1+ i)))))))))
+
+(def (counter-end? c)
+  (or (char-whitespace? c) (char-numeric? c) (memv c '(#\( #\) #\#))))
+
+;; whether the printed text matches the page's, where ... matches any text, or the page's
+;; less the prompt of the REPL after it, when the output doesn't end a line, as in =>
 (def (matches? shown printed)
-  (let ((parts (split-dots (normalize shown))) (text (normalize printed)))
-    (if (null? (cdr parts))
-      (string=? (car parts) text)
-      (and (string-prefix? (car parts) text)
-           (let loop ((parts (cdr parts)) (pos (string-length (car parts))))
-             (if (null? (cdr parts))
-               (and (<= (+ pos (string-length (car parts))) (string-length text))
-                    (string-suffix? (car parts) text))
-               (alet (at (string-index-of text (car parts) pos))
-                 (loop (cdr parts) (+ at (string-length (car parts)))))))))))
+  (let ((shown (normalize shown)) (text (normalize printed)))
+    (or (wildcard-match? (split-dots shown) text)
+        (and (string-suffix? ">" shown)
+             (wildcard-match? (split-dots (substring shown 0 (1- (string-length shown)))) text)))))
+
+(def (wildcard-match? parts text)
+  (if (null? (cdr parts))
+    (string=? (car parts) text)
+    (and (string-prefix? (car parts) text)
+         (let loop ((parts (cdr parts)) (pos (string-length (car parts))))
+           (if (null? (cdr parts))
+             (and (<= (+ pos (string-length (car parts))) (string-length text))
+                  (string-suffix? (car parts) text))
+             (alet (at (string-index-of text (car parts) pos))
+               (loop (cdr parts) (+ at (string-length (car parts))))))))))
 
 (def (split-dots str)
   (let (i (string-index-of str "..."))
@@ -259,17 +391,18 @@
      ((and (char=? (string-ref line i) #\;) (char-whitespace? (string-ref line (1- i)))) (1- i))
      (else (loop (1+ i))))))
 
+
+
 ;; an error, as the REPL shows it, or as older pages do: error ; why; it can follow what
 ;; the input printed before it raised
 (def (error-text? lines)
   (ormap (lambda (line)
            (or (string-prefix? "*** ERROR" line)
                (and (string-prefix? "error" line)
-                    (or (= (string-length line) 5) (not (word-char? (string-ref line 5)))))))
+                    ;; error ; why
+                    (let (rest (collapse-whitespace (substring line 5 (string-length line))))
+                      (or (string-prefix? ";" rest) (string-prefix? " ;" rest))))))
          lines))
-
-(def (word-char? c)
-  (or (char-alphabetic? c) (char-numeric? c) (char=? c #\_)))
 
 (def counts (make-hash-table-eq))
 (def (count! what) (hash-update! counts what 1+ 0))
@@ -278,37 +411,39 @@
 (def (report file line what input . details)
   (count! what)
   ;; on a line of its own, after what an example wrote to the real output, if anything
-  (printf "\n%a:%a: %a %a\n" file line what (normalize input))
+  (fprintf console "\n%a:%a: %a %a\n" file line what (normalize input))
   (when verbose?
-    (for-each (lambda (d) (printf "    %a\n" d)) details)))
+    (for-each (lambda (d) (fprintf console "    %a\n" d)) details)))
 
 (def (check-example file item)
   (match item
     (['setup line code]
      (if (not (complete? code))
        (report file line 'UNREAD code)
-       (let (((values out raised) (run-input code)))
-         (when raised
-           (report file line 'RAISES code (string-append "printed: " (normalize out)))))))
+       (let (((values outs raised unread) (run-input code)))
+         (cond
+          (unread (report file line 'UNREAD code))
+          (raised
+           (report file line 'RAISES code (string-append "printed: " (normalize (car outs)))))))))
     (['example line input expected]
      (if (not (complete? input))
        (report file line 'UNREAD input)
-       (let (((values out raised) (run-input input))
-             (shown (string-join (map strip-comment expected) "\n")))
-         (cond
-          ((error-text? expected)
-           (if raised (count! 'OK)
-               (report file line 'STALE input
-                       (string-append "page:    " (normalize shown))
-                       (string-append "printed: " (normalize out)))))
-          (raised
-           (report file line 'RAISES input (string-append "printed: " (normalize out))))
-          ((matches? shown out)
-           (count! 'OK))
-          (else
+       (let* (((values outs raised unread) (run-input input))
+              (shown (string-join (map strip-comment expected) "\n"))
+              (out (normalize (car outs))))
+         (def (stale!)
            (report file line 'STALE input
                    (string-append "page:    " (normalize shown))
-                   (string-append "printed: " (normalize out))))))))))
+                   (string-append "printed: " out)))
+         (cond
+          ((error-text? expected)
+           (if raised (count! 'OK) (stale!)))
+          (unread (report file line 'UNREAD input (string-append "printed: " out)))
+          (raised
+           (report file line 'RAISES input (string-append "printed: " out)))
+          ((ormap (cut matches? shown <>) outs)
+           (count! 'OK))
+          (else (stale!))))))))
 
 ;; run the examples of one page, in this process
 ;; the checkout, where the page's gxi finds pages and module sources
@@ -337,6 +472,7 @@
         (when imported
           (for-each
             (lambda (block)
+              (reset-readtables!)
               (if (ormap prompt? (cdr block))
                 (for-each (cut check-example file <>) (block-items (car block) (cdr block)))
                 (run-quietly (string-join (cdr block) "\n"))))
@@ -360,13 +496,18 @@
               (kill (process-pid p) SIGKILL)
               ;; a process that the example started can keep the output open
               (thread-join! reader 5 "")))))
-    (let (output (run-process ["gxi" (path-expand "doc/check-examples.ss") "--page"
-                               (if verbose? "-v" "-q") root file]
+    (let (output (run-process ["gxi" "-e" (page-command (if verbose? "-v" "-q") file)]
                               directory: (examples-directory)
                               stderr-redirection: #t
                               coprocess: read-page
                               check-status: (lambda (s settings) (set! status s))))
       [output status timed-out?])))
+
+;; The page's gxi imports this file as a module, so that the examples, which run at the
+;; top level, can define names such as count! and main without changing the checker's.
+(def (page-command flag file)
+  (format "(import %s) (main \"--page\" %s %s %s)"
+          (path-strip-extension (path-expand "doc/check-examples.ss" root)) flag root file))
 
 (def (show-page file result)
   (match result
@@ -456,12 +597,12 @@
     (["--page" flag dir file]
      (set! verbose? (equal? flag "-v"))
      (set! root dir)
-     (check-page file)
+     (call-with-page-port (cut check-page file))
      (printf "COUNTS %s\n" (hash->list counts)))
     (else
      (let* ((verbose (member "-v" args))
             (files (filter (lambda (a) (not (equal? a "-v"))) args))
-            (files (if (null? files) (list-sort string<? (markdown-files "src/std")) files)))
+            (files (if (null? files) (list-sort string<? (apply append (map markdown-files page-directories))) files)))
        (set! verbose? (and verbose #t))
        (run-pages files (or (alet (j (getenv "DOC_EXAMPLES_JOBS" #f)) (string->number j)) 8))
        (displayln (summary))
