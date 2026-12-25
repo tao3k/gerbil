@@ -291,6 +291,10 @@
           "-cc-options" ,(cppflags "libssl" "")
           "-ld-options" ,(append-options (ldflags "libssl" "-lssl")
                                         (ldflags "libcrypto" "-lcrypto")))
+    (gxc: "net/ssl/authority"
+          "-cc-options" ,(cppflags "libssl" "")
+          "-ld-options" ,(append-options (ldflags "libssl" "-lssl")
+                                        (ldflags "libcrypto" "-lcrypto")))
     "net/ssl/interface"
     "net/ssl/socket"
     "net/ssl/client"
