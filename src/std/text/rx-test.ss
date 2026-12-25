@@ -239,6 +239,56 @@
       (check (refused? "(a)|b\\1") => #t)
       (check (refused? "(a\\1)") => #t))
 
+    (test-case "a backreference to any group, when asked for"
+      (def (where-any p s . options) (rx-match (apply compile-rx p backreferences: #t options) s))
+      (check (refused? "(\\w+) \\1") => #t)
+      (check (where-any "\\b(\\w+) \\1\\b" "it is is so") => #(3 8 3 5))
+      (check (where-any "\\b(\\w+) \\1\\b" "it is so") => #f)
+      (check (where-any "(a+)b\\1" "aaabaa") => #(1 6 1 3))
+      (check (where-any "(a+?)\\1" "aaaa") => #(0 2 0 1))
+      (check (where-any "^(.+)(.+)\\2\\1$" "abcccab") => #f)
+      (check (where-any "^(.+)(.+)\\2\\1$" "abccab") => #(0 6 0 2 2 3))
+      ;; the last text of a group in a repetition, and one that took no part
+      (check (where-any "(?:(\\w+),)+\\1" "a,bc,bc") => #(0 7 2 4))
+      (check (where-any "(?:(a+)|b)\\1" "b") => #f)
+      (check (where-any "(?:(a+)|b)*\\1c" "aabaac") => #(0 6 3 4))
+      ;; nothing goes round for ever
+      (check (where-any "(a*)(?:\\1)*b" "aaab") => #(0 4 0 3))
+      (check (where-any "(b*)(?:\\1|a)*c" "aac") => #(0 3 0 0))
+      ;; with lookaround, case, bytes and characters beyond ASCII
+      (check (where-any "(\\w+)-(?!\\w*z)\\1" "ab-abz cd-cd") => #(7 12 7 9))
+      (check (where-any "(?i)(\\w+)-\\1" "aB-Ab") => #(0 5 0 2))
+      (check (where-any "(\\w+)-\\1" "aB-Ab") => #f)
+      (check (where-any "(.+)-\\1" "日é-日é") => #(0 11 0 5))
+      (check (rx-match (compile-rx "([^-]+)-\\1" backreferences: #t bytes: #t) #u8(255 200 45 255 200)) => #(0 5 0 2))
+      (check (rx-match (compile-rx "(\\w+)-\\1" backreferences: #t) "ab-abab" 1 5) => #f)
+      (check (rx-search (compile-rx "(\\w+)-\\1" backreferences: #t) "ab-ab") => '("ab-ab" "ab"))
+      (check (rx-match? (compile-rx "(\\w+)-\\1" backreferences: #t) "ab-ab") => #t)
+      ;; the option changes nothing for others
+      (check (where-any "(a|b)+c" "xabc") => #(1 4 2 3)))
+
+    (test-case "a search with backreferences may take so many steps only"
+      (let ((re (compile-rx "^(a+)+\\1b" backreferences: 100000)) (many (make-string 60 #\a)))
+        (check (rx-match? re "aaab") => #t)
+        (check-exception (rx-match? re many) RxLimitExceeded?)
+        (check-exception (rx-match re many) rx-limit-exceeded?)
+        ;; it can be used again after that
+        (check (rx-match re "aaab") => #(0 4 1 2)))
+      ;; Charge each character comparison, including the ones before a mismatch.
+      (let ((re (compile-rx "^(.{256})\\1$" backreferences: 300))
+            (text (make-string 512 #\a)))
+        (check-exception (rx-match? re text) RxLimitExceeded?)
+        (check (rx-match? (compile-rx "^(.{256})\\1$" backreferences: 600) text) => #t)
+        (string-set! text 511 #\b)
+        (check-exception (rx-match? re text) RxLimitExceeded?))
+      (check-exception (compile-rx "(a\\1)" backreferences: #t) ContractViolation?)
+      ;; Finite crossing references stay on the automaton even when opted in.
+      (check (rx-match? (compile-rx "([ab])([cd])\\1\\2" backreferences: 1) "acac") => #t)
+      ;; what needs none has no limit
+      (check (rx-match? (compile-rx "^(a+)+b" backreferences: 10) (make-string 100000 #\a)) => #f)
+      (check-exception (compile-rx "(a+)\\1" backreferences: 0) ContractViolation?)
+      (check-exception (compile-rx "(a+)\\1" backreferences: "x") ContractViolation?))
+
     (test-case "a count up to 10000"
       (check (where "^x{3000}$" (make-string 3000 #\x)) => #(0 3000))
       (check (m? "^x{3000}$" (make-string 2999 #\x)) => #f)

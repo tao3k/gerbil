@@ -794,7 +794,7 @@ declares the type of the procedure it accepts. That's where the
 expander gets the type of `reader`, even
 though the call leaves the optional `flags:` argument out.
 
-### Regular expressions without backtracking
+### Regular expressions
 
 Suppose a service writes one event per line. We want to count hits and
 sometimes extract the byte count. Compile the pattern once at module
@@ -817,7 +817,7 @@ initialization and reuse it across the log.
 (line-bytes "hit 120")               ; 120
 ```
 
-For a fixed pattern, [`:std/text/rx`](../std/text/rx.md) takes time
+By default, [`:std/text/rx`](../std/text/rx.md) matches a fixed pattern in time
 linear in the input length. It builds and caches transitions as it reads
 the input. Use `rx-match?` when a yes or no is enough. When you need the
 groups, call `rx-search` directly. It already checks for a match before
@@ -836,20 +836,17 @@ it in the result.
 (rx-search (compile-rx "[0-9]+(?= bytes)") "hit 120 bytes") ; ("120")
 ```
 
-Use the external [`:clan/pregexp` package](https://git.cons.io/mighty-gerbils/gerbil-pregexp) for character
-offsets, replacement or general backreferences. Suppose the log
-occasionally contains a duplicated word. The first pattern below
-recognizes two words. The second uses a backreference to require that
-the words be identical.
+To recognize a duplicated word, enable [bounded backtracking](../std/text/rx.md#backreferences).
+Here the second word must match the text captured by the first group.
+The search raises `RxLimitExceeded` if it exhausts its step budget.
 
 ```scheme
-(import :clan/pregexp)
-
-(rx-match? (compile-rx "^[a-z]+ [a-z]+$") "hit miss") ; #t
-(def repeated-word (pregexp "^([a-z]+) \\1$"))
-(pregexp-match repeated-word "hit miss")              ; #f
-(pregexp-match repeated-word "hit hit")               ; ("hit hit" "hit")
+(def repeated-word (compile-rx "^([a-z]+) \\1$" backreferences: 10000))
+(rx-match? repeated-word "hit miss") ; #f
+(rx-search repeated-word "hit hit")  ; ("hit hit" "hit")
 ```
+
+For character offsets, replacement and splitting, see the external [`:clan/pregexp` package](https://git.cons.io/mighty-gerbils/gerbil-pregexp).
 
 ### JSON and XML
 
