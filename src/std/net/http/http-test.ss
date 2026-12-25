@@ -29,6 +29,11 @@
             path: "/headers" (new-closure-handler headers-handler)
             path: "/cached-file" (new-caching-file-handler test-file-path)
             path: "/plain-file" (new-file-handler test-file-path)
+            path: "/credentials" (new-closure-handler credentials-handler)
+            path: "/redirect-here" (new-closure-handler (redirect-handler "/credentials"))
+            path: "/redirect-away" (new-closure-handler (redirect-handler (string-append other-origin "/credentials")))
+            path: "/redirect-back" (new-closure-handler (redirect-handler (string-append other-origin "/redirect-home")))
+            path: "/redirect-home" (new-closure-handler (redirect-handler (string-append server-url "/credentials")))
             file: "/index" "index.html"
             dir: "/assets" "assets")
       log: (new-log-rotate-sink
@@ -61,6 +66,10 @@
 (def server-url
   (string-append "http://" server-address))
 
+;; the same server under another name
+(def other-origin
+  "http://localhost:20001")
+
 (def greeting
   "hello there!")
 
@@ -74,6 +83,17 @@
 (def (simple-handler (req :- Request) (res :- ResponseHandler))
   (res.write! OK '(("Content-Type" . "text/plain"))
               (string->utf8 greeting)))
+
+;; the names of the headers given by the test that arrived
+(def (credentials-handler (req :- Request) (res :- ResponseHandler))
+  (def names (map (lambda (h) (string-downcase (car h))) req.headers))
+  (res.write! OK '(("Content-Type" . "text/plain"))
+              (string->utf8
+               (string-join (filter (cut member <> names) '("authorization" "cookie" "proxy-authorization" "x-other"))
+                            #\space))))
+
+(def ((redirect-handler location) (req :- Request) (res :- ResponseHandler))
+  (res.write! Temporary-Redirect [["Location" . location]] '#u8()))
 
 (def (chunked-handler (req :- Request) (res :- ResponseHandler))
   (using (writer (res.begin! OK'(("Content-Type" . "text/plain")))
@@ -188,6 +208,26 @@
          (check (aget "Content-Type" (client.Request-headers req)) => "application/octet-stream")
          (check (client.Request-content req) => (string->utf8 greeting))
          (finally (client.Request-close req)))))
+
+    (test-case "a redirect takes credentials only to the same origin"
+      (def (arrived path (origin server-url))
+        (let (req (client.http-get (string-append origin path)
+                                   headers: '(("Authorization" . "token secret")
+                                              ("cookie" . "id=secret")
+                                              ("Proxy-Authorization" . "Basic secret")
+                                              ("X-Other" . "1"))))
+          (check (client.Request-status req) => 200)
+          (utf8->string (client.Request-content req))))
+      (check (arrived "/redirect-here") => "authorization cookie proxy-authorization x-other")
+      ;; The first request resolves the DNS address. The absolute redirect
+      ;; names the same host with a fresh address and an empty resolver cache.
+      (check (arrived "/redirect-away" other-origin)
+             => "authorization cookie proxy-authorization x-other")
+      (check (arrived "/redirect-away" "http://LOCALHOST:20001")
+             => "authorization cookie proxy-authorization x-other")
+      (check (arrived "/redirect-away") => "x-other")
+      ;; what was left out stays out
+      (check (arrived "/redirect-back") => "x-other"))
 
     (test-case "echo handler"
       ;; small text body

@@ -45,6 +45,10 @@ when the application needs to inspect a destination before forwarding
 the request. A missing location, a detected cycle or exhaustion of the
 redirect limit raises an I/O error.
 
+`Authorization`, `Cookie` and `Proxy-Authorization` are left out when a
+redirect leads to another origin, that is another scheme, host or port,
+and stay out for the rest of the chain. Other headers go along.
+
 ## Exports
 
 | Binding | Purpose |
