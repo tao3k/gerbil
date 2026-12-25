@@ -303,6 +303,7 @@
     "net/smtp/session"
     "net/smtp/client"
     "net/smtp/connection"
+    "net/smtp/auth"
     "net/smtp/headers"
     "net/smtp/api"
     "net/smtp"
