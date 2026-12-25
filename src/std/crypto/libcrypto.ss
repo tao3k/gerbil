@@ -173,6 +173,38 @@ static int ffi_EVP_DecryptFinal (EVP_CIPHER_CTX *ctx, ___SCMOBJ out, int start)
   }
 }
 
+/* AEAD ciphers whose tag is read after and set before finalization;
+   CCM is excluded because it needs the message length up front. */
+static int ffi_EVP_CIPHER_aead_p (EVP_CIPHER *type)
+{
+  return (EVP_CIPHER_flags (type) & EVP_CIPH_FLAG_AEAD_CIPHER)
+    && EVP_CIPHER_mode (type) != EVP_CIPH_CCM_MODE;
+}
+
+/* additional authenticated data: an update without output */
+static int ffi_EVP_CipherUpdateAAD (EVP_CIPHER_CTX *ctx,
+                                    ___SCMOBJ in, int start, int end)
+{
+  int olen;
+  if (EVP_CipherUpdate (ctx, NULL, &olen, U8_DATA (in) + start, end - start)) {
+    return olen;
+  } else {
+    return -1;
+  }
+}
+
+static int ffi_EVP_CIPHER_CTX_get_tag (EVP_CIPHER_CTX *ctx, ___SCMOBJ tag)
+{
+  return EVP_CIPHER_CTX_ctrl (ctx, EVP_CTRL_AEAD_GET_TAG,
+                              U8_LEN (tag), U8_DATA (tag));
+}
+
+static int ffi_EVP_CIPHER_CTX_set_tag (EVP_CIPHER_CTX *ctx, ___SCMOBJ tag)
+{
+  return EVP_CIPHER_CTX_ctrl (ctx, EVP_CTRL_AEAD_SET_TAG,
+                              U8_LEN (tag), U8_DATA (tag));
+}
+
 /* hmac: OpenSSL 3 deprecates HMAC_CTX for EVP_MAC, which LibreSSL lacks */
 #ifdef LIBRESSL_VERSION_NUMBER
 typedef HMAC_CTX ffi_HMAC_CTX;
@@ -679,6 +711,10 @@ END-C
 (def-C-lambda EVP_DecryptUpdate (EVP_CIPHER_CTX* scheme-object int scheme-object int int) int "ffi_EVP_DecryptUpdate")
 (def-C-lambda EVP_DecryptFinal (EVP_CIPHER_CTX* scheme-object int) int "ffi_EVP_DecryptFinal")
 (def-C-lambda EVP_CIPHER_CTX_copy (EVP_CIPHER_CTX* EVP_CIPHER_CTX*) int "EVP_CIPHER_CTX_copy")
+(def-C-lambda EVP_CIPHER_aead? (EVP_CIPHER*) bool "ffi_EVP_CIPHER_aead_p")
+(def-C-lambda EVP_CipherUpdateAAD (EVP_CIPHER_CTX* scheme-object int int) int "ffi_EVP_CipherUpdateAAD")
+(def-C-lambda EVP_CIPHER_CTX_get_tag (EVP_CIPHER_CTX* scheme-object) int "ffi_EVP_CIPHER_CTX_get_tag")
+(def-C-lambda EVP_CIPHER_CTX_set_tag (EVP_CIPHER_CTX* scheme-object) int "ffi_EVP_CIPHER_CTX_set_tag")
 
 (def-C-lambda EVP_rc4 () EVP_CIPHER*)
 
