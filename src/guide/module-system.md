@@ -144,7 +144,7 @@ a list of repository names.
  depend: ("git.cons.io/mighty-gerbils/gerbil-utils"))
 ```
 
-`gerbil deps -i` installs the dependencies. Each source module still
+`gerbil deps install` installs the dependencies. Each source module still
 chooses the bindings it needs with `import`.
 
 ### Reading an import
