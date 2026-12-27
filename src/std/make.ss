@@ -1129,7 +1129,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
              (f    (spec-outputs spec settings)))
         (when (file-exists? f)
           (displayln "... remove " f)
-          (delete-file-or-directory f))))))
+          (delete-file-or-directory f #t))))))
 
 
 ;; Normalize-buildspec : buildspec -> buildspec
@@ -1234,13 +1234,44 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     (else
      (error "Bad buildspec" spec))))
 
+(def (__module-compiled-artifact? (entry : :string) (mod-prefix : :string))
+  => :boolean
+  (and (string-prefix? mod-prefix entry)
+       (or (string-suffix? ".scm" entry)
+           (string-suffix? ".js" entry)
+           (let* ((base (if (string-suffix? ".dSYM" entry)
+                          (substring entry 0 (fx- (string-length entry) 5))
+                          entry))
+                  (dot-o (string-rindex base #\.)))
+             (and dot-o
+                  (let ((blen (string-length base)))
+                    (and (fx> blen (fx+ dot-o 2))
+                         (eqv? (string-ref base (fx+ dot-o 1)) #\o)
+                         (let lp ((i (fx+ dot-o 2)))
+                           (or (fx= i blen)
+                               (let (ch (string-ref base i))
+                                 (and (char>=? ch #\0) (char<=? ch #\9)
+                                      (lp (fx1+ i)))))))))))))
+
 (def (gxc-outputs (mod : :string)
                   (opts :? List)
                   (config : settings))
   => List
-  [(library-path mod ".ssi" config)
-   (library-path mod ".ssxi" config)
-   (static-path mod config)])
+  (let* ((ssi (library-path mod ".ssi" config))
+         (dir (path-directory ssi))
+         (mod-prefix (string-append (path-strip-extension (path-strip-directory ssi)) "~"))
+         (compiled
+          (if (and (file-exists? dir) (eq? (file-type dir) 'directory))
+            (filter-map
+              (lambda (entry)
+                (and (__module-compiled-artifact? entry mod-prefix)
+                     (path-expand entry dir)))
+              (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))
+            [])))
+    [ssi
+     (library-path mod ".ssxi" config)
+     (static-path mod config)
+     compiled ...]))
 
 (def (gsc-compile-opts (opts :? List))
   => List

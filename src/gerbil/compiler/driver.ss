@@ -1281,6 +1281,71 @@ namespace: gxc
 (def (not-string-empty? str)
   (not (string-empty? str)))
 
+(def __canonical-o1-seq (box 0))
+
+(def (__next-canonical-o1-seq)
+  (with-driver-mutex
+    (let (n (fx1+ (unbox __canonical-o1-seq)))
+      (set-box! __canonical-o1-seq n)
+      n)))
+
+(def (__object-generation-number (name : :string) (stem : :string))
+  (let* ((base (if (string-suffix? ".dSYM" name)
+                 (substring name 0 (fx- (string-length name) 5))
+                 name))
+         (prefix (string-append stem ".o"))
+         (plen (string-length prefix))
+         (blen (string-length base)))
+    (and (fx> blen plen)
+         (string-prefix? prefix base)
+         (let lp ((i plen) (acc 0))
+           (if (fx= i blen)
+             (and (fx> acc 0) acc)
+             (let (ch (string-ref base i))
+               (and (char>=? ch #\0) (char<=? ch #\9)
+                    (lp (fx1+ i)
+                        (fx+ (fx* acc 10)
+                             (fx- (char->integer ch) (char->integer #\0)))))))))))
+
+;; Directory-scan purge of `<stem>.o<N>` (and macOS `.dSYM` bundles) for `N >= min-gen`,
+;; handling numbering gaps left by incremental or external builds.
+(def (purge-module-object-files! (scm-path : :string) (min-gen : :fixnum := 1))
+  => :void
+  (let* ((full (path-expand scm-path))
+         (dir  (path-directory full))
+         (stem (path-strip-extension (path-strip-directory full))))
+    (when (and (file-exists? dir) (eq? (file-type dir) 'directory))
+      (for-each
+        (lambda (entry)
+          (let (gen (__object-generation-number entry stem))
+            (when (and gen (fx>= gen min-gen))
+              (with-catch void
+                (lambda () (delete-file-or-directory (path-expand entry dir) #t))))))
+        (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))))
+  (void))
+
+(def (__gsc-smp-prefix (options : List))
+  => List
+  (if (and (gerbil-runtime-smp?)
+           (not (ormap (lambda (opt)
+                         (and (string? opt) (string-prefix? "-:" opt)))
+                       options)))
+    ["-:p1"]
+    []))
+
+(def (__canonical-c-object-compile? (path : :string) (options : List))
+  => :boolean
+  (and (string-suffix? ".scm" path)
+       (not (member "-c" options))
+       (not (member "-o" options))
+       (not (member "-link" options))
+       (not (member "-exe" options))
+       (let lp ((rest options))
+         (match rest
+           (["-target" tgt . _] (equal? tgt "C"))
+           ([_ . rest] (lp rest))
+           (else #t)))))
+
 (def (make-native-compile-job path phi?)
   (let ((gsc-link-opts (gsc-link-options phi?))
         (gsc-cc-opts (gsc-cc-options phi?))
@@ -1288,12 +1353,59 @@ namespace: gxc
     ['gsc 1 path (current-directory) (gerbil-gsc)
      [gsc-cc-opts ... gsc-ld-opts ... gsc-link-opts ...]]))
 
+(def (__split-gsc-runtime-options (options : List))
+  (let lp ((rest options) (rt []))
+    (match rest
+      ([opt . tail]
+       (if (and (string? opt) (string-prefix? "-:" opt))
+         (lp tail (cons opt rt))
+         (values (reverse rt) rest)))
+      (else
+       (values (reverse rt) [])))))
+
 (def (execute-native-compile-job! job (run invoke))
   => :void
   (match job
     (['gsc 1 path directory program options]
      (parameterize ((current-directory directory))
-       (run program [options ... path])))
+       (let (smp-prefix (__gsc-smp-prefix options))
+         (if (__canonical-c-object-compile? path options)
+           ;; Emit canonical `<stem>.o1` atomically via a same-directory temp file
+           ;; and purge any stale `.o2+` shadow files via directory scan.
+           (let* ((full (path-expand path))
+                  (dir  (path-directory full))
+                  (stem (path-strip-extension (path-strip-directory full)))
+                  (o1-name (string-append stem ".o1"))
+                  (o1-path (path-expand o1-name dir))
+                  (tmp-path (path-expand
+                             (string-append "." o1-name "."
+                                            (number->string (##os-getpid)) "."
+                                            (number->string (__next-canonical-o1-seq))
+                                            ".tmp")
+                             dir))
+                  (tmp-dsym (string-append tmp-path ".dSYM"))
+                  (o1-dsym  (string-append o1-path ".dSYM")))
+             (let-values (((rt-opts compile-opts) (__split-gsc-runtime-options options)))
+               (with-unwind-protect
+                 (lambda ()
+                   (run program [smp-prefix ... rt-opts ...
+                                 "-module-ref" stem
+                                 "-linker-name" o1-name
+                                 "-o" tmp-path
+                                 compile-opts ...
+                                 path])
+                   (purge-module-object-files! full 2)
+                   (rename-file tmp-path o1-path #t)
+                   (when (file-exists? tmp-dsym)
+                     (when (file-exists? o1-dsym)
+                       (with-catch void (lambda () (delete-file-or-directory o1-dsym #t))))
+                     (rename-file tmp-dsym o1-dsym #t)))
+                 (lambda ()
+                   (when (file-exists? tmp-path)
+                     (with-catch void (lambda () (delete-file tmp-path))))
+                   (when (file-exists? tmp-dsym)
+                     (with-catch void (lambda () (delete-file-or-directory tmp-dsym #t))))))))
+           (run program [smp-prefix ... options ... path])))))
     (else (error "invalid native compile job" job)))
   (void))
 

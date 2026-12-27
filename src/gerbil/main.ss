@@ -138,7 +138,9 @@ package: gerbil
   gerbil-runtime-init!)
 
 (def (init!)
-  (gerbil-runtime-init! builtin-modules)
+  (gerbil-runtime-init! builtin-modules))
+
+(def (init-expander!)
   (gerbil-load-expander!)
   (current-expander-compile interpreter-compile)
   ;; hook ##begin -- gambit wraps it around scripts
@@ -194,7 +196,28 @@ package: gerbil
     (load-init! (path-expand "lib/init.ss" (gerbil-home)))
     (load-init! (path-expand "init.ss" "~/.gerbil"))))
 
+(def (runtime-tool-load-path?)
+  ;; Do not bypass user-supplied :std/* or :gerbil/* overrides on load-path.
+  (with-catch
+    false
+    (lambda ()
+      (let (libdir (path-expand "lib" (gerbil-home)))
+        (and (file-exists? libdir)
+             (let (installed (path-normalize libdir))
+               (andmap
+                (lambda (dir)
+                  (or (not (file-exists? dir))
+                      (equal? (path-normalize dir) installed)
+                      (and (not (file-exists? (path-expand "std" dir)))
+                           (not (file-exists? (path-expand "gerbil" dir)))
+                           (let (prefix (core-library-package-path-prefix dir))
+                             (not (and prefix
+                                       (or (string-prefix? "std/" prefix)
+                                           (string-prefix? "gerbil/" prefix))))))))
+                (load-path))))))))
+
 (def (tool-main program-name args)
+  (init-expander!)
   (cond
    ((equal? program-name "gxi")
     (apply gxi-main args))
@@ -208,6 +231,123 @@ package: gerbil
       (load-module modpath)
       (apply (eval (make-symbol modpath "#main")) args)))))
 
+(cond-expand
+ (visualc (void))
+ (else
+  (extern exec-installed-tool)
+  (begin-foreign
+    (namespace ("gerbil/main#" exec-installed-tool))
+    (c-declare #<<END-C
+#include <unistd.h>
+#include <errno.h>
+#include <signal.h>
+#include <pthread.h>
+#include <string.h>
+#include <sys/time.h>
+
+static int gerbil_exec_installed_tool(const char *path, char *const argv[])
+{
+  static const int itimers[] = {
+#ifdef ITIMER_REAL
+    ITIMER_REAL,
+#endif
+#ifdef ITIMER_VIRTUAL
+    ITIMER_VIRTUAL,
+#endif
+#ifdef ITIMER_PROF
+    ITIMER_PROF,
+#endif
+    -1
+  };
+  static const int timer_sigs[] = {
+#ifdef SIGALRM
+    SIGALRM,
+#endif
+#ifdef SIGVTALRM
+    SIGVTALRM,
+#endif
+#ifdef SIGPROF
+    SIGPROF,
+#endif
+    0
+  };
+  struct itimerval zero, saved_timers[sizeof(itimers) / sizeof(itimers[0])];
+  int saved_timer_ok[sizeof(itimers) / sizeof(itimers[0])];
+  struct sigaction ign, dfl, saved_acts[sizeof(timer_sigs) / sizeof(timer_sigs[0])];
+  int saved_act_ok[sizeof(timer_sigs) / sizeof(timer_sigs[0])];
+  sigset_t blocked, saved_mask;
+  size_t i;
+  int result;
+
+  sigemptyset(&blocked);
+  for (i = 0; timer_sigs[i] > 0; i++)
+    sigaddset(&blocked, timer_sigs[i]);
+
+  result = pthread_sigmask(SIG_BLOCK, &blocked, &saved_mask);
+  if (result != 0)
+    return result;
+
+  memset(&zero, 0, sizeof(zero));
+  for (i = 0; itimers[i] >= 0; i++)
+    saved_timer_ok[i] = (setitimer(itimers[i], &zero, &saved_timers[i]) == 0);
+
+  memset(&ign, 0, sizeof(ign));
+  sigemptyset(&ign.sa_mask);
+  ign.sa_handler = SIG_IGN;
+
+  memset(&dfl, 0, sizeof(dfl));
+  sigemptyset(&dfl.sa_mask);
+  dfl.sa_handler = SIG_DFL;
+
+  for (i = 0; timer_sigs[i] > 0; i++)
+    {
+      saved_act_ok[i] = (sigaction(timer_sigs[i], NULL, &saved_acts[i]) == 0);
+      if (saved_act_ok[i] &&
+          ((saved_acts[i].sa_flags & SA_SIGINFO) || saved_acts[i].sa_handler != SIG_IGN))
+        {
+          /* Setting SIG_IGN discards any already-pending timer signal;
+             reset to SIG_DFL so the exec'd binary starts with default actions. */
+          (void)sigaction(timer_sigs[i], &ign, NULL);
+          (void)sigaction(timer_sigs[i], &dfl, NULL);
+        }
+    }
+
+  (void)pthread_sigmask(SIG_SETMASK, &saved_mask, NULL);
+  execv(path, argv);
+  result = errno;
+
+  (void)pthread_sigmask(SIG_BLOCK, &blocked, NULL);
+  for (i = 0; timer_sigs[i] > 0; i++)
+    if (saved_act_ok[i])
+      (void)sigaction(timer_sigs[i], &saved_acts[i], NULL);
+  for (i = 0; itimers[i] >= 0; i++)
+    if (saved_timer_ok[i])
+      (void)setitimer(itimers[i], &saved_timers[i], NULL);
+  (void)pthread_sigmask(SIG_SETMASK, &saved_mask, NULL);
+  return result;
+}
+END-C
+    )
+    (define exec-installed-tool
+      (c-lambda (nonnull-UTF-8-string nonnull-UTF-8-string-list) int
+        "gerbil_exec_installed_tool")))))
+
+(def (builtin-tool-main name args)
+  (cond-expand
+   (visualc (void))
+   (else
+    (when (member name '("gxpkg" "gxtags" "gxtest" "gxdoc" "gxensemble" "gxrun" "gxhttpd"))
+      (let (path (path-expand (string-append "bin/" name) (gerbil-home)))
+        (when (and (file-exists? path)
+                   (eq? (file-info-type (file-info path #f)) 'regular)
+                   (runtime-tool-load-path?))
+          ;; Disarm Gambit's interval timers and clear pending timer signals
+          ;; (SIGALRM, SIGVTALRM, SIGPROF) before execv so dynamic linking
+          ;; cannot be terminated by an inherited heartbeat timer.
+          (let (err (exec-installed-tool path (cons path args)))
+            (error "installed tool execution failed" path err)))))))
+  (tool-main name args))
+
 (def (bach-main program-name args)
   (match args
     ([hd . rest]
@@ -219,20 +359,22 @@ package: gerbil
          ([cmd]
           (cond
            ((assoc cmd builtin-tool-help)
-            => (lambda (help-cmd) (tool-main (cadr help-cmd) (cddr help-cmd))))
+            => (lambda (help-cmd) (builtin-tool-main (cadr help-cmd) (cddr help-cmd))))
            (else
             (displayln "no help for topic " cmd)
             (print-usage! program-name))))
          (else
           (print-usage! program-name))))
       ((assoc hd builtin-tool-commands)
-       => (lambda (cmd) (tool-main (cadr cmd) (append (cddr cmd) rest))))
+       => (lambda (cmd) (builtin-tool-main (cadr cmd) (append (cddr cmd) rest))))
       ((member hd '("-v" "--version" "version"))
        (displayln (gerbil-system-version-string)))
       (else
        ;; do gxi by default
+       (init-expander!)
        (apply gxi-main hd rest))))
     (else
+     (init-expander!)
      (gxi-main))))
 
 (def (main)

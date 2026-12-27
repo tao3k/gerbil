@@ -305,7 +305,7 @@ build_stage0 () {
   find "${target_lib}" -name \*.scm > .build.stage0
 
   feedback_mid "compiling bootstrap gerbil"
-  core_compile gsi ./build/build0.scm || die
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" core_compile gsi ./build/build0.scm || die
 
   ## cleaning up
   rm -f .build.stage0
@@ -336,12 +336,12 @@ build_stage1 () {
 
   feedback_mid "compiling gerbil core"
   # The bootstrap runtime and its expander must use the same procedure entries.
-  GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" GERBIL_BUILTIN_SSXI="${target_lib_gerbil}/builtin.ssxi" \
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" GERBIL_BUILTIN_SSXI="${target_lib_gerbil}/builtin.ssxi" \
     "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-builtin-ssxi.ss || die
   # With env, because an assignment before a shell function stays set after the
   # call in the sh of macOS, and the rest would build with the bootstrap compiler.
   # Forward DYLD_* as explicit arguments so macOS SIP does not strip them across env.
-  core_compile env GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" \
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" core_compile env GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" \
     DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="${DYLD_FALLBACK_LIBRARY_PATH}" \
     "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build1.ss || die
 
@@ -358,7 +358,7 @@ build_stage1_bach () {
 
   feedback_mid "compiling gerbil bach"
   # Compile main against the runtime and compiler that will be linked into it.
-  core_compile env GERBIL_STAGE0="${GERBIL_BUILD_PREFIX}" \
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" core_compile env GERBIL_STAGE0="${GERBIL_BUILD_PREFIX}" \
     DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="${DYLD_FALLBACK_LIBRARY_PATH}" \
     "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
 
@@ -431,6 +431,9 @@ build_tools () {
   $(c_compiler) -std=c11 -O2 -Wall -Wextra tools/gxexec.c -o "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" || die
   mv -f "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" "${GERBIL_BUILD_PREFIX}/bin/gxexec" || die
   link_tools
+  if [ "${GERBIL_BUILD_AOT_TOOLS:-no}" = yes ]; then
+    (cd tools && gxi ./build-aot.ss) || die
+  fi
 }
 
 link_tools () {
