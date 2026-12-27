@@ -196,16 +196,15 @@ build_gambit() {
   feedback_mid "Building core gambit"
   (cd gambit && rm -rf boot gsc-boot) || die
   gambit_seed_restore || die
-  # Both the checked-in C and the C emitted by that compiler predate
-  # host register maps, so both bootstraps keep host procedure parameters
-  # out of registers. The final core build passes them in registers.
+  # Bootstrap Gambit natively with the configured host ABI (including
+  # preserve_none and zero-clone -c-entries when enabled).
   # gsi and gsc can finish together. Run their Git index updates serially
   # after compilation, including when bootstrapping from a submodule.
   # The C the build leaves, also when it fails, is recorded as its own.
   if ! (cd gambit && m="make -j ${GERBIL_BUILD_CORES:-1} RC=:" &&
-    $m bootstrap DEFS_OBJ=-D___HOST_PROC_PARAMS_IN_REGS=1 &&
+    $m bootstrap &&
     $m bootclean &&
-    $m bootstrap DEFS_OBJ=-D___HOST_PROC_PARAMS_IN_REGS=1 &&
+    $m bootstrap &&
     $m bootclean &&
     $m core &&
     make -j1 deselect-gen-for-commit); then
@@ -220,6 +219,10 @@ build_gambit() {
   cp -v gambit/gsc/gsc${exe} gambit/bin/gambuild-C${bat} "${GERBIL_BUILD_PREFIX}/bin"
   cp -v gambit/include/gambit.h gambit/include/gambit-not*.h "${GERBIL_BUILD_PREFIX}/include"
   cp -v gambit/lib/*\#.scm "${GERBIL_BUILD_PREFIX}/lib"
+  if [ -d gambit/lib/_thread ]; then
+      mkdir -p "${GERBIL_BUILD_PREFIX}/lib/_thread"
+      cp -v gambit/lib/_thread/hdr-*.scm "${GERBIL_BUILD_PREFIX}/lib/_thread"
+  fi
   cp -v gambit/lib/_define-syntax.scm "${GERBIL_BUILD_PREFIX}/lib"
   cp -v gambit/gsc/*\#.scm "${GERBIL_BUILD_PREFIX}/lib"
   cp -v gambit/lib/_gambit.c "${GERBIL_BUILD_PREFIX}/lib"

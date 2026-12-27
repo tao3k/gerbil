@@ -11,6 +11,10 @@ install() {
     local prefix="${1}"
     mkdir -p "${prefix}" || die
     cp -av build/* "${prefix}" || die
+    # Strip build-directory-bound precompiled headers; gambuild-C regenerates them for ${prefix}/include.
+    rm -f "${prefix}"/include/gambit*.h.pch "${prefix}"/include/gambit*.h.gch \
+          "${prefix}"/include/gambit*-pch.h "${prefix}"/include/gambit*.pch.dir \
+          "${prefix}"/include/gambit*.pch.defs
     if [ -f build/.alpine-image/gerbil.id ]; then
         local image_dir="${prefix}/share/images/alpine"
         mkdir -p "$image_dir" || die
