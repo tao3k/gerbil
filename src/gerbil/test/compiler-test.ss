@@ -302,9 +302,10 @@
             (directory-files real-lib))
           (for-each
             (lambda (f)
-              (if (string-prefix? "gerbil__runtime__hash." f)
-                (copy-file (path-expand f real-static) (path-expand f fake-static))
-                (create-symbolic-link (path-expand f real-static) (path-expand f fake-static))))
+              (unless (string-suffix? ".lock" f)
+                (if (string-prefix? "gerbil__runtime__hash." f)
+                  (copy-file (path-expand f real-static) (path-expand f fake-static))
+                  (create-symbolic-link (path-expand f real-static) (path-expand f fake-static)))))
             (directory-files real-static))
           ;; Make the installed .scm strictly newer than its .c/.o so it is stale.
           (let ((stale-scm (path-expand "gerbil__runtime__hash.scm" fake-static)))

@@ -968,15 +968,19 @@ END
       (check (with-output-to-string (cut main "spec")) => "(\"tally\")\n"))
     (test-case "native compilation honors an explicit concurrency limit"
       (def (peak-jobs cores)
-        (let ((active 0) (peak 0))
+        (let ((mx (make-mutex 'peak-jobs)) (active 0) (peak 0))
           (for-each
            (lambda (i)
              (add-compile-job!
               (lambda ()
-                (set! active (1+ active))
-                (set! peak (max peak active))
+                (with-lock mx
+                  (lambda ()
+                    (set! active (1+ active))
+                    (set! peak (max peak active))))
                 (thread-sleep! 0.05)
-                (set! active (1- active)))
+                (with-lock mx
+                  (lambda ()
+                    (set! active (1- active)))))
               i))
            (iota 8))
           (execute-pending-compile-jobs! cores)
