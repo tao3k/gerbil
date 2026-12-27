@@ -135,8 +135,8 @@ package_out_of_tree() {
 }
 
 readonly gerbil_targets=""
-readonly default_gambit_tag=425e3488f15f9231f341458abadd6bb83ce6257e
-readonly default_gambit_config="--enable-targets=${gerbil_targets} --enable-dynamic-clib --enable-default-runtime-options=tE8,f8,-8 --enable-trust-c-tco --enable-inline-jumps --enable-structure-tag"
+readonly default_gambit_tag=4f6cc0757346fddc10cb2ad211961a671926d87a
+readonly default_gambit_config="--enable-targets=${gerbil_targets} --enable-smp --enable-dynamic-clib --enable-default-runtime-options=tE8,f8,-8 --enable-trust-c-tco --enable-inline-jumps"
 prefix="/opt/gerbil"
 # Keep the host calling convention consistent in Gambit and generated C.
 cflags_opt="-foptimize-sibling-calls -D___PASS_HOT_PS_IN_HOST_PROC_PARAMS"
@@ -163,10 +163,7 @@ gerbil_shared=f
 gambit_tag="${default_gambit_tag}"
 gambit_config="${default_gambit_config}"
 gambit_shared="--disable-shared"
-case $(uname -sm) in
-    "Linux x86_64") c_entries=auto ;;
-    *) c_entries=no ;;
-esac
+c_entries=no
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -364,9 +361,11 @@ or from a release tarball, which includes Gambit.
 EOF
     die
   fi
-  git submodule init || die
-  git submodule update --force || die
-  (cd src/gambit && git fetch origin && git checkout "${gambit_tag}" && touch configure config.status) || die
+  if [ ! -f src/gambit/configure ] ; then
+    git submodule init || die
+    git submodule update --force || die
+  fi
+  (cd src/gambit && (git rev-parse --verify "${gambit_tag}^{commit}" >/dev/null 2>&1 || git fetch origin) && git checkout "${gambit_tag}" && touch configure config.status) || die
   unset gambit_stamp_version
 fi
 
