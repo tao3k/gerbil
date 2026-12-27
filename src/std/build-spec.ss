@@ -41,6 +41,7 @@
     "string/symbol"
 
     "cache"
+    "sync/atomic"
     "sync/rwlock"
     "sync/spinlock"
     "sync/threads"
