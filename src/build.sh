@@ -210,6 +210,14 @@ build_gambit() {
       mkdir -p "${GERBIL_BUILD_PREFIX}/lib/_thread"
       cp -v gambit/lib/_thread/hdr-*.scm "${GERBIL_BUILD_PREFIX}/lib/_thread"
   fi
+  if [ -f gambit/lib/srfi/226/226.scm ]; then
+      mkdir -p "${GERBIL_BUILD_PREFIX}/lib/srfi/226"
+      cp -v gambit/lib/srfi/226/226\#.scm "${GERBIL_BUILD_PREFIX}/lib/srfi/226"
+      "${GERBIL_BUILD_PREFIX}/bin/gsc" \
+        "-:~~bin=${GERBIL_BUILD_PREFIX}/bin,~~lib=${PWD}/gambit/lib,~~include=${GERBIL_BUILD_PREFIX}/include,p1" \
+        -o "${GERBIL_BUILD_PREFIX}/lib/srfi/226/226.o1" \
+        "${PWD}/gambit/lib/srfi/226/226.scm" || die
+  fi
   cp -v gambit/lib/_define-syntax.scm "${GERBIL_BUILD_PREFIX}/lib"
   cp -v gambit/gsc/*\#.scm "${GERBIL_BUILD_PREFIX}/lib"
   cp -v gambit/lib/_gambit.c "${GERBIL_BUILD_PREFIX}/lib"

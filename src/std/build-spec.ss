@@ -179,6 +179,13 @@
     "sync/barrier"
     "sync/wg"
 
+    "control/runtime"
+    "control/prompt"
+    "control/marks"
+    "control/effect"
+    "control/generator"
+    "control"
+
     "make"
     "build-script"
 
