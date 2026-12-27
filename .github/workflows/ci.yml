@@ -20,10 +20,12 @@ jobs:
         # checks gate on the repository's pinned Gambit submodule.
         gambit-version: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '["", "--with-gambit=master"]' || '[""]') }}
         shared-mode: ['', '--enable-shared']
+        aot-tools: ['--disable-aot-tools', '--enable-aot-tools']
         include:
           - runner: macos-latest
             gambit-version: ''
             shared-mode: '--enable-shared'
+            aot-tools: ''
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux dependencies
@@ -54,7 +56,7 @@ jobs:
             echo "PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:$(brew --prefix zlib)/lib/pkgconfig"
           } >> "$GITHUB_ENV"
       - name: Configure Gerbil
-        run: ./configure --prefix="$GERBIL_CI_PREFIX" ${{ matrix.gambit-version }} ${{ matrix.shared-mode }}
+        run: ./configure --prefix="$GERBIL_CI_PREFIX" ${{ matrix.gambit-version }} ${{ matrix.shared-mode }} ${{ matrix.aot-tools }}
       - name: Create Gerbil version file
         run: |
           echo "(def (gerbil-version-string) \"git-$(git rev-parse --short=8 HEAD)\")" > src/gerbil/runtime/version.ss
@@ -83,6 +85,16 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$GERBIL_CI_PREFIX/bin:$PATH"
+          if [[ "${{ matrix.aot-tools }}" == "--enable-aot-tools" ]] || { [[ -z "${{ matrix.aot-tools }}" ]] && [[ "$RUNNER_OS" == macOS ]]; }; then
+            for tool in gxpkg gxtags gxtest gxdoc gxensemble gxrun gxhttpd; do
+              test -x "$GERBIL_CI_PREFIX/bin/$tool"
+              test ! -L "$GERBIL_CI_PREFIX/bin/$tool"
+            done
+          else
+            for tool in gxpkg gxtags gxtest gxdoc gxensemble gxrun gxhttpd; do
+              test -L "$GERBIL_CI_PREFIX/bin/$tool"
+            done
+          fi
           if [[ "$RUNNER_OS" == macOS ]]; then
             # Leave room for Unix domain socket filenames within Darwin's sun_path limit,
             # using canonical /private/tmp so path-normalize matches TMPDIR.
