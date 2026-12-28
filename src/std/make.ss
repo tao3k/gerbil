@@ -707,6 +707,10 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     (def source-q [])
     (def leaf-native-q [])
     (def pending-coordinators (length buildspec))
+    (def ready-coordinators 0)
+    (def remaining-deps (make-hash-table-eq))
+    (def dependents (make-hash-table-eq))
+    (def completed-ids (make-hash-table-eq))
     (def active-workers 0)
     ;; bytes for all running tasks together, or #f for no limit; set after discovery
     (def memory-limit #f)
@@ -723,15 +727,21 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     (def failure #f)
     (def (failed?) (with-lock failure-mx (lambda () failure)))
     (def (complete! id)
-      (when (with-lock failure-mx
+      (with-lock failure-mx
+        (lambda ()
+          (when (not failure)
+            (with-lock sched-mx
               (lambda ()
-                (and (not failure)
-                     (begin
-                       (completion-post! (hash-ref completions id) 'done)
-                       #t))))
-        ;; Let newly unblocked dependent coordinators enqueue high-priority
-        ;; tasks before workers fall back to lower-priority work.
-        (thread-yield!)))
+                (unless (hash-key? completed-ids id)
+                  (hash-put! completed-ids id #t)
+                  (for-each
+                    (lambda (dep-spec)
+                      (let (rem (fx1- (hash-ref remaining-deps dep-spec 1)))
+                        (hash-put! remaining-deps dep-spec rem)
+                        (when (fxzero? rem)
+                          (set! ready-coordinators (fx1+ ready-coordinators)))))
+                    (hash-ref dependents id [])))))
+            (completion-post! (hash-ref completions id) 'done)))))
     (def (fail-build! exn)
       (when (with-lock failure-mx
               (lambda ()
@@ -769,13 +779,18 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
             (unless sched-cancelled?
               (set! source-q (insert-ordered source-q task source-task>?)))
             (set! pending-coordinators (fx1- pending-coordinators))
+            (when (fx> ready-coordinators 0)
+              (set! ready-coordinators (fx1- ready-coordinators)))
             (condition-variable-broadcast! sched-cv)))))
 
     (def (coordinator-done!)
       (with-lock sched-mx
         (lambda ()
           (set! pending-coordinators (fx1- pending-coordinators))
-          (when (and (fxzero? pending-coordinators) (fxzero? active-workers))
+          (when (fx> ready-coordinators 0)
+            (set! ready-coordinators (fx1- ready-coordinators)))
+          (when (or (fxzero? ready-coordinators)
+                    (and (fxzero? pending-coordinators) (fxzero? active-workers)))
             (condition-variable-broadcast! sched-cv)))))
 
     (def (schedule-native-jobs! id srcpath stem provider? jobs)
@@ -849,6 +864,12 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
          (sched-cancelled?
           (mutex-unlock! sched-mx)
           #f)
+         ((fx> ready-coordinators 0)
+          ;; Wait until all unblocked coordinators have either enqueued
+          ;; their tasks in priority order or completed up-to-date modules.
+          (mutex-unlock! sched-mx sched-cv)
+          (mutex-lock! sched-mx)
+          (loop))
          ((take-task!)
           => (lambda (task)
                (mutex-unlock! sched-mx)
@@ -1058,7 +1079,23 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
           (hash-put! completions id (make-completion `(build ,id)))))
       (set! priorities
         (compute-module-priorities (map module-id buildspec)
-          (lambda (id) (hash-ref imports-by-id id [])))))
+          (lambda (id) (hash-ref imports-by-id id []))))
+      (for (spec buildspec)
+        (let* ((id (module-id spec))
+               (seen (make-hash-table-eq))
+               (count 0))
+          (for-each
+            (lambda (dep)
+              (when (and (not (eq? dep id))
+                         (hash-key? completions dep)
+                         (not (hash-key? seen dep)))
+                (hash-put! seen dep #t)
+                (set! count (fx1+ count))
+                (hash-put! dependents dep (cons spec (hash-ref dependents dep [])))))
+            (hash-ref imports-by-id id []))
+          (hash-put! remaining-deps spec count)
+          (when (fxzero? count)
+            (set! ready-coordinators (fx1+ ready-coordinators))))))
 
     ;; spawn a thread for each spec (highest critical-path priority first) that
     ;; waits for dependency completions and pushes to the scheduler if necessary.
@@ -1088,9 +1125,6 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
         (if memory-limit
           (message "... memory for jobs: " (quotient memory-limit (* 1024 1024)) " MB")
           (message "... memory for jobs: no limit")))
-      ;; Give immediately-ready coordinators a turn to populate source-q
-      ;; before workers begin popping tasks.
-      (thread-yield!)
       (let (workers (map (lambda (i) (spawn/name `(worker ,i) build-worker))
                          (iota build-worker-count)))
         ;; No thread termination: every waiter is released and every worker reaped.

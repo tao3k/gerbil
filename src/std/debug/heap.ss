@@ -90,14 +90,18 @@
 (def (get-still1 (countf : :procedure)
                  (getf : :procedure))
   => (:- :vector)
-  (let (count (countf))
-    (if (fx> count 0)
-      (let* ((vec   (make-vector (fx1+ count))) ; + room for the vector itself
-             (count (getf vec)))
-        (when (fx< count (vector-length vec))
-          (vector-shrink! vec count))
-        vec)
-      '#())))
+  (let loop ()
+    (let (count (countf))
+      (if (fx> count 0)
+        (let* ((cap (fx+ count 16))
+               (vec (make-vector cap))
+               (got (getf vec)))
+          (if (fx< got cap)
+            (begin
+              (vector-shrink! vec got)
+              vec)
+            (loop)))
+        '#()))))
 
 ;;; heap walking
 (def (walk-heap! walk: (walk :? :procedure := #f)
@@ -379,6 +383,9 @@
 // these are defined in gambit/lib/mem.c
 #define ___PSTATE_MEM(var) ___ps->mem.var
 #define still_objs ___PSTATE_MEM(still_objs_)
+#ifdef ___STILL_YOUNG_CLEAN
+#define young_still_objs ___PSTATE_MEM(young_still_objs_)
+#endif
 #define ___STILL_LINK_OFS 0
 #define ___STILL_REFCOUNT_OFS 1
 #define ___STILL_BODY_OFS 6
@@ -397,69 +404,76 @@ static ___SCMOBJ debug_still_object (___WORD *base)
             subtype == ___sFLONUM ? ___tFLONUM : ___tSUBTYPED;
   return ___TAG(base + ___STILL_HAND_OFS - ___REFERENCE_TO_BODY, tag);
 }
+
+static int count_still_list (___WORD head, int refcounted_only)
+{
+  int count = 0;
+  ___WORD *base = ___CAST(___WORD*, head);
+  while (base != 0)
+  {
+    if (!refcounted_only || base[___STILL_REFCOUNT_OFS])
+      count++;
+    base = ___CAST(___WORD*, base[___STILL_LINK_OFS]);
+  }
+  return count;
+}
+
+static int collect_still_list (___processor_state ___ps, ___WORD head, ___SCMOBJ vec, int count, int max, int refcounted_only)
+{
+  ___WORD *base = ___CAST(___WORD*, head);
+  while (base != 0 && count < max)
+  {
+    if (!refcounted_only || base[___STILL_REFCOUNT_OFS])
+    {
+      ___SCMOBJ next = debug_still_object(base);
+      ___VECTORSET(vec, ___FIX(count), next);
+      count++;
+    }
+    base = ___CAST(___WORD*, base[___STILL_LINK_OFS]);
+  }
+  return count;
+}
 END-C
 )
 
 (define count-still-objects
   (c-lambda () int #<<END-C
-int count = 0;
-___WORD *base = ___CAST(___WORD*,still_objs);
-while (base != 0)
-{
- count++;
- base = ___CAST(___WORD*,base[___STILL_LINK_OFS]);
-}
+int count = count_still_list(still_objs, 0);
+#ifdef ___STILL_YOUNG_CLEAN
+count += count_still_list(young_still_objs, 0);
+#endif
 ___return(count);
 END-C
 ))
 
 (define count-still-objects/refcount
   (c-lambda () int #<<END-C
-int count = 0;
-___WORD *base = ___CAST(___WORD*,still_objs);
-while (base != 0)
-{
- if (base[___STILL_REFCOUNT_OFS])
-  {
-   count++;
-  }
- base = ___CAST(___WORD*,base[___STILL_LINK_OFS]);
-}
+int count = count_still_list(still_objs, 1);
+#ifdef ___STILL_YOUNG_CLEAN
+count += count_still_list(young_still_objs, 1);
+#endif
 ___return(count);
 END-C
 ))
 
 (define get-still-objects
   (c-lambda (scheme-object) int #<<END-C
-int count = 0;
 int max = ___INT(___VECTORLENGTH(___arg1));
-___WORD *base = ___CAST(___WORD*,still_objs);
-while (base != 0 && count < max)
-{
- ___SCMOBJ next = debug_still_object(base);
- ___VECTORSET(___arg1, ___FIX(count), next);
- count++;
- base = ___CAST(___WORD*,base[___STILL_LINK_OFS]);
-}
+int count = collect_still_list(___ps, still_objs, ___arg1, 0, max, 0);
+#ifdef ___STILL_YOUNG_CLEAN
+count = collect_still_list(___ps, young_still_objs, ___arg1, count, max, 0);
+#endif
 ___return(count);
 END-C
 ))
 
 (define get-still-objects/refcount
   (c-lambda (scheme-object) int #<<END-C
-int count = 0;
 int max = ___INT(___VECTORLENGTH(___arg1));
-___WORD *base = ___CAST(___WORD*,still_objs);
-while (base != 0 && count < max)
-{
- if (base[___STILL_REFCOUNT_OFS])
-  {
-   ___SCMOBJ next = debug_still_object(base);
-   ___VECTORSET(___arg1, ___FIX(count), next);
-    count++;
-  }
- base = ___CAST(___WORD*,base[___STILL_LINK_OFS]);
-}
+int count = collect_still_list(___ps, still_objs, ___arg1, 0, max, 1);
+#ifdef ___STILL_YOUNG_CLEAN
+count = collect_still_list(___ps, young_still_objs, ___arg1, count, max, 1);
+#endif
 ___return(count);
 END-C
 ))

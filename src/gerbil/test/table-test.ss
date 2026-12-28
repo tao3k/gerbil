@@ -362,4 +362,35 @@
         (hash-put! hs0 "alpha" 1)
         (hash-put! hs8 "beta" 2)
         (check (hash-ref hs0 (string-copy "alpha") #f) => 1)
-        (check (hash-ref hs8 (string-copy "beta") #f) => 2)))))
+        (check (hash-ref hs8 (string-copy "beta") #f) => 2)))
+    (test-case "concurrent locked raw-table and gc-table contention and exception release"
+      (let* ((tab (make-raw-table/lock 16 equal?-hash equal?))
+             (gct (make-gc-table/lock 16))
+             (n-threads 8)
+             (iters 5000)
+             (threads
+              (let lp ((tid 0) (acc '()))
+                (if (fx= tid n-threads)
+                  acc
+                  (lp (fx1+ tid)
+                      (cons
+                       (spawn
+                        (lambda ()
+                          (let lp2 ((i 0))
+                            (when (fx< i iters)
+                              (let ((k (fxmodulo i 64)))
+                                (raw-table-set!/lock tab k (fx+ tid i))
+                                (raw-table-ref/lock tab k #f)
+                                (gc-table-set/lock! gct k (fx+ tid i))
+                                (gc-table-ref/lock gct k #f))
+                              (lp2 (fx1+ i))))))
+                       acc))))))
+        (for-each thread-join! threads)
+        (check (raw-table-length/lock tab) => 64)
+        (check (gc-table-length/lock gct) => 64)
+        ;; Verify inline lock is released if the critical section raises.
+        (check-exception
+         (raw-table-update!/lock tab 'boom (lambda (_) (error "boom")) 0)
+         error?)
+        (raw-table-set!/lock tab 'after-error 123)
+        (check (raw-table-ref/lock tab 'after-error #f) => 123)))))

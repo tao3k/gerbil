@@ -25,32 +25,42 @@ namespace: #f
    (begin-annotation (@inline proc) 'inline-rules)))
 
 ;;; low level locks
+;; Single-slot owner CAS lock: slot 0 holds #f when unlocked or the owning
+;; thread when locked, avoiding any torn (locked, #f) window between flag and
+;; owner updates under multi-core SMP.
 (defrules __make-inline-lock ()
-  ((_) (vector 0 #f)))
+  ((_) (vector #f)))
 
 (defrules __lock-inline! ()
   ((_ mx max-spin)
-   (let ()
-     (declare (not interrupts-enabled))
+   (let ((self (macro-current-thread)))
      (let again ((spin 0))
-       (cond
-        ((##fx= (##vector-cas! mx 0 1 0) 0)
-         (##vector-set! mx 1 (current-thread)))
-        ((< spin max-spin)
-         (cond-expand
-           ((not gerbil-smp)
-            (##thread-yield!)))
-         (again (+ spin 1)))
-        (else
-         (let (owner (##vector-ref mx 1))
+       (let ((owner (let ()
+                      (declare (not interrupts-enabled))
+                      (##vector-cas! mx 0 self #f))))
+         (cond
+          ((not owner)
+           #!void)
+          ((< spin max-spin)
+           (cond-expand
+             ((not gerbil-smp)
+              (##thread-yield!)))
+           (again (+ spin 1)))
+          (else
            (cond
-            ((eq? owner (macro-current-thread))
+            ((eq? owner self)
              (##thread-deadlock-action!))
-            ((not (macro-thread-end-condvar owner))
+            ((and (thread? owner)
+                  (not (macro-thread-end-condvar owner))
+                  (eq? (##vector-ref mx 0) owner))
              (##thread-deadlock-action!))
             (else
-             (##thread-yield!)
-             (again 0)))))))))
+             (let ()
+               ;; Always poll for GC/VM safepoints while waiting unlocked so a
+               ;; lock holder parked at a STW GC barrier can never deadlock.
+               (declare (interrupts-enabled))
+               (##thread-yield!)
+               (again 0))))))))))
   ((_ mx)
    (__lock-inline! mx 10)))
 
@@ -58,14 +68,19 @@ namespace: #f
   ((_ mx)
    (let ()
      (declare (not interrupts-enabled))
-     (##vector-set! mx 1 #f)
-     (##vector-cas! mx 0 0 1))))
+     (##vector-cas! mx 0 #f (macro-current-thread)))))
 
 (defrule (__do-inline-lock! lock expr)
-  (begin
+  (let ((handler (##current-exception-handler)))
     (__lock-inline! lock)
-    (begin0 expr
-      (__unlock-inline! lock))))
+    (##with-exception-handler
+     (lambda (e)
+       (__unlock-inline! lock)
+       (##with-exception-handler handler (lambda () (handler e)))
+       (##thread-end-with-uncaught-exception! e))
+     (lambda ()
+       (begin0 expr
+         (__unlock-inline! lock))))))
 
 ;;;
 

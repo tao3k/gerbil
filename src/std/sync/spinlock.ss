@@ -13,41 +13,46 @@
 
 (defmethod {:init! SpinLock}
   (lambda (self (max-spin 10 : :fixnum))
-    (set! self.lk (vector 0 #f))
+    (set! self.lk (vector #f))
     (set! self.max max-spin)))
 
 (definline (spin-lock! (lock : SpinLock))
-  (let ((lk lock.lk) (max-spin lock.max))
-    (declare (not interrupts-enabled))
+  (let ((lk lock.lk) (max-spin lock.max) (self (current-thread)))
     (let again ((spin 0))
-      (cond
-       ((##fx= (##vector-cas! lk 0 1 0) 0)
-        (##vector-set! lk 1 (current-thread)))
-       ((##fx< spin max-spin)
-        (cond-expand
-          ((not gerbil-smp)
-           (##thread-yield!)))
-        (again (##fx+ spin 1)))
-       (else
-        (__check-spin-deadlock! lk)
-        (##thread-yield!)
-        (again 0))))))
+      (let ((owner (let ()
+                     (declare (not interrupts-enabled))
+                     (##vector-cas! lk 0 self #f))))
+        (cond
+         ((not owner)
+          #!void)
+         ((##fx< spin max-spin)
+          (cond-expand
+            ((not gerbil-smp)
+             (##thread-yield!)))
+          (again (##fx+ spin 1)))
+         (else
+          (let ()
+            ;; Always poll for GC/VM safepoints while waiting unlocked so a
+            ;; lock holder parked at a STW GC barrier can never deadlock.
+            (declare (interrupts-enabled))
+            (__check-spin-deadlock! lk owner self)
+            (##thread-yield!)
+            (again 0))))))))
 
-(def (__check-spin-deadlock! lk)
+(def (__check-spin-deadlock! lk owner self)
   (declare (not interrupts-enabled))
-  (let (owner (##vector-ref lk 1))
-    (when (thread? owner)
-      (cond
-       ((eq? owner (current-thread))
-        (##thread-deadlock-action!))
-       ((thread-dead? owner)
-        (##thread-abandoned-mutex-action!))))))
+  (when (thread? owner)
+    (cond
+     ((eq? owner self)
+      (##thread-deadlock-action!))
+     ((and (thread-dead? owner)
+           (eq? (##vector-ref lk 0) owner))
+      (##thread-abandoned-mutex-action!)))))
 
 (definline (spin-unlock! (lock : SpinLock))
   (let (lk lock.lk)
     (declare (not interrupts-enabled))
-    (##vector-set! lk 1 #f)
-    (##vector-cas! lk 0 0 1)))
+    (##vector-cas! lk 0 #f (current-thread))))
 
 (defrules do-with-spin-lock ()
   ((_ lock-expr ~ klass body rest ...)

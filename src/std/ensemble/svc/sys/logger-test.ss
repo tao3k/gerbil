@@ -206,9 +206,19 @@
                     (check-exception (client.remove-sink! sink:/system/log/rotate) actor-error?)
                     ;; A missing log is recoverable. Replace its parent directory
                     ;; with a file so the required sink cannot reopen the log.
+                    ;; Retry if a background log record recreates log-dir mid-swap.
                     (let (log-dir (path-expand "log" dir))
-                      (rename-file log-dir (path-expand "old-log" dir))
-                      (call-with-output-file log-dir (cut display "file" <>)))
+                      (let loop ((attempt 0))
+                        (when (file-exists? log-dir)
+                          (rename-file log-dir
+                                       (path-expand (string-append "old-log-" (number->string attempt)) dir)))
+                        (with-catch
+                         (lambda (e)
+                           (if (< attempt 5)
+                             (loop (+ attempt 1))
+                             (raise e)))
+                         (lambda ()
+                           (call-with-output-file log-dir (cut display "file" <>))))))
                     (test-log.info "fail rotation")
                     (check (channel-get alerts 5 'timeout) ? exception?)
                     (check (LoggerStatus-state (client.status)) => 'failed)

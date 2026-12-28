@@ -261,4 +261,42 @@
                   [(u8vector) (f64vector) (vector) "a"])
              => [#t #t #f #f])
       (check (weak? (make-will (list 1) void)) => #t)
-      (check (weak? (list 1)) => #f))))
+      (check (weak? (list 1)) => #f))
+
+    (test-case "concurrent shadow-class lookup and creation under thread termination"
+      (let* ((make-fresh-type
+              (lambda (i)
+                (##structure ##type-type
+                             (gensym 'shadow-race)
+                             (string->symbol (string-append "shadow-race-" (number->string i)))
+                             0 #f '#(val 0 #f))))
+             (types (let lp ((i 0) (acc '()))
+                      (if (fx= i 16) acc (lp (fx1+ i) (cons (make-fresh-type i) acc)))))
+             (objs (map (lambda (t) (##structure t 42)) types))
+             (victims
+              (let lp ((i 0) (acc '()))
+                (if (fx= i 4)
+                  acc
+                  (lp (fx1+ i)
+                      (cons (spawn (lambda ()
+                                     (let loop ()
+                                       (for-each class-of objs)
+                                       (loop))))
+                            acc))))))
+        (thread-sleep! 0.01)
+        (for-each thread-terminate! victims)
+        (for-each (lambda (t) (with-catch void (cut thread-join! t))) victims)
+        (let* ((workers
+                (let lp ((tid 0) (acc '()))
+                  (if (fx= tid 8)
+                    acc
+                    (lp (fx1+ tid)
+                        (cons (spawn (lambda ()
+                                       (map class-of objs)))
+                              acc)))))
+               (results (map thread-join! workers))
+               (canonical (car results)))
+          (check (length canonical) => 16)
+          (for-each (lambda (r)
+                      (check (equal? r canonical) => #t))
+                    (cdr results)))))))

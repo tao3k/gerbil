@@ -47,7 +47,7 @@
   (lambda (self (cfg : DynamicConfig))
     (set! self.cfg cfg)
     (set! self.root (path-expand cfg.root))
-    (set! self.cache (make-hash-table-string))
+    (set! self.cache (make-hash-table-string lock: (make-mutex 'mux-cache)))
     (set! self.cache-ttl (inexact cfg.cache-ttl))
     (set! self.cache-max-size cfg.cache-max-size)
     (set! self.handlers (make-hash-table-string))
@@ -88,7 +88,7 @@
   (lambda (self req)
     ;; flush the cache if it gets too big
     (when (fx> (hash-length self.cache) self.cache-max-size)
-      (set! self.cache (make-hash-table-string)))
+      (hash-clear! self.cache))
     (: (cond
         ((hash-get self.cache req.url.path)
          => (lambda (cache-entry)
