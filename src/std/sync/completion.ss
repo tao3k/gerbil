@@ -1,11 +1,14 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
-;;; asynchronous completions
-(import :std/error)
+;;; asynchronous completions (native SRFI-230 lock-free state machine +
+;;; kernel-native owned-mutex wakeup, preserving upstream slot layout)
+(import :std/error
+        ./atomic
+        ./mutex-guard)
 (export Completion
         Completion?
         (rename: make-Completion make-completion)
-        (rename: Completion-ready? completion-ready?)
+        completion-ready?
         completion-wait!
         completion-post!
         completion-try-post!
@@ -14,71 +17,122 @@
         completion-try-error!
         with-completion-error)
 
-(defstruct Completion ((mx :- :mutex)
-                       (cv :- :condvar)
-                       ready? val exn)
+;; State encoding in `state` (AtomicFxBox):
+;;   0 = pending
+;;   1 = publishing (single winner writing val/exn/ready? under mx)
+;;   2 = ready with value
+;;   3 = ready with exception
+(def %COMPL-PENDING    0)
+(def %COMPL-PUBLISHING 1)
+(def %COMPL-VALUE      2)
+(def %COMPL-ERROR      3)
+
+;; Preserves upstream slots (mx cv ready? val exn) so callers like
+;; :std/ensemble/host/supervisor can perform timed/cancellable waits on mx/cv,
+;; while `state` enables wait-free `completion-ready?` and lock-free fast-path
+;; `completion-wait!`.
+(defstruct Completion
+  ((mx    :- :mutex)
+   (cv    :- :condvar)
+   ready?
+   val
+   exn
+   (state :- AtomicFxBox))
   final: #t
   constructor: :init!
   print: (ready?))
 
 (defmethod {:init! Completion}
-  (lambda (self (name 'completion)) ;; name is for debugging
+  (lambda (self (name 'completion))
     (set! self.mx (make-mutex name))
-    (set! self.cv (make-condition-variable name))))
+    (set! self.cv (make-condition-variable name))
+    (set! self.ready? #f)
+    (set! self.val #f)
+    (set! self.exn #f)
+    (set! self.state (make-atomic-fxbox %COMPL-PENDING))))
 
-(defrule (completion-reset! c)
-  (begin
-    (set! (Completion-ready? c) #f)
-    (set! (Completion-val c) #f)
-    (set! (Completion-exn c) #f)))
+(def (completion-ready? (c : Completion))
+  => :boolean
+  (fx>= (atomic-fxbox-ref c.state 'acquire) %COMPL-VALUE))
+
+(def (completion-reset! (c : Completion))
+  => :void
+  (with-deferred-mutex c.mx
+    (set! c.ready? #f)
+    (set! c.val #f)
+    (set! c.exn #f)
+    (atomic-fxbox-set! c.state %COMPL-PENDING 'release))
+  (void))
+
+(def (%completion-deliver (c :- Completion) (st :- :fixnum))
+  (if (fx= st %COMPL-ERROR)
+    (raise c.exn)
+    c.val))
 
 (def (completion-wait! (c : Completion))
-  (let lp ()
-    (mutex-lock! c.mx)
-    (if c.ready?
-      (begin
-        (mutex-unlock! c.mx)
-        (cond
-         (c.exn => raise)
-         (else c.val)))
-      (begin
-        (mutex-unlock! c.mx c.cv)
-        (lp)))))
+  ;; Fast path: already completed — single acquire load, zero mutex contention.
+  (let ((st (atomic-fxbox-ref c.state 'acquire)))
+    (if (fx>= st %COMPL-VALUE)
+      (%completion-deliver c st)
+      ;; Bounded SMP spin for short completions (including publishing window).
+      (let spin ((n (cond-expand
+                      (gerbil-smp (if (fx> (##current-vm-processor-count) 1) 32 0))
+                      (else 0))))
+        (let ((st (atomic-fxbox-ref c.state 'acquire)))
+          (cond
+           ((fx>= st %COMPL-VALUE)
+            (%completion-deliver c st))
+           ((fx> n 0)
+            (atomic-pause!)
+            (spin (fx- n 1)))
+           (else
+            (with-owned-mutex-wait c.mx
+              (let loop ()
+                (let ((st (atomic-fxbox-ref c.state 'acquire)))
+                  (if (fx>= st %COMPL-VALUE)
+                    (%completion-deliver c st)
+                    (begin
+                      (%cv-wait-relock! c.mx c.cv)
+                      (loop)))))))))))))
 
-(defrule (do-completion-post! compl val set-e already-ready posted)
-  (using (c compl :- Completion)
-    (mutex-lock! c.mx)
-    (if c.ready?
+(def (%completion-publish! (c :- Completion) val error?)
+  => :boolean
+  (let ((prev (atomic-fxbox-compare-and-swap!
+               c.state %COMPL-PENDING %COMPL-PUBLISHING 'acquire-release)))
+    (if (not (fx= prev %COMPL-PENDING))
+      #f
       (begin
-        (mutex-unlock! c.mx)
-        already-ready)
-      (begin
-        (set-e c val)
-        (set! c.ready? #t)
-        (mutex-unlock! c.mx)
-        (condition-variable-broadcast! c.cv)
-        posted))))
+        (with-deferred-mutex c.mx
+          (if error?
+            (set! c.exn val)
+            (set! c.val val))
+          (set! c.ready? #t)
+          (atomic-fxbox-set! c.state
+                             (if error? %COMPL-ERROR %COMPL-VALUE)
+                             'sequentially-consistent)
+          (%cv-broadcast! c.cv))
+        #t))))
 
 (def (completion-post! (compl : Completion) val)
-  (do-completion-post! compl val &Completion-val-set!
-    (raise-context-error completion-post! "Completion has already been posted" compl)
-    (void)))
+  (unless (%completion-publish! compl val #f)
+    (raise-context-error completion-post! "Completion has already been posted" compl))
+  (void))
 
 (def (completion-error! (compl : Completion) exn)
-  (do-completion-post! compl exn &Completion-exn-set!
-    (raise-context-error completion-error! "Completion has already been posted" compl)
-    (void)))
+  (unless (%completion-publish! compl exn #t)
+    (raise-context-error completion-error! "Completion has already been posted" compl))
+  (void))
 
 ;; Competing terminal outcomes share one completion without a check/post race.
 (def (completion-try-post! (compl : Completion)
                            (val   : :t))
   => :boolean
-  (do-completion-post! compl val &Completion-val-set! #f #t))
+  (%completion-publish! compl val #f))
 
 (def (completion-try-error! (compl : Completion)
                             (exn   : :t))
   => :boolean
-  (do-completion-post! compl exn &Completion-exn-set! #f #t))
+  (%completion-publish! compl exn #t))
 
 (defrules with-completion-error ()
   ((_ compl expr rest ...)

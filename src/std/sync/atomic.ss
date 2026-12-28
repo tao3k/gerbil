@@ -49,7 +49,8 @@
   atomic-pair-swap!
   atomic-pair-compare-and-swap!
   atomic-fence
-  atomic-fence!)
+  atomic-fence!
+  atomic-pause!)
 
 (extern namespace: #f
   ##atomic-fence
@@ -155,12 +156,35 @@
 ;;; Memory fence
 ;;;----------------------------------------------------------------------------
 
-(def (atomic-fence (mo 'sequentially-consistent))
+(def (atomic-fence (mo : :symbol := 'sequentially-consistent))
   => :void
   (##atomic-fence (order->code mo 'atomic-fence))
   (void))
 
 (def atomic-fence! atomic-fence)
+
+;; Architecture-appropriate hardware spin-wait hint (ARM64 yield/isb, x86 pause).
+;; Checks compiled vs interpreted once at load time so source-interpreted
+;; bootstrap (`build.sh stdlib`) never evaluates `##c-code`, while compiled
+;; `.o1` modules execute inline `___CPU_RELAX()`.
+(cond-expand
+  (gerbil-smp
+   (extern %atomic-pause!)
+   (begin-foreign
+     (namespace ("std/sync/atomic#" %atomic-pause! %compiled?))
+     (define %compiled? (##not (##interp-procedure? (lambda () #f))))
+     (define (%atomic-pause!)
+       (declare (not interrupts-enabled))
+       (if %compiled?
+         (##c-code "___CPU_RELAX(); ___RESULT = ___VOID;")
+         (##void))))
+   (def (atomic-pause!)
+     => :void
+     (%atomic-pause!)))
+  (else
+   (def (atomic-pause!)
+     => :void
+     (void))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Atomic flags
@@ -174,11 +198,11 @@
   => AtomicFlag
   (make-PaddedAtomicFlag 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0))
 
-(def (atomic-flag-test-and-set! (flag : AtomicFlag) (mo 'sequentially-consistent))
+(def (atomic-flag-test-and-set! (flag : AtomicFlag) (mo : :symbol := 'sequentially-consistent))
   => (:- :boolean)
   (##atomic-flag-test-and-set! flag (order->code mo 'atomic-flag-test-and-set!)))
 
-(def (atomic-flag-clear! (flag : AtomicFlag) (mo 'sequentially-consistent))
+(def (atomic-flag-clear! (flag : AtomicFlag) (mo : :symbol := 'sequentially-consistent))
   => :void
   (##atomic-flag-clear! flag (order->code mo 'atomic-flag-clear!))
   (void))
@@ -195,19 +219,19 @@
   => AtomicBox
   (make-PaddedAtomicBox obj 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0))
 
-(def (atomic-box-ref (box : AtomicBox) (mo 'sequentially-consistent))
+(def (atomic-box-ref (box : AtomicBox) (mo : :symbol := 'sequentially-consistent))
   (##atomic-box-ref box (order->code mo 'atomic-box-ref)))
 
-(def (atomic-box-set! (box : AtomicBox) obj (mo 'sequentially-consistent))
+(def (atomic-box-set! (box : AtomicBox) obj (mo : :symbol := 'sequentially-consistent))
   => :void
   (##atomic-box-set! box obj (order->code mo 'atomic-box-set!))
   (void))
 
-(def (atomic-box-swap! (box : AtomicBox) obj (mo 'sequentially-consistent))
+(def (atomic-box-swap! (box : AtomicBox) obj (mo : :symbol := 'sequentially-consistent))
   (##atomic-box-swap! box obj (order->code mo 'atomic-box-swap!)))
 
 (def (atomic-box-compare-and-swap! (box : AtomicBox) expected desired
-                                   (mo 'sequentially-consistent))
+                                   (mo : :symbol := 'sequentially-consistent))
   (##atomic-box-compare-and-swap!
    box expected desired (order->code mo 'atomic-box-compare-and-swap!)))
 
@@ -223,51 +247,51 @@
   => AtomicFxBox
   (make-PaddedAtomicFxBox fx 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0))
 
-(def (atomic-fxbox-ref (fxbox : AtomicFxBox) (mo 'sequentially-consistent))
+(def (atomic-fxbox-ref (fxbox : AtomicFxBox) (mo : :symbol := 'sequentially-consistent))
   => (:- :fixnum)
   (##atomic-box-ref fxbox (order->code mo 'atomic-fxbox-ref)))
 
 (def (atomic-fxbox-set! (fxbox : AtomicFxBox) (fx : :fixnum)
-                        (mo 'sequentially-consistent))
+                        (mo : :symbol := 'sequentially-consistent))
   => :void
   (##atomic-fxbox-set! fxbox fx (order->code mo 'atomic-fxbox-set!))
   (void))
 
 (def (atomic-fxbox-swap! (fxbox : AtomicFxBox) (fx : :fixnum)
-                         (mo 'sequentially-consistent))
+                         (mo : :symbol := 'sequentially-consistent))
   => (:- :fixnum)
   (##atomic-fxbox-swap! fxbox fx (order->code mo 'atomic-fxbox-swap!)))
 
 (def (atomic-fxbox-compare-and-swap! (fxbox : AtomicFxBox)
                                      (expected : :fixnum)
                                      (desired : :fixnum)
-                                     (mo 'sequentially-consistent))
+                                     (mo : :symbol := 'sequentially-consistent))
   => (:- :fixnum)
   (##atomic-fxbox-compare-and-swap!
    fxbox expected desired (order->code mo 'atomic-fxbox-compare-and-swap!)))
 
 (def (atomic-fxbox+/fetch! (fxbox : AtomicFxBox) (delta : :fixnum)
-                           (mo 'sequentially-consistent))
+                           (mo : :symbol := 'sequentially-consistent))
   => (:- :fixnum)
   (##atomic-fxbox+/fetch! fxbox delta (order->code mo 'atomic-fxbox+/fetch!)))
 
 (def (atomic-fxbox-/fetch! (fxbox : AtomicFxBox) (delta : :fixnum)
-                           (mo 'sequentially-consistent))
+                           (mo : :symbol := 'sequentially-consistent))
   => (:- :fixnum)
   (##atomic-fxbox-/fetch! fxbox delta (order->code mo 'atomic-fxbox-/fetch!)))
 
 (def (atomic-fxbox-and/fetch! (fxbox : AtomicFxBox) (mask : :fixnum)
-                              (mo 'sequentially-consistent))
+                              (mo : :symbol := 'sequentially-consistent))
   => (:- :fixnum)
   (##atomic-fxbox-and/fetch! fxbox mask (order->code mo 'atomic-fxbox-and/fetch!)))
 
 (def (atomic-fxbox-ior/fetch! (fxbox : AtomicFxBox) (mask : :fixnum)
-                              (mo 'sequentially-consistent))
+                              (mo : :symbol := 'sequentially-consistent))
   => (:- :fixnum)
   (##atomic-fxbox-ior/fetch! fxbox mask (order->code mo 'atomic-fxbox-ior/fetch!)))
 
 (def (atomic-fxbox-xor/fetch! (fxbox : AtomicFxBox) (mask : :fixnum)
-                              (mo 'sequentially-consistent))
+                              (mo : :symbol := 'sequentially-consistent))
   => (:- :fixnum)
   (##atomic-fxbox-xor/fetch! fxbox mask (order->code mo 'atomic-fxbox-xor/fetch!)))
 
@@ -290,17 +314,17 @@
   => AtomicPair
   (make-PaddedAtomicPair (##cons a b) 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0))
 
-(def (atomic-pair-ref (ap : AtomicPair) (mo 'sequentially-consistent))
+(def (atomic-pair-ref (ap : AtomicPair) (mo : :symbol := 'sequentially-consistent))
   => (Values :t :t)
   (let ((cell (##atomic-pair-ref ap (order->code mo 'atomic-pair-ref))))
     (values (##car cell) (##cdr cell))))
 
-(def (atomic-pair-set! (ap : AtomicPair) a b (mo 'sequentially-consistent))
+(def (atomic-pair-set! (ap : AtomicPair) a b (mo : :symbol := 'sequentially-consistent))
   => :void
   (##atomic-box-set! ap (##cons a b) (order->code mo 'atomic-pair-set!))
   (void))
 
-(def (atomic-pair-swap! (ap : AtomicPair) a b (mo 'sequentially-consistent))
+(def (atomic-pair-swap! (ap : AtomicPair) a b (mo : :symbol := 'sequentially-consistent))
   => (Values :t :t)
   (let* ((code (order->code mo 'atomic-pair-swap!))
          (swap-code (cond ((fx= code 0) 1) ; relaxed -> acquire before car/cdr
@@ -310,7 +334,7 @@
     (values (##car old) (##cdr old))))
 
 (def (atomic-pair-compare-and-swap! (ap : AtomicPair) exp-a exp-b new-a new-b
-                                    (mo 'sequentially-consistent))
+                                    (mo : :symbol := 'sequentially-consistent))
   => (Values :t :t)
   (let* ((code (order->code mo 'atomic-pair-compare-and-swap!))
          (cur (##atomic-pair-ref ap code)))

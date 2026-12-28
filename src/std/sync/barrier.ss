@@ -1,7 +1,9 @@
 ;;; -*- Gerbil -*-
 ;;; © vyzo
-;;; thread barriers
-(import :std/error)
+;;; thread barriers (native SRFI-230 lock-free counter + lazy owned-mutex wakeup)
+(import :std/error
+        ./atomic
+        ./mutex-guard)
 (export Barrier? Barrier
         (rename: make-Barrier make-barrier)
         barrier-wait!
@@ -9,54 +11,77 @@
         barrier-error!
         with-barrier-error)
 
-(defstruct Barrier ((mx    :- :mutex)
-                    (cv    :- :condvar)
-                    (count :- :fixnum)
-                    (limit :- :fixnum)
-                    exn)
-  constructor: :init! final: #t )
+(defstruct Barrier
+  ((count   :- AtomicFxBox)
+   (limit   :- :fixnum)
+   (waiters :- AtomicFxBox)
+   (exn     :- AtomicBox)
+   (sync    :- AtomicBox))
+  constructor: :init!
+  final: #t)
 
 (defmethod {:init! Barrier}
   (lambda (self (limit :~ nonnegative-fixnum? :- :fixnum))
-    (set! self.mx (make-mutex 'barrier))
-    (set! self.cv (make-condition-variable 'barrier))
-    (set! self.count 0)
-    (set! self.limit limit)))
+    (set! self.count (make-atomic-fxbox 0))
+    (set! self.limit limit)
+    (set! self.waiters (make-atomic-fxbox 0))
+    (set! self.exn (make-atomic-box #f))
+    (set! self.sync (make-atomic-box #f))))
+
+(def (%barrier-ensure-sync! (b :- Barrier))
+  (let ((s (atomic-box-ref b.sync 'acquire)))
+    (if s
+      s
+      (let* ((cand (cons (make-mutex 'barrier) (make-condition-variable 'barrier)))
+             (prev (atomic-box-compare-and-swap! b.sync #f cand 'acquire-release)))
+        (if prev prev cand)))))
+
+(def (%barrier-wake! (b :- Barrier))
+  (when (fx> (atomic-fxbox-ref b.waiters 'sequentially-consistent) 0)
+    (let ((s (atomic-box-ref b.sync 'acquire)))
+      (when s
+        (let ((mx (car s))
+              (cv (cdr s)))
+          (with-deferred-mutex mx
+            (%cv-broadcast! cv)))))))
 
 (def (barrier-wait! (b : Barrier))
   => :void
-  (let loop ()
-    => :void
-    (mutex-lock! b.mx)
-    (cond
-     (b.exn
-      (mutex-unlock! b.mx)
-      (abort! (raise b.exn)))
-     ((fx< b.count b.limit)
-      (mutex-unlock! b.mx b.cv)
-      (loop))
-     (else
-      (mutex-unlock! b.mx)
-      (void)))))
+  ;; Fast path: check error or completion without touching mutexes.
+  (let ((e (atomic-box-ref b.exn 'acquire)))
+    (when e
+      (abort! (raise e))))
+  (if (fx>= (atomic-fxbox-ref b.count 'acquire) b.limit)
+    (void)
+    (let* ((s (%barrier-ensure-sync! b))
+           (mx (car s))
+           (cv (cdr s)))
+      (atomic-fxbox+/fetch! b.waiters 1 'sequentially-consistent)
+      (unwind-protect
+        (with-owned-mutex-wait mx
+          (let loop ()
+            (let ((e (atomic-box-ref b.exn 'acquire)))
+              (cond
+               (e
+                (abort! (raise e)))
+               ((fx< (atomic-fxbox-ref b.count 'acquire) b.limit)
+                (%cv-wait-relock! mx cv)
+                (loop))
+               (else
+                (void))))))
+        (atomic-fxbox-/fetch! b.waiters 1 'relaxed)))))
 
 (def (barrier-post! (b : Barrier))
   => :void
-  (mutex-lock! b.mx)
-  (let* ((count b.count)
-         (count+1 (fx+ count 1)))
-    (set! b.count count+1)
-    (unless (fx< count+1 b.limit)
-      (condition-variable-broadcast! b.cv))
-    (mutex-unlock! b.mx)
+  (let ((prev (atomic-fxbox+/fetch! b.count 1 'sequentially-consistent)))
+    (unless (fx< (fx+ prev 1) b.limit)
+      (%barrier-wake! b))
     (void)))
 
 (def (barrier-error! (b : Barrier) exn)
   => :void
-  (mutex-lock! b.mx)
-  (unless b.exn
-    (set! b.exn exn))
-  (condition-variable-broadcast! b.cv)
-  (mutex-unlock! b.mx)
+  (atomic-box-compare-and-swap! b.exn #f exn 'sequentially-consistent)
+  (%barrier-wake! b)
   (void))
 
 (defrules with-barrier-error ()
