@@ -143,7 +143,7 @@ prelude: :std/ensemble/server/lang
     (external-content "public" "/srv/site")))
 GERBIL
               )
-            (script "ssh" "printf '%s\\n' \"$@\" > \"$TRACE\"\necho \"$CONTACT\"\n")
+            (script "ssh" "case \"$*\" in *--passphrase-stdin*) cat >/dev/null ;; esac\nprintf '%s\\n' \"$@\" > \"$TRACE\"\necho \"$CONTACT\"\n")
             (script "rsync" "printf '%s\\n' \"$@\"\n")
             (check (member "/srv/site/" (sync)) ? pair?)
             (cli "-p" "work" "server" "contact" "--save" "--ssh" "web@[::1]:2222" "home")

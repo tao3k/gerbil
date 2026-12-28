@@ -1208,8 +1208,18 @@ namespace: #f
    ((&class-type-specializer klass))
    (else
     (let (method-table (___specialize-class klass))
-      (set! (&class-type-specializer klass) method-table)
-      method-table))))
+      (let ()
+        (declare (not interrupts-enabled))
+        (__lock-inline! __class-type-properties-lock)
+        (let (existing (&class-type-specializer klass))
+          (if existing
+            (begin
+              (__unlock-inline! __class-type-properties-lock)
+              existing)
+            (begin
+              (set! (&class-type-specializer klass) method-table)
+              (__unlock-inline! __class-type-properties-lock)
+              method-table))))))))
 
 (def (__specialize-method klass method-table method proc)
   (cond
@@ -1291,17 +1301,22 @@ namespace: #f
     (error "cannot find next method" object: obj method: id))))
 
 ;; shadow classes: these are system class automagically created for builtin types
-;; to track their methods
+;; to track their methods.
+;; Published as immutable copy-on-write symbolic-table snapshots via lock-free
+;; CAS on __shadow-classes-cell so lookups never lock and asynchronous
+;; thread-terminate! during shadow-class construction cannot poison a global lock.
 (def __shadow-classes
   (make-symbolic-table #f 0))
-(def __shadow-classes-lock
-  (__make-inline-lock))
+(def __shadow-classes-cell
+  (##vector __shadow-classes))
 
 (def (__shadow-class type (properties []))
   (def (shadow-type-id type)
     (make-symbol (##type-name type) "::t"))
   (def (shadow-type-name type)
     (##type-name type))
+  (def (lookup-shadow-class type)
+    (symbolic-table-ref (##vector-ref __shadow-classes-cell 0) (##type-id type) #f))
   (def (make-shadow-class type precedence-list)
     (let* ((super
             (if (pair? precedence-list)
@@ -1323,35 +1338,37 @@ namespace: #f
               properties ...]           ; properties
              #f                         ; constructor
              )))
-      (symbolic-table-set! __shadow-classes (##type-id type) klass)
       klass))
+  (def (intern-shadow-class! type klass)
+    (let loop ()
+      (let (cur (##vector-ref __shadow-classes-cell 0))
+        (or (symbolic-table-ref cur (##type-id type) #f)
+            (let (next (raw-table-copy cur))
+              (symbolic-table-set! next (##type-id type) klass)
+              (if (eq? (##vector-cas! __shadow-classes-cell 0 next cur) cur)
+                (begin
+                  (set! __shadow-classes next)
+                  klass)
+                (loop)))))))
 
-  (__lock-inline! __shadow-classes-lock)
-  (cond
-   ((symbolic-table-ref __shadow-classes (##type-id type) #f)
-    => (lambda (klass)
-         (__unlock-inline! __shadow-classes-lock)
-         klass))
-   (else
-    (let loop ((super (##type-super type)) (hierarchy []))
-      (cond
-       ((not super)
-        (let loop ((rest hierarchy) (precedence-list []))
-          (match rest
-            ([type . rest]
-             (cond
-              ((symbolic-table-ref __shadow-classes (##type-id type) #f)
-               => (lambda (klass)
-                    (loop rest (cons klass precedence-list))))
+  (or (lookup-shadow-class type)
+      (let loop ((super (##type-super type)) (hierarchy []))
+        (cond
+         ((not super)
+          (let loop ((rest hierarchy) (precedence-list []))
+            (match rest
+              ([type . rest]
+               (let (klass
+                     (or (lookup-shadow-class type)
+                         (intern-shadow-class!
+                          type (make-shadow-class type precedence-list))))
+                 (loop rest (cons klass precedence-list))))
               (else
-               (let (klass (make-shadow-class type precedence-list))
-                 (loop rest (cons klass precedence-list))))))
-            (else
-             (let (klass (make-shadow-class type precedence-list))
-               (__unlock-inline! __shadow-classes-lock)
-               klass)))))
-       (else
-        (loop (##type-super super) (cons super hierarchy))))))))
+               (or (lookup-shadow-class type)
+                   (intern-shadow-class!
+                    type (make-shadow-class type precedence-list)))))))
+         (else
+          (loop (##type-super super) (cons super hierarchy)))))))
 
 ;; support for the type-of/class-of operators
 (cond-expand

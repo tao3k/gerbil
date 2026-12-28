@@ -53,6 +53,12 @@
         (check (thread-group-parent detached) => #f)
         (check (thread-group-parent child) => detached)))
 
+    (test-case "on-all-processors runs on every VM processor"
+      (let* ((count (cond-expand (gerbil-smp (##current-vm-processor-count)) (else 1)))
+             (ids (map thread-join!/error
+                       (on-all-processors (lambda () (processor-id (current-processor)))))))
+        (check ids => (iota count))))
+
     (test-case "detached recursive thread group"
       (let* ((parent (make-detached-thread-group 'parent))
              (child (make-thread-group 'child parent))

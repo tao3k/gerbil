@@ -2,7 +2,7 @@
 ;;; © gerbil-mcp contributors
 ;;; Thread-group utilities — recursive inspection and deterministic shutdown.
 
-(import (only-in :gerbil/runtime/thread spawn-thread)
+(import (only-in :gerbil/runtime/thread spawn-thread thread-main)
         :std/error)
 (export make-detached-thread-group
         thread-group->thread-list*
@@ -11,17 +11,16 @@
         on-all-processors)
 
 ;; Start one worker per VM processor and return the threads in processor order.
-;; Yield after pinning so each thunk runs on its designated processor.
+;; Pin each thread before starting it so Gambit schedules it directly onto its
+;; designated processor instead of relying on post-start yield migration.
 (def (on-all-processors (thunk : :procedure))
   => List
   (cond-expand
     (gerbil-smp
      (map (lambda (index)
-            (spawn-thread
-             (lambda ()
-               (##thread-pin! (current-thread) (##processor index))
-               (thread-yield!)
-               (thunk))))
+            (let (thread (make-thread (cut thread-main thunk)))
+              (##thread-pin! thread (##processor index))
+              (thread-start! thread)))
           (iota (##current-vm-processor-count))))
     (else [(spawn-thread thunk)])))
 

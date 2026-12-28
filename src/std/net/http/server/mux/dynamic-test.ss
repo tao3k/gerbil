@@ -99,12 +99,17 @@ GERBIL
              (begin
                (check (channel-get entered 5) => #t)
                (let (second (spawn-thread lookup))
-                 ;; Both lookups are in flight before the first initializer returns.
+                 ;; Both lookups are in flight before the first initializer returns;
+                 ;; wait specifically until second blocks on the servlet loader mutex
+                 ;; so a transient wait on another mutex cannot satisfy the loop early.
                  (let wait ((deadline (+ (current-time-seconds) 5)))
-                   (unless (or (thread-state-waiting? (thread-state second))
-                               (>= (current-time-seconds) deadline))
-                     (thread-yield!)
-                     (wait deadline)))
+                   (let (st (thread-state second))
+                     (unless (or (and (thread-state-waiting? st)
+                                      (let (w (thread-state-waiting-for st))
+                                        (and (mutex? w) (eq? (mutex-name w) 'mux-loader))))
+                                 (>= (current-time-seconds) deadline))
+                       (thread-yield!)
+                       (wait deadline))))
                  (check (thread-state-waiting? (thread-state second)) => #t)
                  (completion-post! release #t)
                  (check (eq? (thread-join!/error first 5) (thread-join!/error second 5)) => #t)

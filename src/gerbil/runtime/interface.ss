@@ -94,8 +94,18 @@ namespace: #f
    ((&class-type-interface klass))
    (else
     (let (tab (make-prototype-table))
-      (set! (&class-type-interface klass) tab)
-      tab))))
+      (let ()
+        (declare (not interrupts-enabled))
+        (__lock-inline! __next-interface-index-lock)
+        (let (existing (&class-type-interface klass))
+          (if existing
+            (begin
+              (__unlock-inline! __next-interface-index-lock)
+              existing)
+            (begin
+              (set! (&class-type-interface klass) tab)
+              (__unlock-inline! __next-interface-index-lock)
+              tab))))))))
 
 (defrules do-create-prototype ()
   ((_ descriptor klass obj-klass continue fail!)

@@ -28,6 +28,11 @@
 (defmethod {a X}
   (lambda (self arg) (+ (X-x self) arg))
   interface: A)
+
+(defstruct ConcurrentBox (v))
+(defmethod {a ConcurrentBox}
+  (lambda (self arg) (+ (ConcurrentBox-v self) arg))
+  interface: A)
 (defmethod {b X}
   (lambda (self arg) (- (X-x self) arg))
   interface: B)
@@ -297,4 +302,21 @@
       (check (C-a (C yb) 1) => 4)
       (check (C-b (C yb) 1) => 0)
       (check (C-c (C yb) 1) => 2)
-      (check (A-a (A yc) 1) => 4))))
+      (check (A-a (A yc) 1) => 4))
+
+    (test-case "concurrent first-time interface casts share one prototype table"
+      (let* ((inst (ConcurrentBox 10))
+             (workers
+              (let lp ((tid 0) (acc '()))
+                (if (fx= tid 8)
+                  acc
+                  (lp (fx1+ tid)
+                      (cons (spawn (lambda ()
+                                     (let ((iface (A inst)))
+                                       (A-a iface tid))))
+                            acc)))))
+             (results (map thread-join! workers)))
+        (check (length results) => 8)
+        (for-each (lambda (r tid) (check r => (+ 10 tid)))
+                  (reverse results)
+                  '(0 1 2 3 4 5 6 7))))))
