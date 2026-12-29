@@ -1,0 +1,1163 @@
+;;; -*- Gerbil -*-
+;;; © Gerbil Contributors
+;;; Typed Gerbil v0.19.1 Generational Content-Addressed Store:
+;;;   - Two-Generation Manifest Tiers (`nursery` for ephemeral agent drafts,
+;;;     `tenured` for promoted / multi-worktree / clean package artifacts)
+;;;   - Deduplicated Immutable Blob Store (`blobs/<2hex>/<sha256>`) + <=2 KiB Inline
+;;;   - Native v0.19.1 `def-C-lambda` Zero-Copy Materialization (`clonefile` / `link` / copy)
+;;;   - Kernel `with-deferred-mutex` + Padded SRFI-230 Atomics + Worktree-Rooted Bucket GC
+
+(import :std/crypto/digest
+        :std/encoding/hex
+        :std/error
+        :std/misc/ports
+        :std/os/pid
+        :std/string/path
+        :std/sync/atomic
+        :std/sync/mutex-guard
+        ./toolchain)
+(export
+  ffi-cas-chmod
+  ffi-cas-link
+  ffi-cas-clonefile
+  ffi-cas-is-executable
+  ffi-cas-stat-sig
+  ffi-cas-touch-now
+  ffi-cas-u8-s64-ref
+  ffi-cas-scan-markers
+  cas-touch-file-now!
+  +cas-manifest-magic-v2+
+  +cas-inline-max-bytes+
+  CasDigestMismatchError CasDigestMismatchError?
+  CasMissingBlobError CasMissingBlobError?
+  CasConflictMarkerError CasConflictMarkerError?
+  raise-cas-conflict-marker
+  CasManifest CasManifest?
+  CasManifest-action-key
+  CasManifest-outputs
+  CasManifest-meta
+  CasManifest-tier
+  CasLease CasLease?
+  CasStore CasStore?
+  CasStore-root
+  cas-disabled-by-env?
+  default-cas-dir
+  open-cas-store
+  cas-store-root
+  cas-valid-hex-key?
+  cas-blob-path
+  cas-manifest-path
+  cas-has-blob?
+  cas-put-bytes!
+  cas-put-file!
+  cas-get-bytes
+  cas-entry-inline?
+  cas-entry-bytes
+  cas-publish-manifest!
+  cas-lookup-manifest
+  cas-promote-manifest!
+  cas-materialize-file!
+  cas-materialize-entry!
+  cas-materialize-manifest!
+  cas-atomic-place-file!
+  cas-acquire-lease!
+  cas-lease-pin!
+  cas-release-lease!
+  cas-with-lease
+  cas-register-worktree-roots!
+  cas-prune-dead-worktree-roots!
+  cas-gc-incremental!
+  cas-gc!
+  cas-stats)
+
+;;;----------------------------------------------------------------------------
+;;; Typed v0.19.1 C FFI Primitives (`def-C-lambda`)
+
+(cond-expand
+  (,(compilation-target? C)
+   (import :std/ffi)
+   (C-ffi-macrology)
+   (C-include "<errno.h>"
+              "<fcntl.h>"
+              "<stdint.h>"
+              "<string.h>"
+              "<sys/stat.h>"
+              "<unistd.h>")
+   (C-declare #<<END-C
+#ifdef __APPLE__
+#include <sys/clonefile.h>
+#endif
+
+static int ffi_cas2_chmod(const char *path, int mode)
+{
+  return (chmod(path, (mode_t)mode) == 0) ? 0 : -errno;
+}
+
+static int ffi_cas2_link(const char *src, const char *dst)
+{
+  return (link(src, dst) == 0) ? 0 : -errno;
+}
+
+static int ffi_cas2_clonefile(const char *src, const char *dst)
+{
+#ifdef __APPLE__
+  return (clonefile(src, dst, 0) == 0) ? 0 : -errno;
+#else
+  (void)src;
+  (void)dst;
+  return -ENOTSUP;
+#endif
+}
+
+static int ffi_cas2_is_executable(const char *path)
+{
+  struct stat st;
+  if (stat(path, &st) != 0) return 0;
+  return (st.st_mode & 0111) ? 1 : 0;
+}
+
+static int ffi_cas2_touch_now(const char *path)
+{
+  return (utimensat(AT_FDCWD, path, NULL, 0) == 0) ? 0 : -errno;
+}
+
+static int ffi_cas2_stat_sig(const char *path, ___SCMOBJ out_u8)
+{
+  struct stat st;
+  int64_t fields[7];
+  if (U8_LEN(out_u8) < 56) return -EINVAL;
+  if (stat(path, &st) != 0) return -errno;
+  fields[0] = (int64_t)st.st_dev;
+  fields[1] = (int64_t)st.st_ino;
+  fields[2] = (int64_t)st.st_size;
+#ifdef __APPLE__
+  fields[3] = (int64_t)st.st_mtimespec.tv_sec;
+  fields[4] = (int64_t)st.st_mtimespec.tv_nsec;
+  fields[5] = (int64_t)st.st_ctimespec.tv_sec;
+  fields[6] = (int64_t)st.st_ctimespec.tv_nsec;
+#else
+  fields[3] = (int64_t)st.st_mtim.tv_sec;
+  fields[4] = (int64_t)st.st_mtim.tv_nsec;
+  fields[5] = (int64_t)st.st_ctim.tv_sec;
+  fields[6] = (int64_t)st.st_ctim.tv_nsec;
+#endif
+  memcpy(U8_DATA(out_u8), fields, sizeof(fields));
+  return 0;
+}
+
+static int64_t ffi_cas2_u8_s64_ref(___SCMOBJ bv, int idx)
+{
+  int64_t v = 0;
+  if (idx < 0 || (size_t)((idx + 1) * 8) > (size_t)U8_LEN(bv)) return 0;
+  memcpy(&v, U8_DATA(bv) + (size_t)(idx * 8), sizeof(v));
+  return v;
+}
+
+static const unsigned char *ffi_cas2_memmem(const unsigned char *hay, size_t hlen,
+                                            const char *needle, size_t nlen)
+{
+  if (nlen == 0) return hay;
+  if (nlen > hlen) return NULL;
+#if defined(__APPLE__) || defined(_GNU_SOURCE)
+  return (const unsigned char *)memmem(hay, hlen, needle, nlen);
+#else
+  const unsigned char *end = hay + (hlen - nlen + 1);
+  const unsigned char *p = hay;
+  while (p < end) {
+    p = (const unsigned char *)memchr(p, (unsigned char)needle[0], (size_t)(end - p));
+    if (!p) return NULL;
+    if (memcmp(p, needle, nlen) == 0) return p;
+    p++;
+  }
+  return NULL;
+#endif
+}
+
+static int ffi_cas2_has_any_io(const unsigned char *buf, size_t len)
+{
+  static const char *const io_needles[] = {
+    "open-input-file", "call-with-input-file", "read-file-string",
+    "read-file-u8vector", "read-file-lines", "directory-files",
+    "open-process", "run-process", "getenv", "get-environment-variable",
+    "os-environ", "current-time", "this-source-file", "this-source-directory"
+  };
+  for (size_t i = 0; i < sizeof(io_needles) / sizeof(io_needles[0]); i++) {
+    if (ffi_cas2_memmem(buf, len, io_needles[i], strlen(io_needles[i])) != NULL) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int ffi_cas2_scan_markers(___SCMOBJ bv, int mode)
+{
+  const unsigned char *buf = U8_DATA(bv);
+  size_t len = (size_t)U8_LEN(bv);
+  if (mode == 0) {
+    static const char *const c_needles[] = {
+      "(c-declare", "(##c-declare", "(C-declare", "(C-include",
+      "(c-initialize", "(##c-initialize", "(C-initialize",
+      "(c-define", "(##c-define", "(c-lambda", "(##c-lambda"
+    };
+    for (size_t i = 0; i < sizeof(c_needles) / sizeof(c_needles[0]); i++) {
+      if (ffi_cas2_memmem(buf, len, c_needles[i], strlen(c_needles[i])) != NULL) {
+        return 1;
+      }
+    }
+    return 0;
+  } else if (mode == 1) {
+    static const char *const always_nh[] = {
+      "this-source-file", "this-source-directory", "def-C-header", ":std/C/import"
+    };
+    for (size_t i = 0; i < sizeof(always_nh) / sizeof(always_nh[0]); i++) {
+      if (ffi_cas2_memmem(buf, len, always_nh[i], strlen(always_nh[i])) != NULL) {
+        return 1;
+      }
+    }
+    static const char *const syn_needles[] = {
+      "begin-syntax", "defsyntax", "defmacro", "define-syntax", "for-syntax"
+    };
+    int has_syn = 0;
+    for (size_t i = 0; i < sizeof(syn_needles) / sizeof(syn_needles[0]); i++) {
+      if (ffi_cas2_memmem(buf, len, syn_needles[i], strlen(syn_needles[i])) != NULL) {
+        has_syn = 1;
+        break;
+      }
+    }
+    if (!has_syn) return 0;
+    return ffi_cas2_has_any_io(buf, len);
+  } else if (mode == 2) {
+    return ffi_cas2_has_any_io(buf, len);
+  } else if (mode == 3) {
+    /* Line-leading Git merge-conflict markers: <<<<<<< , =======, >>>>>>> */
+    for (size_t i = 0; i < len; i++) {
+      if (i == 0 || buf[i - 1] == '\n') {
+        size_t rem = len - i;
+        if ((rem >= 8 && memcmp(buf + i, "<<<<<<< ", 8) == 0) ||
+            (rem >= 8 && memcmp(buf + i, ">>>>>>> ", 8) == 0) ||
+            (rem >= 7 && memcmp(buf + i, "=======", 7) == 0 &&
+             (rem == 7 || buf[i + 7] == '\n' || buf[i + 7] == '\r' || buf[i + 7] == ' '))) {
+          return 1;
+        }
+      }
+    }
+    return 0;
+  }
+  return 0;
+}
+END-C
+   )
+
+   (def-C-lambda (ffi-cas-chmod (path : UTF-8-string) (mode : int)) => int
+     "ffi_cas2_chmod")
+   (def-C-lambda (ffi-cas-link (src : UTF-8-string) (dst : UTF-8-string)) => int
+     "ffi_cas2_link")
+   (def-C-lambda (ffi-cas-clonefile (src : UTF-8-string) (dst : UTF-8-string)) => int
+     "ffi_cas2_clonefile")
+   (def-C-lambda (ffi-cas-is-executable (path : UTF-8-string)) => int
+     "ffi_cas2_is_executable")
+   (def-C-lambda (ffi-cas-stat-sig (path : UTF-8-string) (out : scheme-object)) => int
+     "ffi_cas2_stat_sig")
+   (def-C-lambda (ffi-cas-touch-now (path : UTF-8-string)) => int
+     "ffi_cas2_touch_now")
+   (def-C-lambda (ffi-cas-u8-s64-ref (bv : scheme-object) (idx : int)) => int64
+     "ffi_cas2_u8_s64_ref")
+   (def-C-lambda (ffi-cas-scan-markers (bv : scheme-object) (mode : int)) => int
+     "ffi_cas2_scan_markers")))
+
+;;;----------------------------------------------------------------------------
+;;; Constants, Errors & Typed Structs
+
+(def +cas-manifest-magic-v2+ 'gerbil-cas-manifest-v2)
+(def +cas-shards+ 16)
+(def +cas-shard-mask+ 15)
+(def +cas-inline-max-bytes+ 2048)
+(def +cas-default-nursery-max-mb+ 128)
+(def +cas-default-tenured-max-mb+ 512)
+(def +cas-tmp-seq+       (make-padded-atomic-fxbox 0))
+(def +cas-lease-seq+     (make-padded-atomic-fxbox 0))
+(def +cas-gc-cursor+     (make-padded-atomic-fxbox 0))
+(def +cas-publish-ticks+ (make-padded-atomic-fxbox 0))
+
+(deferror-class CasDigestMismatchError ())
+(deferror-class CasMissingBlobError ())
+(deferror-class CasConflictMarkerError ())
+
+(def (raise-cas-conflict-marker where (srcpath : :string))
+  (raise (CasConflictMarkerError "Unresolved git merge-conflict markers in source file"
+                                 where: where
+                                 irritants: [srcpath])))
+
+(def (raise-cas-digest-mismatch where (expected : :string) (actual : :string))
+  (raise (CasDigestMismatchError "CAS SHA-256 digest mismatch"
+                                 where: where
+                                 irritants: [expected actual])))
+
+(def (raise-cas-missing-blob where (digest : :string))
+  (raise (CasMissingBlobError "CAS referenced blob missing"
+                              where: where
+                              irritants: [digest])))
+
+(defstruct CasManifest
+  ((action-key :- :string)
+   (outputs    :- List)     ; vector #(rel-path digest size exec? [inline-u8vector])
+   (meta       :- List)
+   (tier       :- :symbol)) ; 'nursery | 'tenured
+  transparent: #t final: #t)
+
+(defstruct CasShard
+  ((mx        :- :mutex)
+   (blob-set  :- HashTable)
+   (man-cache :- HashTable)
+   (dir-set   :- HashTable))
+  final: #t)
+
+(defstruct CasLease
+  ((id     :- :fixnum)
+   (pinned :- HashTable)
+   (mx     :- :mutex))
+  final: #t)
+
+(defstruct CasStore
+  ((root              :- :string)
+   (blobs-dir         :- :string)
+   (nursery-dir       :- :string)
+   (tenured-dir       :- :string)
+   (roots-dir         :- :string)
+   (tmp-dir           :- :string)
+   (shards            :- :vector)
+   (lease-mx          :- :mutex)
+   (leases            :- HashTable)
+   (active-leases     :- AtomicFxBox)
+   (hits-box          :- AtomicFxBox)
+   (promotions-box    :- AtomicFxBox)
+   (put-box           :- AtomicFxBox)
+   (dedup-box         :- AtomicFxBox)
+   (mat-box           :- AtomicFxBox)
+   (clone-box         :- AtomicFxBox)
+   (link-box          :- AtomicFxBox)
+   (copy-box          :- AtomicFxBox)
+   (nursery-max-bytes :- :integer)
+   (tenured-max-bytes :- :integer))
+  final: #t)
+
+;;;----------------------------------------------------------------------------
+;;; Store Initialization & Sharding Helpers
+
+(def (cas-disabled-by-env?)
+  => :boolean
+  (let (v (getenv "GERBIL_CAS" #f))
+    (:- (and v (member (string-downcase v) '("0" "false" "no" "off")) #t)
+        :boolean)))
+
+(def (cas-touch-file-now! (path : :string))
+  => :void
+  (ffi-cas-touch-now path)
+  (void))
+
+(def (writable-dir? (dir : :string))
+  => :boolean
+  (:- (with-catch
+       (lambda (_) #f)
+       (lambda ()
+         (create-directory* dir)
+         (let (probe (path-expand (string-append ".probe." (number->string (getpid))) dir))
+           (write-file-string probe "")
+           (delete-file probe)
+           #t)))
+      :boolean))
+
+(def (default-cas-dir (override :? :string := #f))
+  => :string
+  (cond
+   ((and override (not (string-empty? override)))
+    (create-directory* override)
+    (path-normalize override))
+   ((getenv "GERBIL_CAS_DIR" #f)
+    => (lambda (d)
+         (when (string-empty? d)
+           (error "GERBIL_CAS_DIR is empty"))
+         (create-directory* d)
+         (path-normalize d)))
+   ((getenv "GERBIL_PKG_STORE" #f)
+    => (lambda (s)
+         (let (d (path-expand "cas-v2" s))
+           (create-directory* d)
+           (path-normalize d))))
+   (else
+    (let (global-dir (path-expand "~/.gerbil/cas-v2"))
+      (if (writable-dir? global-dir)
+        (path-normalize global-dir)
+        (let (local-dir (path-expand "cas-v2" (gerbil-path)))
+          (create-directory* local-dir)
+          (path-normalize local-dir)))))))
+
+(def (env-mb-bytes (var : :string) (default-mb : :integer))
+  => :integer
+  (let* ((raw (getenv var #f))
+         (n (and raw (string->number raw))))
+    (: (* (if (and n (exact-integer? n) (> n 0)) n default-mb) 1024 1024)
+       :integer)))
+
+(def +open-stores-mx+ (make-mutex 'cas-open-stores))
+(def +open-stores+ (make-hash-table))
+
+(def (open-cas-store (root-override :? :string := #f))
+  => CasStore
+  (let (root (default-cas-dir root-override))
+    (:- (with-deferred-mutex +open-stores-mx+
+          (or (hash-get +open-stores+ root)
+              (let* ((blobs-dir   (path-expand "blobs" root))
+                     (nursery-dir (path-expand "manifests/nursery" root))
+                     (tenured-dir (path-expand "manifests/tenured" root))
+                     (roots-dir   (path-expand "roots" root))
+                     (tmp-dir     (path-expand "tmp" root))
+                     (shards      (make-vector +cas-shards+ #f)))
+                (for-each create-directory* [blobs-dir nursery-dir tenured-dir roots-dir tmp-dir])
+                (let lp ((i 0 :- :fixnum))
+                  (when (fx< i +cas-shards+)
+                    (vector-set! shards i
+                                 (CasShard (make-mutex 'cas-shard)
+                                           (make-hash-table)
+                                           (make-hash-table)
+                                           (make-hash-table)))
+                    (lp (fx1+ i))))
+                (let (st (CasStore root blobs-dir nursery-dir tenured-dir roots-dir tmp-dir
+                                   shards (make-mutex 'cas-leases) (make-hash-table-eq)
+                                   (make-padded-atomic-fxbox 0)
+                                   (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
+                                   (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
+                                   (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
+                                   (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
+                                   (env-mb-bytes "GERBIL_CAS_NURSERY_MB" +cas-default-nursery-max-mb+)
+                                   (env-mb-bytes "GERBIL_CAS_TENURED_MB" +cas-default-tenured-max-mb+)))
+                  (hash-put! +open-stores+ root st)
+                  st))))
+        CasStore)))
+
+(def (cas-store-root (store : CasStore))
+  => :string
+  store.root)
+
+(def (hex-nibble (ch : :char))
+  => (Maybe :fixnum)
+  (cond
+   ((and (char>=? ch #\0) (char<=? ch #\9))
+    (fx- (char->integer ch) (char->integer #\0)))
+   ((and (char>=? ch #\a) (char<=? ch #\f))
+    (fx+ 10 (fx- (char->integer ch) (char->integer #\a))))
+   (else #f)))
+
+(def (cas-valid-hex-key? (s : :string))
+  => :boolean
+  (let (len (string-length s))
+    (:- (and (fx= len 64)
+             (let lp ((i 0 :- :fixnum))
+               (or (fx= i len)
+                   (and (hex-nibble (string-ref s i))
+                        (lp (fx1+ i))))))
+        :boolean)))
+
+(def (cas-shard-for (store : CasStore) (key : :string))
+  => CasShard
+  (let (idx (fxand (or (hex-nibble (string-ref key 0)) 0) +cas-shard-mask+))
+    (:- (vector-ref store.shards idx) CasShard)))
+
+(def (ensure-shard-dir! (sh : CasShard) (dir : :string))
+  => :void
+  (unless (with-deferred-mutex sh.mx (hash-get sh.dir-set dir))
+    (create-directory* dir)
+    (with-deferred-mutex sh.mx (hash-put! sh.dir-set dir #t)))
+  (void))
+
+(def (cas-blob-path (store : CasStore) (digest : :string))
+  => :string
+  (path-expand digest (path-expand (substring digest 0 2) store.blobs-dir)))
+
+(def (cas-manifest-path (store      : CasStore)
+                        (action-key : :string)
+                        (tier       : :symbol := 'tenured))
+  => :string
+  (let (base (if (eq? tier 'nursery) store.nursery-dir store.tenured-dir))
+    (path-expand (string-append action-key ".sexp")
+                 (path-expand (substring action-key 0 2) base))))
+
+(def (next-tmp-path (dir : :string) (tag : :string))
+  => :string
+  (let (seq (atomic-fxbox-fetch-add! +cas-tmp-seq+ 1 'relaxed))
+    (path-expand (string-append "." tag "." (number->string (getpid)) "." (number->string seq) ".tmp")
+                 dir)))
+
+(def (safe-unlink! (path : :string))
+  => :void
+  (when (file-exists? path)
+    (with-catch void (lambda () (delete-file path))))
+  (void))
+
+;;;----------------------------------------------------------------------------
+;;; Lease Management
+
+(def (cas-acquire-lease! (store : CasStore))
+  => CasLease
+  (let* ((id (atomic-fxbox+/fetch! +cas-lease-seq+ 1 'relaxed))
+         (lease (CasLease id (make-hash-table) (make-mutex 'cas-lease))))
+    (with-deferred-mutex store.lease-mx
+      (hash-put! store.leases id lease)
+      (atomic-fxbox+/fetch! store.active-leases 1 'release))
+    lease))
+
+(def (cas-lease-pin! (lease :? CasLease) (key : :string))
+  => :void
+  (when lease
+    (using (l lease :- CasLease)
+      (with-deferred-mutex l.mx
+        (hash-put! l.pinned key #t))))
+  (void))
+
+(def (cas-release-lease! (store : CasStore) (lease : CasLease))
+  => :void
+  (with-deferred-mutex store.lease-mx
+    (when (hash-key? store.leases lease.id)
+      (hash-remove! store.leases lease.id)
+      (atomic-fxbox-/fetch! store.active-leases 1 'release)))
+  (void))
+
+(def (cas-with-lease (store : CasStore) (proc : :procedure))
+  (let (lease (cas-acquire-lease! store))
+    (unwind-protect
+      (proc lease)
+      (cas-release-lease! store lease))))
+
+;;;----------------------------------------------------------------------------
+;;; Blob Read / Write
+
+(def (cas-entry-inline? entry)
+  => :boolean
+  (:- (and (vector? entry) (fx= (vector-length entry) 5) (u8vector? (vector-ref entry 4)))
+      :boolean))
+
+(def (cas-has-blob? (store : CasStore) (digest : :string))
+  => :boolean
+  (if (not (cas-valid-hex-key? digest))
+    #f
+    (using (sh (cas-shard-for store digest) :- CasShard)
+      (let (bp (cas-blob-path store digest))
+        (if (file-exists? bp)
+          (begin
+            (with-deferred-mutex sh.mx (hash-put! sh.blob-set digest #t))
+            #t)
+          (begin
+            (with-deferred-mutex sh.mx (hash-remove! sh.blob-set digest))
+            #f))))))
+
+(def (cas-put-bytes! (store : CasStore)
+                     (bytes : :u8vector)
+                     executable?: (executable? : :boolean := #f)
+                     expected-digest: (expected-digest :? :string := #f)
+                     lease: (lease :? CasLease := #f))
+  => :string
+  (let (dig (cas-sha256-hex-bytes bytes))
+    (when (and expected-digest (not (string=? dig expected-digest)))
+      (raise-cas-digest-mismatch 'cas-put-bytes! expected-digest dig))
+    (cas-lease-pin! lease dig)
+    (if (cas-has-blob? store dig)
+      (begin
+        (atomic-fxbox-fetch-add! store.dedup-box 1 'relaxed)
+        dig)
+      (using (sh (cas-shard-for store dig) :- CasShard)
+        (let* ((bp (cas-blob-path store dig))
+               (fan-dir (path-directory bp))
+               (tmp (next-tmp-path store.tmp-dir "blob"))
+               (done? #f))
+          (ensure-shard-dir! sh fan-dir)
+          (:- (unwind-protect
+                (begin
+                  (call-with-output-file tmp
+                    (lambda (port) (write-subu8vector bytes 0 (u8vector-length bytes) port)))
+                  (ffi-cas-chmod tmp (if executable? #o555 #o444))
+                  (rename-file tmp bp #t)
+                  (set! done? #t)
+                  (with-deferred-mutex sh.mx (hash-put! sh.blob-set dig #t))
+                  (atomic-fxbox-fetch-add! store.put-box 1 'relaxed)
+                  dig)
+                (unless done? (safe-unlink! tmp)))
+              :string))))))
+
+(def (cas-put-file! (store    : CasStore)
+                    (src-path : :string)
+                    lease: (lease :? CasLease := #f))
+  (let* ((bytes (read-file-u8vector src-path))
+         (sz (u8vector-length bytes))
+         (exec? (= (ffi-cas-is-executable src-path) 1))
+         (dig (cas-put-bytes! store bytes executable?: exec? lease: lease)))
+    (values dig sz exec?)))
+
+(def (cas-get-bytes (store  : CasStore)
+                    (digest : :string)
+                    verify?: (verify? : :boolean := #t))
+  => :u8vector
+  (let (bp (cas-blob-path store digest))
+    (unless (file-exists? bp)
+      (raise-cas-missing-blob 'cas-get-bytes digest))
+    (let (bv (read-file-u8vector bp))
+      (when verify?
+        (let (actual (cas-sha256-hex-bytes bv))
+          (unless (string=? actual digest)
+            (raise-cas-digest-mismatch 'cas-get-bytes digest actual))))
+      bv)))
+
+(def (cas-entry-bytes (store : CasStore)
+                      entry
+                      verify?: (verify? : :boolean := #t))
+  => :u8vector
+  (if (cas-entry-inline? entry)
+    (let ((dig (: (vector-ref entry 1) :string))
+          (bv  (: (vector-ref entry 4) :u8vector)))
+      (when verify?
+        (let (actual (cas-sha256-hex-bytes bv))
+          (unless (string=? actual dig)
+            (raise-cas-digest-mismatch 'cas-entry-bytes dig actual))))
+      bv)
+    (cas-get-bytes store (: (vector-ref entry 1) :string) verify?: verify?)))
+
+;;;----------------------------------------------------------------------------
+;;; Generational Manifest Publish, Lookup & Nursery -> Tenured Promotion
+
+(def (cas-publish-manifest! (store      : CasStore)
+                            (action-key : :string)
+                            (outputs    : List)
+                            meta:  (meta  : List := '())
+                            tier:  (tier  : :symbol := 'nursery)
+                            lease: (lease :? CasLease := #f))
+  => CasManifest
+  (unless (cas-valid-hex-key? action-key)
+    (error "invalid CAS hex action key" action-key))
+  (cas-lease-pin! lease action-key)
+  (let (entries
+        (map
+         (lambda (item)
+           (cond
+            ((and (vector? item) (fx= (vector-length item) 4))
+             (let (dig (: (vector-ref item 1) :string))
+               (unless (cas-has-blob? store dig)
+                 (raise-cas-missing-blob 'cas-publish-manifest! dig))
+               (cas-lease-pin! lease dig)
+               item))
+            ((cas-entry-inline? item)
+             (let ((dig    (: (vector-ref item 1) :string))
+                   (actual (cas-sha256-hex-bytes (: (vector-ref item 4) :u8vector))))
+               (unless (string=? actual dig)
+                 (raise-cas-digest-mismatch 'cas-publish-manifest! dig actual))
+               item))
+            ((and (pair? item) (string? (car item)) (u8vector? (cdr item)))
+             (let* ((bv  (: (cdr item) :u8vector))
+                    (sz  (u8vector-length bv))
+                    (dig (cas-sha256-hex-bytes bv)))
+               (if (fx<= sz +cas-inline-max-bytes+)
+                 (vector (car item) dig sz #f bv)
+                 (begin
+                   (cas-put-bytes! store bv expected-digest: dig lease: lease)
+                   (vector (car item) dig sz #f)))))
+            ((and (pair? item) (string? (car item)) (string? (cdr item)))
+             (let* ((src   (: (cdr item) :string))
+                    (bv    (read-file-u8vector src))
+                    (sz    (u8vector-length bv))
+                    (exec? (= (ffi-cas-is-executable src) 1))
+                    (dig   (cas-sha256-hex-bytes bv)))
+               (if (fx<= sz +cas-inline-max-bytes+)
+                 (vector (car item) dig sz exec? bv)
+                 (begin
+                   (cas-put-bytes! store bv executable?: exec? expected-digest: dig lease: lease)
+                   (vector (car item) dig sz exec?)))))
+            (else
+             (error "invalid CAS output descriptor" item))))
+         outputs))
+    (using (sh (cas-shard-for store action-key) :- CasShard)
+      (let* ((eff-tier (if (file-exists? (cas-manifest-path store action-key 'tenured))
+                         'tenured
+                         tier))
+             (mp      (cas-manifest-path store action-key eff-tier))
+             (fan-dir (path-directory mp))
+             (tmp     (next-tmp-path store.tmp-dir "man"))
+             (man     (CasManifest action-key entries meta eff-tier))
+             (done?   #f))
+        (ensure-shard-dir! sh fan-dir)
+        (:- (unwind-protect
+              (begin
+                (call-with-output-file tmp
+                  (lambda (port)
+                    (write (list +cas-manifest-magic-v2+ action-key entries meta) port)
+                    (newline port)))
+                (ffi-cas-chmod tmp #o444)
+                (rename-file tmp mp #t)
+                (set! done? #t)
+                (when (eq? eff-tier 'tenured)
+                  (safe-unlink! (cas-manifest-path store action-key 'nursery)))
+                (with-deferred-mutex sh.mx
+                  (hash-put! sh.man-cache action-key man))
+                (let (tick (atomic-fxbox+/fetch! +cas-publish-ticks+ 1 'relaxed))
+                  (when (and (fx= (fxand tick 31) 0)
+                             (fx= (atomic-fxbox-ref store.active-leases 'acquire) 0))
+                    (with-catch void (lambda () (cas-gc-incremental! store buckets: 2)))))
+                man)
+              (unless done? (safe-unlink! tmp)))
+            CasManifest)))))
+
+(def (read-manifest-file (mp : :string) (tier : :symbol))
+  => (Maybe CasManifest)
+  (:- (and (file-exists? mp)
+           (with-catch
+            (lambda (_) #f)
+            (lambda ()
+              (let (d (call-with-input-file mp read))
+                (and (pair? d)
+                     (eq? (car d) +cas-manifest-magic-v2+)
+                     (fx= (length d) 4)
+                     (CasManifest (: (cadr d) :string)
+                                  (: (caddr d) List)
+                                  (: (cadddr d) List)
+                                  tier))))))
+      (Maybe CasManifest)))
+
+(def (cas-promote-manifest! (store : CasStore) (action-key : :string))
+  => :boolean
+  (using (sh (cas-shard-for store action-key) :- CasShard)
+    (let ((np (cas-manifest-path store action-key 'nursery))
+          (tp (cas-manifest-path store action-key 'tenured)))
+      (cond
+       ((file-exists? tp) #t)
+       ((file-exists? np)
+        (ensure-shard-dir! sh (path-directory tp))
+        (:- (with-catch
+             (lambda (_) (file-exists? tp))
+             (lambda ()
+               (rename-file np tp #t)
+               (atomic-fxbox-fetch-add! store.promotions-box 1 'relaxed)
+               (with-deferred-mutex sh.mx
+                 (let (m (hash-get sh.man-cache action-key))
+                   (when (CasManifest? m)
+                     (using (cm m :- CasManifest)
+                       (hash-put! sh.man-cache action-key
+                                  (CasManifest cm.action-key cm.outputs cm.meta 'tenured))))))
+               #t))
+            :boolean))
+       (else #f)))))
+
+(def (cas-lookup-manifest (store      : CasStore)
+                          (action-key : :string)
+                          lease: (lease :? CasLease := #f)
+                          promote-on-hit?: (promote? : :boolean := #t))
+  => (Maybe CasManifest)
+  (if (not (cas-valid-hex-key? action-key))
+    #f
+    (using (sh (cas-shard-for store action-key) :- CasShard)
+      (cas-lease-pin! lease action-key)
+      (let* ((cached (with-deferred-mutex sh.mx (hash-get sh.man-cache action-key)))
+             (found
+              (cond
+               ((and (CasManifest? cached)
+                     (using (cm cached :- CasManifest)
+                       (file-exists? (cas-manifest-path store action-key cm.tier))))
+                cached)
+               ((read-manifest-file (cas-manifest-path store action-key 'tenured) 'tenured)
+                => (lambda (tm)
+                     (with-deferred-mutex sh.mx (hash-put! sh.man-cache action-key tm))
+                     tm))
+               ((read-manifest-file (cas-manifest-path store action-key 'nursery) 'nursery)
+                => (lambda (nm)
+                     (with-deferred-mutex sh.mx (hash-put! sh.man-cache action-key nm))
+                     nm))
+               (else #f))))
+        (if (not (CasManifest? found))
+          #f
+          (using (man found :- CasManifest)
+            (:- (let lp ((outs man.outputs :- List))
+                  (if (null? outs)
+                    (begin
+                      (atomic-fxbox-fetch-add! store.hits-box 1 'relaxed)
+                      (when (and promote? (eq? man.tier 'nursery))
+                        (cas-promote-manifest! store action-key))
+                      man)
+                    (let* ((entry (car outs))
+                           (dig (: (vector-ref entry 1) :string)))
+                      (if (cas-entry-inline? entry)
+                        (and (string=? (cas-sha256-hex-bytes (: (vector-ref entry 4) :u8vector)) dig)
+                             (lp (cdr outs)))
+                        (begin
+                          (cas-lease-pin! lease dig)
+                          (and (cas-has-blob? store dig)
+                               (lp (cdr outs))))))))
+                (Maybe CasManifest))))))))
+
+;;;----------------------------------------------------------------------------
+;;; Zero-Copy Atomic Materialization (APFS clonefile -> read-only link -> copy)
+
+(def (cas-materialize-file! (store    : CasStore)
+                            (digest   : :string)
+                            (dst-path : :string)
+                            executable?: (executable? : :boolean := #f)
+                            writable?:   (writable?   : :boolean := #t)
+                            verify?:     (verify?     : :boolean := #f))
+  => :string
+  (let (bp (cas-blob-path store digest))
+    (unless (file-exists? bp)
+      (raise-cas-missing-blob 'cas-materialize-file! digest))
+    (when verify?
+      (let (actual (cas-sha256-hex-bytes (read-file-u8vector bp)))
+        (unless (string=? actual digest)
+          (raise-cas-digest-mismatch 'cas-materialize-file! digest actual))))
+    (with-catch void
+      (lambda ()
+        (let ((now (time->seconds (current-time)))
+              (mt  (time->seconds (file-info-last-modification-time (file-info bp #t)))))
+          (when (> (- now mt) 60.0)
+            (file-last-access-and-modification-times-set! bp)))))
+    (let* ((dst-dir (path-directory dst-path))
+           (_ (when (and (fx> (string-length dst-dir) 0) (not (file-exists? dst-dir)))
+                (create-directory* dst-dir)))
+           (tmp (next-tmp-path (if (fx> (string-length dst-dir) 0) dst-dir ".") "mat"))
+           (fmode (if writable?
+                    (if executable? #o755 #o644)
+                    (if executable? #o555 #o444)))
+           (done? #f))
+      (:- (unwind-protect
+            (begin
+              (cond
+               ((= (ffi-cas-clonefile bp tmp) 0)
+                (ffi-cas-chmod tmp fmode)
+                (atomic-fxbox-fetch-add! store.clone-box 1 'relaxed))
+               ((and (not writable?) (= (ffi-cas-link bp tmp) 0))
+                (atomic-fxbox-fetch-add! store.link-box 1 'relaxed))
+               (else
+                (copy-file bp tmp)
+                (ffi-cas-chmod tmp fmode)
+                (atomic-fxbox-fetch-add! store.copy-box 1 'relaxed)))
+              (rename-file tmp dst-path #t)
+              (set! done? #t)
+              (atomic-fxbox-fetch-add! store.mat-box 1 'relaxed)
+              dst-path)
+            (unless done? (safe-unlink! tmp)))
+          :string))))
+
+(def (cas-materialize-entry! (store    : CasStore)
+                             entry
+                             (dst-path : :string)
+                             executable?: (executable?_ 'entry)
+                             writable?:   (writable? : :boolean := #t)
+                             verify?:     (verify?   : :boolean := #f))
+  => :string
+  (let (exec? (if (eq? executable?_ 'entry)
+                (and (vector-ref entry 3) #t)
+                (and executable?_ #t)))
+    (if (cas-entry-inline? entry)
+      (let ((dig (: (vector-ref entry 1) :string))
+            (bv  (: (vector-ref entry 4) :u8vector)))
+        (when verify?
+          (let (actual (cas-sha256-hex-bytes bv))
+            (unless (string=? actual dig)
+              (raise-cas-digest-mismatch 'cas-materialize-entry! dig actual))))
+        (let* ((dst-dir (path-directory dst-path))
+               (_ (when (and (fx> (string-length dst-dir) 0) (not (file-exists? dst-dir)))
+                    (create-directory* dst-dir)))
+               (tmp (next-tmp-path (if (fx> (string-length dst-dir) 0) dst-dir ".") "mat"))
+               (fmode (if writable?
+                        (if exec? #o755 #o644)
+                        (if exec? #o555 #o444)))
+               (done? #f))
+          (:- (unwind-protect
+                (begin
+                  (call-with-output-file tmp
+                    (lambda (port) (write-subu8vector bv 0 (u8vector-length bv) port)))
+                  (ffi-cas-chmod tmp fmode)
+                  (rename-file tmp dst-path #t)
+                  (set! done? #t)
+                  (atomic-fxbox-fetch-add! store.mat-box 1 'relaxed)
+                  dst-path)
+                (unless done? (safe-unlink! tmp)))
+              :string)))
+      (cas-materialize-file! store (: (vector-ref entry 1) :string) dst-path
+                             executable?: exec?
+                             writable?: writable?
+                             verify?: verify?))))
+
+;; Atomically move `src-path` to `dst-path`, falling back cleanly across mountpoints
+;; (`EXDEV`) via same-directory temporary copy/clone + atomic `rename(2)`.
+(def (cas-atomic-place-file! (src-path : :string)
+                             (dst-path : :string)
+                             executable?: (executable? : :boolean := #f))
+  => :string
+  (let (dst-dir (path-directory dst-path))
+    (when (and (fx> (string-length dst-dir) 0) (not (file-exists? dst-dir)))
+      (create-directory* dst-dir))
+    (if (with-catch
+         (lambda (_) #f)
+         (lambda ()
+           (rename-file src-path dst-path #t)
+           #t))
+      dst-path
+      (let ((tmp   (next-tmp-path (if (fx> (string-length dst-dir) 0) dst-dir ".") "place"))
+            (fmode (if executable? #o755 #o644))
+            (done? #f))
+        (:- (unwind-protect
+              (begin
+                (unless (= (ffi-cas-clonefile src-path tmp) 0)
+                  (copy-file src-path tmp))
+                (ffi-cas-chmod tmp fmode)
+                (rename-file tmp dst-path #t)
+                (set! done? #t)
+                (safe-unlink! src-path)
+                dst-path)
+              (unless done? (safe-unlink! tmp)))
+            :string)))))
+
+(def (cas-materialize-manifest! (store      : CasStore)
+                                (manifest   : CasManifest)
+                                (target-dir : :string)
+                                writable?: (writable? : :boolean := #t)
+                                verify?:   (verify?   : :boolean := #f))
+  => List
+  (:- (cas-with-lease
+       store
+       (lambda (lease)
+         (cas-lease-pin! lease manifest.action-key)
+         (for-each
+           (lambda (entry)
+             (unless (cas-entry-inline? entry)
+               (cas-lease-pin! lease (: (vector-ref entry 1) :string))))
+           manifest.outputs)
+         (map
+          (lambda (entry)
+            (cas-materialize-entry! store entry
+                                    (path-expand (: (vector-ref entry 0) :string) target-dir)
+                                    writable?: writable?
+                                    verify?: verify?))
+          manifest.outputs)))
+      List))
+
+;;;----------------------------------------------------------------------------
+;;; Multi-Agent Worktree GC Roots & Incremental Generational Garbage Collector
+
+(def (cas-register-worktree-roots! (store           : CasStore)
+                                   (libdir          : :string)
+                                   (projection-file : :string)
+                                   (action-keys     : List)
+                                   (blob-digests    : List))
+  => :void
+  (let* ((norm-lib  (path-normalize libdir))
+         (root-id   (substring (cas-sha256-hex-string norm-lib) 0 32))
+         (root-path (path-expand (string-append root-id ".sexp") store.roots-dir))
+         (tmp       (next-tmp-path store.tmp-dir "root"))
+         (done?     #f))
+    (for-each (lambda (k)
+                (when (and (string? k) (cas-valid-hex-key? k))
+                  (cas-promote-manifest! store k)))
+              action-keys)
+    (unwind-protect
+      (begin
+        (call-with-output-file tmp
+          (lambda (port)
+            (write (list 'gerbil-cas-root-v2
+                         libdir: norm-lib
+                         projection: (path-expand projection-file)
+                         updated: (time->seconds (current-time))
+                         actions: action-keys
+                         blobs: blob-digests)
+                   port)
+            (newline port)))
+        (rename-file tmp root-path #t)
+        (set! done? #t))
+      (unless done? (safe-unlink! tmp))))
+  (void))
+
+(def (plist-find-key (plist : List) (key : :keyword))
+  (let lp ((xs plist :- List))
+    (if (and (pair? xs) (pair? (cdr xs)))
+      (if (eq? (car xs) key) (cadr xs) (lp (cddr xs)))
+      #f)))
+
+(def (cas-prune-dead-worktree-roots! (store : CasStore))
+  (let ((pinned-actions (make-hash-table))
+        (pinned-blobs   (make-hash-table)))
+    (when (file-exists? store.roots-dir)
+      (for-each
+        (lambda (fname)
+          (let (rp (path-expand fname store.roots-dir))
+            (with-catch
+             (lambda (_) (safe-unlink! rp))
+             (lambda ()
+               (let (d (call-with-input-file rp read))
+                 (if (and (pair? d) (eq? (car d) 'gerbil-cas-root-v2))
+                   (let* ((plist (cdr d))
+                          (proj  (plist-find-key plist projection:))
+                          (acts  (or (plist-find-key plist actions:) '()))
+                          (blobs (or (plist-find-key plist blobs:) '())))
+                     (if (and (string? proj) (file-exists? proj))
+                       (begin
+                         (for-each (lambda (k) (hash-put! pinned-actions k #t)) acts)
+                         (for-each (lambda (b) (hash-put! pinned-blobs b #t)) blobs))
+                       (safe-unlink! rp)))
+                   (safe-unlink! rp)))))))
+        (directory-files [path: store.roots-dir ignore-hidden: 'dot-and-dot-dot])))
+    (with-deferred-mutex store.lease-mx
+      (hash-for-each
+        (lambda (_id raw-lease)
+          (using (l raw-lease :- CasLease)
+            (with-deferred-mutex l.mx
+              (hash-for-each
+                (lambda (k _)
+                  (hash-put! pinned-actions k #t)
+                  (hash-put! pinned-blobs k #t))
+                l.pinned))))
+        store.leases))
+    (values pinned-actions pinned-blobs)))
+
+(def (byte->2hex (b : :fixnum))
+  => :string
+  (let (s (number->string (fxand b #xff) 16))
+    (if (fx= (string-length s) 1) (string-append "0" s) s)))
+
+(def (collect-bucket-files (base-dir : :string) (bucket : :string))
+  => List
+  (let (dir (path-expand bucket base-dir))
+    (if (not (and (file-exists? dir) (eq? (file-info-type (file-info dir #f)) 'directory)))
+      '()
+      (let (acc '())
+        (for-each
+          (lambda (fname)
+            (let (fp (path-expand fname dir))
+              (with-catch void
+                (lambda ()
+                  (let (fi (file-info fp #f))
+                    (when (eq? (file-info-type fi) 'regular)
+                      (set! acc (cons (vector fp fname
+                                              (file-info-size fi)
+                                              (time->seconds (file-info-last-modification-time fi)))
+                                      acc))))))))
+          (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))
+        acc))))
+
+(def (cas-gc-incremental! (store : CasStore)
+                          buckets:           (buckets     : :fixnum := 4)
+                          nursery-max-bytes: (nursery-cap_ :? :integer := #f)
+                          tenured-max-bytes: (tenured-cap_ :? :integer := #f))
+  => List
+  (if (fx> (atomic-fxbox-ref store.active-leases 'acquire) 0)
+    [reclaimed-manifests: 0 reclaimed-blobs: 0 reclaimed-bytes: 0 deferred?: #t]
+    (let-values (((pinned-actions pinned-blobs) (cas-prune-dead-worktree-roots! store)))
+      (let* ((nursery-cap (or nursery-cap_ store.nursery-max-bytes))
+             (tenured-cap (or tenured-cap_ store.tenured-max-bytes))
+             (full?       (fx>= buckets 256))
+             (cnt         (fxmin 256 (fxmax 1 buckets)))
+             (start       (if full? 0 (fxand (atomic-fxbox-fetch-add! +cas-gc-cursor+ cnt 'relaxed) 255)))
+             (bucket-names
+              (let lp ((i 0 :- :fixnum) (acc '() :- List))
+                (if (fx= i cnt)
+                  (reverse acc)
+                  (lp (fx1+ i) (cons (byte->2hex (fxand (fx+ start i) 255)) acc)))))
+             (n-man-budget (max 4096 (quotient (* nursery-cap cnt) (* 256 4))))
+             (blob-budget  (max 16384 (quotient (* (+ nursery-cap tenured-cap) cnt) 256)))
+             (reclaimed-mans  0)
+             (reclaimed-blobs 0)
+             (reclaimed-bytes 0))
+        ;; Step 1: Evict oldest unpinned nursery manifests exceeding nursery budget
+        (let* ((n-mans  (list-sort (lambda (a b) (< (vector-ref a 3) (vector-ref b 3)))
+                                   (apply append (map (cut collect-bucket-files store.nursery-dir <>) bucket-names))))
+               (n-total (foldl (lambda (v acc) (+ acc (vector-ref v 2))) 0 n-mans))
+               (n-freed 0))
+          (for-each
+            (lambda (v)
+              (let* ((fp    (: (vector-ref v 0) :string))
+                     (fname (: (vector-ref v 1) :string))
+                     (sz    (: (vector-ref v 2) :integer))
+                     (akey  (path-strip-extension fname)))
+                (when (and (> (- n-total n-freed) n-man-budget)
+                           (not (hash-get pinned-actions akey)))
+                  (using (sh (cas-shard-for store akey) :- CasShard)
+                    (with-deferred-mutex sh.mx (hash-remove! sh.man-cache akey)))
+                  (safe-unlink! fp)
+                  (set! n-freed (+ n-freed sz))
+                  (set! reclaimed-mans (fx1+ reclaimed-mans))
+                  (set! reclaimed-bytes (+ reclaimed-bytes sz)))))
+            n-mans))
+        ;; Step 2: Evict oldest unpinned blobs exceeding blob budget
+        (let* ((blobs         (list-sort (lambda (a b) (< (vector-ref a 3) (vector-ref b 3)))
+                                         (apply append (map (cut collect-bucket-files store.blobs-dir <>) bucket-names))))
+               (b-total       (foldl (lambda (v acc) (+ acc (vector-ref v 2))) 0 blobs))
+               (b-freed       0)
+               (deleted-blobs (make-hash-table)))
+          (for-each
+            (lambda (v)
+              (let* ((fp  (: (vector-ref v 0) :string))
+                     (dig (: (vector-ref v 1) :string))
+                     (sz  (: (vector-ref v 2) :integer)))
+                (when (and (> (- b-total b-freed) blob-budget)
+                           (not (hash-get pinned-blobs dig)))
+                  (using (sh (cas-shard-for store dig) :- CasShard)
+                    (with-deferred-mutex sh.mx (hash-remove! sh.blob-set dig)))
+                  (safe-unlink! fp)
+                  (hash-put! deleted-blobs dig #t)
+                  (set! b-freed (+ b-freed sz))
+                  (set! reclaimed-blobs (fx1+ reclaimed-blobs))
+                  (set! reclaimed-bytes (+ reclaimed-bytes sz)))))
+            blobs)
+          ;; Step 3: Sweep dangling manifests referencing reclaimed/missing blobs
+          (when (or full? (fx> reclaimed-blobs 0))
+            (let (scan-buckets
+                  (if full?
+                    bucket-names
+                    (let lp ((i 0 :- :fixnum) (acc '() :- List))
+                      (if (fx= i 256) (reverse acc)
+                          (lp (fx1+ i) (cons (byte->2hex i) acc))))))
+              (for-each
+                (lambda (mdir tier)
+                  (for-each
+                    (lambda (bname)
+                      (for-each
+                        (lambda (v)
+                          (let* ((mp    (: (vector-ref v 0) :string))
+                                 (fname (: (vector-ref v 1) :string))
+                                 (sz    (: (vector-ref v 2) :integer))
+                                 (akey  (path-strip-extension fname)))
+                            (unless (hash-get pinned-actions akey)
+                              (let (m (read-manifest-file mp tier))
+                                (when (or (not m)
+                                          (using (man m :- CasManifest)
+                                            (ormap (lambda (e)
+                                                     (and (not (cas-entry-inline? e))
+                                                          (let (d (: (vector-ref e 1) :string))
+                                                            (or (hash-get deleted-blobs d)
+                                                                (not (file-exists? (cas-blob-path store d)))))))
+                                                   man.outputs)))
+                                  (using (sh (cas-shard-for store akey) :- CasShard)
+                                    (with-deferred-mutex sh.mx (hash-remove! sh.man-cache akey)))
+                                  (safe-unlink! mp)
+                                  (set! reclaimed-mans (fx1+ reclaimed-mans))
+                                  (set! reclaimed-bytes (+ reclaimed-bytes sz)))))))
+                        (collect-bucket-files mdir bname)))
+                    scan-buckets))
+                [store.nursery-dir store.tenured-dir]
+                '(nursery tenured)))))
+        [reclaimed-manifests: reclaimed-mans
+         reclaimed-blobs: reclaimed-blobs
+         reclaimed-bytes: reclaimed-bytes
+         deferred?: #f]))))
+
+(def (cas-gc! (store : CasStore)
+              nursery-max-bytes: (nursery-cap :? :integer := #f)
+              tenured-max-bytes: (tenured-cap :? :integer := #f))
+  => List
+  (cas-gc-incremental! store
+                       buckets: 256
+                       nursery-max-bytes: nursery-cap
+                       tenured-max-bytes: tenured-cap))
+
+(def (cas-stats (store : CasStore))
+  => List
+  [hits:         (atomic-fxbox-ref store.hits-box 'relaxed)
+   promotions:   (atomic-fxbox-ref store.promotions-box 'relaxed)
+   puts:         (atomic-fxbox-ref store.put-box 'relaxed)
+   dedups:       (atomic-fxbox-ref store.dedup-box 'relaxed)
+   materialized: (atomic-fxbox-ref store.mat-box 'relaxed)
+   clones:       (atomic-fxbox-ref store.clone-box 'relaxed)
+   hardlinks:    (atomic-fxbox-ref store.link-box 'relaxed)
+   copies:       (atomic-fxbox-ref store.copy-box 'relaxed)])
