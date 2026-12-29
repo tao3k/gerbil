@@ -305,6 +305,33 @@
     (set! +gerbil-gsc+ (getenv "GERBIL_GSC" default-gerbil-gsc)))
   (invoke-process +gerbil-gsc+ args))
 
+(def +gerbil-gambuild-c+ #f)
+(def (gerbil-gambuild-c)
+  (unless +gerbil-gambuild-c+
+    (let (cand (path-expand "bin/gambuild-C" build-home))
+      (set! +gerbil-gambuild-c+ (if (file-exists? cand) cand 'none))))
+  (and (string? +gerbil-gambuild-c+) +gerbil-gambuild-c+))
+
+;; Invoke Gambit's gambuild-C directly for .c -> .o compilation, avoiding
+;; booting a gsc VM per static module while keeping PCH, -pipe, and sharding.
+(def (invoke-gambuild-obj c-path cc-options)
+  (let (gambuild (gerbil-gambuild-c))
+    (if (and gambuild (file-exists? "/usr/bin/env"))
+      (invoke-process "/usr/bin/env"
+        [(string-append "GAMBITDIR_INCLUDE=" (path-expand "include" build-home))
+         (string-append "GAMBITDIR_LIB=" (gerbil-lib-dir))
+         (string-append "BUILD_OBJ_INPUT_FILENAMES_PARAM=" c-path)
+         (string-append "BUILD_OBJ_OUTPUT_FILENAME_PARAM=" (module-o-file c-path))
+         (string-append "BUILD_OBJ_CC_OPTIONS_PARAM=" cc-options)
+         (string-append "BUILD_OBJ_META_INFO_FILE_PARAM=" c-path)
+         "BUILD_OBJ_PKG_CONFIG_PARAM="
+         "BUILD_OBJ_PKG_CONFIG_PATH_PARAM="
+         "BUILD_OBJ_LD_OPTIONS_PRELUDE_PARAM="
+         "BUILD_OBJ_LD_OPTIONS_PARAM="
+         "BUILD_OBJ_CC_PARAM="
+         gambuild "obj"])
+      (invoke-gsc ["-obj" "-cc-options" cc-options c-path]))))
+
 (def +gerbil-gcc+ #f)
 (def (invoke-gcc args)
   (unless +gerbil-gcc+
@@ -361,17 +388,21 @@
              ,@(if smp? '((define-cond-expand-feature |enable-smp|)) '())
              (include ,gambit-sharp)
              (define-cond-expand-feature |gerbil-separate-compilation|)
-             (let loop ()
-               (let ((path (read)))
-                 (if (string? path)
-                   (begin
-                     (##compile-file-to-target
-                       path ',cf-opts (path-directory (path-normalize path)))
-                     (display "__GSC_WORKER_OK__")
-                     (newline)
-                     (force-output)
-                     (loop))
-                   (exit 0)))))))
+             (let ((base-features (##cond-expand-features)))
+               (let loop ()
+                 (let ((path (read)))
+                   (if (string? path)
+                     (begin
+                       (##cond-expand-features base-features)
+                       (let ((out (##compile-file-to-target
+                                    path ',cf-opts (path-directory (path-normalize path)))))
+                         (if (not out)
+                           (exit 1)))
+                       (display "__GSC_WORKER_OK__")
+                       (newline)
+                       (force-output)
+                       (loop))
+                     (exit 0))))))))
     (call-with-output-string (cut write form <>))))
 
 (def (compile-static-c-files scm-paths)
@@ -487,16 +518,22 @@
     ;; _gambit#.scm once per worker, scheduled largest-first.
     (compile-static-c-files stale-scm-paths)
 
-    ;; build them (largest-first to avoid tail stragglers)
-    (let (wg (make-wg/build-cores))
-      (for (c-path (sort-by-file-size-desc static-module-c-paths))
-        (wg-add! wg
-          (lambda ()
-            (progress "... compile " c-path)
-            (invoke-gsc ["-obj"
-                         "-cc-options" cc-options
-                         c-path]))))
-      (wg-wait! wg))))
+    ;; build them (largest-first to avoid tail stragglers); compile the first
+    ;; object serially so gambuild-C warms the PCH once before workers fan out.
+    (let (ordered-c (sort-by-file-size-desc static-module-c-paths))
+      (when (pair? ordered-c)
+        (let ((first-c (car ordered-c))
+              (rest-c  (cdr ordered-c)))
+          (progress "... compile " first-c)
+          (invoke-gambuild-obj first-c cc-options)
+          (unless (null? rest-c)
+            (let (wg (make-wg/build-cores))
+              (for (c-path rest-c)
+                (wg-add! wg
+                  (lambda ()
+                    (progress "... compile " c-path)
+                    (invoke-gambuild-obj c-path cc-options))))
+              (wg-wait! wg))))))))
 
 (def (remove-duplicates lst)
   (let lp ((rest lst) (result []))
