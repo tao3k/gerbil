@@ -15,15 +15,18 @@
 (def default-reply-timeout 5)
 
 ;; Notify target actor's 128B-padded atomic `inbox-seq` after queueing a
-;; local mailbox message so SMP peers spinning in `%mailbox-spin-wait!` wake
-;; immediately without touching the mailbox condvar.
+;; local mailbox message iff the target is actively spinning in
+;; `%mailbox-spin-wait!` (`inbox-waiters > 0`). Under N:1 fan-in when the
+;; server is busy (`inbox-waiters == 0`), senders perform a single MESI-Shared
+;; acquire load with zero atomic RMW cache-line bouncing.
 (def (%notify-local-inbox! (thread :- :thread))
   => :void
   (when (actor-thread? thread)
     (let ((st (actor-thread-state-acquire thread)))
       (when (ActorState? st)
         (using (st :- ActorState)
-          (atomic-fxbox+/fetch! st.inbox-seq 1 'release)))))
+          (when (fx> (atomic-fxbox-ref st.inbox-waiters 'acquire) 0)
+            (atomic-fxbox+/fetch! st.inbox-seq 1 'release))))))
   (void))
 
 ;; send a message envelope
@@ -60,15 +63,15 @@
                  (dest.deliver dest.target msg dest.gen)
                  (void)))
              (send-message!
-              (Envelope source: (actor-local-peer)
-                        dest: dest
-                        message: msg
-                        protocol: reply.protocol
-                        continue: continue
-                        expire: in-reply.expire
-                        ;; This is a hint for the sending Host, not the request's
-                        ;; opposite-direction proof, nonce or signature.
-                        auth: (and reply.auth (Auth auth: reply.auth))))))))
+              (%make-envelope (actor-local-peer)
+                              dest
+                              msg
+                              reply.protocol
+                              continue
+                              in-reply.expire
+                              ;; This is a hint for the sending Host, not the request's
+                              ;; opposite-direction proof, nonce or signature.
+                              (and reply.auth (Auth auth: reply.auth))))))))
    (else
     (raise-bad-argument send-reply! "reply not expected" in-reply))))
 
@@ -81,10 +84,7 @@
          (protocol : :string))
   => :void
   (send-message!
-   (Envelope source: (actor-local-peer)
-             dest: dest
-             message: msg
-             protocol: protocol)))
+   (%make-envelope (actor-local-peer) dest msg protocol)))
 
 ;; sends a message with a reply continuation
 ;; and returns the message in the reply envelope
@@ -115,12 +115,12 @@
          (deadline (or expire (+ (##current-time-point) timeo)))
          (expire (exact (ceiling deadline))))
     (send-message!
-     (Envelope source: (actor-local-peer)
-               dest: dest
-               message: msg
-               protocol: protocol
-               expire: expire
-               continue: (Continue protocol: reply-protocol)))
+     (%make-envelope (actor-local-peer)
+                     dest
+                     msg
+                     protocol
+                     (%make-continue reply-protocol)
+                     expire))
     (<- protocol: reply-protocol
         timeout: (seconds->time deadline)
         (_ @envelope))))
@@ -380,17 +380,22 @@
       (let ((st (%mailbox-self-actor-state)))
         (if st
           (using (st :- ActorState)
-            (let* ((snap (atomic-fxbox-ref st.inbox-seq 'acquire))
-                   ;; Re-check once after snapshotting to close check-then-spin window.
-                   (second (mailbox-next)))
-              (if (not (eq? second mailbox-empty))
-                second
-                (if (%mailbox-spin-wait! st snap)
-                  (let ((third (mailbox-next)))
-                    (if (not (eq? third mailbox-empty))
-                      third
-                      (thread-mailbox-next)))
-                  (thread-mailbox-next)))))
+            (let ((snap (atomic-fxbox-ref st.inbox-seq 'acquire)))
+              (atomic-fxbox-set! st.inbox-waiters 1 'sequentially-consistent)
+              ;; Re-check once after publishing `inbox-waiters=1` to close window.
+              (let ((second (mailbox-next)))
+                (if (not (eq? second mailbox-empty))
+                  (begin
+                    (atomic-fxbox-set! st.inbox-waiters 0 'relaxed)
+                    second)
+                  (let ((woke? (%mailbox-spin-wait! st snap)))
+                    (atomic-fxbox-set! st.inbox-waiters 0 'relaxed)
+                    (if woke?
+                      (let ((third (mailbox-next)))
+                        (if (not (eq? third mailbox-empty))
+                          third
+                          (thread-mailbox-next)))
+                      (thread-mailbox-next)))))))
           (thread-mailbox-next))))))
 
 ;; Timed mailbox next with bounded SMP adaptive spin before parking on
@@ -405,16 +410,21 @@
         (let ((st (%mailbox-self-actor-state)))
           (if st
             (using (st :- ActorState)
-              (let* ((snap (atomic-fxbox-ref st.inbox-seq 'acquire))
-                     (second (mailbox-next)))
-                (if (not (eq? second mailbox-empty))
-                  second
-                  (if (%mailbox-spin-wait! st snap)
-                    (let ((third (mailbox-next)))
-                      (if (not (eq? third mailbox-empty))
-                        third
-                        (thread-mailbox-next expiry mailbox-timeout)))
-                    (thread-mailbox-next expiry mailbox-timeout)))))
+              (let ((snap (atomic-fxbox-ref st.inbox-seq 'acquire)))
+                (atomic-fxbox-set! st.inbox-waiters 1 'sequentially-consistent)
+                (let ((second (mailbox-next)))
+                  (if (not (eq? second mailbox-empty))
+                    (begin
+                      (atomic-fxbox-set! st.inbox-waiters 0 'relaxed)
+                      second)
+                    (let ((woke? (%mailbox-spin-wait! st snap)))
+                      (atomic-fxbox-set! st.inbox-waiters 0 'relaxed)
+                      (if woke?
+                        (let ((third (mailbox-next)))
+                          (if (not (eq? third mailbox-empty))
+                            third
+                            (thread-mailbox-next expiry mailbox-timeout)))
+                        (thread-mailbox-next expiry mailbox-timeout)))))))
             (thread-mailbox-next expiry mailbox-timeout)))))))
 
 (cond-expand
