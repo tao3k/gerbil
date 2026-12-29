@@ -2,6 +2,7 @@
 ;;; © vyzo
 ;;; read-write lock test
 (import :std/test
+        :std/sync/atomic
         :std/sync/threads
         ./rwlock)
 (export rwlock-cooperative-test)
@@ -12,7 +13,17 @@
   (unless (mutex-lock! rw.mx 2)
     (error "Timed out inspecting RWLock"))
   (unwind-protect!
-    [rw.readers rw.writer rw.writers-waiting]
+    (let* ((rslots rw.rslots)
+           (ns (vector-length rslots))
+           (readers (let lp ((i 0) (s 0))
+                      (if (fx< i ns)
+                        (lp (fx+ i 1)
+                            (fx+ s (atomic-fxbox-ref (vector-ref rslots i) 'sequentially-consistent)))
+                        s)))
+           (w (atomic-fxbox-ref rw.wstate 'acquire)))
+      [readers
+       rw.writer
+       (fxarithmetic-shift-right w 1)])
     (mutex-unlock! rw.mx)))
 
 ;; Wait for an exact blocking boundary, not a scheduling delay.
