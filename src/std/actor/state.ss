@@ -2,6 +2,8 @@
 ;;; © vyzo
 ;;; actor local state
 (import :std/error
+        :std/sync/atomic
+        :std/sync/completion
         (only-in :std/string/uuid
                  random-uuid
                  uuid->string)
@@ -10,10 +12,12 @@
 (export #t)
 
 (defstruct ActorState
-  ((host  :- (Maybe ActorHost))
-   (name  :  :string)
-   (peer  :- LocalActor)
-   (seqno :- :integer))
+  ((host         :- (Maybe ActorHost))
+   (name         :  :string)
+   (peer         :- LocalActor)
+   (seqno        :- :integer)
+   (inbox-seq    :- AtomicFxBox)
+   (direct-compl :- (Maybe Completion)))
   final: #t
   constructor: :init!)
 
@@ -22,18 +26,34 @@
     (set! self.name (uuid->string (random-uuid)))
     (set! self.peer
       (LocalActor (current-thread)))
-    (set! self.seqno 0)))
+    (set! self.seqno 0)
+    (set! self.inbox-seq (make-padded-atomic-fxbox 0))
+    (set! self.direct-compl #f)))
+
+;; DRF-0 acquire/release publication helpers for cross-core reads of an
+;; actor-thread's `ActorState` (notably `inbox-seq` notifications on ARM64).
+(def (actor-thread-state-acquire (thread :- :thread))
+  (let ((st (actor-thread-state thread)))
+    (when st
+      (atomic-fence 'acquire))
+    st))
+
+(def (actor-thread-state-release-set! (thread :- :thread) (state :- ActorState))
+  => :void
+  (atomic-fence 'release)
+  (set! (actor-thread-state thread) state)
+  (void))
 
 (def (actor-local-state)
   => ActorState
   (let (thread (current-thread))
     (if (actor-thread? thread)
       (cond
-       ((actor-thread-state thread)
+       ((actor-thread-state-acquire thread)
         =>        (lambda (x) (:- x ActorState)))
        (else
         (let (state (ActorState))
-          (set! (actor-thread-state thread) state)
+          (actor-thread-state-release-set! thread state)
           state)))
       (cond
        ((thread-local-get 'actor-state)
