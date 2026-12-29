@@ -456,6 +456,7 @@
     "actor/state"
     (gxc: "actor/interaction" ,@(include-gambit-sharp))
     "actor/proto"
+    "actor/nursery"
     "actor/serde"
     "actor/api"
     "actor"
