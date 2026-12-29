@@ -5,7 +5,8 @@
 (export #t)
 
 (C-ffi-macrology)
-(C-include "<openssl/crypto.h>"
+(C-include "<pthread.h>"
+           "<openssl/crypto.h>"
            "<openssl/kdf.h>"
            "<openssl/evp.h>"
            "<openssl/err.h>"
@@ -21,6 +22,17 @@
 #if defined (LIBRESSL_VERSION_NUMBER) && (LIBRESSL_VERSION_NUMBER < 0x3070000fL)
 #  error "LibreSSL v3.7.0 or later required"
 #endif
+
+/* Serialize OpenSSL 3.x DRBG access across SMP VPs: on writer-preferring
+ * pthread_rwlock platforms (notably macOS/Darwin), concurrent per-thread DRBG
+ * instantiation and primary DRBG reseed can deadlock inside libcrypto. */
+static pthread_mutex_t ffi_rand_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t ffi_libcrypto_init_once = PTHREAD_ONCE_INIT;
+
+static void ffi_libcrypto_init (void)
+{
+  OPENSSL_init_crypto (0, NULL);
+}
 
 /* error strings */
 __thread char openssl_error_buf[256];
@@ -609,12 +621,22 @@ static int ffi_EVP_PKEY_derive(EVP_PKEY_CTX *ctx, ___SCMOBJ output)
 /* randomness */
 static int ffi_RAND_bytes (___SCMOBJ bytes)
 {
-  return RAND_bytes (U8_DATA (bytes), U8_LEN(bytes));
+  int r;
+  pthread_once (&ffi_libcrypto_init_once, ffi_libcrypto_init);
+  pthread_mutex_lock (&ffi_rand_mutex);
+  r = RAND_bytes (U8_DATA (bytes), U8_LEN(bytes));
+  pthread_mutex_unlock (&ffi_rand_mutex);
+  return r;
 }
 
 static int ffi_RAND_priv_bytes (___SCMOBJ bytes, unsigned strength)
 {
-  return RAND_priv_bytes_ex (NULL, U8_DATA (bytes), U8_LEN(bytes), strength);
+  int r;
+  pthread_once (&ffi_libcrypto_init_once, ffi_libcrypto_init);
+  pthread_mutex_lock (&ffi_rand_mutex);
+  r = RAND_priv_bytes_ex (NULL, U8_DATA (bytes), U8_LEN(bytes), strength);
+  pthread_mutex_unlock (&ffi_rand_mutex);
+  return r;
 }
 
 
