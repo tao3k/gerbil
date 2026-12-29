@@ -10,6 +10,7 @@
         (only-in :std/net/ssl/error ssl-local-error? with-ssl-result)
         :std/net/ssl/error-test-support
         (only-in :std/net/ssl/libssl
+                 make-insecure-client-ssl-context
                  make-self-signed-tls-context
                  make-ssl-diagnostic-buffer
                  SSL_new
@@ -165,4 +166,37 @@
                         (unwind-protect
                           (thread-join! worker 10)
                           (when server (Closer-close server)))))))))))
-        (ssl-test-clear-errors!)))))
+        (ssl-test-clear-errors!)))
+
+    (test-case "concurrent SSL_CTX creation and slice bounds validation"
+      (let (threads
+            (let loop ((i 0) (acc []))
+              (if (fx< i 8)
+                (loop (fx1+ i)
+                      (cons
+                       (spawn
+                        (lambda ()
+                          (let run ((j 0))
+                            (when (fx< j 6)
+                              (let (ctx (make-insecure-client-ssl-context))
+                                (unless ctx (error "null ssl ctx"))
+                                (foreign-release! ctx))
+                              (run (fx1+ j))))
+                          'ok))
+                       acc))
+                acc)))
+        (for-each (lambda (th) (check (thread-join! th) => 'ok)) threads))
+      (let* ((ctx (make-insecure-client-ssl-context))
+             (ssl (SSL_new ctx))
+             (diag (make-ssl-diagnostic-buffer))
+             (buf (make-u8vector 4 0)))
+        (unwind-protect
+          (begin
+            (check (list? (SSL_read ssl buf -1 2 diag)) => #t)
+            (check (list? (SSL_read ssl buf 3 2 diag)) => #t)
+            (check (list? (SSL_read ssl buf 0 5 diag)) => #t)
+            (check (list? (SSL_write ssl buf -1 2 diag)) => #t)
+            (check (list? (SSL_write ssl buf 3 2 diag)) => #t)
+            (check (list? (SSL_write ssl buf 0 5 diag)) => #t))
+          (foreign-release! ssl)
+          (foreign-release! ctx))))))

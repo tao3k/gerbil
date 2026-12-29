@@ -51,6 +51,7 @@
   (if (fx< bucket __buffer-cache-bucket-count) (fxshift 1 bucket) size))
 
 ;; Return a working buffer with capacity at least size. Its length can be larger.
+;; Hot-path lookup is wait-free on cache.caches and lock-free inside ObjectCache.
 (def (buffer-cache.get (size : :fixnum))
   => :u8vector
   (cond
@@ -58,15 +59,11 @@
     ;; Ceiling bucket without shifting a capacity beyond the fixnum range.
     (let (bucket (integer-length (fx- size 1)))
       (using (cache __buffer-cache :- BufferCache)
-        (cond
-         ((do-with-spin-lock cache.lock
-            (and (fx< bucket (vector-length cache.caches))
-                 (vector-ref cache.caches bucket)))
-          => (lambda ((ocache :- ObjectCache))
-               => :u8vector
-               (:- (object-cache-get ocache) :u8vector)))
-         (else
-          (make-u8vector (__buffer-cache-allocation-size size bucket)))))))
+        (let (ocache (and (fx< bucket (vector-length cache.caches))
+                          (vector-ref cache.caches bucket)))
+          (if ocache
+            (:- (object-cache-get (:- ocache ObjectCache)) :u8vector)
+            (make-u8vector (__buffer-cache-allocation-size size bucket)))))))
    ((fxzero? size)
     #u8())
    (else
@@ -80,25 +77,24 @@
       (let* ((bucket (fx- (integer-length size) 1))
              (bucket-size (fxshift 1 bucket)))
         (using (cache __buffer-cache :- BufferCache)
-          (do-with-spin-lock cache.lock
-            (when (fx< bucket (vector-length cache.caches))
-              (cond
-               ((vector-ref cache.caches bucket)
-                => (lambda ((ocache :- ObjectCache))
-                     (object-cache-put! ocache buf)))
-               (else
-                (let (ocache
-                      (ObjectCache (make-symbol "system/cache/bio/buffer/" bucket-size)
-                                   (SpinLock)
-                                   []
-                                   0
-                                   cache.max-cache-size
-                                   (lambda () (make-u8vector bucket-size))
-                                   (lambda ((buf :- :u8vector))
-                                     (when (fx> (u8vector-length buf) bucket-size)
-                                       (u8vector-shrink! buf bucket-size)))))
-                  (vector-set! cache.caches bucket ocache)
-                  (object-cache-put! ocache buf)))))))))))
+          (when (fx< bucket (vector-length cache.caches))
+            (let (ocache
+                  (or (vector-ref cache.caches bucket)
+                      (do-with-spin-lock cache.lock
+                        (or (vector-ref cache.caches bucket)
+                            (let (oc (ObjectCache
+                                      (make-symbol "system/cache/bio/buffer/" bucket-size)
+                                      (SpinLock)
+                                      []
+                                      0
+                                      cache.max-cache-size
+                                      (lambda () (make-u8vector bucket-size))
+                                      (lambda ((b :- :u8vector))
+                                        (when (fx> (u8vector-length b) bucket-size)
+                                          (u8vector-shrink! b bucket-size)))))
+                              (vector-set! cache.caches bucket oc)
+                              oc)))))
+              (object-cache-put! (:- ocache ObjectCache) buf))))))))
 
 (def very-small-buffer-size 256)
 (def small-buffer-size      1024)

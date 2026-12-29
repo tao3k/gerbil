@@ -97,4 +97,40 @@
       (check (test-connection-closed? idle) => #t)
       (check (test-connection-closed? checked-out) => #t)
       (connection-pool-put close-pool checked-out)
-      (check-exception (connection-pool-get close-pool) io-closed-error?))))
+      (check-exception (connection-pool-get close-pool) io-closed-error?))
+
+    (test-case "reject non-positive max, ignore double-put, and handle concurrent churn"
+      (check-exception (make-connection-pool (lambda () (error "unused")) 0) Error?)
+      (check-exception (make-connection-pool (lambda () (error "unused")) -2) Error?)
+      (let* ((factory (TestConnectionFactory 0))
+             (pool (make-connection-pool
+                    (lambda () (test-connection-connect factory))
+                    4))
+             (c1 (connection-pool-get pool)))
+        ;; Double-put must not duplicate c1 into idle list.
+        (connection-pool-put pool c1)
+        (connection-pool-put pool c1)
+        (let* ((a (connection-pool-get pool))
+               (b (connection-pool-get pool)))
+          (check (eq? a b) => #f)
+          (connection-pool-put pool a)
+          (connection-pool-put pool b))
+        (let (threads
+              (let loop ((i 0) (acc []))
+                (if (fx< i 8)
+                  (loop (fx1+ i)
+                        (cons
+                         (spawn
+                          (lambda ()
+                            (let run ((j 0))
+                              (when (fx< j 50)
+                                (let (c (connection-pool-get pool 5))
+                                  (if (fxzero? (fxmodulo j 10))
+                                    (connection-pool-release pool c)
+                                    (connection-pool-put pool c)))
+                                (run (fx1+ j))))
+                            'ok))
+                         acc))
+                  acc)))
+          (for-each (lambda (th) (check (thread-join! th) => 'ok)) threads))
+        (connection-pool-close pool)))))

@@ -120,13 +120,13 @@
                 raise: raise-socket-connect-error
                 EINPROGRESS EWOULDBLOCK EAGAIN)))
 
-;; TODO safer input/output range interface
 (def (socket-device-send (sock        : SocketDevice)
                          (input       : :u8vector)
                          (input-start : :fixnum)
                          (input-end   : :fixnum)
                          (flags       : :fixnum))
   => :fixnum
+  (check-device-buffer-range! socket-device-send input input-start input-end)
   (do-check-device-output socket-device-send sock
     (do-syscall (__send sock.fd input input-start (fx- input-end input-start) flags)
                 EAGAIN EWOULDBLOCK)))
@@ -137,6 +137,7 @@
                          (output-end   : :fixnum)
                          (flags        : :fixnum))
   => :fixnum
+  (check-device-buffer-range! socket-device-recv output output-start output-end)
   (do-check-device-input socket-device-recv sock
     (do-syscall (__recv sock.fd output output-start (fx- output-end output-start) flags)
                 EAGAIN EWOULDBLOCK)))
@@ -148,6 +149,7 @@
                            (flags       : :fixnum)
                            (peer        : sockaddr))
   => :fixnum
+  (check-device-buffer-range! socket-device-sendto input input-start input-end)
   (do-check-device-output socket-device-sendto sock
     (do-syscall (__sendto sock.fd input input-start (fx- input-end input-start) flags peer)
                 EAGAIN EWOULDBLOCK)))
@@ -159,6 +161,7 @@
                              (flags        : :fixnum)
                              (peer         : sockaddr))
   => :fixnum
+  (check-device-buffer-range! socket-device-recvfrom output output-start output-end)
   (do-check-device-input socket-device-recvfrom sock
     (do-syscall (__recvfrom sock.fd output output-start (fx- output-end output-start) flags peer)
                 EAGAIN EWOULDBLOCK)))

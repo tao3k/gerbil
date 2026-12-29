@@ -525,4 +525,24 @@
                (writer.close)))
            (BufferedWriter-close buffered)
            (check (zlib-test-sink-closes sink) => 1)
-           (BufferedWriter-close output)))))))
+           (BufferedWriter-close output)))
+       (test-case "slice bounds are validated on zlib-read and zlib-write"
+         (let* ((output (open-buffered-writer #f))
+                (writer (open-deflate-writer output 64))
+                (buf (make-u8vector 8 0)))
+           (unwind-protect
+             (begin
+               (check-exception (Writer-write writer buf -1 4) Error?)
+               (check-exception (Writer-write writer buf 5 3) Error?)
+               (check-exception (Writer-write writer buf 0 9) Error?))
+             (Writer-close writer))
+           (BufferedWriter-close output))
+         (let* ((compressed (compress (string->utf8 "hello zlib bounds")))
+                (reader (open-inflate-reader (open-buffered-reader compressed) 64))
+                (buf (make-u8vector 8 0)))
+           (unwind-protect
+             (begin
+               (check-exception (Reader-read reader buf -1 4 0) Error?)
+               (check-exception (Reader-read reader buf 5 3 0) Error?)
+               (check-exception (Reader-read reader buf 0 9 0) Error?))
+             (Reader-close reader))))))))

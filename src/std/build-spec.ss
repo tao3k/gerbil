@@ -40,11 +40,11 @@
     "string/uuid"
     "string/symbol"
 
-    "cache"
     "sync/atomic"
     (gxc: "sync/mutex-guard" ,@(include-gambit-sharp))
     "sync/rwlock"
     "sync/spinlock"
+    "cache"
     "sync/threads"
     "sync/concurrent"
 

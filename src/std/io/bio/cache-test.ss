@@ -106,4 +106,23 @@
                     (check (fx>= (u8vector-length buf) size) => #t)
                     (cons buf buffers))))
             (for (buf (reverse! buffers))
-              (buffer-cache.put! buf))))))))
+              (buffer-cache.put! buf)))))
+
+    (test-case "concurrent lock-free buffer-cache and ObjectCache churn across threads"
+      (with-empty-buffer-cache
+        (let (threads
+              (for/collect (t (in-range 8))
+                (spawn
+                 (lambda ()
+                   (for (i (in-range 200))
+                     (let* ((sz (fx+ 1 (fxmodulo (fx* (fx+ i 1) (fx+ t 7)) 4096)))
+                            (buf (buffer-cache.get sz)))
+                       (unless (fx>= (u8vector-length buf) sz)
+                         (error "undersized buffer" sz (u8vector-length buf)))
+                       (u8vector-set! buf 0 (fxand i #xff))
+                       (buffer-cache.put! buf)))
+                   'ok))))
+          (for (th threads)
+            (check (thread-join! th) => 'ok))
+          (CacheOps-flush! (make-CacheOps __buffer-cache))
+          (check (CacheOps-size (make-CacheOps __buffer-cache)) => 0)))))))

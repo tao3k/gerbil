@@ -3,6 +3,7 @@
 ;;; cache management
 (import :std/interface
         :std/iter
+        :std/sync/atomic
         :std/sync/spinlock)
 (export #t)
 
@@ -23,71 +24,123 @@
   (__cache-size cache)
   :- :fixnum)
 
-;; The global cache -- it is a registry of all (standard) caches in the process
+;; The global cache -- it is a registry of all (standard) caches in the process.
+;; Uses a lock-free CoW AtomicBox list for wait-free size/flush snapshots.
 (defstruct (GlobalCache Cache)
-  ((caches   :- List))
+  ((caches :- AtomicBox))
   final: #t)
 
 (def __global-cache
-  (GlobalCache '/sys/cache (SpinLock) []))
+  (GlobalCache '/sys/cache (SpinLock) (make-atomic-box [])))
 
 (def (global-cache-size)
   => :fixnum
   (using (global __global-cache : GlobalCache)
-    (do-with-spin-lock global.lock :- :fixnum
-      (for/fold (r 0) (cache global.caches)
-        (fx+ r (__cache-size cache))))))
+    (for/fold (r 0) (cache (:- (atomic-box-ref global.caches) List))
+      (fx+ r (__cache-size cache)))))
 
 (def (global-cache-flush!)
   => :void
   (using (global __global-cache : GlobalCache)
-    (do-with-spin-lock global.lock
-      (for (cache global.caches)
-        (__cache-flush! cache)))))
+    (for (cache (:- (atomic-box-ref global.caches) List))
+      (__cache-flush! cache))))
 
 (def (global-cache-register! (cache : Cache))
   => :void
   (using (global __global-cache : GlobalCache)
-    (do-with-spin-lock global.lock
-      (set! global.caches (cons cache global.caches)))))
+    (let (box global.caches)
+      (let loop ()
+        (let (cur (atomic-box-ref box))
+          (unless (eq? (atomic-box-compare-and-swap! box cur (cons cache cur)) cur)
+            (atomic-pause!)
+            (loop)))))))
 
-;; object caches
+;; Lock-free SRFI-230 Treiber-stack object cache: zero spinlock contention on
+;; get/put/flush, and new/reset! callbacks run completely outside critical sections.
 (def DEFAULT-OBJECT-CACHE-SIZE 128)
 
 (defstruct (ObjectCache Cache)
-  ((objects  :- List)
-   (size     :- :fixnum)
+  ((head     :- AtomicBox)
+   (count    :- AtomicFxBox)
    (max-size :- :fixnum)
    (new      :- :procedure)
    (reset!   :- :procedure))
+  constructor: :init!
   final: #t)
 
+(defmethod {:init! ObjectCache}
+  (lambda (self (name : :symbol) (lock : SpinLock)
+                (objects : List) (size : :fixnum) (max-size : :fixnum)
+                (new : :procedure) (reset! : :procedure))
+    (set! self.name name)
+    (set! self.lock lock)
+    (set! self.head (make-atomic-box objects))
+    (set! self.count (make-atomic-fxbox size))
+    (set! self.max-size max-size)
+    (set! self.new new)
+    (set! self.reset! reset!)))
+
+(def (ObjectCache-size (cache : ObjectCache))
+  => :fixnum
+  (fxmax 0 (atomic-fxbox-ref cache.count)))
+
 (def (object-cache-flush! (cache : ObjectCache))
-  (do-with-spin-lock cache.lock
-    (set! cache.objects [])
-    (set! cache.size 0)))
+  => :void
+  (let (old (atomic-box-swap! cache.head []))
+    (when (pair? old)
+      (let (n (length (:- old List)))
+        (atomic-fxbox-/fetch! cache.count n))))
+  (void))
 
 (implement CacheOps ObjectCache
-  (size   &ObjectCache-size)
+  (size   __ObjectCache-size)
   (flush! __object-cache-flush!))
 
 (def (object-cache-get (cache : ObjectCache))
-  (do-with-spin-lock cache.lock
-    (if (null? cache.objects)
-      (cache.new)
-      (using (p cache.objects :- :pair)
-        (let (obj (car p))
-          (set! cache.objects (cdr p))
-          (set! cache.size    (fx- cache.size 1))
-          obj)))))
+  (let (box cache.head)
+    (let loop ()
+      (let (cur (atomic-box-ref box))
+        (if (pair? cur)
+          (let (next (cdr cur))
+            (if (eq? (atomic-box-compare-and-swap! box cur next) cur)
+              (begin
+                (atomic-fxbox-/fetch! cache.count 1)
+                (car cur))
+              (begin
+                (atomic-pause!)
+                (loop))))
+          (cache.new))))))
 
 (def (object-cache-put! (cache : ObjectCache) o)
   => :void
-  (do-with-spin-lock cache.lock
-    (when (fx< cache.size cache.max-size)
-      (cache.reset! o)
-      (set! cache.objects (cons o cache.objects))
-      (set! cache.size    (fx+ cache.size 1)))))
+  (let ((cbox cache.count)
+        (max-sz cache.max-size))
+    (when (fx< (atomic-fxbox-ref cbox) max-sz)
+      ;; Reserve a slot before running reset! / pushing so count never exceeds max-size.
+      (let reserve ()
+        (let (n (atomic-fxbox-ref cbox))
+          (when (fx< n max-sz)
+            (if (fx= (atomic-fxbox-compare-and-swap! cbox n (fx1+ n)) n)
+              (let (pushed? #f)
+                (unwind-protect
+                  (begin
+                    (cache.reset! o)
+                    (let ((hbox cache.head)
+                          (node (cons o [])))
+                      (let push ()
+                        (let (cur (atomic-box-ref hbox))
+                          (set-cdr! node cur)
+                          (if (eq? (atomic-box-compare-and-swap! hbox cur node) cur)
+                            (set! pushed? #t)
+                            (begin
+                              (atomic-pause!)
+                              (push)))))))
+                  (unless pushed?
+                    (atomic-fxbox-/fetch! cbox 1))))
+              (begin
+                (atomic-pause!)
+                (reserve))))))))
+  (void))
 
 (defsyntax-case defobject-cache ()
   ((_ cache name klass new reset! max-size)
@@ -115,8 +168,7 @@
            (object-cache-flush! cache))
          (def (size)
            => :fixnum
-           (using (cache :- ObjectCache)
-             cache.size))
+           (ObjectCache-size cache))
          (global-cache-register! cache))))
   ((_ name klass new reset!)
    #'(defobject-cache name klass new reset! DEFAULT-OBJECT-CACHE-SIZE)))

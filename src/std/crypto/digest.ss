@@ -159,17 +159,28 @@
                    (set! (Digest-type self) type)
                    (set! (Digest-ctx self) ctx))
                  (raise-contract-violation Digest:::init! "digest is not available in this configuration" 'name)))))
-         (defdigest-procedure name klass . xof-size)))))
+         (defdigest-procedure name klass evp-digest . xof-size)))))
 
 ;; (name bytes) of a digest; that of an XOF, (name bytes (size default)), makes size bytes
 (defrules defdigest-procedure ()
-  ((_ name klass)
+  ((_ name klass evp-digest)
    (def (name (bytes : :u8vector))
      => :u8vector
-     (let (digest (klass))
-       (digest-update! digest bytes)
-       (digest-final! digest))))
-  ((_ name klass default)
+     (cond-expand
+       (,(compilation-target? C)
+        (let (type (evp-digest))
+          (if type
+            (let* ((size (EVP_MD_size type))
+                   (out  (make-u8vector size)))
+              (with-libcrypto-error name
+                (EVP_Digest type bytes 0 (u8vector-length bytes) out))
+              out)
+            (raise-contract-violation name "digest is not available in this configuration" 'name))))
+       (else
+        (let (digest (klass))
+          (digest-update! digest bytes)
+          (digest-final! digest))))))
+  ((_ name klass evp-digest default)
    (def (name (bytes : :u8vector) (size default :~ fxpositive? :- :fixnum))
      => :u8vector
      (let (digest (klass))

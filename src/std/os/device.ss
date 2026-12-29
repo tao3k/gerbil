@@ -4,7 +4,7 @@
 (import :std/error
         :std/time/timeout
         ./error)
-(export #t)
+(export (except-out #t %device-claim-close!))
 
 ;; _gambit#.scm
 (extern namespace: #f
@@ -50,6 +50,12 @@
 
    (def (__close-raw-device (dev :- OSDevice))
      (close-port dev.raw))
+
+   (def (__device-input-condvar (dev :- OSDevice))
+     (macro-raw-device-port-rdevice-condvar dev.raw))
+
+   (def (__device-output-condvar (dev :- OSDevice))
+     (macro-raw-device-port-wdevice-condvar dev.raw))
 
    (def (device-wait-input! (dev : OSDevice) (timeo : IOTimeout))
      (do-check-device-input device-wait-input! dev
@@ -128,34 +134,48 @@
 (defrule (do-check-device-output where dev expr rest ...)
   (do-check-device-direction where dev DIRECTION-OUT expr rest ...))
 
-;; TODO safer output range interface
+(defrule (check-device-buffer-range! where buf start end)
+  (let ((__len (u8vector-length buf)))
+    (unless (and (fx>= start 0) (fx<= start end) (fx<= end __len))
+      (raise-bad-argument where "valid u8vector slice range"
+                          buffer-length: __len start: start end: end))))
+
 (def (device-read (dev          : OSDevice)
                   (output       : :u8vector)
                   (output-start : :fixnum)
                   (output-end   : :fixnum))
   => :fixnum
+  (check-device-buffer-range! device-read output output-start output-end)
   (do-check-device-input device-read dev
     (do-syscall
       (__read dev.fd output output-start (fx- output-end output-start))
       EAGAIN EWOULDBLOCK)))
 
-;; TODO safer input range interface
 (def (device-write (dev         : OSDevice)
                    (input       : :u8vector)
                    (input-start : :fixnum)
                    (input-end   : :fixnum))
   => :fixnum
+  (check-device-buffer-range! device-write input input-start input-end)
   (do-check-device-output device-write dev
     (do-syscall
      (__write dev.fd input input-start (fx- input-end input-start))
      EAGAIN EWOULDBLOCK)))
 
+(def (%device-claim-close! (dev :- OSDevice) (direction :- :fixnum))
+  => :boolean
+  (declare (not interrupts-enabled))
+  (let (cur dev.dir)
+    (if (fx= (fxand cur direction) 0)
+      #f
+      (let (next (fxand cur (fxnot direction)))
+        (set! dev.dir next)
+        (fx= next 0)))))
+
 (def (device-close (dev : OSDevice) (direction : :fixnum := DIRECTION-INOUT))
   => :void
-  (unless (fx= (fxand dev.dir direction) 0)
-    (set! dev.dir
-      (fxand dev.dir (fxnot direction)))
-    (when (fx= dev.dir 0)
+  (when (%device-claim-close! dev direction)
+    (when dev.raw
       (unwind-protect!
         (__close-raw-device dev)
         (set! dev.raw #f)))))
