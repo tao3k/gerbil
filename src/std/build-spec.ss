@@ -42,9 +42,11 @@
 
     "cache"
     "sync/atomic"
+    (gxc: "sync/mutex-guard" ,@(include-gambit-sharp))
     "sync/rwlock"
     "sync/spinlock"
     "sync/threads"
+    "sync/concurrent"
 
     "net/address/types"
     "net/address/parser"
@@ -177,7 +179,9 @@
     "sync/channel"
     "sync/completion"
     "sync/barrier"
+    "sync/semaphore"
     "sync/wg"
+    "sync/nursery"
 
     "make"
     "build-script"
