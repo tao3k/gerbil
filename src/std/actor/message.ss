@@ -63,8 +63,33 @@
    (auth     :? Auth := #f))        ; optional locally, required across hosts
   final: #t)
 
+;; Fast positional constructors bypassing keyword-dispatch for internal actor
+;; hot paths; slot order matches `Continue::t` and `Envelope::t` exactly.
+(def (%make-continue (protocol :- :string) (auth : :t := #f))
+  => Continue
+  (:- (##structure Continue::t protocol auth) Continue))
+
+(def (%make-envelope (source   :- Peer)
+                     (dest     :- Peer)
+                     (message  :  :t)
+                     (protocol :- :string)
+                     (continue :- (Maybe Continue) := #f)
+                     (expire   :- (Maybe :integer) := #f)
+                     (auth     :- (Maybe Auth)     := #f))
+  => Envelope
+  (:- (##structure Envelope::t source dest message protocol continue expire auth) Envelope))
+
 (def (envelope-expired? (e : Envelope)
                         (now #f :? :integer))
   => :boolean
-  (and e.expire
-       (<= e.expire (or now (current-time-seconds)))))
+  (let ((exp e.expire))
+    (if exp
+      (if now
+        (<= exp now)
+        (if (and (##fixnum? exp)
+                 (fx> exp -1000000000000000)
+                 (fx< exp  1000000000000000))
+          ;; For any integer `exp` exact in IEEE-754 double, `exp <= floor(t)` iff `exp <= t`.
+          (##fl<= (##fixnum->flonum exp) (##current-time-point))
+          (<= exp (current-time-seconds))))
+      #f)))
