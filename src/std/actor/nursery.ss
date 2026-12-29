@@ -99,9 +99,9 @@
                 (make-padded-atomic-fxbox 1)
                 (make-padded-atomic-fxbox 0)
                 (make-atomic-box #f)
-                (make-atomic-fxbox 0)
+                (make-padded-atomic-fxbox 0)
                 (make-atomic-box %ACTOR-NURSERY-NO-ERROR)
-                (make-atomic-fxbox 0)))
+                (make-padded-atomic-fxbox 0)))
 
 (def (%actor-nursery-ensure-sync! (n :- ActorNursery))
   (let ((s (atomic-box-ref n.sync 'acquire)))
@@ -194,7 +194,7 @@
 (def (%actor-nursery-active-inc! (n :- ActorNursery) (done-box :- AtomicFxBox))
   => :void
   (declare (not interrupts-enabled))
-  (atomic-fxbox+/fetch! n.active 1 'sequentially-consistent)
+  (atomic-fxbox+/fetch! n.active 1 'acquire-release)
   (atomic-fxbox-set! done-box 0 'release)
   (void))
 
@@ -229,11 +229,13 @@
                     (with-catch
                       (lambda (e) (%actor-nursery-record-error! n e))
                       (lambda ()
-                        (let ((run (lambda ()
-                                     (if (null? args) (f) (apply f args)))))
-                          (if inherited-ctx
-                            (call-with-continuation-mark actor-context-key inherited-ctx run)
-                            (run)))))
+                        (cond
+                         (inherited-ctx
+                          (call-with-continuation-mark
+                           actor-context-key inherited-ctx
+                           (if (null? args) f (lambda () (apply f args)))))
+                         ((null? args) (f))
+                         (else (apply f args)))))
                     (%actor-nursery-child-done-once! n done-box)))
                 '()
                 name
