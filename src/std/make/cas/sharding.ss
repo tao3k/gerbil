@@ -1,0 +1,944 @@
+;;; -*- Gerbil -*-
+;;; © Gerbil Contributors
+;;; Typed Gerbil v0.19.1 GVM Multi-Host Shard-Level Native Object CAS:
+;;;   - Streaming `___LINKER_INFO` & `#if ... ___GAMBIT_SHARD == k` Slicer
+;;;   - Structured Data-Parallel Shard Compilation (`:std/sync/nursery` `parallel-map`)
+;;;   - Two-Stage PCH (LLVM Clang `.pch` & GCC 16+ `.gch`) + Pure-Shard `c2mir`/`TPDE`
+;;;   - Two-Level `-MD -MF` C-FFI Header Depfile Tracking
+
+(import :std/error
+        :std/misc/ports
+        :std/misc/process
+        :std/os/pid
+        :std/string/misc
+        :std/string/path
+        :std/sync/atomic
+        :std/sync/nursery
+        ./toolchain
+        ./store
+        ./stat-index)
+(export
+  GvmSlicedC GvmSlicedC?
+  GvmSlicedC-shard-count
+  GvmSlicedC-linker-info
+  GvmSlicedC-linker-info-digest
+  GvmSlicedC-common-pre
+  GvmSlicedC-common-post
+  GvmSlicedC-envelope-digest
+  GvmSlicedC-shard-bodies
+  cas-extract-c-linker-info
+  cas-extract-c-meta-info
+  cas-slice-gvm-c-file
+  cas-compile-sharded-c-to-obj!
+  cas-compile-dynamic-o1-cached!
+  cas-compile-static-module-cached!
+  cas-link-executable-cached!
+  cas-shard-stats)
+
+(defstruct GvmSlicedC
+  ((shard-count        :- :fixnum)
+   (linker-info        :- :string)
+   (linker-info-digest :- :string)
+   (common-pre         :- :string)
+   (common-post        :- :string)
+   (envelope-digest    :- :string)
+   (shard-bodies       :- :vector))
+  transparent: #t final: #t)
+
+(def +shard-hits-box+   (make-padded-atomic-fxbox 0))
+(def +shard-misses-box+ (make-padded-atomic-fxbox 0))
+(def +whole-hits-box+   (make-padded-atomic-fxbox 0))
+(def +whole-misses-box+ (make-padded-atomic-fxbox 0))
+
+(def (cas-shard-stats)
+  => List
+  [whole-hits:   (atomic-fxbox-ref +whole-hits-box+ 'relaxed)
+   whole-misses: (atomic-fxbox-ref +whole-misses-box+ 'relaxed)
+   shard-hits:   (atomic-fxbox-ref +shard-hits-box+ 'relaxed)
+   shard-misses: (atomic-fxbox-ref +shard-misses-box+ 'relaxed)])
+
+;;;----------------------------------------------------------------------------
+;;; Pure-Scheme GVM `___LINKER_INFO` & `#if ... ___GAMBIT_SHARD == k` Slicer
+
+(def (cas-extract-c-linker-info (c-path : :string))
+  => (Maybe :string)
+  (:- (and (file-exists? c-path)
+           (with-catch
+            (lambda (_) #f)
+            (lambda ()
+              (call-with-input-file c-path
+                (lambda (port)
+                  (let (first (read-line port))
+                    (and (string? first)
+                         (string=? first "#ifdef ___LINKER_INFO")
+                         (call-with-output-string
+                          (lambda (out)
+                            (display first out)
+                            (newline out)
+                            (let lp ()
+                              (let (line (read-line port))
+                                (when (and (string? line) (not (string=? line "#else")))
+                                  (display line out)
+                                  (newline out)
+                                  (lp)))))))))))))
+      (Maybe :string)))
+
+(def (parse-host-shards-from-linker-info (linfo : :string))
+  => :fixnum
+  (let* ((marker " #|*/\"*/\"host-shards|#")
+         (idx (string-contains linfo marker)))
+    (if (not idx)
+      1
+      (let* ((after (fx+ idx (string-length marker)))
+             (nl    (or (string-index linfo #\newline after) (string-length linfo)))
+             (raw   (string-trim (substring linfo after nl)))
+             (unq   (if (and (fx>= (string-length raw) 2)
+                             (char=? (string-ref raw 0) #\")
+                             (char=? (string-ref raw (fx1- (string-length raw))) #\"))
+                      (substring raw 1 (fx1- (string-length raw)))
+                      raw))
+             (n     (string->number unq)))
+        (if (and n (fixnum? n) (fx> n 1)) (: n :fixnum) 1)))))
+
+(def (parse-shard-guard-index (line : :string))
+  => (Maybe :fixnum)
+  (if (not (string-prefix? "#if !defined(" line))
+    #f
+    (let (idx (string-contains line "GAMBIT_SHARD == "))
+      (if (not idx)
+        #f
+        (let* ((start (fx+ idx 16))
+               (raw   (string-trim (substring line start (string-length line))))
+               (n     (string->number raw)))
+          (and n (fixnum? n) (fx>= n 0) (: n :fixnum)))))))
+
+(def (pp-directive-kind (line : :string))
+  => (Maybe :symbol)
+  (let* ((len (string-length line))
+         (i   (:- (let skip ((j 0 :- :fixnum))
+                    (if (and (fx< j len) (memv (string-ref line j) '(#\space #\tab)))
+                      (skip (fx1+ j))
+                      j))
+                  :fixnum)))
+    (if (not (and (fx< i len) (char=? (string-ref line i) #\#)))
+      #f
+      (let* ((k    (:- (let skip2 ((j (fx1+ i) :- :fixnum))
+                         (if (and (fx< j len) (memv (string-ref line j) '(#\space #\tab)))
+                           (skip2 (fx1+ j))
+                           j))
+                       :fixnum))
+             (tail (substring line k len)))
+        (cond
+         ((or (string-prefix? "ifdef" tail)
+              (string-prefix? "ifndef" tail)
+              (and (string-prefix? "if" tail)
+                   (or (fx= (fx+ k 2) len)
+                       (memv (string-ref line (fx+ k 2)) '(#\space #\tab #\( #\/)))))
+          'if)
+         ((and (string-prefix? "endif" tail)
+               (or (fx= (fx+ k 5) len)
+                   (memv (string-ref line (fx+ k 5)) '(#\space #\tab #\/ #\return))))
+          'endif)
+         (else #f))))))
+
+(def (cas-slice-gvm-c-file (c-path : :string))
+  => (Maybe GvmSlicedC)
+  (:- (and (file-exists? c-path)
+           (with-catch
+            (lambda (_) #f)
+            (lambda ()
+              (call-with-input-file c-path
+                (lambda (port)
+                  (let (first (read-line port))
+                    (if (eof-object? first)
+                      #f
+                      (let* ((has-linfo? (string=? first "#ifdef ___LINKER_INFO"))
+                             (linfo
+                              (if (not has-linfo?)
+                                ""
+                                (call-with-output-string
+                                 (lambda (out)
+                                   (display first out) (newline out)
+                                   (let lp ()
+                                     (let (l (read-line port))
+                                       (when (and (string? l) (not (string=? l "#else")))
+                                         (display l out) (newline out)
+                                         (lp))))))))
+                             (k         (if has-linfo? (parse-host-shards-from-linker-info linfo) 1))
+                             (linfo-dig (cas-sha256-hex-string linfo)))
+                        (if (fx<= k 1)
+                          (let (body (read-file-string c-path))
+                            (GvmSlicedC 1 linfo linfo-dig "" "" linfo-dig (vector body)))
+                          (let ((pre-out     (open-output-string))
+                                (post-out    (open-output-string))
+                                (shard-outs  (make-vector k #f))
+                                (cur         -1)
+                                (depth       0)
+                                (seen-pure?  #f)
+                                (outer-depth 0)
+                                (done?       #f))
+                            (let init ((i 0 :- :fixnum))
+                              (when (fx< i k)
+                                (vector-set! shard-outs i (open-output-string))
+                                (init (fx1+ i))))
+                            (let loop ()
+                              (unless done?
+                                (let (line (read-line port))
+                                  (unless (eof-object? line)
+                                    (cond
+                                     ((and (fx< cur 0) (parse-shard-guard-index line))
+                                      => (lambda (sidx)
+                                           (set! cur sidx)
+                                           (set! depth 1)
+                                           (when (and (fx>= sidx 1) (not seen-pure?))
+                                             (set! seen-pure? #t))
+                                           (loop)))
+                                     ((fx>= cur 0)
+                                      (if (string=? line "#endif /* ___GAMBIT_SHARD */")
+                                        (begin
+                                          (set! cur -1)
+                                          (set! depth 0)
+                                          (loop))
+                                        (let (dk (pp-directive-kind line))
+                                          (cond
+                                           ((eq? dk 'if)
+                                            (set! depth (fx1+ depth))
+                                            (when (fx< cur k)
+                                              (display line (vector-ref shard-outs cur))
+                                              (newline (vector-ref shard-outs cur)))
+                                            (loop))
+                                           ((eq? dk 'endif)
+                                            (set! depth (fx1- depth))
+                                            (if (fx= depth 0)
+                                              (begin (set! cur -1) (loop))
+                                              (begin
+                                                (when (fx< cur k)
+                                                  (display line (vector-ref shard-outs cur))
+                                                  (newline (vector-ref shard-outs cur)))
+                                                (loop))))
+                                           (else
+                                            (when (fx< cur k)
+                                              (display line (vector-ref shard-outs cur))
+                                              (newline (vector-ref shard-outs cur)))
+                                            (loop))))))
+                                     (else
+                                      (let (dk (pp-directive-kind line))
+                                        (cond
+                                         ((eq? dk 'if)
+                                          (set! outer-depth (fx1+ outer-depth)))
+                                         ((eq? dk 'endif)
+                                          (if (and has-linfo? (fx= outer-depth 0))
+                                            (set! done? #t)
+                                            (when (fx> outer-depth 0)
+                                              (set! outer-depth (fx1- outer-depth)))))))
+                                      (unless done?
+                                        (display line (vector-ref shard-outs 0))
+                                        (newline (vector-ref shard-outs 0))
+                                        (if (not seen-pure?)
+                                          (begin (display line pre-out) (newline pre-out))
+                                          (begin (display line post-out) (newline post-out)))
+                                        (loop))))))))
+                            (let* ((pre-str  (get-output-string pre-out))
+                                   (post-str (get-output-string post-out))
+                                   (env-dig  (cas-sha256-hex-string
+                                              (string-append pre-str "\n/*---POST---*/\n" post-str)))
+                                   (bodies   (make-vector k "")))
+                              (let fin ((i 0 :- :fixnum))
+                                (when (fx< i k)
+                                  (vector-set! bodies i (get-output-string (vector-ref shard-outs i)))
+                                  (fin (fx1+ i))))
+                              (GvmSlicedC k linfo linfo-dig pre-str post-str env-dig bodies))))))))))))
+      (Maybe GvmSlicedC)))
+
+;;;----------------------------------------------------------------------------
+;;; Two-Level C-FFI Header Depfile Helpers
+
+(def (lookup-two-level-ffi-manifest (store  : CasStore)
+                                    (base-k : :string)
+                                    (tag    : :symbol)
+                                    (lease  :? CasLease))
+  => (Maybe CasManifest)
+  (let (dm (cas-lookup-manifest store base-k lease: lease))
+    (if (not (CasManifest? dm))
+      #f
+      (using (deps-man dm :- CasManifest)
+        (if (not (fx= (length deps-man.outputs) 1))
+          #f
+          (:- (with-catch
+               (lambda (_) #f)
+               (lambda ()
+                 (let* ((bv (cas-entry-bytes store (car deps-man.outputs) verify?: #f))
+                        (d  (call-with-input-string (utf8->string bv) read)))
+                   (and (pair? d)
+                        (eq? (car d) 'gerbil-ffi-deps-v2)
+                        (list? (cadr d))
+                        (let lp ((hs (cadr d) :- List) (pairs '() :- List))
+                          (if (null? hs)
+                            (let (fk (cas-sha256-hex-string
+                                      (call-with-output-string
+                                       (lambda (p) (write (list tag base-k (reverse pairs)) p)))))
+                              (cas-lookup-manifest store fk lease: lease))
+                            (let* ((h  (car hs))
+                                   (hd (and (string? h) (cas-file-sha256-memo h store))))
+                              (and hd (lp (cdr hs) (cons (cons h hd) pairs))))))))))
+              (Maybe CasManifest)))))))
+
+(def (read-two-level-ffi-headers (store  : CasStore)
+                                 (base-k : :string)
+                                 (lease  :? CasLease))
+  => (Maybe List)
+  (let (dm (cas-lookup-manifest store base-k lease: lease promote-on-hit?: #f))
+    (if (not (CasManifest? dm))
+      #f
+      (using (deps-man dm :- CasManifest)
+        (:- (and (fx= (length deps-man.outputs) 1)
+                 (with-catch
+                  (lambda (_) #f)
+                  (lambda ()
+                    (let* ((bv (cas-entry-bytes store (car deps-man.outputs) verify?: #f))
+                           (d  (call-with-input-string (utf8->string bv) read)))
+                      (and (pair? d)
+                           (eq? (car d) 'gerbil-ffi-deps-v2)
+                           (list? (cadr d))
+                           (cadr d))))))
+            (Maybe List))))))
+
+(def (publish-two-level-ffi-manifest! (store      : CasStore)
+                                      (base-k     : :string)
+                                      (tag        : :symbol)
+                                      (hdrs       : List)
+                                      (out-max-ns : :integer)
+                                      (outputs    : List)
+                                      (meta       : List)
+                                      (lease      :? CasLease))
+  => :boolean
+  (:- (let lp ((hs hdrs :- List) (pairs '() :- List))
+        (if (null? hs)
+          (let* ((fk      (cas-sha256-hex-string
+                           (call-with-output-string
+                            (lambda (p) (write (list tag base-k (reverse pairs)) p)))))
+                 (deps-bv (string->utf8
+                           (call-with-output-string
+                            (lambda (p)
+                              (write (list 'gerbil-ffi-deps-v2 hdrs) p)
+                              (newline p))))))
+            (cas-publish-manifest! store fk outputs meta: meta lease: lease)
+            (cas-publish-manifest! store base-k [(cons "deps.sexp" deps-bv)]
+                                   meta: [kind: 'ffi-deps] lease: lease)
+            #t)
+          (let* ((h    (: (car hs) :string))
+                 (h-ns (cas-file-mtime-ns h))
+                 (hd   (and h-ns (<= h-ns out-max-ns) (cas-file-sha256-memo h store))))
+            (if hd
+              (lp (cdr hs) (cons (cons h hd) pairs))
+              #f))))
+      :boolean))
+
+;;;----------------------------------------------------------------------------
+;;; Data-Parallel Per-Shard Compilation & CAS Caching (`s0.o .. s{K-1}.o`)
+
+(def (extract-gsc-flag-values (key : :string) (opts : List))
+  => List
+  (:- (let lp ((rest opts :- List) (acc '() :- List))
+        (match rest
+          ([k v . tail]
+           (if (and (string? k) (string=? k key) (string? v))
+             (lp tail (append (reverse (cas-split-shell-words v)) acc))
+             (lp (cons v tail) acc)))
+          ([_ . tail] (lp tail acc))
+          (else (reverse acc))))
+      List))
+
+;; Normalize either GSC `-cc-options "..."` plists (as passed by `driver.ss`)
+;; or direct C compiler flag lists into flat C argv tokens.
+(def (normalize-gsc-or-raw-cc-opts (opts : List))
+  => List
+  (:- (let lp ((rest opts :- List) (acc '() :- List))
+        (match rest
+          (["-cc-options" v . tail]
+           (if (string? v)
+             (lp tail (append (reverse (cas-split-shell-words v)) acc))
+             (lp tail acc)))
+          ([k _ . tail]
+           (if (and (string? k)
+                    (member k '("-ld-options" "-ld-options-prelude"
+                                "-pkg-config" "-pkg-config-path")))
+             (lp tail acc)
+             (lp (cdr rest)
+                 (if (string? (car rest))
+                   (append (reverse (cas-split-shell-words (: (car rest) :string))) acc)
+                   acc))))
+          ([x . tail]
+           (lp tail
+               (if (string? x)
+                 (append (reverse (cas-split-shell-words (: x :string))) acc)
+                 acc)))
+          (else (reverse acc))))
+      List))
+
+(def (eval-gambit-meta-bool expr (tc : CasToolchain))
+  => :boolean
+  (cond
+   ((boolean? expr) expr)
+   ((symbol? expr)
+    (case expr
+      ((unix) #t)
+      ((windows visualc) #f)
+      ((clang) (eq? tc.cc-family 'clang))
+      ((gcc) (eq? tc.cc-family 'gcc))
+      ((cc) (not (memq tc.cc-family '(clang gcc))))
+      (else #f)))
+   ((pair? expr)
+    (case (car expr)
+      ((and) (andmap (cut eval-gambit-meta-bool <> tc) (cdr expr)))
+      ((or)  (and (ormap (cut eval-gambit-meta-bool <> tc) (cdr expr)) #t))
+      ((not) (and (pair? (cdr expr)) (not (eval-gambit-meta-bool (cadr expr) tc))))
+      (else #f)))
+   (else #f)))
+
+(def (eval-gambit-meta-value expr (tc : CasToolchain))
+  => (Maybe :string)
+  (cond
+   ((string? expr) expr)
+   ((and (pair? expr) (eq? (car expr) 'when) (fx= (length expr) 3))
+    (and (eval-gambit-meta-bool (cadr expr) tc)
+         (eval-gambit-meta-value (caddr expr) tc)))
+   (else #f)))
+
+;; Extract embedded Gambit `(##meta-info cc-options / ld-options / pkg-config ...)`
+;; lines from `#ifdef ___LINKER_INFO` (e.g. Gerbil v0.19.1 single-entry module
+;; `-D___SINGLE_HOST -D___SINGLE_HOST_LIMIT=4096`), matching `gambuild-C` semantics.
+(def (cas-extract-c-meta-info (linker-info : :string) (tc : CasToolchain))
+  (if (not (string-contains linker-info "#|*/\"*/\""))
+    (values '() '() '() #f)
+    (let ((cc-acc  '())
+          (ldp-acc '())
+          (ld-acc  '())
+          (has-pc? #f))
+      (def (parse-after (line : :string) (pfx : :string))
+        => (Maybe :string)
+        (and (string-prefix? pfx line)
+             (with-catch
+              (lambda (_) #f)
+              (lambda ()
+                (let (sexpr (call-with-input-string
+                             (substring line (string-length pfx) (string-length line))
+                             read))
+                  (and (not (eof-object? sexpr))
+                       (eval-gambit-meta-value sexpr tc)))))))
+      (call-with-input-string linker-info
+        (lambda (port)
+          (let lp ()
+            (let (line (read-line port))
+              (unless (eof-object? line)
+                (cond
+                 ((parse-after line " #|*/\"*/\"cc-options|#")
+                  => (lambda (v)
+                       (set! cc-acc (append (reverse (cas-split-shell-words v)) cc-acc))))
+                 ((parse-after line " #|*/\"*/\"ld-options-prelude|#")
+                  => (lambda (v)
+                       (set! ldp-acc (append (reverse (cas-split-shell-words v)) ldp-acc))))
+                 ((parse-after line " #|*/\"*/\"ld-options|#")
+                  => (lambda (v)
+                       (set! ld-acc (append (reverse (cas-split-shell-words v)) ld-acc))))
+                 ((or (string-prefix? " #|*/\"*/\"pkg-config|#" line)
+                      (string-prefix? " #|*/\"*/\"pkg-config-path|#" line))
+                  (set! has-pc? #t)))
+                (lp))))))
+      (values (reverse cc-acc) (reverse ldp-acc) (reverse ld-acc) has-pc?))))
+
+(def (strip-gsc-cc-ld-options (opts : List))
+  => List
+  (:- (let lp ((rest opts :- List) (acc '() :- List))
+        (match rest
+          ([k _ . tail]
+           (if (and (string? k)
+                    (member k '("-cc-options" "-ld-options" "-ld-options-prelude"
+                                "-pkg-config" "-pkg-config-path")))
+             (lp tail acc)
+             (lp (cdr rest) (cons (car rest) acc))))
+          ([x . tail] (lp tail (cons x acc)))
+          (else (reverse acc))))
+      List))
+
+(def (gsc-opts-have-pkg-config? (opts : List))
+  => :boolean
+  (:- (and (or (member "-pkg-config" opts) (member "-pkg-config-path" opts)) #t)
+      :boolean))
+
+(def (cas-compile-sharded-c-files! (store    : CasStore)
+                                   (tc       : CasToolchain)
+                                   (c-path   : :string)
+                                   (work-dir : :string)
+                                   mode:          (mode          : :symbol := 'obj)
+                                   track:         (track         : :symbol := 'prod)
+                                   ffi?:          (ffi?          : :boolean := #f)
+                                   extra-cc-opts: (extra-cc-opts : List := '())
+                                   srcdir:        (srcdir        :? :string := #f)
+                                   libdir:        (libdir        :? :string := #f)
+                                   orig-c-dir:    (orig-c-dir    :? :string := #f)
+                                   lease:         (lease         :? CasLease := #f))
+  (let (raw-sliced (cas-slice-gvm-c-file c-path))
+    (unless (GvmSlicedC? raw-sliced)
+      (error "failed to slice generated C file" c-path))
+    (using (sliced raw-sliced :- GvmSlicedC)
+      (let-values (((meta-cc meta-ldp meta-ld meta-pc?)
+                    (cas-extract-c-meta-info sliced.linker-info tc)))
+        (let* ((k           sliced.shard-count)
+               (sharded?    (fx> k 1))
+               (c-dir       (path-directory (path-expand c-path)))
+               (eff-cc-opts (append meta-cc extra-cc-opts))
+               (opt-flags   (cas-track-opt-flags tc track))
+               (mode-flags  (filter (lambda (f)
+                                      (not (or (member f '("-bundle" "-shared" "-dynamiclib"))
+                                               (string-prefix? "-Wl," f))))
+                                    (if (eq? mode 'dyn) tc.flags-dyn tc.flags-obj)))
+               (defs        (if (eq? mode 'dyn) tc.defs-dyn tc.defs-obj))
+               (reloc-flags (cas-relocation-cc-flags tc srcdir: srcdir libdir: libdir))
+               (pch-flags   (cas-ensure-two-stage-pch! tc (cas-store-root store) mode
+                                                       track: track
+                                                       extra-cc-opts: eff-cc-opts))
+               (s0-headers  #f))
+          (when sharded?
+            (write-file-string (path-expand "common_pre.h" work-dir) sliced.common-pre)
+            (write-file-string (path-expand "common_post.h" work-dir) sliced.common-post))
+
+          (def (shard-base-key (idx : :fixnum) (body-dig : :string) (pure-shard? : :boolean))
+            => :string
+            (cas-sha256-hex-string
+             (call-with-output-string
+              (lambda (p)
+                (write (list 'gerbil-gvm-shard-v2
+                             tc.abi-key mode track sharded? idx
+                             (if pure-shard? (list tc.pure-shard-cc tc.pure-shard-cflags) 'primary)
+                             (if sharded? sliced.envelope-digest "single-tu")
+                             body-dig
+                             eff-cc-opts)
+                       p)))))
+
+        (def (compile-one-shard! (idx : :fixnum))
+          => :string
+          (let* ((pure-shard? (and (fx> idx 0) (not tc.preserve-none?)
+                                   (or tc.pure-shard-cc tc.pure-shard-cflags) #t))
+                 (body        (: (vector-ref sliced.shard-bodies idx) :string))
+                 (body-dig    (cas-sha256-hex-string body))
+                 (base-k      (shard-base-key idx body-dig pure-shard?))
+                 (out-o       (path-expand (string-append "s" (number->string idx) ".o") work-dir))
+                 (shard-ffi?  (and ffi? (fx= idx 0)))
+                 (found       (if (not shard-ffi?)
+                                (cas-lookup-manifest store base-k lease: lease)
+                                (lookup-two-level-ffi-manifest store base-k 'gerbil-ffi-shard-v2 lease))))
+            (if (and (CasManifest? found)
+                     (using (hm found :- CasManifest)
+                       (fx= (length hm.outputs) 1)))
+              (using (hm found :- CasManifest)
+                (when shard-ffi?
+                  (set! s0-headers (read-two-level-ffi-headers store base-k lease)))
+                (atomic-fxbox-fetch-add! +shard-hits-box+ 1 'relaxed)
+                (cas-materialize-entry! store (car hm.outputs) out-o
+                                        executable?: #f writable?: #t))
+              (begin
+                (atomic-fxbox-fetch-add! +shard-misses-box+ 1 'relaxed)
+                (let* ((in-c      (if (not sharded?)
+                                    c-path
+                                    (let (sc (path-expand (string-append "s" (number->string idx) ".c") work-dir))
+                                      (if (fx= idx 0)
+                                        (write-file-string sc body)
+                                        (write-file-string sc
+                                          (string-append "#include \"common_pre.h\"\n"
+                                                         body
+                                                         "#include \"common_post.h\"\n")))
+                                      sc)))
+                       (depfile   (and shard-ffi? (path-expand "s0.d" work-dir)))
+                       (cc-bin    (if pure-shard? (or tc.pure-shard-cc tc.cc) tc.cc))
+                       (cc-opt    (if (and pure-shard? tc.pure-shard-cflags)
+                                    (cas-split-shell-words (: tc.pure-shard-cflags :string))
+                                    opt-flags))
+                       (use-pch   (if pure-shard? [] pch-flags))
+                       (use-reloc (if pure-shard? [] reloc-flags))
+                       (shard-def (if sharded?
+                                    [(string-append "-D___GAMBIT_SHARD=" (number->string idx))]
+                                    []))
+                       (orig-inc  (if (and orig-c-dir (not (string-empty? orig-c-dir)))
+                                    [(string-append "-I" orig-c-dir)]
+                                    []))
+                       (inc-flags (if sharded?
+                                    [(string-append "-I" tc.gambit-incdir)
+                                     orig-inc ...
+                                     (string-append "-I" c-dir)
+                                     (string-append "-I" work-dir)]
+                                    [(string-append "-I" tc.gambit-incdir)
+                                     orig-inc ...
+                                     (string-append "-I" c-dir)]))
+                       (dep-flags (if depfile ["-MD" "-MF" depfile] [])))
+                  (run-process [cc-bin
+                                cc-opt ...
+                                mode-flags ...
+                                defs ...
+                                inc-flags ...
+                                use-pch ...
+                                use-reloc ...
+                                eff-cc-opts ...
+                                dep-flags ...
+                                shard-def ...
+                                "-c" "-o" out-o in-c]
+                               coprocess: void
+                               stdout-redirection: #f)
+                  (if (not shard-ffi?)
+                    (cas-publish-manifest! store base-k
+                                           [(cons "shard.o" out-o)]
+                                           meta: [kind: 'gvm-shard idx: idx mode: mode]
+                                           lease: lease)
+                    (let (hdrs (and depfile (cas-parse-cc-depfile depfile in-c)))
+                      (when (pair? hdrs)
+                        (set! s0-headers hdrs)
+                        (let (o-ns (or (cas-file-mtime-ns out-o) 0))
+                          (publish-two-level-ffi-manifest!
+                           store base-k 'gerbil-ffi-shard-v2 hdrs o-ns
+                           [(cons "shard.o" out-o)]
+                           [kind: 'gvm-ffi-shard idx: 0 mode: mode]
+                           lease)))))
+                  out-o)))))
+
+        (let* ((indices (let lp ((i 0 :- :fixnum) (acc '() :- List))
+                          (if (fx= i k) (reverse acc) (lp (fx1+ i) (cons i acc)))))
+               ;; Structured data-parallel shard compilation on N:M Gambit threads when K > 1!
+               (objs    (if (fx> k 1)
+                          (parallel-map compile-one-shard! indices)
+                          (map compile-one-shard! indices))))
+          (values objs s0-headers meta-ldp meta-ld meta-pc?)))))))
+
+(def (cas-compile-sharded-c-to-obj! (store  : CasStore)
+                                    (tc     : CasToolchain)
+                                    (c-path : :string)
+                                    (out-o  : :string)
+                                    track:         (track         : :symbol := 'prod)
+                                    ffi?:          (ffi?          : :boolean := #f)
+                                    extra-cc-opts: (extra-cc-opts : List := '())
+                                    srcdir:        (srcdir        :? :string := #f)
+                                    libdir:        (libdir        :? :string := #f)
+                                    orig-c-dir:    (orig-c-dir    :? :string := #f)
+                                    lease:         (lease         :? CasLease := #f))
+  => (Maybe List)
+  (let (work-dir (path-expand (string-append ".shards." (number->string (getpid)) "."
+                                             (path-strip-directory out-o))
+                              (path-expand "tmp" (cas-store-root store))))
+    (create-directory* work-dir)
+    (:- (unwind-protect
+          (let-values (((objs hdrs _mldp _mld _mpc)
+                        (cas-compile-sharded-c-files! store tc c-path work-dir
+                                                      mode: 'obj
+                                                      track: track
+                                                      ffi?: ffi?
+                                                      extra-cc-opts: extra-cc-opts
+                                                      srcdir: srcdir
+                                                      libdir: libdir
+                                                      orig-c-dir: orig-c-dir
+                                                      lease: lease)))
+            (if (fx= (length objs) 1)
+              (begin
+                (cas-atomic-place-file! (: (car objs) :string) out-o executable?: #f)
+                hdrs)
+              (let* ((merged     (path-expand "merged.o" work-dir))
+                     (ld-r-words (cas-split-shell-words (or tc.shard-ld-r (string-append tc.cc " -r -nostdlib")))))
+                (run-process [ld-r-words ... "-o" merged objs ...]
+                             coprocess: void
+                             stdout-redirection: #f)
+                (when tc.shard-localize
+                  (let (loc-words (cas-split-shell-words (: tc.shard-localize :string)))
+                    (run-process [loc-words ... merged]
+                                 coprocess: void
+                                 stdout-redirection: #f)))
+                (cas-atomic-place-file! merged out-o executable?: #f)
+                hdrs)))
+          (when (file-exists? work-dir)
+            (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))
+        (Maybe List))))
+
+;;;----------------------------------------------------------------------------
+;;; Whole-Module Dynamic `.o1` & Static Module Compilation with Shard Fallback
+
+(def (cas-compile-dynamic-o1-cached! (store        : CasStore)
+                                     (scm-path     : :string)
+                                     (o1-dest      : :string)
+                                     (stem         : :string)
+                                     (o1-name      : :string)
+                                     (rt-opts      : List)
+                                     (compile-opts : List)
+                                     track:        (track        : :symbol := 'prod)
+                                     srcdir:       (srcdir       :? :string := #f)
+                                     libdir:       (libdir       :? :string := #f)
+                                     lease:        (lease        :? CasLease := #f)
+                                     fallback-run: (fallback-run :? :procedure := #f))
+  => :symbol
+  (using (tc (cas-current-toolchain) :- CasToolchain)
+    (let-values (((scm-dig ffi? _nh) (cas-scm-file-info scm-path store)))
+      (unless (string? scm-dig)
+        (error "missing Scheme input for native compile" scm-path))
+      (let* ((base-k
+              (cas-sha256-hex-string
+               (call-with-output-string
+                (lambda (p)
+                  (write (list 'gerbil-dyn-o1-v2
+                               tc.abi-key track stem o1-name scm-dig compile-opts)
+                         p)))))
+             (found
+              (if (not ffi?)
+                (cas-lookup-manifest store base-k lease: lease)
+                (lookup-two-level-ffi-manifest store base-k 'gerbil-dyn-ffi-o1-v2 lease))))
+        (if (and (CasManifest? found)
+                 (using (hm found :- CasManifest)
+                   (fx= (length hm.outputs) 1)))
+          (using (hm found :- CasManifest)
+            (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed)
+            (cas-materialize-entry! store (car hm.outputs) o1-dest
+                                    executable?: #t writable?: #t)
+            (cas-touch-file-now! o1-dest)
+            'whole-hit)
+          (let* ((cc-opts        (extract-gsc-flag-values "-cc-options" compile-opts))
+                 (ld-prelude     (extract-gsc-flag-values "-ld-options-prelude" compile-opts))
+                 (ld-opts        (extract-gsc-flag-values "-ld-options" compile-opts))
+                 (gsc-only-opts  (strip-gsc-cc-ld-options compile-opts))
+                 (can-direct?    (and (not (gsc-opts-have-pkg-config? compile-opts))
+                                      (not (string-empty? tc.cc))
+                                      (pair? tc.flags-dyn)))
+                 (work-dir       (path-expand (string-append ".dyn." (number->string (getpid)) "." stem
+                                                             "." (number->string (random-integer 1000000)))
+                                              (path-expand "tmp" (cas-store-root store)))))
+            (atomic-fxbox-fetch-add! +whole-misses-box+ 1 'relaxed)
+            (create-directory* work-dir)
+            (:- (unwind-protect
+                  (if can-direct?
+                    (let ((tmp-c  (path-expand (string-append stem ".c") work-dir))
+                          (tmp-o1 (path-expand o1-name work-dir)))
+                      (run-process [tc.gsc-path
+                                    (if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                    rt-opts ...
+                                    "-target" "C"
+                                    "-c" "-o" tmp-c
+                                    "-module-ref" stem
+                                    "-linker-name" o1-name
+                                    gsc-only-opts ...
+                                    scm-path]
+                                   coprocess: void
+                                   stdout-redirection: #f)
+                      (let-values (((objs hdrs meta-ldp meta-ld meta-pc?)
+                                    (cas-compile-sharded-c-files!
+                                     store tc tmp-c work-dir
+                                     mode: 'dyn
+                                     track: track
+                                     ffi?: ffi?
+                                     extra-cc-opts: cc-opts
+                                     srcdir: srcdir
+                                     libdir: libdir
+                                     orig-c-dir: (path-directory (path-expand scm-path))
+                                     lease: lease)))
+                        (if meta-pc?
+                          ;; Embedded `(##meta-info pkg-config ...)` in `.c`: delegate C->o1 link to `gsc`
+                          (let (runner (or fallback-run
+                                           (lambda (prog args)
+                                             (run-process [prog args ...] coprocess: void stdout-redirection: #f))))
+                            (runner tc.gsc-path
+                                    [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                     rt-opts ...
+                                     "-o" tmp-o1
+                                     compile-opts ...
+                                     tmp-c]))
+                          (run-process [tc.cc
+                                        (cas-track-opt-flags tc track) ...
+                                        tc.flags-dyn ...
+                                        tc.defs-dyn ...
+                                        meta-ldp ...
+                                        ld-prelude ...
+                                        "-o" tmp-o1
+                                        objs ...
+                                        meta-ld ...
+                                        ld-opts ...]
+                                       coprocess: void
+                                       stdout-redirection: #f))
+                        (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
+                              (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                          (and (string? post-dig) (string=? scm-dig post-dig)))))
+                          (when same-in?
+                            (if (not ffi?)
+                              (cas-publish-manifest! store base-k
+                                                     [(cons o1-name tmp-o1)]
+                                                     meta: [kind: 'dyn-o1 stem: stem shards: (length objs)]
+                                                     lease: lease)
+                              (when (pair? hdrs)
+                                (publish-two-level-ffi-manifest!
+                                 store base-k 'gerbil-dyn-ffi-o1-v2 hdrs out-ns
+                                 [(cons o1-name tmp-o1)]
+                                 [kind: 'dyn-ffi-o1 stem: stem shards: (length objs)]
+                                 lease)))))
+                        (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
+                        'shard-built))
+                    (let* ((tmp-o1      (path-expand o1-name work-dir))
+                           (depfile     (and ffi? (path-expand (string-append stem ".d") work-dir)))
+                           (reloc       (cas-relocation-cc-flags tc srcdir: srcdir libdir: libdir))
+                           (injected-cc (append reloc (if depfile ["-MD" "-MF" depfile] [])))
+                           (eff-opts    (if (pair? injected-cc)
+                                          (cons* "-cc-options" (string-join injected-cc " ") compile-opts)
+                                          compile-opts))
+                           (runner      (or fallback-run
+                                            (lambda (prog args)
+                                              (run-process [prog args ...] coprocess: void stdout-redirection: #f)))))
+                      (runner tc.gsc-path
+                              [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                               rt-opts ...
+                               "-module-ref" stem
+                               "-linker-name" o1-name
+                               "-o" tmp-o1
+                               eff-opts ...
+                               scm-path])
+                      (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
+                            (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                        (and (string? post-dig) (string=? scm-dig post-dig)))))
+                        (when same-in?
+                          (if (not ffi?)
+                            (cas-publish-manifest! store base-k
+                                                   [(cons o1-name tmp-o1)]
+                                                   meta: [kind: 'dyn-o1 stem: stem]
+                                                   lease: lease)
+                            (let (hdrs (and depfile (cas-parse-cc-depfile depfile "")))
+                              (when (pair? hdrs)
+                                (publish-two-level-ffi-manifest!
+                                 store base-k 'gerbil-dyn-ffi-o1-v2 hdrs out-ns
+                                 [(cons o1-name tmp-o1)]
+                                 [kind: 'dyn-ffi-o1 stem: stem]
+                                 lease))))))
+                      (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
+                      'fallback-built))
+                  (when (file-exists? work-dir)
+                    (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))
+                :symbol)))))))
+
+(def (cas-compile-static-module-cached! (store      : CasStore)
+                                        (scm-path   : :string)
+                                        (c-dest     : :string)
+                                        (o-dest     : :string)
+                                        (ref        : :string)
+                                        (gsc-c-opts : List)
+                                        (cc-opts    : List)
+                                        track: (track : :symbol := 'prod)
+                                        lease: (lease :? CasLease := #f))
+  => :boolean
+  (using (tc (cas-current-toolchain) :- CasToolchain)
+    (let-values (((scm-dig ffi? _nh) (cas-scm-file-info scm-path store)))
+      (if (or (not (string? scm-dig))
+              (string-empty? tc.cc)
+              (gsc-opts-have-pkg-config? cc-opts))
+        #f
+        (let* ((norm-cc-opts (normalize-gsc-or-raw-cc-opts cc-opts))
+               (base-k
+                (cas-sha256-hex-string
+                 (call-with-output-string
+                  (lambda (p)
+                    (write (list 'gerbil-static-mod-v2
+                                 tc.abi-key track ref scm-dig gsc-c-opts norm-cc-opts)
+                           p)))))
+               (found
+                (if (not ffi?)
+                  (cas-lookup-manifest store base-k lease: lease)
+                  (lookup-two-level-ffi-manifest store base-k 'gerbil-static-ffi-mod-v2 lease))))
+          (if (and (CasManifest? found)
+                   (using (hm found :- CasManifest)
+                     (fx= (length hm.outputs) 2)))
+            (using (hm found :- CasManifest)
+              (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed)
+              (cas-materialize-entry! store (car hm.outputs) c-dest
+                                      executable?: #f writable?: #t)
+              (cas-materialize-entry! store (cadr hm.outputs) o-dest
+                                      executable?: #f writable?: #t)
+              (cas-touch-file-now! c-dest)
+              (cas-touch-file-now! o-dest)
+              #t)
+            (let (work-dir (path-expand (string-append ".st." (number->string (getpid)) "." ref)
+                                        (path-expand "tmp" (cas-store-root store))))
+              (atomic-fxbox-fetch-add! +whole-misses-box+ 1 'relaxed)
+              (create-directory* work-dir)
+              (:- (unwind-protect
+                    (let ((tmp-c (path-expand (string-append ref ".c") work-dir))
+                          (tmp-o (path-expand (string-append ref ".o") work-dir)))
+                      (run-process [tc.gsc-path
+                                    (if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                    "-c" "-o" tmp-c
+                                    "-module-ref" ref "-linker-name" ref
+                                    gsc-c-opts ... scm-path]
+                                   coprocess: void
+                                   stdout-redirection: #f)
+                      (let* ((linker-info (or (cas-extract-c-linker-info tmp-c) ""))
+                             (meta-pc?    (let-values (((_mc _mldp _mld pc?)
+                                                        (cas-extract-c-meta-info linker-info tc)))
+                                            pc?)))
+                        (if meta-pc?
+                          #f
+                          (let ((hdrs     (cas-compile-sharded-c-to-obj!
+                                           store tc tmp-c tmp-o
+                                           track: track
+                                           ffi?: ffi?
+                                           extra-cc-opts: norm-cc-opts
+                                           orig-c-dir: (path-directory (path-expand scm-path))
+                                           lease: lease))
+                                (out-ns   (or (cas-file-mtime-ns tmp-o) 0))
+                                (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                            (and (string? post-dig) (string=? scm-dig post-dig)))))
+                            (when same-in?
+                              (if (not ffi?)
+                                (cas-publish-manifest! store base-k
+                                                       [(cons "mod.c" tmp-c) (cons "mod.o" tmp-o)]
+                                                       meta: [kind: 'static-mod ref: ref]
+                                                       lease: lease)
+                                (when (pair? hdrs)
+                                  (publish-two-level-ffi-manifest!
+                                   store base-k 'gerbil-static-ffi-mod-v2 hdrs out-ns
+                                   [(cons "mod.c" tmp-c) (cons "mod.o" tmp-o)]
+                                   [kind: 'static-ffi-mod ref: ref]
+                                   lease))))
+                            (cas-atomic-place-file! tmp-c c-dest executable?: #f)
+                            (cas-atomic-place-file! tmp-o o-dest executable?: #f)
+                            #t))))
+                    (when (file-exists? work-dir)
+                      (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))
+                  :boolean))))))))
+
+(def (cas-link-executable-cached! (store      : CasStore)
+                                  (cc-bin     : :string)
+                                  (obj-paths  : List)
+                                  (link-args  : List)
+                                  (dest-bin   : :string)
+                                  (link-thunk : :procedure)
+                                  lease: (lease :? CasLease := #f))
+  => :symbol
+  (using (tc (cas-current-toolchain) :- CasToolchain)
+    (let* ((obj-digs
+            (let lp ((ps obj-paths :- List) (acc '() :- List))
+              (if (null? ps)
+                (reverse acc)
+                (let (d (cas-file-sha256-memo (: (car ps) :string) store))
+                  (and d (lp (cdr ps) (cons d acc)))))))
+           (key
+            (and obj-digs
+                 (cas-sha256-hex-string
+                  (call-with-output-string
+                   (lambda (p)
+                     (write (list 'gerbil-exe-bin-v2 tc.abi-key cc-bin obj-digs link-args) p))))))
+           (found (and key (cas-lookup-manifest store key lease: lease))))
+      (if (and (CasManifest? found)
+               (using (hm found :- CasManifest)
+                 (fx= (length hm.outputs) 1)))
+        (using (hm found :- CasManifest)
+          (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed)
+          (cas-materialize-entry! store (car hm.outputs) dest-bin
+                                  executable?: #t writable?: #t)
+          (cas-touch-file-now! dest-bin)
+          'hit)
+        (begin
+          (atomic-fxbox-fetch-add! +whole-misses-box+ 1 'relaxed)
+          (link-thunk)
+          (when (and key (file-exists? dest-bin))
+            (cas-publish-manifest! store key
+                                   [(cons (path-strip-directory dest-bin) dest-bin)]
+                                   meta: [kind: 'exe-bin]
+                                   lease: lease))
+          'built)))))
