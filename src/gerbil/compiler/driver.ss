@@ -22,7 +22,10 @@ namespace: gxc
         module-build-dependencies module-dependencies->datum datum->module-dependencies
         replace-output-file remove-output-file
         module-source-file? module-source-changed? module-stale-source module-file-id
-        gambit-c-compiler preserve-dyld-command)
+        gambit-c-compiler preserve-dyld-command
+        current-compile-dynamic-cas-hook
+        current-compile-static-cas-hook
+        current-compile-exe-link-cas-hook)
 
 (extern namespace: #f gerbil-path __current-load-path) ;; needed until bootstrap re-generated
 
@@ -45,6 +48,86 @@ namespace: gxc
 
 (def current-compile-output-collector (make-parameter #f))
 (def current-compile-native-job-collector (make-parameter #f))
+(def current-compile-dynamic-cas-hook (make-parameter #f))
+(def current-compile-static-cas-hook (make-parameter #f))
+(def current-compile-exe-link-cas-hook (make-parameter #f))
+
+(def +lazy-driver-cas-hooks+ #f)
+
+(def +driver-cas-o1-files+
+  '("std/make/cas.o1"
+    "std/make/cas~0.o1"
+    "std/make/cas/toolchain~0.o1"
+    "std/make/cas/store~0.o1"
+    "std/make/cas/stat-index~0.o1"
+    "std/make/cas/sharding~0.o1"
+    "std/make/cas/projection~0.o1"))
+
+(def (__cas-driver-enabled?)
+  => :boolean
+  (let (v (getenv "GERBIL_CAS" #f))
+    (not (and v (member v '("0" "false" "no" "off" "FALSE" "NO" "OFF"))))))
+
+(def (__compiled-std-cas-dir)
+  (let (roots (cons (path-expand "lib" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
+                    (load-path)))
+    (let lp ((rs roots :- List))
+      (if (null? rs)
+        #f
+        (let (dir (car rs))
+          (if (and (string? dir)
+                   (andmap (lambda (rel) (file-exists? (path-expand rel dir)))
+                           +driver-cas-o1-files+))
+            dir
+            (lp (cdr rs))))))))
+
+(def (__driver-cas-runtime-proc (sym : :symbol))
+  (let (val (##global-var-ref (##make-global-var sym)))
+    (if (and (not (##unbound? val)) (procedure? val))
+      val
+      (error "unbound CAS driver procedure" sym))))
+
+(def (__resolve-driver-cas-hooks)
+  (cond
+   ((not (__cas-driver-enabled?)) #f)
+   ((vector? +lazy-driver-cas-hooks+) +lazy-driver-cas-hooks+)
+   ((eq? +lazy-driver-cas-hooks+ 'unavailable) #f)
+   (else
+    (let (cas-dir (__compiled-std-cas-dir))
+      (and cas-dir
+           (with-driver-mutex
+             (cond
+              ((vector? +lazy-driver-cas-hooks+) +lazy-driver-cas-hooks+)
+              ((eq? +lazy-driver-cas-hooks+ 'unavailable) #f)
+              (else
+               (with-catch
+                (lambda (_)
+                  (set! +lazy-driver-cas-hooks+ 'unavailable)
+                  #f)
+                (lambda ()
+                  (unless (member cas-dir (load-path))
+                    (add-load-path! cas-dir))
+                  (load-module "std/make/cas")
+                  (let (hooks (vector (__driver-cas-runtime-proc 'std/make/cas#cas-driver-compile-dynamic-o1!)
+                                      (__driver-cas-runtime-proc 'std/make/cas#cas-driver-compile-static-module!)
+                                      (__driver-cas-runtime-proc 'std/make/cas#cas-driver-link-executable!)))
+                    (set! +lazy-driver-cas-hooks+ hooks)
+                    hooks)))))))))))
+
+(def (__driver-cas-dyn-hook)
+  (or (current-compile-dynamic-cas-hook)
+      (let (v (__resolve-driver-cas-hooks))
+        (and (vector? v) (vector-ref v 0)))))
+
+(def (__driver-cas-static-hook)
+  (or (current-compile-static-cas-hook)
+      (let (v (__resolve-driver-cas-hooks))
+        (and (vector? v) (vector-ref v 1)))))
+
+(def (__driver-cas-exe-link-hook)
+  (or (current-compile-exe-link-cas-hook)
+      (let (v (__resolve-driver-cas-hooks))
+        (and (vector? v) (vector-ref v 2)))))
 
 (def (collect-compile-output! path)
   (when (current-compile-output-collector)
@@ -899,14 +982,28 @@ namespace: gxc
                         (let-values (((cc _) (module-build-options [scm])))
                           ["-obj" "-o" output cc ... gsc-cc-opts ... gsc-static-opts ...
                            (gsc-source-include-options [scm]) ... input]))
+                      (def cas-static (__driver-cas-static-hook))
+                      (def (cas-static-cc-opts)
+                        (let-values (((cc _) (module-build-options [scm])))
+                          [cc ... gsc-cc-opts ... gsc-static-opts ...
+                           (gsc-source-include-options [scm]) ...]))
                       (cond
                        ;; Reuse depends on freshness, independently of who owns the ID.
                        ((and (file-exists? c) (file-exists? o)
                              (not (file-newer? scm c)) (not (file-newer? c o)))
                         [scm c o])
+                       ((and cas-static (not (writable-lock-path? lock)))
+                        (let* ((tmp (path-expand (path-strip-directory c) (ensure-private!)))
+                               (obj (replace-extension-with-object tmp)))
+                          (unless (cas-static scm tmp obj ref gsc-c-opts (cas-static-cc-opts))
+                            (invoke (gerbil-gsc) (compile-c tmp))
+                            (invoke (gerbil-gsc) (compile-object tmp obj)))
+                          [scm tmp obj]))
                        ((writable-lock-path? lock)
-                        (invoke-with-object-file-lock lock c scm (gerbil-gsc) compile-c)
-                        (invoke-with-object-file-lock lock o c (gerbil-gsc) (cut compile-object c <>))
+                        (unless (and cas-static
+                                     (cas-static scm c o ref gsc-c-opts (cas-static-cc-opts)))
+                          (invoke-with-object-file-lock lock c scm (gerbil-gsc) compile-c)
+                          (invoke-with-object-file-lock lock o c (gerbil-gsc) (cut compile-object c <>)))
                         [scm c o])
                        (else
                         (let* ((tmp (path-expand (path-strip-directory c) (ensure-private!)))
@@ -925,15 +1022,22 @@ namespace: gxc
                                all-c ...
                                output-scm])
                       (for-each compile-stub-obj [output-c output_-c])
-                      (invoke (gerbil-gcc)
-                              ["-w" "-o" output-bin
-                               all-o ...
-                               output-o output_-o
-                               output-ld-opts ...
-                               configured-ld-opts ...
-                               (if (gerbil-enable-shared?) [rpath] []) ...
-                               "-L" gerbil-libdir "-lgambit"
-                               (module-link-options all-scm) ...])
+                      (let* ((all-link-objs [all-o ... output-o output_-o])
+                             (link-tail-args [output-ld-opts ...
+                                              configured-ld-opts ...
+                                              (if (gerbil-enable-shared?) [rpath] []) ...
+                                              "-L" gerbil-libdir "-lgambit"
+                                              (module-link-options all-scm) ...])
+                             (do-link!
+                              (lambda ()
+                                (invoke (gerbil-gcc)
+                                        ["-w" "-o" output-bin
+                                         all-link-objs ...
+                                         link-tail-args ...])))
+                             (cas-exe-link (__driver-cas-exe-link-hook)))
+                        (if cas-exe-link
+                          (cas-exe-link (gerbil-gcc) all-link-objs link-tail-args output-bin do-link!)
+                          (do-link!)))
                       ;; clean up
                       (for-each delete-file [output-c output_-c output-o output_-o])
                       (delete-exe-stub-files output-scm keep-scm? []))
@@ -1537,7 +1641,31 @@ namespace: gxc
   (match job
     (['gsc 1 path directory program options]
      (parameterize ((current-directory directory))
-       (run program [options ... path])))
+       (let (cas-dyn (and (string-suffix? ".scm" path)
+                          (not (member "-c" options))
+                          (not (member "-o" options))
+                          (not (member "-link" options))
+                          (not (member "-exe" options))
+                          (__driver-cas-dyn-hook)))
+         (if cas-dyn
+           (let* ((full (path-expand path))
+                  (dir  (path-directory full))
+                  (stem (path-strip-extension (path-strip-directory full)))
+                  (o1-name (string-append stem ".o1"))
+                  (o1-path (path-expand o1-name dir))
+                  (tmp-path (path-expand
+                             (string-append "." o1-name "."
+                                            (number->string (##os-getpid)) ".tmp")
+                             dir)))
+             (with-unwind-protect
+               (lambda ()
+                 (cas-dyn full tmp-path stem o1-name [] options #f dir
+                          (lambda (prog args) (run prog args)))
+                 (rename-file tmp-path o1-path #t))
+               (lambda ()
+                 (when (file-exists? tmp-path)
+                   (with-catch void (lambda () (delete-file tmp-path)))))))
+           (run program [options ... path])))))
     (else (error "invalid native compile job" job)))
   (void))
 
