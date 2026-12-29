@@ -98,7 +98,7 @@
    (def-C-syscall (__open (path  :- :u8vector)
                           (flags :- :fixnum)
                           (mode  :- :fixnum))
-     "open(___arg1, ___arg2, ___arg3)")
+     "open((const char *)___arg1, ___arg2, ___arg3)")
 
    (def-C-lambda (__lseek (fd     : int)
                      (offset : int64)

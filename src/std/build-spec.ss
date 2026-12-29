@@ -3,6 +3,23 @@
 ;; gerbil stdlib build spec
 (def (gerbil-libdir) (path-expand "lib" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home))))
 
+(def (gambit-clang-compiler?)
+  (let (script (path-expand "bin/gambuild-C" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home))))
+    (and (file-exists? script)
+         (call-with-input-file script
+           (lambda (port)
+             (let lp ()
+               (let (line (read-line port))
+                 (cond
+                  ((eof-object? line) #f)
+                  ((equal? line "BUILD_FEATURE_C_COMP=\"clang\"") #t)
+                  (else (lp))))))))))
+
+(def (discarded-qualifiers-flag)
+  (if (gambit-clang-compiler?)
+    "-Wno-incompatible-pointer-types-discards-qualifiers"
+    "-Wno-discarded-qualifiers"))
+
 (def (build-spec . _)
   `(;; v0.19 stdlib
     (gxc: "build-config" (extra-inputs: ("build-features.ss")))
@@ -40,11 +57,11 @@
     "string/uuid"
     "string/symbol"
 
-    "cache"
     "sync/atomic"
     (gxc: "sync/mutex-guard" ,@(include-gambit-sharp))
     "sync/rwlock"
     "sync/spinlock"
+    "cache"
     "sync/threads"
     "sync/concurrent"
 
@@ -274,7 +291,7 @@
     "encoding/protobuf/google/protobuf/wrappers"
 
     (gxc: "crypto/libcrypto"
-          "-cc-options" ,(append-options (cppflags "libcrypto" "") "-Wno-discarded-qualifiers" "-Wno-deprecated-declarations" "-Wno-implicit-function-declaration")
+          "-cc-options" ,(append-options (cppflags "libcrypto" "") (discarded-qualifiers-flag) "-Wno-deprecated-declarations" "-Wno-implicit-function-declaration")
           "-ld-options" ,(ldflags "libcrypto" "-lcrypto"))
     "crypto/evp"
     "crypto/error"
@@ -300,7 +317,7 @@
     ,(cond-expand
       (darwin
        `(gxc: "net/ssl/libssl"
-	      "-cc-options" ,(append-options (cppflags "libssl" "") "-Wno-discarded-qualifiers")
+	      "-cc-options" ,(append-options (cppflags "libssl" "") (discarded-qualifiers-flag))
 	      "-ld-options" ,(apply append-options
 			               (ldflags "libssl" "-lssl")
 			               (ldflags "libcrypto" "-lcrypto")

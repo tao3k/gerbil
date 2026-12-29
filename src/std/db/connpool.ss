@@ -3,6 +3,7 @@
 ;;; Generic database connection pool
 (import :std/error
         :std/log
+        :std/sync/mutex-guard
         :std/time/timeout
         ./interface)
 (export ConnectionPool ConnectionPool?
@@ -15,80 +16,115 @@
 (deflogger connection-pool-log name: "/db/connpool")
 
 (defstruct ConnectionPool
-  ((connect :- :procedure)
-   (mx      :- :mutex)
-   (cv      :- :condvar)
-   (conns   :- List)
-   (out     :- List)
-   (closed? :- :boolean)
-   (max     :? :fixnum))
+  ((connect   :- :procedure)
+   (mx        :- :mutex)
+   (cv        :- :condvar)
+   (conns     :- List)
+   (out       :- List)
+   (in-flight :- :fixnum)
+   (closed?   :- :boolean)
+   (max       :? :fixnum))
   constructor: :init!
   final: #t)
 
 (defmethod {:init! ConnectionPool}
   (lambda (self (connect : :procedure) (max :? :fixnum := #f))
+    (when (and max (fx<= max 0))
+      (raise-bad-argument ConnectionPool "positive max connections or #f" max))
     (set! self.connect connect)
     (set! self.mx (make-mutex 'connection-pool))
     (set! self.cv (make-condition-variable 'connection-pool))
     (set! self.conns [])
     (set! self.out [])
+    (set! self.in-flight 0)
     (set! self.closed? #f)
     (set! self.max max)))
 
 (def (connection-pool-get (cp : ConnectionPool)
                           (timeo : :t := !NoTimeout))
-  => Driver
+  => (:- Driver)
   (let (timeo (timeout->abs-timeout timeo value: seconds->time))
-    (let loop ()
-      (mutex-lock! cp.mx)
+    (let (action
+          (with-owned-mutex-wait cp.mx
+            (let loop ()
+              (cond
+                (cp.closed? 'closed)
+                ((pair? cp.conns)
+                 (let ((conn (car cp.conns) :- Driver)
+                       (rest (cdr cp.conns)))
+                   (set! cp.conns rest)
+                   (set! cp.out (cons conn cp.out))
+                   conn))
+                ((or (not cp.max)
+                     (fx< (fx+ (length cp.out) cp.in-flight) (:- cp.max :fixnum)))
+                 (set! cp.in-flight (fx1+ cp.in-flight))
+                 'connect)
+                ((%cv-wait-relock! cp.mx cp.cv timeo)
+                 (loop))
+                (else
+                 'timeout)))))
       (cond
-        (cp.closed?
-         (mutex-unlock! cp.mx)
+        ((eq? action 'closed)
          (raise-io-closed connection-pool-get "connection pool has been closed"))
-        ((pair? cp.conns)
-         (let ((conn (car cp.conns) :- Driver)
-               (rest (cdr cp.conns)))
-           (set! cp.conns rest)
-           (set! cp.out (cons conn cp.out))
-           (mutex-unlock! cp.mx)
-           conn))
+        ((eq? action 'timeout)
+         (raise-timeout connection-pool-get "Error getting connection; timeout"))
+        ((eq? action 'connect)
+         (let ((conn #f)
+               (published? #f))
+           (unwind-protect
+             (begin
+               (set! conn (:- (cp.connect) Driver))
+               (let (closed?
+                     (with-deferred-mutex cp.mx
+                       (set! cp.in-flight (fx1- cp.in-flight))
+                       (set! published? #t)
+                       (if cp.closed?
+                         (begin
+                           (%cv-signal! cp.cv)
+                           #t)
+                         (begin
+                           (set! cp.out (cons conn cp.out))
+                           #f))))
+                 (if closed?
+                   (begin
+                     (ignore-errors (Driver-close (:- conn Driver)))
+                     (raise-io-closed connection-pool-get "connection pool has been closed"))
+                   (:- conn Driver))))
+             (unless published?
+               (with-deferred-mutex cp.mx
+                 (set! cp.in-flight (fx1- cp.in-flight))
+                 (%cv-signal! cp.cv))
+               (when conn
+                 (ignore-errors (Driver-close (:- conn Driver))))))))
         (else
-         (if (or (not cp.max)
-                 (fx< (length cp.out) (:- cp.max :fixnum)))
-           (let (conn
-                 (try
-                  (:- (cp.connect) Driver)
-                  (catch (e)
-                    (mutex-unlock! cp.mx)
-                    (raise e))))
-             (set! cp.out (cons conn cp.out))
-             (mutex-unlock! cp.mx)
-             conn)
-           (if (mutex-unlock! cp.mx cp.cv timeo)
-             (loop)
-             (raise-timeout connection-pool-get
-               "Error getting connection; timeout"))))))))
+         (:- action Driver))))))
 
 (def (connection-pool-put (cp : ConnectionPool) (conn : Driver))
   => :void
-  (mutex-lock! cp.mx)
-  (if cp.closed?
-    (begin
-      (mutex-unlock! cp.mx)
-      (conn.close))
-    (begin
-      (set! cp.conns (cons conn cp.conns))
-      (set! cp.out (remq1 conn cp.out))
-      (condition-variable-signal! cp.cv)
-      (mutex-unlock! cp.mx))))
+  (let (close-now?
+        (with-deferred-mutex cp.mx
+          (cond
+            (cp.closed? #t)
+            ((memq conn cp.out)
+             (set! cp.out (remq1 conn cp.out))
+             (set! cp.conns (cons conn cp.conns))
+             (%cv-signal! cp.cv)
+             #f)
+            (else
+             #f))))
+    (when close-now?
+      (ignore-errors (conn.close)))
+    (void)))
 
 (def (connection-pool-release (cp : ConnectionPool) (conn : Driver))
   => :void
-  (mutex-lock! cp.mx)
-  (set! cp.out (remq1 conn cp.out))
-  (condition-variable-signal! cp.cv)
-  (mutex-unlock! cp.mx)
-  (conn.close))
+  (with-deferred-mutex cp.mx
+    (when (memq conn cp.out)
+      (set! cp.out (remq1 conn cp.out))
+      (unless cp.closed?
+        (%cv-signal! cp.cv))))
+  (ignore-errors (conn.close))
+  (void))
 
 (def (connection-pool-close (cp : ConnectionPool))
   => :void
@@ -99,12 +135,16 @@
      (catch (e)
        (connection-pool-log.error "error closing connection" exception: e))))
 
-  (mutex-lock! cp.mx)
-  (unless cp.closed?
-    (set! cp.closed? #t)
-    (for-each close-connection cp.conns)
-    (for-each close-connection cp.out)
-    (set! cp.conns [])
-    (set! cp.out [])
-    (condition-variable-broadcast! cp.cv))
-  (mutex-unlock! cp.mx))
+  (let (to-close
+        (with-deferred-mutex cp.mx
+          (if cp.closed?
+            []
+            (let ((idle cp.conns)
+                  (out  cp.out))
+              (set! cp.closed? #t)
+              (set! cp.conns [])
+              (set! cp.out [])
+              (%cv-broadcast! cp.cv)
+              (append idle out)))))
+    (for-each close-connection to-close)
+    (void)))

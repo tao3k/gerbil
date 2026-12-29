@@ -99,4 +99,21 @@
       (check (hex-encode (shake256 abc 300)) => "483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739d5a15bef186a5386c75744c0527e1faa9f8726e462a12a4feb06bd8801e751e41385141204f329979fd3047a13c5657724ada64d2470157b3cdc288620944d78dbcddbd912993f0913f164fb2ce95131a2d09a3e6d51cbfc622720d7a75c6334e8a2d7ec71a7cc29cf0ea610eeff1a588290a53000faa79932becec0bd3cd0b33a7e5d397fed1ada9442b99903f4dcfd8559ed3950faf40fe6f3b5d710ed3b677513771af6bfe11934817e8762d9896ba579d88d84ba7aa3cdc7055f6796f195bd9ae788f2f5bb96100d6bbaff7fbc6eea24d4449a2477d172a5507dcc931412fc346b1bb39b878330e026b12ddf384af3334560ea1d363966caa7d8ddcbec7da52b42215c11d5f8ee57f341")
       (check (incremental Digest::shake256 #f) => "483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739")
       (check (incremental Digest::shake256 300) => "483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739d5a15bef186a5386c75744c0527e1faa9f8726e462a12a4feb06bd8801e751e41385141204f329979fd3047a13c5657724ada64d2470157b3cdc288620944d78dbcddbd912993f0913f164fb2ce95131a2d09a3e6d51cbfc622720d7a75c6334e8a2d7ec71a7cc29cf0ea610eeff1a588290a53000faa79932becec0bd3cd0b33a7e5d397fed1ada9442b99903f4dcfd8559ed3950faf40fe6f3b5d710ed3b677513771af6bfe11934817e8762d9896ba579d88d84ba7aa3cdc7055f6796f195bd9ae788f2f5bb96100d6bbaff7fbc6eea24d4449a2477d172a5507dcc931412fc346b1bb39b878330e026b12ddf384af3334560ea1d363966caa7d8ddcbec7da52b42215c11d5f8ee57f341")
-      (check-exception (shake128 abc 0) true))))
+      (check-exception (shake128 abc 0) true))
+
+    (test-case "concurrent one-shot digests across threads"
+      (let* ((msg (string->utf8 "abc"))
+             (expected-sha256 "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+             (expected-sha512 "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")
+             (threads
+              (for/collect (t (in-range 16))
+                (spawn
+                 (lambda ()
+                   (for (i (in-range 100))
+                     (unless (equal? (hex-encode (sha256 msg)) expected-sha256)
+                       (error "sha256 mismatch" t i))
+                     (unless (equal? (hex-encode (sha512 msg)) expected-sha512)
+                       (error "sha512 mismatch" t i)))
+                   'ok)))))
+        (for (th threads)
+          (check (thread-join! th) => 'ok))))))

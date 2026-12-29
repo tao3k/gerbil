@@ -159,7 +159,8 @@ Sum the sizes reported by all registered caches. The unit is entries.
 #### object-cache-flush!
 
 ```scheme def
-(def (object-cache-flush! (cache : ObjectCache)))
+(def (object-cache-flush! (cache : ObjectCache))
+  => :void)
 ```
 
 Clear the idle list and count. Outstanding borrowers keep their objects.

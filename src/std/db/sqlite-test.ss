@@ -135,4 +135,26 @@
                       : Statement)
            (check (collect (stmt.query))
                   => '(#("John" "Smith" "very secret")))
-           (stmt.close)))))))
+           (stmt.close)))
+
+       (test-case "empty SQL is rejected and concurrent FULLMUTEX queries succeed"
+         (check-exception (DB-prepare db "   -- comment only") Error?)
+         (using (shared (new-db (sqlite-open ":memory:")) : DB)
+           (unwind-protect
+             (begin
+               (shared.exec! "CREATE TABLE Items (k INTEGER PRIMARY KEY, v INTEGER)" [])
+               (for (i (in-range 32))
+                 (shared.exec! "INSERT INTO Items (k, v) VALUES (?, ?)" [i (fx* i i)]))
+               (let (threads
+                     (for/collect (t (in-range 8))
+                       (spawn
+                        (lambda ()
+                          (for (r (in-range 40))
+                            (let* ((k (fxmodulo (fx+ t r) 32))
+                                   (rows (shared.query "SELECT v FROM Items WHERE k = ?" [k])))
+                              (unless (equal? rows [(fx* k k)])
+                                (error "sqlite concurrent mismatch" k rows))))
+                          'ok))))
+                 (for (th threads)
+                   (check (thread-join! th) => 'ok))))
+             (shared.close))))))))

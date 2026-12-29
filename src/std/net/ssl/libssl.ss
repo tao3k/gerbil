@@ -65,7 +65,9 @@
         (runtime: :std/crypto/libcrypto))
 
 (C-ffi-macrology)
-(C-include "<arpa/inet.h>"
+(C-include "<limits.h>"
+           "<pthread.h>"
+           "<arpa/inet.h>"
            "<errno.h>"
            "<openssl/ssl.h>"
            "<openssl/conf.h>"
@@ -85,6 +87,48 @@
              ERR_GET_REASON(___arg2) == ERR_R_INTERNAL_ERROR);")
 
 (C-declare #<<END-C
+static int ffi_sni_index = -1;
+static void ffi_sni_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad, int idx, long argl, void *argp);
+
+/* Guard OpenSSL 3 SSL initialization and ex_data index registration under
+ * pthread_once and serialize SSL_CTX_new() to prevent OpenSSL 3's
+ * ssl_load_ciphers -> ossl_provider_doall_activated -> CRYPTO_THREAD_write_lock
+ * multi-core deadlock on Darwin pthread_rwlock_t while keeping SSL_new,
+ * handshake, read, and write fully parallel. */
+static pthread_once_t ffi_libssl_init_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t ffi_ssl_ctx_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void ffi_libssl_init(void)
+{
+ OPENSSL_init_ssl(0, NULL);
+ ffi_sni_index = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, ffi_sni_free);
+}
+
+static void ffi_libssl_ensure_init(void)
+{
+ pthread_once(&ffi_libssl_init_once, ffi_libssl_init);
+}
+
+static SSL_CTX *ffi_ssl_ctx_new_serialized(const SSL_METHOD *method)
+{
+ SSL_CTX *ctx;
+ ffi_libssl_ensure_init();
+ pthread_mutex_lock(&ffi_ssl_ctx_mutex);
+ ctx = SSL_CTX_new(method);
+ pthread_mutex_unlock(&ffi_ssl_ctx_mutex);
+ return ctx;
+}
+
+static int ffi_ssl_check_u8_range(___SCMOBJ buf, int start, int end)
+{
+ ___SCMOBJ ___temp;
+ if (!___U8VECTORP(buf)) {
+  return 0;
+ }
+ size_t len = (size_t)U8_LEN(buf);
+ return start >= 0 && end >= start && (size_t)end <= len && (size_t)(end - start) <= (size_t)INT_MAX;
+}
+
 static int ffi_sk_GENERAL_NAME_num(const STACK_OF(GENERAL_NAME) *sk)
 {
   return OPENSSL_sk_num((const OPENSSL_STACK *)sk);
@@ -173,6 +217,13 @@ static ___SCMOBJ ffi_ssl_accept(SSL *ssl, ___SCMOBJ detail)
 
 static ___SCMOBJ ffi_ssl_read(SSL *ssl, ___SCMOBJ buf, int start, int end, ___SCMOBJ detail)
 {
+ if (!ssl || !ffi_ssl_check_u8_range(buf, start, end)) {
+  ___S64 *fields = ___CAST(___S64*, ___BODY_AS(detail, ___tS64VECTOR));
+  fields[0] = -1;
+  fields[1] = SSL_ERROR_SSL;
+  fields[2] = 0;
+  return ___FAL;
+ }
  ffi_ssl_clear_errors();
  int r = SSL_read(ssl, U8_DATA (buf) + start, end - start);
  if (r > 0) {
@@ -197,6 +248,13 @@ static SSL *ffi_ssl_new(SSL_CTX *ctx)
 
 static ___SCMOBJ ffi_ssl_write(SSL *ssl, ___SCMOBJ buf, int start, int end, ___SCMOBJ detail)
 {
+ if (!ssl || !ffi_ssl_check_u8_range(buf, start, end)) {
+  ___S64 *fields = ___CAST(___S64*, ___BODY_AS(detail, ___tS64VECTOR));
+  fields[0] = -1;
+  fields[1] = SSL_ERROR_SSL;
+  fields[2] = 0;
+  return ___FAL;
+ }
  ffi_ssl_clear_errors();
  int r = SSL_write(ssl, U8_DATA (buf) + start, end - start);
  if (r > 0) {
@@ -252,7 +310,7 @@ static ___SCMOBJ ffi_ssl_set_fd(SSL *ssl, int fd, ___SCMOBJ detail)
 
 static SSL_CTX *ffi_client_ssl_ctx(int min_protocol_version)
 {
- SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
+ SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_client_method());
  if (!ctx) {
   return NULL;
  }
@@ -276,7 +334,7 @@ static int ffi_ssl_verify_insecure(int preverify, X509_STORE_CTX *ctx)
 
 static SSL_CTX *ffi_insecure_ssl_ctx()
 {
- SSL_CTX *ctx = SSL_CTX_new(TLS_method());
+ SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_method());
  if (!ctx) {
   return NULL;
  }
@@ -287,7 +345,7 @@ static SSL_CTX *ffi_insecure_ssl_ctx()
 
 static SSL_CTX *ffi_server_ssl_ctx(const char *cert_path, const char *privk_path, int min_protocol_version)
 {
- SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
+ SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_server_method());
  if (!ctx) {
   return NULL;
  }
@@ -335,7 +393,6 @@ struct ffi_sni_entry {
  SSL_CTX *ctx;
  struct ffi_sni_entry *next;
 };
-static int ffi_sni_index = -1;
 
 static void ffi_sni_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad, int idx, long argl, void *argp)
 {
@@ -394,10 +451,7 @@ static int ffi_sni_callback(SSL *ssl, int *alert, void *arg)
 static int ffi_ssl_ctx_add_server_name(SSL_CTX *ctx, const char *name, SSL_CTX *named)
 {
  struct ffi_sni_entry *entry;
- /* the index of the table on a context, made on first use */
- if (ffi_sni_index < 0) {
-  ffi_sni_index = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, ffi_sni_free);
- }
+ ffi_libssl_ensure_init();
  if (ffi_sni_index < 0) {
   return -1;
  }
@@ -563,6 +617,7 @@ static char *ffi_ssl_ctx_common_name(SSL_CTX *ctx)
 
 static X509 *ffi_X509_read(const char *path)
 {
+ ERR_clear_error();
  BIO *bp = BIO_new(BIO_s_file());
  if (!bp) {
   return NULL;
@@ -590,7 +645,7 @@ static SSL_CTX *ffi_mutual_tls_ctx(const char *caroot, const char *ca_file, cons
 {
  int r;
 
- SSL_CTX *ctx = SSL_CTX_new(TLS_method());
+ SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_method());
  if (!ctx) {
   return NULL;
  }
@@ -621,7 +676,7 @@ static SSL_CTX *ffi_mutual_tls_ctx(const char *caroot, const char *ca_file, cons
   }
  }
 
- r = SSL_CTX_set_session_id_context(ctx, "gerbil", 6);
+ r = SSL_CTX_set_session_id_context(ctx, (const unsigned char *)"gerbil", 6);
  if (r <= 0) {
   ERR_print_errors_fp(stderr);
   SSL_CTX_free(ctx);
@@ -656,7 +711,13 @@ static SSL_CTX *ffi_mutual_tls_ctx(const char *caroot, const char *ca_file, cons
   return NULL;
  }
 
- SSL_CTX_set_client_CA_list(ctx, SSL_load_client_CA_file(ca_file));
+ STACK_OF(X509_NAME) *ca_list = SSL_load_client_CA_file(ca_file);
+ if (!ca_list) {
+  ERR_print_errors_fp(stderr);
+  SSL_CTX_free(ctx);
+  return NULL;
+ }
+ SSL_CTX_set_client_CA_list(ctx, ca_list);
  SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
  return ctx;
 }
@@ -689,7 +750,7 @@ static SSL_CTX *ffi_self_signed_tls_ctx(EVP_PKEY *pkey, char *hostname)
  GENERAL_NAMES *names = NULL;
  GENERAL_NAME *dns = NULL;
 
- SSL_CTX *ctx = SSL_CTX_new(TLS_method());
+ SSL_CTX *ctx = ffi_ssl_ctx_new_serialized(TLS_method());
  if (!ctx) {
   return NULL;
  }
@@ -774,6 +835,11 @@ static ___SCMOBJ ffi_release_EVP_PKEY (void *ptr)
 }
 #endif
 
+END-C
+)
+
+(C-initialize #<<END-C
+ffi_libssl_ensure_init();
 END-C
 )
 
