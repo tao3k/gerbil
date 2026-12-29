@@ -389,6 +389,15 @@
 
     "source"
 
+    "make/cas/toolchain"
+    ,@(cond-expand
+        (linux '((gxc: "make/cas/store" "-cc-options" "-D_GNU_SOURCE")))
+        (else '("make/cas/store")))
+    "make/cas/stat-index"
+    "make/cas/sharding"
+    "make/cas/projection"
+    "make/cas"
+
     ,@(if config-enable-zlib
         `((gxc: "encoding/zlib"
                 "-cc-options" ,(cppflags "zlib" "")
