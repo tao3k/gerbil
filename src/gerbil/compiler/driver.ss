@@ -317,6 +317,26 @@ namespace: gxc
                         cc)))
                 (else (lp)))))))))
 
+(def (gambuild-preserve-none-or-clang?)
+  (let* ((p1 (path-expand "gambuild-C" (path-directory (gerbil-gsc))))
+         (p2 (path-expand "bin/gambuild-C" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home))))
+         (script (cond
+                  ((file-exists? p1) p1)
+                  ((file-exists? p2) p2)
+                  (else #f))))
+    (and script
+         (call-with-input-file script
+           (lambda (port)
+             (let lp ()
+               (let (line (read-line port))
+                 (cond
+                  ((eof-object? line) #f)
+                  ((or (equal? line "CONF_PRESERVE_NONE=1")
+                       (equal? line "CONF_PRESERVE_NONE=\"1\"")
+                       (equal? line "BUILD_FEATURE_C_COMP=\"clang\""))
+                   #t)
+                  (else (lp))))))))))
+
 (def +gerbil-ar+ #f)
 (def (gerbil-ar)
   (unless +gerbil-ar+
@@ -1162,12 +1182,15 @@ namespace: gxc
 
 ;; An explicit host choice applies to every module. Gerbil's
 ;; --enable-multiple-hosts reaches Gambit as --disable-single-host.
+;; Under multi-host preserve_none or Clang, keep multi-host so generated C
+;; preserves hardware register pinning, Two-Stage PCH, and GVM host sharding.
 (def hybrid-hosts?
-  (not (find (lambda (arg)
-               (or (equal? arg "--disable-single-host")
-                   (equal? arg "--enable-single-host")
-                   (string-prefix? "--enable-single-host=" arg)))
-             (string-split (configure-command-string) #\'))))
+  (and (not (find (lambda (arg)
+                    (or (equal? arg "--disable-single-host")
+                        (equal? arg "--enable-single-host")
+                        (string-prefix? "--enable-single-host=" arg)))
+                  (string-split (configure-command-string) #\')))
+       (not (gambuild-preserve-none-or-clang?))))
 
 ;; Keep local calls in a single C function for small, single-entry programs.
 ;; Ignore syntax, re-exports and duplicate names for the same binding.

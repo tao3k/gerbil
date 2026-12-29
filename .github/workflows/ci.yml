@@ -39,16 +39,16 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           set -euo pipefail
-          brew install coreutils gcc openssl@3 pkg-config sqlite zlib
-          gcc_bin="$(brew --prefix gcc)/bin"
-          cc_bin="$(ls -1 "$gcc_bin"/gcc-[0-9]* | sort -V | tail -n 1)"
-          cxx_bin="$(ls -1 "$gcc_bin"/g++-[0-9]* | sort -V | tail -n 1)"
+          brew install coreutils openssl@3 pkg-config sqlite zlib
+          cc_bin="/usr/bin/clang"
+          cxx_bin="/usr/bin/clang++"
           test -x "$cc_bin" && test -x "$cxx_bin"
           echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
           {
             echo "CC=$cc_bin"
             echo "CXX=$cxx_bin"
             echo "GERBIL_GCC=$cc_bin"
+            echo "SDKROOT=$(xcrun --show-sdk-path)"
             echo "GERBIL_BUILD_CORES=$(sysctl -n hw.ncpu)"
             echo "GERBIL_CI_PREFIX=$RUNNER_TEMP/gerbil"
             echo "PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:$(brew --prefix zlib)/lib/pkgconfig"
