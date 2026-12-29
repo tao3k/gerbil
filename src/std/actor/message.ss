@@ -16,6 +16,16 @@
   ((thread : :thread))               ; the peer actor thread
   final: #t)
 
+;; direct zero-hop in-process reply peer carrying a generation-guarded
+;; Completion callback so local actor RPC bypasses reply Envelopes and
+;; caller mailbox contention while remaining ABA-free on timeout/reuse
+(defstruct (DirectReplyPeer Source Peer)
+  ((deliver  :  (Fn (:t :t :fixnum) :boolean))
+   (target   :  :t)
+   (protocol :  :string)
+   (gen      :  :fixnum))
+  final: #t)
+
 ;; ensemble-wide actor handles
 (defstruct (Handle Source Peer)
   ((host  : :string)                 ; the actor host; if empty, implies the local actor host
