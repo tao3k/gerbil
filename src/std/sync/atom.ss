@@ -1,125 +1,215 @@
 ;;; -*- Gerbil -*-
 ;;; © fare, vyzo
-;;; Atoms in the style of clojure: shared, synchronous, independent state
+;;; Atoms in the style of Clojure: shared, synchronous, independent state
+;;; Backed by native SRFI-230 :std/sync/atomic (wait-free deref, lock-free CAS
+;;; fast path with monotonic %AtomManaged promotion for validators/watchers,
+;;; and wait-free hardware fetch-add AtomicCounter).
 
-;; NB: Compared to the Clojure atom API, we:
-;; - Do not support the meta field and the functions alter-meta! reset-meta!
-;; - Replace swap-vals! and reset-vals! by swap-values! and reset-values!
-;;   returning values rather than vectors.
-;; - Rename add-watch and remove-watch to add-watch! and remove-watch!
-;; - Do not have generic functions that work on multiple kinds of "references"
-;;   but only one set of functions for atoms.
-;; - Also export atom-increment! and atomic-counter for the common case.
-
-(import :std/error)
+(import :std/error
+        ./atomic
+        ./mutex-guard)
 
 (export atom
-        (rename: Atom-value atom-deref)
+        atom-deref
         (rename: Atom? atom?)
         (rename: swap! atom-swap!)
         (rename: swap-values! atom-swap-values!)
         (rename: reset! atom-reset!)
         (rename: reset-values! atom-reset-values!)
         (rename: compare-and-set! atom-compare-and-set!)
-        (rename: Atom-validator atom-validator)
-        (rename: Atom-validator-set! atom-validator-set!)
+        atom-validator
+        atom-validator-set!
         (rename: add-watch! atom-add-watch!)
         (rename: remove-watch! atom-remove-watch!)
         atom-increment!
-        (struct-out AtomicCounter) increment-atomic-counter! increment-atomic-counter-by-1!)
+        (struct-out AtomicCounter)
+        increment-atomic-counter!
+        increment-atomic-counter-by-1!)
+
+;; Monotonic promotion marker: once an Atom has a validator or watcher, its
+;; `box` transitions permanently from a raw value to an `%AtomManaged` wrapper
+;; holding the inner `AtomicBox`, preventing any unmanaged CAS from racing with
+;; validator/watcher execution while keeping `atom-deref` 100% wait-free.
+(defstruct %AtomManaged ((val :- AtomicBox))
+  final: #t)
 
 (defstruct Atom
-  (mutex value validator watchers)
+  ((mx       :- :mutex)
+   (box      :- AtomicBox)
+   validator
+   watchers)
   final: #t)
 
 (def (atom (initial-value (void)) validator: (validator #f))
-  (Atom (make-mutex 'atom) initial-value validator (hash)))
+  (let ((mx (make-mutex 'atom)))
+    (if validator
+      (Atom mx (make-atomic-box (%AtomManaged (make-atomic-box initial-value))) validator (hash))
+      (Atom mx (make-atomic-box initial-value) #f (hash)))))
 
-(defalias &deref &Atom-value)
+;; Wait-free acquire deref in both unmanaged and managed states.
+(def (atom-deref (a : Atom))
+  (let ((cur (atomic-box-ref a.box 'acquire)))
+    (if (%AtomManaged? cur)
+      (atomic-box-ref (%AtomManaged-val cur) 'acquire)
+      cur)))
 
-;; Internal helper to ensure atomicity
-(defrule (with-atom-lock a body ...)
-  (with-lock (Atom-mutex a) (lambda () body ...)))
+(def (atom-validator (a : Atom))
+  (with-owned-mutex-wait a.mx
+    a.validator))
 
-;; Internal helper to be called inside with-atom-lock
-(def (update-atom! a new-val (values? #t))
-  (with ((Atom _ old-val validator watchers) a)
+;; Promote `a` monotonically to `%AtomManaged` under `a.mx` and return the inner
+;; `AtomicBox` holding the current value.
+(def (%atom-promote-locked! (a :- Atom))
+  => AtomicBox
+  (let loop ((cur (atomic-box-ref a.box 'acquire)))
+    (if (%AtomManaged? cur)
+      (%AtomManaged-val cur)
+      (let* ((inner (make-atomic-box cur))
+             (managed (%AtomManaged inner))
+             (prev (atomic-box-compare-and-swap! a.box cur managed 'acquire-release)))
+        (if (eq? prev cur)
+          inner
+          (begin
+            (atomic-pause!)
+            (loop prev)))))))
+
+(def (atom-validator-set! (a : Atom) validator)
+  (with-owned-mutex-wait a.mx
+    (when validator
+      (%atom-promote-locked! a))
+    (set! a.validator validator)))
+
+;; Internal helper to be called while holding `a.mx` on a promoted `%AtomManaged` atom.
+(def (%update-managed-locked! (a :- Atom) (inner :- AtomicBox) new-val (values? #t))
+  (let ((old-val (atomic-box-ref inner 'relaxed))
+        (validator a.validator)
+        (watchers a.watchers))
     (when validator
       (unless (validator new-val)
         (raise-bad-argument update-atom! "valid atom value" new-val)))
-    (set! (&Atom-value a) new-val)
+    (atomic-box-set! inner new-val 'release)
     (hash-for-each (lambda (key watch) (watch key a old-val new-val)) watchers)
     (if values?
       (values old-val new-val)
       new-val)))
 
-;; analog to Clojure swap-values!, but returning (values old-val new-val) rather than [old-val new-val]
+(def (%swap-impl! (a : Atom) compute values?)
+  (let ((box a.box))
+    (let loop ((cur (atomic-box-ref box 'acquire)))
+      (if (%AtomManaged? cur)
+        (with-owned-mutex-wait a.mx
+          (let* ((inner (%AtomManaged-val cur))
+                 (old-val (atomic-box-ref inner 'relaxed)))
+            (%update-managed-locked! a inner (compute old-val) values?)))
+        (let* ((new-val (compute cur))
+               (prev (atomic-box-compare-and-swap! box cur new-val 'acquire-release)))
+          (if (eq? prev cur)
+            (if values?
+              (values cur new-val)
+              new-val)
+            (begin
+              (atomic-pause!)
+              (loop prev))))))))
+
+;; analog to Clojure swap-values!, returning (values old-val new-val)
 (def* swap-values!
   ((a f)
-   (with-atom-lock a (update-atom! a (f (&deref a)))))
+   (%swap-impl! a f #t))
   ((a f val)
-   (with-atom-lock a (update-atom! a (f (&deref a) val))))
+   (%swap-impl! a (lambda (cur) (f cur val)) #t))
   ((a f val . rest)
-   (with-atom-lock a (update-atom! a (apply f (&deref a) val rest)))))
-
-(def* swap-value!
-  ((a f)
-   (with-atom-lock a (update-atom! a (f (&deref a)) #f)))
-  ((a f val)
-   (with-atom-lock a (update-atom! a (f (&deref a) val) #f)))
-  ((a f val . rest)
-   (with-atom-lock a (update-atom! a (apply f (&deref a) val rest) #f))))
+   (%swap-impl! a (lambda (cur) (apply f cur val rest)) #t)))
 
 ;; same as Clojure swap!
 (def* swap!
   ((a f)
-   (swap-value! a f))
+   (%swap-impl! a f #f))
   ((a f val)
-   (swap-value! a f val))
+   (%swap-impl! a (lambda (cur) (f cur val)) #f))
   ((a f val . rest)
-   (apply swap-value! a f val rest)))
+   (%swap-impl! a (lambda (cur) (apply f cur val rest)) #f)))
 
-;; analog to Clojure reset-values!, but returning (values old-val new-val) rather than [old-val new-val]
-(def (reset-values! a new-val)
-  (with-atom-lock a (update-atom! a new-val)))
+;; analog to Clojure reset-values!, returning (values old-val new-val)
+(def (reset-values! (a : Atom) new-val)
+  (let ((box a.box))
+    (let loop ((cur (atomic-box-ref box 'acquire)))
+      (if (%AtomManaged? cur)
+        (with-owned-mutex-wait a.mx
+          (%update-managed-locked! a (%AtomManaged-val cur) new-val #t))
+        (let ((prev (atomic-box-compare-and-swap! box cur new-val 'acquire-release)))
+          (if (eq? prev cur)
+            (values cur new-val)
+            (begin
+              (atomic-pause!)
+              (loop prev))))))))
 
 ;; same as Clojure reset!
-(def (reset! a new-val)
-  (with-atom-lock a (update-atom! a new-val #f)))
+(def (reset! (a : Atom) new-val)
+  (let ((box a.box))
+    (let loop ((cur (atomic-box-ref box 'acquire)))
+      (if (%AtomManaged? cur)
+        (with-owned-mutex-wait a.mx
+          (%update-managed-locked! a (%AtomManaged-val cur) new-val #f))
+        (let ((prev (atomic-box-compare-and-swap! box cur new-val 'acquire-release)))
+          (if (eq? prev cur)
+            new-val
+            (begin
+              (atomic-pause!)
+              (loop prev))))))))
 
 ;; same as Clojure compare-and-set!
-(def (compare-and-set! a old-val new-val)
-  (with-atom-lock a
-    (and (eq? (&deref a) old-val)
-         (update-atom! a new-val #f)
-         #t)))
+(def (compare-and-set! (a : Atom) old-val new-val)
+  => :boolean
+  (let ((box a.box))
+    (let loop ((cur (atomic-box-ref box 'acquire)))
+      => :boolean
+      (cond
+       ((%AtomManaged? cur)
+        (if (with-owned-mutex-wait a.mx
+              (let ((inner (%AtomManaged-val cur)))
+                (and (eq? (atomic-box-ref inner 'relaxed) old-val)
+                     (begin
+                       (%update-managed-locked! a inner new-val #f)
+                       #t))))
+          #t
+          #f))
+       ((not (eq? cur old-val))
+        #f)
+       (else
+        (let ((prev (atomic-box-compare-and-swap! box old-val new-val 'acquire-release)))
+          (if (eq? prev old-val)
+            #t
+            (if (%AtomManaged? prev)
+              (loop prev)
+              #f))))))))
 
 ;; same as Clojure add-watch
-(def (add-watch! a key fn)
-  (with-atom-lock a
-    (hash-put! (&Atom-watchers a) key fn)))
+(def (add-watch! (a : Atom) key fn)
+  (with-owned-mutex-wait a.mx
+    (%atom-promote-locked! a)
+    (hash-put! a.watchers key fn)))
 
 ;; same as Clojure remove-watch
-(def (remove-watch! a key)
-  (with-atom-lock a
-    (hash-remove! (&Atom-watchers a) key)))
+(def (remove-watch! (a : Atom) key)
+  (with-owned-mutex-wait a.mx
+    (hash-remove! a.watchers key)))
 
 (def (atom-increment! atom (increment 1))
   (swap! atom + increment))
 
-(defstruct AtomicCounter (v) final: #t constructor: :init!)
+;; Wait-free hardware fetch-add counter backed by a 128B-padded SRFI-230 AtomicFxBox.
+(defstruct AtomicCounter ((v :- AtomicFxBox))
+  final: #t
+  constructor: :init!)
+
 (defmethod {:init! AtomicCounter}
   (lambda (self (initial-value : :fixnum := 0))
-    (set! self.v (vector initial-value))))
+    (set! self.v (make-padded-atomic-fxbox initial-value))))
 
-(def (increment-atomic-counter! (counter : AtomicCounter) (increment : :fixnum := 1)) => :fixnum
-  (let retry ()
-    (let* ((v (AtomicCounter-v counter))
-           (oldval (vector-ref v 0) : :fixnum)
-           (newval (fx+ oldval increment)))
-      (if (##fx= (##vector-cas! v 0 newval oldval) oldval)
-        oldval
-        (retry)))))
+(def (increment-atomic-counter! (counter : AtomicCounter) (increment : :fixnum := 1))
+  => :fixnum
+  (atomic-fxbox+/fetch! counter.v increment 'acquire-release))
 
-(def (increment-atomic-counter-by-1! (counter : AtomicCounter)) => :fixnum
-  (__increment-atomic-counter! counter 1))
+(def (increment-atomic-counter-by-1! (counter : AtomicCounter))
+  => :fixnum
+  (atomic-fxbox+/fetch! counter.v 1 'acquire-release))
