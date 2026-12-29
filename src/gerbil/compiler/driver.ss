@@ -1470,26 +1470,27 @@ namespace: gxc
        #t))
 
 (def (gsc-cc-options (phi? #f) static: (static? #f))
-  (if phi?
-    (if (current-compile-debug)
-      ["-cc-options" "-g"]
-      [])
-    (let lp ((rest (current-compile-gsc-options)) (opts []))
-      (match rest
-        (["-cc-options" (and opt "-Bstatic") . rest]
-         (if static?
-           (lp rest (cons* opt "-cc-options" opts))
-           (lp rest opts)))
-        (["-cc-options" opt . rest]
-         (lp rest (cons* opt "-cc-options" opts)))
-        (["-ld-options" _ . rest]
-         (lp rest opts))
-        ([_ . rest]
-         (lp rest opts))
-        (else
-         (if (current-compile-debug)
-           ["-cc-options" "-g" (reverse! opts) ...]
-           (reverse! opts)))))))
+  (let (c-debug? (eq? (current-compile-debug) #t))
+    (if phi?
+      (if c-debug?
+        ["-cc-options" "-g"]
+        [])
+      (let lp ((rest (current-compile-gsc-options)) (opts []))
+        (match rest
+          (["-cc-options" (and opt "-Bstatic") . rest]
+           (if static?
+             (lp rest (cons* opt "-cc-options" opts))
+             (lp rest opts)))
+          (["-cc-options" opt . rest]
+           (lp rest (cons* opt "-cc-options" opts)))
+          (["-ld-options" _ . rest]
+           (lp rest opts))
+          ([_ . rest]
+           (lp rest opts))
+          (else
+           (if c-debug?
+             ["-cc-options" "-g" (reverse! opts) ...]
+             (reverse! opts))))))))
 
 (def (gsc-ld-options (phi? #f) static: (static? #f))
   (if phi?

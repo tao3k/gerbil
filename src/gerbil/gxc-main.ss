@@ -30,6 +30,7 @@
   (displayln " -Werror                     treat compiler warnings as errors")
   (displayln " -V                          be verbose during compilation")
   (displayln " -g                          compile with debug symbols; c code is compiled with -g")
+  (displayln " -g-src                      compile with Scheme source debug info without C -g")
   (displayln " -include-gambit-sharp       include _gambit# with necessary cond expand features")
   (displayln " -prelude <sexpr>            add [-prelude <sexpr>] to gsc options")
   (displayln " -cc-options <string>        add [-cc-options <string>] to gsc options")
@@ -127,6 +128,10 @@
          (("-g")
           (set! keep-scm #t)
           (set! debug #t)
+          (lp rest))
+         (("-g-src")
+          (set! keep-scm #t)
+          (set! debug 'src)
           (lp rest))
          (("-fixpoint-budget" "-inference-budget")
           (match rest
