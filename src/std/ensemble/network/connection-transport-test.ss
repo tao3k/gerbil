@@ -842,17 +842,17 @@
                                  (set! closing (start (cut connection-parent-close! p first)))
                                  (transport-test-wait! closing lock.wcv)
                                  (with-stream-io-lock lock.mx
-                                   (check lock.readers => 1)
+                                   (check (rwlock-readers lock) => 1)
                                    (check lock.writer => #f)
-                                   (check lock.writers-waiting => 1))
+                                   (check (rwlock-writers-waiting lock) => 1))
                                  (check (thread-join!/error reading .02 'waiting) => 'waiting)))
                (check (thread-join!/error closing 3) => (void))
                (check (with-catch identity (cut thread-join!/error reading 3)) ? Closed?)
                (check-eq? (ConnectionParent-error p) first)
                (with-stream-io-lock lock.mx
-                 (check lock.readers => 0)
+                 (check (rwlock-readers lock) => 0)
                  (check lock.writer => #f)
-                 (check lock.writers-waiting => 0))))))
+                 (check (rwlock-writers-waiting lock) => 0))))))
 
        (test-case "Unix output-setter failure closes the socket after input timeout setup succeeded"
           (with-transport (mode p socket peer expire deadline 5) start
