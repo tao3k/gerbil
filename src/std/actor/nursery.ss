@@ -57,7 +57,8 @@
 (def actor-context-key (make-continuation-mark-key 'gerbil-actor-context))
 
 (def (current-actor-context)
-  (continuation-mark-set-first (current-continuation-marks) actor-context-key #f))
+  ;; Pass `#f` mark-set to hit Gambit SRFI-226's zero-freeze, zero-alloc L1 `mark-slots` scan.
+  (continuation-mark-set-first #f actor-context-key #f))
 
 (def (actor-context-ref (key : :t) (default : :t := #f))
   (let ((ctx (current-actor-context)))
@@ -215,8 +216,10 @@
         (done-box (make-atomic-fxbox 1))
         (entered-box (##vector #f))
         (started? #f))
-    (unwind-protect
-      (begin
+    ;; Parent-side spawn executes no user callbacks, so exception-only cleanup
+    ;; (`with-unwind-protect!`) avoids `call-with-continuation-barrier` + `dynamic-wind`.
+    (with-unwind-protect!
+      (lambda ()
         (unless (%actor-nursery-spawn-enter! n entered-box)
           (raise-context-error nursery-spawn-actor/name "ActorNursery is closed" n))
         (when (actor-nursery-cancelled? n)
@@ -225,24 +228,26 @@
         (let ((thr
                (spawn-actor
                 (lambda ()
-                  (unwind-protect
-                    (with-catch
-                      (lambda (e) (%actor-nursery-record-error! n e))
-                      (lambda ()
-                        (cond
-                         (inherited-ctx
-                          (call-with-continuation-mark
-                           actor-context-key inherited-ctx
-                           (if (null? args) f (lambda () (apply f args)))))
-                         ((null? args) (f))
-                         (else (apply f args)))))
-                    (%actor-nursery-child-done-once! n done-box)))
+                  (with-unwind-protect
+                    (lambda ()
+                      (with-catch
+                        (lambda (e) (%actor-nursery-record-error! n e))
+                        (lambda ()
+                          (cond
+                           (inherited-ctx
+                            (call-with-continuation-mark
+                             actor-context-key inherited-ctx
+                             (if (null? args) f (lambda () (apply f args)))))
+                           ((null? args) (f))
+                           (else (apply f args))))))
+                    (lambda ()
+                      (%actor-nursery-child-done-once! n done-box))))
                 '()
                 name
                 n.tgroup)))
           (set! started? #t)
           (LocalActor thr)))
-      (begin
+      (lambda ()
         (unless started?
           (%actor-nursery-child-done-once! n done-box))
         (%actor-nursery-spawn-leave! n entered-box)))))
@@ -378,31 +383,45 @@
                             (:- cached Completion))
                           (:- (make-completion 'actor-call) Completion)))
                  (gen (completion-generation compl))
+                 ;; Reuse immutable `Continue` (auth=#f) when protocol matches last call.
+                 (cont (if (and st.last-continue (eq? st.last-proto protocol))
+                         (:- st.last-continue Continue)
+                         (let ((c (%make-continue protocol)))
+                           (set! st.last-proto protocol)
+                           (set! st.last-continue c)
+                           c)))
                  (reply-peer (DirectReplyPeer %direct-deliver! compl protocol gen))
-                 (env (Envelope source: reply-peer
-                                dest: dest
-                                message: msg
-                                protocol: protocol
-                                expire: exp
-                                continue: (Continue protocol: protocol)))
-                 (completed? #f))
-            (unwind-protect
-              (begin
-                (send-message! env)
-                (let ((res (completion-wait-deadline! compl deadline %actor-call-timeout)))
-                  (if (eq? res %actor-call-timeout)
-                    (begin
-                      ;; Mark ABANDONED and leave detached so late replies drop safely.
-                      (completion-try-abandon! compl gen)
-                      (raise-timeout actor-call "actor call timeout" dest protocol deadline))
-                    (begin
-                      ;; Advance generation atomically before returning to cache (ABA-free).
-                      (completion-fast-reset! compl)
-                      (set! st.direct-compl compl)
-                      (set! completed? #t)
-                      res))))
-              (unless completed?
-                (completion-try-abandon! compl gen)))))))
+                 (env (%make-envelope reply-peer dest msg protocol cont exp #f))
+                 (completed? #f)
+                 (E (current-exception-handler)))
+            ;; `actor-call` runs no user callbacks and already detached `st.direct-compl`;
+            ;; lightweight exception handler abandons `compl` on interrupt/error without
+            ;; `call-with-continuation-barrier` or `dynamic-wind` continuation capture.
+            (##with-exception-handler
+             (lambda (e)
+               (##with-exception-handler E
+                 (lambda ()
+                   (unless completed?
+                     (set! completed? #t)
+                     (completion-try-abandon! compl gen))
+                   (E e))))
+             (lambda ()
+               (let ((thr (LocalActor-thread (:- dest LocalActor))))
+                 (thread-send thr env)
+                 (%notify-local-inbox! thr))
+               (let ((res (completion-wait-deadline! compl deadline %actor-call-timeout)))
+                 (if (eq? res %actor-call-timeout)
+                   (begin
+                     ;; Mark ABANDONED and leave detached so late replies drop safely.
+                     (set! completed? #t)
+                     (completion-try-abandon! compl gen)
+                     (raise-timeout actor-call "actor call timeout" dest protocol deadline))
+                   (begin
+                     ;; Advance generation atomically before returning to cache (ABA-free).
+                     (completion-fast-reset! compl)
+                     (set! st.direct-compl compl)
+                     (set! completed? #t)
+                     res)))))))))
     ;; Remote ensemble Handle / ActorGroup: delegate transparently to standard ->>.
     (->> dest msg protocol timeout: timeo expire: expire)))
 
@@ -429,13 +448,10 @@
          ((LocalActor? dest)
           (let* ((gen (completion-generation compl))
                  (reply-peer (DirectReplyPeer %direct-deliver! compl protocol gen))
-                 (env (Envelope source: reply-peer
-                                dest: dest
-                                message: msg
-                                protocol: protocol
-                                expire: exp
-                                continue: (Continue protocol: protocol))))
-            (send-message! env)
+                 (env (%make-envelope reply-peer dest msg protocol (%make-continue protocol) exp #f))
+                 (thr (LocalActor-thread (:- dest LocalActor))))
+            (thread-send thr env)
+            (%notify-local-inbox! thr)
             compl))
          (else
           ;; Remote ensemble Handle / ActorGroup: async actor thread preserving
