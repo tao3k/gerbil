@@ -12,12 +12,15 @@
 (export #t)
 
 (defstruct ActorState
-  ((host         :- (Maybe ActorHost))
-   (name         :  :string)
-   (peer         :- LocalActor)
-   (seqno        :- :integer)
-   (inbox-seq    :- AtomicFxBox)
-   (direct-compl :- (Maybe Completion)))
+  ((host          :- (Maybe ActorHost))
+   (name          :  :string)
+   (peer          :- LocalActor)
+   (seqno         :- :integer)
+   (inbox-seq     :- AtomicFxBox)
+   (inbox-waiters :- AtomicFxBox)
+   (direct-compl  :- (Maybe Completion))
+   (last-proto    :- (Maybe :string))
+   (last-continue :- (Maybe Continue)))
   final: #t
   constructor: :init!)
 
@@ -28,7 +31,10 @@
       (LocalActor (current-thread)))
     (set! self.seqno 0)
     (set! self.inbox-seq (make-padded-atomic-fxbox 0))
-    (set! self.direct-compl #f)))
+    (set! self.inbox-waiters (make-padded-atomic-fxbox 0))
+    (set! self.direct-compl #f)
+    (set! self.last-proto #f)
+    (set! self.last-continue #f)))
 
 ;; DRF-0 acquire/release publication helpers for cross-core reads of an
 ;; actor-thread's `ActorState` (notably `inbox-seq` notifications on ARM64).
