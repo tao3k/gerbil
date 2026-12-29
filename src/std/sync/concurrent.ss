@@ -76,15 +76,26 @@
   => LFStack
   (LFStack))
 
+;; Capped exponential pause backoff with VP-id jitter to break ARM64 CAS livelock.
+(def (%lf-backoff! (delay :- :fixnum))
+  => :fixnum
+  (let ((n (cond-expand
+             (gerbil-smp (fx+ delay (fxand (processor-id (current-processor)) 3)))
+             (else delay))))
+    (let lp ((k n))
+      (when (fx> k 0)
+        (atomic-pause!)
+        (lp (fx- k 1)))))
+  (if (fx< delay 32) (fxarithmetic-shift-left delay 1) 32))
+
 (def {T} (lf-stack-push! (s : (LFStackOf T)) (val : T))
   => :void
   (let ((head s.head))
-    (let loop ((cur (atomic-box-ref head 'relaxed)))
+    (let loop ((cur (atomic-box-ref head 'relaxed)) (delay 1))
       (let* ((node (cons val cur))
              (prev (atomic-box-compare-and-swap! head cur node 'release)))
         (unless (eq? prev cur)
-          (atomic-pause!)
-          (loop prev))))))
+          (loop prev (%lf-backoff! delay)))))))
 
 (def* {T D} lf-stack-try-pop!
   (((s : (LFStackOf T)))
@@ -93,15 +104,13 @@
   (((s : (LFStackOf T)) (default : D))
    => (:- (U T D))
    (let ((head s.head))
-     (let loop ((cur (atomic-box-ref head 'acquire)))
+     (let loop ((cur (atomic-box-ref head 'acquire)) (delay 1))
        (if (null? cur)
          default
          (let ((prev (atomic-box-compare-and-swap! head cur (cdr cur) 'acquire)))
            (if (eq? prev cur)
              (car cur)
-             (begin
-               (atomic-pause!)
-               (loop prev)))))))))
+             (loop prev (%lf-backoff! delay)))))))))
 
 (def {T} (lf-stack-empty? (s : (LFStackOf T)))
   => :boolean
@@ -428,7 +437,7 @@
            (svec (make-vector ns #f)))
       (let lp ((i 0))
         (when (fx< i nb)
-          (##vector-set! bvec i (make-atomic-box '()))
+          (##vector-set! bvec i (make-padded-atomic-box '()))
           (lp (fx+ i 1))))
       (let lp ((i 0))
         (when (fx< i ns)
@@ -478,25 +487,31 @@
           entry
           (lp (##cdr rest)))))))
 
+(def (%rev-append (acc :- List) tail)
+  (let lp ((rest acc) (out tail))
+    (if (null? rest)
+      out
+      (lp (##cdr rest) (cons (##car rest) out)))))
+
 (def (%alist-put alist key val (test :- :procedure))
   (let lp ((rest alist) (acc '()))
     (cond
      ((null? rest)
       (values (cons (cons key val) alist) #t))
-     ((test (caar rest) key)
-      (values (append (reverse acc) (cons (cons key val) (cdr rest))) #f))
+     ((test (##caar rest) key)
+      (values (%rev-append acc (cons (cons key val) (##cdr rest))) #f))
      (else
-      (lp (cdr rest) (cons (car rest) acc))))))
+      (lp (##cdr rest) (cons (##car rest) acc))))))
 
 (def (%alist-remove alist key (test :- :procedure))
   (let lp ((rest alist) (acc '()))
     (cond
      ((null? rest)
       (values alist #f))
-     ((test (caar rest) key)
-      (values (append (reverse acc) (cdr rest)) #t))
+     ((test (##caar rest) key)
+      (values (%rev-append acc (##cdr rest)) #t))
      (else
-      (lp (cdr rest) (cons (car rest) acc))))))
+      (lp (##cdr rest) (cons (##car rest) acc))))))
 
 (def* {K V D} concurrent-table-ref
   (((t : (ConcurrentTableOf K V)) (key : K))
