@@ -392,19 +392,15 @@
                            c)))
                  (reply-peer (DirectReplyPeer %direct-deliver! compl protocol gen))
                  (env (%make-envelope reply-peer dest msg protocol cont exp #f))
-                 (completed? #f)
                  (E (current-exception-handler)))
             ;; `actor-call` runs no user callbacks and already detached `st.direct-compl`;
-            ;; lightweight exception handler abandons `compl` on interrupt/error without
-            ;; `call-with-continuation-barrier` or `dynamic-wind` continuation capture.
+            ;; lightweight exception handler abandons `compl` at `gen` on interrupt/error
+            ;; without `call-with-continuation-barrier`, `dynamic-wind`, or mutable flags
+            ;; (`completion-try-abandon!` is generation-guarded and a no-op post-reset).
             (##with-exception-handler
              (lambda (e)
-               (##with-exception-handler E
-                 (lambda ()
-                   (unless completed?
-                     (set! completed? #t)
-                     (completion-try-abandon! compl gen))
-                   (E e))))
+               (completion-try-abandon! compl gen)
+               (E e))
              (lambda ()
                (let ((thr (LocalActor-thread (:- dest LocalActor))))
                  (thread-send thr env)
@@ -413,14 +409,12 @@
                  (if (eq? res %actor-call-timeout)
                    (begin
                      ;; Mark ABANDONED and leave detached so late replies drop safely.
-                     (set! completed? #t)
                      (completion-try-abandon! compl gen)
                      (raise-timeout actor-call "actor call timeout" dest protocol deadline))
                    (begin
                      ;; Advance generation atomically before returning to cache (ABA-free).
                      (completion-fast-reset! compl)
                      (set! st.direct-compl compl)
-                     (set! completed? #t)
                      res)))))))))
     ;; Remote ensemble Handle / ActorGroup: delegate transparently to standard ->>.
     (->> dest msg protocol timeout: timeo expire: expire)))
