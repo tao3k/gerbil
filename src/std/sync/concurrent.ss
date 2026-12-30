@@ -432,16 +432,59 @@
 
 ;;;============================================================================
 ;;; 4. ConcurrentTableOf / ConcurrentTable — Wait-Free-Read / Lock-Free-Write
-;;;    Sharded Hash Table with 128B-Padded Per-Processor Striped Counters
+;;;    Dynamically Resizing Hash Table with 128B-Padded Per-Processor Counters
+;;;
+;;; Bucket table states live in an immutable `%CTState` holding a flat power-of-2
+;;; `:vector` accessed directly via `##vector-ref-acquire` and `##vector-cas!`
+;;; (with Generational Immix card-marking and Yuasa SATB write barriers).
+;;;
+;;; Lock-free cooperative resizing uses 2-phase freeze-snapshot forwarding:
+;;;   1. Freeze `old.buckets[i]` atomically to `(%CTFwd new lo hi)` via CAS.
+;;;   2. Publish `lo` -> `new.buckets[i]` and `hi` -> `new.buckets[i + cap]` via
+;;;      idempotent `##vector-cas!` from the unforgeable `%CT-UNINIT` sentinel
+;;;      (preventing delayed helpers from overwriting post-migration writes).
+;;;   3. Swing `t.state` from `old` to `new` only after `old.done == old.cap`,
+;;;      guaranteeing zero `%CT-UNINIT` slots remain in `new` and bounding reads
+;;;      to at most one active forwarding hop without blocking.
+
+(def %CT-UNINIT (vector 'ct-uninit))
+(def %CT-MAX-CAP (fxarithmetic-shift-left 1 24))
+(def %CT-TRANSFER-STRIDE 16)
+(def %CT-RESIZE-DEPTH-TRIGGER 4)
+
+(defstruct %CTState
+  ((buckets  :- :vector)
+   (mask     :- :fixnum)
+   (cap      :- :fixnum)
+   (next     :- AtomicBox)
+   (transfer :- AtomicFxBox)
+   (done     :- AtomicFxBox))
+  final: #t)
+
+(defstruct %CTFwd
+  ((next :- %CTState)
+   lo
+   hi)
+  final: #t)
+
+(def (%make-ct-state (cap :- :fixnum) init-slot)
+  => %CTState
+  (%CTState (make-vector cap init-slot)
+            (fx- cap 1)
+            cap
+            (make-atomic-box #f)
+            (make-padded-atomic-fxbox 0)
+            (make-padded-atomic-fxbox 0)))
 
 (deftemplate {K V} ConcurrentTableOf
   (struct ()
-    ((buckets :- :vector)
-     (mask    :- :fixnum)
-     (test    :- :procedure)
-     (hash-fn :- :procedure)
-     (stripes :- :vector)
-     (s-mask  :- :fixnum))
+    ((state       :- AtomicBox)
+     (test        :- :procedure)
+     (hash-fn     :- :procedure)
+     (fast-eq?    :- :boolean)
+     (fast-fxhash? :- :boolean)
+     (stripes     :- :vector)
+     (s-mask      :- :fixnum))
     constructor: :init!
     final: #t))
 
@@ -454,23 +497,24 @@
     (unless (fx>= buckets 1)
       (raise-bad-argument make-concurrent-table "positive fixnum" buckets))
     (let* ((nb (%next-pow2 buckets))
-           (bvec (make-vector nb #f))
            (ns (cond-expand
                  (gerbil-smp (%next-pow2 (max 4 (##current-vm-processor-count))))
                  (else 1)))
-           (svec (make-vector ns #f)))
-      (let lp ((i 0))
-        (when (fx< i nb)
-          (##vector-set! bvec i (make-padded-atomic-box '()))
-          (lp (fx+ i 1))))
+           (svec (make-vector ns #f))
+           (fast-eq? (or (eq? test eq?) (eq? test eqv?) (eq? test equal?)))
+           (fast-fxhash? (and fast-eq?
+                              (or (eq? hash-fn equal?-hash)
+                                  (eq? hash-fn eq?-hash)
+                                  (eq? hash-fn eqv?-hash)))))
       (let lp ((i 0))
         (when (fx< i ns)
           (##vector-set! svec i (make-padded-atomic-fxbox 0))
           (lp (fx+ i 1))))
-      (set! self.buckets bvec)
-      (set! self.mask (fx- nb 1))
+      (set! self.state (make-padded-atomic-box (%make-ct-state nb '())))
       (set! self.test test)
       (set! self.hash-fn hash-fn)
+      (set! self.fast-eq? fast-eq?)
+      (set! self.fast-fxhash? fast-fxhash?)
       (set! self.stripes svec)
       (set! self.s-mask (fx- ns 1)))))
 
@@ -497,34 +541,54 @@
     (atomic-fxbox+/fetch! box delta 'relaxed)
     (void)))
 
-(def (%ct-bucket (t :- ConcurrentTableOf::template) key)
-  => AtomicBox
-  (let ((h (t.hash-fn key)))
-    (:- (##vector-ref t.buckets (fxand h t.mask)) AtomicBox)))
+(def (%ct-hash (t :- ConcurrentTableOf::template) key)
+  => :fixnum
+  (if (and t.fast-fxhash? (fixnum? key))
+    (let ((h (##fxwrap* (:- key :fixnum) #x45d9f3b)))
+      (fxxor h (fxarithmetic-shift-right h 16)))
+    (:- (t.hash-fn key) :fixnum)))
 
-(def (%alist-find alist key (test :- :procedure))
-  (let lp ((rest alist))
-    (if (null? rest)
-      #f
-      (let ((entry (##car rest)))
-        (if (test (##car entry) key)
-          entry
-          (lp (##cdr rest)))))))
+(def (%alist-depth>=? alist (n :- :fixnum))
+  => :boolean
+  (let lp ((rest alist) (k n))
+    => :boolean
+    (cond
+     ((fx<= k 0) #t)
+     ((null? rest) #f)
+     (else (lp (##cdr rest) (fx- k 1))))))
+
+(def (%alist-find alist key (test :- :procedure) (fast-eq? :- :boolean))
+  (if fast-eq?
+    (let lp ((rest alist))
+      (if (null? rest)
+        #f
+        (let ((entry (##car rest)))
+          (if (or (eq? (##car entry) key) (test (##car entry) key))
+            entry
+            (lp (##cdr rest))))))
+    (let lp ((rest alist))
+      (if (null? rest)
+        #f
+        (let ((entry (##car rest)))
+          (if (test (##car entry) key)
+            entry
+            (lp (##cdr rest))))))))
 
 ;; Single-pass direct-rebuild bucket update:
 ;; - On miss: returns #f with 0 wasted prefix cons allocations.
 ;; - On eq? unchanged value: returns `alist` itself (0 allocations, caller skips CAS).
 ;; - On update at depth d: allocates d+2 pairs (half of two-pass reverse-append) and 0 values boxes.
-(def (%alist-replace alist key val (test :- :procedure))
+(def (%alist-replace alist key val (test :- :procedure) (fast-eq? :- :boolean))
   (if (null? alist)
     #f
     (let ((entry (##car alist))
           (tail  (##cdr alist)))
-      (if (test (##car entry) key)
+      (if (or (and fast-eq? (eq? (##car entry) key))
+              (test (##car entry) key))
         (if (eq? (##cdr entry) val)
           alist
           (##cons (##cons key val) tail))
-        (let ((next (%alist-replace tail key val test)))
+        (let ((next (%alist-replace tail key val test fast-eq?)))
           (if next
             (if (eq? next tail) alist (##cons entry next))
             #f))))))
@@ -532,17 +596,87 @@
 ;; Single-pass direct-rebuild bucket delete:
 ;; - On miss: returns `alist` itself (0 allocations, caller skips CAS).
 ;; - On hit at depth d: allocates d pairs (half of two-pass reverse-append) and 0 values boxes.
-(def (%alist-delete alist key (test :- :procedure))
+(def (%alist-delete alist key (test :- :procedure) (fast-eq? :- :boolean))
   (if (null? alist)
     alist
     (let ((entry (##car alist))
           (tail  (##cdr alist)))
-      (if (test (##car entry) key)
+      (if (or (and fast-eq? (eq? (##car entry) key))
+              (test (##car entry) key))
         tail
-        (let ((next (%alist-delete tail key test)))
+        (let ((next (%alist-delete tail key test fast-eq?)))
           (if (eq? next tail)
             alist
             (##cons entry next)))))))
+
+(def (%ct-split-alist (t :- ConcurrentTableOf::template) alist (cap :- :fixnum))
+  (let lp ((rest alist) (lo '()) (hi '()))
+    (if (null? rest)
+      (values lo hi)
+      (let* ((entry (##car rest))
+             (h (%ct-hash t (##car entry))))
+        (if (fx= (fxand h cap) 0)
+          (lp (##cdr rest) (##cons entry lo) hi)
+          (lp (##cdr rest) lo (##cons entry hi)))))))
+
+(def (%ct-migrate-bucket! (t :- ConcurrentTableOf::template)
+                          (old :- %CTState)
+                          (new :- %CTState)
+                          (i :- :fixnum))
+  => :void
+  (let ((old-buckets old.buckets)
+        (new-buckets new.buckets)
+        (cap old.cap))
+    (let loop ((cur (##vector-ref-acquire old-buckets i)))
+      (if (%CTFwd? cur)
+        (begin
+          (##vector-cas! new-buckets i (%CTFwd-lo cur) %CT-UNINIT)
+          (##vector-cas! new-buckets (fx+ i cap) (%CTFwd-hi cur) %CT-UNINIT)
+          (void))
+        (let-values (((lo hi) (%ct-split-alist t cur cap)))
+          (let* ((fwd (%CTFwd new lo hi))
+                 (prev (##vector-cas! old-buckets i fwd cur)))
+            (if (eq? prev cur)
+              (begin
+                (##vector-cas! new-buckets i lo %CT-UNINIT)
+                (##vector-cas! new-buckets (fx+ i cap) hi %CT-UNINIT)
+                (void))
+              (loop prev))))))))
+
+(def (%ct-help-transfer! (t :- ConcurrentTableOf::template)
+                         (old :- %CTState)
+                         (new :- %CTState))
+  => :void
+  (let* ((cap old.cap)
+         (start (atomic-fxbox+/fetch! old.transfer %CT-TRANSFER-STRIDE 'relaxed)))
+    (when (fx< start cap)
+      (let* ((stop (fx+ start %CT-TRANSFER-STRIDE))
+             (end  (if (fx< stop cap) stop cap)))
+        (let lp ((i start))
+          (when (fx< i end)
+            (%ct-migrate-bucket! t old new i)
+            (lp (fx+ i 1))))
+        (let* ((migrated (fx- end start))
+               (prev-done (atomic-fxbox+/fetch! old.done migrated 'acquire-release)))
+          (when (fx= (fx+ prev-done migrated) cap)
+            (atomic-box-compare-and-swap! t.state old new 'release))))))
+  (void))
+
+(def (%ct-maybe-resize! (t :- ConcurrentTableOf::template) (st :- %CTState))
+  => :void
+  (let ((cap st.cap))
+    (when (and (fx< cap %CT-MAX-CAP)
+               (eq? (atomic-box-ref t.state 'acquire) st)
+               (fx> (concurrent-table-size t) cap))
+      (let ((existing (atomic-box-ref st.next 'acquire)))
+        (if existing
+          (%ct-help-transfer! t st (:- existing %CTState))
+          (let* ((new-cap (fxarithmetic-shift-left cap 1))
+                 (cand (%make-ct-state new-cap %CT-UNINIT))
+                 (prev (atomic-box-compare-and-swap! st.next #f cand 'acquire-release))
+                 (winner (:- (if prev prev cand) %CTState)))
+            (%ct-help-transfer! t st winner))))))
+  (void))
 
 (def* {K V D} concurrent-table-ref
   (((t : (ConcurrentTableOf K V)) (key : K))
@@ -550,27 +684,68 @@
    (concurrent-table-ref t key #f))
   (((t : (ConcurrentTableOf K V)) (key : K) (default : D))
    => (:- (U V D))
-   (let* ((b (%ct-bucket t key))
-          (alist (atomic-box-ref b 'acquire))
-          (entry (%alist-find alist key t.test)))
-     (if entry (cdr entry) default))))
+   (let ((h (%ct-hash t key))
+         (test t.test)
+         (fast-eq? t.fast-eq?))
+     (let loop ((st (:- (atomic-box-ref t.state 'acquire) %CTState)))
+       (using (st :- %CTState)
+         (let ((slot (##vector-ref-acquire st.buckets (fxand h st.mask))))
+           (if (%CTFwd? slot)
+             (let ((nxt (%CTFwd-next slot)))
+               (using (nxt :- %CTState)
+                 (let ((nslot (##vector-ref-acquire nxt.buckets (fxand h nxt.mask))))
+                   (cond
+                    ((eq? nslot %CT-UNINIT)
+                     (let* ((alist (if (fx= (fxand h st.cap) 0)
+                                     (%CTFwd-lo slot)
+                                     (%CTFwd-hi slot)))
+                            (entry (%alist-find alist key test fast-eq?)))
+                       (if entry (##cdr entry) default)))
+                    ((%CTFwd? nslot)
+                     (loop nxt))
+                    (else
+                     (let ((entry (%alist-find nslot key test fast-eq?)))
+                       (if entry (##cdr entry) default)))))))
+             (let ((entry (%alist-find slot key test fast-eq?)))
+               (if entry (##cdr entry) default)))))))))
 
 (def {K V} (concurrent-table-set! (t : (ConcurrentTableOf K V)) (key : K) (val : V))
   => :void
-  (let ((b (%ct-bucket t key))
-        (test t.test))
-    (let loop ((cur (atomic-box-ref b 'acquire)))
-      (let* ((replaced (%alist-replace cur key val test))
-             (added?   (not replaced))
-             (next     (if added? (##cons (##cons key val) cur) replaced)))
-        (unless (eq? next cur)
-          (let ((prev (atomic-box-compare-and-swap! b cur next 'acquire-release)))
-            (if (eq? prev cur)
-              (when added?
-                (%ct-add-size! t 1))
-              (begin
-                (atomic-pause!)
-                (loop prev)))))))))
+  (let ((h (%ct-hash t key))
+        (test t.test)
+        (fast-eq? t.fast-eq?))
+    (let loop ((st (:- (atomic-box-ref t.state 'acquire) %CTState)))
+      (using (st :- %CTState)
+        (let* ((idx (fxand h st.mask))
+               (buckets st.buckets))
+          (let inner ((cur (##vector-ref-acquire buckets idx)) (delay 1))
+            (if (%CTFwd? cur)
+              (let ((nxt (%CTFwd-next cur)))
+                (using (nxt :- %CTState)
+                  (let ((nidx (fxand h nxt.mask))
+                        (init-alist (if (fx= (fxand h st.cap) 0)
+                                      (%CTFwd-lo cur)
+                                      (%CTFwd-hi cur))))
+                    (##vector-cas! nxt.buckets nidx init-alist %CT-UNINIT)
+                    (%ct-help-transfer! t st nxt)
+                    (loop nxt))))
+              (let* ((replaced (%alist-replace cur key val test fast-eq?))
+                     (added?   (not replaced))
+                     (next     (if added? (##cons (##cons key val) cur) replaced)))
+                (unless (eq? next cur)
+                  (let ((prev (##vector-cas! buckets idx next cur)))
+                    (if (eq? prev cur)
+                      (begin
+                        (when added?
+                          (%ct-add-size! t 1))
+                        (let ((nxt (atomic-box-ref st.next 'relaxed)))
+                          (if nxt
+                            (%ct-help-transfer! t st (:- nxt %CTState))
+                            (when (and added? (%alist-depth>=? cur %CT-RESIZE-DEPTH-TRIGGER))
+                              (%ct-maybe-resize! t st)))))
+                      (if (%CTFwd? prev)
+                        (inner prev 1)
+                        (inner prev (%lf-backoff! delay))))))))))))))
 
 (def* {K V D} concurrent-table-update!
   (((t : (ConcurrentTableOf K V)) (key : K) (proc : (Fn ((U V :false)) V)))
@@ -578,44 +753,81 @@
    (concurrent-table-update! t key proc #f))
   (((t : (ConcurrentTableOf K V)) (key : K) (proc : (Fn ((U V D)) V)) (default : D))
    => (:- V)
-   (let ((b (%ct-bucket t key))
-         (test t.test))
-     (let loop ((cur (atomic-box-ref b 'acquire)))
-       (let* ((entry    (%alist-find cur key test))
-              (old      (if entry (cdr entry) default))
-              (new-val  (proc old))
-              (replaced (%alist-replace cur key new-val test))
-              (added?   (not replaced))
-              (next     (if added? (##cons (##cons key new-val) cur) replaced)))
-         (if (eq? next cur)
-           new-val
-           (let ((prev (atomic-box-compare-and-swap! b cur next 'acquire-release)))
-             (if (eq? prev cur)
-               (begin
-                 (when added?
-                   (%ct-add-size! t 1))
-                 new-val)
-               (begin
-                 (atomic-pause!)
-                 (loop prev))))))))))
+   (let ((h (%ct-hash t key))
+         (test t.test)
+         (fast-eq? t.fast-eq?))
+     (let loop ((st (:- (atomic-box-ref t.state 'acquire) %CTState)))
+       (using (st :- %CTState)
+         (let* ((idx (fxand h st.mask))
+                (buckets st.buckets))
+           (let inner ((cur (##vector-ref-acquire buckets idx)) (delay 1))
+             (if (%CTFwd? cur)
+               (let ((nxt (%CTFwd-next cur)))
+                 (using (nxt :- %CTState)
+                   (let ((nidx (fxand h nxt.mask))
+                         (init-alist (if (fx= (fxand h st.cap) 0)
+                                       (%CTFwd-lo cur)
+                                       (%CTFwd-hi cur))))
+                     (##vector-cas! nxt.buckets nidx init-alist %CT-UNINIT)
+                     (%ct-help-transfer! t st nxt)
+                     (loop nxt))))
+               (let* ((entry    (%alist-find cur key test fast-eq?))
+                      (old      (if entry (##cdr entry) default))
+                      (new-val  (proc old))
+                      (replaced (%alist-replace cur key new-val test fast-eq?))
+                      (added?   (not replaced))
+                      (next     (if added? (##cons (##cons key new-val) cur) replaced)))
+                 (if (eq? next cur)
+                   new-val
+                   (let ((prev (##vector-cas! buckets idx next cur)))
+                     (if (eq? prev cur)
+                       (begin
+                         (when added?
+                           (%ct-add-size! t 1))
+                         (let ((nxt (atomic-box-ref st.next 'relaxed)))
+                           (if nxt
+                             (%ct-help-transfer! t st (:- nxt %CTState))
+                             (when (and added? (%alist-depth>=? cur %CT-RESIZE-DEPTH-TRIGGER))
+                               (%ct-maybe-resize! t st))))
+                         new-val)
+                       (if (%CTFwd? prev)
+                         (inner prev 1)
+                         (inner prev (%lf-backoff! delay)))))))))))))))
 
 (def {K V} (concurrent-table-delete! (t : (ConcurrentTableOf K V)) (key : K))
   => :boolean
-  (let ((b (%ct-bucket t key))
-        (test t.test))
-    (let loop ((cur (atomic-box-ref b 'acquire)))
-      => :boolean
-      (let ((next (%alist-delete cur key test)))
-        (if (eq? next cur)
-          #f
-          (let ((prev (atomic-box-compare-and-swap! b cur next 'acquire-release)))
-            (if (eq? prev cur)
-              (begin
-                (%ct-add-size! t -1)
-                #t)
-              (begin
-                (atomic-pause!)
-                (loop prev)))))))))
+  (let ((h (%ct-hash t key))
+        (test t.test)
+        (fast-eq? t.fast-eq?))
+    (let loop ((st (:- (atomic-box-ref t.state 'acquire) %CTState)))
+      (using (st :- %CTState)
+        (let* ((idx (fxand h st.mask))
+               (buckets st.buckets))
+          (let inner ((cur (##vector-ref-acquire buckets idx)) (delay 1))
+            (if (%CTFwd? cur)
+              (let ((nxt (%CTFwd-next cur)))
+                (using (nxt :- %CTState)
+                  (let ((nidx (fxand h nxt.mask))
+                        (init-alist (if (fx= (fxand h st.cap) 0)
+                                      (%CTFwd-lo cur)
+                                      (%CTFwd-hi cur))))
+                    (##vector-cas! nxt.buckets nidx init-alist %CT-UNINIT)
+                    (%ct-help-transfer! t st nxt)
+                    (loop nxt))))
+              (let ((next (%alist-delete cur key test fast-eq?)))
+                (if (eq? next cur)
+                  #f
+                  (let ((prev (##vector-cas! buckets idx next cur)))
+                    (if (eq? prev cur)
+                      (begin
+                        (%ct-add-size! t -1)
+                        (let ((nxt (atomic-box-ref st.next 'relaxed)))
+                          (when nxt
+                            (%ct-help-transfer! t st (:- nxt %CTState))))
+                        #t)
+                      (if (%CTFwd? prev)
+                        (inner prev 1)
+                        (inner prev (%lf-backoff! delay))))))))))))))
 
 (def {K V} (concurrent-table-size (t : (ConcurrentTableOf K V)))
   => :fixnum
@@ -630,10 +842,14 @@
 
 (def {K V} (concurrent-table->list (t : (ConcurrentTableOf K V)))
   => (:- (List (Pair K V)))
-  (let* ((buckets t.buckets)
-         (n (vector-length buckets)))
+  (let* ((st (:- (atomic-box-ref t.state 'acquire) %CTState))
+         (buckets st.buckets)
+         (n st.cap))
     (let lp ((i 0) (acc '()))
       (if (fx< i n)
-        (let ((alist (atomic-box-ref (:- (##vector-ref buckets i) AtomicBox) 'acquire)))
-          (lp (fx+ i 1) (foldl cons acc alist)))
+        (let ((slot (##vector-ref-acquire buckets i)))
+          (if (%CTFwd? slot)
+            (lp (fx+ i 1)
+                (foldl cons (foldl cons acc (%CTFwd-lo slot)) (%CTFwd-hi slot)))
+            (lp (fx+ i 1) (foldl cons acc slot))))
         acc))))
