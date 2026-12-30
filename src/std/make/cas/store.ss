@@ -67,6 +67,7 @@
   cas-atomic-place-file!
   cas-acquire-lease!
   cas-lease-pin!
+  cas-lease-pin-many!
   cas-release-lease!
   cas-with-lease
   cas-prune-dead-leases!
@@ -328,6 +329,7 @@ END-C
 (defstruct CasShard
   ((mx        :- :mutex)
    (blob-set  :- HashTable)
+   (blob-sigs :- HashTable)
    (man-cache :- HashTable)
    (dir-set   :- HashTable))
   final: #t)
@@ -456,6 +458,7 @@ END-C
                                  (CasShard (make-mutex 'cas-shard)
                                            (make-hash-table)
                                            (make-hash-table)
+                                           (make-hash-table)
                                            (make-hash-table)))
                     (lp (fx1+ i))))
                 (let (st (CasStore root blobs-dir nursery-dir tenured-dir roots-dir leases-dir tmp-dir
@@ -570,20 +573,30 @@ END-C
     (write-os-lease-file! store.tmp-dir lease '())
     lease))
 
-(def (cas-lease-pin! (lease :? CasLease) (key : :string)
-                     store: (store :? CasStore := #f))
+(def (cas-lease-pin-many! (lease :? CasLease) (new-keys : List)
+                          store: (store :? CasStore := #f))
   => :void
-  (when lease
+  (when (and lease (pair? new-keys))
     (using (l lease :- CasLease)
       (let (keys
             (with-deferred-mutex l.mx
-              (unless (hash-key? l.pinned key)
-                (hash-put! l.pinned key #t)
-                (hash-keys l.pinned))))
+              (let (added? #f)
+                (for-each
+                  (lambda (k)
+                    (when (and (string? k) (not (hash-key? l.pinned k)))
+                      (hash-put! l.pinned k #t)
+                      (set! added? #t)))
+                  new-keys)
+                (and added? (hash-keys l.pinned)))))
         (when (and (pair? keys) l.os-path)
           (write-os-lease-file! (if store store.tmp-dir (path-directory l.os-path))
                                 l keys)))))
   (void))
+
+(def (cas-lease-pin! (lease :? CasLease) (key : :string)
+                     store: (store :? CasStore := #f))
+  => :void
+  (cas-lease-pin-many! lease [key] store: store))
 
 (def (cas-release-lease! (store : CasStore) (lease : CasLease))
   => :void
@@ -608,7 +621,9 @@ END-C
   => :void
   (when (cas-valid-hex-key? digest)
     (using (sh (cas-shard-for store digest) :- CasShard)
-      (with-deferred-mutex sh.mx (hash-remove! sh.blob-set digest)))
+      (with-deferred-mutex sh.mx
+        (hash-remove! sh.blob-set digest)
+        (hash-remove! sh.blob-sigs digest)))
     (safe-unlink! (cas-blob-path store digest))
     (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed))
   (void))
@@ -672,7 +687,11 @@ END-C
                   (ffi-cas-chmod tmp (if executable? #o555 #o444))
                   (rename-file tmp bp #t)
                   (set! done? #t)
-                  (with-deferred-mutex sh.mx (hash-put! sh.blob-set dig #t))
+                  (let (sig (make-u8vector 56 0))
+                    (let (ok-sig? (= (ffi-cas-stat-sig bp sig) 0))
+                      (with-deferred-mutex sh.mx
+                        (hash-put! sh.blob-set dig #t)
+                        (when ok-sig? (hash-put! sh.blob-sigs dig sig)))))
                   (atomic-fxbox-fetch-add! store.put-box 1 'relaxed)
                   dig)
                 (unless done? (safe-unlink! tmp)))
@@ -886,6 +905,13 @@ END-C
               (cas-evict-manifest! store action-key))
             #f)
           (using (man found :- CasManifest)
+            (let (ext-digs
+                  (filter-map (lambda (e)
+                                (and (not (cas-entry-inline? e))
+                                     (: (vector-ref e 1) :string)))
+                              man.outputs))
+              (when (pair? ext-digs)
+                (cas-lease-pin-many! lease ext-digs store: store)))
             (:- (let lp ((outs man.outputs :- List))
                   (if (null? outs)
                     (begin
@@ -901,17 +927,32 @@ END-C
                           (begin
                             (cas-evict-manifest! store action-key)
                             #f))
-                        (begin
-                          (cas-lease-pin! lease dig store: store)
-                          (if (cas-has-blob? store dig)
-                            (lp (cdr outs))
-                            (begin
-                              (cas-evict-manifest! store action-key)
-                              #f)))))))
+                        (if (cas-has-blob? store dig)
+                          (lp (cdr outs))
+                          (begin
+                            (cas-evict-manifest! store action-key)
+                            #f))))))
                 (Maybe CasManifest))))))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Zero-Copy Atomic Materialization (APFS clonefile -> read-only link -> copy)
+
+(def (cas-verify-blob-stat-cached! (store  : CasStore)
+                                   (digest : :string)
+                                   (bp     : :string))
+  => :void
+  (using (sh (cas-shard-for store digest) :- CasShard)
+    (let* ((cur-sig (make-u8vector 56 0))
+           (has-sig (= (ffi-cas-stat-sig bp cur-sig) 0))
+           (cached  (and has-sig (with-deferred-mutex sh.mx (hash-get sh.blob-sigs digest)))))
+      (unless (and has-sig (u8vector? cached) (equal? cached cur-sig))
+        (let (actual (cas-sha256-hex-bytes (read-file-u8vector bp)))
+          (unless (string=? actual digest)
+            (cas-evict-blob! store digest)
+            (raise-cas-digest-mismatch 'cas-materialize-file! digest actual))
+          (when has-sig
+            (with-deferred-mutex sh.mx (hash-put! sh.blob-sigs digest cur-sig)))))))
+  (void))
 
 (def (cas-materialize-file! (store    : CasStore)
                             (digest   : :string)
@@ -924,10 +965,7 @@ END-C
     (unless (file-exists? bp)
       (raise-cas-missing-blob 'cas-materialize-file! digest))
     (when verify?
-      (let (actual (cas-sha256-hex-bytes (read-file-u8vector bp)))
-        (unless (string=? actual digest)
-          (cas-evict-blob! store digest)
-          (raise-cas-digest-mismatch 'cas-materialize-file! digest actual))))
+      (cas-verify-blob-stat-cached! store digest bp))
     (with-catch void
       (lambda ()
         (let ((now (time->seconds (current-time)))
@@ -1041,12 +1079,14 @@ END-C
   (:- (cas-with-lease
        store
        (lambda (lease)
-         (cas-lease-pin! lease manifest.action-key)
-         (for-each
-           (lambda (entry)
-             (unless (cas-entry-inline? entry)
-               (cas-lease-pin! lease (: (vector-ref entry 1) :string))))
-           manifest.outputs)
+         (cas-lease-pin-many!
+          lease
+          (cons manifest.action-key
+                (filter-map (lambda (entry)
+                              (and (not (cas-entry-inline? entry))
+                                   (: (vector-ref entry 1) :string)))
+                            manifest.outputs))
+          store: store)
          (map
           (lambda (entry)
             (cas-materialize-entry! store entry
