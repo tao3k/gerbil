@@ -193,8 +193,9 @@
     (set! child.request #f)
     (supervisor-reply! request result)))
 
-;; Completion lacks a timed/cancellable wait. Reuse its mutex/CV and one-shot
-;; publication; cancellation never posts or consumes the child's completion.
+;; Completion lacks a cancellable wait. Reuse its mutex/CV and coordinate
+;; with lock-free publishers via `completion-prepare-wait!` so cancellation
+;; never posts or consumes the child's completion and wakeups are never lost.
 (def (supervisor-await-ready (child    : supervised-child)
                               (deadline : :real))
   => :symbol
@@ -205,7 +206,7 @@
         (cond
          (child.cancelled? 'cancelled)
          ((not (time-seconds-before? deadline)) 'timeout)
-         (ready.ready? (if ready.exn 'failed 'ready))
+         ((completion-prepare-wait! ready) (if ready.exn 'failed 'ready))
          (else
           (mutex-unlock! ready.mx ready.cv (seconds->time deadline))
           (mutex-lock! ready.mx)
