@@ -812,7 +812,11 @@
           'whole-hit
           (let* ((cc-opts        (extract-gsc-flag-values "-cc-options" compile-opts))
                  (gsc-only-opts  (strip-gsc-cc-ld-options compile-opts))
-                 (can-direct?    (and (not (gsc-opts-have-pkg-config? compile-opts))
+                 (direct-mir?    (and (not ffi?)
+                                      (let (dm (getenv "GAMBIT_DIRECT_MIR" #f))
+                                        (and dm (member dm '("1" "dyn")) #t))))
+                 (can-direct?    (and (not direct-mir?)
+                                      (not (gsc-opts-have-pkg-config? compile-opts))
                                       (not (string-empty? tc.cc))
                                       (pair? tc.flags-dyn)))
                  (work-dir       (path-expand (string-append ".dyn." (number->string (getpid)) "." stem
