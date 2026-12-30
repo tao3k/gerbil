@@ -1162,11 +1162,13 @@ namespace: gxc
 
 ;; An explicit host choice applies to every module. Gerbil's
 ;; --enable-multiple-hosts reaches Gambit as --disable-single-host.
+;; --enable-trust-c-tco already compiles multi-host calls as direct tail jumps.
 (def hybrid-hosts?
   (not (find (lambda (arg)
                (or (equal? arg "--disable-single-host")
                    (equal? arg "--enable-single-host")
-                   (string-prefix? "--enable-single-host=" arg)))
+                   (string-prefix? "--enable-single-host=" arg)
+                   (equal? arg "--enable-trust-c-tco")))
              (string-split (configure-command-string) #\'))))
 
 ;; Keep local calls in a single C function for small, single-entry programs.
