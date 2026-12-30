@@ -2627,13 +2627,15 @@ namespace: gxc
 
 ;; An explicit host choice applies to every module. Gerbil's
 ;; --enable-multiple-hosts reaches Gambit as --disable-single-host.
-;; Under multi-host preserve_none or Clang, keep multi-host so generated C
-;; preserves hardware register pinning, Two-Stage PCH, and GVM host sharding.
+;; Under multi-host preserve_none, --enable-trust-c-tco, or Clang, keep
+;; multi-host so generated C preserves direct tail jumps, Two-Stage PCH, and
+;; GVM host sharding.
 (def hybrid-hosts?
   (and (not (find (lambda (arg)
                     (or (equal? arg "--disable-single-host")
                         (equal? arg "--enable-single-host")
-                        (string-prefix? "--enable-single-host=" arg)))
+                        (string-prefix? "--enable-single-host=" arg)
+                        (equal? arg "--enable-trust-c-tco")))
                   (string-split (configure-command-string) #\')))
        (not (gambuild-preserve-none-or-clang?))))
 
