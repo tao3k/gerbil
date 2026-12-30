@@ -12,4 +12,4 @@
 (def (build . args)
   (let* ((spec (apply build-spec args))
          (spec (cond-expand (windows (windows-build-spec spec)) (else spec))))
-    (apply make spec dependency-processes: #t args)))
+    (apply make spec dependency-processes: 'package args)))

@@ -21,7 +21,7 @@
     "format/reader" "format/io" "format/format" "format/pretty" "format/api" "format"
     "assert" "time/time" "time/timeout" "time/serde" "time/precise" "time/calendar"
     "time/date" "time/duration" "sync/atom" "sync/channel" "sync/completion" "sync/barrier"
-    "sync/wg" "make" "build-script" "test/base" "test/unit" "test" "values" "func" "shuffle"
+    "sync/wg" "make/workers" "make" "build-script" "test/base" "test/unit" "test" "values" "func" "shuffle"
     "stxparam" "six" "hash/types" "hash/misc" "struct/deque" "struct/lru" "struct/option"
     "struct/queue" "struct/pqueue" "struct/rbtree" "struct/dag" "cli/getopt" "cli/multicall"
     "cli/print-exit" "cli/shell" "text/rx" "text/glob" "text/diff" "text/parser/char-set"

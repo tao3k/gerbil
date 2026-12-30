@@ -13,7 +13,8 @@
           module-build-dependencies module-dependencies->datum datum->module-dependencies
           dependency-graph-modules)
         ./build-script
-        ./make)
+        ./make
+        ./make/workers)
 (export make-test)
 
 (def (test-build-lock)
@@ -841,6 +842,16 @@ END
            (write target)
            (display " \"$@\"\n")
            (display "rc=$?\n")
+           (unless check-parallel?
+             (display "if [ -n \"$GERBIL_MAKE_SCHED_HOLD\" ]; then\n")
+             (display "  i=0\n")
+             (display "  while [ \"$i\" -lt 40 ]; do\n")
+             (display "    n=$(ls \"$GERBIL_MAKE_SCHED_STATE\"/active.* 2>/dev/null | wc -l | tr -d ' ')\n")
+             (display "    [ \"$n\" -ge 2 ] && break\n")
+             (display "    sleep 0.05\n")
+             (display "    i=$((i + 1))\n")
+             (display "  done\n")
+             (display "fi\n"))
            (display "rm -f \"$GERBIL_MAKE_SCHED_STATE/active.$$\" \"$GERBIL_MAKE_SCHED_STATE/root-native.$$\"\n")
            (display "exit $rc\n"))))
      (try
@@ -907,19 +918,23 @@ END
       (check (compiled-answer libdir (make-symbol ":" prefix "/top")) => 42)
       ;; 3. Two source jobs of 650 MB fit in 1.5 GB; a job that never fits runs alone.
       (let (peak-within
-            (lambda (memory)
+            (lambda (memory hold?)
               (delete-file (path-expand "counts.log" state))
+              (if hold?
+                (setenv "GERBIL_MAKE_SCHED_HOLD" "1")
+                (setenv "GERBIL_MAKE_SCHED_HOLD"))
               (with-output-to-string
                 (lambda ()
                   (make '("leaf1" "leaf2")
                         srcdir: srcdir libdir: libdir bindir: bindir
                         parallelize: 2 memory: memory force: #t)))
+              (setenv "GERBIL_MAKE_SCHED_HOLD")
               (foldl max 0
                      (filter-map string->number
                        (call-with-input-file (path-expand "counts.log" state)
                          (lambda (p) (read-all p read-line)))))))
-        (check (peak-within (* 1500 1024 1024)) => 2)
-        (check (peak-within 1) => 1))
+        (check (peak-within (* 1500 1024 1024) #t) => 2)
+        (check (peak-within 1 #f) => 1))
       ;; 4. Leaf native failure preserves the pending marker and recovers on retry.
       (let ((leaf-marker (path-expand (string-append ".make/pending/" prefix "/leaf1.pending") libdir))
             (diagnostics (open-output-string)))
@@ -957,6 +972,84 @@ END
        (if saved-gxc (setenv "GERBIL_GXC" saved-gxc) (setenv "GERBIL_GXC"))
        (if saved-gsc (setenv "GERBIL_GSC" saved-gsc) (setenv "GERBIL_GSC"))
        (if saved-state (setenv "GERBIL_MAKE_SCHED_STATE" saved-state) (setenv "GERBIL_MAKE_SCHED_STATE"))
+       (set-load-path! saved-load-path)))
+     directory))
+  (void))
+
+(def (test-persistent-worker-hygiene)
+  => :void
+  ;; Pure gsc flag parser must accept per-file flags and reject stateful flags.
+  (let ((values opts cc ld)
+        (parse-pure-gsc-options '("-target" "C" "-debug-source" "-track-scheme"
+                                  "-cc-options" "-g" "-ld-options" "-lm")))
+    (check opts => '((target C) debug-source track-scheme))
+    (check cc => '("-g"))
+    (check ld => '("-lm")))
+  (let ((values opts cc ld)
+        (parse-pure-gsc-options '("-e" "(define x 1)" "-debug-source")))
+    (check opts => #f)
+    (check cc => #f)
+    (check ld => #f))
+  (let ((values opts cc ld)
+        (parse-pure-gsc-options '("-prelude" "(declare (safe))")))
+    (check opts => #f)
+    (check cc => #f)
+    (check ld => #f))
+  ;; Single-worker build forces sequential reuse of one persistent source worker
+  ;; and one persistent native worker across modules with nested submodules and
+  ;; identical class/method declarations, followed by error isolation and retry.
+  (call-with-temporary-directory
+   "gerbil-make-workers-"
+   (lambda (directory)
+     (def srcdir (path-expand "src" directory))
+     (def libdir (path-expand "lib" directory))
+     (def bindir (path-expand "bin" directory))
+     (def prefix (path-strip-directory directory))
+     (def saved-load-path (load-path))
+     (def (write-text name text)
+       (call-with-output-file (path-expand name srcdir) (cut display text <>)))
+     (try
+      (create-directory srcdir)
+      (write-text "gerbil.pkg" (string-append "(package: " prefix ")\n"))
+      (write-text "submod-a.ss"
+                  "(export make-box-val get-val)\n(module inner (export tag) (def tag 'inner-a))\n(import inner)\n(begin-foreign (cond-expand (provide-make-worker-test-type) (else (define-cond-expand-feature provide-make-worker-test-type) (c-define-type make_worker_int int))))\n(defclass Item (v))\n(defmethod {get Item} (lambda (self) (cons tag (Item-v self))))\n(def (make-box-val x) (Item x))\n(def (get-val x) {get x})\n")
+      (write-text "submod-b.ss"
+                  "(export make-box-val get-val)\n(module inner (export tag) (def tag 'inner-b))\n(import inner)\n(begin-foreign (cond-expand (provide-make-worker-test-type) (else (define-cond-expand-feature provide-make-worker-test-type) (c-define-type make_worker_int int))) (define worker-id (c-lambda (make_worker_int) make_worker_int \"___return(___arg1);\")))\n(defclass Item (v))\n(defmethod {get Item} (lambda (self) (cons tag (Item-v self))))\n(def (make-box-val x) (Item x))\n(def (get-val x) {get x})\n")
+      (write-text "consumer.ss"
+                  "(import (prefix-in ./submod-a a-) (prefix-in ./submod-b b-))\n(export both)\n(def (both) (list (a-get-val (a-make-box-val 1)) (b-get-val (b-make-box-val 2))))\n")
+      (with-output-to-string
+        (lambda ()
+          (make '("submod-a" "submod-b" "consumer")
+                srcdir: srcdir libdir: libdir bindir: bindir
+                parallelize: 1 dependency-processes: 'package)))
+      (check (file-exists? (path-expand (string-append prefix "/consumer~0.o1") libdir)) => #t)
+      ;; Introduce a compile error in a fourth module, verify failure, repair, and rebuild.
+      (write-text "broken.ss" "(export x)\n(def x (unbound-ident-for-worker-test))\n")
+      (let (diagnostics (open-output-string))
+        (try
+         (parameterize ((current-error-port diagnostics))
+           (check-exception
+            (with-output-to-string
+              (lambda ()
+                (make '("submod-a" "submod-b" "consumer" "broken")
+                      srcdir: srcdir libdir: libdir bindir: bindir
+                      parallelize: 1 dependency-processes: 'package)))
+            (lambda (exn)
+              (and (error? exn)
+                   (equal? (Error-message exn) "source compiler process failed")))))
+         (check (and (string-contains (get-output-string diagnostics)
+                                      "unbound-ident-for-worker-test")
+                     #t)
+                => #t)
+         (finally (close-port diagnostics))))
+      (write-text "broken.ss" "(import ./consumer)\n(export x)\n(def (x) (both))\n")
+      (with-output-to-string
+        (lambda ()
+          (make '("submod-a" "submod-b" "consumer" "broken")
+                srcdir: srcdir libdir: libdir bindir: bindir
+                parallelize: 1 dependency-processes: 'package)))
+      (check (file-exists? (path-expand (string-append prefix "/broken~0.o1") libdir)) => #t)
+      (finally
        (set-load-path! saved-load-path)))
      directory))
   (void))
@@ -1053,4 +1146,6 @@ END
     (test-case "copied inputs preserve foreground and native compiler options"
       (test-process-build-options))
     (test-case "scheduler prioritizes critical path, fans out provider native jobs, and bounds concurrency"
-      (test-process-scheduler))))
+      (test-process-scheduler))
+    (test-case "persistent worker pools isolate nested submodules, optimizer state, and compile errors"
+      (test-persistent-worker-hygiene))))

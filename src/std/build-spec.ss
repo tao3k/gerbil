@@ -178,6 +178,7 @@
     "sync/barrier"
     "sync/wg"
 
+    "make/workers"
     "make"
     "build-script"
 
