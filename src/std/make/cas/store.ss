@@ -1,11 +1,11 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; Typed Gerbil v0.19.1 Generational Content-Addressed Store:
-;;;   - Two-Generation Manifest Tiers (`nursery` for ephemeral agent drafts,
+;;; Typed Generational Content-Addressed Store:
+;;;   - Two-Generation Manifest Tiers (`nursery` for ephemeral drafts,
 ;;;     `tenured` for promoted / multi-worktree / clean package artifacts)
 ;;;   - Deduplicated Immutable Blob Store (`blobs/<2hex>/<sha256>`) + <=2 KiB Inline
-;;;   - Native v0.19.1 `def-C-lambda` Zero-Copy Materialization (`clonefile` / `link` / copy)
-;;;   - Kernel `with-deferred-mutex` + Padded SRFI-230 Atomics + Worktree-Rooted Bucket GC
+;;;   - Native `def-C-lambda` Zero-Copy Materialization (`clonefile` / `link` / copy)
+;;;   - OS-Level Cross-Process PID Leases + Fail-Open Eviction + Worktree-Rooted Bucket GC
 
 (import :std/crypto/digest
         :std/encoding/hex
@@ -25,6 +25,7 @@
   ffi-cas-touch-now
   ffi-cas-u8-s64-ref
   ffi-cas-scan-markers
+  ffi-cas-pid-alive
   cas-touch-file-now!
   +cas-manifest-magic-v2+
   +cas-inline-max-bytes+
@@ -40,6 +41,8 @@
   CasLease CasLease?
   CasStore CasStore?
   CasStore-root
+  cas-mode
+  cas-refresh-mode?
   cas-disabled-by-env?
   default-cas-dir
   open-cas-store
@@ -48,6 +51,8 @@
   cas-blob-path
   cas-manifest-path
   cas-has-blob?
+  cas-evict-blob!
+  cas-evict-manifest!
   cas-put-bytes!
   cas-put-file!
   cas-get-bytes
@@ -64,6 +69,7 @@
   cas-lease-pin!
   cas-release-lease!
   cas-with-lease
+  cas-prune-dead-leases!
   cas-register-worktree-roots!
   cas-prune-dead-worktree-roots!
   cas-gc-incremental!
@@ -71,7 +77,7 @@
   cas-stats)
 
 ;;;----------------------------------------------------------------------------
-;;; Typed v0.19.1 C FFI Primitives (`def-C-lambda`)
+;;; Typed C FFI Primitives (`def-C-lambda`)
 
 (cond-expand
   (,(compilation-target? C)
@@ -79,6 +85,7 @@
    (C-ffi-macrology)
    (C-include "<errno.h>"
               "<fcntl.h>"
+              "<signal.h>"
               "<stdint.h>"
               "<string.h>"
               "<sys/stat.h>"
@@ -245,6 +252,17 @@ static int ffi_cas2_scan_markers(___SCMOBJ bv, int mode)
   }
   return 0;
 }
+
+static int ffi_cas2_pid_alive(int pid)
+{
+  if (pid <= 0) return 0;
+#ifdef _WIN32
+  return 1;
+#else
+  if (kill((pid_t)pid, 0) == 0) return 1;
+  return (errno == EPERM) ? 1 : 0;
+#endif
+}
 END-C
    )
 
@@ -263,7 +281,9 @@ END-C
    (def-C-lambda (ffi-cas-u8-s64-ref (bv : scheme-object) (idx : int)) => int64
      "ffi_cas2_u8_s64_ref")
    (def-C-lambda (ffi-cas-scan-markers (bv : scheme-object) (mode : int)) => int
-     "ffi_cas2_scan_markers")))
+     "ffi_cas2_scan_markers")
+   (def-C-lambda (ffi-cas-pid-alive (pid : int)) => int
+     "ffi_cas2_pid_alive")))
 
 ;;;----------------------------------------------------------------------------
 ;;; Constants, Errors & Typed Structs
@@ -313,9 +333,10 @@ END-C
   final: #t)
 
 (defstruct CasLease
-  ((id     :- :fixnum)
-   (pinned :- HashTable)
-   (mx     :- :mutex))
+  ((id      :- :fixnum)
+   (pinned  :- HashTable)
+   (mx      :- :mutex)
+   (os-path :? :string))
   final: #t)
 
 (defstruct CasStore
@@ -324,6 +345,7 @@ END-C
    (nursery-dir       :- :string)
    (tenured-dir       :- :string)
    (roots-dir         :- :string)
+   (leases-dir        :- :string)
    (tmp-dir           :- :string)
    (shards            :- :vector)
    (lease-mx          :- :mutex)
@@ -337,6 +359,8 @@ END-C
    (clone-box         :- AtomicFxBox)
    (link-box          :- AtomicFxBox)
    (copy-box          :- AtomicFxBox)
+   (heals-box         :- AtomicFxBox)
+   (drifts-box        :- AtomicFxBox)
    (nursery-max-bytes :- :integer)
    (tenured-max-bytes :- :integer))
   final: #t)
@@ -344,11 +368,22 @@ END-C
 ;;;----------------------------------------------------------------------------
 ;;; Store Initialization & Sharding Helpers
 
+(def (cas-mode)
+  => :symbol
+  (let (v (getenv "GERBIL_CAS" #f))
+    (cond
+     ((not v) 'on)
+     ((member (string-downcase v) '("0" "false" "no" "off")) 'off)
+     ((member (string-downcase v) '("refresh" "recompute" "verify")) 'refresh)
+     (else 'on))))
+
+(def (cas-refresh-mode?)
+  => :boolean
+  (eq? (cas-mode) 'refresh))
+
 (def (cas-disabled-by-env?)
   => :boolean
-  (let (v (getenv "GERBIL_CAS" #f))
-    (:- (and v (member (string-downcase v) '("0" "false" "no" "off")) #t)
-        :boolean)))
+  (eq? (cas-mode) 'off))
 
 (def (cas-touch-file-now! (path : :string))
   => :void
@@ -411,9 +446,10 @@ END-C
                      (nursery-dir (path-expand "manifests/nursery" root))
                      (tenured-dir (path-expand "manifests/tenured" root))
                      (roots-dir   (path-expand "roots" root))
+                     (leases-dir  (path-expand "leases" root))
                      (tmp-dir     (path-expand "tmp" root))
                      (shards      (make-vector +cas-shards+ #f)))
-                (for-each create-directory* [blobs-dir nursery-dir tenured-dir roots-dir tmp-dir])
+                (for-each create-directory* [blobs-dir nursery-dir tenured-dir roots-dir leases-dir tmp-dir])
                 (let lp ((i 0 :- :fixnum))
                   (when (fx< i +cas-shards+)
                     (vector-set! shards i
@@ -422,9 +458,10 @@ END-C
                                            (make-hash-table)
                                            (make-hash-table)))
                     (lp (fx1+ i))))
-                (let (st (CasStore root blobs-dir nursery-dir tenured-dir roots-dir tmp-dir
+                (let (st (CasStore root blobs-dir nursery-dir tenured-dir roots-dir leases-dir tmp-dir
                                    shards (make-mutex 'cas-leases) (make-hash-table-eq)
                                    (make-padded-atomic-fxbox 0)
+                                   (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
@@ -495,23 +532,57 @@ END-C
   (void))
 
 ;;;----------------------------------------------------------------------------
-;;; Lease Management
+;;; OS-Level Cross-Process Lease Management
+
+(def (write-os-lease-file! (tmp-dir : :string) (lease : CasLease) (keys : List))
+  => :void
+  (when lease.os-path
+    (with-catch void
+      (lambda ()
+        (let ((tmp   (next-tmp-path tmp-dir "lease"))
+              (done? #f))
+          (unwind-protect
+            (begin
+              (call-with-output-file tmp
+                (lambda (port)
+                  (write (list 'gerbil-cas-lease
+                               pid: (getpid)
+                               id: lease.id
+                               updated: (time->seconds (current-time))
+                               pins: keys)
+                         port)
+                  (newline port)))
+              (rename-file tmp lease.os-path #t)
+              (set! done? #t))
+            (unless done? (safe-unlink! tmp)))))))
+  (void))
 
 (def (cas-acquire-lease! (store : CasStore))
   => CasLease
-  (let* ((id (atomic-fxbox+/fetch! +cas-lease-seq+ 1 'relaxed))
-         (lease (CasLease id (make-hash-table) (make-mutex 'cas-lease))))
+  (let* ((id      (atomic-fxbox+/fetch! +cas-lease-seq+ 1 'relaxed))
+         (os-path (path-expand (string-append (number->string (getpid)) "."
+                                              (number->string id) ".lease")
+                               store.leases-dir))
+         (lease   (CasLease id (make-hash-table) (make-mutex 'cas-lease) os-path)))
     (with-deferred-mutex store.lease-mx
       (hash-put! store.leases id lease)
       (atomic-fxbox+/fetch! store.active-leases 1 'release))
+    (write-os-lease-file! store.tmp-dir lease '())
     lease))
 
-(def (cas-lease-pin! (lease :? CasLease) (key : :string))
+(def (cas-lease-pin! (lease :? CasLease) (key : :string)
+                     store: (store :? CasStore := #f))
   => :void
   (when lease
     (using (l lease :- CasLease)
-      (with-deferred-mutex l.mx
-        (hash-put! l.pinned key #t))))
+      (let (keys
+            (with-deferred-mutex l.mx
+              (unless (hash-key? l.pinned key)
+                (hash-put! l.pinned key #t)
+                (hash-keys l.pinned))))
+        (when (and (pair? keys) l.os-path)
+          (write-os-lease-file! (if store store.tmp-dir (path-directory l.os-path))
+                                l keys)))))
   (void))
 
 (def (cas-release-lease! (store : CasStore) (lease : CasLease))
@@ -520,6 +591,8 @@ END-C
     (when (hash-key? store.leases lease.id)
       (hash-remove! store.leases lease.id)
       (atomic-fxbox-/fetch! store.active-leases 1 'release)))
+  (when lease.os-path
+    (safe-unlink! lease.os-path))
   (void))
 
 (def (cas-with-lease (store : CasStore) (proc : :procedure))
@@ -527,6 +600,28 @@ END-C
     (unwind-protect
       (proc lease)
       (cas-release-lease! store lease))))
+
+;;;----------------------------------------------------------------------------
+;;; Self-Healing Eviction Helpers
+
+(def (cas-evict-blob! (store : CasStore) (digest : :string))
+  => :void
+  (when (cas-valid-hex-key? digest)
+    (using (sh (cas-shard-for store digest) :- CasShard)
+      (with-deferred-mutex sh.mx (hash-remove! sh.blob-set digest)))
+    (safe-unlink! (cas-blob-path store digest))
+    (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed))
+  (void))
+
+(def (cas-evict-manifest! (store : CasStore) (action-key : :string))
+  => :void
+  (when (cas-valid-hex-key? action-key)
+    (using (sh (cas-shard-for store action-key) :- CasShard)
+      (with-deferred-mutex sh.mx (hash-remove! sh.man-cache action-key)))
+    (safe-unlink! (cas-manifest-path store action-key 'nursery))
+    (safe-unlink! (cas-manifest-path store action-key 'tenured))
+    (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed))
+  (void))
 
 ;;;----------------------------------------------------------------------------
 ;;; Blob Read / Write
@@ -628,11 +723,12 @@ END-C
                             (outputs    : List)
                             meta:  (meta  : List := '())
                             tier:  (tier  : :symbol := 'nursery)
-                            lease: (lease :? CasLease := #f))
+                            lease: (lease :? CasLease := #f)
+                            detect-drift?: (detect-drift? : :boolean := #f))
   => CasManifest
   (unless (cas-valid-hex-key? action-key)
     (error "invalid CAS hex action key" action-key))
-  (cas-lease-pin! lease action-key)
+  (cas-lease-pin! lease action-key store: store)
   (let (entries
         (map
          (lambda (item)
@@ -681,6 +777,20 @@ END-C
              (tmp     (next-tmp-path store.tmp-dir "man"))
              (man     (CasManifest action-key entries meta eff-tier))
              (done?   #f))
+        (when detect-drift?
+          (let (prev (or (read-manifest-file (cas-manifest-path store action-key 'tenured) 'tenured)
+                         (read-manifest-file (cas-manifest-path store action-key 'nursery) 'nursery)))
+            (when (CasManifest? prev)
+              (using (pm prev :- CasManifest)
+                (let ((old-pairs (map (lambda (e) (cons (vector-ref e 0) (vector-ref e 1))) pm.outputs))
+                      (new-pairs (map (lambda (e) (cons (vector-ref e 0) (vector-ref e 1))) entries)))
+                  (unless (equal? old-pairs new-pairs)
+                    (atomic-fxbox-fetch-add! store.drifts-box 1 'relaxed)
+                    (with-catch void
+                      (lambda ()
+                        (parameterize ((current-output-port (current-error-port)))
+                          (displayln "[cas] drift detected and repaired for "
+                                     (substring action-key 0 12)))))))))))
         (ensure-shard-dir! sh fan-dir)
         (:- (unwind-protect
               (begin
@@ -769,7 +879,12 @@ END-C
                      nm))
                (else #f))))
         (if (not (CasManifest? found))
-          #f
+          (begin
+            ;; Evict corrupt/unparseable manifest files left on disk.
+            (when (or (file-exists? (cas-manifest-path store action-key 'tenured))
+                      (file-exists? (cas-manifest-path store action-key 'nursery)))
+              (cas-evict-manifest! store action-key))
+            #f)
           (using (man found :- CasManifest)
             (:- (let lp ((outs man.outputs :- List))
                   (if (null? outs)
@@ -781,12 +896,18 @@ END-C
                     (let* ((entry (car outs))
                            (dig (: (vector-ref entry 1) :string)))
                       (if (cas-entry-inline? entry)
-                        (and (string=? (cas-sha256-hex-bytes (: (vector-ref entry 4) :u8vector)) dig)
-                             (lp (cdr outs)))
+                        (if (string=? (cas-sha256-hex-bytes (: (vector-ref entry 4) :u8vector)) dig)
+                          (lp (cdr outs))
+                          (begin
+                            (cas-evict-manifest! store action-key)
+                            #f))
                         (begin
-                          (cas-lease-pin! lease dig)
-                          (and (cas-has-blob? store dig)
-                               (lp (cdr outs))))))))
+                          (cas-lease-pin! lease dig store: store)
+                          (if (cas-has-blob? store dig)
+                            (lp (cdr outs))
+                            (begin
+                              (cas-evict-manifest! store action-key)
+                              #f)))))))
                 (Maybe CasManifest))))))))
 
 ;;;----------------------------------------------------------------------------
@@ -797,7 +918,7 @@ END-C
                             (dst-path : :string)
                             executable?: (executable? : :boolean := #f)
                             writable?:   (writable?   : :boolean := #t)
-                            verify?:     (verify?     : :boolean := #f))
+                            verify?:     (verify?     : :boolean := #t))
   => :string
   (let (bp (cas-blob-path store digest))
     (unless (file-exists? bp)
@@ -805,6 +926,7 @@ END-C
     (when verify?
       (let (actual (cas-sha256-hex-bytes (read-file-u8vector bp)))
         (unless (string=? actual digest)
+          (cas-evict-blob! store digest)
           (raise-cas-digest-mismatch 'cas-materialize-file! digest actual))))
     (with-catch void
       (lambda ()
@@ -844,7 +966,7 @@ END-C
                              (dst-path : :string)
                              executable?: (executable?_ 'entry)
                              writable?:   (writable? : :boolean := #t)
-                             verify?:     (verify?   : :boolean := #f))
+                             verify?:     (verify?   : :boolean := #t))
   => :string
   (let (exec? (if (eq? executable?_ 'entry)
                 (and (vector-ref entry 3) #t)
@@ -914,7 +1036,7 @@ END-C
                                 (manifest   : CasManifest)
                                 (target-dir : :string)
                                 writable?: (writable? : :boolean := #t)
-                                verify?:   (verify?   : :boolean := #f))
+                                verify?:   (verify?   : :boolean := #t))
   => List
   (:- (cas-with-lease
        store
@@ -975,6 +1097,35 @@ END-C
       (if (eq? (car xs) key) (cadr xs) (lp (cddr xs)))
       #f)))
 
+(def (cas-prune-dead-leases! (store : CasStore))
+  (let ((pinned-keys    (make-hash-table))
+        (live-count     0)
+        (reclaimed-dead 0))
+    (def (reap! lp)
+      (safe-unlink! lp)
+      (set! reclaimed-dead (fx1+ reclaimed-dead)))
+    (when (file-exists? store.leases-dir)
+      (for-each
+        (lambda (fname)
+          (when (string-suffix? ".lease" fname)
+            (let (lp (path-expand fname store.leases-dir))
+              (with-catch
+               (lambda (_) (reap! lp))
+               (lambda ()
+                 (match (call-with-input-file lp read)
+                   (['gerbil-cas-lease . plist]
+                    (let ((pid  (plist-find-key plist pid:))
+                          (pins (or (plist-find-key plist pins:) '())))
+                      (if (and (fixnum? pid) (= (ffi-cas-pid-alive pid) 1))
+                        (begin
+                          (set! live-count (fx1+ live-count))
+                          (for-each (lambda (k) (when (string? k) (hash-put! pinned-keys k #t)))
+                                    pins))
+                        (reap! lp))))
+                   (else (reap! lp))))))))
+        (directory-files [path: store.leases-dir ignore-hidden: 'dot-and-dot-dot])))
+    (values pinned-keys live-count reclaimed-dead)))
+
 (def (cas-prune-dead-worktree-roots! (store : CasStore))
   (let ((pinned-actions (make-hash-table))
         (pinned-blobs   (make-hash-table)))
@@ -998,6 +1149,14 @@ END-C
                        (safe-unlink! rp)))
                    (safe-unlink! rp)))))))
         (directory-files [path: store.roots-dir ignore-hidden: 'dot-and-dot-dot])))
+    ;; Merge all live cross-process OS leases (and reclaim dead-PID leases).
+    (let-values (((os-pins _live _dead) (cas-prune-dead-leases! store)))
+      (hash-for-each
+        (lambda (k _)
+          (hash-put! pinned-actions k #t)
+          (hash-put! pinned-blobs k #t))
+        os-pins))
+    ;; Merge current-process in-memory leases.
     (with-deferred-mutex store.lease-mx
       (hash-for-each
         (lambda (_id raw-lease)
@@ -1160,4 +1319,6 @@ END-C
    materialized: (atomic-fxbox-ref store.mat-box 'relaxed)
    clones:       (atomic-fxbox-ref store.clone-box 'relaxed)
    hardlinks:    (atomic-fxbox-ref store.link-box 'relaxed)
-   copies:       (atomic-fxbox-ref store.copy-box 'relaxed)])
+   copies:       (atomic-fxbox-ref store.copy-box 'relaxed)
+   heals:        (atomic-fxbox-ref store.heals-box 'relaxed)
+   drifts:       (atomic-fxbox-ref store.drifts-box 'relaxed)])

@@ -358,7 +358,9 @@ TODO:
                                       (__make-cas-runtime-proc 'std/make/cas#cas-make-stage0-record!)
                                       (__make-cas-runtime-proc 'std/make/cas#cas-make-reconcile-workspace!)
                                       (__make-cas-runtime-proc 'std/make/cas#cas-driver-compile-dynamic-o1!)
-                                      (__make-cas-runtime-proc 'std/make/cas/stat-index#cas-file-mtime-ns)))
+                                      (__make-cas-runtime-proc 'std/make/cas/stat-index#cas-file-mtime-ns)
+                                      (__make-cas-runtime-proc 'std/make/cas#cas-format-receipt)
+                                      (__make-cas-runtime-proc 'std/make/cas/store#open-cas-store)))
                       (set! +make-cas-ops+ ops)
                       ops))))))))))))
 
@@ -904,11 +906,13 @@ TODO:
      ;; backward compatibility; `timeout-sec > 0` via `lock-timeout:` or
      ;; `GERBIL_BUILD_LOCK_TIMEOUT` queues concurrent AI agents on one worktree).
      ;; Only the coordinator writes this pipe; its closure ends the lock holder.
-     (let (holder
-           (open-process
-            [path: "/bin/sh" stderr-redirection: #f
-             arguments: ["-c"
-               "dir=\"$1/.make\"
+     (let* ((lock-dir   (path-expand ".make" (path-expand directory)))
+            (owner-file (path-expand "lock.owner" lock-dir))
+            (holder
+             (open-process
+              [path: "/bin/sh" stderr-redirection: #f
+               arguments: ["-c"
+                 "dir=\"$1/.make\"
 t=\"$2\"
 if command -v flock >/dev/null 2>&1; then
   if [ \"$t\" = \"0\" ]; then set -- flock -n; else set -- flock -w \"$t\"; fi
@@ -920,12 +924,28 @@ else
 fi
 mkdir -p \"$dir\" || exit 1
 exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
-               "gerbil-make-lock" (path-expand directory) (number->string timeout-sec)]]))
+                 "gerbil-make-lock" (path-expand directory) (number->string timeout-sec)]])))
        (unwind-protect
          (let (reply (read-line holder))
            (unless (member reply '("locked" "unavailable"))
-             (error "Cannot acquire build directory lock" directory (process-status holder)))
-           (build))
+             (let (owner-pid (with-catch (lambda (_) #f)
+                               (lambda ()
+                                 (and (file-exists? owner-file)
+                                      (let (ln (call-with-input-file owner-file read-line))
+                                        (and (string? ln) (not (string-empty? ln)) ln))))))
+               (error "Cannot acquire build directory lock"
+                      directory
+                      (process-status holder)
+                      owner-pid: owner-pid
+                      hint: "set GERBIL_BUILD_LOCK_TIMEOUT=60 or use an isolated libdir")))
+           (with-catch void
+             (lambda ()
+               (create-directory* lock-dir)
+               (call-with-output-file owner-file
+                 (lambda (p) (display (##os-getpid) p) (newline p)))))
+           (unwind-protect
+             (build)
+             (with-catch void (lambda () (when (file-exists? owner-file) (delete-file owner-file))))))
          (close-output-port holder)
          (process-status holder)
          (close-port holder))))))
@@ -950,6 +970,15 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
          (make-build buildspec config)
          ;; Drain any native jobs queued by in-process or foreground builds.
          (execute-pending-compile-jobs! (max 1 (settings-parallelize config)))
+         (when (or (settings-verbose config)
+                   (let (r (getenv "GERBIL_CAS_RECEIPT" #f))
+                     (and r (not (member (string-downcase r) '("0" "false" "no" "off"))))))
+           (let (cas-ops (__resolve-make-cas-ops))
+             (when (and cas-ops (fx>= (vector-length cas-ops) 7))
+               (with-catch void
+                 (lambda ()
+                   (parameterize ((current-output-port (current-error-port)))
+                     (displayln ((vector-ref cas-ops 5) ((vector-ref cas-ops 6))))))))))
          (for-each (lambda (marker)
                      (when (file-exists? marker) (delete-file marker)))
                    state.pending)
