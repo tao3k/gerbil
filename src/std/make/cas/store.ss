@@ -53,6 +53,11 @@
   cas-has-blob?
   cas-evict-blob!
   cas-evict-manifest!
+  cas-quarantine-toolchain-scope!
+  cas-quarantine-workspace-scope!
+  cas-record-toolchain-fault!
+  cas-reset-toolchain-faults!
+  cas-purge-quarantine!
   cas-put-bytes!
   cas-put-file!
   cas-get-bytes
@@ -348,11 +353,14 @@ END-C
    (tenured-dir       :- :string)
    (roots-dir         :- :string)
    (leases-dir        :- :string)
+   (quarantine-dir    :- :string)
    (tmp-dir           :- :string)
    (shards            :- :vector)
    (lease-mx          :- :mutex)
    (leases            :- HashTable)
    (active-leases     :- AtomicFxBox)
+   (tc-fault-mx       :- :mutex)
+   (tc-faults         :- HashTable)
    (hits-box          :- AtomicFxBox)
    (promotions-box    :- AtomicFxBox)
    (put-box           :- AtomicFxBox)
@@ -363,6 +371,7 @@ END-C
    (copy-box          :- AtomicFxBox)
    (heals-box         :- AtomicFxBox)
    (drifts-box        :- AtomicFxBox)
+   (quarantines-box   :- AtomicFxBox)
    (nursery-max-bytes :- :integer)
    (tenured-max-bytes :- :integer))
   final: #t)
@@ -444,14 +453,15 @@ END-C
   (let (root (default-cas-dir root-override))
     (:- (with-deferred-mutex +open-stores-mx+
           (or (hash-get +open-stores+ root)
-              (let* ((blobs-dir   (path-expand "blobs" root))
-                     (nursery-dir (path-expand "manifests/nursery" root))
-                     (tenured-dir (path-expand "manifests/tenured" root))
-                     (roots-dir   (path-expand "roots" root))
-                     (leases-dir  (path-expand "leases" root))
-                     (tmp-dir     (path-expand "tmp" root))
-                     (shards      (make-vector +cas-shards+ #f)))
-                (for-each create-directory* [blobs-dir nursery-dir tenured-dir roots-dir leases-dir tmp-dir])
+              (let* ((blobs-dir      (path-expand "blobs" root))
+                     (nursery-dir    (path-expand "manifests/nursery" root))
+                     (tenured-dir    (path-expand "manifests/tenured" root))
+                     (roots-dir      (path-expand "roots" root))
+                     (leases-dir     (path-expand "leases" root))
+                     (quarantine-dir (path-expand "quarantine" root))
+                     (tmp-dir        (path-expand "tmp" root))
+                     (shards         (make-vector +cas-shards+ #f)))
+                (for-each create-directory* [blobs-dir nursery-dir tenured-dir roots-dir leases-dir quarantine-dir tmp-dir])
                 (let lp ((i 0 :- :fixnum))
                   (when (fx< i +cas-shards+)
                     (vector-set! shards i
@@ -461,14 +471,16 @@ END-C
                                            (make-hash-table)
                                            (make-hash-table)))
                     (lp (fx1+ i))))
-                (let (st (CasStore root blobs-dir nursery-dir tenured-dir roots-dir leases-dir tmp-dir
+                (let (st (CasStore root blobs-dir nursery-dir tenured-dir roots-dir leases-dir quarantine-dir tmp-dir
                                    shards (make-mutex 'cas-leases) (make-hash-table-eq)
                                    (make-padded-atomic-fxbox 0)
+                                   (make-mutex 'cas-tc-faults) (make-hash-table)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
+                                   (make-padded-atomic-fxbox 0)
                                    (env-mb-bytes "GERBIL_CAS_NURSERY_MB" +cas-default-nursery-max-mb+)
                                    (env-mb-bytes "GERBIL_CAS_TENURED_MB" +cas-default-tenured-max-mb+)))
                   (hash-put! +open-stores+ root st)
@@ -615,8 +627,32 @@ END-C
       (cas-release-lease! store lease))))
 
 ;;;----------------------------------------------------------------------------
-;;; Self-Healing Eviction Helpers
+;;; Scoped Atomic Self-Healing & Quarantine Helpers (L0..L3 Blast-Radius Ladder)
 
+(def +cas-default-l2-fault-threshold+ 3)
+(def +cas-default-quarantine-grace-sec+ 300)
+
+(def (quarantine-move-path! (store : CasStore) (src : :string) (label : :string))
+  => :boolean
+  (if (not (file-exists? src))
+    #f
+    (let* ((seq (atomic-fxbox-fetch-add! +cas-tmp-seq+ 1 'relaxed))
+           (dst (path-expand (string-append label "." (number->string (getpid)) "." (number->string seq))
+                             store.quarantine-dir)))
+      (create-directory* store.quarantine-dir)
+      (:- (with-catch
+           (lambda (_)
+             (safe-unlink! src)
+             #f)
+           (lambda ()
+             (rename-file src dst #t)
+             (cas-touch-file-now! dst)
+             (atomic-fxbox-fetch-add! store.quarantines-box 1 'relaxed)
+             #t))
+          :boolean))))
+
+;; L0 Artifact Scope: atomically quarantine ONLY the single suspect blob, leaving
+;; all sibling blobs, other toolchains, and open reader inodes untouched.
 (def (cas-evict-blob! (store : CasStore) (digest : :string))
   => :void
   (when (cas-valid-hex-key? digest)
@@ -624,19 +660,149 @@ END-C
       (with-deferred-mutex sh.mx
         (hash-remove! sh.blob-set digest)
         (hash-remove! sh.blob-sigs digest)))
-    (safe-unlink! (cas-blob-path store digest))
+    (quarantine-move-path! store (cas-blob-path store digest)
+                           (string-append "l0-blob-" digest))
     (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed))
   (void))
 
+;; L0 Artifact Scope: atomically quarantine ONLY the single suspect manifest.
 (def (cas-evict-manifest! (store : CasStore) (action-key : :string))
   => :void
   (when (cas-valid-hex-key? action-key)
     (using (sh (cas-shard-for store action-key) :- CasShard)
       (with-deferred-mutex sh.mx (hash-remove! sh.man-cache action-key)))
-    (safe-unlink! (cas-manifest-path store action-key 'nursery))
-    (safe-unlink! (cas-manifest-path store action-key 'tenured))
+    (quarantine-move-path! store (cas-manifest-path store action-key 'nursery)
+                           (string-append "l0-man-n-" action-key))
+    (quarantine-move-path! store (cas-manifest-path store action-key 'tenured)
+                           (string-append "l0-man-t-" action-key))
     (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed))
   (void))
+
+;; L2 Toolchain Scope: atomically quarantine ONLY the specified toolchain's native
+;; PCH/GCH and ThinLTO caches (`toolchains/<abi-key>/{pch,thinlto}`), advance its
+;; epoch stamp, and leave every other toolchain scope completely untouched.
+(def (cas-quarantine-toolchain-scope! (store   : CasStore)
+                                      (abi-key : :string)
+                                      reason: (reason : :symbol := 'l2-escalation))
+  => :fixnum
+  (let* ((scope-dir  (cas-toolchain-scope-dir store.root abi-key))
+         (tag-prefix (string-append "l2-tc-" (substring abi-key 0 (fxmin 12 (string-length abi-key))) "-"))
+         (pch-dir    (path-expand "pch" scope-dir))
+         (lto-dir    (path-expand "thinlto" scope-dir))
+         (moved      0))
+    (when (quarantine-move-path! store pch-dir (string-append tag-prefix "pch"))
+      (set! moved (fx1+ moved)))
+    (when (quarantine-move-path! store lto-dir (string-append tag-prefix "thinlto"))
+      (set! moved (fx1+ moved)))
+    (create-directory* scope-dir)
+    (let* ((next-ep (fx1+ (cas-toolchain-epoch store.root abi-key)))
+           (ep-path (path-expand "epoch" scope-dir))
+           (tmp     (next-tmp-path scope-dir "ep")))
+      (with-catch void
+        (lambda ()
+          (call-with-output-file tmp
+            (lambda (port)
+              (write next-ep port)
+              (newline port)))
+          (rename-file tmp ep-path #t))))
+    (with-deferred-mutex store.tc-fault-mx
+      (hash-put! store.tc-faults abi-key 0))
+    (cas-reset-toolchain-cache!)
+    (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed)
+    moved))
+
+;; Record an L0 fault on `abi-key`; if consecutive faults reach the L2 threshold,
+;; automatically escalate ONLY that toolchain scope to L2 atomic quarantine.
+(def (cas-record-toolchain-fault! (store     : CasStore)
+                                  (abi-key   : :string)
+                                  threshold: (threshold :? :fixnum := #f))
+  => :boolean
+  (let* ((env-raw (getenv "GERBIL_CAS_L2_THRESHOLD" #f))
+         (env-n   (and env-raw (string->number env-raw)))
+         (limit   (or threshold
+                      (and env-n (fixnum? env-n) (fx> env-n 0) (: env-n :fixnum))
+                      +cas-default-l2-fault-threshold+))
+         (count
+          (with-deferred-mutex store.tc-fault-mx
+            (let (next (fx1+ (: (or (hash-get store.tc-faults abi-key) 0) :fixnum)))
+              (hash-put! store.tc-faults abi-key next)
+              next))))
+    (if (fx>= count limit)
+      (begin
+        (cas-quarantine-toolchain-scope! store abi-key reason: 'l2-threshold)
+        #t)
+      #f)))
+
+(def (cas-reset-toolchain-faults! (store : CasStore) (abi-key : :string))
+  => :void
+  (with-deferred-mutex store.tc-fault-mx
+    (when (hash-key? store.tc-faults abi-key)
+      (hash-put! store.tc-faults abi-key 0)))
+  (void))
+
+;; L3 Workspace Scope: atomically isolate ONLY the caller workspace's local
+;; stat-index file without ever touching shared `$CAS_ROOT` or peer workspaces.
+(def (cas-quarantine-workspace-scope! (stat-index-path : :string))
+  => :boolean
+  (if (not (file-exists? stat-index-path))
+    #f
+    (let (dst (string-append stat-index-path ".quarantine." (number->string (getpid))))
+      (:- (with-catch
+           (lambda (_)
+             (safe-unlink! stat-index-path)
+             #t)
+           (lambda ()
+             (rename-file stat-index-path dst #t)
+             #t))
+          :boolean))))
+
+(def (extract-quarantine-hex-key (fname : :string))
+  => (Maybe :string)
+  (let (len (string-length fname))
+    (cond
+     ((and (string-prefix? "l0-blob-" fname) (fx>= len 72))
+      (let (k (substring fname 8 72))
+        (and (cas-valid-hex-key? k) k)))
+     ((and (or (string-prefix? "l0-man-n-" fname)
+               (string-prefix? "l0-man-t-" fname))
+           (fx>= len 73))
+      (let (k (substring fname 9 73))
+        (and (cas-valid-hex-key? k) k)))
+     (else #f))))
+
+;; Deferred Lease-Aware Quarantine Purge: physically deletes quarantined entries
+;; ONLY after `grace-seconds` have elapsed AND no live OS PID lease pins the entry.
+(def (cas-purge-quarantine! (store : CasStore)
+                            grace-seconds: (grace-seconds : :integer := +cas-default-quarantine-grace-sec+))
+  => :fixnum
+  (if (not (file-exists? store.quarantine-dir))
+    0
+    (let-values (((os-pins _live _dead) (cas-prune-dead-leases! store)))
+      (let ((now    (time->seconds (current-time)))
+            (pinned (make-hash-table))
+            (purged 0))
+        (hash-for-each (lambda (k _) (hash-put! pinned k #t)) os-pins)
+        (with-deferred-mutex store.lease-mx
+          (hash-for-each
+            (lambda (_id raw-lease)
+              (using (l raw-lease :- CasLease)
+                (with-deferred-mutex l.mx
+                  (hash-for-each (lambda (k _) (hash-put! pinned k #t)) l.pinned))))
+            store.leases))
+        (for-each
+          (lambda (fname)
+            (let* ((fp  (path-expand fname store.quarantine-dir))
+                   (key (extract-quarantine-hex-key fname)))
+              (unless (and key (hash-get pinned key))
+                (with-catch void
+                  (lambda ()
+                    (let* ((fi (file-info fp #f))
+                           (mt (time->seconds (file-info-last-modification-time fi))))
+                      (when (>= (- now mt) grace-seconds)
+                        (delete-file-or-directory fp #t)
+                        (set! purged (fx1+ purged)))))))))
+          (directory-files [path: store.quarantine-dir ignore-hidden: 'dot-and-dot-dot]))
+        purged))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Blob Read / Write
@@ -1336,6 +1502,8 @@ END-C
                     scan-buckets))
                 [store.nursery-dir store.tenured-dir]
                 '(nursery tenured)))))
+        (when full?
+          (cas-purge-quarantine! store))
         [reclaimed-manifests: reclaimed-mans
          reclaimed-blobs: reclaimed-blobs
          reclaimed-bytes: reclaimed-bytes
@@ -1361,4 +1529,5 @@ END-C
    hardlinks:    (atomic-fxbox-ref store.link-box 'relaxed)
    copies:       (atomic-fxbox-ref store.copy-box 'relaxed)
    heals:        (atomic-fxbox-ref store.heals-box 'relaxed)
-   drifts:       (atomic-fxbox-ref store.drifts-box 'relaxed)])
+   drifts:       (atomic-fxbox-ref store.drifts-box 'relaxed)
+   quarantines:  (atomic-fxbox-ref store.quarantines-box 'relaxed)])

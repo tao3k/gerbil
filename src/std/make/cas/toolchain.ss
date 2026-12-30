@@ -51,6 +51,10 @@
   cas-reset-toolchain-cache!
   cas-env-fingerprint
   cas-is-pch-override-flag?
+  cas-toolchain-scope-dir
+  cas-toolchain-epoch
+  cas-thinlto-cache-dir
+  cas-thinlto-cache-flags
   cas-ensure-two-stage-pch!
   cas-track-opt-flags
   cas-relocation-cc-flags)
@@ -665,8 +669,96 @@
                   acc)))
       acc)))
 
+(def (cas-toolchain-scope-dir (cas-root : :string) (abi-key : :string))
+  => :string
+  (path-expand (string-append "toolchains/" abi-key) cas-root))
+
+(def (cas-toolchain-epoch (cas-root : :string) (abi-key : :string))
+  => :fixnum
+  (let (ep-file (path-expand "epoch" (cas-toolchain-scope-dir cas-root abi-key)))
+    (:- (if (not (file-exists? ep-file))
+          1
+          (with-catch
+           (lambda (_) 1)
+           (lambda ()
+             (let (n (call-with-input-file ep-file read))
+               (if (and (fixnum? n) (fx>= n 1)) n 1)))))
+        :fixnum)))
+
+(def (cas-thinlto-cache-dir (cas-root : :string) (abi-key : :string))
+  => :string
+  (path-expand "thinlto" (cas-toolchain-scope-dir cas-root abi-key)))
+
+(def (thinlto-active-in-flags? (flags : List))
+  => :boolean
+  (:- (and (ormap (lambda (f)
+                    (and (string? f)
+                         (or (string=? f "-flto")
+                             (string-prefix? "-flto=thin" f))))
+                  flags)
+           #t)
+      :boolean))
+
+(def (thinlto-cache-already-set? (flags : List))
+  => :boolean
+  (:- (and (ormap (lambda (f)
+                    (and (string? f)
+                         (or (string-contains f "cache_path_lto")
+                             (string-contains f "thinlto-cache-dir"))))
+                  flags)
+           #t)
+      :boolean))
+
+;; Route LLVM ThinLTO incremental linker caching into the toolchain's CAS scope
+;; (`$CAS_ROOT/toolchains/<abi-key>/thinlto`) so concurrent builds share native
+;; LTO optimization products and L2 toolchain quarantine isolates them atomically.
+(def (cas-thinlto-cache-flags (tc         : CasToolchain)
+                              (cas-root   : :string)
+                              (extra-args : List := '()))
+  => List
+  (if (or (equal? (getenv "GERBIL_CAS_THINLTO_CACHE" #f) "0")
+          (not (eq? tc.cc-family 'clang)))
+    []
+    (let (all-flags (append tc.flags-opt tc.flags-dyn tc.flags-exe extra-args))
+      (if (or (not (thinlto-active-in-flags? all-flags))
+              (thinlto-cache-already-set? all-flags))
+        []
+        (let (cdir (cas-thinlto-cache-dir cas-root tc.abi-key))
+          (cond-expand
+            (darwin
+             (create-directory* cdir)
+             [(string-append "-Wl,-cache_path_lto," cdir)])
+            (else
+             (if (ormap (lambda (f) (and (string? f) (string-contains f "-fuse-ld=lld"))) all-flags)
+               (begin
+                 (create-directory* cdir)
+                 [(string-append "-Wl,--thinlto-cache-dir=" cdir)])
+               []))))))))
+
+(def (prebuilt-gambit-pch-valid? (incdir : :string)
+                                 (target : :string)
+                                 (stamp  : :string))
+  => :boolean
+  (:- (and (file-exists? target)
+           (with-catch
+            (lambda (_) #f)
+            (lambda ()
+              (let* ((gambit-h (path-expand "gambit.h" incdir))
+                     (t-mt     (time->seconds (file-info-last-modification-time (file-info target #t))))
+                     (h-mt     (if (file-exists? gambit-h)
+                                 (time->seconds (file-info-last-modification-time (file-info gambit-h #t)))
+                                 0.0))
+                     (stamp-ok (if (file-exists? stamp)
+                                 (let (line (call-with-input-file stamp read-line))
+                                   (and (string? line)
+                                        (string=? (string-trim line) incdir)))
+                                 #t)))
+                (and stamp-ok (>= t-mt h-mt))))))
+      :boolean))
+
 ;; Build and cache a CAS-managed Two-Stage PCH (`include-pch` for LLVM Clang,
-;; `include-gch` for GCC 16+) for either `'obj` (`DEFS_OBJ`) or `'dyn` (`DEFS_DYN`).
+;; `include-gch` for GCC 16+) for either `'obj` (`DEFS_OBJ`) or `'dyn` (`DEFS_DYN`),
+;; reusing Gambit's own installed precompiled headers whenever valid.
 (def (cas-ensure-two-stage-pch! (tc        : CasToolchain)
                                 (cas-root  : :string)
                                 (mode      : :symbol := 'obj)
@@ -677,27 +769,36 @@
           (not tc.pch-mode)
           (ormap cas-is-pch-override-flag? extra-cc-opts))
     []
-    (let* ((dbg-g?  (and (member "-g" extra-cc-opts) #t))
-           (prebuilt-clang-pch
-            (and (eq? tc.pch-mode 'include-pch)
-                 (eq? track 'prod)
+    (let* ((dbg-g?    (and (member "-g" extra-cc-opts) #t))
+           (suffix    (cond
+                       ((and (eq? mode 'dyn) dbg-g?) "-dyn-g")
+                       ((eq? mode 'dyn)              "-dyn")
+                       (dbg-g?                       "-g")
+                       (else                         "")))
+           (prebuilt-args
+            (and (eq? track 'prod)
                  (not (getenv "CC" #f))
                  (not (getenv "GERBIL_GCC" #f))
-                 (let (cand (path-expand
-                             (cond
-                              ((and (eq? mode 'dyn) dbg-g?) "gambit-dyn-g.h.pch")
-                              ((eq? mode 'dyn)              "gambit-dyn.h.pch")
-                              ((not dbg-g?)                 "gambit.h.pch")
-                              (else                         "__none__"))
-                             tc.gambit-incdir))
-                   (and (file-exists? cand) cand)))))
-      (if prebuilt-clang-pch
-        ["-include-pch" prebuilt-clang-pch]
+                 (let ((stamp (path-expand (string-append "gambit" suffix ".pch.dir") tc.gambit-incdir)))
+                   (cond
+                    ((eq? tc.pch-mode 'include-pch)
+                     (let (target (path-expand (string-append "gambit" suffix ".h.pch") tc.gambit-incdir))
+                       (and (prebuilt-gambit-pch-valid? tc.gambit-incdir target stamp)
+                            ["-include-pch" target])))
+                    ((eq? tc.pch-mode 'include-gch)
+                     (let ((hdr    (path-expand (string-append "gambit" suffix "-pch.h") tc.gambit-incdir))
+                           (target (path-expand (string-append "gambit" suffix "-pch.h.gch") tc.gambit-incdir)))
+                       (and (file-exists? hdr)
+                            (prebuilt-gambit-pch-valid? tc.gambit-incdir target stamp)
+                            ["-include" hdr])))
+                    (else #f))))))
+      (if prebuilt-args
+        prebuilt-args
         (let* ((inc-tag (substring (cas-sha256-hex-string tc.gambit-incdir) 0 12))
-               (pch-dir (path-expand (string-append "toolchains/" tc.abi-key "/pch/"
-                                                    (symbol->string mode) "-" (symbol->string track)
+               (pch-dir (path-expand (string-append "pch/" (symbol->string mode) "-"
+                                                    (symbol->string track)
                                                     (if dbg-g? "-g" "") "-" inc-tag)
-                                     cas-root))
+                                     (cas-toolchain-scope-dir cas-root tc.abi-key)))
                (hdr-path (path-expand "gambit-cas-pch.h" pch-dir))
                (target-path (if (eq? tc.pch-mode 'include-pch)
                               (path-expand "gambit-cas.h.pch" pch-dir)

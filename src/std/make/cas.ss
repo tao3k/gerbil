@@ -49,12 +49,14 @@
          (sh-misses (cadr (memq shard-misses: sh)))
          (heals     (cadr (memq heals: st)))
          (drifts    (cadr (memq drifts: st)))
+         (quars     (cadr (memq quarantines: st)))
          (pruned    (cadr (memq pruned-outputs: pr))))
     (string-append "[cas mode=" (symbol->string (cas-mode))
                    "] stage0=" (number->string s0-hits) "h/" (number->string s0-misses) "m"
                    " native=" (number->string wh-hits) "h/" (number->string wh-misses) "m"
                    " shards=" (number->string sh-hits) "h/" (number->string sh-misses) "m"
                    " heal=" (number->string heals)
+                   (if (> quars 0) (string-append " quarantine=" (number->string quars)) "")
                    " drift=" (number->string drifts)
                    " pruned=" (number->string pruned))))
 
@@ -77,6 +79,10 @@
            (CasDigestMismatchError? e)
            (CasMissingBlobError? e))
        (cas-report-self-heal! where e)
+       (with-catch void
+         (lambda ()
+           (using (tc (cas-current-toolchain) :- CasToolchain)
+             (cas-record-toolchain-fault! (open-cas-store) tc.abi-key))))
        (on-fault e))
       (else (raise e))))
    thunk))
