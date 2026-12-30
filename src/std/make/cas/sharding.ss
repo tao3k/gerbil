@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; Typed Gerbil v0.19.1 GVM Multi-Host Shard-Level Native Object CAS:
+;;; Typed GVM Multi-Host Shard-Level Native Object CAS:
 ;;;   - Streaming `___LINKER_INFO` & `#if ... ___GAMBIT_SHARD == k` Slicer
 ;;;   - Structured Data-Parallel Shard Compilation (`:std/sync/nursery` `parallel-map`)
 ;;;   - Two-Stage PCH (LLVM Clang `.pch` & GCC 16+ `.gch`) + Pure-Shard `c2mir`/`TPDE`
@@ -30,6 +30,7 @@
   cas-extract-c-meta-info
   cas-slice-gvm-c-file
   cas-compile-sharded-c-to-obj!
+  cas-resolve-external-lib-digests
   cas-compile-dynamic-o1-cached!
   cas-compile-static-module-cached!
   cas-link-executable-cached!
@@ -303,6 +304,23 @@
                            (cadr d))))))
             (Maybe List))))))
 
+(def (cas-try-materialize-hit! (store          : CasStore)
+                               (found          :? CasManifest)
+                               (expected-count : :fixnum)
+                               (materialize!   : :procedure))
+  => :boolean
+  (:- (and (CasManifest? found)
+           (using (hm found :- CasManifest)
+             (and (fx= (length hm.outputs) expected-count)
+                  (with-catch
+                   (lambda (_)
+                     (cas-evict-manifest! store hm.action-key)
+                     #f)
+                   (lambda ()
+                     (materialize! hm)
+                     #t)))))
+      :boolean))
+
 (def (publish-two-level-ffi-manifest! (store      : CasStore)
                                       (base-k     : :string)
                                       (tag        : :symbol)
@@ -310,7 +328,8 @@
                                       (out-max-ns : :integer)
                                       (outputs    : List)
                                       (meta       : List)
-                                      (lease      :? CasLease))
+                                      (lease      :? CasLease)
+                                      detect-drift?: (detect-drift? : :boolean := #f))
   => :boolean
   (:- (let lp ((hs hdrs :- List) (pairs '() :- List))
         (if (null? hs)
@@ -322,7 +341,8 @@
                             (lambda (p)
                               (write (list 'gerbil-ffi-deps-v2 hdrs) p)
                               (newline p))))))
-            (cas-publish-manifest! store fk outputs meta: meta lease: lease)
+            (cas-publish-manifest! store fk outputs meta: meta lease: lease
+                                   detect-drift?: detect-drift?)
             (cas-publish-manifest! store base-k [(cons "deps.sexp" deps-bv)]
                                    meta: [kind: 'ffi-deps] lease: lease)
             #t)
@@ -406,7 +426,7 @@
    (else #f)))
 
 ;; Extract embedded Gambit `(##meta-info cc-options / ld-options / pkg-config ...)`
-;; lines from `#ifdef ___LINKER_INFO` (e.g. Gerbil v0.19.1 single-entry module
+;; lines from `#ifdef ___LINKER_INFO` (e.g. single-entry module
 ;; `-D___SINGLE_HOST -D___SINGLE_HOST_LIMIT=4096`), matching `gambuild-C` semantics.
 (def (cas-extract-c-meta-info (linker-info : :string) (tc : CasToolchain))
   (if (not (string-contains linker-info "#|*/\"*/\""))
@@ -525,18 +545,20 @@
                  (base-k      (shard-base-key idx body-dig pure-shard?))
                  (out-o       (path-expand (string-append "s" (number->string idx) ".o") work-dir))
                  (shard-ffi?  (and ffi? (fx= idx 0)))
-                 (found       (if (not shard-ffi?)
-                                (cas-lookup-manifest store base-k lease: lease)
-                                (lookup-two-level-ffi-manifest store base-k 'gerbil-ffi-shard-v2 lease))))
-            (if (and (CasManifest? found)
-                     (using (hm found :- CasManifest)
-                       (fx= (length hm.outputs) 1)))
-              (using (hm found :- CasManifest)
-                (when shard-ffi?
-                  (set! s0-headers (read-two-level-ffi-headers store base-k lease)))
-                (atomic-fxbox-fetch-add! +shard-hits-box+ 1 'relaxed)
-                (cas-materialize-entry! store (car hm.outputs) out-o
-                                        executable?: #f writable?: #t))
+                 (refresh?    (cas-refresh-mode?))
+                 (found       (and (not refresh?)
+                                   (if (not shard-ffi?)
+                                     (cas-lookup-manifest store base-k lease: lease)
+                                     (lookup-two-level-ffi-manifest store base-k 'gerbil-ffi-shard-v2 lease)))))
+            (if (cas-try-materialize-hit! store found 1
+                  (lambda (hm)
+                    (using (m hm :- CasManifest)
+                      (when shard-ffi?
+                        (set! s0-headers (read-two-level-ffi-headers store base-k lease)))
+                      (cas-materialize-entry! store (car m.outputs) out-o
+                                              executable?: #f writable?: #t)
+                      (atomic-fxbox-fetch-add! +shard-hits-box+ 1 'relaxed))))
+              out-o
               (begin
                 (atomic-fxbox-fetch-add! +shard-misses-box+ 1 'relaxed)
                 (let* ((in-c      (if (not sharded?)
@@ -590,7 +612,8 @@
                     (cas-publish-manifest! store base-k
                                            [(cons "shard.o" out-o)]
                                            meta: [kind: 'gvm-shard idx: idx mode: mode]
-                                           lease: lease)
+                                           lease: lease
+                                           detect-drift?: refresh?)
                     (let (hdrs (and depfile (cas-parse-cc-depfile depfile in-c)))
                       (when (pair? hdrs)
                         (set! s0-headers hdrs)
@@ -599,7 +622,8 @@
                            store base-k 'gerbil-ffi-shard-v2 hdrs o-ns
                            [(cons "shard.o" out-o)]
                            [kind: 'gvm-ffi-shard idx: 0 mode: mode]
-                           lease)))))
+                           lease
+                           detect-drift?: refresh?)))))
                   out-o)))))
 
         (let* ((indices (let lp ((i 0 :- :fixnum) (acc '() :- List))
@@ -663,6 +687,86 @@
         (Maybe List))))
 
 ;;;----------------------------------------------------------------------------
+;;; External Native Library Input Digestion (`.dylib` / `.so` / `.a` / `-L`/`-l`)
+
+(def (external-lib-file-path? (arg : :string))
+  => :boolean
+  (:- (and (fx> (string-length arg) 2)
+           (not (char=? (string-ref arg 0) #\-))
+           (or (string-suffix? ".dylib" arg)
+               (string-suffix? ".so" arg)
+               (string-suffix? ".a" arg)
+               (string-suffix? ".dll" arg)
+               (string-suffix? ".lib" arg)
+               (and (string-contains arg ".so.") #t)))
+      :boolean))
+
+(def (resolve-lib-in-dirs (name : :string) (dirs : List))
+  => (Maybe :string)
+  (let ((cands [(string-append "lib" name ".dylib")
+                (string-append "lib" name ".so")
+                (string-append "lib" name ".a")]))
+    (let lp ((ds dirs :- List))
+      (if (null? ds)
+        #f
+        (let (d (: (car ds) :string))
+          (let clp ((cs cands :- List))
+            (if (null? cs)
+              (lp (cdr ds))
+              (let (p (path-expand (: (car cs) :string) d))
+                (if (file-exists? p)
+                  p
+                  (clp (cdr cs)))))))))))
+
+(def (cas-resolve-external-lib-digests (store : CasStore) (args : List))
+  => List
+  (let* ((env-lp (let (raw (getenv "LIBRARY_PATH" #f))
+                   (if (and raw (not (string-empty? raw)))
+                     (filter (lambda (s) (not (string-empty? s))) (string-split raw #\:))
+                     '())))
+         (search-dirs '())
+         (lib-names   '())
+         (direct-files '()))
+    (let lp ((xs args :- List))
+      (match xs
+        (["-L" dir . rest]
+         (set! search-dirs (cons (: dir :string) search-dirs))
+         (lp rest))
+        (["-l" nm . rest]
+         (set! lib-names (cons (: nm :string) lib-names))
+         (lp rest))
+        ([a . rest]
+         (let (s (: a :string))
+           (cond
+            ((and (string-prefix? "-L" s) (fx> (string-length s) 2))
+             (set! search-dirs (cons (substring s 2 (string-length s)) search-dirs)))
+            ((and (string-prefix? "-l" s) (fx> (string-length s) 2))
+             (set! lib-names (cons (substring s 2 (string-length s)) lib-names)))
+            ((and (external-lib-file-path? s) (file-exists? s))
+             (set! direct-files (cons s direct-files)))))
+         (lp rest))
+        (else (void))))
+    (let* ((dirs (append (reverse search-dirs) env-lp))
+           (resolved
+            (foldl (lambda (nm acc)
+                     (let (p (resolve-lib-in-dirs nm dirs))
+                       (if p (cons p acc) acc)))
+                   direct-files
+                   (reverse lib-names)))
+           (seen (make-hash-table))
+           (digs '()))
+      (for-each
+        (lambda (p)
+          (let (norm (with-catch (lambda (_) p) (lambda () (path-normalize p))))
+            (unless (hash-key? seen norm)
+              (hash-put! seen norm #t)
+              (let (d (cas-file-sha256-memo norm store))
+                (when d
+                  (set! digs (cons (cons norm d) digs)))))))
+        resolved)
+      (list-sort (lambda (a b) (string<? (car a) (car b))) digs))))
+
+;;;----------------------------------------------------------------------------
 ;;; Whole-Module Dynamic `.o1` & Static Module Compilation with Shard Fallback
 
 (def (cas-compile-dynamic-o1-cached! (store        : CasStore)
@@ -682,29 +786,31 @@
     (let-values (((scm-dig ffi? _nh) (cas-scm-file-info scm-path store)))
       (unless (string? scm-dig)
         (error "missing Scheme input for native compile" scm-path))
-      (let* ((base-k
+      (let* ((ld-prelude     (extract-gsc-flag-values "-ld-options-prelude" compile-opts))
+             (ld-opts        (extract-gsc-flag-values "-ld-options" compile-opts))
+             (ext-lib-digs   (cas-resolve-external-lib-digests store (append ld-prelude ld-opts)))
+             (refresh?       (cas-refresh-mode?))
+             (base-k
               (cas-sha256-hex-string
                (call-with-output-string
                 (lambda (p)
                   (write (list 'gerbil-dyn-o1-v2
-                               tc.abi-key track stem o1-name scm-dig compile-opts)
+                               tc.abi-key track stem o1-name scm-dig compile-opts ext-lib-digs)
                          p)))))
              (found
-              (if (not ffi?)
-                (cas-lookup-manifest store base-k lease: lease)
-                (lookup-two-level-ffi-manifest store base-k 'gerbil-dyn-ffi-o1-v2 lease))))
-        (if (and (CasManifest? found)
-                 (using (hm found :- CasManifest)
-                   (fx= (length hm.outputs) 1)))
-          (using (hm found :- CasManifest)
-            (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed)
-            (cas-materialize-entry! store (car hm.outputs) o1-dest
-                                    executable?: #t writable?: #t)
-            (cas-touch-file-now! o1-dest)
-            'whole-hit)
+              (and (not refresh?)
+                   (if (not ffi?)
+                     (cas-lookup-manifest store base-k lease: lease)
+                     (lookup-two-level-ffi-manifest store base-k 'gerbil-dyn-ffi-o1-v2 lease)))))
+        (if (cas-try-materialize-hit! store found 1
+              (lambda (hm)
+                (using (m hm :- CasManifest)
+                  (cas-materialize-entry! store (car m.outputs) o1-dest
+                                          executable?: #t writable?: #t)
+                  (cas-touch-file-now! o1-dest)
+                  (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed))))
+          'whole-hit
           (let* ((cc-opts        (extract-gsc-flag-values "-cc-options" compile-opts))
-                 (ld-prelude     (extract-gsc-flag-values "-ld-options-prelude" compile-opts))
-                 (ld-opts        (extract-gsc-flag-values "-ld-options" compile-opts))
                  (gsc-only-opts  (strip-gsc-cc-ld-options compile-opts))
                  (can-direct?    (and (not (gsc-opts-have-pkg-config? compile-opts))
                                       (not (string-empty? tc.cc))
@@ -779,13 +885,15 @@
                               (cas-publish-manifest! store base-k
                                                      [(cons o1-name tmp-o1)]
                                                      meta: [kind: 'dyn-o1 stem: stem shards: (length objs)]
-                                                     lease: lease)
+                                                     lease: lease
+                                                     detect-drift?: refresh?)
                               (when (pair? hdrs)
                                 (publish-two-level-ffi-manifest!
                                  store base-k 'gerbil-dyn-ffi-o1-v2 hdrs out-ns
                                  [(cons o1-name tmp-o1)]
                                  [kind: 'dyn-ffi-o1 stem: stem shards: (length objs)]
-                                 lease)))))
+                                 lease
+                                 detect-drift?: refresh?)))))
                         (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
                         'shard-built))
                     (let* ((tmp-o1      (path-expand o1-name work-dir))
@@ -818,14 +926,16 @@
                             (cas-publish-manifest! store base-k
                                                    [(cons o1-name tmp-o1)]
                                                    meta: [kind: 'dyn-o1 stem: stem]
-                                                   lease: lease)
+                                                   lease: lease
+                                                   detect-drift?: refresh?)
                             (let (hdrs (and depfile (cas-parse-cc-depfile depfile "")))
                               (when (pair? hdrs)
                                 (publish-two-level-ffi-manifest!
                                  store base-k 'gerbil-dyn-ffi-o1-v2 hdrs out-ns
                                  [(cons o1-name tmp-o1)]
                                  [kind: 'dyn-ffi-o1 stem: stem]
-                                 lease))))))
+                                 lease
+                                 detect-drift?: refresh?))))))
                       (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
                       'fallback-built))
                   (when (file-exists? work-dir)
@@ -849,6 +959,7 @@
               (gsc-opts-have-pkg-config? cc-opts))
         #f
         (let* ((norm-cc-opts (normalize-gsc-or-raw-cc-opts cc-opts))
+               (refresh?     (cas-refresh-mode?))
                (base-k
                 (cas-sha256-hex-string
                  (call-with-output-string
@@ -857,21 +968,21 @@
                                  tc.abi-key track ref scm-dig gsc-c-opts norm-cc-opts)
                            p)))))
                (found
-                (if (not ffi?)
-                  (cas-lookup-manifest store base-k lease: lease)
-                  (lookup-two-level-ffi-manifest store base-k 'gerbil-static-ffi-mod-v2 lease))))
-          (if (and (CasManifest? found)
-                   (using (hm found :- CasManifest)
-                     (fx= (length hm.outputs) 2)))
-            (using (hm found :- CasManifest)
-              (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed)
-              (cas-materialize-entry! store (car hm.outputs) c-dest
-                                      executable?: #f writable?: #t)
-              (cas-materialize-entry! store (cadr hm.outputs) o-dest
-                                      executable?: #f writable?: #t)
-              (cas-touch-file-now! c-dest)
-              (cas-touch-file-now! o-dest)
-              #t)
+                (and (not refresh?)
+                     (if (not ffi?)
+                       (cas-lookup-manifest store base-k lease: lease)
+                       (lookup-two-level-ffi-manifest store base-k 'gerbil-static-ffi-mod-v2 lease)))))
+          (if (cas-try-materialize-hit! store found 2
+                (lambda (hm)
+                  (using (m hm :- CasManifest)
+                    (cas-materialize-entry! store (car m.outputs) c-dest
+                                            executable?: #f writable?: #t)
+                    (cas-materialize-entry! store (cadr m.outputs) o-dest
+                                            executable?: #f writable?: #t)
+                    (cas-touch-file-now! c-dest)
+                    (cas-touch-file-now! o-dest)
+                    (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed))))
+            #t
             (let (work-dir (path-expand (string-append ".st." (number->string (getpid)) "."
                                                        (number->string (random-integer 1000000)) "." ref)
                                         (path-expand "tmp" (cas-store-root store))))
@@ -910,13 +1021,15 @@
                                 (cas-publish-manifest! store base-k
                                                        [(cons "mod.c" tmp-c) (cons "mod.o" tmp-o)]
                                                        meta: [kind: 'static-mod ref: ref]
-                                                       lease: lease)
+                                                       lease: lease
+                                                       detect-drift?: refresh?)
                                 (when (pair? hdrs)
                                   (publish-two-level-ffi-manifest!
                                    store base-k 'gerbil-static-ffi-mod-v2 hdrs out-ns
                                    [(cons "mod.c" tmp-c) (cons "mod.o" tmp-o)]
                                    [kind: 'static-ffi-mod ref: ref]
-                                   lease))))
+                                   lease
+                                   detect-drift?: refresh?))))
                             (cas-atomic-place-file! tmp-c c-dest executable?: #f)
                             (cas-atomic-place-file! tmp-o o-dest executable?: #f)
                             #t))))
@@ -939,22 +1052,23 @@
                 (reverse acc)
                 (let (d (cas-file-sha256-memo (: (car ps) :string) store))
                   (and d (lp (cdr ps) (cons d acc)))))))
+           (ext-lib-digs (cas-resolve-external-lib-digests store link-args))
+           (refresh?     (cas-refresh-mode?))
            (key
             (and obj-digs
                  (cas-sha256-hex-string
                   (call-with-output-string
                    (lambda (p)
-                     (write (list 'gerbil-exe-bin-v2 tc.abi-key cc-bin obj-digs link-args) p))))))
-           (found (and key (cas-lookup-manifest store key lease: lease))))
-      (if (and (CasManifest? found)
-               (using (hm found :- CasManifest)
-                 (fx= (length hm.outputs) 1)))
-        (using (hm found :- CasManifest)
-          (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed)
-          (cas-materialize-entry! store (car hm.outputs) dest-bin
-                                  executable?: #t writable?: #t)
-          (cas-touch-file-now! dest-bin)
-          'hit)
+                     (write (list 'gerbil-exe-bin-v2 tc.abi-key cc-bin obj-digs link-args ext-lib-digs) p))))))
+           (found (and (not refresh?) key (cas-lookup-manifest store key lease: lease))))
+      (if (cas-try-materialize-hit! store found 1
+            (lambda (hm)
+              (using (m hm :- CasManifest)
+                (cas-materialize-entry! store (car m.outputs) dest-bin
+                                        executable?: #t writable?: #t)
+                (cas-touch-file-now! dest-bin)
+                (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed))))
+        'hit
         (begin
           (atomic-fxbox-fetch-add! +whole-misses-box+ 1 'relaxed)
           (link-thunk)
@@ -962,5 +1076,6 @@
             (cas-publish-manifest! store key
                                    [(cons (path-strip-directory dest-bin) dest-bin)]
                                    meta: [kind: 'exe-bin]
-                                   lease: lease))
+                                   lease: lease
+                                   detect-drift?: refresh?))
           'built)))))
