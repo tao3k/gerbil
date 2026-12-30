@@ -172,6 +172,69 @@
       (check (concurrent-table-delete! tbl 0) => #f)
       (check (concurrent-table-size tbl) => 100))
 
+    (test-case "ConcurrentTable lock-free multi-resize, snapshots, #f values, and custom hashes"
+      ;; Force 16 -> 32 -> 64 -> 128 -> 256 -> 512 -> 1024 -> 2048 concurrent resizes
+      ;; with overlapping writers, wait-free readers, and table->list snapshots.
+      (def tbl (make-concurrent-table 16))
+      (def n-threads 4)
+      (def per-thread 600)
+      (def total (fx* n-threads per-thread))
+      (def done (make-atomic-fxbox 0))
+      (def reader-ok (make-atomic-fxbox 1))
+      (def reader
+        (spawn-thread
+         (lambda ()
+           (let loop ((iters 0))
+             (when (fx< (atomic-fxbox-ref done 'acquire) n-threads)
+               (let ((v (concurrent-table-ref tbl (fxmodulo iters total) 'miss)))
+                 (unless (or (eq? v 'miss) (pair? v))
+                   (atomic-fxbox-set! reader-ok 0 'release)))
+               (when (fx= (fxand iters 63) 0)
+                 (for-each (lambda (e)
+                             (unless (and (pair? e) (fixnum? (car e)) (pair? (cdr e)))
+                               (atomic-fxbox-set! reader-ok 0 'release)))
+                           (concurrent-table->list tbl)))
+               (loop (fx+ iters 1)))))))
+      (def writers
+        (for/collect (w (in-range n-threads))
+          (spawn-thread
+           (lambda ()
+             (let ((base (fx* w per-thread)))
+               (for (i (in-range per-thread))
+                 (let ((k (fx+ base i)))
+                   (concurrent-table-set! tbl k (cons k (fx* k 2))))))
+             (atomic-fxbox+/fetch! done 1 'release)))))
+      (for-each thread-join!/error writers)
+      (thread-join!/error reader)
+      (check (atomic-fxbox-ref reader-ok 'acquire) => 1)
+      (check (concurrent-table-size tbl) => total)
+      (check (length (concurrent-table->list tbl)) => total)
+      (let ((all-exact? #t))
+        (for (k (in-range total))
+          (let ((v (concurrent-table-ref tbl k 'miss)))
+            (unless (and (pair? v) (fx= (car v) k) (fx= (cdr v) (fx* k 2)))
+              (set! all-exact? #f))))
+        (check all-exact? => #t))
+
+      ;; #f stored values must be distinct from missing keys across resize.
+      (def ftbl (make-concurrent-table 16))
+      (for (k (in-range 128))
+        (concurrent-table-set! ftbl k #f))
+      (check (concurrent-table-size ftbl) => 128)
+      (check (concurrent-table-ref ftbl 0 'miss) => #f)
+      (check (concurrent-table-ref ftbl 127 'miss) => #f)
+      (check (concurrent-table-ref ftbl 128 'miss) => 'miss)
+
+      ;; Degenerate constant hash must remain correct without runaway growth.
+      (def col (make-concurrent-table 16 test: equal? hash: (lambda (_) 7)))
+      (for (k (in-range 40))
+        (concurrent-table-set! col k (fx* k 3)))
+      (check (concurrent-table-size col) => 40)
+      (check (concurrent-table-ref col 39 'miss) => 117)
+      (check (concurrent-table-delete! col 20) => #t)
+      (check (concurrent-table-size col) => 39)
+      (check (concurrent-table-ref col 20 'miss) => 'miss))
+
     (test-case "typed deftemplate containers enforce element contracts"
       (def st (IntStack))
       (lf-stack-push! st 10)
