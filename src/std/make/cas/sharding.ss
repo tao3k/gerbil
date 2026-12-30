@@ -509,10 +509,8 @@
                (c-dir       (path-directory (path-expand c-path)))
                (eff-cc-opts (append meta-cc extra-cc-opts))
                (opt-flags   (cas-track-opt-flags tc track))
-               (mode-flags  (filter (lambda (f)
-                                      (not (or (member f '("-bundle" "-shared" "-dynamiclib"))
-                                               (string-prefix? "-Wl," f))))
-                                    (if (eq? mode 'dyn) tc.flags-dyn tc.flags-obj)))
+               (mode-flags  (cas-filter-compile-only-flags
+                             (if (eq? mode 'dyn) tc.flags-dyn tc.flags-obj)))
                (defs        (if (eq? mode 'dyn) tc.defs-dyn tc.defs-obj))
                (reloc-flags (cas-relocation-cc-flags tc srcdir: srcdir libdir: libdir))
                (pch-flags   (cas-ensure-two-stage-pch! tc (cas-store-root store) mode
