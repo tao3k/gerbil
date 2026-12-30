@@ -972,4 +972,25 @@
                (check (and (ormap (lambda (f) (string-contains f ".quarantine.")) mfiles) #t) => #t))
              ;; Shared CAS blob remains 100% intact!
              (check (file-exists? (cas-blob-path store shared-d)) => #t)
-             (check (string? dig1) => #t)))))))))
+             (check (string? dig1) => #t)))
+         ;; Compile-only flag filter strips linker-only flags (-L, -l, -Wl,, -bundle, -framework)
+         ;; while preserving compile flags (-O1, -fPIC, -I, -D, -march=native).
+         (check (cas-filter-compile-only-flags
+                 '("-O1" "-L/opt/homebrew/opt/openssl@3/lib" "-L" "/tmp/lib"
+                   "-Wl,-rpath,/tmp/lib" "-bundle" "-shared" "-dynamiclib"
+                   "-lssl" "-l" "crypto" "-framework" "Security"
+                   "-I/tmp/inc" "-D___DYNAMIC" "-fPIC" "-march=native"))
+                => '("-O1" "-I/tmp/inc" "-D___DYNAMIC" "-fPIC" "-march=native"))
+         ;; GERBIL_CAS_QUARANTINE_GRACE_SEC env configurability
+         (let (saved (getenv "GERBIL_CAS_QUARANTINE_GRACE_SEC" #f))
+           (unwind-protect
+             (begin
+               (setenv "GERBIL_CAS_QUARANTINE_GRACE_SEC" "0")
+               (check (cas-quarantine-grace-seconds) => 0)
+               (setenv "GERBIL_CAS_QUARANTINE_GRACE_SEC" "42")
+               (check (cas-quarantine-grace-seconds) => 42)
+               (setenv "GERBIL_CAS_QUARANTINE_GRACE_SEC" "invalid")
+               (check (> (cas-quarantine-grace-seconds) 0) => #t))
+             (if saved
+               (setenv "GERBIL_CAS_QUARANTINE_GRACE_SEC" saved)
+               (setenv "GERBIL_CAS_QUARANTINE_GRACE_SEC"))))))))))
