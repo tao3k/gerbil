@@ -55,4 +55,27 @@
              (gen (completion-generation c)))
         (check (completion-wait-timeout! c 0.01 'timed-out) => 'timed-out)
         (check (completion-try-abandon! c gen) => #t)
-        (check (completion-try-post-gen! c 'late gen) => #f)))))
+        (check (completion-try-post-gen! c 'late gen) => #f)))
+    (test-case "completion-prepare-wait! external mx/cv waiter never misses lock-free post or error"
+      (let loop ((i 0))
+        (when (< i 200)
+          (let* ((c (make-completion 'ext-wait))
+                 (err? (odd? i))
+                 (pub (spawn-thread
+                       (lambda ()
+                         (if err?
+                           (completion-error! c i)
+                           (completion-post! c i))))))
+            (using (c :- Completion)
+              (mutex-lock! c.mx)
+              (let wait ()
+                (if (completion-prepare-wait! c)
+                  (let ((res (if err? c.exn c.val)))
+                    (mutex-unlock! c.mx)
+                    (check res => i))
+                  (begin
+                    (mutex-unlock! c.mx c.cv)
+                    (mutex-lock! c.mx)
+                    (wait)))))
+            (thread-join!/error pub)
+            (loop (+ i 1))))))))
