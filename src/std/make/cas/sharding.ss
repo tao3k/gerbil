@@ -582,8 +582,10 @@
                                 dep-flags ...
                                 shard-def ...
                                 "-c" "-o" out-o in-c]
-                               coprocess: void
-                               stdout-redirection: #f)
+                               stdin-redirection: #f
+                               stdout-redirection: #f
+                               stderr-redirection: #f
+                               coprocess: void)
                   (if (not shard-ffi?)
                     (cas-publish-manifest! store base-k
                                            [(cons "shard.o" out-o)]
@@ -621,6 +623,7 @@
                                     lease:         (lease         :? CasLease := #f))
   => (Maybe List)
   (let (work-dir (path-expand (string-append ".shards." (number->string (getpid)) "."
+                                             (number->string (random-integer 1000000)) "."
                                              (path-strip-directory out-o))
                               (path-expand "tmp" (cas-store-root store))))
     (create-directory* work-dir)
@@ -642,13 +645,17 @@
               (let* ((merged     (path-expand "merged.o" work-dir))
                      (ld-r-words (cas-split-shell-words (or tc.shard-ld-r (string-append tc.cc " -r -nostdlib")))))
                 (run-process [ld-r-words ... "-o" merged objs ...]
-                             coprocess: void
-                             stdout-redirection: #f)
+                             stdin-redirection: #f
+                             stdout-redirection: #f
+                             stderr-redirection: #f
+                             coprocess: void)
                 (when tc.shard-localize
                   (let (loc-words (cas-split-shell-words (: tc.shard-localize :string)))
                     (run-process [loc-words ... merged]
-                                 coprocess: void
-                                 stdout-redirection: #f)))
+                                 stdin-redirection: #f
+                                 stdout-redirection: #f
+                                 stderr-redirection: #f
+                                 coprocess: void)))
                 (cas-atomic-place-file! merged out-o executable?: #f)
                 hdrs)))
           (when (file-exists? work-dir)
@@ -720,8 +727,10 @@
                                     "-linker-name" o1-name
                                     gsc-only-opts ...
                                     scm-path]
-                                   coprocess: void
-                                   stdout-redirection: #f)
+                                   stdin-redirection: #f
+                                   stdout-redirection: #f
+                                   stderr-redirection: #f
+                                   coprocess: void)
                       (let-values (((objs hdrs meta-ldp meta-ld meta-pc?)
                                     (cas-compile-sharded-c-files!
                                      store tc tmp-c work-dir
@@ -737,7 +746,11 @@
                           ;; Embedded `(##meta-info pkg-config ...)` in `.c`: delegate C->o1 link to `gsc`
                           (let (runner (or fallback-run
                                            (lambda (prog args)
-                                             (run-process [prog args ...] coprocess: void stdout-redirection: #f))))
+                                             (run-process [prog args ...]
+                                                          stdin-redirection: #f
+                                                          stdout-redirection: #f
+                                                          stderr-redirection: #f
+                                                          coprocess: void))))
                             (runner tc.gsc-path
                                     [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
                                      rt-opts ...
@@ -754,8 +767,10 @@
                                         objs ...
                                         meta-ld ...
                                         ld-opts ...]
-                                       coprocess: void
-                                       stdout-redirection: #f))
+                                       stdin-redirection: #f
+                                       stdout-redirection: #f
+                                       stderr-redirection: #f
+                                       coprocess: void))
                         (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
                               (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
                                           (and (string? post-dig) (string=? scm-dig post-dig)))))
@@ -782,7 +797,11 @@
                                           compile-opts))
                            (runner      (or fallback-run
                                             (lambda (prog args)
-                                              (run-process [prog args ...] coprocess: void stdout-redirection: #f)))))
+                                              (run-process [prog args ...]
+                                                           stdin-redirection: #f
+                                                           stdout-redirection: #f
+                                                           stderr-redirection: #f
+                                                           coprocess: void)))))
                       (runner tc.gsc-path
                               [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
                                rt-opts ...
@@ -853,7 +872,8 @@
               (cas-touch-file-now! c-dest)
               (cas-touch-file-now! o-dest)
               #t)
-            (let (work-dir (path-expand (string-append ".st." (number->string (getpid)) "." ref)
+            (let (work-dir (path-expand (string-append ".st." (number->string (getpid)) "."
+                                                       (number->string (random-integer 1000000)) "." ref)
                                         (path-expand "tmp" (cas-store-root store))))
               (atomic-fxbox-fetch-add! +whole-misses-box+ 1 'relaxed)
               (create-directory* work-dir)
@@ -865,8 +885,10 @@
                                     "-c" "-o" tmp-c
                                     "-module-ref" ref "-linker-name" ref
                                     gsc-c-opts ... scm-path]
-                                   coprocess: void
-                                   stdout-redirection: #f)
+                                   stdin-redirection: #f
+                                   stdout-redirection: #f
+                                   stderr-redirection: #f
+                                   coprocess: void)
                       (let* ((linker-info (or (cas-extract-c-linker-info tmp-c) ""))
                              (meta-pc?    (let-values (((_mc _mldp _mld pc?)
                                                         (cas-extract-c-meta-info linker-info tc)))
