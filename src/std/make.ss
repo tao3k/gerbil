@@ -16,7 +16,8 @@
         :std/list/list-builder
         :std/list/plist
         :std/string/path
-        :std/iter)
+        :std/iter
+        :std/make/workers)
 (cond-expand
   (linux (import :std/os/memory))
   (else (begin)))
@@ -259,7 +260,8 @@ TODO:
 ;; parent retains only dependency names and scheduling state.
 (defstruct ProcessBuild
   ((directory :- :string) (mx :- :mutex) (active :- HashTable)
-   (pending :- List) (failed? :- :boolean))
+   (pending :- List) (failed? :- :boolean)
+   (source-pool :? WorkerPool) (native-pool :? WorkerPool))
   final: #t)
 
 (def current-process-build (make-parameter #f))
@@ -427,6 +429,19 @@ TODO:
   (path-expand (string-append (module-id->path-string id) ".pending")
                (path-expand ".make/pending" (settings-libdir config))))
 
+(def (register-active-process! (state : ProcessBuild) tag (spawn-proc : :procedure))
+  (with-lock state.mx
+    (lambda ()
+      (when state.failed? (error "build cancelled" tag))
+      (let (p (spawn-proc))
+        (hash-put! state.active p tag)
+        p))))
+
+(def (unregister-active-process! (state : ProcessBuild) process)
+  => :void
+  (with-lock state.mx (lambda () (hash-remove! state.active process)))
+  (void))
+
 (def (start-process-build (config : settings))
   => ProcessBuild
   (let (libdir (path-expand (settings-libdir config)))
@@ -437,7 +452,19 @@ TODO:
           (loop)
           (begin
             (create-directory* directory)
-            (ProcessBuild directory (make-mutex 'make-processes) (make-hash-table-eq) [] #f)))))))
+            (let (state (ProcessBuild directory (make-mutex 'make-processes)
+                                      (make-hash-table-eq) [] #f #f #f))
+              (cond-expand
+                (windows (void))
+                (else
+                 (let (register! (cut register-active-process! state <> <>))
+                   (set! (ProcessBuild-source-pool state)
+                     (make-source-worker-pool
+                      (lambda () (default-source-worker-gxi (gerbil-gxc) default-gerbil-gxc))
+                      register!))
+                   (set! (ProcessBuild-native-pool state)
+                     (make-native-worker-pool directory register!)))))
+              state)))))))
 
 (def (signal-build-processes (processes : List)
                              (signal : :string))
@@ -473,7 +500,10 @@ TODO:
     (signal-build-processes processes "TERM")
     (let (deadline (seconds->time (+ (time->seconds (current-time)) 2)))
       (for-each (lambda (process) (with-catch false (cut process-status process deadline #f))) processes))
-    (signal-build-processes processes "KILL")))
+    (signal-build-processes processes "KILL")
+    (let (unregister! (cut unregister-active-process! state <>))
+      (close-worker-pool! state.source-pool signal-build-processes unregister!)
+      (close-worker-pool! state.native-pool signal-build-processes unregister!))))
 
 (def (show-process-output (source : :string)
                           (log : :string)
@@ -601,6 +631,35 @@ TODO:
       (with-lock state.mx (lambda () (hash-remove! state.active process)))
       (close-port process)))))
 
+(def (run-native-compile-job! job
+                              (srcpath : :string)
+                              (stem : :string)
+                              (state : ProcessBuild))
+  => :void
+  (match job
+    (['gsc 1 path directory program options]
+     (let ((values compile-opts cc-opts ld-opts)
+           (if (and state.native-pool
+                    (not (getenv "GAMBUILD_VERBOSE" #f))
+                    (same-executable? program default-gambit-gsc))
+             (parse-pure-gsc-options options)
+             (values #f #f #f)))
+       (if compile-opts
+         (run-native-worker-job! state.native-pool program srcpath stem
+           directory path compile-opts cc-opts ld-opts
+           (lambda () state.failed?)
+           signal-build-processes
+           (cut unregister-active-process! state <>)
+           show-process-output)
+         (execute-native-compile-job! job
+           (lambda (prog args)
+             (run-worker-process srcpath stem (cons prog args) state #t))))))
+    (else
+     (execute-native-compile-job! job
+       (lambda (prog args)
+         (run-worker-process srcpath stem (cons prog args) state #t)))))
+  (void))
+
 (def (compile-in-process (srcpath : :string)
                          (opts : List)
                          (config : settings)
@@ -613,18 +672,27 @@ TODO:
     (cons libdir
       (filter (lambda (path) (not (member (path-expand path) [srcdir libdir])))
         (load-path))))
-  (def arguments
-    ["-compile-source" "-o" (string-append stem ".result")
-     "-d" libdir "-target" (symbol->string (settings-target config))
-     (if (pgetq optimize: opts #t) "-O1" "-O0")
-     (if (pgetq debug: opts) ["-g"] []) ...
-     (if (pgetq verbose: opts) ["-V"] []) ...
-     (foldr (lambda (option rest) ["-gsc-flag" option rest ...])
-       [] (or (pgetq gsc-options: opts) [])) ...
-     srcpath])
   (def result
-    (run-worker-process srcpath stem
-      (compiler-process-command paths arguments) state))
+    (if (and state.source-pool (default-source-worker-gxi (gerbil-gxc) default-gerbil-gxc))
+      (run-source-worker-job! state.source-pool (string-join paths ":") srcpath stem libdir
+        (settings-target config) (pgetq optimize: opts #t)
+        (and (pgetq debug: opts) #t) (and (pgetq verbose: opts) #t)
+        (or (pgetq gsc-options: opts) [])
+        (lambda () state.failed?)
+        signal-build-processes
+        (cut unregister-active-process! state <>)
+        show-process-output)
+      (let (arguments
+            ["-compile-source" "-o" (string-append stem ".result")
+             "-d" libdir "-target" (symbol->string (settings-target config))
+             (if (pgetq optimize: opts #t) "-O1" "-O0")
+             (if (pgetq debug: opts) ["-g"] []) ...
+             (if (pgetq verbose: opts) ["-V"] []) ...
+             (foldr (lambda (option rest) ["-gsc-flag" option rest ...])
+               [] (or (pgetq gsc-options: opts) [])) ...
+             srcpath])
+        (run-worker-process srcpath stem
+          (compiler-process-command paths arguments) state))))
   (def outputs (source-build-outputs result))
   (def jobs (source-build-native-jobs result))
   (unless (andmap file-exists? outputs)
@@ -637,11 +705,9 @@ TODO:
     (let loop ((rest jobs) (idx 0))
       (match rest
         ([job . more]
-         (execute-native-compile-job! job
-           (lambda (program args)
-             (run-worker-process srcpath
-               (string-append stem "-native-" (number->string idx))
-               (cons program args) state #t)))
+         (run-native-compile-job! job srcpath
+           (string-append stem "-native-" (number->string idx))
+           state)
          (loop more (fx1+ idx)))
         (else (void)))))))
 
@@ -665,9 +731,13 @@ TODO:
 
 ;; Source directories are the package batching boundary. This requires no
 ;; expansion in the coordinator; explicit package/namespace names do not affect
-;; dependency correctness. Preserve specification order within and across batches.
+;; dependency correctness. When a build has many small package directories,
+;; coalesce consecutive directories in specification order into byte-balanced
+;; batches (capped at 8 workers to avoid redundant import-cone thrashing), and
+;; dispatch the heaviest batches first (LPT). Never split a source directory.
 (def (dependency-batches (paths : List)
-                         policy)
+                         policy
+                         (max-workers : :fixnum := 1))
   => List
   (cond
    ((null? paths) [])
@@ -681,8 +751,43 @@ TODO:
               (set! order (cons key order)))
             (hash-put! groups key (cons path (or group [])))))
         paths)
-      (map (lambda (key) (reverse! (hash-ref groups key)))
-        (reverse! order))))
+      (let* ((dir-batches (map (lambda (key) (reverse! (hash-ref groups key)))
+                               (reverse! order)))
+             (n-paths (length paths))
+             (n-dirs (length dir-batches))
+             (target-batches (max 1 (min 8 (max 1 max-workers)
+                                         (quotient (+ n-paths 79) 80)))))
+        (if (or (<= n-dirs target-batches) (<= target-batches 1))
+          dir-batches
+          (let* ((dir-weight
+                  (lambda (dir idx)
+                    (let ((base (foldl (lambda (p acc) (+ acc 4096 (safe-file-size p)))
+                                       0 dir))
+                          (scale (+ 100 (quotient (* idx 150) (max 1 (- n-dirs 1))))))
+                      (* base scale))))
+                 (weighted
+                  (let wloop ((rest dir-batches) (idx 0) (acc []))
+                    (match rest
+                      ([] (reverse! acc))
+                      ([d . more]
+                       (wloop more (+ idx 1) (cons (cons d (dir-weight d idx)) acc))))))
+                 (total-w (foldl (lambda (dw acc) (+ acc (cdr dw))) 0 weighted))
+                 (target-w (quotient (+ total-w target-batches -1) target-batches)))
+            (let loop ((rest weighted) (cur []) (cur-w 0) (acc []))
+              (match rest
+                ([]
+                 (let (final (if (null? cur) acc (cons (cons cur cur-w) acc)))
+                   (map car
+                        (foldl (lambda (bw sorted)
+                                 (insert-ordered sorted bw
+                                   (lambda (a b) (> (cdr a) (cdr b)))))
+                               [] final))))
+                ([[dir . dw] . more]
+                 (if (and (pair? cur)
+                          (> (+ cur-w dw) target-w)
+                          (< (+ (length acc) 1) target-batches))
+                   (loop more dir dw (cons (cons cur cur-w) acc))
+                   (loop more (append cur dir) (+ cur-w dw) acc))))))))))
    (else [paths])))
 
 (cond-expand
@@ -736,6 +841,9 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
       (parameterize ((current-process-build state))
         (try
          (make-build buildspec config)
+         (let (unregister! (cut unregister-active-process! state <>))
+           (close-worker-pool! state.source-pool signal-build-processes unregister!)
+           (close-worker-pool! state.native-pool signal-build-processes unregister!))
          ;; Drain any native jobs queued by in-process or foreground builds.
          (execute-pending-compile-jobs! (max 1 (settings-parallelize config)))
          (for-each (lambda (marker)
@@ -893,28 +1001,36 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                 (condition-variable-broadcast! sched-cv))))
           provider?)))
 
-    ;; Take the first task of the highest tier, with sched-mx held. If it doesn't
-    ;; fit in memory, take none: smaller ones overtaking it could keep it waiting
-    ;; until the end. With nothing else running, it starts whatever its size.
+    ;; Take the first task of the highest tier, with sched-mx held.
+    ;; Provider native jobs and provider source jobs (height > 0) always go
+    ;; first to unblock dependents; once only leaf work remains, drain heavy
+    ;; leaf native jobs (e.g. C-FFI compiles) ahead of leaf source jobs so slow
+    ;; native compiles never pile up in a serial tail at the end of the build.
     (def (take-task!)
-      (let (task (cond
-                  ((pair? provider-native-q) (car provider-native-q))
-                  ((pair? source-q) (car source-q))
-                  ((pair? leaf-native-q) (car leaf-native-q))
-                  (else #f)))
+      (let* ((tier
+              (cond
+               ((pair? provider-native-q) 'provider-native)
+               ((and (pair? source-q) (fxpositive? (SourceTask-height (car source-q))))
+                'source)
+               ((pair? leaf-native-q) 'leaf-native)
+               ((pair? source-q) 'source)
+               (else #f)))
+             (task
+              (case tier
+                ((provider-native) (car provider-native-q))
+                ((source)          (car source-q))
+                ((leaf-native)     (car leaf-native-q))
+                (else #f))))
         (and task
              (or (not memory-limit)
                  (fxzero? active-workers)
                  (and (<= (+ active-memory (task-memory task)) memory-limit)
                       (memory-free? (task-memory task))))
              (begin
-               (cond
-                ((pair? provider-native-q)
-                 (set! provider-native-q (cdr provider-native-q)))
-                ((pair? source-q)
-                 (set! source-q (cdr source-q)))
-                (else
-                 (set! leaf-native-q (cdr leaf-native-q))))
+               (case tier
+                 ((provider-native) (set! provider-native-q (cdr provider-native-q)))
+                 ((source)          (set! source-q (cdr source-q)))
+                 ((leaf-native)     (set! leaf-native-q (cdr leaf-native-q))))
                (set! active-workers (fx1+ active-workers))
                (set! active-memory (+ active-memory (task-memory task)))
                task))))
@@ -973,7 +1089,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                     (let (inputs (spec-extra-inputs spec config))
                       (when (pair? inputs)
                         (check-discovery-inputs! (import-module file) file inputs))))))))))
-      (let* ((batches (dependency-batches paths policy))
+      (let* ((batches (dependency-batches paths policy build-worker-count))
              (pending batches) (index 0) (mx (make-mutex 'make-discovery)))
         (def (next!)
           (with-lock mx
@@ -1078,10 +1194,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                ((NativeTask? task)
                 (using ((task :- NativeTask)
                         (state (current-process-build) :- ProcessBuild))
-                  (execute-native-compile-job! task.job
-                    (lambda (program args)
-                      (run-worker-process task.srcpath task.stem
-                        (cons program args) state #t)))
+                  (run-native-compile-job! task.job task.srcpath task.stem state)
                   (alet (done! task.on-done)
                     (done!))))))
             (finally

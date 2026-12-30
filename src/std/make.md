@@ -222,12 +222,17 @@ Use these keyword arguments with `make` or the [`defbuild-script` macro](build-s
     Gerbil source compiler processes. The default is `#t`. Set it to `#f` for
     code that needs the build script’s compiler state. Native compilation still
     follows the worker limit. `GERBIL_GXC` selects the worker executable and
-    defaults to `~~bin/gxc`.
+    defaults to `~~bin/gxc`. When using the default `gxc` and `gsc` executables
+    with pure per-file flags, make reuses bounded persistent worker processes
+    that isolate per-job optimizer state and evict non-`.ssi` source modules
+    between jobs, falling back to one-shot processes for custom wrappers or
+    stateful compiler flags.
   - `dependency-processes:` controls where make discovers module imports,
     including implicit preludes and imports in nested and phased modules.
     The default, `#f`, uses the coordinator. Use `#t` to expand the graph in
-    one child, `'module` for one child per module, or `'package` to batch by
-    source directory. The last two modes run up to `parallelize:` children.
+    one child, `'module` for one child per module, or `'package` to pack whole
+    source directories into balanced batches. The last two modes run up to
+    `parallelize:` children.
     Source compilation and dependency discovery can be configured independently.
     When discovery reuses a coordinator expansion, a change to a previously
     observed file in the module’s `extra-inputs:` stops the build before workers
