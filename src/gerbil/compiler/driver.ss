@@ -1655,7 +1655,8 @@ namespace: gxc
                   (o1-path (path-expand o1-name dir))
                   (tmp-path (path-expand
                              (string-append "." o1-name "."
-                                            (number->string (##os-getpid)) ".tmp")
+                                            (number->string (##os-getpid)) "."
+                                            (number->string (random-integer 1000000)) ".tmp")
                              dir)))
              (with-unwind-protect
                (lambda ()
