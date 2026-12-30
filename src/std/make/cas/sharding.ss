@@ -518,6 +518,7 @@
                (pch-flags   (cas-ensure-two-stage-pch! tc (cas-store-root store) mode
                                                        track: track
                                                        extra-cc-opts: eff-cc-opts))
+               (tc-epoch    (cas-toolchain-epoch (cas-store-root store) tc.abi-key))
                (s0-headers  #f))
           (when sharded?
             (write-file-string (path-expand "common_pre.h" work-dir) sliced.common-pre)
@@ -529,7 +530,7 @@
              (call-with-output-string
               (lambda (p)
                 (write (list 'gerbil-gvm-shard-v2
-                             tc.abi-key mode track sharded? idx
+                             tc.abi-key tc-epoch mode track sharded? idx
                              (if pure-shard? (list tc.pure-shard-cc tc.pure-shard-cflags) 'primary)
                              (if sharded? sliced.envelope-digest "single-tu")
                              body-dig
@@ -789,13 +790,14 @@
       (let* ((ld-prelude     (extract-gsc-flag-values "-ld-options-prelude" compile-opts))
              (ld-opts        (extract-gsc-flag-values "-ld-options" compile-opts))
              (ext-lib-digs   (cas-resolve-external-lib-digests store (append ld-prelude ld-opts)))
+             (tc-epoch       (cas-toolchain-epoch (cas-store-root store) tc.abi-key))
              (refresh?       (cas-refresh-mode?))
              (base-k
               (cas-sha256-hex-string
                (call-with-output-string
                 (lambda (p)
                   (write (list 'gerbil-dyn-o1-v2
-                               tc.abi-key track stem o1-name scm-dig compile-opts ext-lib-digs)
+                               tc.abi-key tc-epoch track stem o1-name scm-dig compile-opts ext-lib-digs)
                          p)))))
              (found
               (and (not refresh?)
@@ -1002,13 +1004,14 @@
               (gsc-opts-have-pkg-config? cc-opts))
         #f
         (let* ((norm-cc-opts (normalize-gsc-or-raw-cc-opts cc-opts))
+               (tc-epoch     (cas-toolchain-epoch (cas-store-root store) tc.abi-key))
                (refresh?     (cas-refresh-mode?))
                (base-k
                 (cas-sha256-hex-string
                  (call-with-output-string
                   (lambda (p)
                     (write (list 'gerbil-static-mod-v2
-                                 tc.abi-key track ref scm-dig gsc-c-opts norm-cc-opts)
+                                 tc.abi-key tc-epoch track ref scm-dig gsc-c-opts norm-cc-opts)
                            p)))))
                (found
                 (and (not refresh?)
@@ -1086,6 +1089,7 @@
                                   (link-args  : List)
                                   (dest-bin   : :string)
                                   (link-thunk : :procedure)
+                                  accepts-extra-args?: (accepts-extra-args? : :boolean := #f)
                                   lease: (lease :? CasLease := #f))
   => :symbol
   (using (tc (cas-current-toolchain) :- CasToolchain)
@@ -1096,13 +1100,14 @@
                 (let (d (cas-file-sha256-memo (: (car ps) :string) store))
                   (and d (lp (cdr ps) (cons d acc)))))))
            (ext-lib-digs (cas-resolve-external-lib-digests store link-args))
+           (tc-epoch     (cas-toolchain-epoch (cas-store-root store) tc.abi-key))
            (refresh?     (cas-refresh-mode?))
            (key
             (and obj-digs
                  (cas-sha256-hex-string
                   (call-with-output-string
                    (lambda (p)
-                     (write (list 'gerbil-exe-bin-v2 tc.abi-key cc-bin obj-digs link-args ext-lib-digs) p))))))
+                     (write (list 'gerbil-exe-bin-v2 tc.abi-key tc-epoch cc-bin obj-digs link-args ext-lib-digs) p))))))
            (found (and (not refresh?) key (cas-lookup-manifest store key lease: lease))))
       (if (cas-try-materialize-hit! store found 1
             (lambda (hm)
@@ -1112,9 +1117,11 @@
                 (cas-touch-file-now! dest-bin)
                 (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed))))
         'hit
-        (begin
+        (let (lto-cache (cas-thinlto-cache-flags tc (cas-store-root store) link-args))
           (atomic-fxbox-fetch-add! +whole-misses-box+ 1 'relaxed)
-          (link-thunk)
+          (if (and accepts-extra-args? (pair? lto-cache))
+            (link-thunk lto-cache)
+            (link-thunk))
           (when (and key (file-exists? dest-bin))
             (cas-publish-manifest! store key
                                    [(cons (path-strip-directory dest-bin) dest-bin)]
