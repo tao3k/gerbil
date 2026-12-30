@@ -91,16 +91,23 @@
           (let ((tbl (make-hash-table))
                 (sf  (dir-shard-file idx dir)))
             (when (file-exists? sf)
-              (with-catch void
-                (lambda ()
-                  (let (d (call-with-input-file sf read))
-                    (when (and (pair? d) (eq? (car d) +stat-cache-magic+) (list? (cadr d)))
-                      (for-each
-                        (lambda (row)
-                          (when (and (vector? row) (fx= (vector-length row) 3))
-                            (hash-put! tbl (vector-ref row 0)
-                                       (cons (vector-ref row 1) (vector-ref row 2)))))
-                        (cadr d)))))))
+              (let (ok?
+                    (with-catch
+                     (lambda (_) #f)
+                     (lambda ()
+                       (let (d (call-with-input-file sf read))
+                         (and (pair? d) (eq? (car d) +stat-cache-magic+) (list? (cadr d))
+                              (begin
+                                (for-each
+                                  (lambda (row)
+                                    (when (and (vector? row) (fx= (vector-length row) 3))
+                                      (hash-put! tbl (vector-ref row 0)
+                                                 (cons (vector-ref row 1) (vector-ref row 2)))))
+                                  (cadr d))
+                                #t))))))
+                (unless ok?
+                  ;; L3 local workspace self-heal: atomically quarantine corrupt stat shard
+                  (cas-quarantine-workspace-scope! sf))))
             (hash-put! idx.dir-tables dir tbl)
             tbl))
       HashTable))
