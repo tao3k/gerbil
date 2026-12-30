@@ -11,6 +11,7 @@
         (rename: make-Completion make-completion)
         completion-ready?
         completion-generation
+        completion-prepare-wait!
         completion-wait!
         completion-wait-deadline!
         completion-wait-timeout!
@@ -89,7 +90,7 @@
     (set! self.ready? #f)
     (set! self.val #f)
     (set! self.exn #f)
-    (set! self.state (make-atomic-fxbox %COMPL-PENDING))))
+    (set! self.state (make-padded-atomic-fxbox %COMPL-PENDING))))
 
 (def (completion-ready? (c : Completion))
   => :boolean
@@ -100,6 +101,36 @@
 (def (completion-generation (c : Completion))
   => :fixnum
   (%compl-gen (atomic-fxbox-ref c.state 'acquire)))
+
+;; Called while holding `c.mx` by an external `mx`/`cv` waiter (e.g. a
+;; supervisor waiting with a separate cancellation flag) before calling
+;; `mutex-unlock! c.mx c.cv ...`.
+;; Atomically sets PARKED on PENDING via SeqCst CAS so lock-free publishers
+;; (`completion-post!`, `completion-error!`) are guaranteed to acquire `c.mx`
+;; and broadcast `c.cv`. Returns #t iff `c` has reached a terminal VALUE/ERROR
+;; state (caller reads `c.val`/`c.exn` without sleeping), or #f after parking.
+(def (completion-prepare-wait! (c : Completion))
+  => :boolean
+  (let loop () => :boolean
+    (let* ((word (atomic-fxbox-ref c.state 'acquire))
+           (tag (%compl-tag word)))
+      (cond
+       ((or (fx= tag %COMPL-VALUE) (fx= tag %COMPL-ERROR)) #t)
+       ((fx= tag %COMPL-PUBLISHING)
+        (if (%compl-parked? word)
+          #f
+          (begin
+            ;; Non-interruptible 4-instruction unlocked publisher finishes without mx.
+            (atomic-pause!)
+            (loop))))
+       ((and (fx= tag %COMPL-PENDING) (not (%compl-parked? word)))
+        (let ((desired (fxior word %COMPL-PARKED-BIT)))
+          (if (fx= (atomic-fxbox-compare-and-swap!
+                    c.state word desired 'sequentially-consistent)
+                   word)
+            #f
+            (loop))))
+       (else #f)))))
 
 (def (completion-reset! (c : Completion))
   => :void
@@ -260,42 +291,57 @@
          (deadline (##fl+ now (:- dt :flonum))))
     (completion-wait-deadline! c deadline default)))
 
-(def (%completion-commit! (c :- Completion) (gen :- :fixnum) val error?)
-  => :void
-  (let ((final-word (%compl-make-word-parked gen #t (if error? %COMPL-ERROR %COMPL-VALUE))))
-    (with-deferred-mutex c.mx
-      (if error?
-        (set! c.exn val)
-        (set! c.val val))
-      (set! c.ready? #t)
-      (atomic-fxbox-set! c.state final-word 'sequentially-consistent)
-      (%cv-broadcast! c.cv)))
-  (void))
+;; Non-interruptible 4-instruction lock-free publication core for general
+;; `completion-post!`, `completion-try-post!`, `completion-error!`, and
+;; `completion-try-error!`:
+;;   returns 0 (already published / abandoned),
+;;           1 (published lock-free, no parked waiter — zero mutex/cv/alloc!),
+;;           2 (published, waiter parked — caller broadcasts `c.cv` under `c.mx`).
+(def (%completion-publish-fast! (c :- Completion) val error?)
+  => :fixnum
+  (declare (not interrupts-enabled))
+  (let ((st c.state))
+    (let loop () => :fixnum
+      (let* ((word (atomic-fxbox-ref st 'acquire))
+             (tag (%compl-tag word)))
+        (if (not (fx= tag %COMPL-PENDING))
+          0
+          (let* ((gen (%compl-gen word))
+                 (parked? (%compl-parked? word))
+                 (pub-word (%compl-make-word-parked gen parked? %COMPL-PUBLISHING))
+                 (prev (atomic-fxbox-compare-and-swap!
+                        st word pub-word 'acquire-release)))
+            (if (fx= prev word)
+              (begin
+                (if error?
+                  (set! c.exn val)
+                  (set! c.val val))
+                (set! c.ready? #t)
+                (atomic-fxbox-set!
+                 st
+                 (%compl-make-word-parked gen parked? (if error? %COMPL-ERROR %COMPL-VALUE))
+                 'release)
+                (if parked? 2 1))
+              (if (fx= (%compl-tag prev) %COMPL-PENDING)
+                (begin
+                  (atomic-pause!)
+                  (loop))
+                0))))))))
 
-;; General publication (`completion-post!`, `completion-error!`, etc.):
-;; always sets PARKED=1 when entering PUBLISHING and commits under `mx` + `cv`
-;; broadcast so raw `mx`/`cv` waiters (e.g. :std/ensemble/host/supervisor)
-;; always observe `ready?`/`val`/`exn` under `mx` and never deadlock.
+;; Lock-free general publication: zero mutex, zero condvar, and zero closure
+;; allocation when no waiter has parked (`PARKED == 0`); acquires `c.mx` and
+;; broadcasts `c.cv` iff a waiter registered `PARKED == 1` (either via
+;; `completion-wait!` / `completion-wait-deadline!` or `completion-prepare-wait!`).
 (def (%completion-publish! (c :- Completion) val error?)
   => :boolean
-  (let loop () => :boolean
-    (let* ((word (atomic-fxbox-ref c.state 'acquire))
-           (tag (%compl-tag word)))
-      (if (not (fx= tag %COMPL-PENDING))
-        #f
-        (let* ((gen (%compl-gen word))
-               (pub-word (%compl-make-word-parked gen #t %COMPL-PUBLISHING))
-               (prev (atomic-fxbox-compare-and-swap!
-                      c.state word pub-word 'acquire-release)))
-          (if (fx= prev word)
-            (begin
-              (%completion-commit! c gen val error?)
-              #t)
-            (if (fx= (%compl-tag prev) %COMPL-PENDING)
-              (begin
-                (atomic-pause!)
-                (loop))
-              #f)))))))
+  (let ((rc (%completion-publish-fast! c val error?)))
+    (cond
+     ((fx= rc 1) #t)
+     ((fx= rc 2)
+      (with-deferred-mutex c.mx
+        (%cv-broadcast! c.cv))
+      #t)
+     (else #f))))
 
 ;; Non-interruptible 4-instruction direct RPC publication core:
 ;;   returns 0 (CAS failed / stale gen),
