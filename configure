@@ -235,6 +235,7 @@ while [ $# -gt 0 ]; do
 
         --enable-march=*)
             gambit_march=$(echo "$1" | cut -d = -f 2-)
+            gambit_march_explicit=yes
             shift
             ;;
 
@@ -372,6 +373,17 @@ case " ${CFLAGS:-} " in
         fi
         ;;
 esac
+
+# Avoid default -march=native when the compiler emits warnings for it
+# (e.g., GCC 14/15 -mavx10.1 deprecation warnings on Granite Rapids CPUs,
+# which are uncontrolled warnings that -Werror does not convert to errors).
+if [ "${gambit_march_explicit:-no}" = "no" ] && [ "${gambit_march}" = "native" ]; then
+    _march_diag="$(printf 'int f(void) { return 0; }\n' | \
+        (set -f; ${probe_cc} -march=native -x c -c - -o /dev/null) 2>&1)" || gambit_march=""
+    if [ -n "${_march_diag}" ]; then
+        gambit_march=""
+    fi
+fi
 
 if [ -z "${CFLAGS}" ]; then
     CFLAGS="${cflags_opt}"
