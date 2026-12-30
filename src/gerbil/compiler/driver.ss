@@ -1029,14 +1029,15 @@ namespace: gxc
                                               "-L" gerbil-libdir "-lgambit"
                                               (module-link-options all-scm) ...])
                              (do-link!
-                              (lambda ()
+                              (lambda ((extra-ld-args []))
                                 (invoke (gerbil-gcc)
                                         ["-w" "-o" output-bin
                                          all-link-objs ...
+                                         extra-ld-args ...
                                          link-tail-args ...])))
                              (cas-exe-link (__driver-cas-exe-link-hook)))
                         (if cas-exe-link
-                          (cas-exe-link (gerbil-gcc) all-link-objs link-tail-args output-bin do-link!)
+                          (cas-exe-link (gerbil-gcc) all-link-objs link-tail-args output-bin do-link! #t)
                           (do-link!)))
                       ;; clean up
                       (for-each delete-file [output-c output_-c output-o output_-o])
