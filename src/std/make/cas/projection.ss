@@ -425,11 +425,15 @@
   => :string
   (path-expand +cas-projection-filename+ libdir))
 
+(def +projection-lock-mx+ (make-mutex 'cas-projection-lock))
+
 (def (with-projection-lock (libdir : :string) (thunk : :procedure))
   (let (mdir (path-expand ".make" libdir))
     (create-directory* mdir)
-    (let (lock (open-output-file/lock (path-expand "cas-projection.lock" mdir)))
-      (unwind-protect (thunk) (device-close lock)))))
+    (with-lock +projection-lock-mx+
+      (lambda ()
+        (let (lock (open-output-file/lock (path-expand "cas-projection.lock" mdir)))
+          (unwind-protect (thunk) (device-close lock)))))))
 
 (def (read-projection-table (libdir : :string))
   => HashTable
