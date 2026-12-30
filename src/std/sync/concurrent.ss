@@ -492,31 +492,38 @@
           entry
           (lp (##cdr rest)))))))
 
-(def (%rev-append (acc :- List) tail)
-  (let lp ((rest acc) (out tail))
-    (if (null? rest)
-      out
-      (lp (##cdr rest) (cons (##car rest) out)))))
+;; Single-pass direct-rebuild bucket update:
+;; - On miss: returns #f with 0 wasted prefix cons allocations.
+;; - On eq? unchanged value: returns `alist` itself (0 allocations, caller skips CAS).
+;; - On update at depth d: allocates d+2 pairs (half of two-pass reverse-append) and 0 values boxes.
+(def (%alist-replace alist key val (test :- :procedure))
+  (if (null? alist)
+    #f
+    (let ((entry (##car alist))
+          (tail  (##cdr alist)))
+      (if (test (##car entry) key)
+        (if (eq? (##cdr entry) val)
+          alist
+          (##cons (##cons key val) tail))
+        (let ((next (%alist-replace tail key val test)))
+          (if next
+            (if (eq? next tail) alist (##cons entry next))
+            #f))))))
 
-(def (%alist-put alist key val (test :- :procedure))
-  (let lp ((rest alist) (acc '()))
-    (cond
-     ((null? rest)
-      (values (cons (cons key val) alist) #t))
-     ((test (##caar rest) key)
-      (values (%rev-append acc (cons (cons key val) (##cdr rest))) #f))
-     (else
-      (lp (##cdr rest) (cons (##car rest) acc))))))
-
-(def (%alist-remove alist key (test :- :procedure))
-  (let lp ((rest alist) (acc '()))
-    (cond
-     ((null? rest)
-      (values alist #f))
-     ((test (##caar rest) key)
-      (values (%rev-append acc (##cdr rest)) #t))
-     (else
-      (lp (##cdr rest) (cons (##car rest) acc))))))
+;; Single-pass direct-rebuild bucket delete:
+;; - On miss: returns `alist` itself (0 allocations, caller skips CAS).
+;; - On hit at depth d: allocates d pairs (half of two-pass reverse-append) and 0 values boxes.
+(def (%alist-delete alist key (test :- :procedure))
+  (if (null? alist)
+    alist
+    (let ((entry (##car alist))
+          (tail  (##cdr alist)))
+      (if (test (##car entry) key)
+        tail
+        (let ((next (%alist-delete tail key test)))
+          (if (eq? next tail)
+            alist
+            (##cons entry next)))))))
 
 (def* {K V D} concurrent-table-ref
   (((t : (ConcurrentTableOf K V)) (key : K))
@@ -534,14 +541,17 @@
   (let ((b (%ct-bucket t key))
         (test t.test))
     (let loop ((cur (atomic-box-ref b 'acquire)))
-      (let-values (((next added?) (%alist-put cur key val test)))
-        (let ((prev (atomic-box-compare-and-swap! b cur next 'acquire-release)))
-          (if (eq? prev cur)
-            (when added?
-              (%ct-add-size! t 1))
-            (begin
-              (atomic-pause!)
-              (loop prev))))))))
+      (let* ((replaced (%alist-replace cur key val test))
+             (added?   (not replaced))
+             (next     (if added? (##cons (##cons key val) cur) replaced)))
+        (unless (eq? next cur)
+          (let ((prev (atomic-box-compare-and-swap! b cur next 'acquire-release)))
+            (if (eq? prev cur)
+              (when added?
+                (%ct-add-size! t 1))
+              (begin
+                (atomic-pause!)
+                (loop prev)))))))))
 
 (def* {K V D} concurrent-table-update!
   (((t : (ConcurrentTableOf K V)) (key : K) (proc : (Fn ((U V :false)) V)))
@@ -552,10 +562,14 @@
    (let ((b (%ct-bucket t key))
          (test t.test))
      (let loop ((cur (atomic-box-ref b 'acquire)))
-       (let* ((entry (%alist-find cur key test))
-              (old (if entry (cdr entry) default))
-              (new-val (proc old)))
-         (let-values (((next added?) (%alist-put cur key new-val test)))
+       (let* ((entry    (%alist-find cur key test))
+              (old      (if entry (cdr entry) default))
+              (new-val  (proc old))
+              (replaced (%alist-replace cur key new-val test))
+              (added?   (not replaced))
+              (next     (if added? (##cons (##cons key new-val) cur) replaced)))
+         (if (eq? next cur)
+           new-val
            (let ((prev (atomic-box-compare-and-swap! b cur next 'acquire-release)))
              (if (eq? prev cur)
                (begin
@@ -572,8 +586,8 @@
         (test t.test))
     (let loop ((cur (atomic-box-ref b 'acquire)))
       => :boolean
-      (let-values (((next removed?) (%alist-remove cur key test)))
-        (if (not removed?)
+      (let ((next (%alist-delete cur key test)))
+        (if (eq? next cur)
           #f
           (let ((prev (atomic-box-compare-and-swap! b cur next 'acquire-release)))
             (if (eq? prev cur)

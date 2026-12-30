@@ -11,10 +11,21 @@ install() {
     local prefix="${1}"
     mkdir -p "${prefix}" || die
     cp -av build/* "${prefix}" || die
-    # Strip build-directory-bound precompiled headers; gambuild-C regenerates them for ${prefix}/include.
+    # Strip build-directory-bound precompiled headers and pre-warm prefix-bound
+    # PCHs so the first installed gsc invocation engages the direct-exec fast path.
     rm -f "${prefix}"/include/gambit*.h.pch "${prefix}"/include/gambit*.h.gch \
           "${prefix}"/include/gambit*-pch.h "${prefix}"/include/gambit*.pch.dir \
           "${prefix}"/include/gambit*.pch.defs
+    if [ -x "${prefix}/bin/gsc" ] && [ -w "${prefix}/include" ]; then
+        local pch_tmp
+        pch_tmp=$(mktemp -d "${TMPDIR:-/tmp}/gerbil-install-pch.XXXXXX" 2>/dev/null || true)
+        if [ -n "${pch_tmp}" ] && [ -d "${pch_tmp}" ]; then
+            printf '(define __gerbil_pch_warmup 0)\n' > "${pch_tmp}/warmup.scm"
+            "${prefix}/bin/gsc" -:p1 -o "${pch_tmp}/warmup.o1" "${pch_tmp}/warmup.scm" >/dev/null 2>&1 || true
+            "${prefix}/bin/gsc" -:p1 -obj -o "${pch_tmp}/warmup.o" "${pch_tmp}/warmup.scm" >/dev/null 2>&1 || true
+            rm -rf "${pch_tmp}"
+        fi
+    fi
     if [ -f build/.alpine-image/gerbil.id ]; then
         local image_dir="${prefix}/share/images/alpine"
         mkdir -p "$image_dir" || die
