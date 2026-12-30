@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; End-to-End Verification Suite for Typed Gerbil v0.19.1 `:std/make/cas` (v2):
+;;; End-to-End Verification Suite for Typed `:std/make/cas`:
 ;;;   1. Polyglot Backends & Two-Stage PCH (GCC 16+ `.gch` & LLVM Clang `.pch`)
 ;;;   2. GVM Multi-Host Shard-Level Partial-Hit CAS (`parallel-map` + `ld -r`)
 ;;;   3. Cross-Worktree Stage-0 Relocation & `.ssi`/`.ssxi` Semantic Early Cutoff
@@ -9,12 +9,16 @@
 ;;;   6. Generational (`Nursery` / `Tenured`) Worktree-Rooted Incremental Bucket GC
 ;;;   7. 3-Agent Shared-Worktree Concurrency (Cooperative Lock, Partial Build Sibling
 ;;;      Preservation, Conflict Isolation, Mid-Flight Torn-Commit Gate & Orphan Self-Clean)
+;;;   8. OS-Level Cross-Process PID Leases, Fail-Open Self-Healing, Refresh Drift Repair,
+;;;      External Library & Env-Key Digestion, Glob Extra Inputs & Binary `.ssib`/`.ssxi.ssb`
 
 (import :std/test
         :std/io/tempfile
         :std/list/plist
         :std/misc/ports
         :std/misc/process
+        :std/os/pid
+        :std/string/misc
         :std/string/path
         :std/make
         :std/make/cas)
@@ -635,4 +639,212 @@
                    tc.cc [main-o] [] bin2
                    (lambda () (error "link-thunk must not run on CAS hit!")))
                   => 'hit)
-           (check (run-process [bin2]) => "linked-ok")))))))
+           (check (run-process [bin2]) => "linked-ok"))))
+
+    (test-case "OS-level cross-process PID leases and dead-PID reclamation"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((lease-dir (path-expand "leases" root))
+                (bv        (string->utf8 "os-lease-protected-payload-data-0123456789"))
+                (dig       (cas-put-bytes! store bv))
+                ;; Spawn and immediately reap a short-lived child process to obtain a guaranteed dead PID.
+                (dead-pid-str (run-process ["sh" "-c" "echo $$"]))
+                (dead-pid     (string->number (string-trim dead-pid-str)))
+                (dead-lease   (path-expand (string-append (number->string dead-pid) ".999.lease")
+                                           lease-dir)))
+           (check (= (ffi-cas-pid-alive (getpid)) 1) => #t)
+           (check (= (ffi-cas-pid-alive dead-pid) 0) => #t)
+           ;; Plant a stale lease left behind by a SIGKILL'd process.
+           (call-with-output-file dead-lease
+             (lambda (p)
+               (write (list 'gerbil-cas-lease pid: dead-pid id: 999 updated: 0 pins: [dig]) p)
+               (newline p)))
+           (check (file-exists? dead-lease) => #t)
+           ;; Acquire a live OS lease pinning `dig` in this process.
+           (let (live-lease (cas-acquire-lease! store))
+             (unwind-protect
+               (begin
+                 (cas-lease-pin! live-lease dig store: store)
+                 (let-values (((pins live-n dead-n) (cas-prune-dead-leases! store)))
+                   (check (file-exists? dead-lease) => #f)
+                   (check (>= dead-n 1) => #t)
+                   (check (>= live-n 1) => #t)
+                   (check (hash-get pins dig) => #t)))
+               (cas-release-lease! store live-lease)))
+           ;; After release, zero lease files remain.
+           (let-values (((_pins live-n _dead-n) (cas-prune-dead-leases! store)))
+             (check live-n => 0))))))
+
+    (test-case "Fail-Open self-healing on corrupted and missing CAS blobs"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((wdir   (path-expand "heal-test" root))
+                (main-c (path-expand "heal_main.c" wdir))
+                (main-o (path-expand "heal_main.o" wdir))
+                (bin1   (path-expand "b1/app" wdir))
+                (bin2   (path-expand "b2/app" wdir))
+                (bin3   (path-expand "b3/app" wdir))
+                (tc     (cas-current-toolchain)))
+           (create-directory* wdir)
+           (create-directory* (path-directory bin1))
+           (create-directory* (path-directory bin2))
+           (create-directory* (path-directory bin3))
+           (write-file-string main-c
+             "#include <stdio.h>\nint main(void){ printf(\"self-healed-ok\"); return 0; }\n")
+           (run-process [tc.cc "-c" "-o" main-o main-c] coprocess: void stdout-redirection: #f)
+           ;; 1. Cold build populates CAS blob + manifest.
+           (check (cas-driver-link-executable!
+                   tc.cc [main-o] [] bin1
+                   (lambda ()
+                     (run-process [tc.cc "-o" bin1 main-o] coprocess: void stdout-redirection: #f)))
+                  => 'built)
+           (let* ((bin-dig   (cas-sha256-hex-file bin1))
+                  (blob-path (cas-blob-path store bin-dig))
+                  (heals-0   (pgetq heals: (cas-stats store))))
+             (check (file-exists? blob-path) => #t)
+             ;; 2. Adversarially corrupt the on-disk blob bytes!
+             (ffi-cas-chmod blob-path #o644)
+             (write-file-string blob-path "CORRUPTED-BLOB-PAYLOAD")
+             ;; 3. Build MUST NOT fail: detects SHA-256 mismatch, evicts corrupt blob+manifest,
+             ;;    rebuilds cleanly via link-thunk, and repairs CAS!
+             (check (cas-driver-link-executable!
+                     tc.cc [main-o] [] bin2
+                     (lambda ()
+                       (run-process [tc.cc "-o" bin2 main-o] coprocess: void stdout-redirection: #f)))
+                    => 'built)
+             (check (run-process [bin2]) => "self-healed-ok")
+             (check (> (pgetq heals: (cas-stats store)) heals-0) => #t)
+             ;; 4. Next build hits the repaired healthy CAS entry!
+             (check (cas-driver-link-executable!
+                     tc.cc [main-o] [] bin3
+                     (lambda () (error "must hit repaired CAS!")))
+                    => 'hit)
+             (check (run-process [bin3]) => "self-healed-ok"))))))
+
+    (test-case "GERBIL_CAS=refresh write-through drift detection and repair"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((akey     (cas-sha256-hex-string "drift-test-action-key"))
+                (old-bv   (string->utf8 "stale-drifted-artifact-bytes-012345678901234567890123456789"))
+                (fresh-bv (string->utf8 "fresh-healthy-artifact-bytes-012345678901234567890123456789"))
+                (drifts-0 (pgetq drifts: (cas-stats store))))
+           (cas-publish-manifest! store akey [(cons "out.bin" old-bv)] meta: [kind: 'test])
+           ;; Publish fresh output with detect-drift?: #t (as used under GERBIL_CAS=refresh).
+           (cas-publish-manifest! store akey [(cons "out.bin" fresh-bv)]
+                                  meta: [kind: 'test] detect-drift?: #t)
+           (check (> (pgetq drifts: (cas-stats store)) drifts-0) => #t)
+           ;; Subsequent lookup returns repaired fresh artifact bytes!
+           (let (m (cas-lookup-manifest store akey))
+             (check (CasManifest? m) => #t)
+             (check (equal? (cas-entry-bytes store (car (CasManifest-outputs m))) fresh-bv) => #t))
+           ;; Verify GERBIL_CAS=refresh env mode detection + receipt format.
+           (let (old-mode (getenv "GERBIL_CAS" #f))
+             (unwind-protect
+               (begin
+                 (setenv "GERBIL_CAS" "refresh")
+                 (check (cas-mode) => 'refresh)
+                 (check (cas-refresh-mode?) => #t)
+                 (check (string-prefix? "[cas mode=refresh]" (cas-format-receipt store)) => #t))
+               (if old-mode (setenv "GERBIL_CAS" old-mode) (setenv "GERBIL_CAS"))))))))
+
+    (test-case "External .a/.dylib library hashing and GERBIL_CAS_ENV_KEYS invalidation"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((wdir   (path-expand "extlib-test" root))
+                (libdir (path-expand "extlib" wdir))
+                (lib-c  (path-expand "extmath.c" wdir))
+                (lib-o  (path-expand "extmath.o" wdir))
+                (lib-a  (path-expand "libextmath.a" libdir))
+                (main-c (path-expand "main.c" wdir))
+                (main-o (path-expand "main.o" wdir))
+                (bin1   (path-expand "b1/app" wdir))
+                (bin2   (path-expand "b2/app" wdir))
+                (bin3   (path-expand "b3/app" wdir))
+                (tc     (cas-current-toolchain))
+                (largs  [(string-append "-L" libdir) "-lextmath"]))
+           (create-directory* libdir)
+           (create-directory* (path-directory bin1))
+           (create-directory* (path-directory bin2))
+           (create-directory* (path-directory bin3))
+           (write-file-string lib-c "int ext_val(void) { return 11; }\n")
+           (write-file-string main-c
+             "#include <stdio.h>\nint ext_val(void);\nint main(void){ printf(\"%d\", ext_val()); return 0; }\n")
+           (run-process [tc.cc "-c" "-o" lib-o lib-c] coprocess: void stdout-redirection: #f)
+           (run-process ["ar" "rcs" lib-a lib-o] coprocess: void stdout-redirection: #f)
+           (run-process [tc.cc "-c" "-o" main-o main-c] coprocess: void stdout-redirection: #f)
+           ;; Verify external lib resolver finds & hashes `libextmath.a`.
+           (let (digs1 (cas-resolve-external-lib-digests store largs))
+             (check (= (length digs1) 1) => #t)
+             (check (cas-driver-link-executable!
+                     tc.cc [main-o] largs bin1
+                     (lambda ()
+                       (run-process [tc.cc "-o" bin1 main-o largs ...]
+                                    coprocess: void stdout-redirection: #f)))
+                    => 'built)
+             (check (run-process [bin1]) => "11")
+             (check (cas-driver-link-executable!
+                     tc.cc [main-o] largs bin2
+                     (lambda () (error "must hit when libextmath.a unchanged")))
+                    => 'hit)
+             ;; Rebuild external `libextmath.a` in-place at the SAME path returning 99!
+             (write-file-string lib-c "int ext_val(void) { return 99; }\n")
+             (run-process [tc.cc "-c" "-o" lib-o lib-c] coprocess: void stdout-redirection: #f)
+             (delete-file lib-a)
+             (run-process ["ar" "rcs" lib-a lib-o] coprocess: void stdout-redirection: #f)
+             (let (digs2 (cas-resolve-external-lib-digests store largs))
+               (check (not (equal? digs1 digs2)) => #t))
+             (check (cas-driver-link-executable!
+                     tc.cc [main-o] largs bin3
+                     (lambda ()
+                       (run-process [tc.cc "-o" bin3 main-o largs ...]
+                                    coprocess: void stdout-redirection: #f)))
+                    => 'built)
+             (check (run-process [bin3]) => "99"))
+           ;; Verify `GERBIL_CAS_ENV_KEYS` invalidates toolchain ABI key.
+           (let ((old-keys (getenv "GERBIL_CAS_ENV_KEYS" #f))
+                 (old-val  (getenv "CAS_TEST_CUSTOM_KEY" #f)))
+             (unwind-protect
+               (begin
+                 (setenv "GERBIL_CAS_ENV_KEYS" "CAS_TEST_CUSTOM_KEY")
+                 (setenv "CAS_TEST_CUSTOM_KEY" "alpha")
+                 (let (abi1 (CasToolchain-abi-key (cas-current-toolchain)))
+                   (setenv "CAS_TEST_CUSTOM_KEY" "beta")
+                   (let (abi2 (CasToolchain-abi-key (cas-current-toolchain)))
+                     (check (not (string=? abi1 abi2)) => #t))))
+               (if old-keys (setenv "GERBIL_CAS_ENV_KEYS" old-keys) (setenv "GERBIL_CAS_ENV_KEYS"))
+               (if old-val  (setenv "CAS_TEST_CUSTOM_KEY" old-val)  (setenv "CAS_TEST_CUSTOM_KEY"))
+               (cas-reset-toolchain-cache!)))))))
+
+    (test-case "Glob/directory extra inputs and binary .ssib/.ssxi.ssb tracking"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((src   (path-expand "glob-src" root))
+                (lib   (path-expand "glob-lib" root))
+                (docs  (path-expand "docs/sub" src))
+                (rt1   (path-expand "runtime/cpu" src))
+                (rt2   (path-expand "runtime/gpu" src))
+                (m-ss  (path-expand "mod.ss" src))
+                (org1  (path-expand "contract.org" docs))
+                (if1   (path-expand "interface.ss" rt1))
+                (if2   (path-expand "interface.ss" rt2))
+                (globs '("docs/**/*.org" "runtime/*/interface.ss")))
+           (for-each create-directory* [src lib docs rt1 rt2])
+           (write-file-string m-ss "(export x)\n(def x 1)\n")
+           (write-file-string org1 "* Contract A\n")
+           (write-file-string if1 "(export cpu-if)\n")
+           ;; Verify expected relpaths include binary expander artifacts (.ssib/.ssxi.ss/.ssxi.ssb).
+           (let (rels (expected-module-relpaths-from-stage0 'pkg/mod lib '() '()))
+             (check (and (member "pkg/mod.ssib" rels) #t) => #t)
+             (check (and (member "pkg/mod.ssxi.ss" rels) #t) => #t)
+             (check (and (member "pkg/mod.ssxi.ssb" rels) #t) => #t))
+           ;; Stage-0 key MUST change when a matched glob file is edited OR a new file matches!
+           (let ((k1 (cadr (cas-make-stage0-try-hit! "pkg" 'pkg/mod m-ss src lib [] '() globs '()))))
+             (check (string? k1) => #t)
+             ;; Editing matched `docs/sub/contract.org` invalidates key.
+             (write-file-string org1 "* Contract edited\n")
+             (let ((k2 (cadr (cas-make-stage0-try-hit! "pkg" 'pkg/mod m-ss src lib [] '() globs '()))))
+               (check (not (string=? k1 k2)) => #t)
+               ;; Adding new matched `runtime/gpu/interface.ss` invalidates key again!
+               (write-file-string if2 "(export gpu-if)\n")
+               (let ((k3 (cadr (cas-make-stage0-try-hit! "pkg" 'pkg/mod m-ss src lib [] '() globs '()))))
+                 (check (not (string=? k2 k3)) => #t)))))))))))
