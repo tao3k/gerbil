@@ -56,6 +56,7 @@
   cas-thinlto-cache-dir
   cas-thinlto-cache-flags
   cas-ensure-two-stage-pch!
+  cas-filter-compile-only-flags
   cas-track-opt-flags
   cas-relocation-cc-flags)
 
@@ -735,6 +736,29 @@
                  [(string-append "-Wl,--thinlto-cache-dir=" cdir)])
                []))))))))
 
+;; Strip linker-only options from Gambit's `FLAGS_DYN` / `FLAGS_OBJ` before
+;; compile-only (`-c` / `-x c-header`) invocations so custom LDFLAGS such as
+;; `-L...` or `-Wl,-rpath,...` never emit unused-argument compiler warnings.
+(def (cas-filter-compile-only-flags (flags : :list))
+  => :list
+  (let lp ((rest flags) (acc '()))
+    (match rest
+      ([flag . tail]
+       (cond
+        ((not (string? flag))
+         (lp tail acc))
+        ((member flag '("-L" "-l" "-Xlinker" "-framework" "-weak_framework" "-rpath"))
+         (lp (if (pair? tail) (cdr tail) '()) acc))
+        ((or (member flag '("-bundle" "-shared" "-dynamiclib"))
+             (string-prefix? "-Wl," flag)
+             (string-prefix? "-L" flag)
+             (string-prefix? "-l" flag))
+         (lp tail acc))
+        (else
+         (lp tail (cons flag acc)))))
+      (else
+       (reverse acc)))))
+
 (def (prebuilt-gambit-pch-valid? (incdir : :string)
                                  (target : :string)
                                  (stamp  : :string))
@@ -830,11 +854,7 @@
                                  (opt-flags (cas-track-opt-flags tc track))
                                  (dbg-flags (if dbg-g? ["-g"] []))
                                  (mode-flags (if (eq? mode 'dyn) tc.flags-dyn tc.flags-obj))
-                                 (clean-mode-flags
-                                  (filter (lambda (f)
-                                            (not (or (member f '("-bundle" "-shared" "-dynamiclib"))
-                                                     (string-prefix? "-Wl," f))))
-                                          mode-flags))
+                                 (clean-mode-flags (cas-filter-compile-only-flags mode-flags))
                                  (defs (if (eq? mode 'dyn) tc.defs-dyn tc.defs-obj)))
                             (write-file-string tmp-hdr "#define ___GAMBIT_PCH_BUILD\n#include \"gambit.h\"\n")
                             (rename-file tmp-hdr hdr-path #t)
