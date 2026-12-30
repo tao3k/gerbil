@@ -58,7 +58,7 @@
       :boolean))
 
 (def cas-test
-  (test-suite "typed v0.19.1 next-gen CAS (:std/make/cas)"
+  (test-suite "typed content-addressed build subsystem (:std/make/cas)"
 
     (test-case "polyglot toolchain detection & two-stage PCH (GCC 16 .gch & Clang .pch)"
       (with-isolated-cas
@@ -847,4 +847,80 @@
                ;; Adding new matched `runtime/gpu/interface.ss` invalidates key again!
                (write-file-string if2 "(export gpu-if)\n")
                (let ((k3 (cadr (cas-make-stage0-try-hit! "pkg" 'pkg/mod m-ss src lib [] '() globs '()))))
-                 (check (not (string=? k2 k3)) => #t)))))))))))
+                 (check (not (string=? k2 k3)) => #t))))))))
+
+    (test-case "LLVM ThinLTO cache scope routing and opt-out guards"
+      (with-isolated-cas
+       (lambda (root store)
+         (using (tc (cas-current-toolchain) :- CasToolchain)
+           (when (eq? tc.cc-family 'clang)
+             (let* ((lto-dir (cas-thinlto-cache-dir root tc.abi-key))
+                    (flags   (cas-thinlto-cache-flags tc root '("-flto=thin" "-fuse-ld=lld"))))
+               (check (pair? flags) => #t)
+               (check (and (string-contains (car flags) lto-dir) #t) => #t)
+               (check (file-exists? lto-dir) => #t)
+               ;; Never duplicate an explicit caller-provided ThinLTO cache flag.
+               (check (cas-thinlto-cache-flags tc root
+                        ["-flto=thin" (string-append "-Wl,-cache_path_lto," lto-dir)])
+                      => '())
+               ;; Honor explicit GERBIL_CAS_THINLTO_CACHE=0 opt-out.
+               (let (old (getenv "GERBIL_CAS_THINLTO_CACHE" #f))
+                 (unwind-protect
+                   (begin
+                     (setenv "GERBIL_CAS_THINLTO_CACHE" "0")
+                     (check (cas-thinlto-cache-flags tc root '("-flto=thin" "-fuse-ld=lld"))
+                            => '()))
+                   (if old (setenv "GERBIL_CAS_THINLTO_CACHE" old) (setenv "GERBIL_CAS_THINLTO_CACHE"))))))))))
+
+    (test-case "Scoped atomic quarantine (L0..L3), lease-aware grace purge, and zero cross-toolchain collateral"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((bytes-a (make-u8vector 4096 65))
+                (bytes-b (make-u8vector 4096 66))
+                (dig-a   (cas-put-bytes! store bytes-a))
+                (dig-b   (cas-put-bytes! store bytes-b)))
+           ;; L0 Artifact Scope: quarantining blob A moves ONLY A to quarantine/, leaving B intact!
+           (let (lease (cas-acquire-lease! store))
+             (cas-lease-pin! lease dig-a store: store)
+             (cas-evict-blob! store dig-a)
+             (check (file-exists? (cas-blob-path store dig-a)) => #f)
+             (check (file-exists? (cas-blob-path store dig-b)) => #t)
+             (check (> (cadr (memq quarantines: (cas-stats store))) 0) => #t)
+             ;; While live OS lease pins `dig-a`, quarantine purge MUST NOT delete it!
+             (check (cas-purge-quarantine! store grace-seconds: 0) => 0)
+             (cas-release-lease! store lease)
+             ;; Once unpinned and grace elapsed, deferred purge reclaims it cleanly.
+             (check (>= (cas-purge-quarantine! store grace-seconds: 0) 1) => #t)))
+         ;; L2 Toolchain Scope: 3 consecutive faults on tc-alpha quarantine ONLY tc-alpha,
+         ;; bumping its epoch while tc-beta's pch/thinlto and epoch remain 100% intact!
+         (let* ((tc-a    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                (tc-b    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                (a-pch   (path-expand "pch" (cas-toolchain-scope-dir root tc-a)))
+                (a-lto   (cas-thinlto-cache-dir root tc-a))
+                (b-pch   (path-expand "pch" (cas-toolchain-scope-dir root tc-b)))
+                (b-lto   (cas-thinlto-cache-dir root tc-b)))
+           (for-each create-directory* [a-pch a-lto b-pch b-lto])
+           (write-file-string (path-expand "stamp" a-pch) "alpha-pch")
+           (write-file-string (path-expand "stamp" a-lto) "alpha-lto")
+           (write-file-string (path-expand "stamp" b-pch) "beta-pch")
+           (write-file-string (path-expand "stamp" b-lto) "beta-lto")
+           (check (cas-toolchain-epoch root tc-a) => 1)
+           (check (cas-toolchain-epoch root tc-b) => 1)
+           (check (cas-record-toolchain-fault! store tc-a threshold: 3) => #f)
+           (check (cas-record-toolchain-fault! store tc-a threshold: 3) => #f)
+           (check (cas-record-toolchain-fault! store tc-a threshold: 3) => #t)
+           (check (file-exists? a-pch) => #f)
+           (check (file-exists? a-lto) => #f)
+           (check (cas-toolchain-epoch root tc-a) => 2)
+           ;; Zero Cross-Toolchain Collateral: tc-beta is completely untouched!
+           (check (file-exists? (path-expand "stamp" b-pch)) => #t)
+           (check (file-exists? (path-expand "stamp" b-lto)) => #t)
+           (check (cas-toolchain-epoch root tc-b) => 1))
+         ;; L3 Workspace Scope: isolates ONLY local stat-index file without touching shared CAS.
+         (let* ((local-idx (path-expand "ws-local/stat-index.sexp" root))
+                (shared-d  (cas-put-bytes! store (make-u8vector 4096 67))))
+           (create-directory* (path-directory local-idx))
+           (write-file-string local-idx "corrupt-index")
+           (check (cas-quarantine-workspace-scope! local-idx) => #t)
+           (check (file-exists? local-idx) => #f)
+           (check (file-exists? (cas-blob-path store shared-d)) => #t))))))))
