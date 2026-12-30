@@ -52,16 +52,23 @@
      (else (loop (##cdr es))))))
 
 (def (%find-handler eff)
-  (let loop ((frames (continuation-mark-set->list
-                      (current-continuation-marks)
-                      %effect-handler-mark-key)))
-    (if (null? frames)
-      (values #f #f)
-      (let* ((frame (##car frames))
-             (entry (%entries-lookup (&%HandlerFrame-entries frame) eff)))
+  (let ((top (continuation-mark-set-first #f %effect-handler-mark-key #f)))
+    (if top
+      (let ((entry (%entries-lookup (&%HandlerFrame-entries top) eff)))
         (if entry
-          (values frame entry)
-          (loop (##cdr frames)))))))
+          (values top entry)
+          (let ((frames (continuation-mark-set->list
+                         (current-continuation-marks)
+                         %effect-handler-mark-key)))
+            (let loop ((fs (if (pair? frames) (##cdr frames) '())))
+              (if (null? fs)
+                (values #f #f)
+                (let* ((frame (##car fs))
+                       (e (%entries-lookup (&%HandlerFrame-entries frame) eff)))
+                  (if e
+                    (values frame e)
+                    (loop (##cdr fs)))))))))
+      (values #f #f))))
 
 (def (%all-tail-entries? entries)
   (let loop ((es entries))
@@ -90,33 +97,89 @@
        (lambda () (return-fn (thunk)))
        thunk))))
 
-(def (perform (eff : Effect) . args)
-  (let-values (((frame entry) (%find-handler eff)))
-    (unless entry
-      (raise-context-error perform "unhandled algebraic effect" (effect-name eff) eff))
-    (let ((kind (&%HandlerEntry-kind entry))
-          (proc (&%HandlerEntry-proc entry)))
-      (if (eq? kind 'tail)
-        ;; Koka-style tail-resumptive fast path: zero prompt abort, zero capture.
-        (apply proc args)
-        ;; General / suspend effect: capture native lock-free atomic one-shot
-        ;; composable continuation up to the matching handler's prompt tag.
-        (let ((tag (&%HandlerFrame-tag frame)))
-          (call-with-one-shot-composable-continuation
-           (lambda (k)
-             (let ((ek (make-EffectContinuation k frame)))
-               (abort-current-continuation
-                tag
-                (lambda ()
-                  (apply proc (append args (list ek)))))))
-           tag))))))
+(def* perform
+  (((eff : Effect))
+   (let-values (((frame entry) (%find-handler eff)))
+     (unless entry
+       (raise-context-error perform "unhandled algebraic effect" (effect-name eff) eff))
+     (let ((kind (&%HandlerEntry-kind entry))
+           (proc (&%HandlerEntry-proc entry)))
+       (if (eq? kind 'tail)
+         (proc)
+         (let ((tag (&%HandlerFrame-tag frame)))
+           (call-with-one-shot-composable-continuation
+            (lambda (k)
+              (let ((ek (make-EffectContinuation k frame)))
+                (abort-current-continuation tag (lambda () (proc ek)))))
+            tag))))))
+  (((eff : Effect) a1)
+   (let-values (((frame entry) (%find-handler eff)))
+     (unless entry
+       (raise-context-error perform "unhandled algebraic effect" (effect-name eff) eff))
+     (let ((kind (&%HandlerEntry-kind entry))
+           (proc (&%HandlerEntry-proc entry)))
+       (if (eq? kind 'tail)
+         (proc a1)
+         (let ((tag (&%HandlerFrame-tag frame)))
+           (call-with-one-shot-composable-continuation
+            (lambda (k)
+              (let ((ek (make-EffectContinuation k frame)))
+                (abort-current-continuation tag (lambda () (proc a1 ek)))))
+            tag))))))
+  (((eff : Effect) a1 a2)
+   (let-values (((frame entry) (%find-handler eff)))
+     (unless entry
+       (raise-context-error perform "unhandled algebraic effect" (effect-name eff) eff))
+     (let ((kind (&%HandlerEntry-kind entry))
+           (proc (&%HandlerEntry-proc entry)))
+       (if (eq? kind 'tail)
+         (proc a1 a2)
+         (let ((tag (&%HandlerFrame-tag frame)))
+           (call-with-one-shot-composable-continuation
+            (lambda (k)
+              (let ((ek (make-EffectContinuation k frame)))
+                (abort-current-continuation tag (lambda () (proc a1 a2 ek)))))
+            tag))))))
+  (((eff : Effect) . args)
+   (let-values (((frame entry) (%find-handler eff)))
+     (unless entry
+       (raise-context-error perform "unhandled algebraic effect" (effect-name eff) eff))
+     (let ((kind (&%HandlerEntry-kind entry))
+           (proc (&%HandlerEntry-proc entry)))
+       (if (eq? kind 'tail)
+         ;; Koka-style tail-resumptive fast path: zero prompt abort, zero capture.
+         (apply proc args)
+         ;; General / suspend effect: capture native lock-free atomic one-shot
+         ;; composable continuation up to the matching handler's prompt tag.
+         (let ((tag (&%HandlerFrame-tag frame)))
+           (call-with-one-shot-composable-continuation
+            (lambda (k)
+              (let ((ek (make-EffectContinuation k frame)))
+                (abort-current-continuation
+                 tag
+                 (lambda ()
+                   (apply proc (append args (list ek)))))))
+            tag)))))))
 
-(def (resume (ek : EffectContinuation) . vals)
-  (let ((k (&EffectContinuation-k ek))
-        (frame (&EffectContinuation-frame ek)))
-    (%reinstall-frame
-     frame
-     (lambda () (apply k vals)))))
+(def* resume
+  (((ek : EffectContinuation))
+   (let ((k (&EffectContinuation-k ek))
+         (frame (&EffectContinuation-frame ek)))
+     (%reinstall-frame frame (lambda () (k)))))
+  (((ek : EffectContinuation) v1)
+   (let ((k (&EffectContinuation-k ek))
+         (frame (&EffectContinuation-frame ek)))
+     (%reinstall-frame frame (lambda () (k v1)))))
+  (((ek : EffectContinuation) v1 v2)
+   (let ((k (&EffectContinuation-k ek))
+         (frame (&EffectContinuation-frame ek)))
+     (%reinstall-frame frame (lambda () (k v1 v2)))))
+  (((ek : EffectContinuation) . vals)
+   (let ((k (&EffectContinuation-k ek))
+         (frame (&EffectContinuation-frame ek)))
+     (%reinstall-frame
+      frame
+      (lambda () (apply k vals))))))
 
 (def (resume-multishot (ek : EffectContinuation) . vals)
   (let ((k (&EffectContinuation-k ek))
