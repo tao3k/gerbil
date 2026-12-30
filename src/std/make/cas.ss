@@ -148,7 +148,8 @@
                                   (obj-paths  : List)
                                   (link-args  : List)
                                   (dest-bin   : :string)
-                                  (link-thunk : :procedure))
+                                  (link-thunk : :procedure)
+                                  (accepts-extra-args? : :boolean := #f))
   => :symbol
   (:- (with-cas-fail-open 'cas-driver-link-executable! #t
         (lambda (_) (link-thunk) 'healed-built)
@@ -158,6 +159,7 @@
               (lambda (lease)
                 (cas-link-executable-cached!
                  store cc-bin obj-paths link-args dest-bin link-thunk
+                 accepts-extra-args?: accepts-extra-args?
                  lease: lease))))))
       :symbol))
 
