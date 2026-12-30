@@ -90,11 +90,16 @@
 
 (def {T} (lf-stack-push! (s : (LFStackOf T)) (val : T))
   => :void
-  (let ((head s.head))
-    (let loop ((cur (atomic-box-ref head 'relaxed)) (delay 1))
-      (let* ((node (cons val cur))
-             (prev (atomic-box-compare-and-swap! head cur node 'release)))
+  (let* ((head s.head)
+         (cur0 (atomic-box-ref head 'relaxed))
+         ;; Allocate the cons cell once before the retry loop and reuse it by
+         ;; updating cdr on CAS failure: the node remains thread-private until
+         ;; the release CAS succeeds, eliminating O(retries) allocation churn.
+         (node (cons val cur0)))
+    (let loop ((cur cur0) (delay 1))
+      (let ((prev (atomic-box-compare-and-swap! head cur node 'release)))
         (unless (eq? prev cur)
+          (set-cdr! node prev)
           (loop prev (%lf-backoff! delay)))))))
 
 (def* {T D} lf-stack-try-pop!
