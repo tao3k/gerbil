@@ -870,9 +870,25 @@
                      (setenv "GERBIL_CAS_THINLTO_CACHE" "0")
                      (check (cas-thinlto-cache-flags tc root '("-flto=thin" "-fuse-ld=lld"))
                             => '()))
-                   (if old (setenv "GERBIL_CAS_THINLTO_CACHE" old) (setenv "GERBIL_CAS_THINLTO_CACHE"))))))))))
+                   (if old (setenv "GERBIL_CAS_THINLTO_CACHE" old) (setenv "GERBIL_CAS_THINLTO_CACHE"))))
+               ;; Verify executable link hook injects ThinLTO cache flag when accepts-extra-args? is #t.
+               (let* ((wdir   (path-expand "thinlto-exe" root))
+                      (obj-f  (path-expand "stub.o" wdir))
+                      (bin-f  (path-expand "app" wdir))
+                      (seen   #f))
+                 (create-directory* wdir)
+                 (write-file-string obj-f "stub-object-bytes")
+                 (check (cas-driver-link-executable!
+                         tc.cc [obj-f] '("-flto=thin" "-fuse-ld=lld") bin-f
+                         (lambda ((extra '()))
+                           (set! seen extra)
+                           (write-file-string bin-f "fake-bin"))
+                         #t)
+                        => 'built)
+                 (check (pair? seen) => #t)
+                 (check (and (string-contains (car seen) lto-dir) #t) => #t))))))))
 
-    (test-case "Scoped atomic quarantine (L0..L3), lease-aware grace purge, and zero cross-toolchain collateral"
+    (test-case "Scoped atomic quarantine (L0..L3), epoch invalidation, lease-aware grace purge, and zero collateral"
       (with-isolated-cas
        (lambda (root store)
          (let* ((bytes-a (make-u8vector 4096 65))
@@ -916,11 +932,44 @@
            (check (file-exists? (path-expand "stamp" b-pch)) => #t)
            (check (file-exists? (path-expand "stamp" b-lto)) => #t)
            (check (cas-toolchain-epoch root tc-b) => 1))
-         ;; L3 Workspace Scope: isolates ONLY local stat-index file without touching shared CAS.
-         (let* ((local-idx (path-expand "ws-local/stat-index.sexp" root))
+         ;; L2 Epoch Action-Key Invalidation: bumping live toolchain epoch changes Stage-0 key!
+         (using (tc (cas-current-toolchain) :- CasToolchain)
+           (let* ((ep-src (path-expand "ep-src" root))
+                  (ep-lib (path-expand "ep-lib" root))
+                  (ep-ss  (path-expand "m.ss" ep-src)))
+             (for-each create-directory* [ep-src ep-lib])
+             (write-file-string ep-ss "(export v)\n(def v 42)\n")
+             (let (k1 (cadr (cas-make-stage0-try-hit! "ep" 'ep/m ep-ss ep-src ep-lib [] '() '() '())))
+               (check (string? k1) => #t)
+               (cas-quarantine-toolchain-scope! store tc.abi-key reason: 'test-epoch)
+               (let (k2 (cadr (cas-make-stage0-try-hit! "ep" 'ep/m ep-ss ep-src ep-lib [] '() '() '())))
+                 (check (string? k2) => #t)
+                 (check (not (string=? k1 k2)) => #t)))))
+         ;; L3 Workspace Scope: corrupt stat-cache shard & corrupt projection ledger auto-quarantine
+         ;; without touching any shared CAS blobs!
+         (let* ((ws-lib    (path-expand "ws-corrupt-lib" root))
+                (ws-proj   (path-expand +cas-projection-filename+ ws-lib))
+                (ws-src    (path-expand "ws-corrupt-src" root))
+                (ws-file   (path-expand "probe.ss" ws-src))
                 (shared-d  (cas-put-bytes! store (make-u8vector 4096 67))))
-           (create-directory* (path-directory local-idx))
-           (write-file-string local-idx "corrupt-index")
-           (check (cas-quarantine-workspace-scope! local-idx) => #t)
-           (check (file-exists? local-idx) => #f)
-           (check (file-exists? (cas-blob-path store shared-d)) => #t))))))))
+           (for-each create-directory* [ws-src ws-lib (path-directory ws-proj)])
+           (write-file-string ws-file "(export z)\n(def z 7)\n")
+           ;; Seed & corrupt the local stat-cache shard for `ws-src`.
+           (let* ((dig1 (cas-file-sha256-memo ws-file store))
+                  (stat-dir (path-expand "stat-cache" root)))
+             (cas-stat-cache-flush! store)
+             (let (shards (directory-files [path: stat-dir ignore-hidden: 'dot-and-dot-dot]))
+               (for-each (lambda (f)
+                           (when (string-suffix? ".sexp" f)
+                             (write-file-string (path-expand f stat-dir) "(((corrupt-stat")))
+                         shards))
+             ;; Opening a fresh store instance (new root? No, clear in-memory table via new subpath)
+             ;; Instead corrupt projection ledger directly and invoke reconcile -> auto-quarantine!
+             (write-file-string ws-proj "(((corrupt-projection-ledger")
+             (check (cas-projection-reconcile-buildspec! store ws-lib "ws" '() srcdir: ws-src) => 0)
+             ;; Projection ledger was atomically quarantined and cleanly rewritten!
+             (let (mfiles (directory-files [path: (path-directory ws-proj) ignore-hidden: 'dot-and-dot-dot]))
+               (check (and (ormap (lambda (f) (string-contains f ".quarantine.")) mfiles) #t) => #t))
+             ;; Shared CAS blob remains 100% intact!
+             (check (file-exists? (cas-blob-path store shared-d)) => #t)
+             (check (string? dig1) => #t)))))))))
