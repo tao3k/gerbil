@@ -78,6 +78,9 @@ Options understood and processed by Gerbil:
                         defaults to native
   --enable-shared[=no]  do (not) use shared libraries for libgerbil and libgambit
   --disable-shared      default is to enable shared libraries
+  --enable-aot-tools[=no]
+                        build standalone AOT Gerbil tools (default on Darwin)
+  --disable-aot-tools   dispatch tools through the gerbil binary
 
 Gerbil Standard Library features:
   --enable-deprecated   Enable building of deprecated packages; disabled by default
@@ -174,6 +177,14 @@ case $(uname) in
 esac
 
 gerbil_shared=f
+case $(uname) in
+    Darwin)
+        gerbil_aot_tools=yes
+        ;;
+    *)
+        gerbil_aot_tools=no
+        ;;
+esac
 gambit_tag="${default_gambit_tag}"
 gambit_config="${default_gambit_config} ${gambit_dir}"
 gambit_shared="--disable-shared"
@@ -224,6 +235,7 @@ while [ $# -gt 0 ]; do
 
         --enable-march=*)
             gambit_march=$(echo "$1" | cut -d = -f 2-)
+            gambit_march_explicit=yes
             shift
             ;;
 
@@ -236,6 +248,16 @@ while [ $# -gt 0 ]; do
         --disable-shared|--enable-shared=no)
             gerbil_shared=f
             gambit_shared="--disable-shared"
+            shift
+            ;;
+
+        --enable-aot-tools|--enable-aot-tools=yes)
+            gerbil_aot_tools=yes
+            shift
+            ;;
+
+        --disable-aot-tools|--enable-aot-tools=no)
+            gerbil_aot_tools=no
             shift
             ;;
 
@@ -352,6 +374,17 @@ case " ${CFLAGS:-} " in
         ;;
 esac
 
+# Avoid default -march=native when the compiler emits warnings for it
+# (e.g., GCC 14/15 -mavx10.1 deprecation warnings on Granite Rapids CPUs,
+# which are uncontrolled warnings that -Werror does not convert to errors).
+if [ "${gambit_march_explicit:-no}" = "no" ] && [ "${gambit_march}" = "native" ]; then
+    _march_diag="$(printf 'int f(void) { return 0; }\n' | \
+        (set -f; ${probe_cc} -march=native -x c -c - -o /dev/null) 2>&1)" || gambit_march=""
+    if [ -n "${_march_diag}" ]; then
+        gambit_march=""
+    fi
+fi
+
 if [ -z "${CFLAGS}" ]; then
     CFLAGS="${cflags_opt}"
 else
@@ -409,7 +442,8 @@ rm -f build-env.sh
 cat > build-env.sh <<EOF
 GERBIL_PREFIX=${gerbil_prefix}
 GERBIL_VERSION=${gerbil_version}
-export GERBIL_PREFIX GERBIL_VERSION
+GERBIL_BUILD_AOT_TOOLS=${gerbil_aot_tools}
+export GERBIL_PREFIX GERBIL_VERSION GERBIL_BUILD_AOT_TOOLS
 EOF
 
 if [ -n "$gerbil_version_string" ] ;
