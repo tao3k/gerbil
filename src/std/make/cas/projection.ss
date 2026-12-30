@@ -1,0 +1,834 @@
+;;; -*- Gerbil -*-
+;;; © Gerbil Contributors
+;;; Typed Relocatable Stage-0 Frontend CAS (with `.ssi`/`.ssxi`
+;;; Semantic Early Cutoff) and Declarative Incremental Workspace Projection
+;;; Reconciler (`lib/.make/cas-projection.sexp`) for Zero-`gerbil clean` Workflows.
+
+(import :std/error
+        :std/misc/ports
+        :std/os/device
+        :std/os/flock
+        :std/os/pid
+        :std/string/misc
+        :std/string/path
+        :std/sync/atomic
+        ./toolchain
+        ./store
+        ./stat-index)
+(export
+  +cas-projection-filename+
+  cas-stage0-lookup!
+  cas-stage0-commit!
+  expected-module-relpaths-from-stage0
+  cas-projection-record-module!
+  cas-projection-reconcile-buildspec!
+  cas-projection-stats)
+
+(def +cas-projection-filename+ ".make/cas-projection.sexp")
+(def +cas-projection-magic+    'gerbil-cas-projection-v3)
+
+(def +stage0-hits-box+     (make-padded-atomic-fxbox 0))
+(def +stage0-misses-box+   (make-padded-atomic-fxbox 0))
+(def +stage0-torn-aborts+  (make-padded-atomic-fxbox 0))
+(def +pruned-outputs-box+  (make-padded-atomic-fxbox 0))
+(def +pruned-modules-box+  (make-padded-atomic-fxbox 0))
+
+(def (cas-projection-stats)
+  => List
+  [stage0-hits:        (atomic-fxbox-ref +stage0-hits-box+ 'relaxed)
+   stage0-misses:      (atomic-fxbox-ref +stage0-misses-box+ 'relaxed)
+   stage0-torn-aborts: (atomic-fxbox-ref +stage0-torn-aborts+ 'relaxed)
+   pruned-outputs:     (atomic-fxbox-ref +pruned-outputs-box+ 'relaxed)
+   pruned-modules:     (atomic-fxbox-ref +pruned-modules-box+ 'relaxed)])
+
+;;;----------------------------------------------------------------------------
+;;; Path Relativization Helpers (Cross-Worktree Relocatability)
+
+(def (ensure-trailing-slash (dir : :string))
+  => :string
+  (if (string-suffix? "/" dir) dir (string-append dir "/")))
+
+(def (safe-rel-path? (rel : :string))
+  => :boolean
+  (:- (and (not (string-empty? rel))
+           (not (char=? (string-ref rel 0) #\/))
+           (not (member ".." (string-split rel #\/)))
+           #t)
+      :boolean))
+
+(def (relativize-under (abs-path : :string) (root-dir : :string))
+  => (Maybe :string)
+  (let* ((np (path-normalize (path-expand abs-path)))
+         (nr (ensure-trailing-slash (path-normalize (path-expand root-dir)))))
+    (if (not (string-prefix? nr np))
+      #f
+      (let (rel (substring np (string-length nr) (string-length np)))
+        (and (safe-rel-path? rel) rel)))))
+
+(def (relativize-native-jobs (jobs : List) (libdir : :string))
+  => (Maybe List)
+  (:- (let lp ((rest jobs :- List) (acc '() :- List))
+        (if (null? rest)
+          (reverse acc)
+          (match (car rest)
+            (['gsc 1 path dir _prog opts]
+             (let* ((full (path-expand (: path :string) (: dir :string)))
+                    (rel  (relativize-under full libdir)))
+               (and rel
+                    (lp (cdr rest) (cons ['gsc-rel 2 rel opts] acc)))))
+            (else #f))))
+      (Maybe List)))
+
+(def (rehydrate-native-jobs (rel-jobs : List)
+                            (libdir   : :string)
+                            (exec-dir : :string)
+                            (gsc-prog : :string))
+  => List
+  (map
+   (lambda (j)
+     (match j
+       (['gsc-rel 2 rel opts]
+        ['gsc 1 (path-expand (: rel :string) libdir) exec-dir gsc-prog opts])
+       (else (error "invalid cached Stage-0 native job" j))))
+   rel-jobs))
+
+;;;----------------------------------------------------------------------------
+;;; Relocatable Stage-0 Frontend CAS + Semantic Interface Early Cutoff
+
+(def (collect-expander-phase-digests (store : CasStore) (base-no-ext : :string) (ssi-path : :string))
+  (let* ((phi1-o1  (string-append base-no-ext "~1.o1"))
+         (phi1-scm (string-append base-no-ext "~1.scm"))
+         (phi2-o1  (string-append base-no-ext "~2.o1"))
+         (phi2-scm (string-append base-no-ext "~2.scm"))
+         (ssib     (string-append base-no-ext ".ssib"))
+         (ssxi-ssb (string-append base-no-ext ".ssxi.ssb"))
+         (d1       (cond ((file-exists? phi1-o1)  (cas-file-sha256-memo phi1-o1 store))
+                         ((file-exists? phi1-scm) (cas-file-sha256-memo phi1-scm store))
+                         (else #f)))
+         (d2       (cond ((file-exists? phi2-o1)  (cas-file-sha256-memo phi2-o1 store))
+                         ((file-exists? phi2-scm) (cas-file-sha256-memo phi2-scm store))
+                         (else #f)))
+         (db1      (and (file-exists? ssib)     (cas-file-sha256-memo ssib store)))
+         (db2      (and (file-exists? ssxi-ssb) (cas-file-sha256-memo ssxi-ssb store)))
+         (phi-list (filter (lambda (x) x) [d1 d2 db1 db2]))
+         (has-for-syntax?
+          (and (pair? phi-list)
+               (with-catch
+                (lambda (_) #t)
+                (lambda ()
+                  (let (txt (read-file-string ssi-path))
+                    (and (or (string-contains txt "phi:")
+                             (string-contains txt "(in: 1")
+                             (string-contains txt "(in: +1"))
+                         #t)))))))
+    (values phi-list has-for-syntax?)))
+
+;; Extract module IDs imported by an `.ssi` interface file (including custom
+;; preludes and nested `spec:` / `phi:` / `in:` import specs) so Stage-0 CAS
+;; tracks transitive macro-expansion dependencies (e.g., A imports B whose
+;; macro expands into a macro from C).
+(def (extract-ssi-import-ids (ssi-path : :string))
+  => List
+  (def (colon-sym->mod-id s)
+    (and (symbol? s)
+         (let (str (symbol->string s))
+           (and (fx> (string-length str) 1)
+                (char=? (string-ref str 0) #\:)
+                (not (string=? str ":<root>"))
+                (string->symbol (substring str 1 (string-length str)))))))
+  (def (collect-import-spec spec acc)
+    (cond
+     ((colon-sym->mod-id spec) => (lambda (id) (cons id acc)))
+     ((pair? spec)
+      (let (hd (car spec))
+        (cond
+         ((eq? hd 'spec:)
+          ;; (spec: (:mod) (0 a 0 a) ...)
+          (if (pair? (cdr spec))
+            (collect-import-spec (cadr spec) acc)
+            acc))
+         ((memq hd '(phi: in: import:))
+          (foldl collect-import-spec acc (cdr spec)))
+         (else
+          (foldl collect-import-spec acc spec)))))
+     (else acc)))
+  (def (walk-form form acc)
+    (if (pair? form)
+      (let (hd (car form))
+        (cond
+         ((eq? hd '%#import)
+          (foldl collect-import-spec acc (cdr form)))
+         ((eq? hd '%#begin)
+          (foldl walk-form acc (cdr form)))
+         (else acc)))
+      acc))
+  (:- (with-catch
+       (lambda (_) '())
+       (lambda ()
+         (call-with-input-file ssi-path
+           (lambda (port)
+             (let lp ((acc '() :- List))
+               (let (datum (read port))
+                 (cond
+                  ((eof-object? datum) acc)
+                  ((eq? datum 'prelude:)
+                   (let (p (read port))
+                     (lp (let (id (colon-sym->mod-id p))
+                           (if id (cons id acc) acc)))))
+                  ((memq datum '(package: namespace:))
+                   (read port)
+                   (lp acc))
+                  ((pair? datum)
+                   (lp (walk-form datum acc)))
+                  (else (lp acc)))))))))
+      List))
+
+(def (resolve-import-interface-digests (store        : CasStore)
+                                       (dep-ids      : List)
+                                       (libdir       : :string)
+                                       (search-paths : List))
+  => (Maybe List)
+  (let ((roots (cons libdir search-paths))
+        (seen  (make-hash-table-eq)))
+    (:- (let lp ((queue dep-ids :- List)
+                 (acc '() :- List)
+                 (r0-paths '() :- List)
+                 (any-fs? #f :- :boolean))
+          (if (null? queue)
+            (let ((sorted-acc
+                   (list-sort (lambda (a b)
+                                (string<? (symbol->string (: (car a) :symbol))
+                                          (symbol->string (: (car b) :symbol))))
+                              acc)))
+              (if (not any-fs?)
+                sorted-acc
+                (let ((rt-extra
+                       (filter-map
+                        (lambda (pair)
+                          (let ((id (car pair))
+                                (p  (cdr pair)))
+                            (and (file-exists? p)
+                                 (let (d (cas-file-sha256-memo p store))
+                                   (and d (list 'for-syntax-rt id d))))))
+                        (list-sort (lambda (a b)
+                                     (string<? (symbol->string (: (car a) :symbol))
+                                               (symbol->string (: (car b) :symbol))))
+                                   r0-paths))))
+                  (append sorted-acc rt-extra))))
+            (let* ((id       (: (car queue) :symbol))
+                   (rest     (cdr queue))
+                   (rel-base (symbol->string id)))
+              (cond
+               ((or (hash-key? seen id)
+                    (string-prefix? "gerbil/" rel-base))
+                (lp rest acc r0-paths any-fs?))
+               (else
+                (hash-put! seen id #t)
+                (let find-root ((rs roots :- List))
+                  (if (null? rs)
+                    #f
+                    (let* ((r   (: (car rs) :string))
+                           (ssi (path-expand (string-append rel-base ".ssi") r)))
+                      (if (file-exists? ssi)
+                        (let* ((base-no-ext (path-strip-extension ssi))
+                               (ssi-dig     (cas-semantic-interface-digest ssi store))
+                               (ssxi        (string-append base-no-ext ".ssxi"))
+                               (ssxi-dig    (and (file-exists? ssxi)
+                                                 (cas-semantic-interface-digest ssxi store)))
+                               (trans-ids   (extract-ssi-import-ids ssi)))
+                          (let-values (((phi-digs has-fs?)
+                                        (collect-expander-phase-digests store base-no-ext ssi)))
+                            (and ssi-dig
+                                 (lp (append trans-ids rest)
+                                     (cons (if (null? phi-digs)
+                                             (list id ssi-dig ssxi-dig)
+                                             (list id ssi-dig ssxi-dig phi-digs))
+                                           acc)
+                                     (cons (cons id (string-append base-no-ext "~0.o1")) r0-paths)
+                                     (or any-fs? has-fs?)))))
+                        (find-root (cdr rs)))))))))))
+        (Maybe List))))
+
+(def (glob-pattern-string? (s : :string))
+  => :boolean
+  (:- (or (string-index s #\*) (string-index s #\?)) :boolean))
+
+(def (glob-segment-match? (pat : :string) (str : :string))
+  => :boolean
+  (let ((plen (string-length pat))
+        (slen (string-length str)))
+    (:- (let lp ((pi 0 :- :fixnum) (si 0 :- :fixnum))
+          (cond
+           ((and (fx= pi plen) (fx= si slen)) #t)
+           ((fx= pi plen) #f)
+           ((char=? (string-ref pat pi) #\*)
+            (or (lp (fx1+ pi) si)
+                (and (fx< si slen) (lp pi (fx1+ si)))))
+           ((and (fx< si slen)
+                 (or (char=? (string-ref pat pi) #\?)
+                     (char=? (string-ref pat pi) (string-ref str si))))
+            (lp (fx1+ pi) (fx1+ si)))
+           (else #f)))
+        :boolean)))
+
+(def (glob-path-match? (pat-segs : List) (path-segs : List))
+  => :boolean
+  (match [pat-segs path-segs]
+    ([[] []] #t)
+    ([["**" . ps] _]
+     (or (glob-path-match? ps path-segs)
+         (and (pair? path-segs) (glob-path-match? pat-segs (cdr path-segs)))))
+    ([[p . ps] [s . ss]]
+     (and (glob-segment-match? (: p :string) (: s :string))
+          (glob-path-match? ps ss)))
+    (else #f)))
+
+(def (collect-regular-files-under (root : :string))
+  => List
+  (let (acc '())
+    (def (walk dir)
+      (when (and (file-exists? dir)
+                 (with-catch (lambda (_) #f)
+                   (lambda () (eq? (file-info-type (file-info dir #f)) 'directory))))
+        (for-each
+          (lambda (name)
+            (unless (string-prefix? "." name)
+              (let (full (path-expand name dir))
+                (with-catch void
+                  (lambda ()
+                    (let (t (file-info-type (file-info full #f)))
+                      (cond
+                       ((eq? t 'directory) (walk full))
+                       ((eq? t 'regular)   (set! acc (cons full acc))))))))))
+          (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))))
+    (walk root)
+    (list-sort string<? acc)))
+
+(def (digest-extra-inputs (store        : CasStore)
+                          (srcdir       : :string)
+                          (extra-inputs : List))
+  => (Maybe List)
+  (def (add-entry acc key val)
+    (if (assoc key acc) acc (cons (cons key val) acc)))
+  (def (digest-rel-files files acc)
+    (let lp ((fs files :- List) (cur acc :- List))
+      (match fs
+        ([] cur)
+        ([[rel . full] . rest]
+         (if (assoc rel cur)
+           (lp rest cur)
+           (let (dig (cas-file-sha256-memo (: full :string) store))
+             (and dig (lp rest (cons (cons rel dig) cur)))))))))
+  (:- (let lp ((xs extra-inputs :- List) (acc '() :- List))
+        (match xs
+          ([] (list-sort (lambda (a b) (string<? (car a) (car b))) acc))
+          ([raw . rest]
+           (let (s (: raw :string))
+             (cond
+              ((glob-pattern-string? s)
+               (let* ((pat-segs (filter (lambda (seg) (not (string-empty? seg)))
+                                        (string-split s #\/)))
+                      (matched  (filter-map
+                                 (lambda (full)
+                                   (let (rel (relativize-under full srcdir))
+                                     (and rel
+                                          (glob-path-match? pat-segs (string-split rel #\/))
+                                          (cons rel full))))
+                                 (collect-regular-files-under srcdir)))
+                      (next     (digest-rel-files matched
+                                  (add-entry acc (string-append "glob:" s)
+                                             (number->string (length matched))))))
+                 (and next (lp rest next))))
+              (else
+               (let* ((full    (path-expand s srcdir))
+                      (is-dir? (and (file-exists? full)
+                                    (with-catch (lambda (_) #f)
+                                      (lambda () (eq? (file-info-type (file-info full #f)) 'directory))))))
+                 (if is-dir?
+                   (let* ((files   (map (lambda (fp) (cons (or (relativize-under fp srcdir) fp) fp))
+                                        (collect-regular-files-under full)))
+                          (dir-rel (or (relativize-under full srcdir) s))
+                          (next    (digest-rel-files files
+                                     (add-entry acc (string-append "dir:" dir-rel)
+                                                (number->string (length files))))))
+                     (and next (lp rest next)))
+                   (let* ((rel  (or (relativize-under full srcdir) s))
+                          (next (digest-rel-files [(cons rel full)] acc)))
+                     (and next (lp rest next)))))))))))
+      (Maybe List)))
+
+(def (stage0-action-key (store        : CasStore)
+                        (tc           : CasToolchain)
+                        (pkg-prefix   :? :string)
+                        (mod-id       : :symbol)
+                        (srcpath      : :string)
+                        (srcdir       : :string)
+                        (libdir       : :string)
+                        (search-paths : List)
+                        (import-ids   : List)
+                        (extra-inputs : List)
+                        (gxc-opts-sig : List))
+  => (Maybe :string)
+  (let-values (((src-dig nh?) (cas-source-file-info srcpath store)))
+    (if (or (not (string? src-dig)) nh?)
+      #f
+      (let ((rel-src    (or (relativize-under srcpath srcdir)
+                            (path-strip-directory srcpath)))
+            (iface-digs (resolve-import-interface-digests store import-ids libdir search-paths))
+            (extra-digs (digest-extra-inputs store srcdir extra-inputs)))
+        (and iface-digs
+             extra-digs
+             (cas-sha256-hex-string
+              (call-with-output-string
+               (lambda (p)
+                 (write (list 'gerbil-stage0-v2
+                              tc.abi-key
+                              pkg-prefix
+                              mod-id
+                              rel-src
+                              src-dig
+                              gxc-opts-sig
+                              iface-digs
+                              extra-digs)
+                        p)))))))))
+
+(def (cas-stage0-lookup! (store        : CasStore)
+                         (pkg-prefix   :? :string)
+                         (mod-id       : :symbol)
+                         (srcpath      : :string)
+                         (srcdir       : :string)
+                         (libdir       : :string)
+                         (search-paths : List)
+                         (import-ids   : List)
+                         (extra-inputs : List)
+                         (gxc-opts-sig : List)
+                         lease: (lease :? CasLease := #f))
+  (using (tc (cas-current-toolchain) :- CasToolchain)
+    (let* ((refresh? (cas-refresh-mode?))
+           (akey     (stage0-action-key store tc pkg-prefix mod-id srcpath srcdir libdir
+                                        search-paths import-ids extra-inputs gxc-opts-sig))
+           (found    (and (not refresh?) akey (cas-lookup-manifest store akey lease: lease))))
+      (def (miss! (evict? #f))
+        (when (and evict? akey)
+          (cas-evict-manifest! store akey))
+        (atomic-fxbox-fetch-add! +stage0-misses-box+ 1 'relaxed)
+        (values #f akey #f))
+      (def (decode-jobs jobs-entry)
+        (with-catch (lambda (_) #f)
+          (lambda ()
+            (match (call-with-input-string
+                    (utf8->string (cas-entry-bytes store jobs-entry verify?: #t))
+                    read)
+              (['gerbil-stage0-jobs-v2 (? list? jobs)] jobs)
+              (else #f)))))
+      (def (materialize-files file-entries)
+        (with-catch (lambda (_) #f)
+          (lambda ()
+            (map (lambda (entry)
+                   (let* ((rel (: (vector-ref entry 0) :string))
+                          (dig (: (vector-ref entry 1) :string))
+                          (dst (path-expand rel libdir)))
+                     (cas-materialize-entry! store entry dst executable?: #f writable?: #t)
+                     (cas-touch-file-now! dst)
+                     (cas-record-file-sha256! dst dig store)
+                     dst))
+                 file-entries))))
+      (if (not (CasManifest? found))
+        (miss!)
+        (using (man found :- CasManifest)
+          (match man.outputs
+            ([jobs-entry . file-entries]
+             (if (not (and (pair? file-entries)
+                           (string=? (: (vector-ref jobs-entry 0) :string) "__stage0_jobs__.sexp")
+                           (andmap (lambda (e) (safe-rel-path? (: (vector-ref e 0) :string)))
+                                   file-entries)))
+               (miss! #t)
+               (let* ((rel-jobs  (decode-jobs jobs-entry))
+                      (out-paths (and rel-jobs (materialize-files file-entries))))
+                 (if (not (list? out-paths))
+                   (miss! #t)
+                   (let (jobs (rehydrate-native-jobs rel-jobs libdir
+                                                     (if (not (string-empty? srcdir)) srcdir libdir)
+                                                     tc.gsc-path))
+                     (atomic-fxbox-fetch-add! +stage0-hits-box+ 1 'relaxed)
+                     (values akey out-paths jobs))))))
+            (else (miss! #t))))))))
+
+(def (cas-stage0-commit! (store            : CasStore)
+                         (pkg-prefix       :? :string)
+                         (mod-id           : :symbol)
+                         (srcpath          : :string)
+                         (srcdir           : :string)
+                         (libdir           : :string)
+                         (search-paths     : List)
+                         (import-ids       : List)
+                         (extra-inputs     : List)
+                         (gxc-opts-sig     : List)
+                         (emitted-outputs  : List)
+                         (native-jobs      : List)
+                         expected-pre-key: (expected-pre-key :? :string := #f)
+                         lease: (lease :? CasLease := #f))
+  => (Maybe :string)
+  (using (tc (cas-current-toolchain) :- CasToolchain)
+    (let ((post-akey (stage0-action-key store tc pkg-prefix mod-id srcpath srcdir libdir
+                                        search-paths import-ids extra-inputs gxc-opts-sig))
+          (rel-jobs  (relativize-native-jobs native-jobs libdir)))
+      (cond
+       ((and expected-pre-key
+             (or (not post-akey) (not (string=? expected-pre-key post-akey))))
+        ;; Pre-Snapshot Torn-Commit Gate: another agent edited inputs mid-compile!
+        (atomic-fxbox-fetch-add! +stage0-torn-aborts+ 1 'relaxed)
+        #f)
+       ((not (and post-akey rel-jobs (pair? emitted-outputs)))
+        #f)
+       (else
+        (:- (let* ((mod-str  (symbol->string mod-id))
+                   (bin-siblings
+                    (filter file-exists?
+                            (map (lambda (ext) (path-expand (string-append mod-str ext) libdir))
+                                 '(".ssib" ".ssxi.ss" ".ssxi.ssb"))))
+                   (all-outs
+                    (foldl (lambda (bf acc) (if (member bf acc) acc (cons bf acc)))
+                           emitted-outputs
+                           bin-siblings)))
+              (let lp ((outs all-outs :- List) (pairs '() :- List) (hermetic? #t :- :boolean))
+                (if (or (not hermetic?) (null? outs))
+                  (and hermetic?
+                       (pair? pairs)
+                       (let ((jobs-bv (string->utf8
+                                       (call-with-output-string
+                                        (lambda (p)
+                                          (write (list 'gerbil-stage0-jobs-v2 rel-jobs) p)
+                                          (newline p)))))
+                             (sorted  (list-sort (lambda (a b) (string<? (car a) (car b))) pairs)))
+                         (cas-publish-manifest! store post-akey
+                                                (cons (cons "__stage0_jobs__.sexp" jobs-bv) sorted)
+                                                meta: [kind: 'stage0 id: mod-id prefix: pkg-prefix]
+                                                lease: lease
+                                                detect-drift?: (cas-refresh-mode?))
+                         post-akey))
+                  (let* ((f   (: (car outs) :string))
+                         (rel (and (file-exists? f) (relativize-under f libdir))))
+                    (if (not rel)
+                      (lp (cdr outs) pairs #f)
+                      (let (phi-nh?
+                            (and (string-suffix? ".scm" rel)
+                                 (not (string-prefix? "static/" rel))
+                                 (not (string-suffix? "~0.scm" rel))
+                                 (not (string-suffix? "~0~types.scm" rel))
+                                 (let-values (((_d _ffi nh?) (cas-scm-file-info f store)))
+                                   nh?)))
+                        (if phi-nh?
+                          (lp (cdr outs) pairs #f)
+                          (lp (cdr outs) (cons (cons rel f) pairs) #t))))))))
+            (Maybe :string)))))))
+
+;;;----------------------------------------------------------------------------
+;;; Declarative Incremental Workspace Projection Ledger (`lib/.make/cas-projection.sexp`)
+
+(def (projection-file-path (libdir : :string))
+  => :string
+  (path-expand +cas-projection-filename+ libdir))
+
+(def +projection-lock-mx+ (make-mutex 'cas-projection-lock))
+
+(def (with-projection-lock (libdir : :string) (thunk : :procedure))
+  (let (mdir (path-expand ".make" libdir))
+    (create-directory* mdir)
+    (with-lock +projection-lock-mx+
+      (lambda ()
+        (let (lock (open-output-file/lock (path-expand "cas-projection.lock" mdir)))
+          (unwind-protect (thunk) (device-close lock)))))))
+
+(def (read-projection-table (libdir : :string))
+  => HashTable
+  (let ((outer (make-hash-table))
+        (pf    (projection-file-path libdir)))
+    (when (file-exists? pf)
+      (with-catch void
+        (lambda ()
+          (let (d (call-with-input-file pf read))
+            (when (and (pair? d) (eq? (car d) +cas-projection-magic+) (list? (cadr d)))
+              (for-each
+                (lambda (pkg-row)
+                  (when (and (pair? pkg-row) (string? (car pkg-row)) (list? (cadr pkg-row)))
+                    (let (mtbl (make-hash-table-eq))
+                      (for-each
+                        (lambda (mrow)
+                          (cond
+                           ((and (list? mrow) (fx= (length mrow) 4) (symbol? (car mrow)))
+                            (hash-put! mtbl (car mrow) [(cadr mrow) (caddr mrow) (cadddr mrow)]))
+                           ((and (list? mrow) (fx= (length mrow) 3) (symbol? (car mrow)))
+                            (hash-put! mtbl (car mrow) [(cadr mrow) "" (caddr mrow)]))))
+                        (cadr pkg-row))
+                      (hash-put! outer (car pkg-row) mtbl))))
+                (cadr d)))))))
+    outer))
+
+(def (write-projection-table-atomic! (libdir : :string) (outer : HashTable))
+  => :void
+  (let* ((pf         (projection-file-path libdir))
+         (tmp        (path-expand (string-append ".make/cas-projection." (number->string (getpid)) ".tmp") libdir))
+         (pkg-keys   (list-sort string<? (hash-keys outer)))
+         (serialized
+          (map
+           (lambda (pk)
+             (let* ((mtbl (hash-ref outer pk))
+                    (mids (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
+                                     (hash-keys mtbl))))
+               (list pk
+                     (map (lambda (mid)
+                            (let (v (hash-ref mtbl mid))
+                              (list mid (car v) (cadr v) (caddr v))))
+                          mids))))
+           pkg-keys)))
+    (create-directory* (path-directory pf))
+    (call-with-output-file tmp
+      (lambda (port)
+        (write (list +cas-projection-magic+ serialized) port)
+        (newline port)))
+    (rename-file tmp pf #t))
+  (void))
+
+(def (collect-module-current-relpaths (mod-id : :symbol) (libdir : :string))
+  => List
+  (let* ((mod-str        (symbol->string mod-id))
+         (ssi-rel        (string-append mod-str ".ssi"))
+         (ssib-rel       (string-append mod-str ".ssib"))
+         (ssxi-rel       (string-append mod-str ".ssxi"))
+         (ssxi-ss-rel    (string-append mod-str ".ssxi.ss"))
+         (ssxi-ssb-rel   (string-append mod-str ".ssxi.ssb"))
+         (static-base    (string-join (string-split mod-str #\/) "__"))
+         (static-scm-rel (string-append "static/" static-base ".scm"))
+         (static-ldd-rel (string-append "static/" static-base ".ldd"))
+         (mod-dir-rel    (let (ix (string-rindex mod-str #\/))
+                           (if ix (substring mod-str 0 ix) "")))
+         (mod-stem       (path-strip-directory mod-str))
+         (abs-dir        (if (string-empty? mod-dir-rel) libdir (path-expand mod-dir-rel libdir)))
+         (acc            '()))
+    (for-each
+      (lambda (rel)
+        (when (file-exists? (path-expand rel libdir))
+          (set! acc (cons rel acc))))
+      [ssi-rel ssib-rel ssxi-rel ssxi-ss-rel ssxi-ssb-rel static-scm-rel static-ldd-rel])
+    (when (and (file-exists? abs-dir) (eq? (file-info-type (file-info abs-dir #f)) 'directory))
+      (let ((tilde-pfx (string-append mod-stem "~"))
+            (exact-o1  (string-append mod-stem ".o1"))
+            (exact-scm (string-append mod-stem ".scm"))
+            (exact-js  (string-append mod-stem ".js")))
+        (for-each
+          (lambda (entry)
+            (when (or (string=? entry exact-o1)
+                      (string=? entry exact-scm)
+                      (string=? entry exact-js)
+                      (and (string-prefix? tilde-pfx entry)
+                           (or (string-suffix? ".o1" entry)
+                               (string-suffix? ".scm" entry)
+                               (string-suffix? ".js" entry)
+                               (string-suffix? ".dSYM" entry))))
+              (let (rel (if (string-empty? mod-dir-rel)
+                          entry
+                          (string-append mod-dir-rel "/" entry)))
+                (set! acc (cons rel acc)))))
+          (directory-files [path: abs-dir ignore-hidden: 'dot-and-dot-dot]))))
+    (list-sort string<? acc)))
+
+(def (unlink-relpath! (libdir : :string) (rel : :string))
+  => :void
+  (when (safe-rel-path? rel)
+    (let (full (path-expand rel libdir))
+      (when (file-exists? full)
+        (with-catch void (lambda () (delete-file-or-directory full #t)))
+        (atomic-fxbox-fetch-add! +pruned-outputs-box+ 1 'relaxed))))
+  (void))
+
+(def (recorded-module-source-missing? (srcdir     : :string)
+                                      (pkg-prefix :? :string)
+                                      (mod-id     : :symbol)
+                                      (rel-src    : :string))
+  => :boolean
+  (if (not (string-empty? rel-src))
+    (not (file-exists? (path-expand rel-src srcdir)))
+    (let* ((ms  (symbol->string mod-id))
+           (sub (if (and pkg-prefix
+                         (not (string-empty? pkg-prefix))
+                         (string-prefix? (string-append pkg-prefix "/") ms))
+                  (substring ms (fx1+ (string-length pkg-prefix)) (string-length ms))
+                  ms)))
+      (not (or (file-exists? (path-expand (string-append sub ".ss") srcdir))
+               (file-exists? (path-expand (string-append sub ".scm") srcdir)))))))
+
+(def (expected-module-relpaths-from-stage0 (mod-id          : :symbol)
+                                           (libdir          : :string)
+                                           (emitted-outputs : List)
+                                           (native-jobs     : List))
+  => List
+  (let* ((mod-str        (symbol->string mod-id))
+         (ssi-rel        (string-append mod-str ".ssi"))
+         (ssib-rel       (string-append mod-str ".ssib"))
+         (ssxi-rel       (string-append mod-str ".ssxi"))
+         (ssxi-ss-rel    (string-append mod-str ".ssxi.ss"))
+         (ssxi-ssb-rel   (string-append mod-str ".ssxi.ssb"))
+         (static-base    (string-join (string-split mod-str #\/) "__"))
+         (static-scm-rel (string-append "static/" static-base ".scm"))
+         (static-ldd-rel (string-append "static/" static-base ".ldd"))
+         (tbl            (make-hash-table)))
+    (for-each (lambda (r) (hash-put! tbl r #t))
+              [ssi-rel ssib-rel ssxi-rel ssxi-ss-rel ssxi-ssb-rel static-scm-rel static-ldd-rel])
+    (for-each
+      (lambda (f)
+        (let (rel (and (string? f) (relativize-under f libdir)))
+          (when rel (hash-put! tbl rel #t))))
+      emitted-outputs)
+    (for-each
+      (lambda (job)
+        (match job
+          (['gsc 1 path dir . _]
+           (let* ((full (path-expand (: path :string) (: dir :string)))
+                  (rel  (relativize-under full libdir)))
+             (when rel
+               (hash-put! tbl rel #t)
+               (when (string-suffix? ".scm" rel)
+                 (let (stem (substring rel 0 (fx- (string-length rel) 4)))
+                   (hash-put! tbl (string-append stem ".o1") #t)
+                   (hash-put! tbl (string-append stem ".o1.dSYM") #t))))))
+          (else (void))))
+      native-jobs)
+    (list-sort string<? (hash-keys tbl))))
+
+(def (cas-projection-record-module! (libdir     : :string)
+                                    (pkg-prefix :? :string)
+                                    (mod-id     : :symbol)
+                                    (action-key :? :string := #f)
+                                    srcdir:        (srcdir        :? :string := #f)
+                                    srcpath:       (srcpath       :? :string := #f)
+                                    expected-rels: (expected-rels :? List    := #f))
+  => List
+  (let ((pk        (or pkg-prefix "__root__"))
+        (rel-src   (or (and srcdir srcpath (relativize-under srcpath srcdir)) ""))
+        (disk-rels (collect-module-current-relpaths mod-id libdir)))
+    (with-projection-lock libdir
+      (lambda ()
+        (let* ((outer     (read-projection-table libdir))
+               (mtbl      (or (hash-get outer pk)
+                              (let (t (make-hash-table-eq))
+                                (hash-put! outer pk t)
+                                t)))
+               (prev      (hash-get mtbl mod-id))
+               (eff-src   (if (not (string-empty? rel-src))
+                            rel-src
+                            (if prev (: (cadr prev) :string) "")))
+               (prev-rels (if prev (: (caddr prev) List) '()))
+               (keep-rels (or expected-rels disk-rels))
+               (keep-set  (make-hash-table)))
+          (for-each (cut hash-put! keep-set <> #t) keep-rels)
+          ;; Surgically unlink any retired phase artifacts (both recorded `prev-rels`
+          ;; and stale on-disk `mod~*.o1` / `mod~*.scm` files not in `keep-set`!).
+          (for-each
+            (lambda (old-rel)
+              (unless (hash-get keep-set old-rel)
+                (unlink-relpath! libdir (: old-rel :string))))
+            prev-rels)
+          (when expected-rels
+            (for-each
+              (lambda (d-rel)
+                (unless (hash-get keep-set d-rel)
+                  (unlink-relpath! libdir (: d-rel :string))))
+              disk-rels))
+          (let (final-rels (collect-module-current-relpaths mod-id libdir))
+            (hash-put! mtbl mod-id [(or action-key "") eff-src
+                                    (if expected-rels
+                                      (list-sort string<?
+                                                 (let ((u (make-hash-table)))
+                                                   (for-each (cut hash-put! u <> #t) final-rels)
+                                                   (for-each (cut hash-put! u <> #t) expected-rels)
+                                                   (hash-keys u)))
+                                      final-rels)])
+            (write-projection-table-atomic! libdir outer)
+            final-rels))))))
+
+(def (cas-projection-reconcile-buildspec! (store                : CasStore)
+                                          (libdir               : :string)
+                                          (pkg-prefix           :? :string)
+                                          (active-module-entries : List)
+                                          srcdir: (srcdir :? :string := #f)
+                                          authoritative-clean?: (authoritative-clean? : :boolean := #f))
+  => :fixnum
+  (let ((pk               (or pkg-prefix "__root__"))
+        (active-src-map   (make-hash-table-eq))
+        (pruned-mods      0)
+        (all-action-keys  '())
+        (all-blob-digests '()))
+    (for-each
+      (lambda (entry)
+        (if (pair? entry)
+          (let* ((mid     (: (car entry) :symbol))
+                 (sp      (: (cdr entry) :string))
+                 (rel-src (or (and srcdir (not (string-empty? sp))
+                                   (relativize-under sp srcdir))
+                              "")))
+            (hash-put! active-src-map mid rel-src))
+          (hash-put! active-src-map (: entry :symbol) "")))
+      active-module-entries)
+    (with-projection-lock libdir
+      (lambda ()
+        (let* ((outer (read-projection-table libdir))
+               (mtbl  (or (hash-get outer pk)
+                          (let (t (make-hash-table-eq))
+                            (hash-put! outer pk t)
+                            t))))
+          (hash-for-each
+            (lambda (mid rel-src)
+              (let* ((cur-rels  (collect-module-current-relpaths (: mid :symbol) libdir))
+                     (prev      (hash-get mtbl mid))
+                     (prev-key  (if prev (car prev) ""))
+                     (eff-src   (if (not (string-empty? (: rel-src :string)))
+                                  rel-src
+                                  (if prev (: (cadr prev) :string) "")))
+                     (prev-rels (if prev (: (caddr prev) List) '()))
+                     (cur-set   (make-hash-table)))
+                (for-each (cut hash-put! cur-set <> #t) cur-rels)
+                (for-each
+                  (lambda (old-rel)
+                    (unless (hash-get cur-set old-rel)
+                      (unlink-relpath! libdir (: old-rel :string))))
+                  prev-rels)
+                (hash-put! mtbl mid [prev-key eff-src cur-rels])))
+            active-src-map)
+          (for-each
+            (lambda (recorded-mid)
+              (unless (hash-key? active-src-map recorded-mid)
+                (let* ((row     (hash-get mtbl recorded-mid))
+                       (rel-src (if row (: (cadr row) :string) ""))
+                       (prune?  (or authoritative-clean?
+                                    (and srcdir
+                                         (recorded-module-source-missing?
+                                          srcdir pkg-prefix (: recorded-mid :symbol) rel-src)))))
+                  (when prune?
+                    (when row
+                      (for-each (lambda (r) (unlink-relpath! libdir (: r :string)))
+                                (: (caddr row) List)))
+                    (hash-remove! mtbl recorded-mid)
+                    (set! pruned-mods (fx1+ pruned-mods))
+                    (atomic-fxbox-fetch-add! +pruned-modules-box+ 1 'relaxed)))))
+            (hash-keys mtbl))
+          (hash-for-each
+            (lambda (_pk tbl)
+              (hash-for-each
+                (lambda (_mid row)
+                  (let ((akey (car row))
+                        (rels (: (caddr row) List)))
+                    (when (and (string? akey) (cas-valid-hex-key? akey))
+                      (set! all-action-keys (cons akey all-action-keys)))
+                    (for-each
+                      (lambda (rel)
+                        (let (d (cas-file-sha256-memo (path-expand (: rel :string) libdir) store))
+                          (when d (set! all-blob-digests (cons d all-blob-digests)))))
+                      rels)))
+                tbl))
+            outer)
+          (write-projection-table-atomic! libdir outer))))
+    (cas-register-worktree-roots! store libdir (projection-file-path libdir)
+                                  all-action-keys all-blob-digests)
+    (cas-stat-cache-flush! store)
+    (: pruned-mods :fixnum)))

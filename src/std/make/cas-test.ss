@@ -1,0 +1,850 @@
+;;; -*- Gerbil -*-
+;;; © Gerbil Contributors
+;;; End-to-End Verification Suite for Typed `:std/make/cas`:
+;;;   1. Polyglot Backends & Two-Stage PCH (GCC 16+ `.gch` & LLVM Clang `.pch`)
+;;;   2. GVM Multi-Host Shard-Level Partial-Hit CAS (`parallel-map` + `ld -r`)
+;;;   3. Cross-Worktree Stage-0 Relocation & `.ssi`/`.ssxi` Semantic Early Cutoff
+;;;   4. Two-Level `-MD -MF` C-FFI Header Depfile Tracking & Invalidation
+;;;   5. Multi-Agent Zero-`gerbil clean` Incremental Workspace Projection Ledger
+;;;   6. Generational (`Nursery` / `Tenured`) Worktree-Rooted Incremental Bucket GC
+;;;   7. 3-Agent Shared-Worktree Concurrency (Cooperative Lock, Partial Build Sibling
+;;;      Preservation, Conflict Isolation, Mid-Flight Torn-Commit Gate & Orphan Self-Clean)
+;;;   8. OS-Level Cross-Process PID Leases, Fail-Open Self-Healing, Refresh Drift Repair,
+;;;      External Library & Env-Key Digestion, Glob Extra Inputs & Binary `.ssib`/`.ssxi.ssb`
+
+(import :std/test
+        :std/io/tempfile
+        :std/list/plist
+        :std/misc/ports
+        :std/misc/process
+        :std/os/pid
+        :std/string/misc
+        :std/string/path
+        :std/make
+        :std/make/cas)
+(export cas-test)
+
+(def (with-temp-dir (tag : :string) (proc : :procedure))
+  (call-with-temporary-directory tag
+    (lambda (dir)
+      (proc (path-normalize dir)))))
+
+(def (with-isolated-cas (proc : :procedure))
+  (with-temp-dir "gerbil-cas-v2-test-"
+    (lambda (cas-dir)
+      (let ((old-cas     (getenv "GERBIL_CAS" #f))
+            (old-cas-dir (getenv "GERBIL_CAS_DIR" #f))
+            (old-lock-t  (getenv "GERBIL_BUILD_LOCK_TIMEOUT" #f)))
+        (unwind-protect
+          (begin
+            (setenv "GERBIL_CAS" "1")
+            (setenv "GERBIL_CAS_DIR" cas-dir)
+            (setenv "GERBIL_BUILD_LOCK_TIMEOUT" "120")
+            (cas-reset-toolchain-cache!)
+            (proc cas-dir (open-cas-store cas-dir)))
+          (if old-cas (setenv "GERBIL_CAS" old-cas) (setenv "GERBIL_CAS"))
+          (if old-cas-dir (setenv "GERBIL_CAS_DIR" old-cas-dir) (setenv "GERBIL_CAS_DIR"))
+          (if old-lock-t (setenv "GERBIL_BUILD_LOCK_TIMEOUT" old-lock-t) (setenv "GERBIL_BUILD_LOCK_TIMEOUT"))
+          (cas-reset-toolchain-cache!))))))
+
+(def (command-available? (prog : :string))
+  => :boolean
+  (:- (with-catch
+       (lambda (_) #f)
+       (lambda ()
+         (run-process ["sh" "-c" "command -v \"$1\" >/dev/null 2>&1" "sh" prog]
+                      coprocess: void)
+         #t))
+      :boolean))
+
+(def cas-test
+  (test-suite "typed v0.19.1 next-gen CAS (:std/make/cas)"
+
+    (test-case "polyglot toolchain detection & two-stage PCH (GCC 16 .gch & Clang .pch)"
+      (with-isolated-cas
+       (lambda (cas-dir _store)
+         (using (tc (cas-detect-toolchain) :- CasToolchain)
+           (check (cas-valid-hex-key? tc.abi-key) => #t)
+           (check tc.prefix-map-supported? => #t))
+
+         ;; Verify GCC 16 preserve_none -O1 safety invariant vs Clang -O0 fast track
+         (when (command-available? "gcc-16")
+           (using (gtc (cas-detect-toolchain #f "gcc-16") :- CasToolchain)
+             (check gtc.cc-family => 'gcc)
+             (check (>= gtc.cc-major 16) => #t)
+             (when gtc.preserve-none?
+               (check (cas-track-opt-flags gtc 'fast) => '("-O1")))))
+
+         ;; Verify real two-stage PCH precompilation on both Clang (.pch) and GCC 16 (.gch)
+         (with-temp-dir "cas-pch-inc-"
+           (lambda (fake-inc)
+             (write-file-string
+              (path-expand "gambit.h" fake-inc)
+              (string-append
+               "#ifndef ___GAMBIT_CORE_PCH_LOADED\n"
+               "typedef long ___WORD;\n"
+               "#endif\n"
+               "#ifdef ___GAMBIT_PCH_BUILD\n"
+               "#undef ___GAMBIT_PCH_BUILD\n"
+               "#define ___GAMBIT_CORE_PCH_LOADED\n"
+               "#else\n"
+               "#ifndef ___MODULE_VAL\n"
+               "#define ___MODULE_VAL 1\n"
+               "#endif\n"
+               "#endif\n"))
+             (for-each
+               (lambda (cc-name expected-mode)
+                 (when (command-available? cc-name)
+                   (using (raw-tc (cas-detect-toolchain #f cc-name) :- CasToolchain)
+                     (let* ((tc (CasToolchain
+                                 (cas-sha256-hex-string (string-append raw-tc.abi-key ":" cc-name))
+                                 raw-tc.gsc-path raw-tc.gambuild-path
+                                 fake-inc raw-tc.gambit-libdir
+                                 cc-name expected-mode raw-tc.cc-major raw-tc.cc-version
+                                 #f #f
+                                 '("-fPIC") '("-fPIC") '() '("-O1")
+                                 '() '("-D___DYNAMIC") '() '()
+                                 #f #t
+                                 (if (eq? expected-mode 'clang) 'include-pch 'include-gch)
+                                 raw-tc.shard-ld-r raw-tc.shard-localize #t))
+                            (pch-flags (cas-ensure-two-stage-pch! tc cas-dir 'obj))
+                            (test-c    (path-expand (string-append "tu-" cc-name ".c") fake-inc))
+                            (test-o    (path-expand (string-append "tu-" cc-name ".o") fake-inc)))
+                       (check (pair? pch-flags) => #t)
+                       (write-file-string
+                        test-c
+                        "#define ___MODULE_VAL 77\n#include \"gambit.h\"\n___WORD f(void) { return ___MODULE_VAL; }\n")
+                       (run-process [cc-name "-O1" "-fPIC" (string-append "-I" fake-inc)
+                                     pch-flags ... "-c" "-o" test-o test-c]
+                                    coprocess: void)
+                       (check (file-exists? test-o) => #t)))))
+               '("clang" "gcc-16")
+               '(clang gcc)))))))
+
+    (test-case "GVM multi-host shard-level partial-hit CAS (3 hits + 1 miss + ld -r merge)"
+      (with-isolated-cas
+       (lambda (_cas-dir store)
+         (with-temp-dir "cas-gvm-shards-"
+           (lambda (wdir)
+             (def (make-sharded-c mod-tag lp-val shard2-val)
+               (string-append
+                "#ifdef ___LINKER_INFO\n"
+                " #|*/\"*/\"host-shards|#\"4\"\n"
+                "#else\n"
+                "#undef ___SHARD_HIDDEN\n"
+                "#undef ___SHARD_DATA\n"
+                "#ifdef ___GAMBIT_SHARD\n"
+                "#define ___SHARD_HIDDEN __attribute__((visibility(\"hidden\")))\n"
+                "#if ___GAMBIT_SHARD == 0\n"
+                "#define ___SHARD_DATA ___SHARD_HIDDEN\n"
+                "#else\n"
+                "#define ___SHARD_DATA extern ___SHARD_HIDDEN\n"
+                "#endif\n"
+                "#else\n"
+                "#define ___SHARD_HIDDEN static\n"
+                "#define ___SHARD_DATA static\n"
+                "#endif\n"
+                "___SHARD_DATA int ___lp;\n"
+                "___SHARD_HIDDEN int ___H_helper(int x);\n"
+                "#if !defined(___GAMBIT_SHARD) || ___GAMBIT_SHARD == 0\n"
+                "___SHARD_HIDDEN int ___lp = " (number->string lp-val) ";\n"
+                "int " mod-tag "_s0(void) { return 90 + ___H_helper(0); }\n"
+                "#endif /* ___GAMBIT_SHARD */\n"
+                "#if !defined(___GAMBIT_SHARD) || ___GAMBIT_SHARD == 1\n"
+                "___SHARD_HIDDEN int ___H_helper(int x) { return ___lp + x; }\n"
+                "int " mod-tag "_s1(void) { return 180 + ___H_helper(10); }\n"
+                "#endif /* ___GAMBIT_SHARD */\n"
+                "#if !defined(___GAMBIT_SHARD) || ___GAMBIT_SHARD == 2\n"
+                "int " mod-tag "_s2(void) { return " (number->string shard2-val) "; }\n"
+                "#endif /* ___GAMBIT_SHARD */\n"
+                "#if !defined(___GAMBIT_SHARD) || ___GAMBIT_SHARD == 3\n"
+                "int " mod-tag "_s3(void) { return 400; }\n"
+                "#endif /* ___GAMBIT_SHARD */\n"
+                "#endif\n"))
+             (let* ((tc      (cas-current-toolchain))
+                    (c-file  (path-expand "big_mod.c" wdir))
+                    (o-file  (path-expand "big_mod.o" wdir))
+                    (c2-file (path-expand "peer_mod.c" wdir))
+                    (o2-file (path-expand "peer_mod.o" wdir))
+                    (main-c  (path-expand "driver.c" wdir))
+                    (bin     (path-expand "driver_bin" wdir))
+                    (s0      (cas-shard-stats)))
+               (write-file-string c-file (make-sharded-c "m1" 10 300))
+               (cas-compile-sharded-c-to-obj! store tc c-file o-file)
+               (check (file-exists? o-file) => #t)
+               (let (s1 (cas-shard-stats))
+                 (check (- (pgetq shard-misses: s1) (pgetq shard-misses: s0)) => 4)
+                 ;; Mutate ONLY Shard 2 (300 -> 333); Shards 0, 1, 3 MUST hit CAS!
+                 (write-file-string c-file (make-sharded-c "m1" 10 333))
+                 (cas-compile-sharded-c-to-obj! store tc c-file o-file)
+                 (let (s2 (cas-shard-stats))
+                   (check (- (pgetq shard-hits: s2) (pgetq shard-hits: s1)) => 3)
+                   (check (- (pgetq shard-misses: s2) (pgetq shard-misses: s1)) => 1)))
+               ;; Compile a SECOND sharded module defining identical hidden `___lp` & `___H_helper`
+               ;; symbols (per Gambit configure.ac:3503-3536), then link BOTH merged `.o` files together!
+               (write-file-string c2-file (make-sharded-c "m2" 20 500))
+               (cas-compile-sharded-c-to-obj! store tc c2-file o2-file)
+               (write-file-string
+                main-c
+                (string-append
+                 "#include <stdio.h>\n"
+                 "extern int m1_s0(void), m1_s1(void), m1_s2(void), m1_s3(void);\n"
+                 "extern int m2_s0(void), m2_s1(void), m2_s2(void), m2_s3(void);\n"
+                 "int main(void) {\n"
+                 "  int a = m1_s0()+m1_s1()+m1_s2()+m1_s3();\n"
+                 "  int b = m2_s0()+m2_s1()+m2_s2()+m2_s3();\n"
+                 "  printf(\"%d:%d\", a, b);\n"
+                 "  return 0;\n"
+                 "}\n"))
+               (using (ctc tc :- CasToolchain)
+                 (run-process [ctc.cc "-o" bin main-c o-file o2-file] coprocess: void))
+               (check (run-process [bin]) => "1033:1220")))))))
+
+    (test-case "cross-worktree Stage-0 relocation & .ssi/.ssxi semantic interface Early Cutoff"
+      (with-isolated-cas
+       (lambda (_cas-dir _store)
+         (with-temp-dir "cas-wt-a-"
+           (lambda (wt-a)
+             (with-temp-dir "cas-wt-b-"
+               (lambda (wt-b)
+                 (def (setup-wt! root body-delta)
+                   (let ((src (path-expand "src" root))
+                         (lib (path-expand "lib" root))
+                         (bin (path-expand "bin" root)))
+                     (for-each create-directory* [src lib bin])
+                     (write-file-string (path-expand "gerbil.pkg" src) "(package: demo)\n")
+                     (write-file-string
+                      (path-expand "provider.ss" src)
+                      (string-append
+                       "(export compute-val)\n"
+                       "(def (compute-val (x : :fixnum)) => :fixnum\n"
+                       "  ;; implementation body edit only\n"
+                       "  (fx+ x " (number->string body-delta) "))\n"))
+                     (write-file-string
+                      (path-expand "consumer.ss" src)
+                      "(import ./provider)\n(export run-consumer)\n(def (run-consumer) (compute-val 10))\n")
+                     [src lib bin]))
+                 (let* ((a-dirs (setup-wt! wt-a 5))
+                        (b-dirs (setup-wt! wt-b 5)))
+                   ;; 1. Cold build in Worktree A
+                   (make '("provider" "consumer")
+                         srcdir: (car a-dirs) libdir: (cadr a-dirs) bindir: (caddr a-dirs)
+                         debug: #t parallelize: 2)
+                   (let ((p0 (cas-projection-stats))
+                         (s0 (cas-shard-stats)))
+                     ;; 2. Build identical project at completely different path Worktree B -> 100% Stage-0 & .o1 hits!
+                     (make '("provider" "consumer")
+                           srcdir: (car b-dirs) libdir: (cadr b-dirs) bindir: (caddr b-dirs)
+                           debug: #t parallelize: 2)
+                     (let ((p1 (cas-projection-stats))
+                           (s1 (cas-shard-stats)))
+                       (check (>= (- (pgetq stage0-hits: p1) (pgetq stage0-hits: p0)) 2) => #t)
+                       (check (>= (- (pgetq whole-hits: s1) (pgetq whole-hits: s0)) 2) => #t)
+                       ;; 3. Edit ONLY provider.ss body (5 -> 90); consumer.ss interface digest is unchanged -> Early Cutoff Stage-0 hit!
+                       (thread-sleep! 0.05)
+                       (setup-wt! wt-b 90)
+                       (make '("provider" "consumer")
+                             srcdir: (car b-dirs) libdir: (cadr b-dirs) bindir: (caddr b-dirs)
+                             debug: #t parallelize: 2)
+                       (let (p2 (cas-projection-stats))
+                         (check (- (pgetq stage0-hits: p2) (pgetq stage0-hits: p1)) => 1)
+                         (check (- (pgetq stage0-misses: p2) (pgetq stage0-misses: p1)) => 1))
+                       ;; Verify live runtime execution in Worktree B reflects updated provider (10 + 90 = 100)
+                       (let (out (run-process
+                                  ["env" (string-append "GERBIL_LOADPATH=" (cadr b-dirs) ":" (getenv "GERBIL_LOADPATH" ""))
+                                   (path-expand "bin/gxi" (getenv "GERBIL_HOME" (gerbil-home)))
+                                   "-e" "(import :demo/consumer)"
+                                   "-e" "(display (run-consumer))"]))
+                         (check out => "100"))))))))))))
+
+    (test-case "two-level -MD -MF C-FFI header depfile invalidation"
+      (with-isolated-cas
+       (lambda (_cas-dir _store)
+         (with-temp-dir "cas-ffi-proj-"
+           (lambda (root)
+             (let ((src  (path-expand "src" root))
+                   (lib1 (path-expand "lib1" root))
+                   (lib2 (path-expand "lib2" root))
+                   (bin  (path-expand "bin" root)))
+               (for-each create-directory* [src lib1 lib2 bin])
+               (def hdr (path-expand "ffi_magic.h" src))
+               (write-file-string (path-expand "gerbil.pkg" src) "(package: ffidemo)\n")
+               (write-file-string hdr "#define FFI_MAGIC_NUMBER 42\n")
+               (write-file-string
+                (path-expand "cmod.ss" src)
+                (string-append
+                 "(import :std/ffi)\n"
+                 "(export get-ffi-magic)\n"
+                 "(C-include \"\\\"ffi_magic.h\\\"\")\n"
+                 "(C-declare \"static int read_magic(void) { return FFI_MAGIC_NUMBER; }\")\n"
+                 "(def-C-lambda (get-ffi-magic) => int \"read_magic\")\n"))
+               (def spec `((gxc: "cmod" "-cc-options" ,(string-append "-I" src))))
+               (make spec srcdir: src libdir: lib1 bindir: bin parallelize: 1)
+               ;; Warm hit into lib2 before header change
+               (let (s0 (cas-shard-stats))
+                 (make spec srcdir: src libdir: lib2 bindir: bin parallelize: 1)
+                 (check (>= (- (pgetq whole-hits: (cas-shard-stats)) (pgetq whole-hits: s0)) 1) => #t))
+               ;; Mutate ONLY `ffi_magic.h` (42 -> 777), force rebuild into clean lib3 -> MUST miss & recompile C!
+               (let (lib3 (path-expand "lib3" root))
+                 (create-directory* lib3)
+                 (thread-sleep! 0.05)
+                 (write-file-string hdr "#define FFI_MAGIC_NUMBER 777\n")
+                 (make spec srcdir: src libdir: lib3 bindir: bin parallelize: 1)
+                 (let (out (run-process
+                            ["env" (string-append "GERBIL_LOADPATH=" lib3 ":" (getenv "GERBIL_LOADPATH" ""))
+                             (path-expand "bin/gxi" (getenv "GERBIL_HOME" (gerbil-home)))
+                             "-e" "(import :ffidemo/cmod)"
+                             "-e" "(display (get-ffi-magic))"]))
+                   (check out => "777")))))))))
+
+    (test-case "multi-agent zero-`gerbil clean` declarative workspace reconciliation"
+      (with-isolated-cas
+       (lambda (_cas-dir _store)
+         (with-temp-dir "cas-reconcile-"
+           (lambda (root)
+             (let ((src (path-expand "src" root))
+                   (lib (path-expand "lib" root))
+                   (bin (path-expand "bin" root)))
+               (for-each create-directory* [src lib bin])
+               (write-file-string (path-expand "gerbil.pkg" src) "(package: churn)\n")
+               (write-file-string (path-expand "keep.ss" src) "(export keep-fn)\n(def (keep-fn) 'kept)\n")
+               (write-file-string
+                (path-expand "evolving.ss" src)
+                "(export my-mac)\n(defsyntax (my-mac stx) (syntax-case stx () ((_) #'123)))\n")
+               (write-file-string (path-expand "ephemeral.ss" src) "(export gone-fn)\n(def (gone-fn) 'gone)\n")
+               ;; Generation 1: builds all 3 modules (evolving emits phase-1 `evolving~1.o1`)
+               (make '("keep" "evolving" "ephemeral")
+                     srcdir: src libdir: lib bindir: bin parallelize: 2)
+               (check (file-exists? (path-expand "churn/evolving~1.o1" lib)) => #t)
+               (check (file-exists? (path-expand "churn/ephemeral.ssi" lib)) => #t)
+               (check (file-exists? (path-expand "static/churn__ephemeral.scm" lib)) => #t)
+
+               ;; Generation 2 (NO `gerbil clean`!):
+               ;; Agent removes macro from `evolving.ss` AND deletes `ephemeral.ss` from buildspec!
+               (thread-sleep! 0.05)
+               (write-file-string
+                (path-expand "evolving.ss" src)
+                "(export runtime-only)\n(def (runtime-only) 456)\n")
+               (delete-file (path-expand "ephemeral.ss" src))
+               (make '("keep" "evolving")
+                     srcdir: src libdir: lib bindir: bin parallelize: 2)
+
+               ;; Retired phase-1 artifacts & deleted module artifacts MUST be surgically gone!
+               (check (file-exists? (path-expand "churn/evolving~1.o1" lib)) => #f)
+               (check (file-exists? (path-expand "churn/evolving~1.scm" lib)) => #f)
+               (check (file-exists? (path-expand "churn/evolving~0.o1" lib)) => #t)
+               (check (file-exists? (path-expand "churn/ephemeral.ssi" lib)) => #f)
+               (check (file-exists? (path-expand "churn/ephemeral~0.o1" lib)) => #f)
+               (check (file-exists? (path-expand "static/churn__ephemeral.scm" lib)) => #f)
+               (check (file-exists? (path-expand "churn/keep~0.o1" lib)) => #t)))))))
+
+    (test-case "generational Nursery -> Tenured promotion & worktree-rooted GC"
+      (with-isolated-cas
+       (lambda (cas-dir store)
+         (with-temp-dir "cas-gc-wt-"
+           (lambda (wt)
+             (let ((live-lib  (path-expand "live-lib" wt))
+                   (dead-lib  (path-expand "dead-lib" wt))
+                   (dead-proj (path-expand (string-append "dead-lib/" +cas-projection-filename+) wt))
+                   (live-key  (cas-sha256-hex-string "live-tenured-action"))
+                   (dead-key  (cas-sha256-hex-string "dead-worktree-action"))
+                   (big-live  (make-u8vector 8192 7))
+                   (big-dead  (make-u8vector 8192 9)))
+               (create-directory* (path-directory (path-expand +cas-projection-filename+ live-lib)))
+               (write-file-string (path-expand +cas-projection-filename+ live-lib) "(gerbil-cas-projection-v3 ())\n")
+               ;; Publish live & dead worktree manifests
+               (let ((live-man (cas-publish-manifest! store live-key [(cons "live.bin" big-live)]))
+                     (dead-man (cas-publish-manifest! store dead-key [(cons "dead.bin" big-dead)])))
+                 (using ((lm live-man :- CasManifest)
+                         (dm dead-man :- CasManifest))
+                   (let ((live-blob (: (vector-ref (car lm.outputs) 1) :string))
+                         (dead-blob (: (vector-ref (car dm.outputs) 1) :string)))
+                     ;; Pin `live-lib` as an active worktree root (auto-promotes `live-key` to Tenured!)
+                     (cas-register-worktree-roots!
+                      store live-lib (path-expand +cas-projection-filename+ live-lib)
+                      [live-key] [live-blob])
+                     ;; Register a second worktree root whose directory is subsequently deleted by an agent
+                     (create-directory* (path-directory dead-proj))
+                     (write-file-string dead-proj "(gerbil-cas-projection-v3 ())\n")
+                     (cas-register-worktree-roots! store dead-lib dead-proj
+                                                   [dead-key] [dead-blob])
+                     (delete-file-or-directory dead-lib #t)
+
+                     ;; Flood Nursery with 20 unpinned ephemeral agent-draft blobs
+                     (let lp ((i 0 :- :fixnum))
+                       (when (fx< i 20)
+                         (let ((dk (cas-sha256-hex-string (string-append "draft-" (number->string i))))
+                               (bv (make-u8vector 16384 (fxand (fx+ i 30) 255))))
+                           (cas-publish-manifest! store dk [(cons "draft.bin" bv)] tier: 'nursery)
+                           (lp (fx1+ i)))))
+
+                     ;; Run full generational GC under tight 4 KiB budgets:
+                     ;; MUST reclaim unpinned drafts & deleted worktree's blobs while preserving live root!
+                     (let (gc-res (cas-gc! store nursery-max-bytes: 4096 tenured-max-bytes: 4096))
+                       (check (> (pgetq reclaimed-blobs: gc-res) 0) => #t)
+                       (check (cas-has-blob? store live-blob) => #t)
+                       (check (CasManifest? (cas-lookup-manifest store live-key promote-on-hit?: #f)) => #t)
+                       ;; Dead worktree root record was automatically pruned from `<cas>/roots/`!
+                       (check (length (directory-files [path: (path-expand "roots" cas-dir)
+                                                        ignore-hidden: 'dot-and-dot-dot]))
+                              => 1))))))))))
+
+    (test-case "3-agent shared-worktree concurrency: cooperative lock, partial build, torn-commit gate & conflict isolation"
+      (with-isolated-cas
+       (lambda (_cas-dir store)
+         (with-temp-dir "cas-3agents-wt-"
+           (lambda (wt)
+             (let ((src (path-expand "src" wt))
+                   (lib (path-expand "lib" wt))
+                   (bin (path-expand "bin" wt)))
+               (for-each create-directory* [src lib bin])
+               (def m1-path (path-expand "m1.ss" src))
+               (def m2-path (path-expand "m2.ss" src))
+               (def m3-path (path-expand "m3.ss" src))
+               (write-file-string (path-expand "gerbil.pkg" src) "(package: agents3)\n")
+               (write-file-string m1-path "(export m1-val)\n(def (m1-val) => :fixnum 10)\n")
+               (write-file-string m2-path "(export m2-val)\n(def (m2-val) => :fixnum 20)\n")
+               (write-file-string m3-path "(export m3-val)\n(def (m3-val) => :fixnum 30)\n")
+
+               ;; 1. 3 concurrent agents invoke `make` simultaneously on ONE shared worktree:
+               ;;    cooperative blocking build epoch lock serializes cleanly with 0 lock crashes!
+               (let* ((run-agent-make
+                       (lambda (targets)
+                         (spawn
+                          (lambda ()
+                            (make targets srcdir: src libdir: lib bindir: bin parallelize: 1)
+                            'ok))))
+                      (t1 (run-agent-make '("m1" "m2" "m3")))
+                      (t2 (run-agent-make '("m2")))
+                      (t3 (run-agent-make '("m1" "m3"))))
+                 (check (thread-join! t1) => 'ok)
+                 (check (thread-join! t2) => 'ok)
+                 (check (thread-join! t3) => 'ok))
+
+               (check (file-exists? (path-expand "agents3/m1~0.o1" lib)) => #t)
+               (check (file-exists? (path-expand "agents3/m2~0.o1" lib)) => #t)
+               (check (file-exists? (path-expand "agents3/m3~0.o1" lib)) => #t)
+
+               ;; 2. Agent 2 edits `m2.ss` and runs a PARTIAL single-module build `("m2")`:
+               ;;    healthy sibling projections `m1` & `m3` MUST remain intact!
+               (thread-sleep! 0.05)
+               (write-file-string m2-path "(export m2-val)\n(def (m2-val) => :fixnum 200)\n")
+               (make '("m2") srcdir: src libdir: lib bindir: bin parallelize: 1)
+               (check (file-exists? (path-expand "agents3/m1.ssi" lib)) => #t)
+               (check (file-exists? (path-expand "agents3/m1~0.o1" lib)) => #t)
+               (check (file-exists? (path-expand "agents3/m3.ssi" lib)) => #t)
+               (check (file-exists? (path-expand "agents3/m3~0.o1" lib)) => #t)
+
+               ;; 3. Git merge-conflict marker isolation:
+               ;;    rejected upfront with `CasConflictMarkerError`, leaving healthy `.o1` intact!
+               (thread-sleep! 0.05)
+               (write-file-string
+                m2-path
+                (string-append
+                 "(export m2-val)\n"
+                 "<<<<<<< HEAD\n"
+                 "(def (m2-val) => :fixnum 201)\n"
+                 "=======\n"
+                 "(def (m2-val) => :fixnum 202)\n"
+                 ">>>>>>> agent-2\n"))
+               (check (cas-source-has-conflict? m2-path store) => #t)
+               (check (with-catch
+                       (lambda (e) (CasConflictMarkerError? e))
+                       (lambda ()
+                         (cas-make-stage0-try-hit! "agents3" 'agents3/m2 m2-path src lib
+                                                   '() '() '() '(#t #f ()))
+                         #f))
+                      => #t)
+               ;; Healthy projected `m2~0.o1` (returning 200) is still intact for Agent 3's reader!
+               (check (run-process
+                       ["env" (string-append "GERBIL_LOADPATH=" lib ":" (getenv "GERBIL_LOADPATH" ""))
+                        (path-expand "bin/gxi" (getenv "GERBIL_HOME" (gerbil-home)))
+                        "-e" "(import :agents3/m2)"
+                        "-e" "(display (m2-val))"])
+                      => "200")
+
+               ;; 4. Pre-Snapshot Torn-Commit Gate:
+               ;;    Agent 1 captures `pre-key` for v=222; Agent 2 edits `m2.ss` mid-flight to v=999;
+               ;;    `cas-make-stage0-record!` MUST abort CAS admission (zero poisoning of v=999)!
+               (thread-sleep! 0.05)
+               (write-file-string m2-path "(export m2-val)\n(def (m2-val) => :fixnum 222)\n")
+               (let* ((p-before (cas-projection-stats))
+                      (pre-try  (cas-make-stage0-try-hit! "agents3" 'agents3/m2 m2-path src lib
+                                                          '() '() '() '(#t #f ())))
+                      (pre-key  (and (eq? (car pre-try) 'miss) (cadr pre-try))))
+                 (check (string? pre-key) => #t)
+                 ;; Mid-flight edit by Agent 2 before Agent 1 commits!
+                 (thread-sleep! 0.05)
+                 (write-file-string m2-path "(export m2-val)\n(def (m2-val) => :fixnum 999)\n")
+                 (let ((committed (cas-make-stage0-record!
+                                   "agents3" 'agents3/m2 m2-path src lib
+                                   '() '() '() '(#t #f ())
+                                   [(path-expand "agents3/m2.ssi" lib)
+                                    (path-expand "agents3/m2~0.scm" lib)]
+                                   [['gsc 1 (path-expand "agents3/m2~0.scm" lib) lib "gsc" '()]]
+                                   pre-key))
+                       (p-after (cas-projection-stats)))
+                   (check committed => #f)
+                   (check (- (pgetq stage0-torn-aborts: p-after)
+                             (pgetq stage0-torn-aborts: p-before))
+                          => 1)
+                   ;; Verify v=999 was NOT poisoned in CAS!
+                   (let (try-999 (cas-make-stage0-try-hit! "agents3" 'agents3/m2 m2-path src lib
+                                                           '() '() '() '(#t #f ())))
+                     (check (car try-999) => 'miss))))
+
+               ;; 5. Agent 2 deletes `m3.ss` and runs partial `make '("m2")` (NO `gerbil clean`!):
+               ;;    `m3` self-cleans automatically, `m1` stays intact, and `m2` converges to 999!
+               (delete-file m3-path)
+               (make '("m2") srcdir: src libdir: lib bindir: bin parallelize: 1)
+               (check (file-exists? (path-expand "agents3/m3.ssi" lib)) => #f)
+               (check (file-exists? (path-expand "agents3/m3~0.o1" lib)) => #f)
+               (check (file-exists? (path-expand "static/agents3__m3.scm" lib)) => #f)
+               (check (file-exists? (path-expand "agents3/m1~0.o1" lib)) => #t)
+               (check (run-process
+                       ["env" (string-append "GERBIL_LOADPATH=" lib ":" (getenv "GERBIL_LOADPATH" ""))
+                        (path-expand "bin/gxi" (getenv "GERBIL_HOME" (gerbil-home)))
+                        "-e" "(import :agents3/m1 :agents3/m2)"
+                        "-e" "(display (+ (m1-val) (m2-val)))"])
+                      => "1009")
+
+               ;; 6. Aggressive Multi-Round 3-Agent Shared-Worktree Storm:
+               ;;    - Agent 1: repeated full & multi-module `make` builds across rounds
+               ;;    - Agent 2: high-frequency source edits + branch-switch delete/recreate + partial `make`
+               ;;    - Agent 3: concurrent live `gxi` `.o1` reader + aggressive Generational `cas-gc!` sweeps
+               (let* ((edit-mx (make-mutex 'storm-edit))
+                      (agent1
+                       (spawn
+                        (lambda ()
+                          (let lp ((r 0 :- :fixnum))
+                            (when (fx< r 5)
+                              (let (spec (with-lock edit-mx
+                                           (lambda ()
+                                             (if (file-exists? m3-path)
+                                               '("m1" "m2" "m3")
+                                               '("m1" "m2")))))
+                                (make spec srcdir: src libdir: lib bindir: bin parallelize: 2))
+                              (lp (fx1+ r))))
+                          'a1-ok)))
+                      (agent2
+                       (spawn
+                        (lambda ()
+                          (let lp ((r 1 :- :fixnum))
+                            (when (fx<= r 5)
+                              (with-lock edit-mx
+                                (lambda ()
+                                  (write-file-string
+                                   m2-path
+                                   (string-append "(export m2-val)\n(def (m2-val) => :fixnum "
+                                                  (number->string (fx* r 100)) ")\n"))
+                                  (if (fxodd? r)
+                                    (write-file-string
+                                     m3-path
+                                     (string-append "(export m3-val)\n(def (m3-val) => :fixnum "
+                                                    (number->string (fx* r 10)) ")\n"))
+                                    (when (file-exists? m3-path)
+                                      (delete-file m3-path)))))
+                              ;; Partial build on `m2` only while `m1` & `m3` churn!
+                              (make '("m2") srcdir: src libdir: lib bindir: bin parallelize: 1)
+                              (lp (fx1+ r))))
+                          'a2-ok)))
+                      (agent3
+                       (spawn
+                        (lambda ()
+                          (let lp ((r 0 :- :fixnum))
+                            (when (fx< r 5)
+                              (let (out (run-process
+                                         ["env" (string-append "GERBIL_LOADPATH=" lib ":" (getenv "GERBIL_LOADPATH" ""))
+                                          (path-expand "bin/gxi" (getenv "GERBIL_HOME" (gerbil-home)))
+                                          "-e" "(import :agents3/m1 :agents3/m2)"
+                                          "-e" "(display (> (+ (m1-val) (m2-val)) 0))"]))
+                                (unless (string=? out "#t")
+                                  (error "live reader observed invalid projected module" out)))
+                              (cas-gc! store nursery-max-bytes: 8192 tenured-max-bytes: 65536)
+                              (lp (fx1+ r))))
+                          'a3-ok))))
+                 (check (thread-join! agent1) => 'a1-ok)
+                 (check (thread-join! agent2) => 'a2-ok)
+                 (check (thread-join! agent3) => 'a3-ok)
+                 ;; Final convergence check after storm (`r = 5` is odd -> `m2 = 500`, `m3 = 50` recreated!)
+                 (make '("m1" "m2" "m3") srcdir: src libdir: lib bindir: bin parallelize: 2)
+                 (check (file-exists? (path-expand "agents3/m1~0.o1" lib)) => #t)
+                 (check (file-exists? (path-expand "agents3/m2~0.o1" lib)) => #t)
+                 (check (file-exists? (path-expand "agents3/m3~0.o1" lib)) => #t)
+                 (check (run-process
+                         ["env" (string-append "GERBIL_LOADPATH=" lib ":" (getenv "GERBIL_LOADPATH" ""))
+                          (path-expand "bin/gxi" (getenv "GERBIL_HOME" (gerbil-home)))
+                          "-e" "(import :agents3/m1 :agents3/m2 :agents3/m3)"
+                          "-e" "(display (+ (m1-val) (m2-val) (m3-val)))"])
+                        => "560")))))))))
+
+    (test-case "Gambit C meta-info extraction + static module & executable link CAS"
+      (with-isolated-cas
+       (lambda (root store)
+         (let ((tc   (cas-current-toolchain))
+               (linfo (string-append
+                       "#ifdef ___LINKER_INFO\n"
+                       "; File: \"m.c\", produced by Gambit v4.9.8\n"
+                       "( #|*/\"*/\"meta-info|#\n"
+                       "(cc-options\n"
+                       " #|*/\"*/\"cc-options|#\"-D___SINGLE_HOST -D___SINGLE_HOST_LIMIT=4096\"\n"
+                       ")\n"
+                       "(ld-options\n"
+                       " #|*/\"*/\"ld-options|#(when unix \"-lm\")\n"
+                       " #|*/\"*/\"ld-options|#(when windows \"-lws2_32\")\n"
+                       ")\n"
+                       ") #|*/\"*/\"meta-info|#\n")))
+           (let-values (((mcc mldp mld mpc?) (cas-extract-c-meta-info linfo tc)))
+             (check mcc => '("-D___SINGLE_HOST" "-D___SINGLE_HOST_LIMIT=4096"))
+             (check mldp => '())
+             (check mld => '("-lm"))
+             (check mpc? => #f)))
+         (let* ((wdir    (path-expand "static-exe-test" root))
+                (scm     (path-expand "st_mod.scm" wdir))
+                (c1      (path-expand "out1/st_mod.c" wdir))
+                (o1      (path-expand "out1/st_mod.o" wdir))
+                (c2      (path-expand "out2/st_mod.c" wdir))
+                (o2      (path-expand "out2/st_mod.o" wdir))
+                (main-c  (path-expand "main_stub.c" wdir))
+                (main-o  (path-expand "main_stub.o" wdir))
+                (bin1    (path-expand "bin1/app" wdir))
+                (bin2    (path-expand "bin2/app" wdir))
+                (tc      (cas-current-toolchain)))
+           (create-directory* wdir)
+           (write-file-string scm
+             "(##meta-info cc-options \"-D___SINGLE_HOST -D___SINGLE_HOST_LIMIT=4096\")\n(define (st-inc x) (+ x 1))\n")
+           ;; Pass GSC-style `-cc-options` with single-quoted include path (matching `driver.ss`!)
+           (let (gsc-cc-flags ["-cc-options" (string-append "-I '" wdir "'")])
+             (check (cas-driver-compile-static-module! scm c1 o1 "st_mod" '() gsc-cc-flags) => #t)
+             (check (file-exists? c1) => #t)
+             (check (file-exists? o1) => #t)
+             ;; Second destination hits static-module CAS!
+             (let (s-before (cas-shard-stats))
+               (check (cas-driver-compile-static-module! scm c2 o2 "st_mod" '() gsc-cc-flags) => #t)
+               (check (> (pgetq whole-hits: (cas-shard-stats))
+                         (pgetq whole-hits: s-before))
+                      => #t)))
+           ;; Test `cas-driver-link-executable!` miss -> hit + execution!
+           (write-file-string main-c "#include <stdio.h>\nint main(void){ printf(\"linked-ok\"); return 0; }\n")
+           (run-process [tc.cc "-c" "-o" main-o main-c] coprocess: void stdout-redirection: #f)
+           (create-directory* (path-directory bin1))
+           (create-directory* (path-directory bin2))
+           (check (cas-driver-link-executable!
+                   tc.cc [main-o] [] bin1
+                   (lambda ()
+                     (run-process [tc.cc "-o" bin1 main-o] coprocess: void stdout-redirection: #f)))
+                  => 'built)
+           (check (run-process [bin1]) => "linked-ok")
+           (check (cas-driver-link-executable!
+                   tc.cc [main-o] [] bin2
+                   (lambda () (error "link-thunk must not run on CAS hit!")))
+                  => 'hit)
+           (check (run-process [bin2]) => "linked-ok"))))
+
+    (test-case "OS-level cross-process PID leases and dead-PID reclamation"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((lease-dir (path-expand "leases" root))
+                (bv        (string->utf8 "os-lease-protected-payload-data-0123456789"))
+                (dig       (cas-put-bytes! store bv))
+                ;; Spawn and immediately reap a short-lived child process to obtain a guaranteed dead PID.
+                (dead-pid-str (run-process ["sh" "-c" "echo $$"]))
+                (dead-pid     (string->number (string-trim dead-pid-str)))
+                (dead-lease   (path-expand (string-append (number->string dead-pid) ".999.lease")
+                                           lease-dir)))
+           (check (= (ffi-cas-pid-alive (getpid)) 1) => #t)
+           (check (= (ffi-cas-pid-alive dead-pid) 0) => #t)
+           ;; Plant a stale lease left behind by a SIGKILL'd process.
+           (call-with-output-file dead-lease
+             (lambda (p)
+               (write (list 'gerbil-cas-lease pid: dead-pid id: 999 updated: 0 pins: [dig]) p)
+               (newline p)))
+           (check (file-exists? dead-lease) => #t)
+           ;; Acquire a live OS lease pinning `dig` in this process.
+           (let (live-lease (cas-acquire-lease! store))
+             (unwind-protect
+               (begin
+                 (cas-lease-pin! live-lease dig store: store)
+                 (let-values (((pins live-n dead-n) (cas-prune-dead-leases! store)))
+                   (check (file-exists? dead-lease) => #f)
+                   (check (>= dead-n 1) => #t)
+                   (check (>= live-n 1) => #t)
+                   (check (hash-get pins dig) => #t)))
+               (cas-release-lease! store live-lease)))
+           ;; After release, zero lease files remain.
+           (let-values (((_pins live-n _dead-n) (cas-prune-dead-leases! store)))
+             (check live-n => 0))))))
+
+    (test-case "Fail-Open self-healing on corrupted and missing CAS blobs"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((wdir   (path-expand "heal-test" root))
+                (main-c (path-expand "heal_main.c" wdir))
+                (main-o (path-expand "heal_main.o" wdir))
+                (bin1   (path-expand "b1/app" wdir))
+                (bin2   (path-expand "b2/app" wdir))
+                (bin3   (path-expand "b3/app" wdir))
+                (tc     (cas-current-toolchain)))
+           (create-directory* wdir)
+           (create-directory* (path-directory bin1))
+           (create-directory* (path-directory bin2))
+           (create-directory* (path-directory bin3))
+           (write-file-string main-c
+             "#include <stdio.h>\nint main(void){ printf(\"self-healed-ok\"); return 0; }\n")
+           (run-process [tc.cc "-c" "-o" main-o main-c] coprocess: void stdout-redirection: #f)
+           ;; 1. Cold build populates CAS blob + manifest.
+           (check (cas-driver-link-executable!
+                   tc.cc [main-o] [] bin1
+                   (lambda ()
+                     (run-process [tc.cc "-o" bin1 main-o] coprocess: void stdout-redirection: #f)))
+                  => 'built)
+           (let* ((bin-dig   (cas-sha256-hex-file bin1))
+                  (blob-path (cas-blob-path store bin-dig))
+                  (heals-0   (pgetq heals: (cas-stats store))))
+             (check (file-exists? blob-path) => #t)
+             ;; 2. Adversarially corrupt the on-disk blob bytes!
+             (ffi-cas-chmod blob-path #o644)
+             (write-file-string blob-path "CORRUPTED-BLOB-PAYLOAD")
+             ;; 3. Build MUST NOT fail: detects SHA-256 mismatch, evicts corrupt blob+manifest,
+             ;;    rebuilds cleanly via link-thunk, and repairs CAS!
+             (check (cas-driver-link-executable!
+                     tc.cc [main-o] [] bin2
+                     (lambda ()
+                       (run-process [tc.cc "-o" bin2 main-o] coprocess: void stdout-redirection: #f)))
+                    => 'built)
+             (check (run-process [bin2]) => "self-healed-ok")
+             (check (> (pgetq heals: (cas-stats store)) heals-0) => #t)
+             ;; 4. Next build hits the repaired healthy CAS entry!
+             (check (cas-driver-link-executable!
+                     tc.cc [main-o] [] bin3
+                     (lambda () (error "must hit repaired CAS!")))
+                    => 'hit)
+             (check (run-process [bin3]) => "self-healed-ok"))))))
+
+    (test-case "GERBIL_CAS=refresh write-through drift detection and repair"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((akey     (cas-sha256-hex-string "drift-test-action-key"))
+                (old-bv   (string->utf8 "stale-drifted-artifact-bytes-012345678901234567890123456789"))
+                (fresh-bv (string->utf8 "fresh-healthy-artifact-bytes-012345678901234567890123456789"))
+                (drifts-0 (pgetq drifts: (cas-stats store))))
+           (cas-publish-manifest! store akey [(cons "out.bin" old-bv)] meta: [kind: 'test])
+           ;; Publish fresh output with detect-drift?: #t (as used under GERBIL_CAS=refresh).
+           (cas-publish-manifest! store akey [(cons "out.bin" fresh-bv)]
+                                  meta: [kind: 'test] detect-drift?: #t)
+           (check (> (pgetq drifts: (cas-stats store)) drifts-0) => #t)
+           ;; Subsequent lookup returns repaired fresh artifact bytes!
+           (let (m (cas-lookup-manifest store akey))
+             (check (CasManifest? m) => #t)
+             (check (equal? (cas-entry-bytes store (car (CasManifest-outputs m))) fresh-bv) => #t))
+           ;; Verify GERBIL_CAS=refresh env mode detection + receipt format.
+           (let (old-mode (getenv "GERBIL_CAS" #f))
+             (unwind-protect
+               (begin
+                 (setenv "GERBIL_CAS" "refresh")
+                 (check (cas-mode) => 'refresh)
+                 (check (cas-refresh-mode?) => #t)
+                 (check (string-prefix? "[cas mode=refresh]" (cas-format-receipt store)) => #t))
+               (if old-mode (setenv "GERBIL_CAS" old-mode) (setenv "GERBIL_CAS"))))))))
+
+    (test-case "External .a/.dylib library hashing and GERBIL_CAS_ENV_KEYS invalidation"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((wdir   (path-expand "extlib-test" root))
+                (libdir (path-expand "extlib" wdir))
+                (lib-c  (path-expand "extmath.c" wdir))
+                (lib-o  (path-expand "extmath.o" wdir))
+                (lib-a  (path-expand "libextmath.a" libdir))
+                (main-c (path-expand "main.c" wdir))
+                (main-o (path-expand "main.o" wdir))
+                (bin1   (path-expand "b1/app" wdir))
+                (bin2   (path-expand "b2/app" wdir))
+                (bin3   (path-expand "b3/app" wdir))
+                (tc     (cas-current-toolchain))
+                (largs  [(string-append "-L" libdir) "-lextmath"]))
+           (create-directory* libdir)
+           (create-directory* (path-directory bin1))
+           (create-directory* (path-directory bin2))
+           (create-directory* (path-directory bin3))
+           (write-file-string lib-c "int ext_val(void) { return 11; }\n")
+           (write-file-string main-c
+             "#include <stdio.h>\nint ext_val(void);\nint main(void){ printf(\"%d\", ext_val()); return 0; }\n")
+           (run-process [tc.cc "-c" "-o" lib-o lib-c] coprocess: void stdout-redirection: #f)
+           (run-process ["ar" "rcs" lib-a lib-o] coprocess: void stdout-redirection: #f)
+           (run-process [tc.cc "-c" "-o" main-o main-c] coprocess: void stdout-redirection: #f)
+           ;; Verify external lib resolver finds & hashes `libextmath.a`.
+           (let (digs1 (cas-resolve-external-lib-digests store largs))
+             (check (= (length digs1) 1) => #t)
+             (check (cas-driver-link-executable!
+                     tc.cc [main-o] largs bin1
+                     (lambda ()
+                       (run-process [tc.cc "-o" bin1 main-o largs ...]
+                                    coprocess: void stdout-redirection: #f)))
+                    => 'built)
+             (check (run-process [bin1]) => "11")
+             (check (cas-driver-link-executable!
+                     tc.cc [main-o] largs bin2
+                     (lambda () (error "must hit when libextmath.a unchanged")))
+                    => 'hit)
+             ;; Rebuild external `libextmath.a` in-place at the SAME path returning 99!
+             (write-file-string lib-c "int ext_val(void) { return 99; }\n")
+             (run-process [tc.cc "-c" "-o" lib-o lib-c] coprocess: void stdout-redirection: #f)
+             (delete-file lib-a)
+             (run-process ["ar" "rcs" lib-a lib-o] coprocess: void stdout-redirection: #f)
+             (let (digs2 (cas-resolve-external-lib-digests store largs))
+               (check (not (equal? digs1 digs2)) => #t))
+             (check (cas-driver-link-executable!
+                     tc.cc [main-o] largs bin3
+                     (lambda ()
+                       (run-process [tc.cc "-o" bin3 main-o largs ...]
+                                    coprocess: void stdout-redirection: #f)))
+                    => 'built)
+             (check (run-process [bin3]) => "99"))
+           ;; Verify `GERBIL_CAS_ENV_KEYS` invalidates toolchain ABI key.
+           (let ((old-keys (getenv "GERBIL_CAS_ENV_KEYS" #f))
+                 (old-val  (getenv "CAS_TEST_CUSTOM_KEY" #f)))
+             (unwind-protect
+               (begin
+                 (setenv "GERBIL_CAS_ENV_KEYS" "CAS_TEST_CUSTOM_KEY")
+                 (setenv "CAS_TEST_CUSTOM_KEY" "alpha")
+                 (let (abi1 (CasToolchain-abi-key (cas-current-toolchain)))
+                   (setenv "CAS_TEST_CUSTOM_KEY" "beta")
+                   (let (abi2 (CasToolchain-abi-key (cas-current-toolchain)))
+                     (check (not (string=? abi1 abi2)) => #t))))
+               (if old-keys (setenv "GERBIL_CAS_ENV_KEYS" old-keys) (setenv "GERBIL_CAS_ENV_KEYS"))
+               (if old-val  (setenv "CAS_TEST_CUSTOM_KEY" old-val)  (setenv "CAS_TEST_CUSTOM_KEY"))
+               (cas-reset-toolchain-cache!)))))))
+
+    (test-case "Glob/directory extra inputs and binary .ssib/.ssxi.ssb tracking"
+      (with-isolated-cas
+       (lambda (root store)
+         (let* ((src   (path-expand "glob-src" root))
+                (lib   (path-expand "glob-lib" root))
+                (docs  (path-expand "docs/sub" src))
+                (rt1   (path-expand "runtime/cpu" src))
+                (rt2   (path-expand "runtime/gpu" src))
+                (m-ss  (path-expand "mod.ss" src))
+                (org1  (path-expand "contract.org" docs))
+                (if1   (path-expand "interface.ss" rt1))
+                (if2   (path-expand "interface.ss" rt2))
+                (globs '("docs/**/*.org" "runtime/*/interface.ss")))
+           (for-each create-directory* [src lib docs rt1 rt2])
+           (write-file-string m-ss "(export x)\n(def x 1)\n")
+           (write-file-string org1 "* Contract A\n")
+           (write-file-string if1 "(export cpu-if)\n")
+           ;; Verify expected relpaths include binary expander artifacts (.ssib/.ssxi.ss/.ssxi.ssb).
+           (let (rels (expected-module-relpaths-from-stage0 'pkg/mod lib '() '()))
+             (check (and (member "pkg/mod.ssib" rels) #t) => #t)
+             (check (and (member "pkg/mod.ssxi.ss" rels) #t) => #t)
+             (check (and (member "pkg/mod.ssxi.ssb" rels) #t) => #t))
+           ;; Stage-0 key MUST change when a matched glob file is edited OR a new file matches!
+           (let ((k1 (cadr (cas-make-stage0-try-hit! "pkg" 'pkg/mod m-ss src lib [] '() globs '()))))
+             (check (string? k1) => #t)
+             ;; Editing matched `docs/sub/contract.org` invalidates key.
+             (write-file-string org1 "* Contract edited\n")
+             (let ((k2 (cadr (cas-make-stage0-try-hit! "pkg" 'pkg/mod m-ss src lib [] '() globs '()))))
+               (check (not (string=? k1 k2)) => #t)
+               ;; Adding new matched `runtime/gpu/interface.ss` invalidates key again!
+               (write-file-string if2 "(export gpu-if)\n")
+               (let ((k3 (cadr (cas-make-stage0-try-hit! "pkg" 'pkg/mod m-ss src lib [] '() globs '()))))
+                 (check (not (string=? k2 k3)) => #t)))))))))))
