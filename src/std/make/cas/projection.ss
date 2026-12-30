@@ -372,7 +372,8 @@
   (let-values (((src-dig nh?) (cas-source-file-info srcpath store)))
     (if (or (not (string? src-dig)) nh?)
       #f
-      (let ((rel-src    (or (relativize-under srcpath srcdir)
+      (let ((tc-epoch   (cas-toolchain-epoch (cas-store-root store) tc.abi-key))
+            (rel-src    (or (relativize-under srcpath srcdir)
                             (path-strip-directory srcpath)))
             (iface-digs (resolve-import-interface-digests store import-ids libdir search-paths))
             (extra-digs (digest-extra-inputs store srcdir extra-inputs)))
@@ -383,6 +384,7 @@
                (lambda (p)
                  (write (list 'gerbil-stage0-v2
                               tc.abi-key
+                              tc-epoch
                               pkg-prefix
                               mod-id
                               rel-src
@@ -545,24 +547,31 @@
   (let ((outer (make-hash-table))
         (pf    (projection-file-path libdir)))
     (when (file-exists? pf)
-      (with-catch void
-        (lambda ()
-          (let (d (call-with-input-file pf read))
-            (when (and (pair? d) (eq? (car d) +cas-projection-magic+) (list? (cadr d)))
-              (for-each
-                (lambda (pkg-row)
-                  (when (and (pair? pkg-row) (string? (car pkg-row)) (list? (cadr pkg-row)))
-                    (let (mtbl (make-hash-table-eq))
-                      (for-each
-                        (lambda (mrow)
-                          (cond
-                           ((and (list? mrow) (fx= (length mrow) 4) (symbol? (car mrow)))
-                            (hash-put! mtbl (car mrow) [(cadr mrow) (caddr mrow) (cadddr mrow)]))
-                           ((and (list? mrow) (fx= (length mrow) 3) (symbol? (car mrow)))
-                            (hash-put! mtbl (car mrow) [(cadr mrow) "" (caddr mrow)]))))
-                        (cadr pkg-row))
-                      (hash-put! outer (car pkg-row) mtbl))))
-                (cadr d)))))))
+      (let (ok?
+            (with-catch
+             (lambda (_) #f)
+             (lambda ()
+               (let (d (call-with-input-file pf read))
+                 (and (pair? d) (eq? (car d) +cas-projection-magic+) (list? (cadr d))
+                      (begin
+                        (for-each
+                          (lambda (pkg-row)
+                            (when (and (pair? pkg-row) (string? (car pkg-row)) (list? (cadr pkg-row)))
+                              (let (mtbl (make-hash-table-eq))
+                                (for-each
+                                  (lambda (mrow)
+                                    (cond
+                                     ((and (list? mrow) (fx= (length mrow) 4) (symbol? (car mrow)))
+                                      (hash-put! mtbl (car mrow) [(cadr mrow) (caddr mrow) (cadddr mrow)]))
+                                     ((and (list? mrow) (fx= (length mrow) 3) (symbol? (car mrow)))
+                                      (hash-put! mtbl (car mrow) [(cadr mrow) "" (caddr mrow)]))))
+                                  (cadr pkg-row))
+                                (hash-put! outer (car pkg-row) mtbl))))
+                          (cadr d))
+                        #t))))))
+        (unless ok?
+          ;; L3 local workspace self-heal: atomically quarantine corrupt projection ledger
+          (cas-quarantine-workspace-scope! pf))))
     outer))
 
 (def (write-projection-table-atomic! (libdir : :string) (outer : HashTable))
