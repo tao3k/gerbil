@@ -14,8 +14,7 @@
         :std/os/device
         :std/os/flock
         :std/string/misc
-        :std/string/path
-        :std/sync/mutex-guard)
+        :std/string/path)
 (export
   CasToolchain CasToolchain?
   CasToolchain-abi-key
@@ -134,13 +133,27 @@
                 (loop (fx1+ i) (cons ch cur) acc #f))))))
         List)))
 
+(def (first-output-line (raw : :string))
+  => (Maybe :string)
+  (let* ((nl   (string-index raw #\newline))
+         (line (if nl (substring raw 0 nl) raw))
+         (len  (string-length line))
+         (clean (if (and (fx> len 0) (char=? (string-ref line (fx1- len)) #\return))
+                  (substring line 0 (fx1- len))
+                  line)))
+    (and (not (string-empty? clean)) clean)))
+
 (def (run-first-line (cmd : List))
   => (Maybe :string)
   (:- (with-catch
        (lambda (_) #f)
        (lambda ()
-         (let (line (run-process cmd stderr-redirection: #t coprocess: read-line))
-           (and (string? line) (not (string-empty? line)) line))))
+         (let (out (run-process cmd
+                                stdin-redirection: #f
+                                stdout-redirection: #t
+                                stderr-redirection: #t
+                                coprocess: read-all-as-string))
+           (and (string? out) (first-output-line out)))))
       (Maybe :string)))
 
 (def (query-gambuild (gambuild-path : :string)
@@ -156,9 +169,11 @@
                               (string-append "GAMBITDIR_INCLUDE=" (path-expand "include" gambit-home))
                               (string-append "GAMBITDIR_LIB=" (path-expand "lib" gambit-home))
                               gambuild-path key]
+                             stdin-redirection: #f
+                             stdout-redirection: #t
                              stderr-redirection: #f
-                             coprocess: read-line))
-                    (and (string? out) out)))))
+                             coprocess: read-all-as-string))
+                    (and (string? out) (first-output-line out))))))
           "")
       :string))
 
@@ -414,14 +429,16 @@
          shard-ld-r shard-localize prefix-map-supported?)))))
 
 (def +cached-toolchain-mx+ (make-mutex 'cas-toolchain))
+(def +pch-build-mx+        (make-mutex 'cas-pch-build))
 (def +cached-toolchain-sig+ #f)
 (def +cached-toolchain+ #f)
 
 (def (cas-reset-toolchain-cache!)
   => :void
-  (with-deferred-mutex +cached-toolchain-mx+
-    (set! +cached-toolchain-sig+ #f)
-    (set! +cached-toolchain+ #f))
+  (with-lock +cached-toolchain-mx+
+    (lambda ()
+      (set! +cached-toolchain-sig+ #f)
+      (set! +cached-toolchain+ #f)))
   (void))
 
 (def (cas-current-toolchain)
@@ -431,13 +448,14 @@
                       (getenv "GERBIL_GCC" #f)
                       (getenv "CC" #f)
                       (map (lambda (k) (getenv k #f)) +toolchain-env-keys+)))
-    (:- (with-deferred-mutex +cached-toolchain-mx+
-          (if (and +cached-toolchain+ (equal? env-sig +cached-toolchain-sig+))
-            +cached-toolchain+
-            (let (tc (cas-detect-toolchain))
-              (set! +cached-toolchain-sig+ env-sig)
-              (set! +cached-toolchain+ tc)
-              tc)))
+    (:- (with-lock +cached-toolchain-mx+
+          (lambda ()
+            (if (and +cached-toolchain+ (equal? env-sig +cached-toolchain-sig+))
+              +cached-toolchain+
+              (let (tc (cas-detect-toolchain))
+                (set! +cached-toolchain-sig+ env-sig)
+                (set! +cached-toolchain+ tc)
+                tc))))
         CasToolchain)))
 
 (def (cas-is-pch-override-flag? (flag : :string))
@@ -529,49 +547,53 @@
         [])
        (else
         (create-directory* pch-dir)
-        (:- (let (lock (open-output-file/lock (path-expand "pch.lock" pch-dir)))
-              (unwind-protect
-                (cond
-                 ((and (file-exists? target-path) (file-exists? hdr-path))
-                  (pch-args))
-                 ((file-exists? failed-path)
-                  [])
-                 (else
-                  (let* ((tmp-hdr (string-append hdr-path ".tmp"))
-                         (tmp-out (string-append target-path ".tmp"))
-                         (opt-flags (cas-track-opt-flags tc track))
-                         (dbg-flags (if dbg-g? ["-g"] []))
-                         (mode-flags (if (eq? mode 'dyn) tc.flags-dyn tc.flags-obj))
-                         (clean-mode-flags
-                          (filter (lambda (f)
-                                    (not (or (member f '("-bundle" "-shared" "-dynamiclib"))
-                                             (string-prefix? "-Wl," f))))
-                                  mode-flags))
-                         (defs (if (eq? mode 'dyn) tc.defs-dyn tc.defs-obj)))
-                    (write-file-string tmp-hdr "#define ___GAMBIT_PCH_BUILD\n#include \"gambit.h\"\n")
-                    (rename-file tmp-hdr hdr-path #t)
-                    (if (with-catch
-                         (lambda (_) #f)
-                         (lambda ()
-                           (run-process [tc.cc
-                                         opt-flags ...
-                                         dbg-flags ...
-                                         clean-mode-flags ...
-                                         defs ...
-                                         (string-append "-I" tc.gambit-incdir)
-                                         "-x" "c-header"
-                                         hdr-path
-                                         "-o" tmp-out]
-                                        stderr-redirection: #t
-                                        coprocess: void)
-                           #t))
-                      (begin
-                        (rename-file tmp-out target-path #t)
-                        (pch-args))
-                      (begin
-                        (when (file-exists? tmp-out)
-                          (with-catch void (lambda () (delete-file tmp-out))))
-                        (write-file-string failed-path "")
-                        [])))))
-                (device-close lock)))
+        (:- (with-lock +pch-build-mx+
+              (lambda ()
+                (let (lock (open-output-file/lock (path-expand "pch.lock" pch-dir)))
+                  (unwind-protect
+                    (cond
+                     ((and (file-exists? target-path) (file-exists? hdr-path))
+                      (pch-args))
+                     ((file-exists? failed-path)
+                      [])
+                     (else
+                      (let* ((tmp-hdr (string-append hdr-path ".tmp"))
+                             (tmp-out (string-append target-path ".tmp"))
+                             (opt-flags (cas-track-opt-flags tc track))
+                             (dbg-flags (if dbg-g? ["-g"] []))
+                             (mode-flags (if (eq? mode 'dyn) tc.flags-dyn tc.flags-obj))
+                             (clean-mode-flags
+                              (filter (lambda (f)
+                                        (not (or (member f '("-bundle" "-shared" "-dynamiclib"))
+                                                 (string-prefix? "-Wl," f))))
+                                      mode-flags))
+                             (defs (if (eq? mode 'dyn) tc.defs-dyn tc.defs-obj)))
+                        (write-file-string tmp-hdr "#define ___GAMBIT_PCH_BUILD\n#include \"gambit.h\"\n")
+                        (rename-file tmp-hdr hdr-path #t)
+                        (if (with-catch
+                             (lambda (_) #f)
+                             (lambda ()
+                               (run-process [tc.cc
+                                             opt-flags ...
+                                             dbg-flags ...
+                                             clean-mode-flags ...
+                                             defs ...
+                                             (string-append "-I" tc.gambit-incdir)
+                                             "-x" "c-header"
+                                             hdr-path
+                                             "-o" tmp-out]
+                                            stdin-redirection: #f
+                                            stdout-redirection: #t
+                                            stderr-redirection: #t
+                                            coprocess: read-all-as-string)
+                               #t))
+                          (begin
+                            (rename-file tmp-out target-path #t)
+                            (pch-args))
+                          (begin
+                            (when (file-exists? tmp-out)
+                              (with-catch void (lambda () (delete-file tmp-out))))
+                            (write-file-string failed-path "")
+                            [])))))
+                    (device-close lock)))))
             List))))))
