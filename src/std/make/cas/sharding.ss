@@ -815,7 +815,29 @@
                  (direct-mir?    (and (not ffi?)
                                       (let (dm (getenv "GAMBIT_DIRECT_MIR" #f))
                                         (and dm (member dm '("1" "dyn")) #t))))
+                 (gambit-dyn-pch?
+                  (and tc.two-stage-pch?
+                       (not (getenv "CC" #f))
+                       (not (getenv "GERBIL_GCC" #f))
+                       (let (dbg-g? (and (member "-g" cc-opts) #t))
+                         (or (and (eq? tc.pch-mode 'include-pch)
+                                  (file-exists? (path-expand (if dbg-g? "gambit-dyn-g.h.pch" "gambit-dyn.h.pch")
+                                                             tc.gambit-incdir)))
+                             (and (eq? tc.pch-mode 'include-gch)
+                                  (file-exists? (path-expand (if dbg-g? "gambit-dyn-g-pch.h.gch" "gambit-dyn-pch.h.gch")
+                                                             tc.gambit-incdir)))))))
+                 (gsc-fast-dyn?  (and gambit-dyn-pch?
+                                      (not ffi?)
+                                      (eq? track 'prod)
+                                      (not tc.pure-shard-cc)
+                                      (not tc.pure-shard-cflags)
+                                      (null? ld-prelude)
+                                      (null? ld-opts)
+                                      (or (null? cc-opts) (equal? cc-opts '("-g")))
+                                      (not (gsc-opts-have-pkg-config? compile-opts))
+                                      (not (member "-host-shard-weight" compile-opts))))
                  (can-direct?    (and (not direct-mir?)
+                                      (not gsc-fast-dyn?)
                                       (not (gsc-opts-have-pkg-config? compile-opts))
                                       (not (string-empty? tc.cc))
                                       (pair? tc.flags-dyn)))
@@ -867,20 +889,23 @@
                                      "-o" tmp-o1
                                      compile-opts ...
                                      tmp-c]))
-                          (run-process [tc.cc
-                                        (cas-track-opt-flags tc track) ...
-                                        tc.flags-dyn ...
-                                        tc.defs-dyn ...
-                                        meta-ldp ...
-                                        ld-prelude ...
-                                        "-o" tmp-o1
-                                        objs ...
-                                        meta-ld ...
-                                        ld-opts ...]
-                                       stdin-redirection: #f
-                                       stdout-redirection: #f
-                                       stderr-redirection: #f
-                                       coprocess: void))
+                          (let (lto-cache (cas-thinlto-cache-flags tc (cas-store-root store)
+                                                                   (append meta-ldp ld-prelude meta-ld ld-opts)))
+                            (run-process [tc.cc
+                                          (cas-track-opt-flags tc track) ...
+                                          tc.flags-dyn ...
+                                          tc.defs-dyn ...
+                                          meta-ldp ...
+                                          ld-prelude ...
+                                          lto-cache ...
+                                          "-o" tmp-o1
+                                          objs ...
+                                          meta-ld ...
+                                          ld-opts ...]
+                                         stdin-redirection: #f
+                                         stdout-redirection: #f
+                                         stderr-redirection: #f
+                                         coprocess: void)))
                         (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
                               (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
                                           (and (string? post-dig) (string=? scm-dig post-dig)))))
@@ -897,16 +922,29 @@
                                  [(cons o1-name tmp-o1)]
                                  [kind: 'dyn-ffi-o1 stem: stem shards: (length objs)]
                                  lease
-                                 detect-drift?: refresh?)))))
+                                 detect-drift?: refresh?)))
+                            (cas-reset-toolchain-faults! store tc.abi-key)))
                         (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
                         'shard-built))
+                    ;; Fast single-pass delegation to Gambit's zero-fork direct-exec + prebuilt
+                    ;; dyn two-phase PCH (or Direct-MIR #!GMIRB when GAMBIT_DIRECT_MIR=1).
+                    ;; Avoids injecting `-ffile-prefix-map` on non-debug builds so Gambit's
+                    ;; direct compiler exec fast path stays engaged without spawning `/bin/sh`.
                     (let* ((tmp-o1      (path-expand o1-name work-dir))
                            (depfile     (and ffi? (path-expand (string-append stem ".d") work-dir)))
-                           (reloc       (cas-relocation-cc-flags tc srcdir: srcdir libdir: libdir))
+                           (need-reloc? (or ffi? (and (member "-g" cc-opts) #t)))
+                           (reloc       (if need-reloc?
+                                          (cas-relocation-cc-flags tc srcdir: srcdir libdir: libdir)
+                                          []))
                            (injected-cc (append reloc (if depfile ["-MD" "-MF" depfile] [])))
-                           (eff-opts    (if (pair? injected-cc)
-                                          (cons* "-cc-options" (string-join injected-cc " ") compile-opts)
-                                          compile-opts))
+                           (lto-cache   (cas-thinlto-cache-flags tc (cas-store-root store)
+                                                                 (append ld-prelude ld-opts)))
+                           (eff-opts    (let* ((o1 (if (pair? injected-cc)
+                                                     (cons* "-cc-options" (string-join injected-cc " ") compile-opts)
+                                                     compile-opts)))
+                                          (if (pair? lto-cache)
+                                            (cons* "-ld-options" (string-join lto-cache " ") o1)
+                                            o1)))
                            (runner      (or fallback-run
                                             (lambda (prog args)
                                               (run-process [prog args ...]
@@ -939,9 +977,10 @@
                                  [(cons o1-name tmp-o1)]
                                  [kind: 'dyn-ffi-o1 stem: stem]
                                  lease
-                                 detect-drift?: refresh?))))))
+                                 detect-drift?: refresh?))))
+                          (cas-reset-toolchain-faults! store tc.abi-key)))
                       (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
-                      'fallback-built))
+                      (if (or direct-mir? gsc-fast-dyn?) 'gsc-fast-built 'fallback-built)))
                   (when (file-exists? work-dir)
                     (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))
                 :symbol)))))))
