@@ -57,6 +57,7 @@
   cas-quarantine-workspace-scope!
   cas-record-toolchain-fault!
   cas-reset-toolchain-faults!
+  cas-quarantine-grace-seconds
   cas-purge-quarantine!
   cas-put-bytes!
   cas-put-file!
@@ -774,10 +775,22 @@ END-C
         (and (cas-valid-hex-key? k) k)))
      (else #f))))
 
+;; Resolve quarantine grace window from GERBIL_CAS_QUARANTINE_GRACE_SEC (seconds),
+;; falling back to +cas-default-quarantine-grace-sec+ when unset or invalid.
+(def (cas-quarantine-grace-seconds)
+  => :integer
+  (let (v (getenv "GERBIL_CAS_QUARANTINE_GRACE_SEC" #f))
+    (if (and v (not (string-empty? v)))
+      (let (n (string->number v))
+        (if (and (exact-integer? n) (>= n 0))
+          n
+          +cas-default-quarantine-grace-sec+))
+      +cas-default-quarantine-grace-sec+)))
+
 ;; Deferred Lease-Aware Quarantine Purge: physically deletes quarantined entries
 ;; ONLY after `grace-seconds` have elapsed AND no live OS PID lease pins the entry.
 (def (cas-purge-quarantine! (store : CasStore)
-                            grace-seconds: (grace-seconds : :integer := +cas-default-quarantine-grace-sec+))
+                            grace-seconds: (grace-seconds : :integer := (cas-quarantine-grace-seconds)))
   => :fixnum
   (if (not (file-exists? store.quarantine-dir))
     0
