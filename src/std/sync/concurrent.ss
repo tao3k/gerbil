@@ -12,6 +12,8 @@
 
 (import :std/error
         ./atomic)
+(extern namespace: #f
+  ##vector-ref-acquire)
 (export
   LFStackOf
   LFStack
@@ -124,13 +126,16 @@
 ;;;============================================================================
 ;;; 2. LFQueueOf / LFQueue — 128B-Padded Segmented Lock-Free MPMC FIFO Queue
 ;;;
-;;; Each segment holds %LFQ-SEG-CAP one-shot AtomicBox slots initialized to an
-;;; unforgeable sentinel `%LFQ-EMPTY`. Producers reserve a slot via wait-free
-;;; `atomic-fxbox+/fetch!` on `seg.tail` and publish via a single release store.
-;;; Consumers observe non-sentinel slots via acquire load, claim with CAS on
-;;; `seg.head`, and clear the slot immediately to release GC references.
+;;; Each segment holds a flat vector of %LFQ-SEG-CAP one-shot slots initialized
+;;; to an unforgeable sentinel `%LFQ-EMPTY` (eliminating per-slot AtomicBox
+;;; indirection and allocation). Producers reserve a unique slot via wait-free
+;;; `atomic-fxbox+/fetch!` on `seg.tail` and publish via inline `##vector-cas!`
+;;; (release-ordered with Generational Immix card-marking and Yuasa SATB write
+;;; barriers). Consumers observe non-sentinel slots via `##vector-ref-acquire`,
+;;; claim with backed-off CAS on `seg.head`, and clear non-#f slots atomically
+;;; via `##vector-cas!` to release GC references without TSan data races.
 
-(def %LFQ-SEG-CAP 64)
+(def %LFQ-SEG-CAP 256)
 (def %LFQ-EMPTY (vector 'lfq-empty))
 
 (defstruct %LFQSeg
@@ -142,15 +147,10 @@
 
 (def (%make-lfq-seg)
   => %LFQSeg
-  (let ((slots (make-vector %LFQ-SEG-CAP #f)))
-    (let lp ((i 0))
-      (when (fx< i %LFQ-SEG-CAP)
-        (##vector-set! slots i (make-atomic-box %LFQ-EMPTY))
-        (lp (fx+ i 1))))
-    (%LFQSeg slots
-             (make-padded-atomic-fxbox 0)
-             (make-padded-atomic-fxbox 0)
-             (make-atomic-box #f))))
+  (%LFQSeg (make-vector %LFQ-SEG-CAP %LFQ-EMPTY)
+           (make-padded-atomic-fxbox 0)
+           (make-padded-atomic-fxbox 0)
+           (make-atomic-box #f)))
 
 (deftemplate {T} LFQueueOf
   (struct ()
@@ -175,18 +175,36 @@
   => LFQueue
   (LFQueue))
 
-(def (%lfq-advance-tail! (q :- LFQueueOf::template) (seg :- %LFQSeg))
+(def (%lfq-advance-tail! (q :- LFQueueOf::template) (seg :- %LFQSeg) (idx :- :fixnum))
   => %LFQSeg
+  ;; The unique producer with `idx == %LFQ-SEG-CAP` allocates immediately; overflow
+  ;; producers (`idx > %LFQ-SEG-CAP`) pause briefly for `seg.next` before falling
+  ;; back to speculative allocation, eliminating N-way allocation storms under
+  ;; MPMC contention while preserving strict lock-freedom.
   (let ((nxt (atomic-box-ref seg.next 'acquire)))
     (if nxt
       (begin
         (atomic-box-compare-and-swap! q.tail seg nxt 'release)
         (:- nxt %LFQSeg))
-      (let* ((cand (%make-lfq-seg))
-             (prev (atomic-box-compare-and-swap! seg.next #f cand 'acquire-release))
-             (winner (if prev prev cand)))
-        (atomic-box-compare-and-swap! q.tail seg winner 'release)
-        (:- winner %LFQSeg)))))
+      (let ((nxt (if (fx> idx %LFQ-SEG-CAP)
+                   (let wait ((k 0))
+                     (let ((n (atomic-box-ref seg.next 'acquire)))
+                       (cond
+                        (n n)
+                        ((fx< k 32)
+                         (atomic-pause!)
+                         (wait (fx+ k 1)))
+                        (else #f))))
+                   #f)))
+        (if nxt
+          (begin
+            (atomic-box-compare-and-swap! q.tail seg nxt 'release)
+            (:- nxt %LFQSeg))
+          (let* ((cand (%make-lfq-seg))
+                 (prev (atomic-box-compare-and-swap! seg.next #f cand 'acquire-release))
+                 (winner (if prev prev cand)))
+            (atomic-box-compare-and-swap! q.tail seg winner 'release)
+            (:- winner %LFQSeg)))))))
 
 (def {T} (lf-queue-enqueue! (q : (LFQueueOf T)) (val : T))
   => :void
@@ -194,14 +212,16 @@
     (let* ((seg (:- (atomic-box-ref q.tail 'acquire) %LFQSeg))
            (idx (atomic-fxbox+/fetch! seg.tail 1 'relaxed)))
       (if (fx< idx %LFQ-SEG-CAP)
-        (let ((slot (:- (##vector-ref seg.slots idx) AtomicBox)))
-          (atomic-box-set! slot val 'release))
         (begin
-          (%lfq-advance-tail! q seg)
+          ;; Unique slot ownership guarantees seg.slots[idx] is %LFQ-EMPTY.
+          (##vector-cas! seg.slots idx val %LFQ-EMPTY)
+          (void))
+        (begin
+          (%lfq-advance-tail! q seg idx)
           (loop))))))
 
 (def (%lfq-try-dequeue! (q :- LFQueueOf::template) default)
-  (let loop ((spins 0))
+  (let loop ((spins 0) (delay 1))
     (let* ((seg (:- (atomic-box-ref q.head 'acquire) %LFQSeg))
            (h (atomic-fxbox-ref seg.head 'relaxed)))
       (cond
@@ -210,21 +230,20 @@
           (if nxt
             (begin
               (atomic-box-compare-and-swap! q.head seg nxt 'release)
-              (loop 0))
+              (loop 0 1))
             default)))
        (else
-        (let* ((slot (:- (##vector-ref seg.slots h) AtomicBox))
-               (val (atomic-box-ref slot 'acquire)))
+        (let* ((slots seg.slots)
+               (val (##vector-ref-acquire slots h)))
           (if (not (eq? val %LFQ-EMPTY))
             (let ((prev (atomic-fxbox-compare-and-swap! seg.head h (fx+ h 1) 'relaxed)))
               (if (fx= prev h)
                 (begin
-                  ;; Clear popped slot immediately so GC can collect val.
-                  (atomic-box-set! slot #f 'relaxed)
+                  ;; Clear popped slot atomically (preserving SATB barrier & TSan safety).
+                  (unless (eq? val #f)
+                    (##vector-cas! slots h #f val))
                   val)
-                (begin
-                  (atomic-pause!)
-                  (loop 0))))
+                (loop 0 (%lf-backoff! delay))))
             ;; Slot reserved by an in-flight producer or queue genuinely empty?
             (let ((t (atomic-fxbox-ref seg.tail 'acquire)))
               (if (fx>= h t)
@@ -233,7 +252,7 @@
                   (if (fx< spins 64)
                     (atomic-pause!)
                     (##thread-yield!))
-                  (loop (fx+ spins 1))))))))))))
+                  (loop (fx+ spins 1) 1)))))))))))
 
 (def* {T D} lf-queue-try-dequeue!
   (((q : (LFQueueOf T)))
