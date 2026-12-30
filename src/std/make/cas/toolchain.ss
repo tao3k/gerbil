@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; Typed Gerbil v0.19.1 Polyglot Native Toolchain Introspection:
+;;; Typed Polyglot Native Toolchain Introspection:
 ;;;   - LLVM Clang (`.pch`), GCC 16+ (`.gch`), `c2mir`, `TPDE-LLVM`
 ;;;   - Multi-Track Flags (`preserve_none` 9-reg ABI vs Single-Pass C11)
 ;;;   - CAS-Managed Two-Stage Precompiled Headers (`'obj` & `'dyn`)
@@ -49,6 +49,7 @@
   cas-detect-toolchain
   cas-current-toolchain
   cas-reset-toolchain-cache!
+  cas-env-fingerprint
   cas-is-pch-override-flag?
   cas-ensure-two-stage-pch!
   cas-track-opt-flags
@@ -304,11 +305,41 @@
 
 (def +toolchain-env-keys+
   '("GERBIL_BUILD_RELEASE" "GERBIL_BUILD_OPTIMIZED" "GERBIL_BUILD_DEBUG"
-    "GERBIL_BUILD_NO_FAST_CALL" "GERBIL_CAS_TRACK"
-    "CFLAGS" "CPPFLAGS" "LDFLAGS" "CPATH" "C_INCLUDE_PATH"
-    "LIBRARY_PATH" "SDKROOT" "MACOSX_DEPLOYMENT_TARGET"
+    "GERBIL_BUILD_NO_FAST_CALL" "GERBIL_CAS_TRACK" "GERBIL_LOADPATH"
+    "CFLAGS" "CPPFLAGS" "LDFLAGS" "CPATH" "C_INCLUDE_PATH" "CPLUS_INCLUDE_PATH"
+    "LIBRARY_PATH" "LD_LIBRARY_PATH" "DYLD_LIBRARY_PATH" "DYLD_FALLBACK_LIBRARY_PATH"
+    "SDKROOT" "MACOSX_DEPLOYMENT_TARGET"
     "PKG_CONFIG_PATH" "PKG_CONFIG_LIBDIR"
     "GAMBUILD_PURE_SHARD_CC" "GAMBUILD_PURE_SHARD_CFLAGS"))
+
+(def (split-env-key-list (raw :? :string))
+  => List
+  (if (or (not raw) (string-empty? raw))
+    '()
+    (let* ((parts (apply append (map (cut string-split <> #\,) (string-split raw #\:))))
+           (clean (filter (lambda (s) (not (string-empty? s)))
+                          (map string-trim parts))))
+      (list-sort string<?
+                 (let lp ((xs clean :- List) (acc '() :- List))
+                   (if (null? xs)
+                     acc
+                     (if (member (car xs) acc)
+                       (lp (cdr xs) acc)
+                       (lp (cdr xs) (cons (car xs) acc)))))))))
+
+(def (cas-env-fingerprint (extra-keys : List := '()))
+  => List
+  (let* ((declared (split-env-key-list (getenv "GERBIL_CAS_ENV_KEYS" #f)))
+         (all-keys (list-sort string<?
+                              (let lp ((xs (append +toolchain-env-keys+ declared extra-keys) :- List)
+                                       (acc '() :- List))
+                                (if (null? xs)
+                                  acc
+                                  (let (k (: (car xs) :string))
+                                    (if (member k acc)
+                                      (lp (cdr xs) acc)
+                                      (lp (cdr xs) (cons k acc)))))))))
+    (map (lambda (k) (cons k (getenv k #f))) all-keys)))
 
 (def (cas-detect-toolchain (gsc-override :? :string := #f)
                            (cc-override  :? :string := #f))
@@ -402,7 +433,7 @@
              (hdr-dig (digest-header-tree gambit-incdir))
              (core-ssi-dig (or (cas-sha256-hex-file (path-expand "gerbil/core.ssi" gambit-libdir)) "no-core-ssi"))
              (builtin-ssxi-dig (or (cas-sha256-hex-file (path-expand "gerbil/builtin.ssxi" gambit-libdir)) "no-builtin-ssxi"))
-             (env-pairs (map (lambda (k) (cons k (getenv k #f))) +toolchain-env-keys+))
+             (env-pairs (cas-env-fingerprint))
              (abi-key
               (cas-sha256-hex-string
                (call-with-output-string
@@ -447,7 +478,8 @@
                       (getenv "GERBIL_GSC" #f)
                       (getenv "GERBIL_GCC" #f)
                       (getenv "CC" #f)
-                      (map (lambda (k) (getenv k #f)) +toolchain-env-keys+)))
+                      (getenv "GERBIL_CAS_ENV_KEYS" #f)
+                      (cas-env-fingerprint)))
     (:- (with-lock +cached-toolchain-mx+
           (lambda ()
             (if (and +cached-toolchain+ (equal? env-sig +cached-toolchain-sig+))
