@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; Typed Gerbil v0.19.1 Relocatable Stage-0 Frontend CAS (with `.ssi`/`.ssxi`
+;;; Typed Relocatable Stage-0 Frontend CAS (with `.ssi`/`.ssxi`
 ;;; Semantic Early Cutoff) and Declarative Incremental Workspace Projection
 ;;; Reconciler (`lib/.make/cas-projection.sexp`) for Zero-`gerbil clean` Workflows.
 
@@ -100,16 +100,17 @@
          (phi1-scm (string-append base-no-ext "~1.scm"))
          (phi2-o1  (string-append base-no-ext "~2.o1"))
          (phi2-scm (string-append base-no-ext "~2.scm"))
+         (ssib     (string-append base-no-ext ".ssib"))
+         (ssxi-ssb (string-append base-no-ext ".ssxi.ssb"))
          (d1       (cond ((file-exists? phi1-o1)  (cas-file-sha256-memo phi1-o1 store))
                          ((file-exists? phi1-scm) (cas-file-sha256-memo phi1-scm store))
                          (else #f)))
          (d2       (cond ((file-exists? phi2-o1)  (cas-file-sha256-memo phi2-o1 store))
                          ((file-exists? phi2-scm) (cas-file-sha256-memo phi2-scm store))
                          (else #f)))
-         (phi-list (cond ((and d1 d2) [d1 d2])
-                         (d1 [d1])
-                         (d2 [d2])
-                         (else '())))
+         (db1      (and (file-exists? ssib)     (cas-file-sha256-memo ssib store)))
+         (db2      (and (file-exists? ssxi-ssb) (cas-file-sha256-memo ssxi-ssb store)))
+         (phi-list (filter (lambda (x) x) [d1 d2 db1 db2]))
          (has-for-syntax?
           (and (pair? phi-list)
                (with-catch
@@ -248,20 +249,112 @@
                         (find-root (cdr rs)))))))))))
         (Maybe List))))
 
+(def (glob-pattern-string? (s : :string))
+  => :boolean
+  (:- (or (string-index s #\*) (string-index s #\?)) :boolean))
+
+(def (glob-segment-match? (pat : :string) (str : :string))
+  => :boolean
+  (let ((plen (string-length pat))
+        (slen (string-length str)))
+    (:- (let lp ((pi 0 :- :fixnum) (si 0 :- :fixnum))
+          (cond
+           ((and (fx= pi plen) (fx= si slen)) #t)
+           ((fx= pi plen) #f)
+           ((char=? (string-ref pat pi) #\*)
+            (or (lp (fx1+ pi) si)
+                (and (fx< si slen) (lp pi (fx1+ si)))))
+           ((and (fx< si slen)
+                 (or (char=? (string-ref pat pi) #\?)
+                     (char=? (string-ref pat pi) (string-ref str si))))
+            (lp (fx1+ pi) (fx1+ si)))
+           (else #f)))
+        :boolean)))
+
+(def (glob-path-match? (pat-segs : List) (path-segs : List))
+  => :boolean
+  (match [pat-segs path-segs]
+    ([[] []] #t)
+    ([["**" . ps] _]
+     (or (glob-path-match? ps path-segs)
+         (and (pair? path-segs) (glob-path-match? pat-segs (cdr path-segs)))))
+    ([[p . ps] [s . ss]]
+     (and (glob-segment-match? (: p :string) (: s :string))
+          (glob-path-match? ps ss)))
+    (else #f)))
+
+(def (collect-regular-files-under (root : :string))
+  => List
+  (let (acc '())
+    (def (walk dir)
+      (when (and (file-exists? dir)
+                 (with-catch (lambda (_) #f)
+                   (lambda () (eq? (file-info-type (file-info dir #f)) 'directory))))
+        (for-each
+          (lambda (name)
+            (unless (string-prefix? "." name)
+              (let (full (path-expand name dir))
+                (with-catch void
+                  (lambda ()
+                    (let (t (file-info-type (file-info full #f)))
+                      (cond
+                       ((eq? t 'directory) (walk full))
+                       ((eq? t 'regular)   (set! acc (cons full acc))))))))))
+          (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))))
+    (walk root)
+    (list-sort string<? acc)))
+
 (def (digest-extra-inputs (store        : CasStore)
                           (srcdir       : :string)
                           (extra-inputs : List))
   => (Maybe List)
+  (def (add-entry acc key val)
+    (if (assoc key acc) acc (cons (cons key val) acc)))
+  (def (digest-rel-files files acc)
+    (let lp ((fs files :- List) (cur acc :- List))
+      (match fs
+        ([] cur)
+        ([[rel . full] . rest]
+         (if (assoc rel cur)
+           (lp rest cur)
+           (let (dig (cas-file-sha256-memo (: full :string) store))
+             (and dig (lp rest (cons (cons rel dig) cur)))))))))
   (:- (let lp ((xs extra-inputs :- List) (acc '() :- List))
-        (if (null? xs)
-          (list-sort (lambda (a b) (string<? (car a) (car b))) acc)
-          (let* ((raw  (: (car xs) :string))
-                 (full (path-expand raw srcdir))
-                 (rel  (or (relativize-under full srcdir) raw)))
-            (if (assoc rel acc)
-              (lp (cdr xs) acc)
-              (let (dig (cas-file-sha256-memo full store))
-                (and dig (lp (cdr xs) (cons (cons rel dig) acc))))))))
+        (match xs
+          ([] (list-sort (lambda (a b) (string<? (car a) (car b))) acc))
+          ([raw . rest]
+           (let (s (: raw :string))
+             (cond
+              ((glob-pattern-string? s)
+               (let* ((pat-segs (filter (lambda (seg) (not (string-empty? seg)))
+                                        (string-split s #\/)))
+                      (matched  (filter-map
+                                 (lambda (full)
+                                   (let (rel (relativize-under full srcdir))
+                                     (and rel
+                                          (glob-path-match? pat-segs (string-split rel #\/))
+                                          (cons rel full))))
+                                 (collect-regular-files-under srcdir)))
+                      (next     (digest-rel-files matched
+                                  (add-entry acc (string-append "glob:" s)
+                                             (number->string (length matched))))))
+                 (and next (lp rest next))))
+              (else
+               (let* ((full    (path-expand s srcdir))
+                      (is-dir? (and (file-exists? full)
+                                    (with-catch (lambda (_) #f)
+                                      (lambda () (eq? (file-info-type (file-info full #f)) 'directory))))))
+                 (if is-dir?
+                   (let* ((files   (map (lambda (fp) (cons (or (relativize-under fp srcdir) fp) fp))
+                                        (collect-regular-files-under full)))
+                          (dir-rel (or (relativize-under full srcdir) s))
+                          (next    (digest-rel-files files
+                                     (add-entry acc (string-append "dir:" dir-rel)
+                                                (number->string (length files))))))
+                     (and next (lp rest next)))
+                   (let* ((rel  (or (relativize-under full srcdir) s))
+                          (next (digest-rel-files [(cons rel full)] acc)))
+                     (and next (lp rest next)))))))))))
       (Maybe List)))
 
 (def (stage0-action-key (store        : CasStore)
@@ -311,53 +404,55 @@
                          (gxc-opts-sig : List)
                          lease: (lease :? CasLease := #f))
   (using (tc (cas-current-toolchain) :- CasToolchain)
-    (let* ((akey  (stage0-action-key store tc pkg-prefix mod-id srcpath srcdir libdir
-                                     search-paths import-ids extra-inputs gxc-opts-sig))
-           (found (and akey (cas-lookup-manifest store akey lease: lease))))
-      (if (not (and (CasManifest? found)
-                    (using (man found :- CasManifest)
-                      (fx>= (length man.outputs) 2))))
-        (begin
-          (atomic-fxbox-fetch-add! +stage0-misses-box+ 1 'relaxed)
-          (values #f akey #f))
+    (let* ((refresh? (cas-refresh-mode?))
+           (akey     (stage0-action-key store tc pkg-prefix mod-id srcpath srcdir libdir
+                                        search-paths import-ids extra-inputs gxc-opts-sig))
+           (found    (and (not refresh?) akey (cas-lookup-manifest store akey lease: lease))))
+      (def (miss! (evict? #f))
+        (when (and evict? akey)
+          (cas-evict-manifest! store akey))
+        (atomic-fxbox-fetch-add! +stage0-misses-box+ 1 'relaxed)
+        (values #f akey #f))
+      (def (decode-jobs jobs-entry)
+        (with-catch (lambda (_) #f)
+          (lambda ()
+            (match (call-with-input-string
+                    (utf8->string (cas-entry-bytes store jobs-entry verify?: #t))
+                    read)
+              (['gerbil-stage0-jobs-v2 (? list? jobs)] jobs)
+              (else #f)))))
+      (def (materialize-files file-entries)
+        (with-catch (lambda (_) #f)
+          (lambda ()
+            (map (lambda (entry)
+                   (let* ((rel (: (vector-ref entry 0) :string))
+                          (dig (: (vector-ref entry 1) :string))
+                          (dst (path-expand rel libdir)))
+                     (cas-materialize-entry! store entry dst executable?: #f writable?: #t)
+                     (cas-touch-file-now! dst)
+                     (cas-record-file-sha256! dst dig store)
+                     dst))
+                 file-entries))))
+      (if (not (CasManifest? found))
+        (miss!)
         (using (man found :- CasManifest)
-          (let ((jobs-entry   (car man.outputs))
-                (file-entries (cdr man.outputs)))
-            (if (not (and (string=? (: (vector-ref jobs-entry 0) :string) "__stage0_jobs__.sexp")
-                          (andmap (lambda (e) (safe-rel-path? (: (vector-ref e 0) :string)))
-                                  file-entries)))
-              (begin
-                (atomic-fxbox-fetch-add! +stage0-misses-box+ 1 'relaxed)
-                (values #f akey #f))
-              (let (rel-jobs
-                    (with-catch
-                     (lambda (_) #f)
-                     (lambda ()
-                       (let* ((bv (cas-entry-bytes store jobs-entry verify?: #f))
-                              (d  (call-with-input-string (utf8->string bv) read)))
-                         (and (pair? d) (eq? (car d) 'gerbil-stage0-jobs-v2)
-                              (list? (cadr d)) (cadr d))))))
-                (if (not (list? rel-jobs))
-                  (begin
-                    (atomic-fxbox-fetch-add! +stage0-misses-box+ 1 'relaxed)
-                    (values #f akey #f))
-                  (let* ((out-paths
-                          (map
-                           (lambda (entry)
-                             (let* ((rel (: (vector-ref entry 0) :string))
-                                    (dig (: (vector-ref entry 1) :string))
-                                    (dst (path-expand rel libdir)))
-                               (cas-materialize-entry! store entry dst
-                                                       executable?: #f writable?: #t)
-                               (cas-touch-file-now! dst)
-                               (cas-record-file-sha256! dst dig store)
-                               dst))
-                           file-entries))
-                         (jobs (rehydrate-native-jobs rel-jobs libdir
-                                                      (if (not (string-empty? srcdir)) srcdir libdir)
-                                                      tc.gsc-path)))
-                    (atomic-fxbox-fetch-add! +stage0-hits-box+ 1 'relaxed)
-                    (values akey out-paths jobs)))))))))))
+          (match man.outputs
+            ([jobs-entry . file-entries]
+             (if (not (and (pair? file-entries)
+                           (string=? (: (vector-ref jobs-entry 0) :string) "__stage0_jobs__.sexp")
+                           (andmap (lambda (e) (safe-rel-path? (: (vector-ref e 0) :string)))
+                                   file-entries)))
+               (miss! #t)
+               (let* ((rel-jobs  (decode-jobs jobs-entry))
+                      (out-paths (and rel-jobs (materialize-files file-entries))))
+                 (if (not (list? out-paths))
+                   (miss! #t)
+                   (let (jobs (rehydrate-native-jobs rel-jobs libdir
+                                                     (if (not (string-empty? srcdir)) srcdir libdir)
+                                                     tc.gsc-path))
+                     (atomic-fxbox-fetch-add! +stage0-hits-box+ 1 'relaxed)
+                     (values akey out-paths jobs))))))
+            (else (miss! #t))))))))
 
 (def (cas-stage0-commit! (store            : CasStore)
                          (pkg-prefix       :? :string)
@@ -387,35 +482,45 @@
        ((not (and post-akey rel-jobs (pair? emitted-outputs)))
         #f)
        (else
-        (:- (let lp ((outs emitted-outputs :- List) (pairs '() :- List) (hermetic? #t :- :boolean))
-              (if (or (not hermetic?) (null? outs))
-                (and hermetic?
-                     (pair? pairs)
-                     (let ((jobs-bv (string->utf8
-                                     (call-with-output-string
-                                      (lambda (p)
-                                        (write (list 'gerbil-stage0-jobs-v2 rel-jobs) p)
-                                        (newline p)))))
-                           (sorted  (list-sort (lambda (a b) (string<? (car a) (car b))) pairs)))
-                       (cas-publish-manifest! store post-akey
-                                              (cons (cons "__stage0_jobs__.sexp" jobs-bv) sorted)
-                                              meta: [kind: 'stage0 id: mod-id prefix: pkg-prefix]
-                                              lease: lease)
-                       post-akey))
-                (let* ((f   (: (car outs) :string))
-                       (rel (and (file-exists? f) (relativize-under f libdir))))
-                  (if (not rel)
-                    (lp (cdr outs) pairs #f)
-                    (let (phi-nh?
-                          (and (string-suffix? ".scm" rel)
-                               (not (string-prefix? "static/" rel))
-                               (not (string-suffix? "~0.scm" rel))
-                               (not (string-suffix? "~0~types.scm" rel))
-                               (let-values (((_d _ffi nh?) (cas-scm-file-info f store)))
-                                 nh?)))
-                      (if phi-nh?
-                        (lp (cdr outs) pairs #f)
-                        (lp (cdr outs) (cons (cons rel f) pairs) #t)))))))
+        (:- (let* ((mod-str  (symbol->string mod-id))
+                   (bin-siblings
+                    (filter file-exists?
+                            (map (lambda (ext) (path-expand (string-append mod-str ext) libdir))
+                                 '(".ssib" ".ssxi.ss" ".ssxi.ssb"))))
+                   (all-outs
+                    (foldl (lambda (bf acc) (if (member bf acc) acc (cons bf acc)))
+                           emitted-outputs
+                           bin-siblings)))
+              (let lp ((outs all-outs :- List) (pairs '() :- List) (hermetic? #t :- :boolean))
+                (if (or (not hermetic?) (null? outs))
+                  (and hermetic?
+                       (pair? pairs)
+                       (let ((jobs-bv (string->utf8
+                                       (call-with-output-string
+                                        (lambda (p)
+                                          (write (list 'gerbil-stage0-jobs-v2 rel-jobs) p)
+                                          (newline p)))))
+                             (sorted  (list-sort (lambda (a b) (string<? (car a) (car b))) pairs)))
+                         (cas-publish-manifest! store post-akey
+                                                (cons (cons "__stage0_jobs__.sexp" jobs-bv) sorted)
+                                                meta: [kind: 'stage0 id: mod-id prefix: pkg-prefix]
+                                                lease: lease
+                                                detect-drift?: (cas-refresh-mode?))
+                         post-akey))
+                  (let* ((f   (: (car outs) :string))
+                         (rel (and (file-exists? f) (relativize-under f libdir))))
+                    (if (not rel)
+                      (lp (cdr outs) pairs #f)
+                      (let (phi-nh?
+                            (and (string-suffix? ".scm" rel)
+                                 (not (string-prefix? "static/" rel))
+                                 (not (string-suffix? "~0.scm" rel))
+                                 (not (string-suffix? "~0~types.scm" rel))
+                                 (let-values (((_d _ffi nh?) (cas-scm-file-info f store)))
+                                   nh?)))
+                        (if phi-nh?
+                          (lp (cdr outs) pairs #f)
+                          (lp (cdr outs) (cons (cons rel f) pairs) #t))))))))
             (Maybe :string)))))))
 
 ;;;----------------------------------------------------------------------------
@@ -489,7 +594,10 @@
   => List
   (let* ((mod-str        (symbol->string mod-id))
          (ssi-rel        (string-append mod-str ".ssi"))
+         (ssib-rel       (string-append mod-str ".ssib"))
          (ssxi-rel       (string-append mod-str ".ssxi"))
+         (ssxi-ss-rel    (string-append mod-str ".ssxi.ss"))
+         (ssxi-ssb-rel   (string-append mod-str ".ssxi.ssb"))
          (static-base    (string-join (string-split mod-str #\/) "__"))
          (static-scm-rel (string-append "static/" static-base ".scm"))
          (static-ldd-rel (string-append "static/" static-base ".ldd"))
@@ -502,7 +610,7 @@
       (lambda (rel)
         (when (file-exists? (path-expand rel libdir))
           (set! acc (cons rel acc))))
-      [ssi-rel ssxi-rel static-scm-rel static-ldd-rel])
+      [ssi-rel ssib-rel ssxi-rel ssxi-ss-rel ssxi-ssb-rel static-scm-rel static-ldd-rel])
     (when (and (file-exists? abs-dir) (eq? (file-info-type (file-info abs-dir #f)) 'directory))
       (let ((tilde-pfx (string-append mod-stem "~"))
             (exact-o1  (string-append mod-stem ".o1"))
@@ -557,13 +665,16 @@
   => List
   (let* ((mod-str        (symbol->string mod-id))
          (ssi-rel        (string-append mod-str ".ssi"))
+         (ssib-rel       (string-append mod-str ".ssib"))
          (ssxi-rel       (string-append mod-str ".ssxi"))
+         (ssxi-ss-rel    (string-append mod-str ".ssxi.ss"))
+         (ssxi-ssb-rel   (string-append mod-str ".ssxi.ssb"))
          (static-base    (string-join (string-split mod-str #\/) "__"))
          (static-scm-rel (string-append "static/" static-base ".scm"))
          (static-ldd-rel (string-append "static/" static-base ".ldd"))
          (tbl            (make-hash-table)))
     (for-each (lambda (r) (hash-put! tbl r #t))
-              [ssi-rel ssxi-rel static-scm-rel static-ldd-rel])
+              [ssi-rel ssib-rel ssxi-rel ssxi-ss-rel ssxi-ssb-rel static-scm-rel static-ldd-rel])
     (for-each
       (lambda (f)
         (let (rel (and (string? f) (relativize-under f libdir)))

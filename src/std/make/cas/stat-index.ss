@@ -1,6 +1,6 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil Contributors
-;;; Typed Gerbil v0.19.1 Nanosecond 7-Tuple Stat-Validated Digest Index,
+;;; Typed Nanosecond 7-Tuple Stat-Validated Digest Index,
 ;;; Semantic Interface Early-Cutoff (`.ssi` / `.ssxi`), Hermeticity & C-FFI
 ;;; Classification, and `-MD -MF` C Header Depfile Parser.
 
