@@ -135,7 +135,7 @@ package_out_of_tree() {
 }
 
 readonly gerbil_targets=""
-readonly default_gambit_tag=478ab2c5f475d7928c5ddbe79d86ba689c7db2d6
+readonly default_gambit_tag=73a3dd1c08593bf77bdc9fd124c40d0f222a6ff5
 readonly default_gambit_config="--enable-targets=${gerbil_targets} --enable-smp --enable-dynamic-clib --enable-default-runtime-options=tE8,f8,-8 --enable-trust-c-tco --enable-inline-jumps"
 prefix="/opt/gerbil"
 # Keep the host calling convention consistent in Gambit and generated C.
