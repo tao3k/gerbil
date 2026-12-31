@@ -51,6 +51,7 @@
   cas-reset-toolchain-cache!
   cas-env-fingerprint
   cas-is-pch-override-flag?
+  cas-resolve-pch-mode
   cas-toolchain-scope-dir
   cas-toolchain-epoch
   cas-thinlto-cache-dir
@@ -429,14 +430,7 @@
                   (and (member "-D___PASS_HOT_PS_IN_HOST_PROC_PARAMS" flags-obj) #t)))
              (two-stage-pch? (detect-two-stage-pch-header? gambit-incdir))
              (cfg-pch-mode (scan-gambuild-var gambuild-path "GAMBIT_PCH_MODE="))
-             (pch-mode
-              (cond
-               ((equal? cfg-pch-mode "include-pch") 'include-pch)
-               ((equal? cfg-pch-mode "include-gch") 'include-gch)
-               ((not two-stage-pch?) #f)
-               ((eq? family 'clang) 'include-pch)
-               ((eq? family 'gcc) 'include-gch)
-               (else #f)))
+             (pch-mode (cas-resolve-pch-mode cfg-pch-mode two-stage-pch? family major))
              (cfg-ld-r (scan-gambuild-var gambuild-path "GAMBIT_SHARD_LD_R="))
              (cfg-loc  (scan-gambuild-var gambuild-path "GAMBIT_SHARD_LOCALIZE="))
              (shard-ld-r
@@ -614,6 +608,22 @@
                 (set! +cached-toolchain+ tc)
                 tc))))
         CasToolchain)))
+
+(def (cas-resolve-pch-mode (cfg-pch-mode   :? :string)
+                           (two-stage-pch? :  :boolean)
+                           (family         :  :symbol)
+                           (major          :  :fixnum))
+  => (Maybe :symbol)
+  (cond
+   ((equal? cfg-pch-mode "include-pch") 'include-pch)
+   ((equal? cfg-pch-mode "include-gch") 'include-gch)
+   ;; Explicit GAMBIT_PCH_MODE="" in gambuild-C means Gambit's configure
+   ;; intentionally disabled PCH for this toolchain; never override it.
+   ((string? cfg-pch-mode) #f)
+   ((not two-stage-pch?) #f)
+   ((eq? family 'clang) 'include-pch)
+   ((and (eq? family 'gcc) (fx>= major 16)) 'include-gch)
+   (else #f)))
 
 (def (cas-is-pch-override-flag? (flag : :string))
   => :boolean
