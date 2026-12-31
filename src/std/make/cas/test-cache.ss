@@ -17,6 +17,7 @@
         ./toolchain
         ./store
         ./stat-index)
+(extern namespace: #f __find-library-module __modules)
 (export
   GxtestCasContext GxtestCasContext?
   GxtestCasContext-store
@@ -58,6 +59,7 @@
   ((store          :- CasStore)
    (tc             :- CasToolchain)
    (tc-epoch       :- :fixnum)
+   (stdlib-prefix  :- :string)     ; normalized installed stdlib prefix (immutable under tc.abi-key)
    (search-dirs    :- List)
    (ext-lib-digs   :- List)
    (extra-in-digs  :- List)
@@ -163,17 +165,22 @@
 (def (make-gxtest-cas-context (store : CasStore := (open-cas-store)))
   => GxtestCasContext
   (using (tc (cas-current-toolchain) :- CasToolchain)
-    (GxtestCasContext
-     store
-     tc
-     (cas-toolchain-epoch (cas-store-root store) tc.abi-key)
-     (collect-gxtest-search-dirs tc)
-     (digest-runtime-native-libs store)
-     (digest-extra-env-inputs store)
-     (make-mutex 'cas-gxtest-ctx)
-     (make-hash-table)
-     (make-hash-table)
-     (make-hash-table))))
+    (let* ((raw-lib (with-catch (lambda (_) tc.gambit-libdir)
+                      (lambda () (path-normalize tc.gambit-libdir))))
+           (clean-lib (path-strip-trailing-directory-separator raw-lib))
+           (stdlib-pfx (string-append clean-lib "/")))
+      (GxtestCasContext
+       store
+       tc
+       (cas-toolchain-epoch (cas-store-root store) tc.abi-key)
+       stdlib-pfx
+       (collect-gxtest-search-dirs tc)
+       (digest-runtime-native-libs store)
+       (digest-extra-env-inputs store)
+       (make-mutex 'cas-gxtest-ctx)
+       (make-hash-table)
+       (make-hash-table)
+       (make-hash-table)))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Pure-Scheme Static Import / Include Extractor for `.ss` and `.ssi`
@@ -376,6 +383,13 @@
   (:- (let* ((norm (with-catch (lambda (_) path) (lambda () (path-normalize path))))
              (memo (if runtime? ctx.runtime-memo ctx.iface-memo)))
         (cond
+         ;; Installed Gerbil stdlib under `tc.gambit-libdir` is already immutably
+         ;; bound by `tc.abi-key`; any `GERBIL_LOADPATH` override resolves outside
+         ;; `ctx.stdlib-prefix` and receives full recursive Merkle DAG hashing.
+         ((and (string-prefix? ctx.stdlib-prefix norm)
+               (string-suffix? ".ssi" norm))
+          (string-append "stdlib:"
+                         (substring norm (string-length ctx.stdlib-prefix) (string-length norm))))
          ((member norm stack)
           ;; Cycle breaker: reference path identity cleanly without infinite recursion.
           (cas-sha256-hex-string (string-append "cycle:" (path-strip-directory norm))))
@@ -592,8 +606,9 @@
               (Maybe :vector)))))))
 
 ;; Strip Gambit source wrappers and rewrite runtime `(__eval-import '(#<import-set ...>))`
-;; into pure serializable `(begin (import-module '<id> #f #t) ...)` calls so cached
-;; test-module expansions execute live runtime `.o1` loads on every run (Semantic Early Cutoff).
+;; into pure serializable `(begin (load-module "<id>") ...)` calls so cached
+;; test-module expansions execute live runtime `.o1` loads WITHOUT loading the Gerbil expander
+;; (Zero-Expander Semantic Early Cutoff).
 (def (cas-gxtest-form-serializable? x)
   => :boolean
   (:- (cond
@@ -613,9 +628,71 @@
       :boolean))
 
 (def (cas-gxtest-rewrite-expanded-form form)
-  (let (ok-box (box #t))
+  (let ((ok-box     (box #t))
+        (seen-ctx   (make-hash-table-eq))
+        (gensym-map (make-hash-table-eq))
+        (gensym-seq (box 0)))
     (def (unwrap x)
       (if (##source? x) (unwrap (##source-code x)) x))
+    (def (normalize-symbol (sym : :symbol))
+      => :symbol
+      (if (uninterned-symbol? sym)
+        (let (hit (hash-get gensym-map sym))
+          (if (symbol? hit)
+            hit
+            (let* ((idx (unbox gensym-seq))
+                   (nm  (string->symbol
+                         (string-append "__gxtest_g" (number->string idx) "_" (symbol->string sym)))))
+              (set-box! gensym-seq (fx1+ idx))
+              (hash-put! gensym-map sym nm)
+              nm)))
+        sym))
+    (def (collect-runtime-loads! in phi calls-box)
+      (when (unbox ok-box)
+        (cond
+         ((module-import? in)
+          (let (iphi (fx+ phi (module-import-phi in)))
+            (when (fxzero? iphi)
+              (collect-ctx-load! (module-export-context (module-import-source in)) calls-box))))
+         ((module-context? in)
+          (when (fxzero? phi)
+            (collect-ctx-load! in calls-box)))
+         ((import-set? in)
+          (let (iphi (fx+ phi (import-set-phi in)))
+            (cond
+             ((fxzero? iphi)
+              (collect-ctx-load! (import-set-source in) calls-box))
+             ((fxpositive? iphi)
+              (let (src (import-set-source in))
+                (when (module-context? src)
+                  (for-each (lambda (sub) (collect-runtime-loads! sub iphi calls-box))
+                            (module-context-import src))))))))
+         (else
+          (set-box! ok-box #f)))))
+    (def (collect-ctx-load! ctx calls-box)
+      (when (and (unbox ok-box) (module-context? ctx) (not (hash-key? seen-ctx ctx)))
+        (hash-put! seen-ctx ctx #t)
+        (let* ((mid     (expander-context-id ctx))
+               (mod-str (and (symbol? mid) (symbol->string mid)))
+               (rt-0    (and mod-str (string-append mod-str "~0")))
+               (cpath   (module-context-path ctx)))
+          (cond
+           ((not mod-str)
+            (set-box! ok-box #f))
+           ((string-prefix? "<" mod-str)
+            (void))
+           ((or (hash-get __modules mod-str) (__find-library-module mod-str))
+            (set-box! calls-box (cons (list 'load-module mod-str) (unbox calls-box))))
+           ((or (hash-get __modules rt-0) (__find-library-module rt-0))
+            (set-box! calls-box (cons (list 'load-module rt-0) (unbox calls-box))))
+           ((and (string? cpath) (string-suffix? ".ssi" cpath))
+            ;; Syntax-only compiled library module (e.g. `:std/sugar`): no runtime `.o1`,
+            ;; but recurse into its phi-0 imports in case it re-exports runtime modules.
+            (for-each (lambda (sub) (collect-runtime-loads! sub 0 calls-box))
+                      (module-context-import ctx)))
+           (else
+            ;; Uncompiled source-only `.ss` helper module: require live expander evaluation.
+            (set-box! ok-box #f))))))
     (def (rewrite x)
       (if (not (unbox ok-box))
         #f
@@ -631,32 +708,15 @@
                 (let (arg (unwrap (car t)))
                   (if (and (pair? arg) (eq? (unwrap (car arg)) 'quote)
                            (pair? (unwrap (cdr arg))))
-                    (let ((imps (unwrap (car (unwrap (cdr arg)))))
-                          (calls '()))
+                    (let ((imps      (unwrap (car (unwrap (cdr arg)))))
+                          (calls-box (box '())))
                       (if (list? imps)
                         (begin
-                          (for-each
-                            (lambda (iset)
-                              (cond
-                               ((import-set? iset)
-                                (let ((src (import-set-source iset))
-                                      (phi (import-set-phi iset)))
-                                  (when (fx= phi 0)
-                                    (let (mid (and (module-context? src)
-                                                   (expander-context-id src)))
-                                      (cond
-                                       ((symbol? mid)
-                                        (set! calls
-                                          (cons (list 'import-module
-                                                      (list 'quote (string->symbol (string-append ":" (symbol->string mid))))
-                                                      #f #t)
-                                                calls)))
-                                       (else (set-box! ok-box #f)))))))
-                               (else (set-box! ok-box #f))))
-                            imps)
-                          (if (null? calls)
-                            '(begin)
-                            (cons 'begin (reverse calls))))
+                          (for-each (lambda (in) (collect-runtime-loads! in 0 calls-box)) imps)
+                          (let (calls (reverse (unbox calls-box)))
+                            (if (null? calls)
+                              '(begin)
+                              (cons 'begin calls))))
                         (begin (set-box! ok-box #f) #f)))
                     (begin (set-box! ok-box #f) #f))))
                (else
@@ -669,8 +729,10 @@
                   (vector-set! v i (rewrite (vector-ref u i)))
                   (lp (fx1+ i))))
               v))
+           ((symbol? u)
+            (normalize-symbol u))
            ((or (null? u) (boolean? u) (number? u) (char? u) (string? u)
-                (symbol? u) (keyword? u) (u8vector? u) (eq? u #!void))
+                (keyword? u) (u8vector? u) (eq? u #!void))
             u)
            (else
             (set-box! ok-box #f)

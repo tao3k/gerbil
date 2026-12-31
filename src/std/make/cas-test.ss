@@ -1141,6 +1141,17 @@
                          (thread-yield!)
                          (lp (fx1+ i)))))
                    (check (cas-prebuilt-gambit-pch-valid? inc-dir pch-f stamp-f hdr: pch-h) => #t)
+                   ;; A sibling generated `*-pch.h` wrapper (e.g. `gambit-pch.h`) written after
+                   ;; `gambit-dyn.h.pch` MUST NOT invalidate `gambit-dyn.h.pch`!
+                   (let ((sib-pch-h (path-expand "gambit-pch.h" inc-dir))
+                         (pch-mt    (time->seconds (file-info-last-modification-time (file-info pch-f #t)))))
+                     (let lp ((i 0))
+                       (write-file-string sib-pch-h "#define ___GAMBIT_PCH_BUILD\n#include \"gambit.h\"\n")
+                       (let (sib-mt (time->seconds (file-info-last-modification-time (file-info sib-pch-h #t))))
+                         (when (and (<= sib-mt pch-mt) (fx< i 60))
+                           (thread-sleep! 0.01)
+                           (lp (fx1+ i)))))
+                     (check (cas-prebuilt-gambit-pch-valid? inc-dir pch-f stamp-f hdr: pch-h) => #t))
                    ;; Editing ONLY `include/_gambit/module_generation.h` MUST invalidate prebuilt PCH!
                    (let (pch-mt (time->seconds (file-info-last-modification-time (file-info pch-f #t))))
                      (let lp ((i 0))

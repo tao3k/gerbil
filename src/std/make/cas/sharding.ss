@@ -906,8 +906,7 @@
                                       (null? ld-prelude)
                                       (null? ld-opts)
                                       (not (gsc-opts-have-pkg-config? compile-opts))
-                                      (memq tc.direct-mir-mode '(all dyn))
-                                      (and tc.libmir-path #t)))
+                                      (memq tc.direct-mir-mode '(all dyn))))
                  (gambit-dyn-pch?
                   (and tc.two-stage-pch?
                        (not (cas-c2m-compiler? tc.cc tc.cc-family))
