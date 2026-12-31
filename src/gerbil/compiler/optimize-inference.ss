@@ -323,26 +323,74 @@ namespace: gxc
                             [call]))
          operations: self.operations lookup: (cut proof-alias <> facts))))
 
-;; Analyze each block with its incoming facts, split at tests and intersect
-;; evidence at joins. Rebuild the syntax after visiting the reachable blocks so
-;; no graph-specific representation escapes this pass.
+;; Walk each structured region directly with its incoming facts, splitting at
+;; tests and intersecting evidence at joins, without allocating intermediate
+;; flow-graph blocks or reification tables while preserving identical syntax
+;; structure and source wrappers.
 (def (lower-proof-region% (self :- ::lower-proofs) expr)
-  (def (visit block in)
-    (let ((visitor (with-proof-facts self in)) (exit (flow-block-exit block)))
-      (if (flow-branch? exit)
-        (let (test (flow-branch-test exit))
-          (flow-branch-test-set! exit
-            (if (and self.rewrite? (known-proof-test? self test in))
-              (begin
-                (mark-rewrote! self)
-                (xform-wrap-source ['%#quote #t] test))
-              (compile-e visitor test))))
-        (flow-block-expression-set! block (compile-e visitor (flow-block-expression block))))))
-  (let (graph (lower-flow-graph expr))
-    (analyze-flow-graph/normal graph (or self.facts [])
-      (lambda (expr facts) (transfer-proofs expr facts self))
-      self.split intersect-proof-paths visit)
-    (flow-graph->syntax graph)))
+  (def (flatten-begin form tail)
+    (ast-case form (%#begin)
+      ((%#begin first rest ...)
+       (foldr flatten-begin tail #'(first rest ...)))
+      (_ (cons form tail))))
+  (def (rebuild-unvisited item)
+    (ast-case item (%#begin %#if)
+      ((%#begin first rest ...)
+       (rebuild-seq (flatten-begin item [])))
+      ((%#if test K E)
+       (xform-wrap-source ['%#if #'test (rebuild-unvisited #'K) (rebuild-unvisited #'E)] item))
+      (_ item)))
+  (def (rebuild-seq items)
+    (let (first (car items))
+      (if (null? (cdr items))
+        (rebuild-unvisited first)
+        (xform-wrap-source ['%#begin (rebuild-unvisited first) (rebuild-seq (cdr items))] first))))
+  (def (walk-item item in)
+    (if (not in)
+      (values (rebuild-unvisited item) #f)
+      (ast-case item (%#if %#begin-annotation @abort)
+        ((%#if test K E)
+         (let* ((visitor (with-proof-facts self in))
+                (orig-test #'test)
+                (new-test
+                 (if (and self.rewrite? (known-proof-test? self orig-test in))
+                   (begin
+                     (mark-rewrote! self)
+                     (xform-wrap-source ['%#quote #t] orig-test))
+                   (compile-e visitor orig-test)))
+                (out (transfer-proofs new-test in self)))
+           (if out
+             (let-values (((K-in E-in) (self.split orig-test out)))
+               (let-values (((new-K K-out) (walk-region #'K K-in))
+                            ((new-E E-out) (walk-region #'E E-in)))
+                 (values (xform-wrap-source ['%#if new-test new-K new-E] item)
+                         (intersect-proof-paths K-out E-out))))
+             (values (xform-wrap-source ['%#if new-test
+                                                (rebuild-unvisited #'K)
+                                                (rebuild-unvisited #'E)]
+                                        item)
+                     #f))))
+        ((%#begin-annotation (@abort) _)
+         (values (compile-e (with-proof-facts self in) item) #f))
+        (_
+         (let* ((new-item (compile-e (with-proof-facts self in) item))
+                (out (transfer-proofs new-item in self)))
+           (values new-item out))))))
+  (def (walk-seq items in)
+    (let (first (car items))
+      (let-values (((new-first out) (walk-item first in)))
+        (if (null? (cdr items))
+          (values new-first out)
+          (let-values (((new-rest final-out) (walk-seq (cdr items) out)))
+            (values (xform-wrap-source ['%#begin new-first new-rest] first)
+                    final-out))))))
+  (def (walk-region form in)
+    (ast-case form (%#begin)
+      ((%#begin first rest ...)
+       (walk-seq (flatten-begin form []) in))
+      (_ (walk-item form in))))
+  (let-values (((res _) (walk-region expr (or self.facts []))))
+    res))
 
 (def (observe-checked-call indexed call source facts)
   ;; A length used directly in a contract is the same extent as a length
@@ -908,13 +956,24 @@ namespace: gxc
 (def (effect-on-normal-return? expr mentions?)
   (def (join left right)
     (if (pair? left) left (or right left)))
-  (def (analyze expr path)
-    (analyze-flow-graph/normal (lower-flow-graph expr) path
-      transfer (lambda (_ path) (values path path)) join))
+  (def (walk expr path)
+    (and path
+         (ast-case expr (%#begin %#if %#begin-annotation @abort)
+           ((%#begin first rest ...)
+            (let loop ((rest #'(first rest ...)) (path path))
+              (cond
+               ((not path) #f)
+               ((null? rest) path)
+               (else (loop (cdr rest) (walk (car rest) path))))))
+           ((%#if test K E)
+            (alet (out (transfer #'test path))
+              (join (walk #'K out) (walk #'E out))))
+           ((%#begin-annotation (@abort) _) #f)
+           (_ (transfer expr path)))))
   (def (transfer expr path)
     (ast-case expr (%#begin %#if)
-      ((%#begin first . _) (analyze expr path))
-      ((%#if . _) (analyze expr path))
+      ((%#begin first . _) (walk expr path))
+      ((%#if . _) (walk expr path))
       ;; Bindings stay opaque to the enclosing graph. All initializers must
       ;; return before the body runs. Their effect union is order independent.
       ((form ((_ rhs) ...) body)
