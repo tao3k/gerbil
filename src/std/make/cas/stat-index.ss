@@ -9,6 +9,7 @@
         :std/os/pid
         :std/string/misc
         :std/string/path
+        :std/sync/atomic
         :std/sync/mutex-guard
         ./toolchain
         ./store)
@@ -140,6 +141,8 @@
             (hash-put! idx.dirty-dirs dir #t))))))
   (void))
 
+(def +stat-tmp-seq+ (make-padded-atomic-fxbox 0))
+
 (def (cas-stat-cache-flush! (store : CasStore))
   => :void
   (using (idx (stat-index-for store) :- StatIndex)
@@ -158,16 +161,25 @@
         (hash-clear! idx.dirty-dirs))
       (for-each
         (lambda (item)
-          (let* ((sf   (: (car item) :string))
-                 (rows (cdr item))
-                 (tmp  (path-expand (string-append ".stat." (number->string (getpid)) "."
-                                                   (path-strip-directory sf))
-                                    idx.tmp-dir)))
+          (let* ((sf    (: (car item) :string))
+                 (rows  (cdr item))
+                 (seq   (atomic-fxbox-fetch-add! +stat-tmp-seq+ 1 'relaxed))
+                 (tmp   (path-expand (string-append ".stat." (number->string (getpid)) "."
+                                                    (number->string seq) "."
+                                                    (path-strip-directory sf))
+                                     idx.tmp-dir))
+                 (done? #f))
             (with-catch void
               (lambda ()
-                (call-with-output-file tmp
-                  (lambda (p) (write (list +stat-cache-magic+ rows) p) (newline p)))
-                (rename-file tmp sf #t)))))
+                (unwind-protect
+                  (begin
+                    (call-with-output-file tmp
+                      (lambda (p) (write (list +stat-cache-magic+ rows) p) (newline p)))
+                    (rename-file tmp sf #t)
+                    (set! done? #t))
+                  (unless done?
+                    (when (file-exists? tmp)
+                      (with-catch void (lambda () (delete-file tmp))))))))))
         to-write)))
   (void))
 
