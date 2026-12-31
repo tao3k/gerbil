@@ -109,17 +109,17 @@
 #include <sys/clonefile.h>
 #endif
 
-static int ffi_cas2_chmod(const char *path, int mode)
+static int ffi_cas_chmod(const char *path, int mode)
 {
   return (chmod(path, (mode_t)mode) == 0) ? 0 : -errno;
 }
 
-static int ffi_cas2_link(const char *src, const char *dst)
+static int ffi_cas_link(const char *src, const char *dst)
 {
   return (link(src, dst) == 0) ? 0 : -errno;
 }
 
-static int ffi_cas2_clonefile(const char *src, const char *dst)
+static int ffi_cas_clonefile(const char *src, const char *dst)
 {
 #ifdef __APPLE__
   return (clonefile(src, dst, 0) == 0) ? 0 : -errno;
@@ -130,19 +130,19 @@ static int ffi_cas2_clonefile(const char *src, const char *dst)
 #endif
 }
 
-static int ffi_cas2_is_executable(const char *path)
+static int ffi_cas_is_executable(const char *path)
 {
   struct stat st;
   if (stat(path, &st) != 0) return 0;
   return (st.st_mode & 0111) ? 1 : 0;
 }
 
-static int ffi_cas2_touch_now(const char *path)
+static int ffi_cas_touch_now(const char *path)
 {
   return (utimensat(AT_FDCWD, path, NULL, 0) == 0) ? 0 : -errno;
 }
 
-static int ffi_cas2_stat_sig(const char *path, ___SCMOBJ out_u8)
+static int ffi_cas_stat_sig(const char *path, ___SCMOBJ out_u8)
 {
   struct stat st;
   int64_t fields[7];
@@ -166,7 +166,7 @@ static int ffi_cas2_stat_sig(const char *path, ___SCMOBJ out_u8)
   return 0;
 }
 
-static int64_t ffi_cas2_u8_s64_ref(___SCMOBJ bv, int idx)
+static int64_t ffi_cas_u8_s64_ref(___SCMOBJ bv, int idx)
 {
   int64_t v = 0;
   if (idx < 0 || (size_t)((idx + 1) * 8) > (size_t)U8_LEN(bv)) return 0;
@@ -174,7 +174,7 @@ static int64_t ffi_cas2_u8_s64_ref(___SCMOBJ bv, int idx)
   return v;
 }
 
-static const unsigned char *ffi_cas2_memmem(const unsigned char *hay, size_t hlen,
+static const unsigned char *ffi_cas_memmem(const unsigned char *hay, size_t hlen,
                                             const char *needle, size_t nlen)
 {
   if (nlen == 0) return hay;
@@ -194,7 +194,7 @@ static const unsigned char *ffi_cas2_memmem(const unsigned char *hay, size_t hle
 #endif
 }
 
-static int ffi_cas2_has_any_io(const unsigned char *buf, size_t len)
+static int ffi_cas_has_any_io(const unsigned char *buf, size_t len)
 {
   static const char *const io_needles[] = {
     "open-input-file", "call-with-input-file", "read-file-string",
@@ -203,14 +203,14 @@ static int ffi_cas2_has_any_io(const unsigned char *buf, size_t len)
     "os-environ", "current-time", "this-source-file", "this-source-directory"
   };
   for (size_t i = 0; i < sizeof(io_needles) / sizeof(io_needles[0]); i++) {
-    if (ffi_cas2_memmem(buf, len, io_needles[i], strlen(io_needles[i])) != NULL) {
+    if (ffi_cas_memmem(buf, len, io_needles[i], strlen(io_needles[i])) != NULL) {
       return 1;
     }
   }
   return 0;
 }
 
-static int ffi_cas2_scan_markers(___SCMOBJ bv, int mode)
+static int ffi_cas_scan_markers(___SCMOBJ bv, int mode)
 {
   const unsigned char *buf = U8_DATA(bv);
   size_t len = (size_t)U8_LEN(bv);
@@ -221,7 +221,7 @@ static int ffi_cas2_scan_markers(___SCMOBJ bv, int mode)
       "(c-define", "(##c-define", "(c-lambda", "(##c-lambda"
     };
     for (size_t i = 0; i < sizeof(c_needles) / sizeof(c_needles[0]); i++) {
-      if (ffi_cas2_memmem(buf, len, c_needles[i], strlen(c_needles[i])) != NULL) {
+      if (ffi_cas_memmem(buf, len, c_needles[i], strlen(c_needles[i])) != NULL) {
         return 1;
       }
     }
@@ -231,7 +231,7 @@ static int ffi_cas2_scan_markers(___SCMOBJ bv, int mode)
       "this-source-file", "this-source-directory", "def-C-header", ":std/C/import"
     };
     for (size_t i = 0; i < sizeof(always_nh) / sizeof(always_nh[0]); i++) {
-      if (ffi_cas2_memmem(buf, len, always_nh[i], strlen(always_nh[i])) != NULL) {
+      if (ffi_cas_memmem(buf, len, always_nh[i], strlen(always_nh[i])) != NULL) {
         return 1;
       }
     }
@@ -240,15 +240,15 @@ static int ffi_cas2_scan_markers(___SCMOBJ bv, int mode)
     };
     int has_syn = 0;
     for (size_t i = 0; i < sizeof(syn_needles) / sizeof(syn_needles[0]); i++) {
-      if (ffi_cas2_memmem(buf, len, syn_needles[i], strlen(syn_needles[i])) != NULL) {
+      if (ffi_cas_memmem(buf, len, syn_needles[i], strlen(syn_needles[i])) != NULL) {
         has_syn = 1;
         break;
       }
     }
     if (!has_syn) return 0;
-    return ffi_cas2_has_any_io(buf, len);
+    return ffi_cas_has_any_io(buf, len);
   } else if (mode == 2) {
-    return ffi_cas2_has_any_io(buf, len);
+    return ffi_cas_has_any_io(buf, len);
   } else if (mode == 3) {
     /* Line-leading Git merge-conflict markers: <<<<<<< , =======, >>>>>>> */
     for (size_t i = 0; i < len; i++) {
@@ -267,7 +267,7 @@ static int ffi_cas2_scan_markers(___SCMOBJ bv, int mode)
   return 0;
 }
 
-static int ffi_cas2_pid_alive(int pid)
+static int ffi_cas_pid_alive(int pid)
 {
   if (pid <= 0) return 0;
 #ifdef _WIN32
@@ -278,7 +278,7 @@ static int ffi_cas2_pid_alive(int pid)
 #endif
 }
 
-static int64_t ffi_cas2_phys_memory(void)
+static int64_t ffi_cas_phys_memory(void)
 {
 #if defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
   long pages = sysconf(_SC_PHYS_PAGES);
@@ -293,25 +293,25 @@ END-C
    )
 
    (def-C-lambda (ffi-cas-chmod (path : UTF-8-string) (mode : int)) => int
-     "ffi_cas2_chmod")
+     "ffi_cas_chmod")
    (def-C-lambda (ffi-cas-link (src : UTF-8-string) (dst : UTF-8-string)) => int
-     "ffi_cas2_link")
+     "ffi_cas_link")
    (def-C-lambda (ffi-cas-clonefile (src : UTF-8-string) (dst : UTF-8-string)) => int
-     "ffi_cas2_clonefile")
+     "ffi_cas_clonefile")
    (def-C-lambda (ffi-cas-is-executable (path : UTF-8-string)) => int
-     "ffi_cas2_is_executable")
+     "ffi_cas_is_executable")
    (def-C-lambda (ffi-cas-stat-sig (path : UTF-8-string) (out : scheme-object)) => int
-     "ffi_cas2_stat_sig")
+     "ffi_cas_stat_sig")
    (def-C-lambda (ffi-cas-touch-now (path : UTF-8-string)) => int
-     "ffi_cas2_touch_now")
+     "ffi_cas_touch_now")
    (def-C-lambda (ffi-cas-u8-s64-ref (bv : scheme-object) (idx : int)) => int64
-     "ffi_cas2_u8_s64_ref")
+     "ffi_cas_u8_s64_ref")
    (def-C-lambda (ffi-cas-scan-markers (bv : scheme-object) (mode : int)) => int
-     "ffi_cas2_scan_markers")
+     "ffi_cas_scan_markers")
    (def-C-lambda (ffi-cas-pid-alive (pid : int)) => int
-     "ffi_cas2_pid_alive")
+     "ffi_cas_pid_alive")
    (def-C-lambda (ffi-cas-phys-memory) => int64
-     "ffi_cas2_phys_memory")))
+     "ffi_cas_phys_memory")))
 
 (def (cas-physical-memory)
   => (Maybe :integer)

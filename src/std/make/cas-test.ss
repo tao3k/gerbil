@@ -110,7 +110,7 @@
                                  #f #t
                                  (if (eq? expected-mode 'clang) 'include-pch 'include-gch)
                                  raw-tc.shard-ld-r raw-tc.shard-localize #t
-                                 #f #f #f))
+                                 #f #f #f #f))
                             (pch-flags (cas-ensure-two-stage-pch! tc cas-dir 'obj))
                             (test-c    (path-expand (string-append "tu-" cc-name ".c") fake-inc))
                             (test-o    (path-expand (string-append "tu-" cc-name ".o") fake-inc)))
@@ -355,7 +355,7 @@
                    (big-live  (make-u8vector 8192 7))
                    (big-dead  (make-u8vector 8192 9)))
                (create-directory* (path-directory (path-expand +cas-projection-filename+ live-lib)))
-               (write-file-string (path-expand +cas-projection-filename+ live-lib) "(gerbil-cas-projection-v3 ())\n")
+               (write-file-string (path-expand +cas-projection-filename+ live-lib) "(gerbil-cas-projection ())\n")
                ;; Publish live & dead worktree manifests
                (let ((live-man (cas-publish-manifest! store live-key [(cons "live.bin" big-live)]))
                      (dead-man (cas-publish-manifest! store dead-key [(cons "dead.bin" big-dead)])))
@@ -369,7 +369,7 @@
                       [live-key] [live-blob])
                      ;; Register a second worktree root whose directory is subsequently deleted by an agent
                      (create-directory* (path-directory dead-proj))
-                     (write-file-string dead-proj "(gerbil-cas-projection-v3 ())\n")
+                     (write-file-string dead-proj "(gerbil-cas-projection ())\n")
                      (cas-register-worktree-roots! store dead-lib dead-proj
                                                    [dead-key] [dead-blob])
                      (delete-file-or-directory dead-lib #t)
@@ -1041,7 +1041,7 @@
                               '("-fPIC") '("-fPIC") '() '("-O1")
                               '() '("-D___DYNAMIC") '() '()
                               #t #t 'include-pch "clang -r -nostdlib" #f #t
-                              #f #f #f))
+                              #f #f #f #f))
                    (noshard-tc (CasToolchain
                                 raw-tc.abi-key raw-tc.gsc-path raw-tc.gambuild-path
                                 raw-tc.gambit-incdir raw-tc.gambit-libdir
@@ -1049,7 +1049,7 @@
                                 '("-fPIC") '("-fPIC") '() '("-O1")
                                 '() '("-D___DYNAMIC") '() '()
                                 #t #t 'include-pch #f #f #t
-                                #f #f #f))
+                                #f #f #f #f))
                    (c2m-tc (CasToolchain
                             raw-tc.abi-key raw-tc.gsc-path raw-tc.gambuild-path
                             raw-tc.gambit-incdir raw-tc.gambit-libdir
@@ -1057,7 +1057,7 @@
                             '() '() '() '("-O1")
                             '() '() '() '()
                             #f #f #f "clang -r -nostdlib" #f #f
-                            'all #f #f)))
+                            #t 'all #f #f)))
                (check (cas-sharding-allowed? clang-tc 'obj '()) => #t)
                (check (cas-sharding-allowed? clang-tc 'obj '("-flto=thin")) => #f)
                (check (cas-sharding-allowed? clang-tc 'dyn '("-flto")) => #f)
@@ -1086,7 +1086,7 @@
                                       "clang" 'clang 19 "clang 19" #f #f
                                       '() '() '() '("-O1") '() '() '() '()
                                       #t #t 'include-pch #f #f #t
-                                      'dyn fake-libmir "deadbeef")))
+                                      #t 'dyn fake-libmir "deadbeef")))
                    (check (cas-o1-format-compatible? 'gmirb mir-ready-tc) => #t)
                    (check (cas-o1-format-compatible? 'gmir1 mir-ready-tc) => #t)
                    (check (cas-o1-format-compatible? 'native mir-ready-tc) => #t)
@@ -1216,7 +1216,7 @@
                       (k-pin   (cas-sha256-hex-string "pinned-worktree-action"))
                       (k-unp   (cas-sha256-hex-string "unpinned-ephemeral-action")))
                  (create-directory* (path-directory proj-f))
-                 (write-file-string proj-f "(gerbil-cas-projection-v3 ())\n")
+                 (write-file-string proj-f "(gerbil-cas-projection ())\n")
 
                  ;; 1. Transitive GC Pinning: worktree root pins ONLY action key (`blobs: '()`),
                  ;;    yet aggressive zero-budget `cas-gc!` MUST preserve its external output blobs
@@ -1515,4 +1515,43 @@
                           (lambda (e)
                             (and (error? e)
                                  (equal? (Error-message e) "Cannot acquire build directory lock")))))
-                       0)))))))))
+                       0))
+
+                   ;; 11. Zero-config Direct-MIR auto-resolution & release/opt-out track guards:
+                   (let ((s-dm   (getenv "GAMBIT_DIRECT_MIR" #f))
+                         (s-rel  (getenv "GERBIL_BUILD_RELEASE" #f))
+                         (s-opt  (getenv "GERBIL_BUILD_OPTIMIZED" #f))
+                         (s-fast (getenv "GERBIL_BUILD_FAST" #f))
+                         (s-trk  (getenv "GERBIL_CAS_TRACK" #f)))
+                     (unwind-protect
+                       (begin
+                         (setenv "GAMBIT_DIRECT_MIR")
+                         (setenv "GERBIL_BUILD_RELEASE")
+                         (setenv "GERBIL_BUILD_OPTIMIZED")
+                         (setenv "GERBIL_BUILD_FAST")
+                         (setenv "GERBIL_CAS_TRACK")
+                         ;; Auto-enables 'dyn ONLY when BOTH Gambit MIR loader & libmir are available
+                         (check (cas-resolve-direct-mir-mode "cc" 'clang #t #t) => 'dyn)
+                         (check (cas-resolve-direct-mir-mode "cc" 'clang #t #f) => #f)
+                         (check (cas-resolve-direct-mir-mode "cc" 'clang #f #t) => #f)
+                         ;; Release and optimized builds automatically stay on full native C track
+                         (setenv "GERBIL_BUILD_RELEASE" "t")
+                         (check (cas-resolve-direct-mir-mode "cc" 'clang #t #t) => #f)
+                         (setenv "GERBIL_BUILD_RELEASE")
+                         (setenv "GERBIL_BUILD_OPTIMIZED" "t")
+                         (check (cas-resolve-direct-mir-mode "cc" 'clang #t #t) => #f)
+                         (setenv "GERBIL_BUILD_OPTIMIZED")
+                         ;; Explicit GAMBIT_DIRECT_MIR=0 / off always disables
+                         (setenv "GAMBIT_DIRECT_MIR" "0")
+                         (check (cas-resolve-direct-mir-mode "cc" 'clang #t #t) => #f)
+                         ;; Explicit GAMBIT_DIRECT_MIR=1 forces 'all
+                         (setenv "GAMBIT_DIRECT_MIR" "1")
+                         (check (cas-resolve-direct-mir-mode "cc" 'clang #f #f) => 'all)
+                         ;; GERBIL_BUILD_FAST=1 activates 'fast track
+                         (setenv "GERBIL_BUILD_FAST" "1")
+                         (check (cas-current-track) => 'fast))
+                       (if s-dm   (setenv "GAMBIT_DIRECT_MIR" s-dm)        (setenv "GAMBIT_DIRECT_MIR"))
+                       (if s-rel  (setenv "GERBIL_BUILD_RELEASE" s-rel)    (setenv "GERBIL_BUILD_RELEASE"))
+                       (if s-opt  (setenv "GERBIL_BUILD_OPTIMIZED" s-opt)  (setenv "GERBIL_BUILD_OPTIMIZED"))
+                       (if s-fast (setenv "GERBIL_BUILD_FAST" s-fast)      (setenv "GERBIL_BUILD_FAST"))
+                       (if s-trk  (setenv "GERBIL_CAS_TRACK" s-trk)        (setenv "GERBIL_CAS_TRACK")))))))))))

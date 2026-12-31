@@ -66,8 +66,19 @@
     (rest-arguments 'args
                     help: "test files or directories to execute tests in; appending /... to a directory will recursively execute the tests in it. If no arguments are passed, all tests in the current directory are executed.")))
 
+(def (gxtest-ensure-mir-runtime-env!)
+  => :void
+  (unless (getenv "GAMBIT_LIBMIR" #f)
+    (with-catch void
+      (lambda ()
+        (using (tc (cas-current-toolchain) :- CasToolchain)
+          (when tc.libmir-path
+            (setenv "GAMBIT_LIBMIR" tc.libmir-path))))))
+  (void))
+
 (def (gxtest-main opt)
   (setup-local-env! opt)
+  (gxtest-ensure-mir-runtime-env!)
   (let-hash opt
     (let (args (if (null? .args) ["."] .args))
       (exit

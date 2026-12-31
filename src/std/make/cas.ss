@@ -30,6 +30,7 @@
   cas-make-module-deps-lookup
   cas-make-module-deps-store!
   cas-with-build-lease
+  cas-current-mir-env
   cas-format-receipt)
 
 (def (cas-report-self-heal! (where : :symbol) err)
@@ -67,10 +68,19 @@
 
 (def (cas-current-track)
   => :symbol
-  (let (v (getenv "GERBIL_CAS_TRACK" #f))
-    (if (and v (member (string-downcase v) '("fast" "dev" "single-pass" "l0")))
+  (let ((v (getenv "GERBIL_CAS_TRACK" #f))
+        (f (getenv "GERBIL_BUILD_FAST" #f)))
+    (if (or (and v (member (string-downcase v) '("fast" "dev" "single-pass" "l0")))
+            (and f (not (string-empty? f))
+                 (not (member (string-downcase f) '("0" "false" "no" "off")))))
       'fast
       'prod)))
+
+(def (cas-current-mir-env)
+  => List
+  (with-catch (lambda (_) '())
+    (lambda ()
+      (cas-toolchain-mir-env (cas-current-toolchain)))))
 
 (def (with-cas-fail-open (where       : :symbol)
                          (fault-only? : :boolean)
