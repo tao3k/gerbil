@@ -26,6 +26,7 @@ namespace: gxc
   ((arithmetic    :? :procedure)
    (entries       :? HashTable := #f)
    (tuple-changed? (box #f))
+   (rewrote?      (box #f))
    (changed-forms :? HashTable := #f)
    (traversals    []))
   final:
@@ -53,6 +54,9 @@ namespace: gxc
   (%#struct-unchecked-ref    lower-proof-operands%)
   (%#struct-unchecked-set!   lower-proof-operands%))
 
+(def (mark-rewrote! (self :- ::lower-proofs))
+  (set-box! self.rewrote? #t))
+
 ;; Enter nested modules with independent facts. Verification visits their code
 ;; without installing a rewritten module body.
 (def (lower-proof-module% (self :- ::lower-proofs) stx)
@@ -75,15 +79,20 @@ namespace: gxc
     ((_ _ rhs)
      (if (apply-find-proof-site #'rhs indexed: self.indexed)
        (let* ((was-changed? (&::type-iteration-changed? self.refinement))
-              (_ (when self.changed-forms (set! (&::type-iteration-changed? self.refinement) #f)))
+              (was-rewrote? (unbox self.rewrote?))
+              (_ (when self.changed-forms
+                   (set! (&::type-iteration-changed? self.refinement) #f)
+                   (set-box! self.rewrote? #f)))
               (checked (xform-define-values% (with-proof-facts self []) stx))
               (tuple-changed? (unbox self.tuple-changed?))
-              (def-changed? (or tuple-changed? (&::type-iteration-changed? self.refinement))))
+              (rewrote? (unbox self.rewrote?))
+              (def-changed? (or tuple-changed? rewrote? (&::type-iteration-changed? self.refinement))))
          (when self.changed-forms
            (when def-changed?
              (hash-put! self.changed-forms checked #t))
            (when was-changed?
-             (set! (&::type-iteration-changed? self.refinement) #t)))
+             (set! (&::type-iteration-changed? self.refinement) #t))
+           (set-box! self.rewrote? (or was-rewrote? rewrote?)))
          ;; Make projected tuple fields visible to subsequent definitions.
          (when tuple-changed?
            (set-box! self.tuple-changed? #f)
@@ -324,7 +333,9 @@ namespace: gxc
         (let (test (flow-branch-test exit))
           (flow-branch-test-set! exit
             (if (and self.rewrite? (known-proof-test? self test in))
-              (xform-wrap-source ['%#quote #t] test)
+              (begin
+                (mark-rewrote! self)
+                (xform-wrap-source ['%#quote #t] test))
               (compile-e visitor test))))
         (flow-block-expression-set! block (compile-e visitor (flow-block-expression block))))))
   (let (graph (lower-flow-graph expr))
@@ -401,6 +412,7 @@ namespace: gxc
 (def (improve-loop-check (self :- ::lower-proofs) expr test? before after)
   (cond
    ((and test? (known-proof-test? self expr after) (not (known-proof-test? self expr before)))
+    (mark-rewrote! self)
     (xform-wrap-source ['%#quote #t] expr))
    (else
     (alet* ((call (proof-call expr after))
@@ -408,7 +420,9 @@ namespace: gxc
             (goal ['can-lower (car call) (indexed-operation-unchecked op) (cdr call) ...])
             (_ (eq? (inference-answer-status (inference-query self.rules after goal)) 'proven))
             (_ (not (eq? (inference-answer-status (inference-query self.rules before goal)) 'proven))))
-      (lower-indexed-call expr (stx-cdr (stx-cdr expr)) call op after self.rules #t)))))
+      (let (lowered (lower-indexed-call expr (stx-cdr (stx-cdr expr)) call op after self.rules #t))
+        (unless (eq? lowered expr) (mark-rewrote! self))
+        lowered)))))
 
 (def (proven-procedure-result? proc target)
   ;; A bare Fn binding has only passed procedure?. Use implementation results.
@@ -456,6 +470,7 @@ namespace: gxc
      (let (use (if mutator
                  ['%#call ['%#ref mutator] ['%#ref #'owner] ['%#ref #'candidate]]
                  ['%#ref #'candidate]))
+       (mark-rewrote! self)
        (compile-e self (xform-wrap-source ['%#let-values (stx-list-ref body 1) use] stx))))
     (_ (compile-e self body))))
 
@@ -546,15 +561,21 @@ namespace: gxc
      (and self.rewrite?
           (!type-subtype? (path-operand-type self #'read (or self.facts []))
                           (optimizer-admit-type expr (stx-e #'type))))
-     (xform-wrap-source ['%#begin-annotation #'(@type type) (compile-e self #'read)] expr))
+     (begin
+       (mark-rewrote! self)
+       (xform-wrap-source ['%#begin-annotation #'(@type type) (compile-e self #'read)] expr)))
     ((_ (@template-membership family) (%#call _ value))
      (and self.rewrite? (atomic-operand? #'value)
           (!application-view (apply-basic-expression-type #'value) (stx-e #'family)))
-     (xform-wrap-source ['%#quote #t] expr))
+     (begin
+       (mark-rewrote! self)
+       (xform-wrap-source ['%#quote #t] expr)))
     ((_ (@procedure-result type) (%#let-values (((_) proc)) _))
      (and self.rewrite? (proven-procedure-result? #'proc
                          (basic-expression-type-annotation-typedecl expr #'(@type type))))
-     (compile-e self #'proc))
+     (begin
+       (mark-rewrote! self)
+       (compile-e self #'proc)))
     ((_ (@template-procedure-result family index) body)
      (if self.rewrite?
        (lower-template-argument self expr #'body (stx-e #'family) (stx-e #'index) #f #t)
@@ -605,7 +626,9 @@ namespace: gxc
                      proof-call (cut lower-proof-loop self <> <>)))))
        (cond
         ((or peeled (and self.rewrite? (lower-spine-traversal self #'body)))
-         => (lambda (loop) (xform-wrap-source ['%#begin-annotation #'@loop loop] expr)))
+         => (lambda (loop)
+              (mark-rewrote! self)
+              (xform-wrap-source ['%#begin-annotation #'@loop loop] expr)))
         (else (xform-begin-annotation% self expr)))))
     ((_ (@structural-check) body)
      (if self.rewrite?
@@ -706,6 +729,7 @@ namespace: gxc
   ;; on residual checks so their normal continuation learns the result.
   (def (residual) (xform-begin-annotation% self stx))
   (def (established rhs target)
+    (mark-rewrote! self)
     (xform-wrap-source ['%#begin-annotation ['@type target] (compile-e self rhs)] body))
   (def (proved? expr target)
     (or (ast-case expr (%#ref)
@@ -750,7 +774,9 @@ namespace: gxc
                 (ast-case checked (%#begin-annotation %#let-values)
                   ((%#begin-annotation _ (%#begin-annotation ann (%#let-values (((_) result)) _)))
                    (if (proved-filled-storage? #'result (car (!application-arguments target)) rule)
-                     (xform-wrap-source ['%#begin-annotation #'ann #'result] body)
+                     (begin
+                       (mark-rewrote! self)
+                       (xform-wrap-source ['%#begin-annotation #'ann #'result] body))
                      checked))))))
         (else
          (ast-case value (%#call %#ref)
@@ -776,12 +802,14 @@ namespace: gxc
                                     ([] (established #'rhs #'type))
                                     ([arg]
                                      (and (atomic-operand? arg)
-                                          (compile-e self
-                                            (xform-wrap-source
-                                             ['%#begin-annotation #'(@type type)
-                                              ['%#let-values [[#'(id) #'rhs]]
-                                               ['%#if ['%#call #'pred arg] #'pass #'fail]]]
-                                             body))))
+                                          (begin
+                                            (mark-rewrote! self)
+                                            (compile-e self
+                                              (xform-wrap-source
+                                               ['%#begin-annotation #'(@type type)
+                                                ['%#let-values [[#'(id) #'rhs]]
+                                                 ['%#if ['%#call #'pred arg] #'pass #'fail]]]
+                                               body)))))
                                     (else #f))))))))
                 (residual)))
            (_
@@ -819,13 +847,19 @@ namespace: gxc
                            (inference-answer-status (inference-query self.rules known goal))))))
        (case status
          ((refuted) (raise-compile-error "Return value violates its declared predicate" expr pred))
-         ((proven) (if self.rewrite? (compile-e self #'rhs) (compile-e self body)))
+         ((proven)
+          (if self.rewrite?
+            (begin
+              (mark-rewrote! self)
+              (compile-e self #'rhs))
+            (compile-e self body)))
          (else
           (cond
            ((and pred (ast-case source (%#if) ((%#if . _) source) (_ #f)))
             => (lambda (branch)
                  (ast-case branch ()
                    ((_ test yes no)
+                    (mark-rewrote! self)
                     (compile-e self
                       (xform-wrap-source
                        ['%#if #'test
@@ -1073,7 +1107,9 @@ namespace: gxc
         ((and self.rewrite? (pair? self.facts) (andmap atomic-operand? args)
               (structural-unchecked-entry #'id args
                 (cut projection-operand-type self <> self.facts)))
-         => (lambda (raw) (project (xform-wrap-source ['%#call ['%#ref raw] args ...] expr))))
+         => (lambda (raw)
+              (mark-rewrote! self)
+              (project (xform-wrap-source ['%#call ['%#ref raw] args ...] expr))))
         ((and self.rewrite? (pair? self.facts)
               (hash-get (indexed-operations-queries self.indexed) name)
               (proof-call expr self.facts))
@@ -1081,16 +1117,24 @@ namespace: gxc
               (let* ((relation (hash-get (indexed-operations-queries self.indexed) name))
                      (answer (inference-query self.rules self.facts (cons relation (cdr call)))))
                 (case (inference-answer-status answer)
-                  ((proven) (xform-wrap-source ['%#quote #t] expr))
-                  ((refuted) (xform-wrap-source ['%#quote #f] expr))
+                  ((proven)
+                   (mark-rewrote! self)
+                   (xform-wrap-source ['%#quote #t] expr))
+                  ((refuted)
+                   (mark-rewrote! self)
+                   (xform-wrap-source ['%#quote #f] expr))
                   (else (lower-proof-operands% self expr))))))
         ((and self.rewrite? self.arithmetic (pair? self.facts)
               (self.arithmetic name expr args self.facts))
-         => (lambda (result) (project (car result) (cdr result))))
+         => (lambda (result)
+              (mark-rewrote! self)
+              (project (car result) (cdr result))))
         ((and op (fx= (length args) (if (indexed-operation-setter? op) 3 2))
               (proof-call expr self.facts))
          => (lambda (call)
-              (project (lower-indexed-call expr args call op (or self.facts []) self.rules self.rewrite?))))
+              (let (lowered (lower-indexed-call expr args call op (or self.facts []) self.rules self.rewrite?))
+                (unless (eq? lowered expr) (mark-rewrote! self))
+                (project lowered))))
         ;; A nested producer can supply the payload proof as well. Bind it
         ;; once when the other operands are stable reads or numeric literals.
         ((and op (indexed-operation-setter? op) (= (length args) 3)
@@ -1098,6 +1142,7 @@ namespace: gxc
               (or (apply-result-predicate (caddr args) results: (indexed-operations-results self.indexed))
                   (pair? (self.nominal-predicates (caddr args)))))
          (let (tmp (generate-runtime-temporary))
+           (mark-rewrote! self)
            ;; This binding is introduced after local type collection.
            (alet (type (apply-basic-expression-type (caddr args)))
              (optimizer-declare-type! tmp type #t))
