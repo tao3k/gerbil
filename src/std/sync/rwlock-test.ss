@@ -159,7 +159,58 @@
             (check observed => [1 #f 0])
             (check (rwlock-test-state rw) => [0 #f 0])
             (rwlock-test-progress! rw)))
-        '(#f #t)))))
+        '(#f #t)))
+
+    (test-case "cancelling a queued writer wakes remaining peer writers"
+      (using (rw (make-rwlock) :- RWLock)
+        (let ((cancel-err [writer-cancel:]))
+          ;; Deterministic cancellation while a reader holds the lock.
+          (rwlock-read-lock! rw)
+          (let ((w1 (spawn-thread
+                     (lambda ()
+                       (with-write-lock rw (lambda () 'w1)))))
+                (w2 (spawn-thread
+                     (lambda ()
+                       (with-write-lock rw (lambda () 'w2))))))
+            (rwlock-test-wait! w1 rw.wcv)
+            (rwlock-test-wait! w2 rw.wcv)
+            (check (rwlock-test-state rw) => [1 #f 2])
+            (with-catch
+              (lambda (e)
+                (unless (abandoned-mutex-exception? e)
+                  (raise e)))
+              (lambda ()
+                (thread-interrupt! w1 (lambda () (raise cancel-err)))))
+            (check-exception (thread-join!/error w1 2) (cut eq? <> cancel-err))
+            (check (rwlock-test-state rw) => [1 #f 1])
+            (rwlock-read-unlock! rw)
+            (check (thread-join! w2 2 'timeout) => 'w2)
+            (check (rwlock-test-state rw) => [0 #f 0]))
+          ;; Concurrent cancellation racing reader unlock: w2 must never starve.
+          (let lp ((i 0))
+            (when (fx< i 20)
+              (rwlock-read-lock! rw)
+              (let ((w1 (spawn-thread
+                         (lambda ()
+                           (with-write-lock rw (lambda () 'w1)))))
+                    (w2 (spawn-thread
+                         (lambda ()
+                           (with-write-lock rw (lambda () 'w2))))))
+                (rwlock-test-wait! w1 rw.wcv)
+                (rwlock-test-wait! w2 rw.wcv)
+                (let ((canceller
+                       (spawn-thread
+                        (lambda ()
+                          (with-catch void
+                            (lambda ()
+                              (thread-interrupt! w1 (lambda () (raise cancel-err)))))))))
+                  (rwlock-read-unlock! rw)
+                  (with-catch void (lambda () (thread-join! canceller 2)))
+                  (with-catch void (lambda () (thread-join! w1 2)))
+                  (check (thread-join! w2 2 'timeout) => 'w2)
+                  (check (rwlock-test-state rw) => [0 #f 0])))
+              (lp (fx+ i 1))))
+          (rwlock-test-progress! rw))))))
 
 (cond-expand
   ;; this test is quite flaky on CI (it is a race condition after all)
