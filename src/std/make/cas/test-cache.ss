@@ -22,6 +22,7 @@
   GxtestCasContext GxtestCasContext?
   GxtestCasContext-store
   make-gxtest-cas-context
+  cas-gxtest-fresh-memo-context
   cas-gxtest-pass-key
   cas-gxtest-expand-key
   cas-gxtest-lookup-pass
@@ -182,6 +183,21 @@
        (make-hash-table)
        (make-hash-table)))))
 
+(def (cas-gxtest-fresh-memo-context (ctx : GxtestCasContext))
+  => GxtestCasContext
+  (GxtestCasContext
+   ctx.store
+   ctx.tc
+   ctx.tc-epoch
+   ctx.stdlib-prefix
+   ctx.search-dirs
+   ctx.ext-lib-digs
+   ctx.extra-in-digs
+   (make-mutex 'cas-gxtest-ctx)
+   (make-hash-table)
+   (make-hash-table)
+   (make-hash-table)))
+
 ;;;----------------------------------------------------------------------------
 ;;; Pure-Scheme Static Import / Include Extractor for `.ss` and `.ssi`
 
@@ -340,37 +356,61 @@
 (def (digest-ssi-siblings (store : CasStore) (ssi-path : :string) (runtime? : :boolean))
   => List
   (let* ((dir  (path-directory ssi-path))
-         (stem (path-strip-extension (path-strip-directory ssi-path)))
-         (files
-          (if (not runtime?)
-            (let* ((fixed (filter file-exists?
-                                  (map (lambda (ext) (path-expand (string-append stem ext) dir))
-                                       '(".ssi" ".ssib" ".ssxi" ".ssxi.ss" ".ssxi.ssb"))))
-                   (phi-files
-                    (if (and (file-exists? dir) (eq? (file-info-type (file-info dir #f)) 'directory))
-                      (filter-map
-                        (lambda (name)
-                          (and (is-syntax-phase-sibling? name stem)
-                               (path-expand name dir)))
-                        (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))
-                      '())))
-              (append fixed phi-files))
-            (if (and (file-exists? dir) (eq? (file-info-type (file-info dir #f)) 'directory))
-              (filter-map
-                (lambda (name)
-                  (and (is-any-compiled-sibling? name stem)
-                       (path-expand name dir)))
-                (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))
-              [ssi-path]))))
-    (let* ((sorted (list-sort string<? files))
-           (acc    '()))
-      (for-each
-        (lambda (f)
-          (let (d (cas-file-sha256-memo f store))
-            (when d
-              (set! acc (cons (cons (path-strip-directory f) d) acc)))))
-        sorted)
-      (reverse acc))))
+         (stem (path-strip-extension (path-strip-directory ssi-path))))
+    (if (not runtime?)
+      ;; Semantic Early Cutoff (Layer 2 expansion key):
+      ;;   - Canonical semantic digest for `.ssi` (strips no-op `(%#begin)` & gensyms)
+      ;;   - Alpha-canonical digest for syntax-phase `~N.scm` (preferring `.scm` over
+      ;;     non-deterministic Mach-O `~N.o1` UUIDs when `.scm` is present)
+      ;;   - Excludes `.ssxi` optimizer hints (never read by interpreter expander)
+      (let* ((acc '())
+             (ssi-dig (cas-semantic-interface-digest ssi-path store)))
+        (when ssi-dig
+          (set! acc (cons (cons (path-strip-directory ssi-path) ssi-dig) acc)))
+        (let (ssib (path-expand (string-append stem ".ssib") dir))
+          (when (file-exists? ssib)
+            (let (d (cas-file-sha256-memo ssib store))
+              (when d (set! acc (cons (cons (path-strip-directory ssib) d) acc))))))
+        (when (and (file-exists? dir) (eq? (file-info-type (file-info dir #f)) 'directory))
+          (let* ((entries (list-sort string<?
+                            (filter (lambda (name) (is-syntax-phase-sibling? name stem))
+                                    (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))))
+                 (scm-set (make-hash-table)))
+            (for-each
+              (lambda (name)
+                (when (string-suffix? ".scm" name)
+                  (hash-put! scm-set (path-strip-extension name) #t)))
+              entries)
+            (for-each
+              (lambda (name)
+                (let ((full (path-expand name dir)))
+                  (cond
+                   ((string-suffix? ".scm" name)
+                    (let (d (cas-alpha-canonical-scm-digest full store))
+                      (when d (set! acc (cons (cons name d) acc)))))
+                   ((and (string-suffix? ".o1" name)
+                         (not (hash-key? scm-set (path-strip-extension name))))
+                    (let (d (cas-file-sha256-memo full store))
+                      (when d (set! acc (cons (cons name d) acc))))))))
+              entries)))
+        (list-sort (lambda (a b) (string<? (: (car a) :string) (: (car b) :string))) acc))
+      (let* ((files
+              (if (and (file-exists? dir) (eq? (file-info-type (file-info dir #f)) 'directory))
+                (filter-map
+                  (lambda (name)
+                    (and (is-any-compiled-sibling? name stem)
+                         (path-expand name dir)))
+                  (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))
+                [ssi-path]))
+             (sorted (list-sort string<? files))
+             (acc    '()))
+        (for-each
+          (lambda (f)
+            (let (d (cas-file-sha256-memo f store))
+              (when d
+                (set! acc (cons (cons (path-strip-directory f) d) acc)))))
+          sorted)
+        (reverse acc)))))
 
 ;; Memoized recursive Merkle digest over a module's static import/include DAG.
 ;; When `runtime? = #f`: digests only interface + syntax-phase artifacts (Semantic Early Cutoff).

@@ -185,7 +185,7 @@
                            (let (post-key
                                  (with-catch (lambda (_) #f)
                                    (lambda ()
-                                     (cas-gxtest-pass-key (make-gxtest-cas-context (GxtestCasContext-store cas-ctx))
+                                     (cas-gxtest-pass-key (cas-gxtest-fresh-memo-context cas-ctx)
                                                           file filter features verbosity global? 'isolated))))
                              (cas-gxtest-publish-pass! cas-ctx pre-key post-key file
                                                        (get-output-u8vector cap-port) lease))))))
@@ -286,7 +286,7 @@
                                         (let (post-key
                                               (with-catch (lambda (_) #f)
                                                 (lambda ()
-                                                  (cas-gxtest-pass-key (make-gxtest-cas-context store)
+                                                  (cas-gxtest-pass-key (cas-gxtest-fresh-memo-context cas-ctx)
                                                                        file filter features verbosity global?))))
                                           (cas-gxtest-publish-pass! cas-ctx pre-key post-key file bv lease)))
                                       (set! all-ok? #f))))))))

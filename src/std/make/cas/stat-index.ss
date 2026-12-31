@@ -23,6 +23,9 @@
   cas-file-sha256-memo
   cas-record-file-sha256!
   cas-semantic-interface-digest
+  cas-alpha-canonical-scm-digest
+  cas-module-deps-lookup
+  cas-module-deps-store!
   cas-source-has-conflict?
   cas-check-source-no-conflict!
   cas-source-file-info
@@ -282,9 +285,77 @@
         (stat-cache-put! store np sig 'sha256 digest))))
   (void))
 
+;; Detect compiler-generated ephemeral local identifiers (`_%$...%_` and
+;; `__tmp<digits>`) whose numeric suffixes vary across expansion orders without
+;; changing module semantics.
+(def (ephemeral-compiler-gensym? (sym : :symbol))
+  => :boolean
+  (let* ((s   (symbol->string sym))
+         (len (string-length s)))
+    (:- (or (and (fx> len 5)
+                 (string-prefix? "_%$" s)
+                 (string-suffix? "%_" s))
+            (and (fx> len 5)
+                 (string-prefix? "__tmp" s)
+                 (let lp ((i 5 :- :fixnum))
+                   (or (fx= i len)
+                       (let (ch (string-ref s i))
+                         (and (char>=? ch #\0) (char<=? ch #\9) (lp (fx1+ i)))))))
+            (and (fx> len 3)
+                 (string-prefix? "_g" s)
+                 (string-suffix? "_" s)
+                 (let lp ((i 2 :- :fixnum))
+                   (or (fx= i (fx1- len))
+                       (let (ch (string-ref s i))
+                         (and (char>=? ch #\0) (char<=? ch #\9) (lp (fx1+ i))))))))
+        :boolean)))
+
+(def (canonicalize-sexpr-forms (forms : List) (strip-empty-begin? : :boolean))
+  (let ((gmap (make-hash-table-eq))
+        (gseq 0))
+    (def (norm-sym (s : :symbol))
+      (if (ephemeral-compiler-gensym? s)
+        (or (hash-get gmap s)
+            (let (fresh (string->symbol (string-append "__g" (number->string gseq))))
+              (set! gseq (fx1+ gseq))
+              (hash-put! gmap s fresh)
+              fresh))
+        s))
+    (def (walk x)
+      (cond
+       ((symbol? x) (norm-sym x))
+       ((pair? x)
+        (if (and strip-empty-begin?
+                 (eq? (car x) '%#begin)
+                 (pair? (cdr x)))
+          (let (filtered
+                (let lp ((xs (cdr x)) (acc '()))
+                  (cond
+                   ((null? xs) (reverse acc))
+                   ((pair? xs)
+                    (let (item (car xs))
+                      (if (and (pair? item) (eq? (car item) '%#begin) (null? (cdr item)))
+                        (lp (cdr xs) acc)
+                        (lp (cdr xs) (cons (walk item) acc)))))
+                   (else
+                    (append (reverse acc) (walk xs))))))
+            (cons '%#begin filtered))
+          (cons (walk (car x)) (walk (cdr x)))))
+       ((vector? x)
+        (let* ((n (vector-length x))
+               (v (make-vector n)))
+          (let lp ((i 0 :- :fixnum))
+            (when (fx< i n)
+              (vector-set! v i (walk (vector-ref x i)))
+              (lp (fx1+ i))))
+          v))
+       (else x)))
+    (map walk forms)))
+
 ;; Semantic Interface Digest for Early Cutoff on `.ssi` and `.ssxi`:
-;; Canonicalizes S-expression forms so body-only implementation edits leave
-;; downstream Stage-0 action keys 100% unchanged.
+;; Canonicalizes S-expression forms, strips no-op `(%#begin)` runtime body
+;; placeholders, and alpha-normalizes ephemeral gensyms so body-only edits
+;; leave downstream Stage-0 & gxtest L2 action keys 100% unchanged.
 (def (cas-semantic-interface-digest (path  : :string)
                                     (store :? CasStore := #f))
   => (Maybe :string)
@@ -294,27 +365,136 @@
            (sig (cas-file-stat-sig np)))
       (if (not sig)
         #f
-        (let (cached (and store (stat-cache-get store np sig 'sem-iface)))
+        (let (cached (and store (stat-cache-get store np sig 'sem-iface2)))
           (if (string? cached)
             cached
             (let (dig
                   (:- (with-catch
-                       (lambda (_) (cas-sha256-hex-bytes (read-file-u8vector np)))
+                       (lambda (_) (cas-sha256-hex-file np))
                        (lambda ()
-                         (let (forms
-                               (call-with-input-file np
-                                 (lambda (port)
-                                   (let lp ((acc '() :- List))
-                                     (let (datum (read port))
-                                       (if (eof-object? datum)
-                                         (reverse acc)
-                                         (lp (cons datum acc))))))))
+                         (let* ((forms
+                                 (call-with-input-file np
+                                   (lambda (port)
+                                     (let lp ((acc '() :- List))
+                                       (let (datum (read port))
+                                         (if (eof-object? datum)
+                                           (reverse acc)
+                                           (lp (cons datum acc))))))))
+                                (canon (canonicalize-sexpr-forms forms #t)))
                            (cas-sha256-hex-string
                             (call-with-output-string
-                             (lambda (p) (write forms p)))))))
+                             (lambda (p) (write canon p)))))))
                       :string))
-              (when store (stat-cache-put! store np sig 'sem-iface dig))
+              (when (and store (string? dig)) (stat-cache-put! store np sig 'sem-iface2 dig))
               dig)))))))
+
+;; Alpha-canonical digest for compiled syntax-phase `.scm` files (`~1.scm`, `~2.scm`):
+;; normalizes ephemeral compiler gensyms so macro modules produce identical digests
+;; across body-only edits and different compilation orders.
+(def (cas-alpha-canonical-scm-digest (path  : :string)
+                                     (store :? CasStore := #f))
+  => (Maybe :string)
+  (if (not (file-exists? path))
+    #f
+    (let* ((np  (path-normalize (path-expand path)))
+           (sig (cas-file-stat-sig np)))
+      (if (not sig)
+        #f
+        (let (cached (and store (stat-cache-get store np sig 'alpha-scm)))
+          (if (string? cached)
+            cached
+            (let (dig
+                  (:- (with-catch
+                       (lambda (_) (cas-sha256-hex-file np))
+                       (lambda ()
+                         (let* ((forms
+                                 (call-with-input-file np
+                                   (lambda (port)
+                                     (let lp ((acc '() :- List))
+                                       (let (datum (read port))
+                                         (if (eof-object? datum)
+                                           (reverse acc)
+                                           (lp (cons datum acc))))))))
+                                (canon (canonicalize-sexpr-forms forms #f)))
+                           (cas-sha256-hex-string
+                            (call-with-output-string
+                             (lambda (p) (write canon p)))))))
+                      :string))
+              (when (and store (string? dig)) (stat-cache-put! store np sig 'alpha-scm dig))
+              dig)))))))
+
+;; Verify that every `(abs-path . expected-sig-or-#f)` in a cached
+;; ModuleDependencies watch list still matches the live filesystem under
+;; trustable nanosecond stat signatures + NTP skew guard.
+(def (watched-stamps-valid? (store : CasStore) (watched : List))
+  => :boolean
+  (let* ((now (time->seconds (current-time)))
+         (fl  (using (idx (stat-index-for store) :- StatIndex)
+                (with-deferred-mutex idx.mx (unbox idx.skew-floor)))))
+    (:- (let lp ((ws watched :- List))
+          (if (null? ws)
+            #t
+            (let* ((entry (car ws))
+                   (p     (: (car entry) :string))
+                   (exp   (cdr entry)))
+              (if (not exp)
+                ;; Watched file was absent at discovery time (e.g. gerbil.pkg).
+                (and (not (file-exists? p)) (lp (cdr ws)))
+                (let (live (cas-file-stat-sig p))
+                  (and live
+                       (equal? live exp)
+                       (cas-stat-sig-trustable? live now)
+                       (or (not (real? fl)) (< (stat-sig-max-sec live) (- fl 2.0)))
+                       (lp (cdr ws))))))))
+        :boolean)))
+
+(def (cas-module-deps-lookup (store : CasStore) (path : :string) (abi-key : :string))
+  (if (or (cas-refresh-mode?) (not (file-exists? path)))
+    #f
+    (let* ((np  (path-normalize (path-expand path)))
+           (sig (cas-file-stat-sig np)))
+      (and sig
+           (let (hit (stat-cache-get store np sig 'mod-deps))
+             (and (vector? hit)
+                  (fx= (vector-length hit) 5)
+                  (string? (vector-ref hit 0))
+                  (string=? (: (vector-ref hit 0) :string) abi-key)
+                  (symbol? (vector-ref hit 1))
+                  (list? (vector-ref hit 2))
+                  (list? (vector-ref hit 3))
+                  (list? (vector-ref hit 4))
+                  (watched-stamps-valid? store (: (vector-ref hit 4) List))
+                  (vector (vector-ref hit 1) (vector-ref hit 2) (vector-ref hit 3))))))))
+
+(def (cas-module-deps-store! (store         : CasStore)
+                             (path          : :string)
+                             (abi-key       : :string)
+                             (mod-id        : :symbol)
+                             (imports       : List)
+                             (files         : List)
+                             (watched-paths : List))
+  => :void
+  (when (file-exists? path)
+    (let* ((np  (path-normalize (path-expand path)))
+           (sig (cas-file-stat-sig np))
+           (now (time->seconds (current-time))))
+      (when (and sig (cas-stat-sig-trustable? sig now))
+        (let (stamps
+              (let lp ((ps watched-paths :- List) (acc '() :- List))
+                (if (null? ps)
+                  (reverse acc)
+                  (let* ((wp   (: (car ps) :string))
+                         (wsig (and (file-exists? wp) (cas-file-stat-sig wp))))
+                    (cond
+                     ((not (file-exists? wp))
+                      (lp (cdr ps) (cons (cons wp #f) acc)))
+                     ((and wsig (cas-stat-sig-trustable? wsig now))
+                      (lp (cdr ps) (cons (cons wp wsig) acc)))
+                     (else #f))))))
+          (when stamps
+            (stat-cache-put! store np sig 'mod-deps
+                             (vector abi-key mod-id imports files stamps)))))))
+  (void))
 
 (def (cas-source-has-conflict? (path  : :string)
                                (store :? CasStore := #f))

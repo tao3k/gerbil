@@ -27,6 +27,9 @@
   cas-make-stage0-try-hit!
   cas-make-stage0-record!
   cas-make-reconcile-workspace!
+  cas-make-module-deps-lookup
+  cas-make-module-deps-store!
+  cas-with-build-lease
   cas-format-receipt)
 
 (def (cas-report-self-heal! (where : :symbol) err)
@@ -248,3 +251,145 @@
                                                  srcdir: srcdir
                                                  authoritative-clean?: authoritative-clean?))))
       :fixnum))
+
+;; Recursively collect statically included files from a Gerbil source file using
+;; Scheme's native reader (skipping comments/strings, recursing through nested
+;; `begin`, `module`, `cond-expand`, and transitive `include` forms).
+(def (collect-static-include-paths (srcfile : :string))
+  => List
+  (let ((visited (make-hash-table))
+        (found   '()))
+    (def (walk-form form (cur-dir : :string))
+      (when (pair? form)
+        (let (hd (car form))
+          (cond
+           ((and (memq hd '(include ##include))
+                 (pair? (cdr form))
+                 (string? (cadr form)))
+            (let* ((rel  (: (cadr form) :string))
+                   (full (path-expand rel cur-dir))
+                   (np   (with-catch (lambda (_) full) (lambda () (path-normalize full)))))
+              (unless (hash-key? visited np)
+                (hash-put! visited np #t)
+                (set! found (cons np found))
+                (when (file-exists? np)
+                  (scan-file! np)))))
+           ((memq hd '(begin %#begin module))
+            (for-each (cut walk-form <> cur-dir) (cdr form)))
+           ((eq? hd 'cond-expand)
+            (for-each
+              (lambda (clause)
+                (when (pair? clause)
+                  (for-each (cut walk-form <> cur-dir) (cdr clause))))
+              (cdr form)))))))
+    (def (scan-file! (path : :string))
+      (let (dir (path-directory path))
+        (with-catch void
+          (lambda ()
+            (call-with-input-file path
+              (lambda (port)
+                (let lp ()
+                  (let (form (read port))
+                    (unless (eof-object? form)
+                      (walk-form form dir)
+                      (lp))))))))))
+    (let (norm (with-catch (lambda (_) srcfile) (lambda () (path-normalize srcfile))))
+      (hash-put! visited norm #t)
+      (when (file-exists? norm)
+        (scan-file! norm)))
+    found))
+
+;; Collect watch paths for a module's cached `ModuleDependencies` entry:
+;; `gerbil.pkg` (present or absent), statically included files, macro-read
+;; `files`, and every non-stdlib imported module's source (`.ss`) or `.ssi`
+;; on the active search paths.
+(def (collect-module-deps-watch-paths (srcfile      : :string)
+                                      (srcdir       : :string)
+                                      (libdir       : :string)
+                                      (pkg-prefix   :? :string)
+                                      (search-paths : List)
+                                      (imports      : List)
+                                      (files        : List)
+                                      (tc           : CasToolchain))
+  => List
+  (let* ((seen        (make-hash-table))
+         (acc         '())
+         (stdlib-pfx  (let (raw (with-catch (lambda (_) tc.gambit-libdir)
+                                  (lambda () (path-normalize tc.gambit-libdir))))
+                        (and (string? raw) (not (string-empty? raw))
+                             (if (string-suffix? "/" raw) raw (string-append raw "/")))))
+         (norm-srcdir (with-catch (lambda (_) srcdir) (lambda () (path-normalize srcdir))))
+         (norm-libdir (with-catch (lambda (_) libdir) (lambda () (path-normalize libdir))))
+         (skip-stdlib? (and stdlib-pfx
+                            (not (string=? (if (string-suffix? "/" norm-libdir)
+                                             norm-libdir (string-append norm-libdir "/"))
+                                           stdlib-pfx))))
+         (pkg-file    (path-expand "gerbil.pkg" norm-srcdir))
+         (pfx-slash   (and pkg-prefix (string-append pkg-prefix "/"))))
+    (def (add! (p : :string))
+      (let (np (with-catch (lambda (_) p) (lambda () (path-normalize p))))
+        (unless (hash-key? seen np)
+          (hash-put! seen np #t)
+          (set! acc (cons np acc)))))
+    (add! pkg-file)
+    (for-each add! (collect-static-include-paths srcfile))
+    (for-each (lambda (f) (when (string? f) (add! f))) files)
+    (for-each
+      (lambda (id)
+        (when (symbol? id)
+          (let (rel (symbol->string id))
+            (unless (string-prefix? "gerbil/" rel)
+              ;; 1. In-project source under srcdir (matching package prefix or bare rel)
+              (let* ((sub-rel (if (and pfx-slash (string-prefix? pfx-slash rel))
+                                (substring rel (string-length pfx-slash) (string-length rel))
+                                rel))
+                     (src-cand (path-expand (string-append sub-rel ".ss") norm-srcdir)))
+                (if (file-exists? src-cand)
+                  (add! src-cand)
+                  ;; 2. External library `.ssi` outside immutable stdlib
+                  (let lp ((rs (cons norm-libdir search-paths)))
+                    (when (pair? rs)
+                      (let* ((r (: (car rs) :string))
+                             (ssi (path-expand (string-append rel ".ssi") r)))
+                        (if (file-exists? ssi)
+                          (let (nssi (with-catch (lambda (_) ssi) (lambda () (path-normalize ssi))))
+                            (unless (and skip-stdlib? (string-prefix? (: stdlib-pfx :string) nssi))
+                              (add! nssi)))
+                          (lp (cdr rs))))))))))))
+      imports)
+    (list-sort string<? acc)))
+
+(def (cas-make-module-deps-lookup (srcfile : :string))
+  (with-catch (lambda (_) #f)
+    (lambda ()
+      (let ((store (open-cas-store))
+            (tc    (cas-current-toolchain)))
+        (using (tc :- CasToolchain)
+          (cas-module-deps-lookup store srcfile tc.abi-key))))))
+
+(def (cas-make-module-deps-store! (srcfile      : :string)
+                                  (srcdir       : :string)
+                                  (libdir       : :string)
+                                  (pkg-prefix   :? :string)
+                                  (search-paths : List)
+                                  (mod-id       : :symbol)
+                                  (imports      : List)
+                                  (files        : List))
+  => :void
+  (with-catch void
+    (lambda ()
+      (let ((store (open-cas-store))
+            (tc    (cas-current-toolchain)))
+        (using (tc :- CasToolchain)
+          (let (watched (collect-module-deps-watch-paths
+                         srcfile srcdir libdir pkg-prefix search-paths imports files tc))
+            (cas-module-deps-store! store srcfile tc.abi-key mod-id imports files watched))))))
+  (void))
+
+(def (cas-with-build-lease (thunk : :procedure))
+  (let (store (open-cas-store))
+    (cas-with-lease store
+      (lambda (_lease)
+        (unwind-protect
+          (thunk)
+          (with-catch void (lambda () (cas-stat-cache-flush! store))))))))

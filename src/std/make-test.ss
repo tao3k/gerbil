@@ -1012,7 +1012,9 @@ END
                                     "-e" (object->string `(make-clean '() srcdir: ,directory
                                                                       libdir: ,directory))]]))
             (unwind-protect (check (process-status child) => 0) (close-port child)))
-          (check (file-exists? (path-expand ".make/lock" directory)) => #f))))
+          ;; Native POSIX flock(2) may lock without any shell utility on PATH,
+          ;; but no stale lock.owner file may remain after clean exits.
+          (check (file-exists? (path-expand ".make/lock.owner" directory)) => #f))))
     (when (zero? (shell-command "command -v flock >/dev/null || command -v lockf >/dev/null"))
       (test-case "concurrent make and clean refuse a live build and recover after SIGKILL"
         (test-build-lock)))

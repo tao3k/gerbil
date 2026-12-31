@@ -270,7 +270,8 @@ TODO:
 ;; parent retains only dependency names and scheduling state.
 (defstruct ProcessBuild
   ((directory :- :string) (mx :- :mutex) (active :- HashTable)
-   (pending :- List) (failed? :- :boolean))
+   (pending :- List) (failed? :- :boolean)
+   (gsc-pool :- HashTable) (gsc-bad :- HashTable))
   final: #t)
 
 (def current-process-build (make-parameter #f))
@@ -279,6 +280,8 @@ TODO:
 (def current-build-native-scheduler (make-parameter #f))
 (def current-build-spec-imports (make-parameter '()))
 (def current-build-spec-extra-inputs (make-parameter '()))
+(def current-build-expanded-sources (make-parameter #f))
+(def current-build-stage0-mx (make-parameter #f))
 
 (def +make-cas-mx+ (make-mutex 'make-cas-bridge))
 (def +make-cas-ops+ #f)
@@ -360,7 +363,12 @@ TODO:
                                       (__make-cas-runtime-proc 'std/make/cas#cas-driver-compile-dynamic-o1!)
                                       (__make-cas-runtime-proc 'std/make/cas/stat-index#cas-file-mtime-ns)
                                       (__make-cas-runtime-proc 'std/make/cas#cas-format-receipt)
-                                      (__make-cas-runtime-proc 'std/make/cas/store#open-cas-store)))
+                                      (__make-cas-runtime-proc 'std/make/cas/store#open-cas-store)
+                                      (__make-cas-runtime-proc 'std/make/cas#cas-make-module-deps-lookup)
+                                      (__make-cas-runtime-proc 'std/make/cas#cas-make-module-deps-store!)
+                                      (__make-cas-runtime-proc 'std/make/cas#cas-with-build-lease)
+                                      (__make-cas-runtime-proc 'std/make/cas/store#cas-call-with-build-lock)
+                                      (__make-cas-runtime-proc 'std/make/cas/store#cas-physical-memory)))
                       (set! +make-cas-ops+ ops)
                       ops))))))))))))
 
@@ -486,6 +494,8 @@ TODO:
     (+ native-task-memory (* native-task-memory/byte (NativeTask-weight task)))
     source-task-memory))
 
+(def +cached-total-memory+ #f)
+
 ;; Linux: what is available now, within the limits of the cgroup, whose page
 ;; cache a build fills with the files it reads and writes. The stdlib build
 ;; runs this from source, and elsewhere :std/os/memory needs compiled C; there,
@@ -498,9 +508,17 @@ TODO:
      (cond-expand
        (linux (available-memory #t))
        (else
-        (or (sysctl-memory "hw.memsize")     ; macOS
-            (sysctl-memory "hw.physmem64")   ; NetBSD, where hw.physmem has 32 bits
-            (sysctl-memory "hw.physmem")))))))
+        (or +cached-total-memory+
+            (let* ((cas-ops (__resolve-make-cas-ops))
+                   (mem (or (and cas-ops (fx>= (vector-length cas-ops) 12)
+                                 (with-catch (lambda (_) #f)
+                                   (lambda () ((vector-ref cas-ops 11)))))
+                            (sysctl-memory "hw.memsize")     ; macOS
+                            (sysctl-memory "hw.physmem64")   ; NetBSD, where hw.physmem has 32 bits
+                            (sysctl-memory "hw.physmem"))))
+              (when (and (exact-integer? mem) (> mem 0))
+                (set! +cached-total-memory+ mem))
+              mem)))))))
 
 ;; What is available at this moment, or #f where build-memory only knows the total.
 (def (free-build-memory)
@@ -615,7 +633,265 @@ TODO:
           (loop)
           (begin
             (create-directory* directory)
-            (ProcessBuild directory (make-mutex 'make-processes) (make-hash-table-eq) [] #f)))))))
+            (ProcessBuild directory (make-mutex 'make-processes) (make-hash-table-eq)
+                          [] #f (make-hash-table) (make-hash-table))))))))
+
+;;;----------------------------------------------------------------------------
+;;; Persistent `gsc` Native Worker Pool (amortizes per-file `gsc` startup across
+;;; all native `.scm -> .o1` compilations in a build, for both Clang-PCH & Direct-MIR).
+
+(def +gsc-pool-rpc-script+
+  "(let ((__proto (current-output-port)))
+     (parameterize ((current-output-port (current-error-port)))
+       (write 'ready __proto) (newline __proto) (force-output __proto)
+       (let lp ()
+         (let ((req (read)))
+           (unless (eof-object? req)
+             (let ((res
+                    (with-exception-catcher
+                      (lambda (e)
+                        (list 'err (call-with-output-string
+                                     (lambda (p) (display-exception e p)))))
+                      (lambda ()
+                        (let ((dir   (vector-ref req 0))
+                              (scm   (vector-ref req 1))
+                              (out   (vector-ref req 2))
+                              (stem  (vector-ref req 3))
+                              (o1nm  (vector-ref req 4))
+                              (opts  (vector-ref req 5))
+                              (cc    (vector-ref req 6))
+                              (ldp   (vector-ref req 7))
+                              (ld    (vector-ref req 8)))
+                          (current-directory dir)
+                          (let ((r (compile-file scm
+                                     options: opts
+                                     output: out
+                                     cc-options: cc
+                                     ld-options-prelude: ldp
+                                     ld-options: ld
+                                     module-ref: (string->symbol stem)
+                                     linker-name: o1nm)))
+                            (if r 'ok '(err \"compile-file returned #f\"))))))))
+               (write res __proto) (newline __proto) (force-output __proto)
+               (lp)))))))")
+
+(def (__gsc-pool-enabled?)
+  => :boolean
+  (let (v (getenv "GERBIL_MAKE_GSC_POOL" #f))
+    (not (and v (member v '("0" "false" "no" "off" "FALSE" "NO" "OFF"))))))
+
+;; Native executables (Mach-O / ELF / PE) never begin with `#!`.
+;; Shell wrapper scripts (e.g. test shims via `GERBIL_GSC`) start with `#!` and
+;; must run one-shot so they observe every invocation's argv directly.
+(def (__native-binary-executable? (prog : :string))
+  => :boolean
+  (with-catch (lambda (_) #f)
+    (lambda ()
+      (and (file-exists? prog)
+           (let ((bv (make-u8vector 2 0)))
+             (let (n (call-with-input-file prog
+                       (lambda (p) (read-subu8vector bv 0 2 p))))
+               (and (fx= n 2)
+                    (not (and (fx= (u8vector-ref bv 0) 35)
+                              (fx= (u8vector-ref bv 1) 33))))))))))
+
+(def (__parse-gsc-pool-args (args : List))
+  (let ((stem #f) (o1-name #f) (out-path #f) (scm-path #f)
+        (opts '()) (cc '()) (ldp '()) (ld '()) (ok? #t))
+    (let lp ((rest args :- List))
+      (when (and ok? (pair? rest))
+        (let (a (car rest))
+          (cond
+           ((not (string? a))
+            (set! ok? #f))
+           ((string=? a "-:p1")
+            (lp (cdr rest)))
+           ((string-prefix? "-:" a)
+            (set! ok? #f))
+           ((and (string=? a "-target") (pair? (cdr rest)))
+            (if (equal? (cadr rest) "C")
+              (lp (cddr rest))
+              (set! ok? #f)))
+           ((and (string=? a "-module-ref") (pair? (cdr rest)) (string? (cadr rest)))
+            (set! stem (cadr rest))
+            (lp (cddr rest)))
+           ((and (string=? a "-linker-name") (pair? (cdr rest)) (string? (cadr rest)))
+            (set! o1-name (cadr rest))
+            (lp (cddr rest)))
+           ((and (string=? a "-o") (pair? (cdr rest)) (string? (cadr rest)))
+            (set! out-path (cadr rest))
+            (lp (cddr rest)))
+           ((and (string=? a "-cc-options") (pair? (cdr rest)) (string? (cadr rest)))
+            (set! cc (cons (cadr rest) cc))
+            (lp (cddr rest)))
+           ((and (string=? a "-ld-options-prelude") (pair? (cdr rest)) (string? (cadr rest)))
+            (set! ldp (cons (cadr rest) ldp))
+            (lp (cddr rest)))
+           ((and (string=? a "-ld-options") (pair? (cdr rest)) (string? (cadr rest)))
+            (set! ld (cons (cadr rest) ld))
+            (lp (cddr rest)))
+           ((string=? a "-debug-source")
+            (set! opts (cons 'debug-source opts)) (lp (cdr rest)))
+           ((string=? a "-track-scheme")
+            (set! opts (cons 'track-scheme opts)) (lp (cdr rest)))
+           ((string=? a "-debug")
+            (set! opts (cons 'debug opts)) (lp (cdr rest)))
+           ((string=? a "-debug-location")
+            (set! opts (cons 'debug-location opts)) (lp (cdr rest)))
+           ((string=? a "-debug-environments")
+            (set! opts (cons 'debug-environments opts)) (lp (cdr rest)))
+           ((string=? a "-verbose")
+            (set! opts (cons 'verbose opts)) (lp (cdr rest)))
+           ((string=? a "-warnings")
+            (set! opts (cons 'warnings opts)) (lp (cdr rest)))
+           ((string=? a "-dynamic")
+            (set! opts (cons 'dynamic opts)) (lp (cdr rest)))
+           ((string-prefix? "-" a)
+            (set! ok? #f))
+           ((and (null? (cdr rest)) (string-suffix? ".scm" a))
+            (set! scm-path a))
+           (else
+            (set! ok? #f))))))
+    (and ok? stem o1-name out-path scm-path
+         (vector scm-path out-path stem o1-name
+                 (reverse opts)
+                 (string-join (reverse cc) " ")
+                 (string-join (reverse ldp) " ")
+                 (string-join (reverse ld) " ")))))
+
+(def (checkout-gsc-worker! (program : :string) (state : ProcessBuild))
+  (let (idle (with-lock state.mx
+               (lambda ()
+                 (cond
+                  (state.failed? 'cancelled)
+                  ((hash-get state.gsc-bad program) 'bad)
+                  (else
+                   (let (q (hash-ref state.gsc-pool program '()))
+                     (if (pair? q)
+                       (begin
+                         (hash-put! state.gsc-pool program (cdr q))
+                         (car q))
+                       #f)))))))
+    (cond
+     ((eq? idle 'cancelled) (error "build cancelled" program))
+     ((eq? idle 'bad) #f)
+     (idle idle)
+     (else
+      (let (proc
+            (with-catch (lambda (_) #f)
+              (lambda ()
+                (open-process
+                 [path: program
+                  arguments: [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                              "-e" +gsc-pool-rpc-script+]
+                  stdin-redirection: #t
+                  stdout-redirection: #t
+                  stderr-redirection: #f]))))
+        (if (not proc)
+          (begin
+            (with-lock state.mx (lambda () (hash-put! state.gsc-bad program #t)))
+            #f)
+          (begin
+            (with-lock state.mx
+              (lambda ()
+                (if state.failed?
+                  (set! proc #f)
+                  (hash-put! state.active proc [program "gsc-pool"]))))
+            (if (not proc)
+              (error "build cancelled" program)
+              (let (ready (with-catch (lambda (_) #f) (lambda () (read proc))))
+                (if (eq? ready 'ready)
+                  proc
+                  (begin
+                    (with-lock state.mx
+                      (lambda ()
+                        (hash-remove! state.active proc)
+                        (hash-put! state.gsc-bad program #t)))
+                    (with-catch void (lambda () (close-output-port proc)))
+                    (with-catch void (lambda () (process-status proc)))
+                    (with-catch void (lambda () (close-port proc)))
+                    #f)))))))))))
+
+(def (checkin-gsc-worker! (program : :string) proc (state : ProcessBuild) (healthy? : :boolean))
+  => :void
+  (let (keep?
+        (with-lock state.mx
+          (lambda ()
+            (if (and healthy? (not state.failed?))
+              (begin
+                (hash-put! state.gsc-pool program
+                           (cons proc (hash-ref state.gsc-pool program '())))
+                #t)
+              (begin
+                (hash-remove! state.active proc)
+                #f)))))
+    (unless keep?
+      (with-catch void (lambda () (close-output-port proc)))
+      (with-catch void (lambda () (process-status proc)))
+      (with-catch void (lambda () (close-port proc)))))
+  (void))
+
+(def (close-gsc-pool! (state : ProcessBuild))
+  => :void
+  (let (workers
+        (with-lock state.mx
+          (lambda ()
+            (let (all (apply append (hash-values state.gsc-pool)))
+              (hash-clear! state.gsc-pool)
+              (for-each (lambda (p) (hash-remove! state.active p)) all)
+              all))))
+    (for-each
+      (lambda (proc)
+        (with-catch void (lambda () (close-output-port proc))))
+      workers)
+    (for-each
+      (lambda (proc)
+        (with-catch void (lambda () (process-status proc)))
+        (with-catch void (lambda () (close-port proc))))
+      workers))
+  (void))
+
+(def (run-native-compile-pooled! (srcpath : :string)
+                                 (stem    : :string)
+                                 (program : :string)
+                                 (args    : List)
+                                 (state   : ProcessBuild))
+  (let (parsed (and (__gsc-pool-enabled?)
+                    (__native-binary-executable? program)
+                    (__parse-gsc-pool-args args)))
+    (if (not parsed)
+      (run-worker-process srcpath stem (cons program args) state #t)
+      (let (worker (checkout-gsc-worker! program state))
+        (if (not worker)
+          (run-worker-process srcpath stem (cons program args) state #t)
+          (let* ((req (vector (current-directory)
+                              (vector-ref parsed 0)
+                              (vector-ref parsed 1)
+                              (vector-ref parsed 2)
+                              (vector-ref parsed 3)
+                              (vector-ref parsed 4)
+                              (vector-ref parsed 5)
+                              (vector-ref parsed 6)
+                              (vector-ref parsed 7)))
+                 (reply (with-catch (lambda (_) 'io-error)
+                          (lambda ()
+                            (write req worker)
+                            (newline worker)
+                            (force-output worker)
+                            (read worker)))))
+            (cond
+             ((eq? reply 'ok)
+              (checkin-gsc-worker! program worker state #t)
+              (void))
+             ((and (pair? reply) (eq? (car reply) 'err))
+              (checkin-gsc-worker! program worker state #t)
+              (raise-compile-error "native compiler process failed" srcpath (cadr reply)))
+             (else
+              ;; Worker exited or protocol broke unexpectedly: retire it and fall back cleanly.
+              (checkin-gsc-worker! program worker state #f)
+              (if state.failed?
+                (error "build cancelled" srcpath)
+                (run-worker-process srcpath stem (cons program args) state #t))))))))))
 
 (def (signal-build-processes (processes : List)
                              (signal : :string))
@@ -808,22 +1084,44 @@ TODO:
     (if (and (pair? cas-try) (eq? (car cas-try) 'hit))
       ['source-build 1 (caddr cas-try) (cadddr cas-try)]
       (let* ((pre-key (and (pair? cas-try) (eq? (car cas-try) 'miss) (cadr cas-try)))
-             (arguments
-              ["-compile-source" "-o" (string-append stem ".result")
-               "-d" libdir "-target" (symbol->string (settings-target config))
-               (if (pgetq optimize: opts #t) "-O1" "-O0")
-               (let (dbg (pgetq debug: opts))
-                 (cond
-                  ((eq? dbg 'src) ["-g-src"])
-                  (dbg ["-g"])
-                  (else []))) ...
-               (if (pgetq verbose: opts) ["-V"] []) ...
-               (foldr (lambda (option rest) ["-gsc-flag" option rest ...])
-                 [] (or (pgetq gsc-options: opts) [])) ...
-               srcpath])
+             (exp-tbl (current-build-expanded-sources))
+             (s0-mx   (current-build-stage0-mx))
+             (reuse-inproc?
+              (and (not (settings-dependency-processes config))
+                   (not (getenv "GERBIL_GXC" #f))
+                   exp-tbl
+                   (hash-key? exp-tbl srcpath)
+                   s0-mx))
              (res
-              (run-worker-process srcpath stem
-                (compiler-process-command paths arguments) state)))
+              (if reuse-inproc?
+                (let (log (string-append stem ".log"))
+                  (with-catch
+                   (lambda (e)
+                     (with-catch void
+                       (lambda ()
+                         (create-directory* (path-directory log))
+                         (call-with-output-file log
+                           (lambda (p) (display-exception e p)))))
+                     (show-process-output srcpath log 1)
+                     (error "source compiler process failed" srcpath 1 log))
+                   (lambda ()
+                     (with-lock s0-mx
+                       (lambda () (compile-module-source srcpath opts))))))
+                (let (arguments
+                      ["-compile-source" "-o" (string-append stem ".result")
+                       "-d" libdir "-target" (symbol->string (settings-target config))
+                       (if (pgetq optimize: opts #t) "-O1" "-O0")
+                       (let (dbg (pgetq debug: opts))
+                         (cond
+                          ((eq? dbg 'src) ["-g-src"])
+                          (dbg ["-g"])
+                          (else []))) ...
+                       (if (pgetq verbose: opts) ["-V"] []) ...
+                       (foldr (lambda (option rest) ["-gsc-flag" option rest ...])
+                         [] (or (pgetq gsc-options: opts) [])) ...
+                       srcpath])
+                  (run-worker-process srcpath stem
+                    (compiler-process-command paths arguments) state)))))
         (when cas-ops
           ((vector-ref cas-ops 1)
            (settings-prefix config) id srcpath srcdir libdir
@@ -849,9 +1147,9 @@ TODO:
         ([job . more]
          (__execute-native-job/cas! job srcdir libdir
            (lambda (program args)
-             (run-worker-process srcpath
+             (run-native-compile-pooled! srcpath
                (string-append stem "-native-" (number->string idx))
-               (cons program args) state #t)))
+               program args state)))
          (loop more (fx1+ idx)))
         (else (void)))))))
 
@@ -906,17 +1204,18 @@ TODO:
    (def (call-with-build-lock (directory : :string)
                               (build : :procedure)
                               (timeout-sec : :integer := 0))
-     ;; Cooperative build epoch lock (`timeout-sec = 0` fail-fast by default for
-     ;; backward compatibility; `timeout-sec > 0` via `lock-timeout:` or
-     ;; `GERBIL_BUILD_LOCK_TIMEOUT` queues concurrent AI agents on one worktree).
-     ;; Only the coordinator writes this pipe; its closure ends the lock holder.
-     (let* ((lock-dir   (path-expand ".make" (path-expand directory)))
-            (owner-file (path-expand "lock.owner" lock-dir))
-            (holder
-             (open-process
-              [path: "/bin/sh" stderr-redirection: #f
-               arguments: ["-c"
-                 "dir=\"$1/.make\"
+     ;; Prefer native POSIX `flock` via compiled CAS runtime (zero shell forks);
+     ;; fall back to `flock`/`lockf` shell wrapper during cold bootstrap or when CAS is disabled.
+     (let (cas-ops (__resolve-make-cas-ops))
+       (if (and cas-ops (fx>= (vector-length cas-ops) 11))
+         ((vector-ref cas-ops 10) directory build timeout-sec)
+         (let* ((lock-dir   (path-expand ".make" (path-expand directory)))
+                (owner-file (path-expand "lock.owner" lock-dir))
+                (holder
+                 (open-process
+                  [path: "/bin/sh" stderr-redirection: #f
+                   arguments: ["-c"
+                     "dir=\"$1/.make\"
 t=\"$2\"
 if command -v flock >/dev/null 2>&1; then
   if [ \"$t\" = \"0\" ]; then set -- flock -n; else set -- flock -w \"$t\"; fi
@@ -928,31 +1227,31 @@ else
 fi
 mkdir -p \"$dir\" || exit 1
 exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
-                 "gerbil-make-lock" (path-expand directory) (number->string timeout-sec)]])))
-       (unwind-protect
-         (let (reply (read-line holder))
-           (unless (member reply '("locked" "unavailable"))
-             (let (owner-pid (with-catch (lambda (_) #f)
-                               (lambda ()
-                                 (and (file-exists? owner-file)
-                                      (let (ln (call-with-input-file owner-file read-line))
-                                        (and (string? ln) (not (string-empty? ln)) ln))))))
-               (error "Cannot acquire build directory lock"
-                      directory
-                      (process-status holder)
-                      owner-pid: owner-pid
-                      hint: "set GERBIL_BUILD_LOCK_TIMEOUT=60 or use an isolated libdir")))
-           (with-catch void
-             (lambda ()
-               (create-directory* lock-dir)
-               (call-with-output-file owner-file
-                 (lambda (p) (display (##os-getpid) p) (newline p)))))
+                     "gerbil-make-lock" (path-expand directory) (number->string timeout-sec)]])))
            (unwind-protect
-             (build)
-             (with-catch void (lambda () (when (file-exists? owner-file) (delete-file owner-file))))))
-         (close-output-port holder)
-         (process-status holder)
-         (close-port holder))))))
+             (let (reply (read-line holder))
+               (unless (member reply '("locked" "unavailable"))
+                 (let (owner-pid (with-catch (lambda (_) #f)
+                                   (lambda ()
+                                     (and (file-exists? owner-file)
+                                          (let (ln (call-with-input-file owner-file read-line))
+                                            (and (string? ln) (not (string-empty? ln)) ln))))))
+                   (error "Cannot acquire build directory lock"
+                          directory
+                          (process-status holder)
+                          owner-pid: owner-pid
+                          hint: "set GERBIL_BUILD_LOCK_TIMEOUT=60 or use an isolated libdir")))
+               (with-catch void
+                 (lambda ()
+                   (create-directory* lock-dir)
+                   (call-with-output-file owner-file
+                     (lambda (p) (display (##os-getpid) p) (newline p)))))
+               (unwind-protect
+                 (build)
+                 (with-catch void (lambda () (when (file-exists? owner-file) (delete-file owner-file))))))
+             (close-output-port holder)
+             (process-status holder)
+             (close-port holder))))))))
 
 ;; Forward literal setting keywords through the ordinary variadic entry.
 ;; make-build checks the build specification after make-settings consumes them.
@@ -964,37 +1263,44 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
       (settings-lock-timeout settings))))
 
 (def (make/locked (buildspec : List) (config : settings))
-  (parameterize ((current-expander-module-prelude
-                  (make-prelude-context (import-module ':gerbil/base)))
-                 (current-expander-compiling? #t))
-    (add-load-path! (settings-srcdir config))
-    (using (state (start-process-build config) :- ProcessBuild)
-      (parameterize ((current-process-build state))
-        (try
-         (make-build buildspec config)
-         ;; Drain any native jobs queued by in-process or foreground builds.
-         (execute-pending-compile-jobs! (max 1 (settings-parallelize config)))
-         (when (or (settings-verbose config)
-                   (let (r (getenv "GERBIL_CAS_RECEIPT" #f))
-                     (and r (not (member (string-downcase r) '("0" "false" "no" "off"))))))
-           (let (cas-ops (__resolve-make-cas-ops))
-             (when (and cas-ops (fx>= (vector-length cas-ops) 7))
-               (with-catch void
-                 (lambda ()
-                   (parameterize ((current-output-port (current-error-port)))
-                     (displayln ((vector-ref cas-ops 5) ((vector-ref cas-ops 6))))))))))
-         (for-each (lambda (marker)
-                     (when (file-exists? marker) (delete-file marker)))
-                   state.pending)
-         (delete-file-or-directory state.directory #t)
-         (catch (e)
-           (stop-process-build! state)
-           ;; In-process targets may have queued native work before source failed.
-           ;; These threads have not started; do not carry them into the next build.
-           (pending-compile-jobs)
-           (parameterize ((current-output-port (current-error-port)))
-             (displayln "Build diagnostics retained in " state.directory))
-           (raise e)))))))
+  (def (run-body)
+    (parameterize ((current-expander-module-prelude
+                    (make-prelude-context (import-module ':gerbil/base)))
+                   (current-expander-compiling? #t))
+      (add-load-path! (settings-srcdir config))
+      (using (state (start-process-build config) :- ProcessBuild)
+        (parameterize ((current-process-build state))
+          (try
+           (make-build buildspec config)
+           ;; Drain any native jobs queued by in-process or foreground builds.
+           (execute-pending-compile-jobs! (max 1 (settings-parallelize config)))
+           (close-gsc-pool! state)
+           (when (or (settings-verbose config)
+                     (let (r (getenv "GERBIL_CAS_RECEIPT" #f))
+                       (and r (not (member (string-downcase r) '("0" "false" "no" "off"))))))
+             (let (cas-ops (__resolve-make-cas-ops))
+               (when (and cas-ops (fx>= (vector-length cas-ops) 7))
+                 (with-catch void
+                   (lambda ()
+                     (parameterize ((current-output-port (current-error-port)))
+                       (displayln ((vector-ref cas-ops 5) ((vector-ref cas-ops 6))))))))))
+           (for-each (lambda (marker)
+                       (when (file-exists? marker) (delete-file marker)))
+                     state.pending)
+           (delete-file-or-directory state.directory #t)
+           (catch (e)
+             (stop-process-build! state)
+             (close-gsc-pool! state)
+             ;; In-process targets may have queued native work before source failed.
+             ;; These threads have not started; do not carry them into the next build.
+             (pending-compile-jobs)
+             (parameterize ((current-output-port (current-error-port)))
+               (displayln "Build diagnostics retained in " state.directory))
+             (raise e)))))))
+  (let (cas-ops (and (eq? (settings-target config) 'C) (__resolve-make-cas-ops)))
+    (if (and cas-ops (fx>= (vector-length cas-ops) 10))
+      ((vector-ref cas-ops 9) run-body)
+      (run-body))))
 
 (def (make-build (buildspec-in : List)
                  (config : settings))
@@ -1012,6 +1318,10 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
           (error "Duplicate files in buildspec" dups))))
     ;; Plain discovery results, indexed by source path; never module contexts.
     (def modules (make-hash-table))
+    ;; Sources expanded inside the coordinator during discovery (eligible for
+    ;; zero-spawn in-process Stage-0 reuse on cache miss).
+    (def expanded-in-discovery (make-hash-table))
+    (def stage0-mx (make-mutex 'make-stage0))
     ;; mute for dependency timestamps (mauling of load-path)
     (def dependency-mx (make-mutex 'dependency))
     ;; table of module id -> completion, indicating completion of a build
@@ -1226,6 +1536,15 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     (def (discover-modules!)
       (def policy (settings-dependency-processes config))
       (def checked (make-hash-table-eq))
+      (def cas-ops (and (not policy)
+                        (eq? (settings-target config) 'C)
+                        (let (ops (__resolve-make-cas-ops))
+                          (and ops (fx>= (vector-length ops) 9) ops))))
+      (def srcdir-abs (path-expand (settings-srcdir config)))
+      (def libdir-abs (path-expand (settings-libdir config)))
+      (def search-paths
+        (filter (lambda (p) (not (member (path-expand p) [srcdir-abs libdir-abs])))
+                (load-path)))
       (def paths
         (with-list-builder (collect!)
           (for (spec buildspec)
@@ -1233,12 +1552,26 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                    (source? (module-source-file? file)))
               (if (and source? policy)
                 (collect! file)
-                (begin
-                  (hash-put! modules file (module-build-dependencies file checked))
-                  (when source?
-                    (let (inputs (spec-extra-inputs spec config))
-                      (when (pair? inputs)
-                        (check-discovery-inputs! (import-module file) file inputs))))))))))
+                (let* ((inputs (if source? (spec-extra-inputs spec config) '()))
+                       (cached (and source? cas-ops (null? inputs)
+                                    ((vector-ref cas-ops 7) file))))
+                  (if cached
+                    (hash-put! modules file
+                               (ModuleDependencies (vector-ref cached 0)
+                                                   (vector-ref cached 1)
+                                                   (vector-ref cached 2)))
+                    (let (deps (module-build-dependencies file checked))
+                      (hash-put! modules file deps)
+                      (when source?
+                        (hash-put! expanded-in-discovery file #t)
+                        (if (pair? inputs)
+                          (check-discovery-inputs! (import-module file) file inputs)
+                          (when cas-ops
+                            ((vector-ref cas-ops 8)
+                             file srcdir-abs libdir-abs (settings-prefix config) search-paths
+                             (ModuleDependencies-id deps)
+                             (ModuleDependencies-imports deps)
+                             (ModuleDependencies-files deps)))))))))))))
       (let* ((batches (dependency-batches paths policy))
              (pending batches) (index 0) (mx (make-mutex 'make-discovery)))
         (def (next!)
@@ -1341,7 +1674,9 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                                  (current-build-spec-imports (ModuleDependencies-imports (module-info spec)))
                                  (current-build-spec-extra-inputs
                                   (append (spec-extra-inputs spec config)
-                                          (ModuleDependencies-files (module-info spec)))))
+                                          (ModuleDependencies-files (module-info spec))))
+                                 (current-build-expanded-sources expanded-in-discovery)
+                                 (current-build-stage0-mx stage0-mx))
                     (build spec config))
                   (unless deferred?
                     (complete! id))))
@@ -1352,8 +1687,8 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                     (path-expand (settings-srcdir config))
                     (path-expand (settings-libdir config))
                     (lambda (program args)
-                      (run-worker-process task.srcpath task.stem
-                        (cons program args) state #t)))
+                      (run-native-compile-pooled! task.srcpath task.stem
+                        program args state)))
                   (alet (done! task.on-done)
                     (done!))))))
             (finally
@@ -1753,13 +2088,32 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
           (compile-module srcpath gxc-opts))))
      (else
       (let* ((id      (current-build-module-id))
+             (s0-mx   (current-build-stage0-mx))
+             (sched!  (current-build-native-scheduler))
+             (state   (current-process-build))
+             (stem    (and id state
+                           (path-expand (module-id->path-string id) (ProcessBuild-directory state))))
+             (run-s0  (lambda ()
+                        (if s0-mx
+                          (with-lock s0-mx (lambda () (compile-module-source srcpath gxc-opts)))
+                          (compile-module-source srcpath gxc-opts))))
              (cas-ops (and invoke-gsc?
                            (eq? (settings-target config) 'C)
                            (not (settings-force config))
                            id
                            (__resolve-make-cas-ops))))
-        (if (not cas-ops)
-          (compile-module srcpath gxc-opts)
+        (cond
+         ((and (not cas-ops) invoke-gsc? sched! stem (eq? (settings-target config) 'C))
+          ;; Parallelize native jobs via the unified 3-tier scheduler & persistent gsc pool
+          ;; even when `processes: #f` and `GERBIL_CAS=off`.
+          (let* ((res  (run-s0))
+                 (jobs (source-build-native-jobs res)))
+            (sched! srcpath stem jobs)))
+         ((not cas-ops)
+          (if s0-mx
+            (with-lock s0-mx (lambda () (compile-module srcpath gxc-opts)))
+            (compile-module srcpath gxc-opts)))
+         (else
           (let* ((libdir (path-expand (settings-libdir config)))
                  (srcdir (path-expand (settings-srcdir config)))
                  (search-paths
@@ -1770,11 +2124,16 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                            search-paths
                            (current-build-spec-imports)
                            (current-build-spec-extra-inputs)
-                           (__make-stage0-opts-sig gxc-opts))))
+                           (__make-stage0-opts-sig gxc-opts)))
+                 (dispatch-jobs!
+                  (lambda (jobs)
+                    (if (and sched! stem)
+                      (sched! srcpath stem jobs)
+                      (for-each (cut __execute-native-job/cas! <> srcdir libdir #f) jobs)))))
             (if (and (pair? cas-try) (eq? (car cas-try) 'hit))
-              (for-each (cut __execute-native-job/cas! <> srcdir libdir #f) (cadddr cas-try))
+              (dispatch-jobs! (cadddr cas-try))
               (let* ((pre-key (and (pair? cas-try) (eq? (car cas-try) 'miss) (cadr cas-try)))
-                     (res     (compile-module-source srcpath gxc-opts))
+                     (res     (run-s0))
                      (outs    (source-build-outputs res))
                      (jobs    (source-build-native-jobs res)))
                 ((vector-ref cas-ops 1)
@@ -1784,7 +2143,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                  (current-build-spec-extra-inputs)
                  (__make-stage0-opts-sig gxc-opts)
                  outs jobs pre-key)
-                (for-each (cut __execute-native-job/cas! <> srcdir libdir #f) jobs))))))))))
+                (dispatch-jobs! jobs)))))))))))
 
 (def (gsc-libpath (mod : :string)
                   (config : settings))
