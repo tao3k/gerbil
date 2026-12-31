@@ -7,9 +7,7 @@
 ;;;   - Native `def-C-lambda` Zero-Copy Materialization (`clonefile` / `link` / copy)
 ;;;   - OS-Level Cross-Process PID Leases + Fail-Open Eviction + Worktree-Rooted Bucket GC
 
-(import :std/crypto/digest
-        :std/encoding/hex
-        :std/error
+(import :std/error
         :std/misc/ports
         :std/os/device
         :std/os/flock
@@ -1188,7 +1186,7 @@ END-C
            (trust?  (and has-sig (blob-stat-sig-trustable? cur-sig)))
            (cached  (and trust? (with-deferred-mutex sh.mx (hash-get sh.blob-sigs digest)))))
       (unless (and trust? (u8vector? cached) (equal? cached cur-sig))
-        (let (actual (cas-sha256-hex-bytes (read-file-u8vector bp)))
+        (let (actual (or (cas-sha256-hex-file bp) ""))
           (unless (string=? actual digest)
             (cas-evict-blob! store digest)
             (raise-cas-digest-mismatch 'cas-materialize-file! digest actual))
