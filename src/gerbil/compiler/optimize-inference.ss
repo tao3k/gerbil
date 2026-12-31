@@ -20,12 +20,14 @@ namespace: gxc
 ;; tree. Verification can report a refutation even with rewriting disabled.
 (defcompile-method (apply-lower-proofs rules: rules rewrite?: rewrite? effects: effects split: split indexed: indexed
                                      refinement: refinement projections: projections arithmetic: arithmetic
-                                     predicates: predicates operations: operations nominal-predicates: nominal-predicates)
+                                     predicates: predicates operations: operations nominal-predicates: nominal-predicates
+                                     changed-forms: changed-forms)
   (::lower-proofs ::proof-context)
-  ((arithmetic :? :procedure)
-   (entries    :? HashTable := #f)
+  ((arithmetic    :? :procedure)
+   (entries       :? HashTable := #f)
    (tuple-changed? (box #f))
-   (traversals []))
+   (changed-forms :? HashTable := #f)
+   (traversals    []))
   final:
   (%#module                  lower-proof-module%)
   (%#begin-syntax            xform-begin-syntax%)
@@ -54,11 +56,17 @@ namespace: gxc
 ;; Enter nested modules with independent facts. Verification visits their code
 ;; without installing a rewritten module body.
 (def (lower-proof-module% (self :- ::lower-proofs) stx)
-  (if self.rewrite?
-    (xform-module% (with-proof-facts self #f) stx)
-    (begin
-      (apply-module% (with-proof-facts self #f) stx)
-      stx)))
+  (let ((before (&::type-iteration-changed? self.refinement))
+        (res (if self.rewrite?
+               (xform-module% (with-proof-facts self #f) stx)
+               (begin
+                 (apply-module% (with-proof-facts self #f) stx)
+                 stx))))
+    (when (and self.changed-forms
+               (or (not (eq? res stx))
+                   (and (not before) (&::type-iteration-changed? self.refinement))))
+      (hash-put! self.changed-forms res #t))
+    res))
 
 ;; Skip initializers with no proof sites. Each remaining definition begins with
 ;; its own empty path.
@@ -66,9 +74,18 @@ namespace: gxc
   (ast-case stx ()
     ((_ _ rhs)
      (if (apply-find-proof-site #'rhs indexed: self.indexed)
-       (let (checked (xform-define-values% (with-proof-facts self []) stx))
+       (let* ((was-changed? (&::type-iteration-changed? self.refinement))
+              (_ (when self.changed-forms (set! (&::type-iteration-changed? self.refinement) #f)))
+              (checked (xform-define-values% (with-proof-facts self []) stx))
+              (tuple-changed? (unbox self.tuple-changed?))
+              (def-changed? (or tuple-changed? (&::type-iteration-changed? self.refinement))))
+         (when self.changed-forms
+           (when def-changed?
+             (hash-put! self.changed-forms checked #t))
+           (when was-changed?
+             (set! (&::type-iteration-changed? self.refinement) #t)))
          ;; Make projected tuple fields visible to subsequent definitions.
-         (when (unbox self.tuple-changed?)
+         (when tuple-changed?
            (set-box! self.tuple-changed? #f)
            (refine-types! checked self.refinement.calls self.refinement.writes))
          checked)
@@ -1168,7 +1185,7 @@ namespace: gxc
                           (rules      : HashTable)
                           rewrite?
                           (call-atoms : (Fn (List) (Maybe List)))
-                          refinement projections arithmetic)
+                          refinement projections arithmetic (changed-forms #f))
   (def operations (proof-value-operations rules))
   (def effects (infer-proof-effects! stx rules (::refine-type-info-writes refinement)))
   (def indexed (collect-indexed-operations rules))
@@ -1230,5 +1247,6 @@ namespace: gxc
            (apply-find-proof-site stx indexed: indexed))
     (apply-lower-proofs stx rules: rules rewrite?: rewrite? effects: effects split: split indexed: indexed
                        refinement: refinement projections: projections arithmetic: arithmetic
-                       predicates: call-atoms operations: operations nominal-predicates: (make-nominal-predicate-lookup rules))
+                       predicates: call-atoms operations: operations nominal-predicates: (make-nominal-predicate-lookup rules)
+                       changed-forms: changed-forms)
     stx))

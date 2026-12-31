@@ -23,15 +23,22 @@ namespace: gxc
 ;; new approximation and continue updating bindings. The driver repeats the pass
 ;; only if something changed. With widen? set, an approximation can only become
 ;; more general, so that the rounds come to an end.
-(defcompile-method #f (::type-iteration ::void) (changed? widen?))
+(defcompile-method #f (::type-iteration ::void)
+  (changed? widen? track-changes? changed-local? (changed-globals [])))
 
 (def (refine-binding-type! (self :- ::type-iteration) sym type (local? #f))
   ;; Branch facts can shadow a binding during this walk. Compare against
   ;; the table we are updating, independently of the current path.
   (let* ((old (hash-get (optimizer-type-table local?) sym))
          (type (if (and self.widen? old) (widen-binding-type sym old type) type)))
-    (unless (or self.changed? (equal? old type))
-      (set! self.changed? #t))
+    (if self.track-changes?
+      (unless (equal? old type)
+        (set! self.changed? #t)
+        (if local?
+          (set! self.changed-local? #t)
+          (set! self.changed-globals (cons sym self.changed-globals))))
+      (unless (or self.changed? (equal? old type))
+        (set! self.changed? #t)))
     (optimizer-declare-type! sym type local?)))
 
 ;; An upper bound of two approximations. Procedures keep their shape and widen
@@ -742,15 +749,208 @@ namespace: gxc
       (compile-e pass stx))
     (&::type-iteration-changed? pass)))
 
+;; Collect all %#ref and %#set! symbols appearing inside a top-level form that
+;; belong to the module's own definitions table, so the refinement worklist only
+;; revisits definitions whose dependencies actually changed.
+(defcompile-method #f (::collect-form-refs ::walk-expression ::void-special-form)
+  ((mod-defs : HashTable) (seen : HashTable) (refs []))
+  (%#define-values apply-define-values%)
+  (%#module        apply-module%)
+  (%#begin-syntax  apply-begin-syntax%)
+  (%#ref           collect-form-ref%)
+  (%#set!          collect-form-setq%))
+
+(def (collect-form-ref-id! (self :- ::collect-form-refs) id)
+  (let (sym (identifier-symbol id))
+    (when (and (hash-get self.mod-defs sym)
+               (not (hash-get self.seen sym)))
+      (hash-put! self.seen sym #t)
+      (set! self.refs (cons sym self.refs)))))
+
+(def (collect-form-ref% (self :- ::collect-form-refs) stx)
+  (ast-case stx ()
+    ((_ id)
+     (collect-form-ref-id! self #'id))))
+
+(def (collect-form-setq% (self :- ::collect-form-refs) stx)
+  (ast-case stx ()
+    ((_ id expr)
+     (collect-form-ref-id! self #'id)
+     (compile-e self #'expr))))
+
+(def (top-form-defined-symbols form)
+  (ast-case form (%#define-values)
+    ((%#define-values hd _)
+     (let loop ((rest #'hd) (acc []))
+       (ast-case rest ()
+         ((id . more)
+          (loop #'more (if (identifier? #'id) (cons (identifier-symbol #'id) acc) acc)))
+         (id (identifier? #'id) (cons (identifier-symbol #'id) acc))
+         (_ acc))))
+    (_ [])))
+
+(def (forwarding-binding-type? sym)
+  (let (t (optimizer-lookup-type sym))
+    (and t
+         (or (!case-lambda? t)
+             (!kw-lambda? t)
+             (!kw-lambda-primary? t)
+             (!alias? t)
+             (!forall? t)
+             (and (!lambda? t) (!lambda-dispatch t) #t)))))
+
+;; Flatten nested top-level %#begin blocks into a single form list when safe.
+(def (flatten-top-level-forms stx)
+  (ast-case stx (%#begin)
+    ((%#begin . forms)
+     (let loop ((rest #'forms) (acc []))
+       (match rest
+         ([f . more]
+          (ast-case f (%#begin)
+            ((%#begin . inner)
+             (loop (append #'inner more) acc))
+            (_ (loop more (cons f acc)))))
+         ([] (reverse! acc)))))
+    (_ #f)))
+
 ;; Mutually dependent results can trade places forever. After many rounds
 ;; only let types widen, so that they settle.
-(def (refine-types! stx calls writes)
+;; For top-level module begins with no cross-form path narrowing, use a
+;; dependency-driven worklist with in-place local convergence instead of
+;; re-walking every unchanged definition on every round.
+;; Optional seed-forms (an eq HashTable of syntax forms) narrows post-proof
+;; refinement to forms touched by infer-source-checks and their dependents.
+(def (refine-types! stx calls writes (seed-forms #f))
   (def budget (&compile-budgets-fixpoint (current-compile-budgets)))
-  (let loop ((rounds 0))
-    (when (fx= rounds budget)
-      (warn-budget-exhausted 'fixpoint budget stx "widening inferred types"))
-    (when (apply-refine-type-info stx calls writes (fx>= rounds budget))
-      (loop (fx1+ rounds)))))
+  (def (fallback-loop start-round)
+    (let loop ((rounds start-round))
+      (when (fx= rounds budget)
+        (warn-budget-exhausted 'fixpoint budget stx "widening inferred types"))
+      (when (apply-refine-type-info stx calls writes (fx>= rounds budget))
+        (loop (fx1+ rounds)))))
+  (let (forms (and (null? (current-compile-path-type))
+                   (flatten-top-level-forms stx)))
+    (if (or (not forms) (fx< (length forms) 8))
+      (fallback-loop 0)
+      (let* ((fvec (list->vector forms))
+             (n (vector-length fvec))
+             (form-defs (make-vector n []))
+             (mod-defs (make-hash-table-eq))
+             (always-dirty [])
+             (dirty-globals [])
+             (dirty-global-set (make-hash-table-eq))
+             (path-narrowed? #f)
+             (warned? #f))
+        (force ::refine-type-info-bind-methods!)
+        (def (record-global! sym)
+          (unless (hash-get dirty-global-set sym)
+            (hash-put! dirty-global-set sym #t)
+            (set! dirty-globals (cons sym dirty-globals))))
+        (def (run-form! idx widen?)
+          (let ((form (vector-ref fvec idx)))
+            (let loop ((local-round 0))
+              (let ((pass (::refine-type-info calls: calls writes: writes
+                                              widen?: (or widen? (fx>= local-round budget))
+                                              track-changes?: #t)))
+                (when (and (not warned?) (fx= local-round budget))
+                  (set! warned? #t)
+                  (warn-budget-exhausted 'fixpoint budget stx "widening inferred types"))
+                (parameterize ((current-compile-method pass))
+                  (compile-e pass form))
+                (for-each record-global! (&::type-iteration-changed-globals pass))
+                ;; Converge local bindings of this top-level form in place since
+                ;; sibling top-level forms cannot observe its lexical scope.
+                (when (&::type-iteration-changed-local? pass)
+                  (loop (fx1+ local-round)))))))
+        ;; Check whether top-level forms stay on an empty path and collect
+        ;; defined symbols. When seed-forms is supplied (post-proof pass), only
+        ;; run seeded forms initially after verifying no top-level path exists.
+        (let init ((i 0))
+          (when (and (fx< i n) (not path-narrowed?))
+            (let* ((form (vector-ref fvec i))
+                   (head (and (stx-pair? form) (stx-car-e form))))
+              (cond
+               ((eq? head '%#define-values)
+                (let (syms (top-form-defined-symbols form))
+                  (vector-set! form-defs i syms)
+                  (for-each (lambda (s) (hash-put! mod-defs s i)) syms)
+                  (when (or (not seed-forms) (hash-get seed-forms form))
+                    (when seed-forms
+                      (for-each record-global! syms))
+                    (run-form! i #f))))
+               ((or (eq? head '%#module) (eq? head '%#begin-syntax))
+                (set! always-dirty (cons i always-dirty))
+                (run-form! i #f))
+               (else
+                ;; Non-definition top-level expression may establish path facts
+                ;; or abort; check before continuing in worklist mode.
+                (let (next-path (expression-flow-transfer form []))
+                  (if (or (not next-path) (pair? next-path))
+                    (set! path-narrowed? #t)
+                    (begin
+                      (set! always-dirty (cons i always-dirty))
+                      (run-form! i #f)))))))
+            (init (fx1+ i))))
+        (cond
+         (path-narrowed?
+          ;; A top-level expression established path facts; run standard fixpoint.
+          (fallback-loop 0))
+         ((null? dirty-globals)
+          ;; Converged in a single sweep (or zero global changes after seed).
+          (void))
+         (else
+          ;; Build reverse dependency graph lazily only when globals changed.
+          (force ::collect-form-refs-bind-methods!)
+          (let ((dependents (make-hash-table-eq)))
+            (let build ((i 0))
+              (when (fx< i n)
+                (let ((pass (::collect-form-refs mod-defs: mod-defs
+                                                 seen: (make-hash-table-eq))))
+                  (parameterize ((current-compile-method pass))
+                    (compile-e pass (vector-ref fvec i)))
+                  (for-each
+                    (lambda (sym)
+                      (hash-put! dependents sym (cons i (hash-ref dependents sym []))))
+                    (::collect-form-refs-refs pass)))
+                (build (fx1+ i))))
+            ;; Wave-by-wave worklist matching budget/widening semantics.
+            (let wave ((rounds 1) (wave-globals dirty-globals))
+              (unless (null? wave-globals)
+                (when (and (not warned?) (fx= rounds budget))
+                  (set! warned? #t)
+                  (warn-budget-exhausted 'fixpoint budget stx "widening inferred types"))
+                (let ((widen? (fx>= rounds budget))
+                      (dirty-vec (make-vector n #f))
+                      (seen-wrap (make-hash-table-eq)))
+                  (for-each (lambda (i) (vector-set! dirty-vec i #t)) always-dirty)
+                  (let mark ((syms wave-globals))
+                    (for-each
+                      (lambda (sym)
+                        (for-each
+                          (lambda (idx)
+                            (unless (vector-ref dirty-vec idx)
+                              (vector-set! dirty-vec idx #t)
+                              ;; If idx defines a forwarding wrapper (case-lambda,
+                              ;; kw-lambda, alias, dispatch), its callers can
+                              ;; observe changes to sym even if idx's wrapper
+                              ;; descriptor itself compares equal?.
+                              (for-each
+                                (lambda (w)
+                                  (when (and (not (hash-get seen-wrap w))
+                                             (forwarding-binding-type? w))
+                                    (hash-put! seen-wrap w #t)
+                                    (mark [w])))
+                                (vector-ref form-defs idx))))
+                          (hash-ref dependents sym [])))
+                      syms))
+                  (set! dirty-globals [])
+                  (set! dirty-global-set (make-hash-table-eq))
+                  (let run ((i 0))
+                    (when (fx< i n)
+                      (when (vector-ref dirty-vec i)
+                        (run-form! i widen?))
+                      (run (fx1+ i))))
+                  (wave (fx1+ rounds) dirty-globals)))))))))))
 
 ;; Each named projection is stable only if the binding itself is never set!.
 ;; A single formal captures the entire result and uses ordinary binding inference.
