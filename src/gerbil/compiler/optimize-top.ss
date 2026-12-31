@@ -478,29 +478,48 @@ namespace: gxc
 ;; #f denotes no normal successor; an empty path is reachable with no facts.
 ;; Only stable binding facts are tracked, never mutable object contents.
 (def (expression-normal-path stx) => (Maybe List)
-  ;; Atomic transfers need no graph allocation. Compound control flow delegates
-  ;; to the IR; all existing inference/optimization consumers use this entry.
+  ;; Direct structured walk equivalent to expression-normal-path/ir without
+  ;; per-region flow-graph and hash-table allocation on the optimizer hot path.
   (alet (path (current-compile-path-type))
     (expression-flow-transfer stx path)))
 
-;; The increment-4 AST implementation survives only as a differential test oracle.
+;; Explicit CFG IR implementation kept as the differential oracle for tests.
 (def (expression-normal-path/ir stx) => (Maybe List)
   (using (analysis (analyze-flow-graph
                    (lower-flow-graph stx) (current-compile-path-type)
-                   expression-flow-transfer expression-flow-split normal-path-join)
+                   expression-flow-transfer/atomic expression-flow-split normal-path-join)
                   : flow-analysis)
     analysis.normal))
 
-(def (expression-flow-transfer stx (path : List)) => (Maybe List)
+(def (expression-flow-transfer/atomic stx (path : List)) => (Maybe List)
   (parameterize ((current-compile-path-type path))
     (ast-case stx (%#begin %#if %#begin-annotation @abort)
-      ;; Empty begins are opaque blocks, not recursive subgraphs.
       ((%#begin) path)
       ((%#begin expr ...) (expression-normal-path/ir stx))
       ((%#if test K E) (expression-normal-path/ir stx))
       ((%#begin-annotation (@abort) _) #f)
-      ((%#begin-annotation _ expr) (expression-normal-path #'expr))
+      ((%#begin-annotation _ expr) (expression-flow-transfer/atomic #'expr path))
       (_ (and (not (!abort? (apply-basic-expression-type stx))) path)))))
+
+(def (expression-flow-transfer stx (path : List)) => (Maybe List)
+  (ast-case stx (%#begin %#if %#begin-annotation @abort)
+    ((%#begin) path)
+    ((%#begin expr ...)
+     (let loop ((rest #'(expr ...)) (p path))
+       (cond
+        ((not p) #f)
+        ((null? rest) p)
+        (else (loop (cdr rest) (expression-flow-transfer (car rest) p))))))
+    ((%#if test K E)
+     (alet (out (expression-flow-transfer #'test path))
+       (let-values (((K-path E-path) (expression-flow-split #'test out)))
+         (normal-path-join
+          (and K-path (expression-flow-transfer #'K K-path))
+          (and E-path (expression-flow-transfer #'E E-path))))))
+    ((%#begin-annotation (@abort) _) #f)
+    ((%#begin-annotation _ expr) (expression-flow-transfer #'expr path))
+    (_ (parameterize ((current-compile-path-type path))
+         (and (not (!abort? (apply-basic-expression-type stx))) path)))))
 
 (def (expression-flow-split test (path :? List))
   (if path
