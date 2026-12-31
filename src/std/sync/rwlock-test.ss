@@ -186,9 +186,10 @@
             (rwlock-read-unlock! rw)
             (check (thread-join! w2 2 'timeout) => 'w2)
             (check (rwlock-test-state rw) => [0 #f 0]))
-          ;; Concurrent cancellation racing reader unlock: w2 must never starve.
+          ;; Concurrent cancellation racing reader unlock: w2 must never starve
+          ;; even when the interrupt lands right after w1 commits WRITER_ACTIVE.
           (let lp ((i 0))
-            (when (fx< i 20)
+            (when (fx< i 200)
               (rwlock-read-lock! rw)
               (let ((w1 (spawn-thread
                          (lambda ()
@@ -208,6 +209,30 @@
                   (with-catch void (lambda () (thread-join! canceller 2)))
                   (with-catch void (lambda () (thread-join! w1 2)))
                   (check (thread-join! w2 2 'timeout) => 'w2)
+                  (check (rwlock-test-state rw) => [0 #f 0])))
+              (lp (fx+ i 1))))
+          ;; Concurrent reader interrupt racing writer unlock must never leak readers.
+          (let lp ((i 0))
+            (when (fx< i 100)
+              (rwlock-write-lock! rw)
+              (let ((r1 (spawn-thread
+                         (lambda ()
+                           (with-read-lock rw (lambda () 'r1)))))
+                    (r2 (spawn-thread
+                         (lambda ()
+                           (with-read-lock rw (lambda () 'r2))))))
+                (rwlock-test-wait! r1 rw.rcv)
+                (rwlock-test-wait! r2 rw.rcv)
+                (let ((canceller
+                       (spawn-thread
+                        (lambda ()
+                          (with-catch void
+                            (lambda ()
+                              (thread-interrupt! r1 (lambda () (raise cancel-err)))))))))
+                  (rwlock-write-unlock! rw)
+                  (with-catch void (lambda () (thread-join! canceller 2)))
+                  (with-catch void (lambda () (thread-join! r1 2)))
+                  (check (thread-join! r2 2 'timeout) => 'r2)
                   (check (rwlock-test-state rw) => [0 #f 0])))
               (lp (fx+ i 1))))
           (rwlock-test-progress! rw))))))

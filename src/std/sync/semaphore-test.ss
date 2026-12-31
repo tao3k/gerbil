@@ -62,4 +62,34 @@
       (check (atomic-fxbox-ref in-flight 'acquire) => 0)
       (check (<= (atomic-fxbox-ref max-seen 'acquire) limit) => #t)
       (check (atomic-fxbox-ref completed 'acquire) => 2400)
-      (check (semaphore-count s) => limit))))
+      (check (semaphore-count s) => limit))
+
+    (test-case "cancelling a parked waiter cascades 1-permit wakeup without leak"
+      (let ((cancel-err [sem-cancel:]))
+        (let lp ((i 0))
+          (when (fx< i 100)
+            (using (s (make-semaphore 0) :- Semaphore)
+              (let ((w1 (spawn-thread
+                         (lambda ()
+                           (with-semaphore s (lambda () 'w1)))))
+                    (w2 (spawn-thread
+                         (lambda ()
+                           (with-semaphore s (lambda () 'w2))))))
+                ;; Wait deterministically until both waiters are registered in s.waiters.
+                (let wait-reg ()
+                  (when (fx< (atomic-fxbox-ref s.waiters 'sequentially-consistent) 2)
+                    (thread-yield!)
+                    (wait-reg)))
+                (let ((canceller
+                       (spawn-thread
+                        (lambda ()
+                          (with-catch void
+                            (lambda ()
+                              (thread-interrupt! w1 (lambda () (raise cancel-err)))))))))
+                  (semaphore-release! s 1)
+                  (with-catch void (lambda () (thread-join! canceller 2)))
+                  (with-catch void (lambda () (thread-join! w1 2)))
+                  (check (thread-join! w2 2 'timeout) => 'w2)
+                  (check (semaphore-count s) => 1)
+                  (check (atomic-fxbox-ref s.waiters 'sequentially-consistent) => 0))))
+            (lp (fx+ i 1))))))))

@@ -297,7 +297,7 @@
 ;;   returns 0 (already published / abandoned),
 ;;           1 (published lock-free, no parked waiter — zero mutex/cv/alloc!),
 ;;           2 (published, waiter parked — caller broadcasts `c.cv` under `c.mx`).
-(def (%completion-publish-fast! (c :- Completion) val error?)
+(def (%completion-publish-fast! (c :- Completion) val error? (wake-box :- :vector))
   => :fixnum
   (declare (not interrupts-enabled))
   (let ((st c.state))
@@ -321,7 +321,11 @@
                  st
                  (%compl-make-word-parked gen parked? (if error? %COMPL-ERROR %COMPL-VALUE))
                  'release)
-                (if parked? 2 1))
+                (if parked?
+                  (begin
+                    (##vector-set! wake-box 0 #t)
+                    2)
+                  1))
               (if (fx= (%compl-tag prev) %COMPL-PENDING)
                 (begin
                   (atomic-pause!)
@@ -332,16 +336,27 @@
 ;; allocation when no waiter has parked (`PARKED == 0`); acquires `c.mx` and
 ;; broadcasts `c.cv` iff a waiter registered `PARKED == 1` (either via
 ;; `completion-wait!` / `completion-wait-deadline!` or `completion-prepare-wait!`).
+;; `wake-box` is armed atomically inside `(not interrupts-enabled)` so an async
+;; interrupt after publishing VALUE/ERROR still flushes the broadcast on unwind.
 (def (%completion-publish! (c :- Completion) val error?)
   => :boolean
-  (let ((rc (%completion-publish-fast! c val error?)))
-    (cond
-     ((fx= rc 1) #t)
-     ((fx= rc 2)
-      (with-deferred-mutex c.mx
-        (%cv-broadcast! c.cv))
-      #t)
-     (else #f))))
+  (let ((wake-box (##vector #f)))
+    (%with-idempotent-cleanup
+      (lambda ()
+        (let ((rc (%completion-publish-fast! c val error? wake-box)))
+          (cond
+           ((fx= rc 1) #t)
+           ((fx= rc 2)
+            (with-deferred-mutex c.mx
+              (##vector-set! wake-box 0 #f)
+              (%cv-broadcast! c.cv))
+            #t)
+           (else #f))))
+      (lambda ()
+        (when (##vector-ref wake-box 0)
+          (##vector-set! wake-box 0 #f)
+          (with-deferred-mutex c.mx
+            (%cv-broadcast! c.cv)))))))
 
 ;; Non-interruptible 4-instruction direct RPC publication core:
 ;;   returns 0 (CAS failed / stale gen),
@@ -349,7 +364,8 @@
 ;;           2 (published, waiter parked — caller broadcasts `c.cv` under `c.mx`).
 (def (%completion-try-post-gen-fast! (c :- Completion)
                                      (val : :t)
-                                     (expected-gen :- :fixnum))
+                                     (expected-gen :- :fixnum)
+                                     (wake-box :- :vector))
   => :fixnum
   (declare (not interrupts-enabled))
   (let* ((st c.state)
@@ -371,6 +387,7 @@
                 (set! c.val val)
                 (set! c.ready? #t)
                 (atomic-fxbox-set! st (%compl-make-word-parked expected-gen #t %COMPL-VALUE) 'release)
+                (##vector-set! wake-box 0 #t)
                 2)
               0))
           0)))))
@@ -382,14 +399,23 @@
                                (val : :t)
                                (expected-gen : :fixnum))
   => :boolean
-  (let ((rc (%completion-try-post-gen-fast! c val expected-gen)))
-    (cond
-     ((fx= rc 1) #t)
-     ((fx= rc 2)
-      (with-deferred-mutex c.mx
-        (%cv-broadcast! c.cv))
-      #t)
-     (else #f))))
+  (let ((wake-box (##vector #f)))
+    (%with-idempotent-cleanup
+      (lambda ()
+        (let ((rc (%completion-try-post-gen-fast! c val expected-gen wake-box)))
+          (cond
+           ((fx= rc 1) #t)
+           ((fx= rc 2)
+            (with-deferred-mutex c.mx
+              (##vector-set! wake-box 0 #f)
+              (%cv-broadcast! c.cv))
+            #t)
+           (else #f))))
+      (lambda ()
+        (when (##vector-ref wake-box 0)
+          (##vector-set! wake-box 0 #f)
+          (with-deferred-mutex c.mx
+            (%cv-broadcast! c.cv)))))))
 
 ;; Atomically mark a PENDING completion at `expected-gen` (whether parked or
 ;; unparked) as ABANDONED so any late reply after timeout/cancellation drops.

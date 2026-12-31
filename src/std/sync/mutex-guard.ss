@@ -10,6 +10,7 @@
 
 (export %mx-owned-by?
         %mx-unlock-if-owned!
+        %with-idempotent-cleanup
         %mx-lock-owned-timeout!
         %mx-lock-owned!
         %cv-wait-relock-timeout!
@@ -104,13 +105,31 @@
 (defrule (with-deferred-mutex mx-expr body ...)
   (##with-mutex mx-expr (lambda () body ...)))
 
+;; Runs an idempotent `fini` thunk on both normal exit and raised exception,
+;; including async `thread-interrupt!` arriving right at `fini`'s own entry
+;; poll point (where a pre-set `unwinding` flag would skip cleanup).
+(def {R} (%with-idempotent-cleanup (thunk : (Fn () R)) (fini : (Fn () :t)))
+  => (:- R)
+  (let ((E (current-exception-handler)))
+    (with-exception-handler
+     (lambda (e)
+       (##with-exception-handler E
+         (lambda ()
+           (fini)
+           (E e))))
+     (lambda ()
+       (let ((res (thunk)))
+         (fini)
+         res)))))
+
 ;; Cancellable wait scope holding owned `mx` across `%cv-wait-relock!` loops.
-;; Releases `mx` cleanly if still owned by current thread on exit or unwind.
+;; Uses `%with-idempotent-cleanup` so `mx` is unlocked before outer exception
+;; handlers (including uncaught thread termination) run, never abandoning `mx`.
 (def {R} (%call-with-owned-mutex-wait (mx :- :mutex) (thunk : (Fn () R)))
   => (:- R)
   (let* ((self (current-thread))
          (already-owned? (%mx-owned-by? mx self)))
-    (with-unwind-protect
+    (%with-idempotent-cleanup
       (lambda ()
         (%mx-lock-owned-timeout! mx #f)
         (thunk))
@@ -121,7 +140,7 @@
 (def {R} (%call-with-owned-mutex-timed (mx :- :mutex) deadline (thunk : (Fn () R)))
   (let* ((self (current-thread))
          (already-owned? (%mx-owned-by? mx self)))
-    (with-unwind-protect
+    (%with-idempotent-cleanup
       (lambda ()
         (and (%mx-lock-owned-timeout! mx deadline)
              (thunk)))

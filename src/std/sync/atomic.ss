@@ -5,6 +5,11 @@
 ;;; SATB concurrent write barriers, immediate-only fast paths for flag/fxbox).
 
 (import :std/error)
+;; Every operation in :std/sync/atomic is O(1) straight-line with zero loops or
+;; blocking; disabling interrupt polls across the module ensures callers inside
+;; `(declare (not interrupts-enabled))` critical sections (e.g. Completion
+;; publishing and RWLock commit/register) cannot be preempted mid-transition.
+(declare (not interrupts-enabled))
 (export
   memory-order
   memory-order?

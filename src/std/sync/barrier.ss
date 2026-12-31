@@ -45,6 +45,21 @@
           (with-deferred-mutex mx
             (%cv-broadcast! cv)))))))
 
+(def (%barrier-waiter-reg! (wbox :- AtomicFxBox) (reg-box :- :vector))
+  => :void
+  (declare (not interrupts-enabled))
+  (atomic-fxbox+/fetch! wbox 1 'sequentially-consistent)
+  (##vector-set! reg-box 0 #t)
+  (void))
+
+(def (%barrier-waiter-unreg! (wbox :- AtomicFxBox) (reg-box :- :vector))
+  => :void
+  (declare (not interrupts-enabled))
+  (when (##vector-ref reg-box 0)
+    (##vector-set! reg-box 0 #f)
+    (atomic-fxbox-/fetch! wbox 1 'relaxed))
+  (void))
+
 (def (barrier-wait! (b : Barrier))
   => :void
   ;; Fast path: check error or completion without touching mutexes.
@@ -55,21 +70,25 @@
     (void)
     (let* ((s (%barrier-ensure-sync! b))
            (mx (car s))
-           (cv (cdr s)))
-      (atomic-fxbox+/fetch! b.waiters 1 'sequentially-consistent)
-      (unwind-protect
-        (with-owned-mutex-wait mx
-          (let loop ()
-            (let ((e (atomic-box-ref b.exn 'acquire)))
-              (cond
-               (e
-                (abort! (raise e)))
-               ((fx< (atomic-fxbox-ref b.count 'acquire) b.limit)
-                (%cv-wait-relock! mx cv)
-                (loop))
-               (else
-                (void))))))
-        (atomic-fxbox-/fetch! b.waiters 1 'relaxed)))))
+           (cv (cdr s))
+           (reg-box (##vector #f)))
+      (%with-idempotent-cleanup
+        (lambda ()
+          (with-owned-mutex-wait mx
+            (%barrier-waiter-reg! b.waiters reg-box)
+            (let loop ()
+              ;; SeqCst Dekker re-check paired with b.waiters SeqCst registration.
+              (let ((e (atomic-box-ref b.exn 'sequentially-consistent)))
+                (cond
+                 (e
+                  (abort! (raise e)))
+                 ((fx< (atomic-fxbox-ref b.count 'sequentially-consistent) b.limit)
+                  (%cv-wait-relock! mx cv)
+                  (loop))
+                 (else
+                  (void)))))))
+        (lambda ()
+          (%barrier-waiter-unreg! b.waiters reg-box))))))
 
 (def (barrier-post! (b : Barrier))
   => :void
