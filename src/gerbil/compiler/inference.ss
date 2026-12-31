@@ -3,7 +3,7 @@ prelude: "../core"
 package: gerbil/compiler
 namespace: gxc
 
-(import (only-in "../runtime/hash" HashTable hash-get hash-put! hash-ref hash-update!)
+(import (only-in "../runtime/hash" HashTable hash-get hash-put! hash-ref hash-remove! hash-update!)
         (only-in "../runtime/table" symbolic-hash)
         (only-in "base" current-compile-budgets &compile-budgets-inference warn-budget-exhausted))
 
@@ -92,6 +92,50 @@ namespace: gxc
        (let (s (symbol->string x))
          (and (positive? (string-length s)) (char=? (string-ref s 0) #\?)))))
 
+;; Cache rule selections per (rules, relation, include-refutes?) and invalidate
+;; whenever inference-add-rule! mutates a rule table.
+(def inference-selection-cache (make-hash-table-eq weak-keys: #t))
+
+(def (inference-rule-required-relations premises)
+  (let lp ((rest premises) (rels []))
+    (if (null? rest)
+      rels
+      (let (rel (caar rest))
+        (if (or (hash-get inference-guards rel) (memq rel rels))
+          (lp (cdr rest) rels)
+          (lp (cdr rest) (cons rel rels)))))))
+
+(def (inference-select-rules (rules : HashTable) relation include-refutes?)
+  (let* ((per-rules (or (hash-get inference-selection-cache rules)
+                        (let (ht (make-hash-table-eq))
+                          (hash-put! inference-selection-cache rules ht)
+                          ht)))
+         (bucket (or (hash-get per-rules relation)
+                     (let (pair (cons #f #f))
+                       (hash-put! per-rules relation pair)
+                       pair)))
+         (cached (if include-refutes? (cdr bucket) (car bucket))))
+    (or cached
+        (let ((selected []) (seen []) (unconditional? #f))
+          (def (select! rel)
+            (unless (or (memq rel seen) (hash-get inference-guards rel))
+              (set! seen (cons rel seen))
+              (for-each
+               (lambda (rule)
+                 (let ((premises (caddr rule)))
+                   (when (null? premises) (set! unconditional? #t))
+                   (set! selected (cons (cons rule (inference-rule-required-relations premises))
+                                        selected))
+                   (for-each (lambda (atom) (select! (car atom))) premises)))
+               (hash-ref rules rel []))))
+          (select! relation)
+          (when include-refutes? (select! 'refutes))
+          (let (entry (cons selected unconditional?))
+            (if include-refutes?
+              (set-cdr! bucket entry)
+              (set-car! bucket entry))
+            entry)))))
+
 ;; Terms are flat. Only variables bound by a premise can occur in the head,
 ;; so saturation cannot manufacture new terms. A rule is ordinary SSXI data.
 (def (inference-add-rule! (rules : HashTable) name head premises)
@@ -116,24 +160,28 @@ namespace: gxc
   (unless (and (symbol? name) (atom? head) (not (hash-get inference-guards (car head)))
                (list? premises) (andmap atom? premises) (bindings-valid? premises []))
     (error "Malformed inference rule" name head premises))
+  (hash-remove! inference-selection-cache rules)
   (hash-update! rules (car head) (cut cons [name head premises] <>) []))
 
 ;; Match one flat atom against a ground fact. Return the extended environment on
 ;; success. An empty environment is a successful match too.
 (def (inference-match pattern actual env)
-  (cond
-   ((null? pattern) (and (null? actual) env))
-   ((null? actual) #f)
-   (else
-    (let ((p (car pattern)) (v (car actual)))
-      (cond
-       ((not (inference-variable? p))
-        (and (equal? p v) (inference-match (cdr pattern) (cdr actual) env)))
-       ;; A bound #f still has to match subsequent occurrences.
-       ((assq p env)
-        => (lambda (binding)
-             (and (equal? (cdr binding) v) (inference-match (cdr pattern) (cdr actual) env))))
-       (else (inference-match (cdr pattern) (cdr actual) (cons (cons p v) env))))))))
+  (and (pair? pattern) (pair? actual)
+       (eq? (car pattern) (car actual))
+       (let lp ((pat (cdr pattern)) (act (cdr actual)) (env env))
+         (cond
+          ((null? pat) (and (null? act) env))
+          ((null? act) #f)
+          (else
+           (let ((p (car pat)) (v (car act)))
+             (cond
+              ((not (inference-variable? p))
+               (and (equal? p v) (lp (cdr pat) (cdr act) env)))
+              ;; A bound #f still has to match subsequent occurrences.
+              ((assq p env)
+               => (lambda (binding)
+                    (and (equal? (cdr binding) v) (lp (cdr pat) (cdr act) env))))
+              (else (lp (cdr pat) (cdr act) (cons (cons p v) env))))))))))
 
 ;; Instantiate bound variables while preserving literal operands in the atom.
 (def (inference-substitute atom env)
@@ -165,91 +213,96 @@ namespace: gxc
 ;; no further facts follow, return unknown so the caller retains the runtime
 ;; check.
 (def (inference-search (rules : HashTable) facts relation goal budget)
-  (def limit budget)
-  (def exhausted? #f)
-  (def known (make-hash-table))
-  (def by-relation (make-hash-table-eq))
-  ;; A literal predicate or a symbol bound by an earlier premise can
-  ;; select the first-operand index. Unbound variables and non-symbols
-  ;; still need the relation index.
-  (def by-operand (make-hash-table-eq))
-  (def (matching-facts pattern env)
-    (let* ((first (and (pair? (cdr pattern)) (cadr pattern)))
-           (key (if (inference-variable? first) (agetq first env) first)))
-      (if (symbol? key)
-        (hash-get by-operand key)
-        (hash-get by-relation (car pattern)))))
-  (def selected [])
-  (def seen [])
-  (def changed [])
-  (def contrary (and goal (cons 'refutes goal)))
-  (def (select! relation)
-    (unless (or (memq relation seen) (hash-get inference-guards relation))
-      (set! seen (cons relation seen))
-      (for-each
-       (lambda (rule)
-         (set! selected (cons rule selected))
-         (for-each (lambda (atom) (select! (car atom))) (caddr rule)))
-       (hash-ref rules relation []))))
-  (def (record! proof)
-    (let (atom (inference-proof-goal proof))
-      (unless (hash-get known atom)
-        (hash-put! known atom proof)
-        (hash-update! by-relation (car atom) (cut cons proof <>) [])
-        (when (and (pair? (cdr atom)) (symbol? (cadr atom)))
-          (hash-update! by-operand (cadr atom) (cut cons proof <>) []))
-        (unless (memq (car atom) changed)
-          (set! changed (cons (car atom) changed))))))
-
-  (def (apply-rule! rule)
-    (match rule
-      ([name head premises]
-       (let join ((rest premises) (env []) (proofs []))
-         (cond
-          (exhausted? (void))
-          ((null? rest)
-           (let (goal (inference-substitute head env))
-             (unless (hash-get known goal)
-               (record! (make-inference-proof goal name (reverse proofs))))))
-          ((hash-get inference-guards (caar rest))
-           => (lambda (guard)
-                (let (premise (inference-substitute (car rest) env))
-                  (when ((inference-guard-test guard) (cdr premise))
-                    (join (cdr rest) env
-                          (cons (make-inference-proof premise (car premise) []) proofs))))))
-          (else
-           (let (pattern (car rest))
-             (let scan ((candidates (matching-facts pattern env)))
-               ;; The last permitted comparison can complete a proof.
-               ;; Only an additional candidate constitutes a cutoff.
-               (cond
-                ((not (pair? candidates)) (void))
-                ((zero? limit) (set! exhausted? #t))
-                (else
-                 (set! limit (fx1- limit))
-                 (let (proof (car candidates))
-                   (alet (extended (inference-match pattern (inference-proof-goal proof) env))
-                     (join (cdr rest) extended (cons proof proofs))))
-                 (scan (cdr candidates))))))))))))
-  (select! relation)
-  (when goal (select! 'refutes))
-  (for-each record! facts)
-  ;; Run every rule once, including facts with no premises. A later round
-  ;; can only add proofs through a relation that gained a fact.
-  (let saturate ((dirty #f))
-    (cond
-     ((and goal (hash-get known goal)) => (cut make-inference-answer 'proven <>))
-     ((and contrary (hash-get known contrary)) => (cut make-inference-answer 'refuted <>))
-     ((or (null? dirty) exhausted?)
-      (when exhausted?
-        (warn-budget-exhausted 'inference budget #f
-          (if goal "could not settle query for" "partial results for") relation))
-      (if goal (make-inference-answer 'unknown #f) (hash-ref by-relation relation [])))
-     (else
-      (set! changed [])
-      (for-each
-       (lambda (rule)
-         (when (or (not dirty) (ormap (lambda (atom) (memq (car atom) dirty)) (caddr rule)))
-           (apply-rule! rule)))
-       selected)
-      (saturate changed)))))
+  ;; Direct observation hit: avoid all hash-table allocation and saturation.
+  (let (direct (and goal (find (lambda (p) (equal? (inference-proof-goal p) goal)) facts)))
+    (if direct
+      (make-inference-answer 'proven direct)
+      (let* ((sel (inference-select-rules rules relation (and goal #t)))
+             (selected (car sel))
+             (unconditional? (cdr sel)))
+        (if (and (null? facts) (not unconditional?))
+          (if goal (make-inference-answer 'unknown #f) [])
+          (let ((limit budget)
+                (exhausted? #f)
+                (known (make-hash-table))
+                (by-relation (make-hash-table-eq))
+                ;; Index first-operand lookup per relation so unrelated
+                ;; relations sharing an operand never collide or spend budget.
+                (by-rel-operand (make-hash-table-eq))
+                (changed [])
+                (contrary (and goal (cons 'refutes goal))))
+            (def (matching-facts pattern env)
+              (let* ((rel (car pattern))
+                     (first (and (pair? (cdr pattern)) (cadr pattern)))
+                     (key (if (inference-variable? first) (agetq first env) first)))
+                (if (symbol? key)
+                  (alet (sub (hash-get by-rel-operand rel))
+                    (hash-get sub key))
+                  (hash-get by-relation rel))))
+            (def (record! proof)
+              (let (atom (inference-proof-goal proof))
+                (unless (hash-get known atom)
+                  (let (rel (car atom))
+                    (hash-put! known atom proof)
+                    (hash-update! by-relation rel (cut cons proof <>) [])
+                    (when (and (pair? (cdr atom)) (symbol? (cadr atom)))
+                      (let (sub (or (hash-get by-rel-operand rel)
+                                    (let (ht (make-hash-table-eq))
+                                      (hash-put! by-rel-operand rel ht)
+                                      ht)))
+                        (hash-update! sub (cadr atom) (cut cons proof <>) [])))
+                    (unless (memq rel changed)
+                      (set! changed (cons rel changed)))))))
+            (def (apply-rule! rule)
+              (match rule
+                ([name head premises]
+                 (let join ((rest premises) (env []) (proofs []))
+                   (cond
+                    (exhausted? (void))
+                    ((null? rest)
+                     (let (goal (inference-substitute head env))
+                       (unless (hash-get known goal)
+                         (record! (make-inference-proof goal name (reverse proofs))))))
+                    ((hash-get inference-guards (caar rest))
+                     => (lambda (guard)
+                          (let (premise (inference-substitute (car rest) env))
+                            (when ((inference-guard-test guard) (cdr premise))
+                              (join (cdr rest) env
+                                    (cons (make-inference-proof premise (car premise) []) proofs))))))
+                    (else
+                     (let (pattern (car rest))
+                       (let scan ((candidates (matching-facts pattern env)))
+                         ;; The last permitted comparison can complete a proof.
+                         ;; Only an additional candidate constitutes a cutoff.
+                         (cond
+                          ((not (pair? candidates)) (void))
+                          ((zero? limit) (set! exhausted? #t))
+                          (else
+                           (set! limit (fx1- limit))
+                           (let (proof (car candidates))
+                             (alet (extended (inference-match pattern (inference-proof-goal proof) env))
+                               (join (cdr rest) extended (cons proof proofs))))
+                           (scan (cdr candidates))))))))))))
+            (for-each record! facts)
+            ;; Run every rule once, including facts with no premises. A later round
+            ;; can only add proofs through a relation that gained a fact.
+            (let saturate ((dirty #f))
+              (cond
+               ((and goal (hash-get known goal)) => (cut make-inference-answer 'proven <>))
+               ((and contrary (hash-get known contrary)) => (cut make-inference-answer 'refuted <>))
+               ((or (null? dirty) exhausted?)
+                (when exhausted?
+                  (warn-budget-exhausted 'inference budget #f
+                    (if goal "could not settle query for" "partial results for") relation))
+                (if goal (make-inference-answer 'unknown #f) (hash-ref by-relation relation [])))
+               (else
+                (set! changed [])
+                (for-each
+                 (lambda (entry)
+                   (let ((rule (car entry))
+                         (req-rels (cdr entry)))
+                     (when (and (or (not dirty) (ormap (cut memq <> dirty) req-rels))
+                                (andmap (cut hash-get by-relation <>) req-rels))
+                       (apply-rule! rule))))
+                 selected)
+                (saturate changed))))))))))
