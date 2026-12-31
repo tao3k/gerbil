@@ -1436,4 +1436,20 @@
                        (file-last-access-and-modification-times-set! qp fut-ts fut-ts)
                        ;; `now - mt = -120 < 0`: MUST NOT purge!
                        (check (cas-purge-quarantine! store grace-seconds: 0) => 0)
-                       (check (file-exists? qp) => #t)))))))))))
+                       (check (file-exists? qp) => #t)))))
+
+                 ;; 6. Native Zero-Dependency SHA-256 FIPS 180-4 Test Vectors (bytes + streaming file):
+                 (check (cas-sha256-hex-string "")
+                        => "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+                 (check (cas-sha256-hex-string "abc")
+                        => "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+                 (check (cas-sha256-hex-string "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+                        => "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
+                 (let* ((big-f   (path-expand "sha256-1m.bin" root))
+                        (chunk   (make-u8vector 1000000 (char->integer #\a))))
+                   (call-with-output-file big-f
+                     (lambda (p) (write-subu8vector chunk 0 1000000 p)))
+                   (check (cas-sha256-hex-bytes chunk)
+                          => "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
+                   (check (cas-sha256-hex-file big-f)
+                          => "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"))))))))

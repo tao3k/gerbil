@@ -267,8 +267,8 @@
         (let (cached (and store (stat-cache-get store np sig 'sha256)))
           (if (string? cached)
             cached
-            (let (dig (cas-sha256-hex-bytes (read-file-u8vector np)))
-              (when store (stat-cache-put! store np sig 'sha256 dig))
+            (let (dig (cas-sha256-hex-file np))
+              (when (and store (string? dig)) (stat-cache-put! store np sig 'sha256 dig))
               dig)))))))
 
 (def (cas-record-file-sha256! (path   : :string)
