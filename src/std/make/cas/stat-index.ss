@@ -6,6 +6,8 @@
 
 (import :std/error
         :std/misc/ports
+        :std/os/device
+        :std/os/flock
         :std/os/pid
         :std/string/misc
         :std/string/path
@@ -35,7 +37,9 @@
    (tmp-dir    :- :string)
    (mx         :- :mutex)
    (dir-tables :- HashTable)
-   (dirty-dirs :- HashTable))
+   (dirty-dirs :- HashTable)
+   (clock-hwm  :- :box)
+   (skew-floor :- :box))
   final: #t)
 
 (def +stat-indices-mx+ (make-mutex 'cas-stat-indices))
@@ -50,7 +54,9 @@
                     (tmp (path-expand "tmp" root)))
                 (create-directory* dir)
                 (let (idx (StatIndex dir tmp (make-mutex 'cas-stat-idx)
-                                     (make-hash-table) (make-hash-table)))
+                                     (make-hash-table) (make-hash-table)
+                                     (box (time->seconds (current-time)))
+                                     (box #f)))
                   (hash-put! +stat-indices+ root idx)
                   idx))))
         StatIndex)))
@@ -86,44 +92,79 @@
   (path-expand (string-append (substring (cas-sha256-hex-string dir) 0 20) ".sexp")
                idx.dir))
 
+(def (stat-sig-max-sec (sig : :u8vector))
+  => :integer
+  (max (ffi-cas-u8-s64-ref sig 3)
+       (ffi-cas-u8-s64-ref sig 5)))
+
+(def (read-shard-file (sf : :string))
+  (let ((tbl      (make-hash-table))
+        (disk-hwm 0.0)
+        (ok?      #t))
+    (when (file-exists? sf)
+      (set! ok?
+            (with-catch
+             (lambda (_) #f)
+             (lambda ()
+               (let (d (call-with-input-file sf read))
+                 (and (pair? d) (eq? (car d) +stat-cache-magic+)
+                      (pair? (cdr d)) (list? (cadr d))
+                      (begin
+                        (when (and (pair? (cddr d)) (real? (caddr d)))
+                          (set! disk-hwm (exact->inexact (caddr d))))
+                        (for-each
+                          (lambda (row)
+                            (when (and (vector? row) (fx= (vector-length row) 3))
+                              (hash-put! tbl (vector-ref row 0)
+                                         (cons (vector-ref row 1) (vector-ref row 2)))))
+                          (cadr d))
+                        #t)))))))
+    (values tbl disk-hwm ok?)))
+
+(def (record-clock-observation! (idx : StatIndex) (now : :flonum) (seen-hwm : :flonum))
+  => :void
+  (let* ((cur-hwm (: (unbox idx.clock-hwm) :flonum))
+         (eff-hwm (max cur-hwm seen-hwm)))
+    (if (< now (- eff-hwm 1.0))
+      ;; Backward wall-clock jump detected: tighten skew-floor so pre-jump
+      ;; stat-sigs whose mtime >= (skew-floor - 2.0) are never trusted blindly.
+      (let (prev-floor (unbox idx.skew-floor))
+        (set-box! idx.clock-hwm eff-hwm)
+        (set-box! idx.skew-floor (if (real? prev-floor) (min prev-floor now) now)))
+      (set-box! idx.clock-hwm (max eff-hwm now))))
+  (void))
+
 (def (load-dir-table! (idx : StatIndex) (dir : :string))
   => HashTable
   (:- (or (hash-get idx.dir-tables dir)
-          (let ((tbl (make-hash-table))
-                (sf  (dir-shard-file idx dir)))
-            (when (file-exists? sf)
-              (let (ok?
-                    (with-catch
-                     (lambda (_) #f)
-                     (lambda ()
-                       (let (d (call-with-input-file sf read))
-                         (and (pair? d) (eq? (car d) +stat-cache-magic+) (list? (cadr d))
-                              (begin
-                                (for-each
-                                  (lambda (row)
-                                    (when (and (vector? row) (fx= (vector-length row) 3))
-                                      (hash-put! tbl (vector-ref row 0)
-                                                 (cons (vector-ref row 1) (vector-ref row 2)))))
-                                  (cadr d))
-                                #t))))))
-                (unless ok?
-                  ;; L3 local workspace self-heal: atomically quarantine corrupt stat shard
-                  (cas-quarantine-workspace-scope! sf))))
-            (hash-put! idx.dir-tables dir tbl)
-            tbl))
+          (let ((sf  (dir-shard-file idx dir))
+                (now (time->seconds (current-time))))
+            (let-values (((tbl disk-hwm ok?) (read-shard-file sf)))
+              (unless ok?
+                ;; L3 local workspace self-heal: atomically quarantine corrupt stat shard
+                (cas-quarantine-workspace-scope! sf))
+              (record-clock-observation! idx now disk-hwm)
+              (hash-put! idx.dir-tables dir tbl)
+              tbl)))
       HashTable))
 
 (def (stat-cache-get (store    : CasStore)
                      (abs-path : :string)
                      (sig      : :u8vector)
                      (kind     : :symbol))
-  (using (idx (stat-index-for store) :- StatIndex)
-    (let ((dir (path-directory abs-path))
-          (key (string-append (symbol->string kind) ":" (path-strip-directory abs-path))))
-      (with-deferred-mutex idx.mx
-        (let* ((tbl (load-dir-table! idx dir))
-               (hit (hash-get tbl key)))
-          (and hit (equal? (car hit) sig) (cdr hit)))))))
+  (let (now (time->seconds (current-time)))
+    (and (cas-stat-sig-trustable? sig now)
+         (using (idx (stat-index-for store) :- StatIndex)
+           (let ((dir (path-directory abs-path))
+                 (key (string-append (symbol->string kind) ":" (path-strip-directory abs-path))))
+             (with-deferred-mutex idx.mx
+               (let* ((tbl (load-dir-table! idx dir))
+                      (_   (record-clock-observation! idx now 0.0))
+                      (fl  (unbox idx.skew-floor)))
+                 (if (and (real? fl) (>= (stat-sig-max-sec sig) (- fl 2.0)))
+                   #f
+                   (let (hit (hash-get tbl key))
+                     (and hit (equal? (car hit) sig) (cdr hit)))))))))))
 
 (def (stat-cache-put! (store    : CasStore)
                       (abs-path : :string)
@@ -131,55 +172,86 @@
                       (kind     : :symbol)
                       val)
   => :void
-  (when (cas-stat-sig-trustable? sig)
-    (using (idx (stat-index-for store) :- StatIndex)
-      (let ((dir (path-directory abs-path))
-            (key (string-append (symbol->string kind) ":" (path-strip-directory abs-path))))
-        (with-deferred-mutex idx.mx
-          (let (tbl (load-dir-table! idx dir))
-            (hash-put! tbl key (cons sig val))
-            (hash-put! idx.dirty-dirs dir #t))))))
+  (let (now (time->seconds (current-time)))
+    (when (cas-stat-sig-trustable? sig now)
+      (using (idx (stat-index-for store) :- StatIndex)
+        (let ((dir (path-directory abs-path))
+              (key (string-append (symbol->string kind) ":" (path-strip-directory abs-path))))
+          (with-deferred-mutex idx.mx
+            (let ((tbl   (load-dir-table! idx dir))
+                  (dirty (or (hash-get idx.dirty-dirs dir)
+                             (let (dt (make-hash-table))
+                               (hash-put! idx.dirty-dirs dir dt)
+                               dt))))
+              (record-clock-observation! idx now 0.0)
+              (when (let (fl (unbox idx.skew-floor))
+                      (or (not (real? fl)) (< (stat-sig-max-sec sig) (- fl 2.0))))
+                (hash-put! tbl key (cons sig val))
+                (hash-put! dirty key (cons sig val)))))))))
   (void))
 
 (def +stat-tmp-seq+ (make-padded-atomic-fxbox 0))
+(def +stat-flush-mx+ (make-mutex 'cas-stat-flush))
 
 (def (cas-stat-cache-flush! (store : CasStore))
   => :void
   (using (idx (stat-index-for store) :- StatIndex)
-    (let (to-write '())
+    (let ((to-write '())
+          (cur-hwm  0.0))
       (with-deferred-mutex idx.mx
+        (set! cur-hwm (: (unbox idx.clock-hwm) :flonum))
         (hash-for-each
-          (lambda (dir _)
-            (let (tbl (hash-get idx.dir-tables dir))
-              (when (hash-table? tbl)
-                (let (rows '())
-                  (hash-for-each
-                    (lambda (k pr) (set! rows (cons (vector k (car pr) (cdr pr)) rows)))
-                    tbl)
-                  (set! to-write (cons (cons (dir-shard-file idx dir) rows) to-write))))))
+          (lambda (dir dirty-tbl)
+            (when (and (hash-table? dirty-tbl) (fx> (hash-length dirty-tbl) 0))
+              (let (delta '())
+                (hash-for-each
+                  (lambda (k pr) (set! delta (cons (cons k pr) delta)))
+                  dirty-tbl)
+                (set! to-write (cons (cons (dir-shard-file idx dir) delta) to-write)))))
           idx.dirty-dirs)
         (hash-clear! idx.dirty-dirs))
       (for-each
         (lambda (item)
-          (let* ((sf    (: (car item) :string))
-                 (rows  (cdr item))
-                 (seq   (atomic-fxbox-fetch-add! +stat-tmp-seq+ 1 'relaxed))
-                 (tmp   (path-expand (string-append ".stat." (number->string (getpid)) "."
-                                                    (number->string seq) "."
-                                                    (path-strip-directory sf))
-                                     idx.tmp-dir))
-                 (done? #f))
+          (let* ((sf        (: (car item) :string))
+                 (delta     (cdr item))
+                 (lock-path (string-append sf ".lock"))
+                 (seq       (atomic-fxbox-fetch-add! +stat-tmp-seq+ 1 'relaxed))
+                 (tmp       (path-expand (string-append ".stat." (number->string (getpid)) "."
+                                                        (number->string seq) "."
+                                                        (path-strip-directory sf))
+                                         idx.tmp-dir))
+                 (done?     #f))
             (with-catch void
               (lambda ()
-                (unwind-protect
-                  (begin
-                    (call-with-output-file tmp
-                      (lambda (p) (write (list +stat-cache-magic+ rows) p) (newline p)))
-                    (rename-file tmp sf #t)
-                    (set! done? #t))
-                  (unless done?
-                    (when (file-exists? tmp)
-                      (with-catch void (lambda () (delete-file tmp))))))))))
+                ;; Serialize per-shard read-modify-write via flock so concurrent agents
+                ;; flushing disjoint files in the same directory never clobber peer entries.
+                (with-lock +stat-flush-mx+
+                  (lambda ()
+                    (let (lock (open-output-file/lock lock-path))
+                      (unwind-protect
+                        (let-values (((merged disk-hwm ok?) (read-shard-file sf)))
+                          (unless ok?
+                            (cas-quarantine-workspace-scope! sf))
+                          (for-each
+                            (lambda (kv) (hash-put! merged (car kv) (cdr kv)))
+                            delta)
+                          (let ((rows '())
+                                (eff-hwm (max cur-hwm disk-hwm)))
+                            (hash-for-each
+                              (lambda (k pr) (set! rows (cons (vector k (car pr) (cdr pr)) rows)))
+                              merged)
+                            (unwind-protect
+                              (begin
+                                (call-with-output-file tmp
+                                  (lambda (p)
+                                    (write (list +stat-cache-magic+ rows eff-hwm) p)
+                                    (newline p)))
+                                (rename-file tmp sf #t)
+                                (set! done? #t))
+                              (unless done?
+                                (when (file-exists? tmp)
+                                  (with-catch void (lambda () (delete-file tmp))))))))
+                        (device-close lock)))))))))
         to-write)))
   (void))
 

@@ -62,6 +62,7 @@
   cas-reset-toolchain-faults!
   cas-quarantine-grace-seconds
   cas-purge-quarantine!
+  cas-gc-min-age-seconds
   cas-put-bytes!
   cas-put-file!
   cas-get-bytes
@@ -641,6 +642,7 @@ END-C
 
 (def +cas-default-l2-fault-threshold+ 3)
 (def +cas-default-quarantine-grace-sec+ 300)
+(def +cas-default-gc-min-age-sec+ 60)
 
 (def (quarantine-move-path! (store : CasStore) (src : :string) (label : :string))
   => :boolean
@@ -843,7 +845,8 @@ END-C
                   (lambda ()
                     (let* ((fi (file-info fp #f))
                            (mt (time->seconds (file-info-last-modification-time fi))))
-                      (when (>= (- now mt) grace-seconds)
+                      (when (and (>= grace-seconds 0)
+                                 (>= (- now mt) grace-seconds))
                         (delete-file-or-directory fp #t)
                         (set! purged (fx1+ purged)))))))))
           (directory-files [path: store.quarantine-dir ignore-hidden: 'dot-and-dot-dot]))
@@ -877,36 +880,48 @@ END-C
                      expected-digest: (expected-digest :? :string := #f)
                      lease: (lease :? CasLease := #f))
   => :string
-  (let (dig (cas-sha256-hex-bytes bytes))
+  (let* ((dig      (cas-sha256-hex-bytes bytes))
+         (expected (u8vector-length bytes)))
     (when (and expected-digest (not (string=? dig expected-digest)))
       (raise-cas-digest-mismatch 'cas-put-bytes! expected-digest dig))
     (cas-lease-pin! lease dig store: store)
-    (if (cas-has-blob? store dig)
-      (begin
-        (atomic-fxbox-fetch-add! store.dedup-box 1 'relaxed)
-        dig)
-      (using (sh (cas-shard-for store dig) :- CasShard)
-        (let* ((bp (cas-blob-path store dig))
-               (fan-dir (path-directory bp))
-               (tmp (next-tmp-path store.tmp-dir "blob"))
-               (done? #f))
-          (ensure-shard-dir! sh fan-dir)
-          (:- (unwind-protect
-                (begin
-                  (call-with-output-file tmp
-                    (lambda (port) (write-subu8vector bytes 0 (u8vector-length bytes) port)))
-                  (ffi-cas-chmod tmp (if executable? #o555 #o444))
-                  (rename-file tmp bp #t)
-                  (set! done? #t)
-                  (let (sig (make-u8vector 56 0))
-                    (let (ok-sig? (= (ffi-cas-stat-sig bp sig) 0))
-                      (with-deferred-mutex sh.mx
-                        (hash-put! sh.blob-set dig #t)
-                        (when ok-sig? (hash-put! sh.blob-sigs dig sig)))))
-                  (atomic-fxbox-fetch-add! store.put-box 1 'relaxed)
-                  dig)
-                (unless done? (safe-unlink! tmp)))
-              :string))))))
+    (let* ((bp       (cas-blob-path store dig))
+           (present? (cas-has-blob? store dig))
+           (dedup-ok?
+            (and present?
+                 (with-catch
+                  (lambda (_) #f)
+                  (lambda () (= (file-info-size (file-info bp #t)) expected))))))
+      (if dedup-ok?
+        (begin
+          (atomic-fxbox-fetch-add! store.dedup-box 1 'relaxed)
+          dig)
+        (begin
+          (when present?
+            ;; Existing blob file is truncated or size-corrupted: quarantine before rewriting.
+            (cas-evict-blob! store dig))
+          (using (sh (cas-shard-for store dig) :- CasShard)
+            (let* ((fan-dir (path-directory bp))
+                   (tmp (next-tmp-path store.tmp-dir "blob"))
+                   (done? #f))
+              (ensure-shard-dir! sh fan-dir)
+              (:- (unwind-protect
+                    (begin
+                      (call-with-output-file tmp
+                        (lambda (port) (write-subu8vector bytes 0 expected port)))
+                      (ffi-cas-chmod tmp (if executable? #o555 #o444))
+                      (rename-file tmp bp #t)
+                      (set! done? #t)
+                      (let (sig (make-u8vector 56 0))
+                        (let (ok-sig? (= (ffi-cas-stat-sig bp sig) 0))
+                          (with-deferred-mutex sh.mx
+                            (hash-put! sh.blob-set dig #t)
+                            (when (and ok-sig? (blob-stat-sig-trustable? sig))
+                              (hash-put! sh.blob-sigs dig sig)))))
+                      (atomic-fxbox-fetch-add! store.put-box 1 'relaxed)
+                      dig)
+                    (unless done? (safe-unlink! tmp)))
+                  :string))))))))
 
 (def (cas-put-file! (store    : CasStore)
                     (src-path : :string)
@@ -928,6 +943,7 @@ END-C
       (when verify?
         (let (actual (cas-sha256-hex-bytes bv))
           (unless (string=? actual digest)
+            (cas-evict-blob! store digest)
             (raise-cas-digest-mismatch 'cas-get-bytes digest actual))))
       bv)))
 
@@ -1531,15 +1547,31 @@ END-C
           (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))
         acc))))
 
+;; Resolve GC birth-grace window from GERBIL_CAS_GC_MIN_AGE_SEC (seconds).
+;; Protects freshly written cross-process in-flight blobs/manifests (and entries
+;; whose mtime appears in the future under NTP backward clock jumps) from premature GC.
+(def (cas-gc-min-age-seconds)
+  => :integer
+  (let (v (getenv "GERBIL_CAS_GC_MIN_AGE_SEC" #f))
+    (if (and v (not (string-empty? v)))
+      (let (n (string->number v))
+        (if (and (exact-integer? n) (>= n 0))
+          n
+          +cas-default-gc-min-age-sec+))
+      +cas-default-gc-min-age-sec+)))
+
 (def (cas-gc-incremental! (store : CasStore)
-                          buckets:           (buckets     : :fixnum := 4)
+                          buckets:           (buckets      : :fixnum := 4)
                           nursery-max-bytes: (nursery-cap_ :? :integer := #f)
-                          tenured-max-bytes: (tenured-cap_ :? :integer := #f))
+                          tenured-max-bytes: (tenured-cap_ :? :integer := #f)
+                          min-age:           (min-age      : :integer := (cas-gc-min-age-seconds)))
   => List
   (if (fx> (atomic-fxbox-ref store.active-leases 'acquire) 0)
     [reclaimed-manifests: 0 reclaimed-blobs: 0 reclaimed-bytes: 0 deferred?: #t]
     (let-values (((pinned-actions pinned-blobs) (cas-prune-dead-worktree-roots! store)))
-      (let* ((nursery-cap (or nursery-cap_ store.nursery-max-bytes))
+      (let* ((now         (time->seconds (current-time)))
+             (aged?       (lambda (mt) (or (<= min-age 0) (>= (- now mt) min-age))))
+             (nursery-cap (or nursery-cap_ store.nursery-max-bytes))
              (tenured-cap (or tenured-cap_ store.tenured-max-bytes))
              (full?       (fx>= buckets 256))
              (cnt         (fxmin 256 (fxmax 1 buckets)))
@@ -1564,8 +1596,10 @@ END-C
               (let* ((fp    (: (vector-ref v 0) :string))
                      (fname (: (vector-ref v 1) :string))
                      (sz    (: (vector-ref v 2) :integer))
+                     (mt    (vector-ref v 3))
                      (akey  (path-strip-extension fname)))
                 (when (and (> (- n-total n-freed) n-man-budget)
+                           (aged? mt)
                            (not (hash-get pinned-actions akey)))
                   (using (sh (cas-shard-for store akey) :- CasShard)
                     (with-deferred-mutex sh.mx (hash-remove! sh.man-cache akey)))
@@ -1584,8 +1618,10 @@ END-C
             (lambda (v)
               (let* ((fp  (: (vector-ref v 0) :string))
                      (dig (: (vector-ref v 1) :string))
-                     (sz  (: (vector-ref v 2) :integer)))
+                     (sz  (: (vector-ref v 2) :integer))
+                     (mt  (vector-ref v 3)))
                 (when (and (> (- b-total b-freed) blob-budget)
+                           (aged? mt)
                            (not (hash-get pinned-blobs dig)))
                   (using (sh (cas-shard-for store dig) :- CasShard)
                     (with-deferred-mutex sh.mx
@@ -1614,8 +1650,10 @@ END-C
                           (let* ((mp    (: (vector-ref v 0) :string))
                                  (fname (: (vector-ref v 1) :string))
                                  (sz    (: (vector-ref v 2) :integer))
+                                 (mt    (vector-ref v 3))
                                  (akey  (path-strip-extension fname)))
-                            (unless (hash-get pinned-actions akey)
+                            (when (and (aged? mt)
+                                       (not (hash-get pinned-actions akey)))
                               (let (m (read-manifest-file mp tier))
                                 (when (or (not m)
                                           (using (man m :- CasManifest)
@@ -1644,12 +1682,14 @@ END-C
 
 (def (cas-gc! (store : CasStore)
               nursery-max-bytes: (nursery-cap :? :integer := #f)
-              tenured-max-bytes: (tenured-cap :? :integer := #f))
+              tenured-max-bytes: (tenured-cap :? :integer := #f)
+              min-age:           (min-age     : :integer := (cas-gc-min-age-seconds)))
   => List
   (cas-gc-incremental! store
                        buckets: 256
                        nursery-max-bytes: nursery-cap
-                       tenured-max-bytes: tenured-cap))
+                       tenured-max-bytes: tenured-cap
+                       min-age: min-age))
 
 (def (cas-stats (store : CasStore))
   => List

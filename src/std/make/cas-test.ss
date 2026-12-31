@@ -92,6 +92,9 @@
                "#define ___MODULE_VAL 1\n"
                "#endif\n"
                "#endif\n"))
+             (write-file-string
+              (path-expand "gambit-pch.h" fake-inc)
+              "#define ___GAMBIT_PCH_BUILD\n#include \"gambit.h\"\n")
              (for-each
                (lambda (cc-name expected-mode)
                  (when (command-available? cc-name)
@@ -381,7 +384,7 @@
 
                      ;; Run full generational GC under tight 4 KiB budgets:
                      ;; MUST reclaim unpinned drafts & deleted worktree's blobs while preserving live root!
-                     (let (gc-res (cas-gc! store nursery-max-bytes: 4096 tenured-max-bytes: 4096))
+                     (let (gc-res (cas-gc! store nursery-max-bytes: 4096 tenured-max-bytes: 4096 min-age: 0))
                        (check (> (pgetq reclaimed-blobs: gc-res) 0) => #t)
                        (check (cas-has-blob? store live-blob) => #t)
                        (check (CasManifest? (cas-lookup-manifest store live-key promote-on-hit?: #f)) => #t)
@@ -561,7 +564,7 @@
                                           "-e" "(display (> (+ (m1-val) (m2-val)) 0))"]))
                                 (unless (string=? out "#t")
                                   (error "live reader observed invalid projected module" out)))
-                              (cas-gc! store nursery-max-bytes: 8192 tenured-max-bytes: 65536)
+                              (cas-gc! store nursery-max-bytes: 8192 tenured-max-bytes: 65536 min-age: 0)
                               (lp (fx1+ r))))
                           'a3-ok))))
                  (check (thread-join! agent1) => 'a1-ok)
@@ -1223,7 +1226,7 @@
                    (let ((pin-dig (vector-ref (car (CasManifest-outputs m-pin)) 1))
                          (unp-dig (vector-ref (car (CasManifest-outputs m-unp)) 1)))
                      (cas-register-worktree-roots! store wt-lib proj-f [k-pin] '())
-                     (cas-gc! store nursery-max-bytes: 0 tenured-max-bytes: 0)
+                     (cas-gc! store nursery-max-bytes: 0 tenured-max-bytes: 0 min-age: 0)
                      (check (cas-has-blob? store pin-dig) => #t)
                      (check (CasManifest? (cas-lookup-manifest store k-pin)) => #t)
                      (check (cas-has-blob? store unp-dig) => #f)))
@@ -1305,4 +1308,132 @@
                    (check (cas-quarantine-workspace-scope! ws-stat) => #t)
                    (let (qfiles (filter (lambda (n) (string-prefix? "shard.sexp.quarantine." n))
                                         (directory-files ws-dir)))
-                     (check (length qfiles) => 2))))))))))
+                     (check (length qfiles) => 2)))))))
+
+    (test-case "Time-skew & multi-agent chaos: GC birth-grace, corrupt external blob convergence, stat-index merge, backward clock-jump guard"
+           (with-temp-dir "gerbil-cas-time-chaos-"
+             (lambda (root)
+               (let* ((store (open-cas-store (path-expand "cas" root))))
+                 ;; 1. GC Birth-Grace Protection: freshly written unpinned blob & manifest
+                 ;;    MUST survive zero-budget `cas-gc!` under default birth-grace (`min-age: 60`),
+                 ;;    and are reclaimed cleanly only when `min-age: 0` is explicitly requested!
+                 (let* ((fresh-bv  (string->utf8 (make-string 4096 #\G)))
+                        (fresh-key (cas-sha256-hex-string "inflight-peer-action"))
+                        (man       (cas-publish-manifest! store fresh-key [(cons "fresh.bin" fresh-bv)]))
+                        (dig       (vector-ref (car (CasManifest-outputs man)) 1)))
+                   (check (cas-gc-min-age-seconds) => 60)
+                   (let (res1 (cas-gc! store nursery-max-bytes: 0 tenured-max-bytes: 0 min-age: 60))
+                     (check (pgetq reclaimed-blobs: res1) => 0)
+                     (check (cas-has-blob? store dig) => #t)
+                     (check (CasManifest? (cas-lookup-manifest store fresh-key promote-on-hit?: #f)) => #t))
+                   (let (res2 (cas-gc! store nursery-max-bytes: 0 tenured-max-bytes: 0 min-age: 0))
+                     (check (> (pgetq reclaimed-blobs: res2) 0) => #t)
+                     (check (cas-has-blob? store dig) => #f)))
+
+                 ;; 2. External (>2KiB) Corrupt Blob Self-Heal Convergence (Zero Livelock):
+                 ;;    (a) Same-size bit-flip detected in `cas-get-bytes` MUST atomically quarantine
+                 ;;        the corrupt blob BEFORE raising `CasDigestMismatchError`, so subsequent
+                 ;;        `cas-put-bytes!` writes a fresh healthy blob (no corrupt dedup livelock!).
+                 ;;    (b) Truncated existing blob on disk MUST NOT be deduped by `cas-put-bytes!`.
+                 (let* ((good-bv (string->utf8 (make-string 4096 #\H)))
+                        (dig     (cas-put-bytes! store good-bv))
+                        (bp      (cas-blob-path store dig)))
+                   ;; (a) Same-size silent bit-flip
+                   (ffi-cas-chmod bp #o644)
+                   (write-file-u8vector bp (string->utf8 (make-string 4096 #\Z)))
+                   (ffi-cas-chmod bp #o444)
+                   (let (caught? (with-catch
+                                  (lambda (e) (CasDigestMismatchError? e))
+                                  (lambda () (cas-get-bytes store dig) #f)))
+                     (check caught? => #t)
+                     ;; Corrupt blob was atomically evicted out of blobs/!
+                     (check (file-exists? bp) => #f))
+                   ;; Republish heals in 1 cycle with zero livelock
+                   (check (cas-put-bytes! store good-bv) => dig)
+                   (check (equal? (cas-get-bytes store dig) good-bv) => #t)
+                   ;; (b) Truncated blob on disk must be quarantined & rewritten by `cas-put-bytes!`
+                   (ffi-cas-chmod bp #o644)
+                   (write-file-string bp "TRUNC")
+                   (ffi-cas-chmod bp #o444)
+                   (check (cas-put-bytes! store good-bv) => dig)
+                   (check (equal? (cas-get-bytes store dig) good-bv) => #t))
+
+                 ;; 3. Cross-Process `stat-index.ss` Flock-Merged Flush (Zero Lost Updates):
+                 ;;    Two agents hashing disjoint files in the SAME directory must BOTH survive
+                 ;;    on disk after `cas-stat-cache-flush!`!
+                 (let* ((sdir (path-expand "shared-src" root))
+                        (fa   (path-expand "alpha.ss" sdir))
+                        (fb   (path-expand "beta.ss" sdir)))
+                   (create-directory* sdir)
+                   (write-file-string fa "(export a) (def a 1)\n")
+                   (write-file-string fb "(export b) (def b 2)\n")
+                   ;; Hash & flush `alpha.ss` first via store
+                   (let* ((da  (cas-file-sha256-memo fa store))
+                          (_   (cas-stat-cache-flush! store))
+                          (sc  (path-expand "stat-cache" (cas-store-root store)))
+                          (sfs (filter (lambda (n) (string-suffix? ".sexp" n))
+                                       (directory-files [path: sc ignore-hidden: 'dot-and-dot-dot]))))
+                     (check (length sfs) => 1)
+                     (let* ((sf       (path-expand (car sfs) sc))
+                            (peer-key "sha256:peer-agent-file.ss")
+                            (peer-row (vector peer-key (make-u8vector 56 1) "deadbeef"))
+                            (disk-d   (call-with-input-file sf read)))
+                       ;; Simulate concurrent peer agent flushing `peer-agent-file.ss` into the same shard!
+                       (call-with-output-file sf
+                         (lambda (p)
+                           (write (list (car disk-d) (cons peer-row (cadr disk-d)) (caddr disk-d)) p)
+                           (newline p)))
+                       ;; Now THIS agent hashes `beta.ss` and flushes: MUST merge, preserving `peer-key`!
+                       (let (db (cas-file-sha256-memo fb store))
+                         (check (string? da) => #t)
+                         (check (string? db) => #t)
+                         (cas-stat-cache-flush! store)
+                         (let* ((after-d (call-with-input-file sf read))
+                                (keys    (map (lambda (r) (vector-ref r 0)) (cadr after-d))))
+                           (check (and (member peer-key keys) #t) => #t)
+                           (check (and (member "sha256:beta.ss" keys) #t) => #t))))))
+
+                 ;; 4. Backward Clock-Jump (`clock-hwm` + `skew-floor`) Stat-Cache Invalidation:
+                 ;;    Planting a future `clock-hwm` (simulating NTP jumping clock backward by 600s)
+                 ;;    MUST force re-hashing instead of trusting a poisoned cached digest!
+                 (let* ((skew-cas (open-cas-store (path-expand "cas-skew" root)))
+                        (sdir     (path-expand "skew-src" root))
+                        (fs       (path-expand "skew.ss" sdir)))
+                   (create-directory* sdir)
+                   (write-file-string fs "(export s) (def s 'real-content)\n")
+                   (let* ((real-dig (cas-sha256-hex-file fs))
+                          (sig      (cas-file-stat-sig fs))
+                          (sc-dir   (path-expand "stat-cache" (cas-store-root skew-cas)))
+                          (norm-dir (path-directory (path-normalize (path-expand fs))))
+                          (sf       (path-expand (string-append (substring (cas-sha256-hex-string norm-dir) 0 20) ".sexp")
+                                                 sc-dir))
+                          (future-hwm (+ (time->seconds (current-time)) 600.0)))
+                     (create-directory* sc-dir)
+                     ;; Plant poisoned digest with exact matching 56-byte `sig` + future `clock-hwm`!
+                     (call-with-output-file sf
+                       (lambda (p)
+                         (write (list 'gerbil-cas-stat
+                                      (list (vector "sha256:skew.ss" sig "0000000000000000poisoned"))
+                                      future-hwm)
+                                p)
+                         (newline p)))
+                     ;; Reading via `cas-file-sha256-memo` MUST detect `now < future-hwm - 1.0`,
+                     ;; reject the poisoned cached digest, and return `real-dig`!
+                     (check (cas-file-sha256-memo fs skew-cas) => real-dig)))
+
+                 ;; 5. Backward Clock-Jump Quarantine Grace Protection:
+                 ;;    A quarantined entry whose mtime is in the future (simulating NTP backward jump
+                 ;;    so `now - mt < 0`) MUST NOT be deleted by `cas-purge-quarantine! grace-seconds: 0`!
+                 (let* ((q-bv  (string->utf8 (make-string 3072 #\Q)))
+                        (q-dig (cas-put-bytes! store q-bv))
+                        (qdir  (path-expand "quarantine" (cas-store-root store))))
+                   (cas-evict-blob! store q-dig)
+                   (let* ((qfs (filter (lambda (n) (string-prefix? (string-append "l0-blob-" q-dig) n))
+                                       (directory-files [path: qdir ignore-hidden: 'dot-and-dot-dot]))))
+                     (check (length qfs) => 1)
+                     (let* ((qp     (path-expand (car qfs) qdir))
+                            (fut-ts (seconds->time (+ (time->seconds (current-time)) 120.0))))
+                       (file-last-access-and-modification-times-set! qp fut-ts fut-ts)
+                       ;; `now - mt = -120 < 0`: MUST NOT purge!
+                       (check (cas-purge-quarantine! store grace-seconds: 0) => 0)
+                       (check (file-exists? qp) => #t)))))))))))

@@ -14,7 +14,8 @@
         :std/os/device
         :std/os/flock
         :std/string/misc
-        :std/string/path)
+        :std/string/path
+        :std/sync/atomic)
 (export
   CasToolchain CasToolchain?
   CasToolchain-abi-key
@@ -713,6 +714,8 @@
                        (datum->toolchain (call-with-input-file fp read))))))))
       (Maybe CasToolchain)))
 
+(def +tc-tmp-seq+ (make-padded-atomic-fxbox 0))
+
 (def (save-cached-toolchain! (env-sig : List) (tc : CasToolchain))
   => :void
   (with-catch void
@@ -720,15 +723,24 @@
       (let (cdir (toolchain-cache-dir))
         (when cdir
           (create-directory* cdir)
-          (let* ((key (cas-sha256-hex-string
-                       (call-with-output-string (cut write env-sig <>))))
-                 (fp  (path-expand (string-append key ".sexp") cdir))
-                 (tmp (string-append fp "." (number->string (##os-getpid)) ".tmp")))
-            (call-with-output-file tmp
-              (lambda (port)
-                (write (toolchain->datum tc) port)
-                (newline port)))
-            (rename-file tmp fp #t))))))
+          (let* ((key   (cas-sha256-hex-string
+                         (call-with-output-string (cut write env-sig <>))))
+                 (fp    (path-expand (string-append key ".sexp") cdir))
+                 (seq   (atomic-fxbox-fetch-add! +tc-tmp-seq+ 1 'relaxed))
+                 (tmp   (string-append fp "." (number->string (##os-getpid)) "."
+                                       (number->string seq) ".tmp"))
+                 (done? #f))
+            (unwind-protect
+              (begin
+                (call-with-output-file tmp
+                  (lambda (port)
+                    (write (toolchain->datum tc) port)
+                    (newline port)))
+                (rename-file tmp fp #t)
+                (set! done? #t))
+              (unless done?
+                (when (file-exists? tmp)
+                  (with-catch void (lambda () (delete-file tmp)))))))))))
   (void))
 
 (def (cas-current-toolchain)
@@ -984,70 +996,95 @@
                     (else #f))))))
       (if prebuilt-args
         prebuilt-args
-        (let* ((inc-tag (substring (cas-sha256-hex-string tc.gambit-incdir) 0 12))
-               (pch-dir (path-expand (string-append "pch/" (symbol->string mode) "-"
-                                                    (symbol->string track)
-                                                    (if dbg-g? "-g" "") "-" inc-tag)
-                                     (cas-toolchain-scope-dir cas-root tc.abi-key)))
-               (hdr-path (path-expand "gambit-cas-pch.h" pch-dir))
-               (target-path (if (eq? tc.pch-mode 'include-pch)
-                              (path-expand "gambit-cas.h.pch" pch-dir)
-                              (path-expand "gambit-cas-pch.h.gch" pch-dir)))
-               (failed-path (path-expand "pch.unsupported" pch-dir))
-               (pch-args (lambda ()
-                           (if (eq? tc.pch-mode 'include-pch)
-                             ["-include-pch" target-path]
-                             ["-Winvalid-pch" "-include" hdr-path]))))
-          (cond
-           ((and (file-exists? target-path) (file-exists? hdr-path))
-            (pch-args))
-           ((file-exists? failed-path)
-            [])
-           (else
-            (create-directory* pch-dir)
-            (:- (with-lock +pch-build-mx+
-                  (lambda ()
-                    (let (lock (open-output-file/lock (path-expand "pch.lock" pch-dir)))
-                      (unwind-protect
-                        (cond
-                         ((and (file-exists? target-path) (file-exists? hdr-path))
-                          (pch-args))
-                         ((file-exists? failed-path)
-                          [])
-                         (else
-                          (let* ((tmp-hdr (string-append hdr-path ".tmp"))
-                                 (tmp-out (string-append target-path ".tmp"))
-                                 (opt-flags (cas-track-opt-flags tc track))
-                                 (dbg-flags (if dbg-g? ["-g"] []))
-                                 (mode-flags (if (eq? mode 'dyn) tc.flags-dyn tc.flags-obj))
-                                 (clean-mode-flags (cas-filter-compile-only-flags mode-flags))
-                                 (defs (if (eq? mode 'dyn) tc.defs-dyn tc.defs-obj)))
-                            (write-file-string tmp-hdr "#define ___GAMBIT_PCH_BUILD\n#include \"gambit.h\"\n")
-                            (rename-file tmp-hdr hdr-path #t)
-                            (if (with-catch
-                                 (lambda (_) #f)
-                                 (lambda ()
-                                   (run-process [tc.cc
-                                                 opt-flags ...
-                                                 dbg-flags ...
-                                                 clean-mode-flags ...
-                                                 defs ...
-                                                 (string-append "-I" tc.gambit-incdir)
-                                                 "-x" "c-header"
-                                                 hdr-path
-                                                 "-o" tmp-out]
-                                                stdin-redirection: #f
-                                                stdout-redirection: #t
-                                                stderr-redirection: #t
-                                                coprocess: read-all-as-string)
-                                   #t))
-                              (begin
-                                (rename-file tmp-out target-path #t)
-                                (pch-args))
-                              (begin
-                                (when (file-exists? tmp-out)
-                                  (with-catch void (lambda () (delete-file tmp-out))))
-                                (write-file-string failed-path "")
-                                [])))))
-                        (device-close lock)))))
-                List))))))))
+        (let (src-pch-hdr
+              (or (let (p (path-expand (string-append "gambit" suffix "-pch.h") tc.gambit-incdir))
+                    (and (file-exists? p) p))
+                  (let (p (path-expand "gambit-pch.h" tc.gambit-incdir))
+                    (and (file-exists? p) p))))
+          (if (not src-pch-hdr)
+            []
+            (let* ((inc-tag (substring (cas-sha256-hex-string tc.gambit-incdir) 0 12))
+                   (pch-dir (path-expand (string-append "pch/" (symbol->string mode) "-"
+                                                        (symbol->string track)
+                                                        (if dbg-g? "-g" "") "-" inc-tag)
+                                         (cas-toolchain-scope-dir cas-root tc.abi-key)))
+                   (gch?    (eq? tc.pch-mode 'include-gch))
+                   (hdr-path (if gch? (path-expand "gambit-cas-pch.h" pch-dir) src-pch-hdr))
+                   (target-path (if gch?
+                                  (path-expand "gambit-cas-pch.h.gch" pch-dir)
+                                  (path-expand "gambit-cas.h.pch" pch-dir)))
+                   (failed-path (path-expand "pch.unsupported" pch-dir))
+                   (ready? (lambda ()
+                             (and (file-exists? target-path)
+                                  (or (not gch?) (file-exists? hdr-path)))))
+                   (pch-args (lambda ()
+                               (if gch?
+                                 ["-Winvalid-pch" "-include" hdr-path]
+                                 ["-include-pch" target-path]))))
+              (cond
+               ((ready?)
+                (pch-args))
+               ((file-exists? failed-path)
+                [])
+               (else
+                (create-directory* pch-dir)
+                (:- (with-lock +pch-build-mx+
+                      (lambda ()
+                        (let (lock (open-output-file/lock (path-expand "pch.lock" pch-dir)))
+                          (unwind-protect
+                            (cond
+                             ((ready?)
+                              (pch-args))
+                             ((file-exists? failed-path)
+                              [])
+                             (else
+                              (let* ((seq     (atomic-fxbox-fetch-add! +tc-tmp-seq+ 1 'relaxed))
+                                     (tag     (string-append "." (number->string (##os-getpid)) "." (number->string seq) ".tmp"))
+                                     (tmp-hdr (string-append hdr-path tag))
+                                     (tmp-out (string-append target-path tag))
+                                     (opt-flags (cas-track-opt-flags tc track))
+                                     (dbg-flags (if dbg-g? ["-g"] []))
+                                     (mode-flags (if (eq? mode 'dyn) tc.flags-dyn tc.flags-obj))
+                                     (clean-mode-flags (cas-filter-compile-only-flags mode-flags))
+                                     (defs (if (eq? mode 'dyn) tc.defs-dyn tc.defs-obj))
+                                     (hdr-done? (not gch?))
+                                     (out-done? #f))
+                                (unwind-protect
+                                  (begin
+                                    (when gch?
+                                      (copy-file src-pch-hdr tmp-hdr)
+                                      (rename-file tmp-hdr hdr-path #t)
+                                      (set! hdr-done? #t))
+                                    (if (with-catch
+                                         (lambda (_) #f)
+                                         (lambda ()
+                                           (run-process [tc.cc
+                                                         opt-flags ...
+                                                         dbg-flags ...
+                                                         clean-mode-flags ...
+                                                         defs ...
+                                                         (string-append "-I" tc.gambit-incdir)
+                                                         "-x" "c-header"
+                                                         hdr-path
+                                                         "-o" tmp-out]
+                                                        stdin-redirection: #f
+                                                        stdout-redirection: #t
+                                                        stderr-redirection: #t
+                                                        coprocess: read-all-as-string)
+                                           #t))
+                                      (begin
+                                        (rename-file tmp-out target-path #t)
+                                        (set! out-done? #t)
+                                        (pch-args))
+                                      (begin
+                                        (write-file-string failed-path "")
+                                        [])))
+                                  (begin
+                                    (unless hdr-done?
+                                      (when (file-exists? tmp-hdr)
+                                        (with-catch void (lambda () (delete-file tmp-hdr)))))
+                                    (unless out-done?
+                                      (when (file-exists? tmp-out)
+                                        (with-catch void (lambda () (delete-file tmp-out))))))))))
+                            (device-close lock)))))
+                    List))))))))))
