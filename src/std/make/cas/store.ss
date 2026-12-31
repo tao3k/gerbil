@@ -27,6 +27,9 @@
   ffi-cas-u8-s64-ref
   ffi-cas-scan-markers
   ffi-cas-pid-alive
+  ffi-cas-phys-memory
+  cas-physical-memory
+  cas-call-with-build-lock
   cas-touch-file-now!
   +cas-manifest-magic+
   +cas-inline-max-bytes+
@@ -274,6 +277,18 @@ static int ffi_cas2_pid_alive(int pid)
   return (errno == EPERM) ? 1 : 0;
 #endif
 }
+
+static int64_t ffi_cas2_phys_memory(void)
+{
+#if defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
+  long pages = sysconf(_SC_PHYS_PAGES);
+  long psize = sysconf(_SC_PAGESIZE);
+  if (pages > 0 && psize > 0) {
+    return (int64_t)pages * (int64_t)psize;
+  }
+#endif
+  return 0;
+}
 END-C
    )
 
@@ -294,7 +309,48 @@ END-C
    (def-C-lambda (ffi-cas-scan-markers (bv : scheme-object) (mode : int)) => int
      "ffi_cas2_scan_markers")
    (def-C-lambda (ffi-cas-pid-alive (pid : int)) => int
-     "ffi_cas2_pid_alive")))
+     "ffi_cas2_pid_alive")
+   (def-C-lambda (ffi-cas-phys-memory) => int64
+     "ffi_cas2_phys_memory")))
+
+(def (cas-physical-memory)
+  => (Maybe :integer)
+  (let (mem (ffi-cas-phys-memory))
+    (and (> mem 0) mem)))
+
+;; Native POSIX `flock` build directory lock (zero `/bin/sh` + `lockf` fork overhead).
+(def (cas-call-with-build-lock (directory   : :string)
+                               (build       : :procedure)
+                               (timeout-sec : :integer := 0))
+  (let* ((lock-dir   (path-expand ".make" (path-expand directory)))
+         (lock-file  (path-expand "lock" lock-dir))
+         (owner-file (path-expand "lock.owner" lock-dir)))
+    (create-directory* lock-dir)
+    (let (lock
+          (with-catch
+           (lambda (e)
+             (let (owner-pid (with-catch (lambda (_) #f)
+                               (lambda ()
+                                 (and (file-exists? owner-file)
+                                      (let (ln (call-with-input-file owner-file read-line))
+                                        (and (string? ln) (not (string-empty? ln)) ln))))))
+               (error "Cannot acquire build directory lock"
+                      directory
+                      1
+                      owner-pid: owner-pid
+                      hint: "set GERBIL_BUILD_LOCK_TIMEOUT=60 or use an isolated libdir")))
+           (lambda ()
+             (open-output-file/lock lock-file timeout-sec))))
+      (unwind-protect
+        (begin
+          (with-catch void
+            (lambda ()
+              (call-with-output-file owner-file
+                (lambda (p) (display (getpid) p) (newline p)))))
+          (unwind-protect
+            (build)
+            (with-catch void (lambda () (when (file-exists? owner-file) (delete-file owner-file))))))
+        (device-close lock)))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Constants, Errors & Typed Structs
@@ -629,11 +685,20 @@ END-C
     (safe-unlink! lease.os-path))
   (void))
 
+(def current-cas-lease-binding (make-parameter #f))
+
 (def (cas-with-lease (store : CasStore) (proc : :procedure))
-  (let (lease (cas-acquire-lease! store))
-    (unwind-protect
-      (proc lease)
-      (cas-release-lease! store lease))))
+  (let (existing (current-cas-lease-binding))
+    (if (and (pair? existing)
+             (string? (car existing))
+             (string=? (: (car existing) :string) store.root)
+             (CasLease? (cdr existing)))
+      (proc (: (cdr existing) CasLease))
+      (let (lease (cas-acquire-lease! store))
+        (unwind-protect
+          (parameterize ((current-cas-lease-binding (cons store.root lease)))
+            (proc lease))
+          (cas-release-lease! store lease))))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Scoped Atomic Self-Healing & Quarantine Helpers (L0..L3 Blast-Radius Ladder)

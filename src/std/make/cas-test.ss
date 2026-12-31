@@ -1452,4 +1452,67 @@
                    (check (cas-sha256-hex-bytes chunk)
                           => "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
                    (check (cas-sha256-hex-file big-f)
-                          => "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"))))))))
+                          => "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"))
+
+                 ;; 7. Semantic `.ssi` empty `(%#begin)` stripping & alpha-canonical `~1.scm` gensym invariance:
+                 (let (store (open-cas-store (path-expand "cas-opt" root)))
+                   (let* ((sem-dir (path-expand "sem-canon" root))
+                          (ssi1    (path-expand "a.ssi" sem-dir))
+                          (ssi2    (path-expand "b.ssi" sem-dir))
+                          (phi1a   (path-expand "m1~1.scm" sem-dir))
+                          (phi1b   (path-expand "m2~1.scm" sem-dir)))
+                     (create-directory* sem-dir)
+                     (write-file-string ssi1 "(%#begin (%#export #t) (%#define-runtime foo m#foo))\n")
+                     (write-file-string ssi2 "(%#begin (%#export #t) (%#begin) (%#define-runtime foo m#foo) (%#begin))\n")
+                     (check (cas-semantic-interface-digest ssi1 store)
+                            => (cas-semantic-interface-digest ssi2 store))
+                     (write-file-string phi1a "(define m#mac (lambda (_%$stx101%_) (let ((__tmp55 _%$stx101%_) (_g13656_ 1)) (cons __tmp55 _g13656_))))\n")
+                     (write-file-string phi1b "(define m#mac (lambda (_%$stx999%_) (let ((__tmp888 _%$stx999%_) (_g9776_ 1)) (cons __tmp888 _g9776_))))\n")
+                     (check (cas-alpha-canonical-scm-digest phi1a store)
+                            => (cas-alpha-canonical-scm-digest phi1b store)))
+
+                   ;; 8. Stat-Validated `ModuleDependencies` Cache (native Scheme `(include ...)` + `gerbil.pkg` tracking):
+                   (let* ((md-src  (path-expand "mdeps-src" root))
+                          (md-lib  (path-expand "mdeps-lib" root))
+                          (md-ss   (path-expand "owner.ss" md-src))
+                          (md-inc  (path-expand "defs.inc" md-src))
+                          (md-pkg  (path-expand "gerbil.pkg" md-src)))
+                     (create-directory* md-src)
+                     (create-directory* md-lib)
+                     (write-file-string md-inc "(import :std/error)\n")
+                     (write-file-string md-ss "(include \"defs.inc\")\n(export v)\n(def v 1)\n")
+                     (cas-make-module-deps-store! md-ss md-src md-lib #f '() 'owner '(std/error) '())
+                     (let (hit1 (cas-make-module-deps-lookup md-ss))
+                       (check (vector? hit1) => #t)
+                       (check (vector-ref hit1 0) => 'owner)
+                       (check (vector-ref hit1 1) => '(std/error)))
+                     ;; Modifying included file `defs.inc` MUST invalidate cached ModuleDependencies!
+                     (write-file-string md-inc "(import :std/error :std/iter)\n")
+                     (check (cas-make-module-deps-lookup md-ss) => #f)
+                     ;; Re-store and verify creating `gerbil.pkg` also invalidates!
+                     (cas-make-module-deps-store! md-ss md-src md-lib #f '() 'owner '(std/error std/iter) '())
+                     (check (vector? (cas-make-module-deps-lookup md-ss)) => #t)
+                     (write-file-string md-pkg "(package: mdeps)\n")
+                     (check (cas-make-module-deps-lookup md-ss) => #f))
+
+                   ;; 9. Re-entrant `cas-with-lease` reuses active OS PID lease for same store:
+                   (cas-with-lease store
+                     (lambda (outer)
+                       (cas-with-lease store
+                         (lambda (inner)
+                           (check (eq? outer inner) => #t)))))
+
+                   ;; 10. Native POSIX `cas-physical-memory` & `cas-call-with-build-lock` fail-fast:
+                   (let (mem (cas-physical-memory))
+                     (check (and (exact-integer? mem) (> mem 0)) => #t))
+                   (let (ldir (path-expand "flock-test" root))
+                     (create-directory* ldir)
+                     (check (cas-call-with-build-lock ldir (lambda () 'locked-ok) 0) => 'locked-ok)
+                     (cas-call-with-build-lock ldir
+                       (lambda ()
+                         (check-exception
+                          (cas-call-with-build-lock ldir (lambda () 'should-not-run) 0)
+                          (lambda (e)
+                            (and (error? e)
+                                 (equal? (Error-message e) "Cannot acquire build directory lock")))))
+                       0)))))))))

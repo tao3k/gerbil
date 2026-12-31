@@ -370,6 +370,30 @@ END-C
            (and (string? out) (first-output-line out)))))
       (Maybe :string)))
 
+;; Read only the top variable-assignment preamble of `gambuild-C` (before the
+;; first function definition or `case` dispatcher) so we can evaluate all
+;; configured toolchain variables in a single POSIX `sh` invocation instead of
+;; spawning `gambuild-C` once per key.
+(def (extract-gambuild-preamble (gambuild-path : :string))
+  => (Maybe :string)
+  (:- (with-catch
+       (lambda (_) #f)
+       (lambda ()
+         (call-with-input-file gambuild-path
+           (lambda (port)
+             (call-with-output-string
+              (lambda (out)
+                (let lp ()
+                  (let (line (read-line port))
+                    (unless (eof-object? line)
+                      (let (trimmed (string-trim line))
+                        (unless (or (string-prefix? "case " trimmed)
+                                    (string-suffix? "()" trimmed))
+                          (display line out)
+                          (newline out)
+                          (lp))))))))))))
+      (Maybe :string)))
+
 (def (query-gambuild-batch (gambuild-path : :string)
                            (gambit-home   : :string)
                            (keys          : List))
@@ -378,13 +402,21 @@ END-C
     (when (and (file-exists? gambuild-path) (pair? keys))
       (with-catch void
         (lambda ()
-          (let* ((sep "__GB_KEY__=")
+          (let* ((sep      "__GB_KEY__=")
+                 (preamble (extract-gambuild-preamble gambuild-path))
                  (script
-                  (string-append
-                   "for k in " (string-join keys " ") "; do "
-                   "printf '%s%s\\t' '" sep "' \"$k\"; "
-                   "\"$1\" \"$k\" | head -n 1; "
-                   "done"))
+                  (if (and preamble (not (string-empty? preamble)))
+                    (string-append
+                     preamble "\n"
+                     "for k in " (string-join keys " ") "; do "
+                     "eval \"v=\\${${k}-}\"; "
+                     "printf '%s%s\\t%s\\n' '" sep "' \"$k\" \"$v\"; "
+                     "done")
+                    (string-append
+                     "for k in " (string-join keys " ") "; do "
+                     "printf '%s%s\\t' '" sep "' \"$k\"; "
+                     "\"$1\" \"$k\" | head -n 1; "
+                     "done")))
                  (out (run-process
                        ["env"
                         (string-append "GAMBITDIR_INCLUDE=" (path-expand "include" gambit-home))
@@ -689,8 +721,13 @@ END-C
                           (if (file-exists? (path-expand "gerbil/core.ssi" lib1)) lib1 lib2)))
          (gb-vals (query-gambuild-batch gambuild-path gambit-home
                     '("C_COMPILER" "FLAGS_OBJ" "FLAGS_DYN" "FLAGS_EXE" "FLAGS_OPT"
-                      "DEFS_OBJ" "DEFS_DYN" "DEFS_EXE" "LIBS")))
+                      "DEFS_OBJ" "DEFS_DYN" "DEFS_EXE" "LIBS"
+                      "CONF_PRESERVE_NONE" "GAMBIT_PCH_MODE"
+                      "GAMBIT_SHARD_LD_R" "GAMBIT_SHARD_LOCALIZE")))
          (gb-ref  (lambda (k) (: (or (hash-get gb-vals k) "") :string)))
+         (gb-opt  (lambda (k)
+                    (let (v (hash-get gb-vals k))
+                      (if (string? v) v (scan-gambuild-var gambuild-path (string-append k "="))))))
          (cfg-cc-words (let (ws (cas-split-shell-words (gb-ref "C_COMPILER")))
                          (if (pair? ws) ws '("cc"))))
          (cfg-cc (: (car cfg-cc-words) :string))
@@ -722,13 +759,13 @@ END-C
              (defs-exe  (cas-split-shell-words (gb-ref "DEFS_EXE")))
              (libs      (cas-split-shell-words (gb-ref "LIBS")))
              (preserve-none?
-              (or (equal? (scan-gambuild-var gambuild-path "CONF_PRESERVE_NONE=") "1")
+              (or (equal? (gb-opt "CONF_PRESERVE_NONE") "1")
                   (and (member "-D___PASS_HOT_PS_IN_HOST_PROC_PARAMS" flags-obj) #t)))
              (two-stage-pch? (detect-two-stage-pch-header? gambit-incdir))
-             (cfg-pch-mode (scan-gambuild-var gambuild-path "GAMBIT_PCH_MODE="))
+             (cfg-pch-mode (gb-opt "GAMBIT_PCH_MODE"))
              (pch-mode (cas-resolve-pch-mode cfg-pch-mode two-stage-pch? family major))
-             (cfg-ld-r (scan-gambuild-var gambuild-path "GAMBIT_SHARD_LD_R="))
-             (cfg-loc  (scan-gambuild-var gambuild-path "GAMBIT_SHARD_LOCALIZE="))
+             (cfg-ld-r (gb-opt "GAMBIT_SHARD_LD_R"))
+             (cfg-loc  (gb-opt "GAMBIT_SHARD_LOCALIZE"))
              (shard-ld-r (cas-resolve-shard-ld-r cfg-ld-r cc family))
              (shard-localize
               (cond

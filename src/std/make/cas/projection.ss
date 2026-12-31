@@ -102,11 +102,13 @@
          (phi2-scm (string-append base-no-ext "~2.scm"))
          (ssib     (string-append base-no-ext ".ssib"))
          (ssxi-ssb (string-append base-no-ext ".ssxi.ssb"))
-         (d1       (cond ((file-exists? phi1-o1)  (cas-file-sha256-memo phi1-o1 store))
-                         ((file-exists? phi1-scm) (cas-file-sha256-memo phi1-scm store))
+         ;; Prefer alpha-canonical `~1.scm` / `~2.scm` when present so ephemeral
+         ;; compiler gensym counters and Mach-O LC_UUIDs never defeat Early Cutoff.
+         (d1       (cond ((file-exists? phi1-scm) (cas-alpha-canonical-scm-digest phi1-scm store))
+                         ((file-exists? phi1-o1)  (cas-file-sha256-memo phi1-o1 store))
                          (else #f)))
-         (d2       (cond ((file-exists? phi2-o1)  (cas-file-sha256-memo phi2-o1 store))
-                         ((file-exists? phi2-scm) (cas-file-sha256-memo phi2-scm store))
+         (d2       (cond ((file-exists? phi2-scm) (cas-alpha-canonical-scm-digest phi2-scm store))
+                         ((file-exists? phi2-o1)  (cas-file-sha256-memo phi2-o1 store))
                          (else #f)))
          (db1      (and (file-exists? ssib)     (cas-file-sha256-memo ssib store)))
          (db2      (and (file-exists? ssxi-ssb) (cas-file-sha256-memo ssxi-ssb store)))
