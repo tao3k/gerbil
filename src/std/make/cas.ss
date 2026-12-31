@@ -11,13 +11,15 @@
         :std/make/cas/store
         :std/make/cas/stat-index
         :std/make/cas/sharding
-        :std/make/cas/projection)
+        :std/make/cas/projection
+        :std/make/cas/test-cache)
 (export
   (import: :std/make/cas/toolchain)
   (import: :std/make/cas/store)
   (import: :std/make/cas/stat-index)
   (import: :std/make/cas/sharding)
   (import: :std/make/cas/projection)
+  (import: :std/make/cas/test-cache)
   cas-current-track
   cas-driver-compile-dynamic-o1!
   cas-driver-compile-static-module!

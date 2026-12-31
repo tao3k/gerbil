@@ -413,6 +413,7 @@
     "make/cas/stat-index"
     "make/cas/sharding"
     "make/cas/projection"
+    "make/cas/test-cache"
     "make/cas"
 
     ,@(if config-enable-zlib
