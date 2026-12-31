@@ -311,7 +311,7 @@ namespace: gxc
               (compile-e visitor test))))
         (flow-block-expression-set! block (compile-e visitor (flow-block-expression block))))))
   (let (graph (lower-flow-graph expr))
-    (analyze-flow-graph graph (or self.facts [])
+    (analyze-flow-graph/normal graph (or self.facts [])
       (lambda (expr facts) (transfer-proofs expr facts self))
       self.split intersect-proof-paths visit)
     (flow-graph->syntax graph)))
@@ -858,9 +858,8 @@ namespace: gxc
   (def (join left right)
     (if (pair? left) left (or right left)))
   (def (analyze expr path)
-    (flow-analysis-normal
-     (analyze-flow-graph (lower-flow-graph expr) path
-       transfer (lambda (_ path) (values path path)) join)))
+    (analyze-flow-graph/normal (lower-flow-graph expr) path
+      transfer (lambda (_ path) (values path path)) join))
   (def (transfer expr path)
     (ast-case expr (%#begin %#if)
       ((%#begin first . _) (analyze expr path))
