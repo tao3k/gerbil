@@ -27,7 +27,7 @@
   cas-parse-cc-depfile
   cas-stat-cache-flush!)
 
-(def +stat-cache-magic+ 'gerbil-cas-stat-v2)
+(def +stat-cache-magic+ 'gerbil-cas-stat)
 
 (defstruct StatIndex
   ((dir        :- :string)

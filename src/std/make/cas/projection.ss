@@ -382,7 +382,7 @@
              (cas-sha256-hex-string
               (call-with-output-string
                (lambda (p)
-                 (write (list 'gerbil-stage0-v2
+                 (write (list 'gerbil-stage0
                               tc.abi-key
                               tc-epoch
                               pkg-prefix
@@ -421,7 +421,7 @@
             (match (call-with-input-string
                     (utf8->string (cas-entry-bytes store jobs-entry verify?: #t))
                     read)
-              (['gerbil-stage0-jobs-v2 (? list? jobs)] jobs)
+              (['gerbil-stage0-jobs (? list? jobs)] jobs)
               (else #f)))))
       (def (materialize-files file-entries)
         (with-catch (lambda (_) #f)
@@ -500,7 +500,7 @@
                        (let ((jobs-bv (string->utf8
                                        (call-with-output-string
                                         (lambda (p)
-                                          (write (list 'gerbil-stage0-jobs-v2 rel-jobs) p)
+                                          (write (list 'gerbil-stage0-jobs rel-jobs) p)
                                           (newline p)))))
                              (sorted  (list-sort (lambda (a b) (string<? (car a) (car b))) pairs)))
                          (cas-publish-manifest! store post-akey

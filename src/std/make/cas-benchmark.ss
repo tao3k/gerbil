@@ -1,11 +1,11 @@
 ;;; -*- Gerbil -*-
 ;;; © tao3k
-;;; End-to-End Multi-Scenario Benchmark for Typed Gerbil v0.19.1 `:std/make/cas` v2
+;;; End-to-End Multi-Scenario Benchmark for Typed Gerbil `:std/make/cas`
 ;;;
 ;;; Measures:
 ;;; 1. Uncached 12-module 4-layer typed + C-FFI DAG baseline (`GERBIL_CAS=0`)
-;;; 2. Cold CAS v2 populate (`GERBIL_CAS=1`, fresh store)
-;;; 3. Cross-worktree warm CAS v2 hit on a fresh worktree (Stage-0 + native zero-copy)
+;;; 2. Cold CAS populate (`GERBIL_CAS=1`, fresh store)
+;;; 3. Cross-worktree warm CAS hit on a fresh worktree (Stage-0 + native zero-copy)
 ;;; 4. Semantic early-cutoff rebuild after root provider body-only edit (`.ssi`/`.ssxi` unchanged)
 ;;; 5. Fast-track (`GERBIL_CAS_TRACK=fast`) rapid leaf edit-test iteration
 ;;; 6. 8-shard GVM multi-host C module cold compile vs 1/8 shard partial-hit recompile
@@ -17,7 +17,7 @@
         :std/string/path
         :std/io/tempfile)
 (export main
-        run-cas-v2-benchmark)
+        run-cas-benchmark)
 
 (def (now-ms)
   => :flonum
@@ -137,13 +137,13 @@
   => :flonum
   (fl/ (flround (fl* 100.0 (fl/ num (flmax 1.0 den)))) 100.0))
 
-(def (run-cas-v2-benchmark (parallelism : :fixnum := 4))
+(def (run-cas-benchmark (parallelism : :fixnum := 4))
   (let ((saved-cas   (getenv "GERBIL_CAS" #f))
         (saved-dir   (getenv "GERBIL_CAS_DIR" #f))
         (saved-track (getenv "GERBIL_CAS_TRACK" #f)))
     (unwind-protect
       (call-with-temporary-directory
-       "cas-v2-bench"
+       "cas-bench"
        (lambda (root)
          (let ((cas-dir (path-expand "cas-store" root))
                (wt-base (path-expand "wt-uncached" root))
@@ -168,7 +168,7 @@
                                prefix: "bench" parallelize: parallelism))
                   (dt-uncached-edit (- (now-ms) t0b)))
 
-             ;; 2. Cold CAS v2 Populate (`GERBIL_CAS=1`, fresh `cas-dir`) on Worktree Alpha
+             ;; 2. Cold CAS Populate (`GERBIL_CAS=1`, fresh `cas-dir`) on Worktree Alpha
              (setenv "GERBIL_CAS" "1")
              (setenv "GERBIL_CAS_DIR" cas-dir)
              (let* ((src-a  (path-expand "src" wt-a))
@@ -180,7 +180,7 @@
                                   prefix: "bench" parallelize: parallelism))
                     (dt-cold-cas (- (now-ms) t1))
 
-                    ;; 3. Cross-Worktree Warm CAS v2 Build on Brand-New Worktree Beta (`empty lib-b`)
+                    ;; 3. Cross-Worktree Warm CAS Build on Brand-New Worktree Beta (`empty lib-b`)
                     (src-b  (path-expand "src" wt-b))
                     (lib-b  (path-expand "lib" wt-b))
                     (bin-b  (path-expand "bin" wt-b))
@@ -232,7 +232,7 @@
                       (_   (cas-compile-sharded-c-to-obj! store tc c8 o8-b))
                       (dt-shard-partial (- (now-ms) ts1))
                       (sh-post (cas-shard-stats)))
-                 (displayln "=== CAS_V2_BENCHMARK_RESULTS ===")
+                 (displayln "=== CAS_BENCHMARK_RESULTS ===")
                  (displayln "toolchain_cc=" (CasToolchain-cc tc)
                             " family=" (CasToolchain-cc-family tc)
                             " major=" (CasToolchain-cc-major tc)
@@ -263,4 +263,4 @@
   (let (p (if (and (pair? args) (string->number (car args)))
             (inexact->exact (floor (string->number (car args))))
             4))
-    (run-cas-v2-benchmark p)))
+    (run-cas-benchmark p)))

@@ -42,10 +42,18 @@
   CasToolchain-shard-ld-r
   CasToolchain-shard-localize
   CasToolchain-prefix-map-supported?
+  CasToolchain-direct-mir-mode
+  CasToolchain-libmir-path
+  CasToolchain-libmir-digest
   cas-sha256-hex-bytes
   cas-sha256-hex-string
   cas-sha256-hex-file
   cas-split-shell-words
+  cas-c2m-compiler?
+  cas-resolve-shard-ld-r
+  cas-resolve-direct-mir-mode
+  cas-resolve-libmir-path
+  cas-prebuilt-gambit-pch-valid?
   cas-detect-toolchain
   cas-current-toolchain
   cas-reset-toolchain-cache!
@@ -86,7 +94,10 @@
    (pch-mode              :? :symbol)   ; 'include-pch | 'include-gch | #f
    (shard-ld-r            :? :string)
    (shard-localize        :? :string)
-   (prefix-map-supported? :- :boolean))
+   (prefix-map-supported? :- :boolean)
+   (direct-mir-mode       :? :symbol)   ; 'all | 'dyn | #f
+   (libmir-path           :? :string)
+   (libmir-digest         :? :string))
   transparent: #t final: #t)
 
 (def (cas-sha256-hex-bytes (bv : :u8vector))
@@ -270,10 +281,22 @@
       (parse-leading-fixnum s (fx+ idx (string-length marker)))
       (extract-any-major s))))
 
+(def (cas-c2m-compiler? (cc : :string) (family : :symbol := 'other))
+  => :boolean
+  (:- (or (eq? family 'c2mir)
+          (let (base (string-downcase (path-strip-directory cc)))
+            (or (string=? base "c2m")
+                (string=? base "c2mir"))))
+      :boolean))
+
 (def (classify-c-compiler (cc : :string) (ver-line : :string))
-  (let (low (string-downcase (string-append (path-strip-directory cc) " " ver-line)))
+  (let ((base (string-downcase (path-strip-directory cc)))
+        (low  (string-downcase (string-append (path-strip-directory cc) " " ver-line))))
     (cond
-     ((or (string-contains low "c2mir") (string-contains low "mir "))
+     ((or (string=? base "c2m")
+          (string=? base "c2mir")
+          (string-contains low "c2mir")
+          (string-contains low "mir "))
       (values 'c2mir 1))
      ((string-contains low "tpde")
       (values 'tpde 1))
@@ -283,6 +306,73 @@
       (values 'gcc (extract-any-major ver-line)))
      (else
       (values 'other 0)))))
+
+(def (cas-resolve-direct-mir-mode (cc : :string) (family : :symbol))
+  => (Maybe :symbol)
+  (let (dm (getenv "GAMBIT_DIRECT_MIR" #f))
+    (:- (cond
+         ((equal? dm "1") 'all)
+         ((equal? dm "dyn") 'dyn)
+         ((cas-c2m-compiler? cc family) 'all)
+         (else #f))
+        (Maybe :symbol))))
+
+(def (cas-resolve-libmir-path (gambit-home : :string) (bin-dir : :string))
+  => (Maybe :string)
+  (def (existing-norm p)
+    (and (string? p)
+         (not (string-empty? p))
+         (file-exists? p)
+         (with-catch (lambda (_) p) (lambda () (path-normalize p)))))
+  (:- (or (existing-norm (getenv "GAMBIT_LIBMIR" #f))
+          (let* ((lib-names (cond-expand
+                              (darwin '("libmir.dylib"))
+                              (else   '("libmir.so" "libmir.so.0"))))
+                 (env-dirs
+                  (apply append
+                         (map (lambda (var)
+                                (let (raw (getenv var #f))
+                                  (if (and raw (not (string-empty? raw)))
+                                    (filter (lambda (s) (not (string-empty? s)))
+                                            (string-split raw #\:))
+                                    '())))
+                              (cond-expand
+                                (darwin '("DYLD_LIBRARY_PATH" "DYLD_FALLBACK_LIBRARY_PATH" "LIBRARY_PATH"))
+                                (else   '("LD_LIBRARY_PATH" "LIBRARY_PATH"))))))
+                 (search-dirs
+                  (append (cond-expand
+                            (darwin (list bin-dir (path-expand "lib" gambit-home)))
+                            (else   (list (path-expand "lib" gambit-home))))
+                          env-dirs)))
+            (let lp ((ds search-dirs))
+              (if (null? ds)
+                #f
+                (let (d (: (car ds) :string))
+                  (let nlp ((ns lib-names))
+                    (if (null? ns)
+                      (lp (cdr ds))
+                      (let (cand (existing-norm (path-expand (: (car ns) :string) d)))
+                        (if cand cand (nlp (cdr ns)))))))))))
+      (Maybe :string)))
+
+(def (cas-resolve-shard-ld-r (cfg-ld-r :? :string)
+                             (cc       :  :string)
+                             (family   :  :symbol))
+  => (Maybe :string)
+  (:- (cond
+       ((and cfg-ld-r (not (string-empty? cfg-ld-r)))
+        (cond
+         ((string-prefix? "${C_COMPILER}" cfg-ld-r)
+          (string-append cc (substring cfg-ld-r 13 (string-length cfg-ld-r))))
+         ((string-prefix? "$C_COMPILER" cfg-ld-r)
+          (string-append cc (substring cfg-ld-r 11 (string-length cfg-ld-r))))
+         (else cfg-ld-r)))
+       ;; Explicit GAMBIT_SHARD_LD_R="" in gambuild-C means Gambit's configure
+       ;; determined this toolchain cannot safely localize sharded objects.
+       ((string? cfg-ld-r) #f)
+       ((memq family '(clang gcc)) (string-append cc " -r -nostdlib"))
+       (else #f))
+      (Maybe :string)))
 
 (def (digest-header-tree (incdir : :string))
   => :string
@@ -335,7 +425,8 @@
 (def +toolchain-env-keys+
   '("GERBIL_BUILD_RELEASE" "GERBIL_BUILD_OPTIMIZED" "GERBIL_BUILD_DEBUG"
     "GERBIL_BUILD_NO_FAST_CALL" "GERBIL_CAS_TRACK" "GERBIL_LOADPATH"
-    "GAMBIT_DIRECT_MIR"
+    "GAMBIT_DIRECT_MIR" "GAMBIT_LIBMIR" "GAMBIT_MIR_OPT" "GAMBIT_PCH_MODE"
+    "CORCXXFLAGS_GAMBUILD" "LDFLAGS_GAMBUILD"
     "CFLAGS" "CPPFLAGS" "LDFLAGS" "CPATH" "C_INCLUDE_PATH" "CPLUS_INCLUDE_PATH"
     "LIBRARY_PATH" "LD_LIBRARY_PATH" "DYLD_LIBRARY_PATH" "DYLD_FALLBACK_LIBRARY_PATH"
     "SDKROOT" "MACOSX_DEPLOYMENT_TARGET"
@@ -433,17 +524,7 @@
              (pch-mode (cas-resolve-pch-mode cfg-pch-mode two-stage-pch? family major))
              (cfg-ld-r (scan-gambuild-var gambuild-path "GAMBIT_SHARD_LD_R="))
              (cfg-loc  (scan-gambuild-var gambuild-path "GAMBIT_SHARD_LOCALIZE="))
-             (shard-ld-r
-              (cond
-               ((and cfg-ld-r (not (string-empty? cfg-ld-r)))
-                (cond
-                 ((string-prefix? "${C_COMPILER}" cfg-ld-r)
-                  (string-append cc (substring cfg-ld-r 13 (string-length cfg-ld-r))))
-                 ((string-prefix? "$C_COMPILER" cfg-ld-r)
-                  (string-append cc (substring cfg-ld-r 11 (string-length cfg-ld-r))))
-                 (else cfg-ld-r)))
-               ((memq family '(clang gcc)) (string-append cc " -r -nostdlib"))
-               (else #f)))
+             (shard-ld-r (cas-resolve-shard-ld-r cfg-ld-r cc family))
              (shard-localize
               (cond
                ((and cfg-loc (not (string-empty? cfg-loc))) cfg-loc)
@@ -455,7 +536,11 @@
                        (and (run-first-line ["sh" "-c" "command -v objcopy"]) "objcopy --localize-hidden")
                        #f))))))
              (prefix-map-supported? (and (memq family '(clang gcc)) #t))
+             (direct-mir-mode (cas-resolve-direct-mir-mode cc family))
+             (libmir-path (and direct-mir-mode (cas-resolve-libmir-path gambit-home bin-dir)))
+             (libmir-dig (and libmir-path (cas-sha256-hex-file libmir-path)))
              (gsc-dig (or (cas-sha256-hex-file gsc-path) "no-gsc"))
+             (gambuild-dig (or (cas-sha256-hex-file gambuild-path) "no-gambuild"))
              (hdr-dig (digest-header-tree gambit-incdir))
              (core-ssi-dig (or (cas-sha256-hex-file (path-expand "gerbil/core.ssi" gambit-libdir)) "no-core-ssi"))
              (builtin-ssxi-dig (or (cas-sha256-hex-file (path-expand "gerbil/builtin.ssxi" gambit-libdir)) "no-builtin-ssxi"))
@@ -464,16 +549,17 @@
               (cas-sha256-hex-string
                (call-with-output-string
                 (lambda (p)
-                  (write (list 'gerbil-cas-toolchain-v2
+                  (write (list 'gerbil-cas-toolchain
                                (gerbil-version-string)
                                (system-type-string)
                                (gerbil-runtime-smp?)
-                               gsc-dig hdr-dig core-ssi-dig builtin-ssxi-dig
+                               gsc-dig gambuild-dig hdr-dig core-ssi-dig builtin-ssxi-dig
                                family major cc-ver
                                pure-ver pure-cflags
                                flags-obj flags-dyn flags-exe flags-opt
                                defs-obj defs-dyn defs-exe libs
-                               preserve-none? pch-mode
+                               preserve-none? pch-mode shard-ld-r
+                               direct-mir-mode libmir-dig
                                env-pairs)
                          p))))))
         (CasToolchain
@@ -483,7 +569,8 @@
          flags-obj flags-dyn flags-exe flags-opt
          defs-obj defs-dyn defs-exe libs
          preserve-none? two-stage-pch? pch-mode
-         shard-ld-r shard-localize prefix-map-supported?)))))
+         shard-ld-r shard-localize prefix-map-supported?
+         direct-mir-mode libmir-path libmir-dig)))))
 
 (def +cached-toolchain-mx+ (make-mutex 'cas-toolchain))
 (def +pch-build-mx+        (make-mutex 'cas-pch-build))
@@ -505,8 +592,8 @@
          (base    (or env-dir
                       (let (xdg (getenv "XDG_CACHE_HOME" #f))
                         (and xdg (not (string-empty? xdg))
-                             (path-expand "gerbil/cas-v2" xdg)))
-                      (path-expand "~/.gerbil/cas-v2"))))
+                             (path-expand "gerbil/cas" xdg)))
+                      (path-expand "~/.gerbil/cas"))))
     (and (string? base) (path-expand "toolchains/cache" base))))
 
 (def (file-stamp (path : :string))
@@ -518,12 +605,57 @@
             (list (file-info-size fi)
                   (time->seconds (file-info-last-modification-time fi))))))))
 
+(def (header-tree-stamps (incdir : :string))
+  => List
+  (if (not (file-exists? incdir))
+    '()
+    (let (entries '())
+      (def (collect-dir! (rel-prefix : :string) (dir : :string))
+        => :void
+        (when (and (file-exists? dir)
+                   (with-catch (lambda (_) #f)
+                     (lambda () (eq? (file-info-type (file-info dir #f)) 'directory))))
+          (for-each
+            (lambda (name)
+              (let ((full (path-expand name dir))
+                    (rel  (if (string-empty? rel-prefix) name (string-append rel-prefix "/" name))))
+                (when (file-exists? full)
+                  (let (fi (with-catch (lambda (_) #f) (lambda () (file-info full #f))))
+                    (when fi
+                      (let (t (file-info-type fi))
+                        (cond
+                         ((eq? t 'directory)
+                          (collect-dir! rel full))
+                         ((and (eq? t 'regular) (string-suffix? ".h" name))
+                          (set! entries
+                            (cons (list rel
+                                        (file-info-size fi)
+                                        (time->seconds (file-info-last-modification-time fi)))
+                                  entries))))))))))
+            (list-sort string<? (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))))
+        (void))
+      (collect-dir! "" incdir)
+      (list-sort (lambda (a b) (string<? (: (car a) :string) (: (car b) :string))) entries))))
+
+(def (header-tree-max-mtime (incdir : :string))
+  => :flonum
+  (let lp ((xs (header-tree-stamps incdir) :- List) (acc 0.0 :- :flonum))
+    (if (null? xs)
+      acc
+      (let (mt (caddr (car xs)))
+        (lp (cdr xs)
+            (if (number? mt)
+              (let (f (: (exact->inexact mt) :flonum))
+                (if (fl> f acc) f acc))
+              acc))))))
+
 (def (toolchain-live-stamps (tc : CasToolchain))
   (list (file-stamp tc.gsc-path)
         (file-stamp tc.gambuild-path)
-        (file-stamp (path-expand "gambit.h" tc.gambit-incdir))
+        (header-tree-stamps tc.gambit-incdir)
         (file-stamp (path-expand "gerbil/core.ssi" tc.gambit-libdir))
-        (file-stamp (path-expand "gerbil/builtin.ssxi" tc.gambit-libdir))))
+        (file-stamp (path-expand "gerbil/builtin.ssxi" tc.gambit-libdir))
+        (and tc.libmir-path (file-stamp tc.libmir-path))))
 
 (def (toolchain->datum (tc : CasToolchain))
   (list 'gerbil-cas-toolchain-cache
@@ -534,14 +666,16 @@
         tc.flags-obj tc.flags-dyn tc.flags-exe tc.flags-opt
         tc.defs-obj tc.defs-dyn tc.defs-exe tc.libs
         tc.preserve-none? tc.two-stage-pch? tc.pch-mode
-        tc.shard-ld-r tc.shard-localize tc.prefix-map-supported?))
+        tc.shard-ld-r tc.shard-localize tc.prefix-map-supported?
+        tc.direct-mir-mode tc.libmir-path tc.libmir-digest))
 
 (def (datum->toolchain d)
   => (Maybe CasToolchain)
   (match d
     (['gerbil-cas-toolchain-cache stamps
       abi gsc gb inc lib cc fam maj ver pcc pcf
-      fo fd fe fopt dobj ddyn dexe libs pnone tspch pmode ldr loc pmap]
+      fo fd fe fopt dobj ddyn dexe libs pnone tspch pmode ldr loc pmap
+      dmir lmir lmir-dig]
      (let (tc (CasToolchain
                (: abi :string) (: gsc :string) (: gb :string)
                (: inc :string) (: lib :string) (: cc :string)
@@ -549,7 +683,8 @@
                pcc pcf (: fo List) (: fd List) (: fe List) (: fopt List)
                (: dobj List) (: ddyn List) (: dexe List) (: libs List)
                (: pnone :boolean) (: tspch :boolean) pmode
-               ldr loc (: pmap :boolean)))
+               ldr loc (: pmap :boolean)
+               dmir lmir lmir-dig))
        (and (equal? stamps (toolchain-live-stamps tc)) tc)))
     (else #f)))
 
@@ -630,6 +765,8 @@
   (:- (and (not (string=? flag "-g"))
            (or (string-prefix? "-O" flag)
                (string-prefix? "-g" flag)
+               (string-prefix? "-flto" flag)
+               (string-prefix? "-fno-lto" flag)
                (string-prefix? "-fsanitize" flag)
                (and (member flag '("-fno-pic" "-fno-PIC" "-fpic" "-fPIE" "-fpie"
                                    "-x" "-arch" "-target" "-include" "-include-pch"))
@@ -648,6 +785,9 @@
                         "-D___PASS_HOT_PS" "-U___PASS_HOT_PS"
                         "-D___CENTRALIZED_TRAMPOLINE" "-U___CENTRALIZED_TRAMPOLINE"
                         "-D___NB_" "-D___MAX_CHR"
+                        "-D___DYNAMIC_TLS" "-U___DYNAMIC_TLS"
+                        "-D___GC_SCHEDULER" "-U___GC_SCHEDULER"
+                        "-D___GENERATIONAL_GC" "-U___GENERATIONAL_GC"
                         "-D___SAFE_CALLS" "-U___SAFE_CALLS"
                         "-D___NOT_SAFE_CALLS" "-U___NOT_SAFE_CALLS"
                         "-D___DYNAMIC" "-U___DYNAMIC"
@@ -769,24 +909,29 @@
       (else
        (reverse acc)))))
 
-(def (prebuilt-gambit-pch-valid? (incdir : :string)
-                                 (target : :string)
-                                 (stamp  : :string))
+(def (cas-prebuilt-gambit-pch-valid? (incdir : :string)
+                                     (target : :string)
+                                     (stamp  : :string)
+                                     hdr: (hdr :? :string := #f))
   => :boolean
   (:- (and (file-exists? target)
+           (or (not hdr) (file-exists? hdr))
            (with-catch
             (lambda (_) #f)
             (lambda ()
-              (let* ((gambit-h (path-expand "gambit.h" incdir))
-                     (t-mt     (time->seconds (file-info-last-modification-time (file-info target #t))))
-                     (h-mt     (if (file-exists? gambit-h)
-                                 (time->seconds (file-info-last-modification-time (file-info gambit-h #t)))
-                                 0.0))
-                     (stamp-ok (if (file-exists? stamp)
-                                 (let (line (call-with-input-file stamp read-line))
-                                   (and (string? line)
-                                        (string=? (string-trim line) incdir)))
-                                 #t)))
+              (let* ((t-mt       (time->seconds (file-info-last-modification-time (file-info target #t))))
+                     (h-mt       (header-tree-max-mtime incdir))
+                     (norm-inc   (path-strip-trailing-directory-separator
+                                  (with-catch (lambda (_) incdir) (lambda () (path-normalize incdir)))))
+                     (stamp-ok   (if (file-exists? stamp)
+                                   (let (line (call-with-input-file stamp read-line))
+                                     (and (string? line)
+                                          (let* ((raw (string-trim line))
+                                                 (norm-st (path-strip-trailing-directory-separator
+                                                           (with-catch (lambda (_) raw) (lambda () (path-normalize raw))))))
+                                            (or (string=? raw incdir)
+                                                (string=? norm-st norm-inc)))))
+                                   #t)))
                 (and stamp-ok (>= t-mt h-mt))))))
       :boolean))
 
@@ -801,6 +946,7 @@
   => List
   (if (or (not tc.two-stage-pch?)
           (not tc.pch-mode)
+          (getenv "CORCXXFLAGS_GAMBUILD" #f)
           (ormap cas-is-pch-override-flag? extra-cc-opts))
     []
     (let* ((dbg-g?    (and (member "-g" extra-cc-opts) #t))
@@ -817,13 +963,12 @@
                    (cond
                     ((eq? tc.pch-mode 'include-pch)
                      (let (target (path-expand (string-append "gambit" suffix ".h.pch") tc.gambit-incdir))
-                       (and (prebuilt-gambit-pch-valid? tc.gambit-incdir target stamp)
+                       (and (cas-prebuilt-gambit-pch-valid? tc.gambit-incdir target stamp)
                             ["-include-pch" target])))
                     ((eq? tc.pch-mode 'include-gch)
                      (let ((hdr    (path-expand (string-append "gambit" suffix "-pch.h") tc.gambit-incdir))
                            (target (path-expand (string-append "gambit" suffix "-pch.h.gch") tc.gambit-incdir)))
-                       (and (file-exists? hdr)
-                            (prebuilt-gambit-pch-valid? tc.gambit-incdir target stamp)
+                       (and (cas-prebuilt-gambit-pch-valid? tc.gambit-incdir target stamp hdr: hdr)
                             ["-include" hdr])))
                     (else #f))))))
       (if prebuilt-args

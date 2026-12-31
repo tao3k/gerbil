@@ -27,7 +27,7 @@
   ffi-cas-scan-markers
   ffi-cas-pid-alive
   cas-touch-file-now!
-  +cas-manifest-magic-v2+
+  +cas-manifest-magic+
   +cas-inline-max-bytes+
   CasDigestMismatchError CasDigestMismatchError?
   CasMissingBlobError CasMissingBlobError?
@@ -295,7 +295,7 @@ END-C
 ;;;----------------------------------------------------------------------------
 ;;; Constants, Errors & Typed Structs
 
-(def +cas-manifest-magic-v2+ 'gerbil-cas-manifest-v2)
+(def +cas-manifest-magic+ 'gerbil-cas-manifest)
 (def +cas-shards+ 16)
 (def +cas-shard-mask+ 15)
 (def +cas-inline-max-bytes+ 2048)
@@ -429,17 +429,17 @@ END-C
    ((getenv "XDG_CACHE_HOME" #f)
     => (lambda (xdg)
          (if (string-empty? xdg)
-           (let (global-dir (path-expand "~/.gerbil/cas-v2"))
+           (let (global-dir (path-expand "~/.gerbil/cas"))
              (create-directory* global-dir)
              (path-normalize global-dir))
-           (let (d (path-expand "gerbil/cas-v2" xdg))
+           (let (d (path-expand "gerbil/cas" xdg))
              (create-directory* d)
              (path-normalize d)))))
    (else
-    (let (global-dir (path-expand "~/.gerbil/cas-v2"))
+    (let (global-dir (path-expand "~/.gerbil/cas"))
       (if (writable-dir? global-dir)
         (path-normalize global-dir)
-        (let (local-dir (path-expand "cas-v2" (gerbil-path)))
+        (let (local-dir (path-expand "cas" (gerbil-path)))
           (create-directory* local-dir)
           (path-normalize local-dir)))))))
 
@@ -998,7 +998,7 @@ END-C
               (begin
                 (call-with-output-file tmp
                   (lambda (port)
-                    (write (list +cas-manifest-magic-v2+ action-key entries meta) port)
+                    (write (list +cas-manifest-magic+ action-key entries meta) port)
                     (newline port)))
                 (ffi-cas-chmod tmp #o444)
                 (rename-file tmp mp #t)
@@ -1023,7 +1023,7 @@ END-C
             (lambda ()
               (let (d (call-with-input-file mp read))
                 (and (pair? d)
-                     (eq? (car d) +cas-manifest-magic-v2+)
+                     (eq? (car d) +cas-manifest-magic+)
                      (fx= (length d) 4)
                      (CasManifest (: (cadr d) :string)
                                   (: (caddr d) List)
@@ -1301,7 +1301,7 @@ END-C
       (begin
         (call-with-output-file tmp
           (lambda (port)
-            (write (list 'gerbil-cas-root-v2
+            (write (list 'gerbil-cas-root
                          libdir: norm-lib
                          projection: (path-expand projection-file)
                          updated: (time->seconds (current-time))
@@ -1360,7 +1360,7 @@ END-C
              (lambda (_) (safe-unlink! rp))
              (lambda ()
                (let (d (call-with-input-file rp read))
-                 (if (and (pair? d) (eq? (car d) 'gerbil-cas-root-v2))
+                 (if (and (pair? d) (eq? (car d) 'gerbil-cas-root))
                    (let* ((plist (cdr d))
                           (proj  (plist-find-key plist projection:))
                           (acts  (or (plist-find-key plist actions:) '()))
