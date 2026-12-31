@@ -290,6 +290,21 @@
              (else
               %CHAN-EMPTY))))))))
 
+(def (%chan-waiter-reg! (wbox :- AtomicFxBox) (reg-box :- :vector))
+  => :void
+  (declare (not interrupts-enabled))
+  (atomic-fxbox+/fetch! wbox 1 'sequentially-consistent)
+  (##vector-set! reg-box 0 #t)
+  (void))
+
+(def (%chan-waiter-unreg! (wbox :- AtomicFxBox) (reg-box :- :vector))
+  => :void
+  (declare (not interrupts-enabled))
+  (when (##vector-ref reg-box 0)
+    (##vector-set! reg-box 0 #f)
+    (atomic-fxbox-/fetch! wbox 1 'sequentially-consistent))
+  (void))
+
 (def {T} (channel-put (ch  : (ChannelOf T))
                       (val : T)
                       (timeo #f))
@@ -302,23 +317,26 @@
        (else
         (let ((timeo (timeout->abs-timeout timeo value: seconds->time))
               (send-waiters (:- ch.send-waiters AtomicFxBox))
-              (recv-waiters (:- ch.recv-waiters AtomicFxBox)))
-          (with-owned-mutex-wait ch.mx
-            (atomic-fxbox+/fetch! send-waiters 1 'sequentially-consistent)
-            (unwind-protect
-              (let loop ()
-                (let ((r2 (%ring-try-put-raw! ch val)))
-                  (cond
-                   ((eq? r2 #t)
-                    (when (fx> (atomic-fxbox-ref recv-waiters 'sequentially-consistent) 0)
-                      (%cv-broadcast! ch.cv))
-                    #t)
-                   ((eq? r2 %CHAN-CLOSED)
-                    (raise-io-closed channel-put "channel is closed" ch))
-                   ((%cv-wait-relock! ch.mx ch.send-cv timeo)
-                    (loop))
-                   (else #f))))
-              (atomic-fxbox-/fetch! send-waiters 1 'sequentially-consistent)))))))
+              (recv-waiters (:- ch.recv-waiters AtomicFxBox))
+              (reg-box (##vector #f)))
+          (%with-idempotent-cleanup
+            (lambda ()
+              (with-owned-mutex-wait ch.mx
+                (%chan-waiter-reg! send-waiters reg-box)
+                (let loop ()
+                  (let ((r2 (%ring-try-put-raw! ch val)))
+                    (cond
+                     ((eq? r2 #t)
+                      (when (fx> (atomic-fxbox-ref recv-waiters 'sequentially-consistent) 0)
+                        (%cv-broadcast! ch.cv))
+                      #t)
+                     ((eq? r2 %CHAN-CLOSED)
+                      (raise-io-closed channel-put "channel is closed" ch))
+                     ((%cv-wait-relock! ch.mx ch.send-cv timeo)
+                      (loop))
+                     (else #f))))))
+            (lambda ()
+              (%chan-waiter-unreg! send-waiters reg-box)))))))
     ;; Unbounded / large-limit mutex fallback
     (let (timeo (timeout->abs-timeout timeo value: seconds->time))
       (with-owned-mutex-wait ch.mx
@@ -431,18 +449,21 @@
        (if (not (eq? v %CHAN-EMPTY))
          v
          (let ((timeo (timeout->abs-timeout timeo value: seconds->time))
-               (recv-waiters (:- ch.recv-waiters AtomicFxBox)))
-           (with-owned-mutex-wait ch.mx
-             (atomic-fxbox+/fetch! recv-waiters 1 'sequentially-consistent)
-             (unwind-protect
-               (let loop ()
-                 (let ((v2 (%ring-drain-locked! ch)))
-                   (cond
-                    ((not (eq? v2 %CHAN-EMPTY)) v2)
-                    ((%cv-wait-relock! ch.mx ch.cv timeo)
-                     (loop))
-                    (else default))))
-               (atomic-fxbox-/fetch! recv-waiters 1 'sequentially-consistent))))))
+               (recv-waiters (:- ch.recv-waiters AtomicFxBox))
+               (reg-box (##vector #f)))
+           (%with-idempotent-cleanup
+             (lambda ()
+               (with-owned-mutex-wait ch.mx
+                 (%chan-waiter-reg! recv-waiters reg-box)
+                 (let loop ()
+                   (let ((v2 (%ring-drain-locked! ch)))
+                     (cond
+                      ((not (eq? v2 %CHAN-EMPTY)) v2)
+                      ((%cv-wait-relock! ch.mx ch.cv timeo)
+                       (loop))
+                      (else default))))))
+             (lambda ()
+               (%chan-waiter-unreg! recv-waiters reg-box))))))
      (let (timeo (timeout->abs-timeout timeo value: seconds->time))
        (with-owned-mutex-wait ch.mx
          (let loop ()

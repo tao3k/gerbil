@@ -152,6 +152,21 @@
   => :thread
   (%nursery-spawn-impl n name f args))
 
+(def (%nursery-waiter-reg! (wbox :- AtomicFxBox) (reg-box :- :vector))
+  => :void
+  (declare (not interrupts-enabled))
+  (atomic-fxbox+/fetch! wbox 1 'sequentially-consistent)
+  (##vector-set! reg-box 0 #t)
+  (void))
+
+(def (%nursery-waiter-unreg! (wbox :- AtomicFxBox) (reg-box :- :vector))
+  => :void
+  (declare (not interrupts-enabled))
+  (when (##vector-ref reg-box 0)
+    (##vector-set! reg-box 0 #f)
+    (atomic-fxbox-/fetch! wbox 1 'relaxed))
+  (void))
+
 (def (%nursery-close-and-wait! (n :- Nursery))
   ;; 1. Mark spawning closed so no new tasks can enter, then drain in-flight spawns.
   (atomic-fxbox-ior/fetch! n.spawning %NURSERY-CLOSED-BIT 'sequentially-consistent)
@@ -168,20 +183,24 @@
     (when (fx> prev 1)
       (let* ((s (%nursery-ensure-sync! n))
              (mx (car s))
-             (cv (cdr s)))
-        (atomic-fxbox+/fetch! n.waiters 1 'sequentially-consistent)
-        (unwind-protect
-          (with-owned-mutex-wait mx
-            (let loop ()
-              (cond
-               ((fx<= (atomic-fxbox-ref n.active 'acquire) 0)
-                (void))
-               ((nursery-cancelled? n)
-                (void))
-               (else
-                (%cv-wait-relock! mx cv)
-                (loop)))))
-          (atomic-fxbox-/fetch! n.waiters 1 'relaxed))))
+             (cv (cdr s))
+             (reg-box (##vector #f)))
+        (%with-idempotent-cleanup
+          (lambda ()
+            (with-owned-mutex-wait mx
+              (%nursery-waiter-reg! n.waiters reg-box)
+              (let loop ()
+                ;; SeqCst Dekker re-check paired with n.waiters SeqCst registration.
+                (cond
+                 ((fx<= (atomic-fxbox-ref n.active 'sequentially-consistent) 0)
+                  (void))
+                 ((not (fx= (atomic-fxbox-ref n.cancelled 'sequentially-consistent) 0))
+                  (void))
+                 (else
+                  (%cv-wait-relock! mx cv)
+                  (loop))))))
+          (lambda ()
+            (%nursery-waiter-unreg! n.waiters reg-box)))))
     ;; 4. If cancelled (by error or user), deterministically reap all children.
     (when (or (nursery-cancelled? n)
               (fx> (atomic-fxbox-ref n.active 'acquire) 0))

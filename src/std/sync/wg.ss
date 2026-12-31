@@ -43,6 +43,21 @@
     (set! wg.workers threads)
     wg))
 
+(def (%wg-waiter-reg! (wbox :- AtomicFxBox) (reg-box :- :vector))
+  => :void
+  (declare (not interrupts-enabled))
+  (atomic-fxbox+/fetch! wbox 1 'sequentially-consistent)
+  (##vector-set! reg-box 0 #t)
+  (void))
+
+(def (%wg-waiter-unreg! (wbox :- AtomicFxBox) (reg-box :- :vector))
+  => :void
+  (declare (not interrupts-enabled))
+  (when (##vector-ref reg-box 0)
+    (##vector-set! reg-box 0 #f)
+    (atomic-fxbox-/fetch! wbox 1 'relaxed))
+  (void))
+
 (def (%wg-worker (wg :- WG))
   (let ((q wg.q)
         (state wg.state)
@@ -72,20 +87,23 @@
           (atomic-pause!)
           (loop (fx+ spins 1)))
          (else
-          ;; Dekker-ordered park: register waiter before re-checking queue & state.
-          (atomic-fxbox+/fetch! waiters 1 'sequentially-consistent)
-          (let ((should-exit? #f))
-            (unwind-protect
-              (with-owned-mutex-wait mx
-                (let ((again (lf-queue-try-dequeue! q %WG-EMPTY)))
-                  (cond
-                   ((not (eq? again %WG-EMPTY))
-                    (set! should-exit? again))
-                   ((fx= (atomic-fxbox-ref state 'acquire) %WG-CLOSED-BIT)
-                    (set! should-exit? #t))
-                   (else
-                    (%cv-wait-relock! mx cv)))))
-              (atomic-fxbox-/fetch! waiters 1 'relaxed))
+          ;; Dekker-ordered park: register waiter under mx before SeqCst re-check.
+          (let ((should-exit? #f)
+                (reg-box (##vector #f)))
+            (%with-idempotent-cleanup
+              (lambda ()
+                (with-owned-mutex-wait mx
+                  (%wg-waiter-reg! waiters reg-box)
+                  (let ((again (lf-queue-try-dequeue! q %WG-EMPTY)))
+                    (cond
+                     ((not (eq? again %WG-EMPTY))
+                      (set! should-exit? again))
+                     ((fx= (atomic-fxbox-ref state 'sequentially-consistent) %WG-CLOSED-BIT)
+                      (set! should-exit? #t))
+                     (else
+                      (%cv-wait-relock! mx cv))))))
+              (lambda ()
+                (%wg-waiter-unreg! waiters reg-box)))
             (cond
              ((eq? should-exit? #t) (void))
              ((procedure? should-exit?)

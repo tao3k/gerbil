@@ -78,4 +78,29 @@
                     (mutex-lock! c.mx)
                     (wait)))))
             (thread-join!/error pub)
-            (loop (+ i 1))))))))
+            (loop (+ i 1))))))
+
+    (test-case "interrupted publisher still wakes parked waiter if terminal state committed"
+      (let ((cancel-err [pub-cancel:]))
+        (let loop ((i 0))
+          (when (< i 100)
+            (let* ((c (make-completion 'intr-pub))
+                   (waiter (spawn-thread
+                            (lambda ()
+                              (completion-wait-timeout! c 2 'timeout))))
+                   (pub (spawn-thread
+                         (lambda ()
+                           (completion-try-post! c i))))
+                   (canceller (spawn-thread
+                               (lambda ()
+                                 (with-catch void
+                                   (lambda ()
+                                     (thread-interrupt! pub (lambda () (raise cancel-err)))))))))
+              (with-catch void (lambda () (thread-join! canceller 2)))
+              (with-catch void (lambda () (thread-join! pub 2)))
+              ;; If pub committed before interrupt, waiter must wake without deadlock;
+              ;; if pub was cancelled before commit, post fallback now.
+              (unless (completion-ready? c)
+                (completion-try-post! c i))
+              (check (thread-join!/error waiter 2) => i)
+              (loop (+ i 1)))))))))
