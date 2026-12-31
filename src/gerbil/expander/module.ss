@@ -327,6 +327,8 @@ namespace: gx
                    (current-expander-phi 0)
                    (current-expander-path
                     (cons path (current-expander-path)))
+                   (current-expander-interface?
+                    (equal? (path-extension path) ".ssi"))
                    (current-import-expander-phi #f)
                    (current-export-expander-phi #f))
       (let-values (((pre id ns body) (core-read-module path)))
@@ -952,6 +954,7 @@ namespace: gx
   ;; A declaration can name a type defined later in this module. Install
   ;; macro properties during the head scan; resolve types before expanding RHSs.
   (def pending-types [])
+  (def deferred-type-modules [])
   (def (expand-special hd K rest r)
     (core-syntax-case hd (%#define-values
                           %#define-runtime
@@ -984,12 +987,18 @@ namespace: gx
             (not (stx-null? props)))
        (let (head (core-expand-top (core-cons '%#define-runtime [id eid])))
          (set! pending-types
-           (core-bind-head-properties! (resolve-identifier id) props pending-types #t))
+           (core-bind-head-properties! (core-resolve-binding-identifier id) props pending-types #t))
          (K rest (cons head r))))
       ((%#export . _)
        (K rest (cons hd r)))
       (else
-       (K rest (cons (core-expand-top hd) r)))))
+       (cond
+        ((core-meta-type-section-load hd)
+         => (lambda (path)
+              (set! deferred-type-modules (cons path deferred-type-modules))
+              (K rest r)))
+        (else
+         (K rest (cons (core-expand-top hd) r)))))))
 
   (def (expand-body rbody)
     (let lp ((rest rbody) (body []))
@@ -1047,7 +1056,7 @@ namespace: gx
 
   (let (heads (core-expand-block (cons '%#begin-module body)
                                  expand-special #f values))
-    (core-bind-pending-types! pending-types)
+    (core-finish-pending-types! deferred-type-modules pending-types)
     (if postpone?
       (postpone-body (expand-exports heads))
       (begin

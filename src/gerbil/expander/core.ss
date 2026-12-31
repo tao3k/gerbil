@@ -37,6 +37,44 @@ namespace: gx
 (def current-expander-compiling?
   (make-parameter #f))
 
+;; Whether the expander is reading a compiled module interface (.ssi).
+;; Interface imports defer compiler-generated ~types sections and pending type
+;; property evaluations until a binding from that module/phase is resolved.
+(def current-expander-interface?
+  (make-parameter #f))
+
+(def __deferred-module-types
+  (make-hash-table-eq weak-keys: #t))
+(def __deferred-module-types-active? #f)
+
+(def (core-defer-module-types! ctx phi thunk)
+  (let (alist (hash-get __deferred-module-types ctx))
+    (cond
+     ((and alist (assq phi alist))
+      => (lambda (entry)
+           (set-cdr! entry (append (cdr entry) [thunk]))))
+     (else
+      (hash-put! __deferred-module-types ctx
+                 (cons (cons phi [thunk]) (or alist []))))))
+  (set! __deferred-module-types-active? #t))
+
+(def (core-force-module-types! ctx phi)
+  (alet (alist (hash-get __deferred-module-types ctx))
+    (alet (entry (assq phi alist))
+      (let ((thunks (cdr entry))
+            (rest (let lp ((xs alist) (acc []))
+                    (match xs
+                      ([hd . tl]
+                       (lp tl (if (eq? hd entry) acc (cons hd acc))))
+                      (else (reverse! acc))))))
+        (if (null? rest)
+          (begin
+            (hash-remove! __deferred-module-types ctx)
+            (when (fxzero? (hash-length __deferred-module-types))
+              (set! __deferred-module-types-active? #f)))
+          (hash-put! __deferred-module-types ctx rest))
+        (for-each (lambda (thunk) (thunk)) thunks)))))
+
 ;; Whether an imported module file is only expanded as far as its interface, until it
 ;; is evaluated. Its imports, exports and syntax are complete, but the expressions in it
 ;; aren't expanded; until then, module-context-code is a promise. For discovering
@@ -245,7 +283,7 @@ namespace: gx
     (raise-syntax-error #f "Bad syntax; illegal expression" stx hd))
 
   (def (expand-e form hd)
-    (let (bind (if (binding? form) form (resolve-identifier form)))
+    (let (bind (if (binding? form) form (core-resolve-binding-identifier form)))
       (cond
        ((core-expander-binding? bind)
         (core-apply-expander (&syntax-binding-e bind)
@@ -262,7 +300,7 @@ namespace: gx
      ((sealed-expression? hd) hd)
      ((stx-pair? hd)
       (let* ((form (stx-car hd))
-             (bind (and (identifier? form) (resolve-identifier form))))
+             (bind (and (identifier? form) (core-resolve-binding-identifier form))))
         (cond
          ((or (not bind)
               (not (core-expander-binding? bind)))
@@ -299,7 +337,7 @@ namespace: gx
 
 (def (core-expand1 stx)
   (def (step hd)
-    (let (bind (resolve-identifier hd))
+    (let (bind (core-resolve-binding-identifier hd))
       (cond
        ((runtime-binding? bind) stx)
        ((syntax-binding? bind)
@@ -366,7 +404,7 @@ namespace: gx
        (let (hd (core-expand-head hd))
          (core-syntax-case hd ()
            ((form . body)
-            (let (bind (and (identifier? form) (resolve-identifier form)))
+            (let (bind (and (identifier? form) (core-resolve-binding-identifier form)))
               (if (special-form-binding? bind)
                 (case (&binding-id bind)
                   ((%#begin)
@@ -542,17 +580,28 @@ namespace: gx
 ;;; identifier bindings
 ;; A terminal reference stores its binding directly at phase zero and as
 ;; (phi . binding) at other phases. Ordinary syntax quotes have an empty slot.
-(def (core-terminal-binding qid phi)
+(def (core-terminal-binding* qid phi)
   (let (slot (&syntax-quote-binding qid))
     (if (pair? slot)
       (and (fx= phi (car slot)) (cdr slot))
       (and (fxzero? phi) slot))))
 
-(def (resolve-identifier stx
-                         (phi (current-expander-phi))
-                         (ctx (current-expander-context)))
+(def (core-maybe-force-binding-types! bind)
+  (when (and __deferred-module-types-active? (module-binding? bind))
+    (let (ctx (&module-binding-context bind))
+      (unless (and (current-expander-interface?)
+                   (eq? ctx (current-expander-context)))
+        (core-force-module-types! ctx (&binding-phi bind)))))
+  bind)
+
+(def (core-terminal-binding qid phi)
+  (core-maybe-force-binding-types! (core-terminal-binding* qid phi)))
+
+(def (core-resolve-binding-identifier stx
+                                      (phi (current-expander-phi))
+                                      (ctx (current-expander-context)))
   (or (alet (qid (sealed-syntax-unwrap stx))
-        (core-terminal-binding qid phi))
+        (core-terminal-binding* qid phi))
       (let lp ((bind (core-resolve-identifier stx phi ctx)))
         (cond
          ((import-binding? bind)
@@ -560,6 +609,12 @@ namespace: gx
          ((alias-binding? bind)
           (lp (core-resolve-identifier (&alias-binding-e bind) phi ctx)))
          (else bind)))))
+
+(def (resolve-identifier stx
+                         (phi (current-expander-phi))
+                         (ctx (current-expander-context)))
+  (core-maybe-force-binding-types!
+   (core-resolve-binding-identifier stx phi ctx)))
 
 (def (bind-identifier! stx val
                        (rebind? #f)
@@ -858,13 +913,13 @@ namespace: gx
 
 (def (core-bound-identifier? id (bound? core-expander-binding?))
   (and (identifier? id)
-       (bound? (resolve-identifier id))))
+       (bound? (core-resolve-binding-identifier id))))
 
 (def (core-identifier=? x y)
   (def (y=? xid)
     ((if (list? y) memq eq?) xid y))
 
-  (let (bind (resolve-identifier x))
+  (let (bind (core-resolve-binding-identifier x))
     (if (binding? bind)
       (y=? (&binding-id bind))
       (y=? (stx-e x)))))
