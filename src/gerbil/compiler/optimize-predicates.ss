@@ -258,7 +258,6 @@ namespace: gxc
 
 (def (propagate-proof-effects! stx active inputs)
   (let ((defined (make-hash-table-eq))
-        (bindings [])
         (any-effect (make-hash-table-eq))
         (dependents (make-hash-table-eq))
         (pending []))
@@ -291,45 +290,45 @@ namespace: gxc
     (apply-collect-proof-bindings stx visit:
       (lambda (hd rhs)
         (visit-proof-bindings
-         (lambda (name rhs)
-           (hash-put! defined name #t)
-           (set! bindings (cons (cons name rhs) bindings)))
+         (lambda (name _) (hash-put! defined name #t))
          hd rhs)))
-    (for-each
-      (lambda (entry)
-        (let ((name (car entry))
-              (rhs (cdr entry))
-              (seen-bare (make-hash-table-eq)))
-          (apply-binding-effect-dependencies name rhs
-            refer: (lambda (ref args)
-                     (let ((edge #f))
-                       (when (and (hash-get defined ref)
-                                  (or args
-                                      (and (not (hash-get seen-bare ref))
-                                           (begin (hash-put! seen-bare ref #t) #t))))
-                         (set! edge (cons* name rhs args))
-                         (hash-update! dependents ref (cut cons edge <>) []))
-                       (if (hash-get any-effect ref)
-                         (for-each (lambda (p)
-                                     (alet (positions (procedure-has-effect? p ref))
-                                       (transfer! (or edge (cons* name rhs args)) p positions)))
-                           active)
-                         ;; Fast single lookup for declared signature effects when
-                         ;; ref has no entry in any active policy table.
-                         (let (decl (optimizer-lookup-type ref))
-                           (when (and (!procedure? decl) (!procedure-signature decl))
-                             (let (effs (!signature-effect (!procedure-signature decl)))
-                               (when (pair? effs)
-                                 (for-each (lambda (p)
-                                             (when (memq (proof-effect-name p) effs)
-                                               (transfer! (or edge (cons* name rhs args)) p #t)))
-                                   active))))))))
-            note: (lambda (effect)
-                    (for-each (lambda (p)
-                                (when (eq? effect (proof-effect-name p))
-                                  (learn! name p #t)))
-                      active)))))
-      (reverse! bindings))
+    ;; Inspect dependencies inside apply-collect-proof-bindings so nested
+    ;; %#module and %#begin-syntax keep their exact expander context and phi.
+    (apply-collect-proof-bindings stx visit:
+      (lambda (hd rhs)
+        (visit-proof-bindings
+         (lambda (name rhs)
+           (let ((seen-bare (make-hash-table-eq)))
+             (apply-binding-effect-dependencies name rhs
+               refer: (lambda (ref args)
+                        (let ((edge #f))
+                          (when (and (hash-get defined ref)
+                                     (or args
+                                         (and (not (hash-get seen-bare ref))
+                                              (begin (hash-put! seen-bare ref #t) #t))))
+                            (set! edge (cons* name rhs args))
+                            (hash-update! dependents ref (cut cons edge <>) []))
+                          (if (hash-get any-effect ref)
+                            (for-each (lambda (p)
+                                        (alet (positions (procedure-has-effect? p ref))
+                                          (transfer! (or edge (cons* name rhs args)) p positions)))
+                              active)
+                            ;; Fast single lookup for declared signature effects when
+                            ;; ref has no entry in any active policy table.
+                            (let (decl (optimizer-lookup-type ref))
+                              (when (and (!procedure? decl) (!procedure-signature decl))
+                                (let (effs (!signature-effect (!procedure-signature decl)))
+                                  (when (pair? effs)
+                                    (for-each (lambda (p)
+                                                (when (memq (proof-effect-name p) effs)
+                                                  (transfer! (or edge (cons* name rhs args)) p #t)))
+                                      active))))))))
+               note: (lambda (effect)
+                       (for-each (lambda (p)
+                                   (when (eq? effect (proof-effect-name p))
+                                     (learn! name p #t)))
+                         active)))))
+         hd rhs)))
     (let solve ()
       (unless (null? pending)
         (let (entry (car pending))
