@@ -6,9 +6,6 @@
 
 (import :std/error
         :std/misc/ports
-        :std/os/device
-        :std/os/flock
-        :std/os/pid
         :std/string/misc
         :std/string/path
         :std/sync/atomic
@@ -219,7 +216,7 @@
                  (delta     (cdr item))
                  (lock-path (string-append sf ".lock"))
                  (seq       (atomic-fxbox-fetch-add! +stat-tmp-seq+ 1 'relaxed))
-                 (tmp       (path-expand (string-append ".stat." (number->string (getpid)) "."
+                 (tmp       (path-expand (string-append ".stat." (number->string (cas-getpid)) "."
                                                         (number->string seq) "."
                                                         (path-strip-directory sf))
                                          idx.tmp-dir))
@@ -230,8 +227,8 @@
                 ;; flushing disjoint files in the same directory never clobber peer entries.
                 (with-lock +stat-flush-mx+
                   (lambda ()
-                    (let (lock (open-output-file/lock lock-path))
-                      (unwind-protect
+                    (cas-with-file-lock lock-path
+                      (lambda ()
                         (let-values (((merged disk-hwm ok?) (read-shard-file sf)))
                           (unless ok?
                             (cas-quarantine-workspace-scope! sf))
@@ -253,8 +250,7 @@
                                 (set! done? #t))
                               (unless done?
                                 (when (file-exists? tmp)
-                                  (with-catch void (lambda () (delete-file tmp))))))))
-                        (device-close lock)))))))))
+                                  (with-catch void (lambda () (delete-file tmp))))))))))))))))
         to-write)))
   (void))
 

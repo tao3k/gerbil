@@ -2,18 +2,16 @@
 ;;; © Gerbil Contributors
 ;;; Typed GVM Multi-Host Shard-Level Native Object CAS:
 ;;;   - Streaming `___LINKER_INFO` & `#if ... ___GAMBIT_SHARD == k` Slicer
-;;;   - Structured Data-Parallel Shard Compilation (`:std/sync/nursery` `parallel-map`)
+;;;   - Structured Data-Parallel Shard Compilation (native Gambit threads)
 ;;;   - Two-Stage PCH (LLVM Clang `.pch` & GCC 16+ `.gch`) + Pure-Shard `c2mir`/`TPDE`
 ;;;   - Two-Level `-MD -MF` C-FFI Header Depfile Tracking
 
 (import :std/error
         :std/misc/ports
         :std/misc/process
-        :std/os/pid
         :std/string/misc
         :std/string/path
         :std/sync/atomic
-        :std/sync/nursery
         ./toolchain
         ./store
         ./stat-index)
@@ -517,8 +515,21 @@
                          (append tc.flags-opt mode-flags defs extra-cc-opts))))
         :boolean)))
 
+(def +gmirx-magic+ '#u8(35 33 71 77 73 82 88 10)) ; "#!GMIRX\n"
 (def +gmirb-magic+ '#u8(35 33 71 77 73 82 66 10)) ; "#!GMIRB\n"
 (def +gmir1-magic+ '#u8(35 33 71 77 73 82 49 10)) ; "#!GMIR1\n"
+
+(def (cas-parallel-map (fn : :procedure) (xs : List))
+  => List
+  (if (or (null? xs) (null? (cdr xs)))
+    (map fn xs)
+    (let ((threads (map (lambda (x) (thread-start! (make-thread (lambda () (fn x))))) xs)))
+      (with-catch
+       (lambda (e)
+         (for-each (lambda (t) (with-catch void (lambda () (thread-terminate! t)))) threads)
+         (raise e))
+       (lambda ()
+         (map thread-join! threads))))))
 
 (def (cas-detect-o1-format (path : :string))
   => :symbol
@@ -531,6 +542,7 @@
                   (n   (call-with-input-file path
                          (lambda (p) (read-subu8vector buf 0 8 p)))))
              (cond
+              ((and (fx= n 8) (equal? buf +gmirx-magic+)) 'gmirx)
               ((and (fx= n 8) (equal? buf +gmirb-magic+)) 'gmirb)
               ((and (fx= n 8) (equal? buf +gmir1-magic+)) 'gmir1)
               (else 'native))))))
@@ -538,7 +550,7 @@
 
 (def (cas-o1-format-compatible? (fmt : :symbol) (tc : CasToolchain))
   => :boolean
-  (:- (if (memq fmt '(gmirb gmir1))
+  (:- (if (memq fmt '(gmirx gmirb gmir1))
         (and tc.direct-mir-mode tc.libmir-path #t)
         #t)
       :boolean))
@@ -711,7 +723,7 @@
                           (if (fx= i k) (reverse acc) (lp (fx1+ i) (cons i acc)))))
                ;; Structured data-parallel shard compilation on N:M Gambit threads when K > 1!
                (objs    (if (fx> k 1)
-                          (parallel-map compile-one-shard! indices)
+                          (cas-parallel-map compile-one-shard! indices)
                           (map compile-one-shard! indices))))
           (values objs s0-headers meta-ldp meta-ld meta-pc?)))))))
 
@@ -727,7 +739,7 @@
                                     orig-c-dir:    (orig-c-dir    :? :string := #f)
                                     lease:         (lease         :? CasLease := #f))
   => (Maybe List)
-  (let (work-dir (path-expand (string-append ".shards." (number->string (getpid)) "."
+  (let (work-dir (path-expand (string-append ".shards." (number->string (cas-getpid)) "."
                                              (number->string (random-integer 1000000)) "."
                                              (path-strip-directory out-o))
                               (path-expand "tmp" (cas-store-root store))))
@@ -951,7 +963,7 @@
                                       (not (gsc-opts-have-pkg-config? compile-opts))
                                       (not (string-empty? tc.cc))
                                       (pair? tc.flags-dyn)))
-                 (work-dir       (path-expand (string-append ".dyn." (number->string (getpid)) "." stem
+                 (work-dir       (path-expand (string-append ".dyn." (number->string (cas-getpid)) "." stem
                                                              "." (number->string (random-integer 1000000)))
                                               (path-expand "tmp" (cas-store-root store)))))
             (atomic-fxbox-fetch-add! +whole-misses-box+ 1 'relaxed)
@@ -1160,7 +1172,7 @@
                         (with-catch void (lambda () (delete-file bmir-dest)))))
                     (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed))))
             #t
-            (let (work-dir (path-expand (string-append ".st." (number->string (getpid)) "."
+            (let (work-dir (path-expand (string-append ".st." (number->string (cas-getpid)) "."
                                                        (number->string (random-integer 1000000)) "." ref)
                                         (path-expand "tmp" (cas-store-root store))))
               (atomic-fxbox-fetch-add! +whole-misses-box+ 1 'relaxed)
@@ -1195,7 +1207,7 @@
                                     ;; Overlap Direct-MIR `.mir -> .o.mir.bmir` with `.c -> .o`
                                     ;; just like `gambuild-C` under `c2m`.
                                     (let (res
-                                          (parallel-map
+                                          (cas-parallel-map
                                             (lambda (task)
                                               (if (eq? task 'mir)
                                                 (begin

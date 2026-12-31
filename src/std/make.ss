@@ -292,6 +292,24 @@ TODO:
 (def current-build-spec-extra-inputs (make-parameter '()))
 (def current-build-expanded-sources (make-parameter #f))
 (def current-build-stage0-mx (make-parameter #f))
+(def current-make-prelude-box (make-parameter #f))
+
+;; Lazily initialize `:gerbil/base` module prelude only when the current process
+;; actually invokes the expander/compiler (saves ~300ms on NO-OP, CAS-hit, and
+;; `dependency-processes` builds that never expand in the parent).
+(def (with-make-expander-prelude thunk)
+  (let (box (current-make-prelude-box))
+    (if (not box)
+      (thunk)
+      (let (ctx (or (cdr box)
+                    (with-lock (car box)
+                      (lambda ()
+                        (or (cdr box)
+                            (let (p (make-prelude-context (import-module ':gerbil/base)))
+                              (set-cdr! box p)
+                              p))))))
+        (parameterize ((current-expander-module-prelude ctx))
+          (thunk))))))
 
 (def +make-cas-mx+ (make-mutex 'make-cas-bridge))
 (def +make-cas-ops+ #f)
@@ -1308,7 +1326,9 @@ TODO:
                      (error "source compiler process failed" srcpath 1 log))
                    (lambda ()
                      (with-lock s0-mx
-                       (lambda () (compile-module-source srcpath opts))))))
+                       (lambda ()
+                         (with-make-expander-prelude
+                           (lambda () (compile-module-source srcpath opts))))))))
                 (let (arguments
                       ["-compile-source" "-o" (string-append stem ".result")
                        "-d" libdir "-target" (symbol->string (settings-target config))
@@ -1481,8 +1501,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
         (if saved-rel  (setenv "GERBIL_BUILD_RELEASE" saved-rel) (setenv "GERBIL_BUILD_RELEASE"))
         (if saved-opt  (setenv "GERBIL_BUILD_OPTIMIZED" saved-opt) (setenv "GERBIL_BUILD_OPTIMIZED")))))
   (def (run-body)
-    (parameterize ((current-expander-module-prelude
-                    (make-prelude-context (import-module ':gerbil/base)))
+    (parameterize ((current-make-prelude-box (cons (make-mutex 'make-prelude) #f))
                    (current-expander-compiling? #t))
       (add-load-path! (settings-srcdir config))
       (using (state (start-process-build config) :- ProcessBuild)
@@ -1757,8 +1776,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     (def (discover-modules!)
       (def policy (settings-dependency-processes config))
       (def checked (make-hash-table-eq))
-      (def cas-ops (and (not policy)
-                        (eq? (settings-target config) 'C)
+      (def cas-ops (and (eq? (settings-target config) 'C)
                         (let (ops (__resolve-make-cas-ops))
                           (and ops (fx>= (vector-length ops) 9) ops))))
       (def srcdir-abs (path-expand (settings-srcdir config)))
@@ -1766,33 +1784,42 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
       (def search-paths
         (filter (lambda (p) (not (member (path-expand p) [srcdir-abs libdir-abs])))
                 (load-path)))
+      (def extra-inputs-by-file (make-hash-table))
       (def paths
         (with-list-builder (collect!)
           (for (spec buildspec)
             (let* ((file (spec-file spec config))
-                   (source? (module-source-file? file)))
-              (if (and source? policy)
-                (collect! file)
-                (let* ((inputs (if source? (spec-extra-inputs spec config) '()))
-                       (cached (and source? cas-ops (null? inputs)
-                                    ((vector-ref cas-ops 7) file))))
-                  (if cached
-                    (hash-put! modules file
-                               (ModuleDependencies (vector-ref cached 0)
-                                                   (vector-ref cached 1)
-                                                   (vector-ref cached 2)))
-                    (let (deps (module-build-dependencies file checked))
-                      (hash-put! modules file deps)
-                      (when source?
-                        (hash-put! expanded-in-discovery file #t)
-                        (if (pair? inputs)
-                          (check-discovery-inputs! (import-module file) file inputs)
-                          (when cas-ops
-                            ((vector-ref cas-ops 8)
-                             file srcdir-abs libdir-abs (settings-prefix config) search-paths
-                             (ModuleDependencies-id deps)
-                             (ModuleDependencies-imports deps)
-                             (ModuleDependencies-files deps)))))))))))))
+                   (source? (module-source-file? file))
+                   (inputs (if source? (spec-extra-inputs spec config) '()))
+                   (cached (and source? cas-ops (null? inputs)
+                                ((vector-ref cas-ops 7) file))))
+              (when (and source? (pair? inputs))
+                (hash-put! extra-inputs-by-file file inputs))
+              (cond
+               (cached
+                (hash-put! modules file
+                           (ModuleDependencies (vector-ref cached 0)
+                                               (vector-ref cached 1)
+                                               (vector-ref cached 2))))
+               ((and source? policy)
+                (collect! file))
+               (else
+                (let (deps (if source?
+                             (with-make-expander-prelude
+                               (lambda () (module-build-dependencies file checked)))
+                             (module-build-dependencies file checked)))
+                  (hash-put! modules file deps)
+                  (when source?
+                    (hash-put! expanded-in-discovery file #t)
+                    (if (pair? inputs)
+                      (with-make-expander-prelude
+                        (lambda () (check-discovery-inputs! (import-module file) file inputs)))
+                      (when cas-ops
+                        ((vector-ref cas-ops 8)
+                         file srcdir-abs libdir-abs (settings-prefix config) search-paths
+                         (ModuleDependencies-id deps)
+                         (ModuleDependencies-imports deps)
+                         (ModuleDependencies-files deps))))))))))))
       (let* ((batches (dependency-batches paths policy))
              (pending batches) (index 0) (mx (make-mutex 'make-discovery)))
         (def (next!)
@@ -1813,7 +1840,15 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                                  config (current-process-build))))
                    (with-lock mx
                      (lambda ()
-                       (for-each (lambda (path info) (hash-put! modules path info))
+                       (for-each
+                         (lambda (path info)
+                           (hash-put! modules path info)
+                           (when (and cas-ops (not (hash-key? extra-inputs-by-file path)))
+                             ((vector-ref cas-ops 8)
+                              path srcdir-abs libdir-abs (settings-prefix config) search-paths
+                              (ModuleDependencies-id info)
+                              (ModuleDependencies-imports info)
+                              (ModuleDependencies-files info))))
                          paths infos))))
                  (loop))))
            (catch (e) (fail-build! e))))
@@ -2306,7 +2341,8 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                                 (error "Module source changed since expansion. Restart make in a fresh process." source))
                               (check-discovery-inputs! ctx srcpath inputs))
                             ctx))))
-          (compile-module srcpath gxc-opts))))
+          (with-make-expander-prelude
+            (lambda () (compile-module srcpath gxc-opts))))))
      (else
       (let* ((id      (current-build-module-id))
              (s0-mx   (current-build-stage0-mx))
@@ -2315,9 +2351,11 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
              (stem    (and id state
                            (path-expand (module-id->path-string id) (ProcessBuild-directory state))))
              (run-s0  (lambda ()
-                        (if s0-mx
-                          (with-lock s0-mx (lambda () (compile-module-source srcpath gxc-opts)))
-                          (compile-module-source srcpath gxc-opts))))
+                        (with-make-expander-prelude
+                          (lambda ()
+                            (if s0-mx
+                              (with-lock s0-mx (lambda () (compile-module-source srcpath gxc-opts)))
+                              (compile-module-source srcpath gxc-opts))))))
              (cas-ops (and invoke-gsc?
                            (eq? (settings-target config) 'C)
                            (not (settings-force config))
@@ -2331,9 +2369,11 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                  (jobs (source-build-native-jobs res)))
             (sched! srcpath stem jobs)))
          ((not cas-ops)
-          (if s0-mx
-            (with-lock s0-mx (lambda () (compile-module srcpath gxc-opts)))
-            (compile-module srcpath gxc-opts)))
+          (with-make-expander-prelude
+            (lambda ()
+              (if s0-mx
+                (with-lock s0-mx (lambda () (compile-module srcpath gxc-opts)))
+                (compile-module srcpath gxc-opts)))))
          (else
           (let* ((libdir (path-expand (settings-libdir config)))
                  (srcdir (path-expand (settings-srcdir config)))
@@ -2458,7 +2498,8 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
      (when/list gsc-opts [gsc-options: gsc-opts]) ...])
   (gxc-compile mod gsc-opts config #f)
   (message "... compile exe " mod " -> " binpath)
-  (gxc#compile-exe srcpath gxc-opts))
+  (with-make-expander-prelude
+    (lambda () (gxc#compile-exe srcpath gxc-opts))))
 
 (def (compile/static-linkage (mod : :string)
                              (opts : List)
