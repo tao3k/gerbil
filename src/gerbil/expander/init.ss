@@ -33,7 +33,30 @@ namespace: #f
     (eval-syntax '(import :gerbil/core)))
   ;; Both entry points compile expanded syntax through current-expander-compile.
   ;; Only eval re-enters the Gambit expansion hook with the generated source.
-  (current-expander-eval (lambda (src) (##eval (cons __noexpand: src))))
+  ;; Fast-path bound global variable references and self-contained quoted
+  ;; values (including type-info / syntax structs), falling back to ##eval for
+  ;; unbound globals, composite datums, and all general expressions.
+  (current-expander-eval
+    (lambda (src)
+      (let (code (if (##source? src) (##source-code src) src))
+        (cond
+         ((symbol? code)
+          (let (val (##global-var-ref (##make-global-var code)))
+            (if (##unbound? val)
+              (##eval (cons __noexpand: src))
+              val)))
+         ((and (pair? code)
+               (eq? (car code) 'quote)
+               (pair? (cdr code))
+               (null? (cddr code)))
+          (let (val (cadr code))
+            (if (or (symbol? val) (boolean? val) (number? val) (string? val)
+                    (char? val) (null? val) (keyword? val) (void? val)
+                    (and (##structure? val) (not (##source? val))))
+              val
+              (##eval (cons __noexpand: src)))))
+         (else
+          (##eval (cons __noexpand: src)))))))
   ;; hook the expander
   (##expand-source-set! __expand-source)
   (##macro-descr-set! __macro-descr)

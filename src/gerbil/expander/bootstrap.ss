@@ -6,11 +6,36 @@ package: gerbil/expander
 namespace: #f
 
 (export bootstrap-compile)
-(import "../runtime" "ast" "compile")
+(import "../runtime" "ast" "stx" "core" "compile")
 
 ;; Resolve bindings only after the interpreter has had a chance to check them.
+;; Fast-path unwrapped leaf core forms (%#ref, %#quote, %#quote-syntax) which
+;; dominate compile-time property and .ssi loading evaluations.
 (def (bootstrap-compile stx)
-  (__compile (core-compile-top-syntax stx)))
+  (if (not (syntax-wrap? stx))
+    (let (e (stx-e stx))
+      (if (pair? e)
+        (let (cdr-stx (cdr e))
+          (if (not (syntax-wrap? cdr-stx))
+            (let ((hd (stx-e (car e)))
+                  (tl (stx-e cdr-stx)))
+              (if (and (pair? tl) (null? (stx-e (cdr tl))))
+                (case hd
+                  ((%#ref)
+                   (let (id (car tl))
+                     (if (identifier? id)
+                       (__SRC (core-compile-top-runtime-ref id) stx)
+                       (__compile (core-compile-top-syntax stx)))))
+                  ((%#quote)
+                   (__SRC `(quote ,(syntax->datum (car tl))) stx))
+                  ((%#quote-syntax)
+                   (__SRC `(quote ,(core-quote-syntax (car tl))) stx))
+                  (else
+                   (__compile (core-compile-top-syntax stx))))
+                (__compile (core-compile-top-syntax stx))))
+            (__compile (core-compile-top-syntax stx))))
+        (__compile (core-compile-top-syntax stx))))
+    (__compile (core-compile-top-syntax stx))))
 
 (def (__AST-id? stx)
   (symbol? (__AST-e stx)))
