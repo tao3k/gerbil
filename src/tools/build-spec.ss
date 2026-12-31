@@ -19,6 +19,7 @@
         '())
     "gxensemble/dispatch"
     "gxensemble"
+    "gxtest/isolate"
     "gxtest"
     "gxpkg/lock"
     "gxpkg/store"
