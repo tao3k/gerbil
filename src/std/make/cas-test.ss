@@ -981,6 +981,16 @@
                    "-lssl" "-l" "crypto" "-framework" "Security"
                    "-I/tmp/inc" "-D___DYNAMIC" "-fPIC" "-march=native"))
                 => '("-O1" "-I/tmp/inc" "-D___DYNAMIC" "-fPIC" "-march=native"))
+         ;; PCH mode resolution respects explicit GAMBIT_PCH_MODE="" disable in gambuild-C
+         ;; and gates heuristic GCC .gch fallback strictly on GCC >= 16.
+         (check (cas-resolve-pch-mode "include-pch" #t 'clang 17) => 'include-pch)
+         (check (cas-resolve-pch-mode "include-gch" #t 'gcc 16) => 'include-gch)
+         (check (cas-resolve-pch-mode "" #t 'gcc 13) => #f)
+         (check (cas-resolve-pch-mode "" #t 'clang 17) => #f)
+         (check (cas-resolve-pch-mode #f #t 'gcc 13) => #f)
+         (check (cas-resolve-pch-mode #f #t 'gcc 16) => 'include-gch)
+         (check (cas-resolve-pch-mode #f #t 'clang 17) => 'include-pch)
+         (check (cas-resolve-pch-mode #f #f 'clang 17) => #f)
          ;; GERBIL_CAS_QUARANTINE_GRACE_SEC env configurability
          (let (saved (getenv "GERBIL_CAS_QUARANTINE_GRACE_SEC" #f))
            (unwind-protect

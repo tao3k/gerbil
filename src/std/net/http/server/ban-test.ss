@@ -218,10 +218,16 @@
                     [path: (path-expand "~~bin/gxi") stderr-redirection: #t
                      arguments: ["-e" "(import :std/net/http/server/handlers/ban)"
                                  "-e" (object->string
-                                       `(let (m (open-ban-memory ,path slots: 64))
+                                       `(let ((m (open-ban-memory ,path slots: 64))
+                                              (deadline (+ (##current-time-point) 15.)))
                                           (ban-client! m ,client 60)
-                                          (thread-sleep! 2)
-                                          (displayln (ban-count m))))]])))
+                                          (let wait ()
+                                            (let (n (ban-count m))
+                                              (if (or (>= n 3) (>= (##current-time-point) deadline))
+                                                (displayln n)
+                                                (begin
+                                                  (thread-sleep! 0.05)
+                                                  (wait)))))))]])))
                 (ps (map open-at ["10.0.1.1" "10.0.1.2" "10.0.1.3"])))
            (for-each (lambda (p) (input-port-timeout-set! p 60)) ps)
            (check (map read-line ps) => ["3" "3" "3"])
