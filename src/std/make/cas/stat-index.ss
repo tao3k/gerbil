@@ -365,7 +365,7 @@
            (sig (cas-file-stat-sig np)))
       (if (not sig)
         #f
-        (let (cached (and store (stat-cache-get store np sig 'sem-iface2)))
+        (let (cached (and store (stat-cache-get store np sig 'sem-iface)))
           (if (string? cached)
             cached
             (let (dig
@@ -385,7 +385,7 @@
                             (call-with-output-string
                              (lambda (p) (write canon p)))))))
                       :string))
-              (when (and store (string? dig)) (stat-cache-put! store np sig 'sem-iface2 dig))
+              (when (and store (string? dig)) (stat-cache-put! store np sig 'sem-iface dig))
               dig)))))))
 
 ;; Alpha-canonical digest for compiled syntax-phase `.scm` files (`~1.scm`, `~2.scm`):

@@ -17,6 +17,8 @@
          (lp rest (cons* build-optimized: #t options)))
         (["--debug" . rest]
          (lp rest (cons* debug: #t options)))
+        (["--fast" . rest]
+         (lp rest (cons* build-fast: #t options)))
         (else
          (error "Unexpected " rest)))))
   (def srcdir

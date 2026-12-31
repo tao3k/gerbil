@@ -869,6 +869,16 @@
         (error "missing Scheme input for native compile" scm-path))
       (let* ((ld-prelude     (extract-gsc-flag-values "-ld-options-prelude" compile-opts))
              (ld-opts        (extract-gsc-flag-values "-ld-options" compile-opts))
+             (cc-opts        (extract-gsc-flag-values "-cc-options" compile-opts))
+             (simple-cc?     (or (null? cc-opts) (equal? cc-opts '("-g"))))
+             (direct-mir?    (and (not ffi?)
+                                  simple-cc?
+                                  (null? ld-prelude)
+                                  (null? ld-opts)
+                                  (not (gsc-opts-have-pkg-config? compile-opts))
+                                  (memq tc.direct-mir-mode '(all dyn))
+                                  #t))
+             (eff-track      (if direct-mir? 'mir track))
              (ext-lib-digs   (cas-resolve-external-lib-digests store (append ld-prelude ld-opts)))
              (tc-epoch       (cas-toolchain-epoch (cas-store-root store) tc.abi-key))
              (refresh?       (cas-refresh-mode?))
@@ -877,7 +887,7 @@
                (call-with-output-string
                 (lambda (p)
                   (write (list 'gerbil-dyn-o1
-                               tc.abi-key tc-epoch track stem o1-name scm-dig compile-opts ext-lib-digs)
+                               tc.abi-key tc-epoch eff-track stem o1-name scm-dig compile-opts ext-lib-digs)
                          p)))))
              (raw-found
               (and (not refresh?)
@@ -901,15 +911,7 @@
                   (cas-touch-file-now! o1-dest)
                   (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed))))
           'whole-hit
-          (let* ((cc-opts        (extract-gsc-flag-values "-cc-options" compile-opts))
-                 (gsc-only-opts  (strip-gsc-cc-ld-options compile-opts))
-                 (simple-cc?     (or (null? cc-opts) (equal? cc-opts '("-g"))))
-                 (direct-mir?    (and (not ffi?)
-                                      simple-cc?
-                                      (null? ld-prelude)
-                                      (null? ld-opts)
-                                      (not (gsc-opts-have-pkg-config? compile-opts))
-                                      (memq tc.direct-mir-mode '(all dyn))))
+          (let* ((gsc-only-opts  (strip-gsc-cc-ld-options compile-opts))
                  (gambit-dyn-pch?
                   (and tc.two-stage-pch?
                        (not (cas-c2m-compiler? tc.cc tc.cc-family))
@@ -1058,13 +1060,21 @@
                                           (if (pair? lto-cache)
                                             (cons* "-ld-options" (string-join lto-cache " ") o1)
                                             o1)))
+                           (mir-env     (if direct-mir? (cas-toolchain-mir-env tc) '()))
                            (runner      (or fallback-run
                                             (lambda (prog args)
-                                              (run-process [prog args ...]
-                                                           stdin-redirection: #f
-                                                           stdout-redirection: #f
-                                                           stderr-redirection: #f
-                                                           coprocess: void)))))
+                                              (let (cmd (if (pair? mir-env)
+                                                          ["env"
+                                                           (map (lambda (kv)
+                                                                  (string-append (: (car kv) :string) "=" (: (cdr kv) :string)))
+                                                                mir-env) ...
+                                                           prog args ...]
+                                                          [prog args ...]))
+                                                (run-process cmd
+                                                             stdin-redirection: #f
+                                                             stdout-redirection: #f
+                                                             stderr-redirection: #f
+                                                             coprocess: void))))))
                       (runner tc.gsc-path
                               [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
                                rt-opts ...

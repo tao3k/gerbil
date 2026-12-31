@@ -25,7 +25,7 @@
   cas-projection-stats)
 
 (def +cas-projection-filename+ ".make/cas-projection.sexp")
-(def +cas-projection-magic+    'gerbil-cas-projection-v3)
+(def +cas-projection-magic+    'gerbil-cas-projection)
 
 (def +stage0-hits-box+     (make-padded-atomic-fxbox 0))
 (def +stage0-misses-box+   (make-padded-atomic-fxbox 0))

@@ -90,6 +90,7 @@ TODO:
    (full-program-optimization : :boolean)
    (build-release             : :boolean)
    (build-optimized           : :boolean)
+   (build-fast                : :boolean)
    (target                    : :symbol)
    (lock-timeout              : :integer))
   transparent: #t constructor: :init!)
@@ -109,6 +110,7 @@ TODO:
       full-program-optimization: (full-program-optimization #f)
       build-release: (build-release #f)
       build-optimized: (build-optimized #f)
+      build-fast: (build-fast_ #f)
       lock-timeout: (lock-timeout_ #f))
 
     (def gerbil-path_ (delay (gerbil-path)))
@@ -159,6 +161,13 @@ TODO:
     (set! self.full-program-optimization full-program-optimization)
     (set! self.build-release build-release)
     (set! self.build-optimized build-optimized)
+    (set! self.build-fast
+      (and (not build-release)
+           (not build-optimized)
+           (or (and build-fast_ #t)
+               (let (v (getenv "GERBIL_BUILD_FAST" #f))
+                 (and v (not (string-empty? v))
+                      (not (member (string-downcase v) '("0" "false" "no" "off"))))))))
     (set! self.target target)
     (set! self.lock-timeout lock-timeout)))
 
@@ -368,7 +377,8 @@ TODO:
                                       (__make-cas-runtime-proc 'std/make/cas#cas-make-module-deps-store!)
                                       (__make-cas-runtime-proc 'std/make/cas#cas-with-build-lease)
                                       (__make-cas-runtime-proc 'std/make/cas/store#cas-call-with-build-lock)
-                                      (__make-cas-runtime-proc 'std/make/cas/store#cas-physical-memory)))
+                                      (__make-cas-runtime-proc 'std/make/cas/store#cas-physical-memory)
+                                      (__make-cas-runtime-proc 'std/make/cas#cas-current-mir-env)))
                       (set! +make-cas-ops+ ops)
                       ops))))))))))))
 
@@ -759,19 +769,51 @@ TODO:
                  (string-join (reverse ldp) " ")
                  (string-join (reverse ld) " ")))))
 
-(def (checkout-gsc-worker! (program : :string) (state : ProcessBuild))
-  (let (idle (with-lock state.mx
-               (lambda ()
-                 (cond
-                  (state.failed? 'cancelled)
-                  ((hash-get state.gsc-bad program) 'bad)
-                  (else
-                   (let (q (hash-ref state.gsc-pool program '()))
-                     (if (pair? q)
-                       (begin
-                         (hash-put! state.gsc-pool program (cdr q))
-                         (car q))
-                       #f)))))))
+(def (__current-mir-env)
+  => List
+  (let (cas-ops (__resolve-make-cas-ops))
+    (if (and cas-ops (fx>= (vector-length cas-ops) 13))
+      (with-catch (lambda (_) '()) (lambda () ((vector-ref cas-ops 12))))
+      '())))
+
+(def (__merge-env-overrides (overrides : List))
+  => List
+  (let* ((ov-keys (map car overrides))
+         (base    (filter-map
+                   (lambda (kv)
+                     (and (not (member (car kv) ov-keys))
+                          (string-append (car kv) "=" (cdr kv))))
+                   (get-environment-variables)))
+         (added   (map (lambda (kv)
+                         (string-append (: (car kv) :string) "=" (: (cdr kv) :string)))
+                       overrides)))
+    (append added base)))
+
+(def (__wrap-command-with-env (command : List) (overrides : List))
+  => List
+  (if (null? overrides)
+    command
+    (let (pairs (map (lambda (kv)
+                       (string-append (: (car kv) :string) "=" (: (cdr kv) :string)))
+                     overrides))
+      (cond-expand
+        (windows command)
+        (else ["env" pairs ... command ...])))))
+
+(def (checkout-gsc-worker! (program : :string) (mir-env : List) (state : ProcessBuild))
+  (let* ((pool-key (cons program mir-env))
+         (idle (with-lock state.mx
+                 (lambda ()
+                   (cond
+                    (state.failed? 'cancelled)
+                    ((hash-get state.gsc-bad program) 'bad)
+                    (else
+                     (let (q (hash-ref state.gsc-pool pool-key '()))
+                       (if (pair? q)
+                         (begin
+                           (hash-put! state.gsc-pool pool-key (cdr q))
+                           (car q))
+                         #f))))))))
     (cond
      ((eq? idle 'cancelled) (error "build cancelled" program))
      ((eq? idle 'bad) #f)
@@ -784,6 +826,7 @@ TODO:
                  [path: program
                   arguments: [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
                               "-e" +gsc-pool-rpc-script+]
+                  (if (pair? mir-env) [environment: (__merge-env-overrides mir-env)] []) ...
                   stdin-redirection: #t
                   stdout-redirection: #t
                   stderr-redirection: #f]))))
@@ -812,19 +855,20 @@ TODO:
                     (with-catch void (lambda () (close-port proc)))
                     #f)))))))))))
 
-(def (checkin-gsc-worker! (program : :string) proc (state : ProcessBuild) (healthy? : :boolean))
+(def (checkin-gsc-worker! (program : :string) (mir-env : List) proc (state : ProcessBuild) (healthy? : :boolean))
   => :void
-  (let (keep?
-        (with-lock state.mx
-          (lambda ()
-            (if (and healthy? (not state.failed?))
-              (begin
-                (hash-put! state.gsc-pool program
-                           (cons proc (hash-ref state.gsc-pool program '())))
-                #t)
-              (begin
-                (hash-remove! state.active proc)
-                #f)))))
+  (let* ((pool-key (cons program mir-env))
+         (keep?
+          (with-lock state.mx
+            (lambda ()
+              (if (and healthy? (not state.failed?))
+                (begin
+                  (hash-put! state.gsc-pool pool-key
+                             (cons proc (hash-ref state.gsc-pool pool-key '())))
+                  #t)
+                (begin
+                  (hash-remove! state.active proc)
+                  #f))))))
     (unless keep?
       (with-catch void (lambda () (close-output-port proc)))
       (with-catch void (lambda () (process-status proc)))
@@ -856,14 +900,15 @@ TODO:
                                  (program : :string)
                                  (args    : List)
                                  (state   : ProcessBuild))
-  (let (parsed (and (__gsc-pool-enabled?)
-                    (__native-binary-executable? program)
-                    (__parse-gsc-pool-args args)))
+  (let* ((mir-env (__current-mir-env))
+         (parsed  (and (__gsc-pool-enabled?)
+                       (__native-binary-executable? program)
+                       (__parse-gsc-pool-args args))))
     (if (not parsed)
-      (run-worker-process srcpath stem (cons program args) state #t)
-      (let (worker (checkout-gsc-worker! program state))
+      (run-worker-process srcpath stem (__wrap-command-with-env (cons program args) mir-env) state #t)
+      (let (worker (checkout-gsc-worker! program mir-env state))
         (if (not worker)
-          (run-worker-process srcpath stem (cons program args) state #t)
+          (run-worker-process srcpath stem (__wrap-command-with-env (cons program args) mir-env) state #t)
           (let* ((req (vector (current-directory)
                               (vector-ref parsed 0)
                               (vector-ref parsed 1)
@@ -881,17 +926,17 @@ TODO:
                             (read worker)))))
             (cond
              ((eq? reply 'ok)
-              (checkin-gsc-worker! program worker state #t)
+              (checkin-gsc-worker! program mir-env worker state #t)
               (void))
              ((and (pair? reply) (eq? (car reply) 'err))
-              (checkin-gsc-worker! program worker state #t)
+              (checkin-gsc-worker! program mir-env worker state #t)
               (raise-compile-error "native compiler process failed" srcpath (cadr reply)))
              (else
               ;; Worker exited or protocol broke unexpectedly: retire it and fall back cleanly.
-              (checkin-gsc-worker! program worker state #f)
+              (checkin-gsc-worker! program mir-env worker state #f)
               (if state.failed?
                 (error "build cancelled" srcpath)
-                (run-worker-process srcpath stem (cons program args) state #t))))))))))
+                (run-worker-process srcpath stem (__wrap-command-with-env (cons program args) mir-env) state #t))))))))))
 
 (def (signal-build-processes (processes : List)
                              (signal : :string))
@@ -1263,6 +1308,22 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
       (settings-lock-timeout settings))))
 
 (def (make/locked (buildspec : List) (config : settings))
+  (def (with-build-track-env thunk)
+    (let ((saved-fast (getenv "GERBIL_BUILD_FAST" #f))
+          (saved-rel  (getenv "GERBIL_BUILD_RELEASE" #f))
+          (saved-opt  (getenv "GERBIL_BUILD_OPTIMIZED" #f)))
+      (unwind-protect
+        (begin
+          (when (and (settings-build-fast config) (not saved-fast))
+            (setenv "GERBIL_BUILD_FAST" "1"))
+          (when (and (settings-build-release config) (not saved-rel))
+            (setenv "GERBIL_BUILD_RELEASE" "t"))
+          (when (and (settings-build-optimized config) (not saved-opt))
+            (setenv "GERBIL_BUILD_OPTIMIZED" "t"))
+          (thunk))
+        (if saved-fast (setenv "GERBIL_BUILD_FAST" saved-fast) (setenv "GERBIL_BUILD_FAST"))
+        (if saved-rel  (setenv "GERBIL_BUILD_RELEASE" saved-rel) (setenv "GERBIL_BUILD_RELEASE"))
+        (if saved-opt  (setenv "GERBIL_BUILD_OPTIMIZED" saved-opt) (setenv "GERBIL_BUILD_OPTIMIZED")))))
   (def (run-body)
     (parameterize ((current-expander-module-prelude
                     (make-prelude-context (import-module ':gerbil/base)))
@@ -1297,10 +1358,12 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
              (parameterize ((current-output-port (current-error-port)))
                (displayln "Build diagnostics retained in " state.directory))
              (raise e)))))))
-  (let (cas-ops (and (eq? (settings-target config) 'C) (__resolve-make-cas-ops)))
-    (if (and cas-ops (fx>= (vector-length cas-ops) 10))
-      ((vector-ref cas-ops 9) run-body)
-      (run-body))))
+  (with-build-track-env
+    (lambda ()
+      (let (cas-ops (and (eq? (settings-target config) 'C) (__resolve-make-cas-ops)))
+        (if (and cas-ops (fx>= (vector-length cas-ops) 10))
+          ((vector-ref cas-ops 9) run-body)
+          (run-body))))))
 
 (def (make-build (buildspec-in : List)
                  (config : settings))

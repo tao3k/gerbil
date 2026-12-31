@@ -41,6 +41,7 @@
   CasToolchain-shard-ld-r
   CasToolchain-shard-localize
   CasToolchain-prefix-map-supported?
+  CasToolchain-mir-loader-supported?
   CasToolchain-direct-mir-mode
   CasToolchain-libmir-path
   CasToolchain-libmir-digest
@@ -52,6 +53,7 @@
   cas-resolve-shard-ld-r
   cas-resolve-direct-mir-mode
   cas-resolve-libmir-path
+  cas-toolchain-mir-env
   cas-prebuilt-gambit-pch-valid?
   cas-detect-toolchain
   cas-current-toolchain
@@ -94,6 +96,7 @@
    (shard-ld-r            :? :string)
    (shard-localize        :? :string)
    (prefix-map-supported? :- :boolean)
+   (mir-loader-supported? :- :boolean)
    (direct-mir-mode       :? :symbol)   ; 'all | 'dyn | #f
    (libmir-path           :? :string)
    (libmir-digest         :? :string))
@@ -535,15 +538,68 @@ END-C
      (else
       (values 'other 0)))))
 
-(def (cas-resolve-direct-mir-mode (cc : :string) (family : :symbol))
+;; Probe Gambit headers for built-in Direct-MIR dynamic `.o1` loader support
+;; (`___HAS_MIR_DYN_LOADER 1` without `___GENERATIONAL_GC 1`, matching Gambit's
+;; compile-time guard in `gsc/_host.scm` and `lib/_os_dyn/mir-api.inc`).
+(def (detect-mir-dyn-loader-support? (incdir : :string))
+  => :boolean
+  (let ((gambit-h (path-expand "gambit.h" incdir))
+        (exp-h    (path-expand "_gambit/runtime_mem_setup_exports.h" incdir)))
+    (:- (with-catch
+         (lambda (_) #f)
+         (lambda ()
+           (let ((has-loader?
+                  (or (and (file-exists? exp-h)
+                           (string-contains (read-file-string exp-h) "#define ___HAS_MIR_DYN_LOADER 1"))
+                      (and (file-exists? gambit-h)
+                           (string-contains (read-file-string gambit-h) "#define ___HAS_MIR_DYN_LOADER 1"))))
+                 (gen-gc?
+                  (and (file-exists? gambit-h)
+                       (string-contains (read-file-string gambit-h) "#define ___GENERATIONAL_GC 1"))))
+             (and has-loader? (not gen-gc?) #t))))
+        :boolean)))
+
+(def (env-truthy? (name : :string))
+  => :boolean
+  (let (v (getenv name #f))
+    (:- (and v
+             (not (string-empty? v))
+             (not (member (string-downcase v) '("0" "false" "no" "off"))))
+        :boolean)))
+
+(def (cas-resolve-direct-mir-mode (cc              : :string)
+                                  (family          : :symbol)
+                                  (mir-supported?  : :boolean := #f)
+                                  (libmir-present? : :boolean := #f))
   => (Maybe :symbol)
-  (let (dm (getenv "GAMBIT_DIRECT_MIR" #f))
+  (let* ((raw (getenv "GAMBIT_DIRECT_MIR" #f))
+         (dm  (and raw (string-downcase raw))))
     (:- (cond
+         ((and dm (member dm '("0" "false" "no" "off"))) #f)
          ((equal? dm "1") 'all)
          ((equal? dm "dyn") 'dyn)
          ((cas-c2m-compiler? cc family) 'all)
+         ;; Zero-config Direct-MIR dynamic `.o1` (`#!GMIRB`) for dev/test builds when
+         ;; BOTH Gambit runtime and `gsc` support `___HAS_MIR_DYN_LOADER` and `libmir`
+         ;; is installed, unless `--release` or `--optimized` is requested.
+         ((and mir-supported?
+               libmir-present?
+               (not (env-truthy? "GERBIL_BUILD_RELEASE"))
+               (not (env-truthy? "GERBIL_BUILD_OPTIMIZED")))
+          'dyn)
          (else #f))
         (Maybe :symbol))))
+
+(def (cas-toolchain-mir-env (tc : CasToolchain))
+  => List
+  (let ((acc '()))
+    (when tc.libmir-path
+      (set! acc (cons (cons "GAMBIT_LIBMIR" tc.libmir-path) acc)))
+    (when tc.direct-mir-mode
+      (set! acc (cons (cons "GAMBIT_DIRECT_MIR"
+                            (if (eq? tc.direct-mir-mode 'all) "1" "dyn"))
+                      acc)))
+    acc))
 
 (def (cas-resolve-libmir-path (gambit-home : :string) (bin-dir : :string))
   => (Maybe :string)
@@ -661,7 +717,7 @@ END-C
 
 (def +toolchain-env-keys+
   '("GERBIL_BUILD_RELEASE" "GERBIL_BUILD_OPTIMIZED" "GERBIL_BUILD_DEBUG"
-    "GERBIL_BUILD_NO_FAST_CALL" "GERBIL_CAS_TRACK" "GERBIL_LOADPATH"
+    "GERBIL_BUILD_NO_FAST_CALL" "GERBIL_LOADPATH"
     "GAMBIT_DIRECT_MIR" "GAMBIT_LIBMIR" "GAMBIT_MIR_OPT" "GAMBIT_PCH_MODE"
     "CORCXXFLAGS_GAMBUILD" "LDFLAGS_GAMBUILD"
     "CFLAGS" "CPPFLAGS" "LDFLAGS" "CPATH" "C_INCLUDE_PATH" "CPLUS_INCLUDE_PATH"
@@ -778,8 +834,22 @@ END-C
                        (and (run-first-line ["sh" "-c" "command -v objcopy"]) "objcopy --localize-hidden")
                        #f))))))
              (prefix-map-supported? (and (memq family '(clang gcc)) #t))
-             (direct-mir-mode (cas-resolve-direct-mir-mode cc family))
-             (libmir-path (and direct-mir-mode (cas-resolve-libmir-path gambit-home bin-dir)))
+             (host-incdir (path-expand "include" home))
+             (tc-mir-supported? (detect-mir-dyn-loader-support? gambit-incdir))
+             (host-mir-supported? (if (string=? gambit-incdir host-incdir)
+                                    tc-mir-supported?
+                                    (detect-mir-dyn-loader-support? host-incdir)))
+             (mir-loader-supported? (and tc-mir-supported? host-mir-supported?))
+             (raw-dm (getenv "GAMBIT_DIRECT_MIR" #f))
+             (want-libmir? (or mir-loader-supported?
+                               (cas-c2m-compiler? cc family)
+                               (and raw-dm (member (string-downcase raw-dm) '("1" "dyn" "auto")))))
+             (libmir-path (and want-libmir?
+                               (or (cas-resolve-libmir-path gambit-home bin-dir)
+                                   (cas-resolve-libmir-path home (path-expand "bin" home)))))
+             (direct-mir-mode (cas-resolve-direct-mir-mode cc family
+                                                           mir-loader-supported?
+                                                           (and libmir-path #t)))
              (libmir-dig (and libmir-path (cas-sha256-hex-file libmir-path)))
              (gsc-dig (or (cas-sha256-hex-file gsc-path) "no-gsc"))
              (gambuild-dig (or (cas-sha256-hex-file gambuild-path) "no-gambuild"))
@@ -812,7 +882,7 @@ END-C
          defs-obj defs-dyn defs-exe libs
          preserve-none? two-stage-pch? pch-mode
          shard-ld-r shard-localize prefix-map-supported?
-         direct-mir-mode libmir-path libmir-dig)))))
+         mir-loader-supported? direct-mir-mode libmir-path libmir-dig)))))
 
 (def +cached-toolchain-mx+ (make-mutex 'cas-toolchain))
 (def +pch-build-mx+        (make-mutex 'cas-pch-build))
@@ -902,7 +972,7 @@ END-C
         (and tc.libmir-path (file-stamp tc.libmir-path))))
 
 (def (toolchain->datum (tc : CasToolchain))
-  (list 'gerbil-cas-toolchain-cache
+  (list 'gerbil-cas-toolchain-record
         (toolchain-live-stamps tc)
         tc.abi-key tc.gsc-path tc.gambuild-path tc.gambit-incdir tc.gambit-libdir
         tc.cc tc.cc-family tc.cc-major tc.cc-version
@@ -911,15 +981,15 @@ END-C
         tc.defs-obj tc.defs-dyn tc.defs-exe tc.libs
         tc.preserve-none? tc.two-stage-pch? tc.pch-mode
         tc.shard-ld-r tc.shard-localize tc.prefix-map-supported?
-        tc.direct-mir-mode tc.libmir-path tc.libmir-digest))
+        tc.mir-loader-supported? tc.direct-mir-mode tc.libmir-path tc.libmir-digest))
 
 (def (datum->toolchain d)
   => (Maybe CasToolchain)
   (match d
-    (['gerbil-cas-toolchain-cache stamps
+    (['gerbil-cas-toolchain-record stamps
       abi gsc gb inc lib cc fam maj ver pcc pcf
       fo fd fe fopt dobj ddyn dexe libs pnone tspch pmode ldr loc pmap
-      dmir lmir lmir-dig]
+      mir-sup dmir lmir lmir-dig]
      (let (tc (CasToolchain
                (: abi :string) (: gsc :string) (: gb :string)
                (: inc :string) (: lib :string) (: cc :string)
@@ -928,7 +998,7 @@ END-C
                (: dobj List) (: ddyn List) (: dexe List) (: libs List)
                (: pnone :boolean) (: tspch :boolean) pmode
                ldr loc (: pmap :boolean)
-               dmir lmir lmir-dig))
+               (: mir-sup :boolean) dmir lmir lmir-dig))
        (and (equal? stamps (toolchain-live-stamps tc)) tc)))
     (else #f)))
 
