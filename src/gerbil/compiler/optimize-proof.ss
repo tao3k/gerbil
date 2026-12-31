@@ -216,8 +216,11 @@ namespace: gxc
 ;; Store observations are local to the current path. An opaque operation can
 ;; mutate an alias. Forget these observations without tracking its arguments.
 (def (forget-store-facts facts relations)
-  (def (affected? proof) (memq (car (inference-proof-goal proof)) relations))
-  (if (ormap affected? facts) (filter (lambda (proof) (not (affected? proof))) facts) facts))
+  (if (null? facts)
+    facts
+    (let ()
+      (def (affected? proof) (memq (car (inference-proof-goal proof)) relations))
+      (if (ormap affected? facts) (filter (lambda (proof) (not (affected? proof))) facts) facts))))
 
 (def (before-opaque-operation (context :- ::proof-context) facts)
   (forget-store-facts facts context.indexed.store-relations))
@@ -329,8 +332,10 @@ namespace: gxc
                   (lambda (p) (memq (proof-effect-name p) (annotation-effects #'ann)))))))))
 
 (def (opaque-expression-facts expr facts (context :- ::proof-context))
-  (invalidate-proof-facts (before-opaque-operation context facts) context.effects
-    (cut apply-mentions-effect expr policy: <>)))
+  (if (null? facts)
+    facts
+    (invalidate-proof-facts (before-opaque-operation context facts) context.effects
+      (cut apply-mentions-effect expr policy: <>))))
 
 ;; The receiver check holds even when computing the new value can invalidate
 ;; earlier observations. Only remember the field itself for a stable value.
@@ -862,11 +867,15 @@ namespace: gxc
 ;; Sibling operands may run in either order. Preserve only observations
 ;; whose dependencies survive every sibling.
 (def (proof-operand-context (self :- ::proof-context) operands)
-  (let* ((entry (or self.facts []))
-         (facts (if (andmap atomic-operand? operands) entry (before-opaque-operation self entry))))
-    (with-proof-facts self
-      (invalidate-proof-facts facts self.effects
-        (lambda (policy) (ormap (cut apply-mentions-effect <> policy: policy) operands))))))
+  (let (entry (or self.facts []))
+    (if (null? entry)
+      (with-proof-facts self entry)
+      (let (facts (if (andmap atomic-operand? operands) entry (before-opaque-operation self entry)))
+        (with-proof-facts self
+          (if (null? facts)
+            facts
+            (invalidate-proof-facts facts self.effects
+              (lambda (policy) (ormap (cut apply-mentions-effect <> policy: policy) operands)))))))))
 
 (def (path-reference-type id facts nominal?)
   (alet (name (proof-reference id))
