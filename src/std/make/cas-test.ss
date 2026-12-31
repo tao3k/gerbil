@@ -1554,4 +1554,52 @@
                        (if s-rel  (setenv "GERBIL_BUILD_RELEASE" s-rel)    (setenv "GERBIL_BUILD_RELEASE"))
                        (if s-opt  (setenv "GERBIL_BUILD_OPTIMIZED" s-opt)  (setenv "GERBIL_BUILD_OPTIMIZED"))
                        (if s-fast (setenv "GERBIL_BUILD_FAST" s-fast)      (setenv "GERBIL_BUILD_FAST"))
-                       (if s-trk  (setenv "GERBIL_CAS_TRACK" s-trk)        (setenv "GERBIL_CAS_TRACK")))))))))))
+                       (if s-trk  (setenv "GERBIL_CAS_TRACK" s-trk)        (setenv "GERBIL_CAS_TRACK"))))
+
+                   ;; 12. Silent persistent `gxc -compile-source` RPC + zero-import `:std/build-script`
+                   ;;     + sibling AOT tool dispatch in `gerbil` CLI:
+                   (let* ((gxc-bin (path-expand "~~bin/gxc"))
+                          (gerbil-bin (path-expand "~~bin/gerbil"))
+                          (gxi-bin (path-expand "~~bin/gxi")))
+                     ;; 12a. Silent `gxc -compile-source` worker handshake and clean EOF shutdown
+                     (let* ((p (open-process [path: gxc-bin
+                                              arguments: ["-compile-source"]
+                                              stdin-redirection: #t
+                                              stdout-redirection: #t
+                                              stderr-redirection: #f]))
+                            (ready (read p)))
+                       (close-output-port p)
+                       (let (st (process-status p))
+                         (close-port p)
+                         (check ready => 'ready)
+                         (check st => 0)))
+                     ;; 12b. Multi-module build via persistent `gxc` pool (`dependency-processes: 'package`)
+                     (let* ((pdir (path-expand "gxc-pool-test" root))
+                            (psrc (path-expand "src" pdir))
+                            (plib (path-expand "lib" pdir)))
+                       (for-each create-directory* [psrc plib])
+                       (write-file-string (path-expand "gerbil.pkg" psrc) "(package: gpooltest)\n")
+                       (write-file-string (path-expand "a.ss" psrc) "(export a-val)\n(def a-val 11)\n")
+                       (write-file-string (path-expand "b.ss" psrc) "(import ./a)\n(export b-val)\n(def b-val (+ a-val 31))\n")
+                       (make '("a" "b") srcdir: psrc libdir: plib
+                             parallelize: 2 dependency-processes: 'package debug: #f)
+                       (check (file-exists? (path-expand "gpooltest/a.ssi" plib)) => #t)
+                       (check (file-exists? (path-expand "gpooltest/b.ssi" plib)) => #t)
+                       ;; 12c. Zero-import `:std/build-script` meta/spec/compile/clean roundtrip
+                       (let ((bscript (path-expand "build.ss" psrc)))
+                         (write-file-string bscript
+                           (string-append
+                            "#!/usr/bin/env gxi\n(import :std/build-script)\n"
+                            "(defbuild-script '(\"a\" \"b\") libdir: "
+                            (object->string plib) " debug: #f)\n"))
+                         (let ((meta-out (run-process [gxi-bin bscript "meta"] directory: psrc)))
+                           (check (string-contains meta-out "compile") ? number?))
+                         (run-process [gxi-bin bscript "clean"] directory: psrc)
+                         (check (file-exists? (path-expand "gpooltest/a.ssi" plib)) => #f)
+                         (run-process [gxi-bin bscript "compile" "--fast"] directory: psrc)
+                         (check (file-exists? (path-expand "gpooltest/a.ssi" plib)) => #t)))
+                     ;; 12d. `gerbil` sibling AOT tool dispatch (`test -h`, `pkg version`, symlink `prof -h`)
+                     (when (file-exists? gerbil-bin)
+                       (check (string-contains (run-process [gerbil-bin "test" "-h"]) "gxtest") ? number?)
+                       (check (string-contains (run-process [gerbil-bin "pkg" "version"]) "Gerbil") ? number?)
+                       (check (string-contains (run-process [gerbil-bin "prof" "-h"]) "gxprof") ? number?))))))))))

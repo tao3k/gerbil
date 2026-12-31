@@ -378,7 +378,107 @@ END-C
      (init-expander!)
      (gxi-main))))
 
+(cond-expand
+  ((or windows mingw64 mingw32 visualc)
+   (def (try-dispatch-sibling-tool!) #f))
+  (else
+   (extern namespace: #f __bach_execv)
+   (begin-foreign
+     (c-declare "#include <unistd.h>")
+     (define __bach_execv
+       (c-lambda (nonnull-UTF-8-string nonnull-UTF-8-string-list) int
+         "execv(___arg1, ___arg2); ___return(-1);")))
+
+   ;; Pure Gambit helpers safe to call before (gerbil-runtime-init!).
+   (def (bach-string-contains-slash? s)
+     (let ((len (string-length s)))
+       (let lp ((i 0))
+         (and (< i len)
+              (or (char=? (string-ref s i) #\/)
+                  (lp (+ i 1)))))))
+
+   (def (bach-regular-executable? path)
+     (with-exception-catcher
+       (lambda (_) #f)
+       (lambda ()
+         (and (file-exists? path)
+              (let (fi (file-info path #t))
+                (and (eq? (file-info-type fi) 'regular)
+                     (not (zero? (bitwise-and (file-info-mode fi) #o111)))))))))
+
+   (def (bach-resolve-self program)
+     (if (bach-string-contains-slash? program)
+       (and (file-exists? program) program)
+       (let ((path-env (getenv "PATH" #f)))
+         (and (string? path-env)
+              (let ((len (string-length path-env)))
+                (let lp ((start 0))
+                  (and (<= start len)
+                       (let scan ((i start))
+                         (if (and (< i len) (not (char=? (string-ref path-env i) #\:)))
+                           (scan (+ i 1))
+                           (let* ((dir (substring path-env start i))
+                                  (cand (if (zero? (string-length dir))
+                                          program
+                                          (path-expand program dir))))
+                             (if (bach-regular-executable? cand)
+                               cand
+                               (and (< i len) (lp (+ i 1))))))))))))))
+
+   (def (bach-same-file? p1 p2)
+     (with-exception-catcher
+       (lambda (_) #t)
+       (lambda ()
+         (let ((i1 (file-info p1 #t))
+               (i2 (file-info p2 #t)))
+           (and (= (file-info-device i1) (file-info-device i2))
+                (= (file-info-inode i1) (file-info-inode i2)))))))
+
+   ;; Dispatch `gerbil <subcmd> ...` directly to its sibling AOT tool binary
+   ;; (e.g. `gxpkg`, `gxtest`) before initializing the expander, when that binary
+   ;; exists next to `gerbil` and is distinct from `gerbil` itself.
+   (def (try-dispatch-sibling-tool!)
+     (let* ((cmdline (command-line))
+            (program (car cmdline))
+            (program-name (path-strip-directory program))
+            (args (cdr cmdline)))
+       (when (and (pair? args)
+                  (not (and (>= (string-length program-name) 2)
+                            (char=? (string-ref program-name 0) #\g)
+                            (char=? (string-ref program-name 1) #\x))))
+         (let* ((hd (car args))
+                (rest (cdr args))
+                (spec
+                 (cond
+                  ((and (string=? hd "help") (pair? rest) (null? (cdr rest)))
+                   (let (entry (assoc (car rest) builtin-tool-help))
+                     (and entry (cons (cadr entry) (cddr entry)))))
+                  (else
+                   (let (entry (assoc hd builtin-tool-commands))
+                     (and entry (cons (cadr entry) (append (cddr entry) rest))))))))
+           (when (and spec
+                      (not (string=? (car spec) "gxi"))
+                      (not (string=? (car spec) "gxc")))
+             (let* ((self-path (bach-resolve-self program))
+                    (tool-bin  (and self-path
+                                    (path-expand (car spec) (path-directory self-path)))))
+               (when (and tool-bin
+                          (bach-regular-executable? tool-bin)
+                          (not (bach-same-file? self-path tool-bin)))
+                 ;; POSIX exec preserves interval timers while resetting caught
+                 ;; signal handlers; suspend Gambit's heartbeat across execv and
+                 ;; restore it if execv fails.
+                 (let (interval (make-f64vector 1))
+                   (##get-heartbeat-interval! interval 0)
+                   (dynamic-wind
+                     (lambda () (##set-heartbeat-interval! -1.0))
+                     (lambda () (__bach_execv tool-bin (cons tool-bin (cdr spec))))
+                     (lambda ()
+                       (let (saved (f64vector-ref interval 0))
+                         (##set-heartbeat-interval! (if (zero? saved) -1.0 saved)))))))))))))))
+
 (def (main)
+  (try-dispatch-sibling-tool!)
   (init!)
   (unwind-protect
     (let* ((cmdline      (command-line))
