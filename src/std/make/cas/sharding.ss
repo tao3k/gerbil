@@ -321,6 +321,9 @@
                      (cas-evict-manifest! store hm.action-key)
                      #f)
                    (lambda ()
+                     ;; Two-phase pre-verification gate: ensure ALL outputs are intact
+                     ;; before writing any file into the target workspace.
+                     (cas-verify-manifest-entries! store hm)
                      (materialize! hm)
                      #t)))))
       :boolean))

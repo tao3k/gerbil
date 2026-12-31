@@ -439,14 +439,18 @@
                     read)
               (['gerbil-stage0-jobs (? list? jobs)] jobs)
               (else #f)))))
-      (def (materialize-files file-entries)
+      (def (materialize-files (man : CasManifest) file-entries)
         (with-catch (lambda (_) #f)
           (lambda ()
+            ;; Phase 1: Pre-verify ALL inline/external blobs before mutating `libdir`
+            ;; so mid-manifest corruption leaves the workspace 100% untorn.
+            (cas-verify-manifest-entries! store man)
+            ;; Phase 2: Materialize verified entries atomically into `libdir`.
             (map (lambda (entry)
                    (let* ((rel (: (vector-ref entry 0) :string))
                           (dig (: (vector-ref entry 1) :string))
                           (dst (path-expand rel libdir)))
-                     (cas-materialize-entry! store entry dst executable?: #f writable?: #t)
+                     (cas-materialize-entry! store entry dst executable?: #f writable?: #t verify?: #f)
                      (cas-touch-file-now! dst)
                      (cas-record-file-sha256! dst dig store)
                      dst))
@@ -462,7 +466,7 @@
                                    file-entries)))
                (miss! #t)
                (let* ((rel-jobs  (decode-jobs jobs-entry))
-                      (out-paths (and rel-jobs (materialize-files file-entries))))
+                      (out-paths (and rel-jobs (materialize-files man file-entries))))
                  (if (not (list? out-paths))
                    (miss! #t)
                    (let (jobs (rehydrate-native-jobs rel-jobs libdir
@@ -590,10 +594,16 @@
           (cas-quarantine-workspace-scope! pf))))
     outer))
 
+(def +projection-tmp-seq+ (make-padded-atomic-fxbox 0))
+
 (def (write-projection-table-atomic! (libdir : :string) (outer : HashTable))
   => :void
   (let* ((pf         (projection-file-path libdir))
-         (tmp        (path-expand (string-append ".make/cas-projection." (number->string (getpid)) ".tmp") libdir))
+         (seq        (atomic-fxbox-fetch-add! +projection-tmp-seq+ 1 'relaxed))
+         (tmp        (path-expand (string-append ".make/cas-projection."
+                                                 (number->string (getpid)) "."
+                                                 (number->string seq) ".tmp")
+                                  libdir))
          (pkg-keys   (list-sort string<? (hash-keys outer)))
          (serialized
           (map
@@ -606,13 +616,20 @@
                             (let (v (hash-ref mtbl mid))
                               (list mid (car v) (cadr v) (caddr v))))
                           mids))))
-           pkg-keys)))
+           pkg-keys))
+         (done?      #f))
     (create-directory* (path-directory pf))
-    (call-with-output-file tmp
-      (lambda (port)
-        (write (list +cas-projection-magic+ serialized) port)
-        (newline port)))
-    (rename-file tmp pf #t))
+    (unwind-protect
+      (begin
+        (call-with-output-file tmp
+          (lambda (port)
+            (write (list +cas-projection-magic+ serialized) port)
+            (newline port)))
+        (rename-file tmp pf #t)
+        (set! done? #t))
+      (unless done?
+        (when (file-exists? tmp)
+          (with-catch void (lambda () (delete-file tmp)))))))
   (void))
 
 (def (collect-module-current-relpaths (mod-id : :symbol) (libdir : :string))
@@ -729,12 +746,14 @@
                                     srcpath:       (srcpath       :? :string := #f)
                                     expected-rels: (expected-rels :? List    := #f))
   => List
-  (let ((pk        (or pkg-prefix "__root__"))
-        (rel-src   (or (and srcdir srcpath (relativize-under srcpath srcdir)) ""))
-        (disk-rels (collect-module-current-relpaths mod-id libdir)))
+  (let ((pk      (or pkg-prefix "__root__"))
+        (rel-src (or (and srcdir srcpath (relativize-under srcpath srcdir)) "")))
     (with-projection-lock libdir
       (lambda ()
-        (let* ((outer     (read-projection-table libdir))
+        ;; Scan on-disk module artifacts strictly INSIDE the projection lock to prevent
+        ;; TOCTOU races against concurrent module materializations or reconcilers.
+        (let* ((disk-rels (collect-module-current-relpaths mod-id libdir))
+               (outer     (read-projection-table libdir))
                (mtbl      (or (hash-get outer pk)
                               (let (t (make-hash-table-eq))
                                 (hash-put! outer pk t)

@@ -11,7 +11,10 @@
         :std/encoding/hex
         :std/error
         :std/misc/ports
+        :std/os/device
+        :std/os/flock
         :std/os/pid
+        :std/string/misc
         :std/string/path
         :std/sync/atomic
         :std/sync/mutex-guard
@@ -69,6 +72,7 @@
   cas-promote-manifest!
   cas-materialize-file!
   cas-materialize-entry!
+  cas-verify-manifest-entries!
   cas-materialize-manifest!
   cas-atomic-place-file!
   cas-acquire-lease!
@@ -77,6 +81,7 @@
   cas-release-lease!
   cas-with-lease
   cas-prune-dead-leases!
+  cas-prune-dead-tmp!
   cas-register-worktree-roots!
   cas-prune-dead-worktree-roots!
   cas-gc-incremental!
@@ -683,9 +688,19 @@ END-C
     (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed))
   (void))
 
-;; L2 Toolchain Scope: atomically quarantine ONLY the specified toolchain's native
-;; PCH/GCH and ThinLTO caches (`toolchains/<abi-key>/{pch,thinlto}`), advance its
-;; epoch stamp, and leave every other toolchain scope completely untouched.
+;; L2 Toolchain Scope: serialize via per-toolchain flock, advance epoch strictly
+;; monotonically FIRST, and THEN atomically quarantine ONLY the specified toolchain's
+;; native PCH/GCH and ThinLTO caches (`toolchains/<abi-key>/{pch,thinlto}`), leaving
+;; every other toolchain scope completely untouched.
+(def +tc-scope-lock-mx+ (make-mutex 'cas-tc-scope-lock))
+
+(def (with-toolchain-scope-lock (scope-dir : :string) (thunk : :procedure))
+  (create-directory* scope-dir)
+  (with-lock +tc-scope-lock-mx+
+    (lambda ()
+      (let (lock (open-output-file/lock (path-expand "scope.lock" scope-dir)))
+        (unwind-protect (thunk) (device-close lock))))))
+
 (def (cas-quarantine-toolchain-scope! (store   : CasStore)
                                       (abi-key : :string)
                                       reason: (reason : :symbol := 'l2-escalation))
@@ -693,28 +708,38 @@ END-C
   (let* ((scope-dir  (cas-toolchain-scope-dir store.root abi-key))
          (tag-prefix (string-append "l2-tc-" (substring abi-key 0 (fxmin 12 (string-length abi-key))) "-"))
          (pch-dir    (path-expand "pch" scope-dir))
-         (lto-dir    (path-expand "thinlto" scope-dir))
-         (moved      0))
-    (when (quarantine-move-path! store pch-dir (string-append tag-prefix "pch"))
-      (set! moved (fx1+ moved)))
-    (when (quarantine-move-path! store lto-dir (string-append tag-prefix "thinlto"))
-      (set! moved (fx1+ moved)))
-    (create-directory* scope-dir)
-    (let* ((next-ep (fx1+ (cas-toolchain-epoch store.root abi-key)))
-           (ep-path (path-expand "epoch" scope-dir))
-           (tmp     (next-tmp-path scope-dir "ep")))
-      (with-catch void
-        (lambda ()
-          (call-with-output-file tmp
-            (lambda (port)
-              (write next-ep port)
-              (newline port)))
-          (rename-file tmp ep-path #t))))
-    (with-deferred-mutex store.tc-fault-mx
-      (hash-put! store.tc-faults abi-key 0))
-    (cas-reset-toolchain-cache!)
-    (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed)
-    moved))
+         (lto-dir    (path-expand "thinlto" scope-dir)))
+    (:- (with-toolchain-scope-lock scope-dir
+          (lambda ()
+            ;; Phase 1: Advance epoch monotonically BEFORE moving PCH/ThinLTO so no peer
+            ;; can publish a manifest tagged with the stale epoch against quarantined state.
+            (let* ((next-ep (fx1+ (cas-toolchain-epoch store.root abi-key)))
+                   (ep-path (path-expand "epoch" scope-dir))
+                   (tmp     (next-tmp-path scope-dir "ep"))
+                   (done?   #f))
+              (with-catch void
+                (lambda ()
+                  (unwind-protect
+                    (begin
+                      (call-with-output-file tmp
+                        (lambda (port)
+                          (write next-ep port)
+                          (newline port)))
+                      (rename-file tmp ep-path #t)
+                      (set! done? #t))
+                    (unless done? (safe-unlink! tmp))))))
+            ;; Phase 2: Move PCH/ThinLTO caches to quarantine.
+            (let ((moved 0))
+              (when (quarantine-move-path! store pch-dir (string-append tag-prefix "pch"))
+                (set! moved (fx1+ moved)))
+              (when (quarantine-move-path! store lto-dir (string-append tag-prefix "thinlto"))
+                (set! moved (fx1+ moved)))
+              (with-deferred-mutex store.tc-fault-mx
+                (hash-put! store.tc-faults abi-key 0))
+              (cas-reset-toolchain-cache!)
+              (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed)
+              moved)))
+        :fixnum)))
 
 ;; Record an L0 fault on `abi-key`; if consecutive faults reach the L2 threshold,
 ;; automatically escalate ONLY that toolchain scope to L2 atomic quarantine.
@@ -746,12 +771,15 @@ END-C
   (void))
 
 ;; L3 Workspace Scope: atomically isolate ONLY the caller workspace's local
-;; stat-index file without ever touching shared `$CAS_ROOT` or peer workspaces.
+;; stat-index/ledger file without ever touching shared `$CAS_ROOT` or peer workspaces.
 (def (cas-quarantine-workspace-scope! (stat-index-path : :string))
   => :boolean
   (if (not (file-exists? stat-index-path))
     #f
-    (let (dst (string-append stat-index-path ".quarantine." (number->string (getpid))))
+    (let* ((seq (atomic-fxbox-fetch-add! +cas-tmp-seq+ 1 'relaxed))
+           (dst (string-append stat-index-path ".quarantine."
+                               (number->string (getpid)) "."
+                               (number->string seq))))
       (:- (with-catch
            (lambda (_)
              (safe-unlink! stat-index-path)
@@ -852,7 +880,7 @@ END-C
   (let (dig (cas-sha256-hex-bytes bytes))
     (when (and expected-digest (not (string=? dig expected-digest)))
       (raise-cas-digest-mismatch 'cas-put-bytes! expected-digest dig))
-    (cas-lease-pin! lease dig)
+    (cas-lease-pin! lease dig store: store)
     (if (cas-has-blob? store dig)
       (begin
         (atomic-fxbox-fetch-add! store.dedup-box 1 'relaxed)
@@ -939,7 +967,7 @@ END-C
              (let (dig (: (vector-ref item 1) :string))
                (unless (cas-has-blob? store dig)
                  (raise-cas-missing-blob 'cas-publish-manifest! dig))
-               (cas-lease-pin! lease dig)
+               (cas-lease-pin! lease dig store: store)
                item))
             ((cas-entry-inline? item)
              (let ((dig    (: (vector-ref item 1) :string))
@@ -1063,7 +1091,7 @@ END-C
   (if (not (cas-valid-hex-key? action-key))
     #f
     (using (sh (cas-shard-for store action-key) :- CasShard)
-      (cas-lease-pin! lease action-key)
+      (cas-lease-pin! lease action-key store: store)
       (let* ((cached (with-deferred-mutex sh.mx (hash-get sh.man-cache action-key)))
              (found
               (cond
@@ -1120,6 +1148,20 @@ END-C
 ;;;----------------------------------------------------------------------------
 ;;; Zero-Copy Atomic Materialization (APFS clonefile -> read-only link -> copy)
 
+(def (blob-stat-sig-trustable? (sig : :u8vector))
+  => :boolean
+  (:- (and (fx= (u8vector-length sig) 56)
+           (let* ((now     (time->seconds (current-time)))
+                  (mt-sec  (ffi-cas-u8-s64-ref sig 3))
+                  (mt-nsec (ffi-cas-u8-s64-ref sig 4))
+                  (ct-sec  (ffi-cas-u8-s64-ref sig 5))
+                  (ct-nsec (ffi-cas-u8-s64-ref sig 6))
+                  (max-sec (max mt-sec ct-sec)))
+             (if (and (= mt-nsec 0) (= ct-nsec 0))
+               (>= (- now max-sec) 1.1)
+               (<= max-sec (+ now 1.0)))))
+      :boolean))
+
 (def (cas-verify-blob-stat-cached! (store  : CasStore)
                                    (digest : :string)
                                    (bp     : :string))
@@ -1127,14 +1169,34 @@ END-C
   (using (sh (cas-shard-for store digest) :- CasShard)
     (let* ((cur-sig (make-u8vector 56 0))
            (has-sig (= (ffi-cas-stat-sig bp cur-sig) 0))
-           (cached  (and has-sig (with-deferred-mutex sh.mx (hash-get sh.blob-sigs digest)))))
-      (unless (and has-sig (u8vector? cached) (equal? cached cur-sig))
+           (trust?  (and has-sig (blob-stat-sig-trustable? cur-sig)))
+           (cached  (and trust? (with-deferred-mutex sh.mx (hash-get sh.blob-sigs digest)))))
+      (unless (and trust? (u8vector? cached) (equal? cached cur-sig))
         (let (actual (cas-sha256-hex-bytes (read-file-u8vector bp)))
           (unless (string=? actual digest)
             (cas-evict-blob! store digest)
             (raise-cas-digest-mismatch 'cas-materialize-file! digest actual))
-          (when has-sig
+          (when trust?
             (with-deferred-mutex sh.mx (hash-put! sh.blob-sigs digest cur-sig)))))))
+  (void))
+
+;; Two-phase pre-verification gate: verifies ALL inline and external output blobs
+;; of `manifest` BEFORE mutating any file in the target workspace (zero torn writes).
+(def (cas-verify-manifest-entries! (store    : CasStore)
+                                   (manifest : CasManifest))
+  => :void
+  (for-each
+    (lambda (entry)
+      (let (dig (: (vector-ref entry 1) :string))
+        (if (cas-entry-inline? entry)
+          (let (actual (cas-sha256-hex-bytes (: (vector-ref entry 4) :u8vector)))
+            (unless (string=? actual dig)
+              (raise-cas-digest-mismatch 'cas-verify-manifest-entries! dig actual)))
+          (let (bp (cas-blob-path store dig))
+            (unless (file-exists? bp)
+              (raise-cas-missing-blob 'cas-verify-manifest-entries! dig))
+            (cas-verify-blob-stat-cached! store dig bp)))))
+    manifest.outputs)
   (void))
 
 (def (cas-materialize-file! (store    : CasStore)
@@ -1349,6 +1411,42 @@ END-C
         (directory-files [path: store.leases-dir ignore-hidden: 'dot-and-dot-dot])))
     (values pinned-keys live-count reclaimed-dead)))
 
+;; Extract an embedded positive PID from standard CAS staging temp names:
+;;   `.<tag>.<pid>.<rest>` (e.g. `.blob.12345.1.tmp`, `.dyn.12345.foo.9`, `.stat.12345.abc.sexp`)
+(def (extract-tmp-entry-pid (fname : :string))
+  => (Maybe :fixnum)
+  (:- (and (string-prefix? "." fname)
+           (let (parts (string-split fname #\.))
+             ;; leading dot produces ("" tag pid ...)
+             (and (pair? parts)
+                  (pair? (cdr parts))
+                  (pair? (cddr parts))
+                  (let* ((tag (cadr parts))
+                         (raw (caddr parts))
+                         (n   (and (member tag '("blob" "man" "lease" "root" "stat" "dyn" "st" "ep" "place" "mat"))
+                                   (string->number raw))))
+                    (and (fixnum? n) (fx> n 0) (: n :fixnum))))))
+      (Maybe :fixnum)))
+
+;; Reclaim orphaned staging files/directories in `store.tmp-dir` left behind by
+;; crashed (SIGKILL/OOM) agents whose OS PID is no longer alive.
+(def (cas-prune-dead-tmp! (store : CasStore))
+  => :fixnum
+  (if (not (file-exists? store.tmp-dir))
+    0
+    (let ((reaped 0)
+          (my-pid (getpid)))
+      (for-each
+        (lambda (fname)
+          (let (pid (extract-tmp-entry-pid fname))
+            (when (and pid (not (fx= pid my-pid)) (= (ffi-cas-pid-alive pid) 0))
+              (with-catch void
+                (lambda ()
+                  (delete-file-or-directory (path-expand fname store.tmp-dir) #t)
+                  (set! reaped (fx1+ reaped)))))))
+        (directory-files [path: store.tmp-dir ignore-hidden: 'dot-and-dot-dot]))
+      reaped)))
+
 (def (cas-prune-dead-worktree-roots! (store : CasStore))
   (let ((pinned-actions (make-hash-table))
         (pinned-blobs   (make-hash-table)))
@@ -1391,6 +1489,21 @@ END-C
                   (hash-put! pinned-blobs k #t))
                 l.pinned))))
         store.leases))
+    ;; Transitively pin all non-inline output blobs referenced by every pinned manifest
+    ;; (tenured or nursery) so GC never unlinks live blobs owned by a pinned worktree root.
+    (hash-for-each
+      (lambda (akey _)
+        (when (and (string? akey) (cas-valid-hex-key? akey))
+          (let (m (or (read-manifest-file (cas-manifest-path store akey 'tenured) 'tenured)
+                      (read-manifest-file (cas-manifest-path store akey 'nursery) 'nursery)))
+            (when (CasManifest? m)
+              (using (man m :- CasManifest)
+                (for-each
+                  (lambda (e)
+                    (unless (cas-entry-inline? e)
+                      (hash-put! pinned-blobs (: (vector-ref e 1) :string) #t)))
+                  man.outputs))))))
+      pinned-actions)
     (values pinned-actions pinned-blobs)))
 
 (def (byte->2hex (b : :fixnum))
@@ -1475,7 +1588,9 @@ END-C
                 (when (and (> (- b-total b-freed) blob-budget)
                            (not (hash-get pinned-blobs dig)))
                   (using (sh (cas-shard-for store dig) :- CasShard)
-                    (with-deferred-mutex sh.mx (hash-remove! sh.blob-set dig)))
+                    (with-deferred-mutex sh.mx
+                      (hash-remove! sh.blob-set dig)
+                      (hash-remove! sh.blob-sigs dig)))
                   (safe-unlink! fp)
                   (hash-put! deleted-blobs dig #t)
                   (set! b-freed (+ b-freed sz))
@@ -1520,7 +1635,8 @@ END-C
                 [store.nursery-dir store.tenured-dir]
                 '(nursery tenured)))))
         (when full?
-          (cas-purge-quarantine! store))
+          (cas-purge-quarantine! store)
+          (cas-prune-dead-tmp! store))
         [reclaimed-manifests: reclaimed-mans
          reclaimed-blobs: reclaimed-blobs
          reclaimed-bytes: reclaimed-bytes

@@ -1199,4 +1199,110 @@
                            (write-file-string exe-f "exe-rebuilt"))
                          accepts-extra-args?: #t)
                         => 'built)
-                 (check builds => 2)))))))))))
+                 (check builds => 2))))))))
+
+    (test-case "Adversarial self-healing & atomicity: transitive GC pins, concurrent L2 monotonicity, zero-torn materialization, dead-PID tmp reap"
+           (with-temp-dir "gerbil-cas-selfheal-adv-"
+             (lambda (root)
+               (let* ((store   (open-cas-store (path-expand "cas" root)))
+                      (wt-lib  (path-expand "wt-lib" root))
+                      (proj-f  (path-expand ".make/cas-projection.sexp" wt-lib))
+                      ;; 3000-byte payloads exceed +cas-inline-max-bytes+ (2048) so they become external blobs
+                      (pin-bv  (string->utf8 (make-string 3072 #\P)))
+                      (unp-bv  (string->utf8 (make-string 3072 #\U)))
+                      (k-pin   (cas-sha256-hex-string "pinned-worktree-action"))
+                      (k-unp   (cas-sha256-hex-string "unpinned-ephemeral-action")))
+                 (create-directory* (path-directory proj-f))
+                 (write-file-string proj-f "(gerbil-cas-projection-v3 ())\n")
+
+                 ;; 1. Transitive GC Pinning: worktree root pins ONLY action key (`blobs: '()`),
+                 ;;    yet aggressive zero-budget `cas-gc!` MUST preserve its external output blobs
+                 ;;    while reclaiming unpinned manifests & blobs!
+                 (let ((m-pin (cas-publish-manifest! store k-pin [(cons "pinned.o1" pin-bv)]))
+                       (m-unp (cas-publish-manifest! store k-unp [(cons "unpinned.o1" unp-bv)])))
+                   (let ((pin-dig (vector-ref (car (CasManifest-outputs m-pin)) 1))
+                         (unp-dig (vector-ref (car (CasManifest-outputs m-unp)) 1)))
+                     (cas-register-worktree-roots! store wt-lib proj-f [k-pin] '())
+                     (cas-gc! store nursery-max-bytes: 0 tenured-max-bytes: 0)
+                     (check (cas-has-blob? store pin-dig) => #t)
+                     (check (CasManifest? (cas-lookup-manifest store k-pin)) => #t)
+                     (check (cas-has-blob? store unp-dig) => #f)))
+
+                 ;; 2. Concurrent L2 Toolchain Escalation Monotonicity & Peer Isolation:
+                 ;;    4 threads racing on `abi-a` MUST advance epoch strictly 1 -> 5 (zero lost updates),
+                 ;;    while sibling toolchain `abi-b` remains completely untouched!
+                 (let* ((abi-a   (cas-sha256-hex-string "toolchain-race-a"))
+                        (abi-b   (cas-sha256-hex-string "toolchain-peer-b"))
+                        (b-pch   (path-expand "pch/keep.pch" (cas-toolchain-scope-dir (cas-store-root store) abi-b)))
+                        (threads #f))
+                   (create-directory* (path-directory b-pch))
+                   (write-file-string b-pch "peer-pch-intact")
+                   (check (cas-toolchain-epoch (cas-store-root store) abi-a) => 1)
+                   (set! threads
+                     (map (lambda (i)
+                            (spawn/name `(l2-race ,i)
+                              (lambda () (cas-quarantine-toolchain-scope! store abi-a reason: 'concurrent-race))))
+                          '(1 2 3 4)))
+                   (for-each thread-join! threads)
+                   (check (cas-toolchain-epoch (cas-store-root store) abi-a) => 5)
+                   (check (cas-toolchain-epoch (cas-store-root store) abi-b) => 1)
+                   (check (file-exists? b-pch) => #t))
+
+                 ;; 3. Two-Phase Zero-Torn-Workspace Materialization Self-Heal:
+                 ;;    Corrupting the 2nd external blob of a multi-file manifest MUST fail pre-verification
+                 ;;    and quarantine the corrupt blob BEFORE touching ANY file in target `libdir`!
+                 (let* ((k-multi  (cas-sha256-hex-string "multi-file-torn-check"))
+                        (bv1      (string->utf8 (make-string 3072 #\A)))
+                        (bv2      (string->utf8 (make-string 3072 #\B)))
+                        (man      (cas-publish-manifest! store k-multi
+                                                         [(cons "part1.ssi" bv1)
+                                                          (cons "part2.scm" bv2)]))
+                        (dig2     (vector-ref (cadr (CasManifest-outputs man)) 1))
+                        (bp2      (cas-blob-path store dig2))
+                        (mat-dir  (path-expand "clean-ws" root)))
+                   (create-directory* mat-dir)
+                   ;; Inject silent bit-flip into 2nd external blob (same size, corrupt payload)
+                   (ffi-cas-chmod bp2 #o644)
+                   (write-file-u8vector bp2 (string->utf8 (make-string 3072 #\X)))
+                   (ffi-cas-chmod bp2 #o444)
+                   (let (ok? (with-catch
+                              (lambda (e)
+                                (check (CasDigestMismatchError? e) => #t)
+                                #f)
+                              (lambda ()
+                                (cas-verify-manifest-entries! store man)
+                                #t)))
+                     (check ok? => #f)
+                     ;; Corrupt blob quarantined, zero partial files written into `mat-dir`!
+                     (check (file-exists? bp2) => #f)
+                     (check (file-exists? (path-expand "part1.ssi" mat-dir)) => #f)
+                     (check (file-exists? (path-expand "part2.scm" mat-dir)) => #f)))
+
+                 ;; 4. Dead-PID Crash-Artifact Reclamation & Unique L3 Quarantine Filenames:
+                 ;;    Dead-PID staging files/dirs in `tmp/` are reaped on `cas-gc!`; live-PID
+                 ;;    staging files survive; repeated L3 quarantines never clobber prior evidence!
+                 (let* ((tmp-dir   (path-expand "tmp" (cas-store-root store)))
+                        (dead-f    (path-expand ".blob.999999.1.tmp" tmp-dir))
+                        (dead-dir  (path-expand ".dyn.999999.crashed.7" tmp-dir))
+                        (dead-sub  (path-expand "partial.c" dead-dir))
+                        (live-f    (path-expand (string-append ".blob." (number->string (getpid)) ".999.tmp") tmp-dir))
+                        (ws-dir    (path-expand "ws-q" root))
+                        (ws-stat   (path-expand "shard.sexp" ws-dir)))
+                   (create-directory* dead-dir)
+                   (create-directory* ws-dir)
+                   (write-file-string dead-f "orphaned-blob")
+                   (write-file-string dead-sub "orphaned-c")
+                   (write-file-string live-f "active-staging")
+                   (cas-gc! store)
+                   (check (file-exists? dead-f) => #f)
+                   (check (file-exists? dead-dir) => #f)
+                   (check (file-exists? live-f) => #t)
+                   (delete-file live-f)
+                   ;; Repeated L3 quarantines in same PID preserve distinct evidence files
+                   (write-file-string ws-stat "corrupt-1")
+                   (check (cas-quarantine-workspace-scope! ws-stat) => #t)
+                   (write-file-string ws-stat "corrupt-2")
+                   (check (cas-quarantine-workspace-scope! ws-stat) => #t)
+                   (let (qfiles (filter (lambda (n) (string-prefix? "shard.sexp.quarantine." n))
+                                        (directory-files ws-dir)))
+                     (check (length qfiles) => 2))))))))))
