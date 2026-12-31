@@ -651,7 +651,7 @@ namespace: gx
                                  (&identifier-wrap-marks e)
                                  (foldl apply-mark (&identifier-wrap-marks e) marks))))
         ((gx#syntax-wrap::t)
-         (lp (&AST-e e) (apply-mark (&syntax-wrap-mark e) marks)))
+         (lp (&AST-e e) (apply-marks-outer-to-inner (&syntax-wrap-mark e) marks)))
         ((AST::t)
          (lp (&AST-e e) marks))
         (else
