@@ -53,6 +53,83 @@ namespace: gx
                  (and (meta-type-section-path? p) p))))
          (else #f))))
 
+;; Matches compiler-emitted phase syntax section paths: "<mod>~<n>" where n >= 1.
+(def (meta-syntax-section-path? path)
+  (and (string? path)
+       (let (len (string-length path))
+         (and (fx> len 2)
+              (let loop ((i (fx1- len)) (digits? #f) (nonzero? #f))
+                (cond
+                 ((fx< i 0) #f)
+                 ((let (c (string-ref path i))
+                    (and (char>=? c #\0) (char<=? c #\9)))
+                  (loop (fx1- i) #t (or nonzero? (not (eq? (string-ref path i) #\0)))))
+                 (else
+                  (and digits? nonzero? (eq? (string-ref path i) #\~)))))))))
+
+(def (core-meta-syntax-section-load stx)
+  (and (current-expander-interface?)
+       (core-syntax-case stx (%#begin-syntax %#call %#ref %#quote)
+         ((%#begin-syntax (%#call (%#ref load-id) (%#quote path)))
+          (and (identifier? load-id)
+               (eq? (stx-e load-id) 'load-module)
+               (stx-string? path)
+               (let (p (stx-e path))
+                 (and (meta-syntax-section-path? p) p))))
+         (else #f))))
+
+(def (core-meta-define-syntax-ref stx)
+  (core-syntax-case stx (%#define-syntax)
+    ((%#define-syntax id eid)
+     (and (identifier? id)
+          (identifier? eid)
+          (not (syntax-wrap? eid))
+          (let (sym (stx-e eid))
+            (and (symbol? sym) (cons id sym)))))
+    (else #f)))
+
+(def (core-bind-deferred-syntax! id ds
+                                 (phi (current-expander-phi))
+                                 (ctx (current-expander-context)))
+  (let* ((key (core-identifier-key id))
+         (bind (make-syntax-binding (make-binding-id key #t phi ctx) key phi ds)))
+    (bind-identifier! id bind #f phi ctx)
+    bind))
+
+(def (core-seal-deferred-syntax! ds modpath entries ctx phi saved-path saved-load-path)
+  (let* ((n (let loop ((xs entries) (c 0))
+              (if (pair? xs) (loop (##cdr xs) (fx+ c 2)) c)))
+         (vec (make-vector n)))
+    (let fill ((xs (reverse! entries)) (i 0))
+      (when (pair? xs)
+        (let (p (##car xs))
+          (##vector-set! vec i (##car p))
+          (##vector-set! vec (fx1+ i) (##cdr p)))
+        (fill (##cdr xs) (fx+ i 2))))
+    (&deferred-syntax-thunk-set! ds
+      (lambda ()
+        (parameterize ((current-expander-context ctx)
+                       (current-expander-phi phi)
+                       (current-expander-marks [])
+                       (current-expander-path saved-path)
+                       (current-expander-interface? #f)
+                       (__current-load-path saved-load-path))
+          (parameterize ((current-expander-phi (fx1+ phi)))
+            (load-module modpath))
+          (let loop ((i 0))
+            (when (fx< i n)
+              (let* ((bind (##vector-ref vec i))
+                     (sym  (##vector-ref vec (fx1+ i)))
+                     (val  (##global-var-ref (##make-global-var sym))))
+                (let (e (if (##unbound? val)
+                          (let-values (((_ ev) (core-expand-expression+1 sym))) ev)
+                          val))
+                  (&syntax-binding-e-set! bind
+                    (if (or (expander? e) (expander-context? e)) e
+                        (make-user-expander e ctx phi)))))
+              (loop (fx+ i 2)))))))
+    (core-defer-module-syntax! ctx phi ds)))
+
 ;; Extract the bare global symbol from an interface's (%#ref sym) type reference
 ;; so deferred modules do not retain AST wrappers across GCs and resolve types
 ;; directly once their ~types section is loaded.
@@ -449,7 +526,8 @@ namespace: gx
   (let loop ((rest props) (other []) (pending pending))
     (core-syntax-case rest ()
       ((key expr . tail)
-       (memq (stx-e key) '(type: constructor-result: inferred-type:))
+       (or (memq (stx-e key) '(type: constructor-result: inferred-type:))
+           (and interface? (eq? (stx-e key) template-type:)))
        (loop tail other (cons (cons bind [key expr]) pending)))
       ((key expr . tail)
        (loop tail (cons* expr key other) pending))

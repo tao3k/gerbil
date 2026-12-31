@@ -1827,6 +1827,155 @@ namespace: gxc
           (generate* (foldl cons [(generate1 #'id)] r)))
          (_ (generate* (reverse! r))))))))
 
+(def (symbol-pure-constructor? sym)
+  (let* ((s (symbol->string sym))
+         (len (string-length s)))
+    (and (not (memq sym '(make-private-feature-expander
+                          gx#make-private-feature-expander)))
+         (or (and (fx>= len 5)
+                  (eq? (string-ref s 0) #\m)
+                  (eq? (string-ref s 1) #\a)
+                  (eq? (string-ref s 2) #\k)
+                  (eq? (string-ref s 3) #\e)
+                  (eq? (string-ref s 4) #\-))
+             (let loop ((i 0))
+               (and (fx<= (fx+ i 6) len)
+                    (or (and (eq? (string-ref s i) #\#)
+                             (eq? (string-ref s (fx+ i 1)) #\m)
+                             (eq? (string-ref s (fx+ i 2)) #\a)
+                             (eq? (string-ref s (fx+ i 3)) #\k)
+                             (eq? (string-ref s (fx+ i 4)) #\e)
+                             (eq? (string-ref s (fx+ i 5)) #\-))
+                        (loop (fx1+ i)))))))))
+
+;; Conservative check that a define-syntax RHS has no top-level import side
+;; effects. Pure define-syntax blocks are emitted as 1-form begin-syntax loads
+;; immediately followed by %#define-syntax so the interface expander can defer
+;; loading them until one of their syntax bindings is resolved.
+(def (meta-pure-syntax-expr? stx (locals []))
+  (def (bind-locals hds)
+    (let loop ((rest hds) (acc locals))
+      (ast-case rest ()
+        ((hd . more)
+         (loop #'more
+               (let inner ((ids #'hd) (acc acc))
+                 (ast-case ids ()
+                   ((id . tl)
+                    (inner #'tl (if (identifier? #'id)
+                                  (cons (stx-e #'id) acc)
+                                  acc)))
+                   (_ acc)))))
+        (_ acc))))
+  (def (fresh-local-ref? expr)
+    (ast-case expr (%#ref)
+      ((%#ref id) (and (identifier? #'id) (memq (stx-e #'id) locals)))
+      (_ #f)))
+  (ast-case stx (%#lambda %#case-lambda %#quote %#quote-syntax %#ref
+                 %#begin %#begin-annotation %#if
+                 %#let-values %#letrec-values %#letrec*-values
+                 %#struct-instance? %#struct-direct-instance?
+                 %#struct-ref %#struct-direct-ref %#struct-unchecked-ref
+                 %#struct-set! %#struct-direct-set! %#struct-unchecked-set!
+                 %#call %#call-unchecked)
+    ((%#lambda . _) #t)
+    ((%#case-lambda . _) #t)
+    ((%#quote _) #t)
+    ((%#quote-syntax _) #t)
+    ((%#ref _) #t)
+    ((%#begin expr ...)
+     (andmap (cut meta-pure-syntax-expr? <> locals) #'(expr ...)))
+    ((%#begin-annotation _ expr) (meta-pure-syntax-expr? #'expr locals))
+    ((%#if test then else)
+     (and (meta-pure-syntax-expr? #'test locals)
+          (meta-pure-syntax-expr? #'then locals)
+          (meta-pure-syntax-expr? #'else locals)))
+    ((%#let-values ((hd init) ...) body)
+     (and (andmap (cut meta-pure-syntax-expr? <> locals) #'(init ...))
+          (meta-pure-syntax-expr? #'body (bind-locals #'(hd ...)))))
+    ((%#letrec-values ((hd init) ...) body)
+     (let (locals* (bind-locals #'(hd ...)))
+       (and (andmap (cut meta-pure-syntax-expr? <> locals*) #'(init ...))
+            (meta-pure-syntax-expr? #'body locals*))))
+    ((%#letrec*-values ((hd init) ...) body)
+     (let (locals* (bind-locals #'(hd ...)))
+       (and (andmap (cut meta-pure-syntax-expr? <> locals*) #'(init ...))
+            (meta-pure-syntax-expr? #'body locals*))))
+    ((%#struct-instance? type obj)
+     (and (meta-pure-syntax-expr? #'type locals)
+          (meta-pure-syntax-expr? #'obj locals)))
+    ((%#struct-direct-instance? type obj)
+     (and (meta-pure-syntax-expr? #'type locals)
+          (meta-pure-syntax-expr? #'obj locals)))
+    ((%#struct-ref type off obj)
+     (and (meta-pure-syntax-expr? #'type locals)
+          (meta-pure-syntax-expr? #'off locals)
+          (meta-pure-syntax-expr? #'obj locals)))
+    ((%#struct-direct-ref type off obj)
+     (and (meta-pure-syntax-expr? #'type locals)
+          (meta-pure-syntax-expr? #'off locals)
+          (meta-pure-syntax-expr? #'obj locals)))
+    ((%#struct-unchecked-ref type off obj)
+     (and (meta-pure-syntax-expr? #'type locals)
+          (meta-pure-syntax-expr? #'off locals)
+          (meta-pure-syntax-expr? #'obj locals)))
+    ((%#struct-set! type off obj val)
+     (and (fresh-local-ref? #'obj)
+          (meta-pure-syntax-expr? #'type locals)
+          (meta-pure-syntax-expr? #'off locals)
+          (meta-pure-syntax-expr? #'val locals)))
+    ((%#struct-direct-set! type off obj val)
+     (and (fresh-local-ref? #'obj)
+          (meta-pure-syntax-expr? #'type locals)
+          (meta-pure-syntax-expr? #'off locals)
+          (meta-pure-syntax-expr? #'val locals)))
+    ((%#struct-unchecked-set! type off obj val)
+     (and (fresh-local-ref? #'obj)
+          (meta-pure-syntax-expr? #'type locals)
+          (meta-pure-syntax-expr? #'off locals)
+          (meta-pure-syntax-expr? #'val locals)))
+    ((%#call (%#ref op) arg ...)
+     (meta-pure-syntax-call? #'op #'(arg ...) locals fresh-local-ref?))
+    ((%#call-unchecked (%#ref op) arg ...)
+     (meta-pure-syntax-call? #'op #'(arg ...) locals fresh-local-ref?))
+    (_ #f)))
+
+(def (symbol-strip-dispatch-suffix sym)
+  (let* ((s (symbol->string sym))
+         (len (string-length s)))
+    (let loop ((i (fx- len 3)))
+      (cond
+       ((fx< i 1) sym)
+       ((let (c (string-ref s (fx+ i 2)))
+          (not (or (and (char>=? c #\0) (char<=? c #\9))
+                   (eq? c #\%) (eq? c #\@))))
+        sym)
+       ((and (eq? (string-ref s i) #\_)
+             (eq? (string-ref s (fx1+ i)) #\_))
+        (string->symbol (substring s 0 i)))
+       (else (loop (fx1- i)))))))
+
+(def (meta-pure-syntax-call? op-id args locals fresh-local-ref?)
+  (let (sym (symbol-strip-dispatch-suffix (identifier-symbol op-id)))
+    (cond
+     ((memq sym '(##unchecked-structure-set! ##structure-set! ##direct-structure-set!))
+      (and (pair? args)
+           (fresh-local-ref? (car args))
+           (andmap (cut meta-pure-syntax-expr? <> locals) (cdr args))))
+     (else
+      (and (or (symbol-pure-constructor? sym)
+               (memq sym '(cons cons* list vector values list->vector
+                           append reverse string->symbol symbol->string
+                           string-append number->string
+                           list->hash-table list->hash-table-eq list->hash-table-eqv
+                           ##cons ##list ##vector ##structure ##values ##values-ref
+                           datum->syntax gx#datum->syntax
+                           syntax->datum gx#syntax->datum
+                           stx-identifier gx#stx-identifier
+                           core-quote-syntax gx#core-quote-syntax
+                           core-deserialize-mark gx#core-deserialize-mark
+                           phase-value gx#phase-value)))
+           (andmap (cut meta-pure-syntax-expr? <> locals) args))))))
+
 ;; Compile the transformer one phase higher. The interface loads its block and
 ;; associates the syntax name with the compiled transformer.
 (def (generate-meta-define-syntax% state stx)
@@ -1834,13 +1983,19 @@ namespace: gxc
     ((_ id expr)
      (let* ((eid (generate-runtime-binding-id #'id))
             (phi (fx1+ (current-expander-phi)))
-            (block (meta-state-begin-phi! state phi)))
+            (pure? (parameterize ((current-expander-phi phi))
+                     (meta-pure-syntax-expr? #'expr)))
+            (block (meta-state-begin-phi! state phi pure?)))
        (with-syntax ((rtid eid))
          (meta-state-add-phi! state phi #'(%#define-runtime rtid expr)))
        (if block
          ['%#begin
-          ['%#begin-syntax
-           ['%#call ['%#ref 'load-module] ['%#quote block]]]
+          (if pure?
+            ['%#begin-syntax
+             ['%#call ['%#ref 'load-module] ['%#quote block]]]
+            ['%#begin-syntax
+             ['%#call ['%#ref 'load-module] ['%#quote block]]
+             ['%#quote #!void]])
           ['%#define-syntax (generate-runtime-identifier #'id) eid]]
          ['%#define-syntax (generate-runtime-identifier #'id) eid])))))
 
@@ -1866,10 +2021,11 @@ namespace: gxc
 
 ;; meta generation state
 (defstruct meta-state-block
-  ((ctx  : expander-context)
-   (phi  : :fixnum)
-   (n    : (U :fixnum :string))
-   (code :- List)))
+  ((ctx   : expander-context)
+   (phi   : :fixnum)
+   (n     : (U :fixnum :string))
+   (code  :- List)
+   (pure? : :boolean)))
 
 (defstruct meta-state
   ((src    : :string)
@@ -1940,23 +2096,30 @@ namespace: gxc
       ;; Loading a later block early would observe the wrong heads.
       (let (path (string-append module-path "~" section))
         (set! (meta-state-blocks state)
-          (cons (make-meta-state-block ctx (fx1+ phi) section bindings)
+          (cons (make-meta-state-block ctx (fx1+ phi) section bindings #t)
                 (meta-state-blocks state)))
         (let (load-types ['%#begin-syntax ['%#call ['%#ref 'load-module] ['%#quote path]]])
           (ast-case code (%#begin)
             ((%#begin . body) ['%#begin #'body ... load-types])
             (_ ['%#begin code load-types])))))))
 
-;; open a block for phi if one is not already phi
-;; returns the block modpath if a new one was created
-(def (meta-state-begin-phi! (state : meta-state) phi)
-  (let (open state.open)
-    (if (hash-get open phi) #f
-        (let* ((n (meta-state-next! state))
-               (block-ref (string-append state.src "~" (number->string n))))
-          (hash-put! open phi (make-meta-state-block (current-expander-context)
-                                                     phi n []))
-          block-ref))))
+;; open a block for phi if one is not already open, or split off an eager
+;; block when an impure form arrives while a pure define-syntax block is open.
+;; returns the block modpath if a new one was created.
+(def (meta-state-begin-phi! (state : meta-state) phi (pure? #f))
+  (let* ((open state.open)
+         (existing (hash-get open phi)))
+    (cond
+     ((and existing (or pure? (not (meta-state-block-pure? existing))))
+      #f)
+     (else
+      (when existing
+        (set! state.blocks (cons existing state.blocks)))
+      (let* ((n (meta-state-next! state))
+             (block-ref (string-append state.src "~" (number->string n))))
+        (hash-put! open phi (make-meta-state-block (current-expander-context)
+                                                   phi n [] pure?))
+        block-ref)))))
 
 ;; add stx to phi's current block -- error if a block doesn't exist for phi
 (def (meta-state-add-phi! state phi stx)
@@ -1977,7 +2140,7 @@ namespace: gxc
 (def (meta-state-end! state)
   (meta-state-end-phi! state)
   (foldl (lambda (block r)
-           (with ((meta-state-block ctx phi n code) block)
+           (with ((meta-state-block ctx phi n code _) block)
              (if (null? code) r
                  (cons [ctx phi n ['%#begin (reverse code) ...]] r))))
          [] (meta-state-blocks state)))

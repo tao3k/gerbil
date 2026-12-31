@@ -777,7 +777,7 @@ namespace: gx
                         (force-weak? #f))
   (with ((module-import source key phi weak?) in)
     (core-bind! key
-                (let (e (core-resolve-module-export source))
+                (let (e (core-resolve-module-export* source))
                   (make-import-binding (&binding-id e) key phi
                                        e (&module-export-context source)
                                        (or force-weak? weak?)))
@@ -786,7 +786,7 @@ namespace: gx
 (def (core-bind-weak-import! in (ctx (current-expander-context)))
   (core-bind-import! in ctx #t))
 
-(def (core-resolve-module-export out)
+(def (core-resolve-module-export* out)
   (def (subst key)
     (match key
       ([id . mark]
@@ -797,6 +797,19 @@ namespace: gx
 
   (with ((module-export ctx key phi _ _) out)
     (core-context-resolve (core-context-shift ctx phi) (subst key))))
+
+(def (core-resolve-module-export out)
+  (let (bind (core-resolve-module-export* out))
+    (when __deferred-syntax-active?
+      (let lp ((b bind))
+        (cond
+         ((import-binding? b)
+          (lp (&import-binding-e b)))
+         ((syntax-binding? b)
+          (let (e (&syntax-binding-e b))
+            (when (deferred-syntax? e)
+              (core-force-deferred-syntax! e)))))))
+    bind))
 
 (def (core-module-export->import out (rename #f) (dphi 0))
   (with ((module-export ctx key phi name weak?) out)
@@ -955,11 +968,35 @@ namespace: gx
   ;; macro properties during the head scan; resolve types before expanding RHSs.
   (def pending-types [])
   (def deferred-type-modules [])
+  ;; Active pure interface ~N syntax block: #f or (vector ds modpath entries)
+  (def active-deferred-syntax #f)
+  (def (seal-deferred-syntax!)
+    (when active-deferred-syntax
+      (let ((ds      (##vector-ref active-deferred-syntax 0))
+            (modpath (##vector-ref active-deferred-syntax 1))
+            (entries (##vector-ref active-deferred-syntax 2)))
+        (set! active-deferred-syntax #f)
+        (core-seal-deferred-syntax! ds modpath entries
+                                    (current-expander-context)
+                                    (current-expander-phi)
+                                    (current-expander-path)
+                                    (load-path)))))
+  (def (force-active-deferred-syntax!)
+    (when active-deferred-syntax
+      (let (ds (##vector-ref active-deferred-syntax 0))
+        (seal-deferred-syntax!)
+        (core-force-deferred-syntax! ds))))
   (def (expand-special hd K rest r)
     (core-syntax-case hd (%#define-values
                           %#define-runtime
-			  %#bind-runtime-properties!
-			  %#export)
+                          %#define-syntax
+                          %#define-alias
+                          %#extern
+                          %#bind-runtime-properties!
+                          %#import
+                          %#provide
+                          %#module
+                          %#export)
       ((%#define-values hd-bind expr . props)
        (and (core-bind-values? hd-bind)
 	    (stx-list? props)
@@ -989,6 +1026,35 @@ namespace: gx
          (set! pending-types
            (core-bind-head-properties! (core-resolve-binding-identifier id) props pending-types #t))
          (K rest (cons head r))))
+      ((%#define-runtime . _)
+       (K rest (cons (core-expand-top hd) r)))
+      ((%#define-alias . _)
+       (K rest (cons (core-expand-top hd) r)))
+      ((%#extern . _)
+       (K rest (cons (core-expand-top hd) r)))
+      ((%#define-syntax . _)
+       (cond
+        ((and active-deferred-syntax (core-meta-define-syntax-ref hd))
+         => (lambda (pair)
+              (let (bind (core-bind-deferred-syntax! (##car pair)
+                                                     (##vector-ref active-deferred-syntax 0)))
+                (##vector-set! active-deferred-syntax 2
+                               (cons (cons bind (##cdr pair))
+                                     (##vector-ref active-deferred-syntax 2)))
+                (K rest r))))
+        (else
+         (force-active-deferred-syntax!)
+         (core-force-module-syntax! (current-expander-context) (current-expander-phi))
+         (K rest (cons (core-expand-top hd) r)))))
+      ((%#import . _)
+       (seal-deferred-syntax!)
+       (K rest (cons (core-expand-top hd) r)))
+      ((%#provide . _)
+       (seal-deferred-syntax!)
+       (K rest (cons (core-expand-top hd) r)))
+      ((%#module . _)
+       (seal-deferred-syntax!)
+       (K rest (cons (core-expand-top hd) r)))
       ((%#export . _)
        (K rest (cons hd r)))
       (else
@@ -997,7 +1063,18 @@ namespace: gx
          => (lambda (path)
               (set! deferred-type-modules (cons path deferred-type-modules))
               (K rest r)))
+        ((and (module-context? (current-expander-context))
+              (stx-pair? rest)
+              (core-meta-define-syntax-ref (stx-car rest))
+              (core-meta-syntax-section-load hd))
+         => (lambda (path)
+              (seal-deferred-syntax!)
+              (set! active-deferred-syntax
+                (vector (make-deferred-syntax #f) path []))
+              (K rest r)))
         (else
+         (seal-deferred-syntax!)
+         (core-force-module-syntax! (current-expander-context) (current-expander-phi))
          (K rest (cons (core-expand-top hd) r)))))))
 
   (def (expand-body rbody)
@@ -1056,6 +1133,7 @@ namespace: gx
 
   (let (heads (core-expand-block (cons '%#begin-module body)
                                  expand-special #f values))
+    (seal-deferred-syntax!)
     (core-finish-pending-types! deferred-type-modules pending-types)
     (if postpone?
       (postpone-body (expand-exports heads))

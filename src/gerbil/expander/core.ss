@@ -47,6 +47,49 @@ namespace: gx
   (make-hash-table-eq weak-keys: #t))
 (def __deferred-module-types-active? #f)
 
+(defstruct deferred-syntax (thunk)
+  final: #t
+  print: ())
+
+(def __deferred-syntax-modules
+  (make-hash-table-eq weak-keys: #t))
+(def __deferred-syntax-active? #f)
+
+(def (core-defer-module-syntax! ctx phi ds)
+  (let (alist (hash-get __deferred-syntax-modules ctx))
+    (cond
+     ((and alist (assq phi alist))
+      => (lambda (entry)
+           (set-cdr! entry (append (cdr entry) [ds]))))
+     (else
+      (hash-put! __deferred-syntax-modules ctx
+                 (cons (cons phi [ds]) (or alist []))))))
+  (set! __deferred-syntax-active? #t))
+
+(def (core-force-deferred-syntax! ds)
+  (let (thunk (&deferred-syntax-thunk ds))
+    (when thunk
+      (&deferred-syntax-thunk-set! ds #f)
+      (thunk))))
+
+(def (core-force-module-syntax! ctx phi)
+  (when __deferred-syntax-active?
+    (alet (alist (hash-get __deferred-syntax-modules ctx))
+      (alet (entry (assq phi alist))
+        (let ((blocks (cdr entry))
+              (rest (let lp ((xs alist) (acc []))
+                      (match xs
+                        ([hd . tl]
+                         (lp tl (if (eq? hd entry) acc (cons hd acc))))
+                        (else (reverse! acc))))))
+          (if (null? rest)
+            (begin
+              (hash-remove! __deferred-syntax-modules ctx)
+              (when (fxzero? (hash-length __deferred-syntax-modules))
+                (set! __deferred-syntax-active? #f)))
+            (hash-put! __deferred-syntax-modules ctx rest))
+          (for-each core-force-deferred-syntax! blocks))))))
+
 (def (core-defer-module-types! ctx phi thunk)
   (let (alist (hash-get __deferred-module-types ctx))
     (cond
@@ -73,6 +116,7 @@ namespace: gx
             (when (fxzero? (hash-length __deferred-module-types))
               (set! __deferred-module-types-active? #f)))
           (hash-put! __deferred-module-types ctx rest))
+        (core-force-module-syntax! ctx phi)
         (for-each (lambda (thunk) (thunk)) thunks)))))
 
 ;; Whether an imported module file is only expanded as far as its interface, until it
@@ -600,15 +644,21 @@ namespace: gx
 (def (core-resolve-binding-identifier stx
                                       (phi (current-expander-phi))
                                       (ctx (current-expander-context)))
-  (or (alet (qid (sealed-syntax-unwrap stx))
-        (core-terminal-binding* qid phi))
-      (let lp ((bind (core-resolve-identifier stx phi ctx)))
-        (cond
-         ((import-binding? bind)
-          (lp (&import-binding-e bind)))
-         ((alias-binding? bind)
-          (lp (core-resolve-identifier (&alias-binding-e bind) phi ctx)))
-         (else bind)))))
+  (let (bind
+        (or (alet (qid (sealed-syntax-unwrap stx))
+              (core-terminal-binding* qid phi))
+            (let lp ((bind (core-resolve-identifier stx phi ctx)))
+              (cond
+               ((import-binding? bind)
+                (lp (&import-binding-e bind)))
+               ((alias-binding? bind)
+                (lp (core-resolve-identifier (&alias-binding-e bind) phi ctx)))
+               (else bind)))))
+    (when (and __deferred-syntax-active? (syntax-binding? bind))
+      (let (e (&syntax-binding-e bind))
+        (when (deferred-syntax? e)
+          (core-force-deferred-syntax! e))))
+    bind))
 
 (def (resolve-identifier stx
                          (phi (current-expander-phi))
