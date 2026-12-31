@@ -400,6 +400,26 @@ namespace: gxc
                         cc)))
                 (else (lp)))))))))
 
+(def (gambuild-preserve-none-or-clang?)
+  (let* ((p1 (path-expand "gambuild-C" (path-directory (gerbil-gsc))))
+         (p2 (path-expand "bin/gambuild-C" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home))))
+         (script (cond
+                  ((file-exists? p1) p1)
+                  ((file-exists? p2) p2)
+                  (else #f))))
+    (and script
+         (call-with-input-file script
+           (lambda (port)
+             (let lp ()
+               (let (line (read-line port))
+                 (cond
+                  ((eof-object? line) #f)
+                  ((or (equal? line "CONF_PRESERVE_NONE=1")
+                       (equal? line "CONF_PRESERVE_NONE=\"1\"")
+                       (equal? line "BUILD_FEATURE_C_COMP=\"clang\""))
+                   #t)
+                  (else (lp))))))))))
+
 (def +gerbil-ar+ #f)
 (def (gerbil-ar)
   (unless +gerbil-ar+
@@ -1267,12 +1287,15 @@ namespace: gxc
 
 ;; An explicit host choice applies to every module. Gerbil's
 ;; --enable-multiple-hosts reaches Gambit as --disable-single-host.
+;; Under multi-host preserve_none or Clang, keep multi-host so generated C
+;; preserves hardware register pinning, Two-Stage PCH, and GVM host sharding.
 (def hybrid-hosts?
-  (not (find (lambda (arg)
-               (or (equal? arg "--disable-single-host")
-                   (equal? arg "--enable-single-host")
-                   (string-prefix? "--enable-single-host=" arg)))
-             (string-split (configure-command-string) #\'))))
+  (and (not (find (lambda (arg)
+                    (or (equal? arg "--disable-single-host")
+                        (equal? arg "--enable-single-host")
+                        (string-prefix? "--enable-single-host=" arg)))
+                  (string-split (configure-command-string) #\')))
+       (not (gambuild-preserve-none-or-clang?))))
 
 ;; Keep local calls in a single C function for small, single-entry programs.
 ;; Ignore syntax, re-exports and duplicate names for the same binding.
@@ -1502,18 +1525,25 @@ namespace: gxc
     (reverse (unbox modules))))
 
 ;;; utilities
+(def (emit-scm-code code)
+  (if (or (current-compile-debug) (current-compile-keep-scm))
+    (pretty-print code)
+    (begin
+      (write code)
+      (newline))))
+
 ;; The object file goes in output-dir, or next to path.
 (def (compile-scm-file path code (phi? #f) (inline? phi?) (output-dir #f))
   (verbose "compile " path)
   (with-output-to-scheme-file path
     (lambda ()
-      (pretty-print
+      (emit-scm-code
        `(declare
           (block)
           (standard-bindings)
           (extended-bindings)
           ,@(if inline? '((inlining-limit 200)) '())))
-      (pretty-print code)))
+      (emit-scm-code code)))
   ;; Only target C has objects. For js the code of a module stays Scheme: -exe or a loader
   ;; makes the JavaScript, and the compiler runs the code of the macros from the .scm.
   (when (native-phase-section?)
@@ -1545,26 +1575,27 @@ namespace: gxc
        #t))
 
 (def (gsc-cc-options (phi? #f) static: (static? #f))
-  (if phi?
-    (if (current-compile-debug)
-      ["-cc-options" "-g"]
-      [])
-    (let lp ((rest (current-compile-gsc-options)) (opts []))
-      (match rest
-        (["-cc-options" (and opt "-Bstatic") . rest]
-         (if static?
-           (lp rest (cons* opt "-cc-options" opts))
-           (lp rest opts)))
-        (["-cc-options" opt . rest]
-         (lp rest (cons* opt "-cc-options" opts)))
-        (["-ld-options" _ . rest]
-         (lp rest opts))
-        ([_ . rest]
-         (lp rest opts))
-        (else
-         (if (current-compile-debug)
-           ["-cc-options" "-g" (reverse! opts) ...]
-           (reverse! opts)))))))
+  (let (c-debug? (eq? (current-compile-debug) #t))
+    (if phi?
+      (if c-debug?
+        ["-cc-options" "-g"]
+        [])
+      (let lp ((rest (current-compile-gsc-options)) (opts []))
+        (match rest
+          (["-cc-options" (and opt "-Bstatic") . rest]
+           (if static?
+             (lp rest (cons* opt "-cc-options" opts))
+             (lp rest opts)))
+          (["-cc-options" opt . rest]
+           (lp rest (cons* opt "-cc-options" opts)))
+          (["-ld-options" _ . rest]
+           (lp rest opts))
+          ([_ . rest]
+           (lp rest opts))
+          (else
+           (if c-debug?
+             ["-cc-options" "-g" (reverse! opts) ...]
+             (reverse! opts))))))))
 
 (def (gsc-ld-options (phi? #f) static: (static? #f))
   (if phi?
@@ -1630,6 +1661,71 @@ namespace: gxc
 (def (not-string-empty? str)
   (not (string-empty? str)))
 
+(def __canonical-o1-seq (box 0))
+
+(def (__next-canonical-o1-seq)
+  (with-driver-mutex
+    (let (n (fx1+ (unbox __canonical-o1-seq)))
+      (set-box! __canonical-o1-seq n)
+      n)))
+
+(def (__object-generation-number (name : :string) (stem : :string))
+  (let* ((base (if (string-suffix? ".dSYM" name)
+                 (substring name 0 (fx- (string-length name) 5))
+                 name))
+         (prefix (string-append stem ".o"))
+         (plen (string-length prefix))
+         (blen (string-length base)))
+    (and (fx> blen plen)
+         (string-prefix? prefix base)
+         (let lp ((i plen) (acc 0))
+           (if (fx= i blen)
+             (and (fx> acc 0) acc)
+             (let (ch (string-ref base i))
+               (and (char>=? ch #\0) (char<=? ch #\9)
+                    (lp (fx1+ i)
+                        (fx+ (fx* acc 10)
+                             (fx- (char->integer ch) (char->integer #\0)))))))))))
+
+;; Directory-scan purge of `<stem>.o<N>` (and macOS `.dSYM` bundles) for `N >= min-gen`,
+;; handling numbering gaps left by incremental or external builds.
+(def (purge-module-object-files! (scm-path : :string) (min-gen : :fixnum := 1))
+  => :void
+  (let* ((full (path-expand scm-path))
+         (dir  (path-directory full))
+         (stem (path-strip-extension (path-strip-directory full))))
+    (when (and (file-exists? dir) (eq? (file-type dir) 'directory))
+      (for-each
+        (lambda (entry)
+          (let (gen (__object-generation-number entry stem))
+            (when (and gen (fx>= gen min-gen))
+              (with-catch void
+                (lambda () (delete-file-or-directory (path-expand entry dir) #t))))))
+        (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))))
+  (void))
+
+(def (__gsc-smp-prefix (options : List))
+  => List
+  (if (and (gerbil-runtime-smp?)
+           (not (ormap (lambda (opt)
+                         (and (string? opt) (string-prefix? "-:" opt)))
+                       options)))
+    ["-:p1"]
+    []))
+
+(def (__canonical-c-object-compile? (path : :string) (options : List))
+  => :boolean
+  (and (string-suffix? ".scm" path)
+       (not (member "-c" options))
+       (not (member "-o" options))
+       (not (member "-link" options))
+       (not (member "-exe" options))
+       (let lp ((rest options))
+         (match rest
+           (["-target" tgt . _] (equal? tgt "C"))
+           ([_ . rest] (lp rest))
+           (else #t)))))
+
 (def (make-native-compile-job path phi? (output-dir #f))
   (let ((gsc-link-opts (gsc-link-options phi?))
         (gsc-cc-opts (gsc-cc-options phi?))
@@ -1637,18 +1733,25 @@ namespace: gxc
     ['gsc 1 path (current-directory) (gerbil-gsc)
      [(if output-dir ["-o" output-dir] []) ... gsc-cc-opts ... gsc-ld-opts ... gsc-link-opts ...]]))
 
+(def (__split-gsc-runtime-options (options : List))
+  (let lp ((rest options) (rt []))
+    (match rest
+      ([opt . tail]
+       (if (and (string? opt) (string-prefix? "-:" opt))
+         (lp tail (cons opt rt))
+         (values (reverse rt) rest)))
+      (else
+       (values (reverse rt) [])))))
+
 (def (execute-native-compile-job! job (run invoke))
   => :void
   (match job
     (['gsc 1 path directory program options]
      (parameterize ((current-directory directory))
-       (let (cas-dyn (and (string-suffix? ".scm" path)
-                          (not (member "-c" options))
-                          (not (member "-o" options))
-                          (not (member "-link" options))
-                          (not (member "-exe" options))
-                          (__driver-cas-dyn-hook)))
-         (if cas-dyn
+       (let (smp-prefix (__gsc-smp-prefix options))
+         (if (__canonical-c-object-compile? path options)
+           ;; Emit canonical `<stem>.o1` atomically via a same-directory temp file
+           ;; and purge any stale `.o2+` shadow files via directory scan.
            (let* ((full (path-expand path))
                   (dir  (path-directory full))
                   (stem (path-strip-extension (path-strip-directory full)))
@@ -1657,17 +1760,37 @@ namespace: gxc
                   (tmp-path (path-expand
                              (string-append "." o1-name "."
                                             (number->string (##os-getpid)) "."
-                                            (number->string (random-integer 1000000)) ".tmp")
-                             dir)))
-             (with-unwind-protect
-               (lambda ()
-                 (cas-dyn full tmp-path stem o1-name [] options #f dir
-                          (lambda (prog args) (run prog args)))
-                 (rename-file tmp-path o1-path #t))
-               (lambda ()
-                 (when (file-exists? tmp-path)
-                   (with-catch void (lambda () (delete-file tmp-path)))))))
-           (run program [options ... path])))))
+                                            (number->string (__next-canonical-o1-seq))
+                                            ".tmp")
+                             dir))
+                  (tmp-dsym (string-append tmp-path ".dSYM"))
+                  (o1-dsym  (string-append o1-path ".dSYM")))
+             (let-values (((rt-opts compile-opts) (__split-gsc-runtime-options options)))
+               (let (cas-dyn (__driver-cas-dyn-hook))
+                 (with-unwind-protect
+                   (lambda ()
+                     (if cas-dyn
+                       (cas-dyn full tmp-path stem o1-name rt-opts compile-opts
+                                #f dir
+                                (lambda (prog args) (run prog args)))
+                       (run program [smp-prefix ... rt-opts ...
+                                     "-module-ref" stem
+                                     "-linker-name" o1-name
+                                     "-o" tmp-path
+                                     compile-opts ...
+                                     path]))
+                     (purge-module-object-files! full 2)
+                     (rename-file tmp-path o1-path #t)
+                     (when (file-exists? tmp-dsym)
+                       (when (file-exists? o1-dsym)
+                         (with-catch void (lambda () (delete-file-or-directory o1-dsym #t))))
+                       (rename-file tmp-dsym o1-dsym #t)))
+                   (lambda ()
+                     (when (file-exists? tmp-path)
+                       (with-catch void (lambda () (delete-file tmp-path))))
+                     (when (file-exists? tmp-dsym)
+                       (with-catch void (lambda () (delete-file-or-directory tmp-dsym #t)))))))))
+           (run program [smp-prefix ... options ... path])))))
     (else (error "invalid native compile job" job)))
   (void))
 
