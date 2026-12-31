@@ -30,7 +30,7 @@
       (proc (path-normalize dir)))))
 
 (def (with-isolated-cas (proc : :procedure))
-  (with-temp-dir "gerbil-cas-v2-test-"
+  (with-temp-dir "gerbil-cas-test-"
     (lambda (cas-dir)
       (let ((old-cas     (getenv "GERBIL_CAS" #f))
             (old-cas-dir (getenv "GERBIL_CAS_DIR" #f))
@@ -106,7 +106,8 @@
                                  '() '("-D___DYNAMIC") '() '()
                                  #f #t
                                  (if (eq? expected-mode 'clang) 'include-pch 'include-gch)
-                                 raw-tc.shard-ld-r raw-tc.shard-localize #t))
+                                 raw-tc.shard-ld-r raw-tc.shard-localize #t
+                                 #f #f #f))
                             (pch-flags (cas-ensure-two-stage-pch! tc cas-dir 'obj))
                             (test-c    (path-expand (string-append "tu-" cc-name ".c") fake-inc))
                             (test-o    (path-expand (string-append "tu-" cc-name ".o") fake-inc)))
@@ -1003,4 +1004,188 @@
                (check (> (cas-quarantine-grace-seconds) 0) => #t))
              (if saved
                (setenv "GERBIL_CAS_QUARANTINE_GRACE_SEC" saved)
-               (setenv "GERBIL_CAS_QUARANTINE_GRACE_SEC"))))))))))
+               (setenv "GERBIL_CAS_QUARANTINE_GRACE_SEC")))))))
+
+    (test-case "Gambit LLVM codegen: PCH/sharding guards, Direct-MIR #!GMIRB, c2m sidecars & sub-header stamps"
+      (with-isolated-cas
+       (lambda (root cas-dir)
+         (let (store (open-cas-store cas-dir))
+           ;; 1. PCH override flags stay 1:1 aligned with Gambit gambuild-C.unix.in
+           (for-each
+             (lambda (flag)
+               (check (cas-is-pch-override-flag? flag) => #t))
+             '("-flto" "-flto=thin" "-fno-lto"
+               "-D___GENERATIONAL_GC=1" "-U___GENERATIONAL_GC"
+               "-D___DYNAMIC_TLS" "-U___DYNAMIC_TLS"
+               "-D___GC_SCHEDULER" "-U___GC_SCHEDULER"
+               "-D___SINGLE_HOST" "-O2"))
+           (check (cas-is-pch-override-flag? "-g") => #f)
+           (check (cas-is-pch-override-flag? "-Wall") => #f)
+
+           ;; 2. Sharding guard honors GAMBIT_SHARD_LD_R="" and blocks -flto / -D___SINGLE_HOST / c2m
+           (check (cas-resolve-shard-ld-r "" "clang" 'clang) => #f)
+           (check (cas-resolve-shard-ld-r "${C_COMPILER} -r -nostdlib" "clang" 'clang)
+                  => "clang -r -nostdlib")
+           (check (cas-resolve-shard-ld-r #f "clang" 'clang) => "clang -r -nostdlib")
+           (check (cas-c2m-compiler? "/usr/local/bin/c2m" 'other) => #t)
+           (check (cas-c2m-compiler? "clang" 'clang) => #f)
+
+           (using (raw-tc (cas-current-toolchain) :- CasToolchain)
+             (let ((clang-tc (CasToolchain
+                              raw-tc.abi-key raw-tc.gsc-path raw-tc.gambuild-path
+                              raw-tc.gambit-incdir raw-tc.gambit-libdir
+                              "clang" 'clang 19 "clang 19" #f #f
+                              '("-fPIC") '("-fPIC") '() '("-O1")
+                              '() '("-D___DYNAMIC") '() '()
+                              #t #t 'include-pch "clang -r -nostdlib" #f #t
+                              #f #f #f))
+                   (noshard-tc (CasToolchain
+                                raw-tc.abi-key raw-tc.gsc-path raw-tc.gambuild-path
+                                raw-tc.gambit-incdir raw-tc.gambit-libdir
+                                "clang" 'clang 19 "clang 19" #f #f
+                                '("-fPIC") '("-fPIC") '() '("-O1")
+                                '() '("-D___DYNAMIC") '() '()
+                                #t #t 'include-pch #f #f #t
+                                #f #f #f))
+                   (c2m-tc (CasToolchain
+                            raw-tc.abi-key raw-tc.gsc-path raw-tc.gambuild-path
+                            raw-tc.gambit-incdir raw-tc.gambit-libdir
+                            "/opt/mir/bin/c2m" 'c2mir 1 "c2m 1.0" #f #f
+                            '() '() '() '("-O1")
+                            '() '() '() '()
+                            #f #f #f "clang -r -nostdlib" #f #f
+                            'all #f #f)))
+               (check (cas-sharding-allowed? clang-tc 'obj '()) => #t)
+               (check (cas-sharding-allowed? clang-tc 'obj '("-flto=thin")) => #f)
+               (check (cas-sharding-allowed? clang-tc 'dyn '("-flto")) => #f)
+               (check (cas-sharding-allowed? clang-tc 'obj '("-D___SINGLE_HOST")) => #f)
+               (check (cas-sharding-allowed? clang-tc 'obj '("-D___GAMBIT_SHARD=0")) => #f)
+               (check (cas-sharding-allowed? noshard-tc 'obj '()) => #f)
+               (check (cas-sharding-allowed? c2m-tc 'obj '()) => #f)
+
+               ;; 3. Direct-MIR .o1 format detection (#!GMIRB / #!GMIR1 / native) & compatibility
+               (let* ((fmt-dir (path-expand "mir-fmt" root))
+                      (f-gmirb (path-expand "a.o1" fmt-dir))
+                      (f-gmir1 (path-expand "b.o1" fmt-dir))
+                      (f-nat   (path-expand "c.o1" fmt-dir))
+                      (fake-libmir (path-expand "libmir.so" fmt-dir)))
+                 (create-directory* fmt-dir)
+                 (write-file-u8vector f-gmirb (u8vector-append '#u8(35 33 71 77 73 82 66 10) '#u8(1 2 3 4)))
+                 (write-file-u8vector f-gmir1 (string->utf8 "#!GMIR1\nmodule m:\nendmodule\n"))
+                 (write-file-u8vector f-nat '#u8(#x7f #x45 #x4c #x46 2 1 1 0))
+                 (write-file-string fake-libmir "fake-libmir-v1")
+                 (check (cas-detect-o1-format f-gmirb) => 'gmirb)
+                 (check (cas-detect-o1-format f-gmir1) => 'gmir1)
+                 (check (cas-detect-o1-format f-nat) => 'native)
+                 (let ((mir-ready-tc (CasToolchain
+                                      raw-tc.abi-key raw-tc.gsc-path raw-tc.gambuild-path
+                                      raw-tc.gambit-incdir raw-tc.gambit-libdir
+                                      "clang" 'clang 19 "clang 19" #f #f
+                                      '() '() '() '("-O1") '() '() '() '()
+                                      #t #t 'include-pch #f #f #t
+                                      'dyn fake-libmir "deadbeef")))
+                   (check (cas-o1-format-compatible? 'gmirb mir-ready-tc) => #t)
+                   (check (cas-o1-format-compatible? 'gmir1 mir-ready-tc) => #t)
+                   (check (cas-o1-format-compatible? 'native mir-ready-tc) => #t)
+                   (check (cas-o1-format-compatible? 'gmirb clang-tc) => #f)
+                   (check (cas-o1-format-compatible? 'gmir1 clang-tc) => #f)
+                   (check (cas-o1-format-compatible? 'native clang-tc) => #t))
+
+                 ;; 4. GAMBIT_DIRECT_MIR + GAMBIT_LIBMIR + GAMBIT_MIR_OPT isolate abi-key
+                 (let ((saved-dm  (getenv "GAMBIT_DIRECT_MIR" #f))
+                       (saved-lm  (getenv "GAMBIT_LIBMIR" #f))
+                       (saved-opt (getenv "GAMBIT_MIR_OPT" #f)))
+                   (unwind-protect
+                     (begin
+                       (setenv "GAMBIT_DIRECT_MIR" "1")
+                       (setenv "GAMBIT_LIBMIR" fake-libmir)
+                       (setenv "GAMBIT_MIR_OPT" "2")
+                       (cas-reset-toolchain-cache!)
+                       (let* ((tc1 (cas-current-toolchain))
+                              (abi1 (CasToolchain-abi-key tc1)))
+                         (check (CasToolchain-direct-mir-mode tc1) => 'all)
+                         (check (string? (CasToolchain-libmir-digest tc1)) => #t)
+                         (write-file-string fake-libmir "fake-libmir-rebuilt")
+                         (cas-reset-toolchain-cache!)
+                         (let* ((tc2 (cas-current-toolchain))
+                                (abi2 (CasToolchain-abi-key tc2)))
+                           (check (not (string=? abi1 abi2)) => #t))
+                         (setenv "GAMBIT_MIR_OPT" "1")
+                         (cas-reset-toolchain-cache!)
+                         (let (abi3 (CasToolchain-abi-key (cas-current-toolchain)))
+                           (check (not (string=? abi1 abi3)) => #t))))
+                     (begin
+                       (if saved-dm (setenv "GAMBIT_DIRECT_MIR" saved-dm) (setenv "GAMBIT_DIRECT_MIR"))
+                       (if saved-lm (setenv "GAMBIT_LIBMIR" saved-lm) (setenv "GAMBIT_LIBMIR"))
+                       (if saved-opt (setenv "GAMBIT_MIR_OPT" saved-opt) (setenv "GAMBIT_MIR_OPT"))
+                       (cas-reset-toolchain-cache!)))))
+
+               ;; 5. Modular Gambit sub-header edit (`include/_gambit/*.h`) invalidates prebuilt PCH validity
+               (let* ((inc-dir (path-expand "mod-inc" root))
+                      (sub-dir (path-expand "_gambit" inc-dir))
+                      (top-h   (path-expand "gambit.h" inc-dir))
+                      (sub-h   (path-expand "module_generation.h" sub-dir))
+                      (pch-f   (path-expand "gambit-dyn.h.pch" inc-dir))
+                      (pch-h   (path-expand "gambit-dyn-pch.h" inc-dir))
+                      (stamp-f (path-expand "gambit-dyn.pch.dir" inc-dir)))
+                 (create-directory* sub-dir)
+                 (write-file-string top-h "/* gambit.h */\n")
+                 (write-file-string sub-h "/* v1 */\n")
+                 (let (sub-mt1 (time->seconds (file-info-last-modification-time (file-info sub-h #t))))
+                   (let lp ((i 0))
+                     (write-file-string pch-h "#define ___GAMBIT_PCH_BUILD\n#include \"gambit.h\"\n")
+                     (write-file-string pch-f "pch-bytes")
+                     (write-file-string stamp-f (string-append inc-dir "\n"))
+                     (let (pch-mt (time->seconds (file-info-last-modification-time (file-info pch-f #t))))
+                       (when (and (< pch-mt sub-mt1) (fx< i 50))
+                         (thread-yield!)
+                         (lp (fx1+ i)))))
+                   (check (cas-prebuilt-gambit-pch-valid? inc-dir pch-f stamp-f hdr: pch-h) => #t)
+                   ;; Editing ONLY `include/_gambit/module_generation.h` MUST invalidate prebuilt PCH!
+                   (let (pch-mt (time->seconds (file-info-last-modification-time (file-info pch-f #t))))
+                     (let lp ((i 0))
+                       (write-file-string sub-h (string-append "/* edited " (number->string i) " */\n"))
+                       (let (sub-mt2 (time->seconds (file-info-last-modification-time (file-info sub-h #t))))
+                         (when (and (<= sub-mt2 pch-mt) (fx< i 120))
+                           (thread-sleep! 0.01)
+                           (lp (fx1+ i)))))
+                     (check (cas-prebuilt-gambit-pch-valid? inc-dir pch-f stamp-f hdr: pch-h) => #f))))
+
+               ;; 6. `c2m` `.o.mir.bmir` sidecar discovery, link forwarding & exe cache key sensitivity
+               (let* ((c2m-dir  (path-expand "c2m-link" root))
+                      (obj-f    (path-expand "m.o" c2m-dir))
+                      (bmir-f   (string-append obj-f ".mir.bmir"))
+                      (exe-f    (path-expand "app.bin" c2m-dir))
+                      (seen-arg #f)
+                      (builds   0))
+                 (create-directory* c2m-dir)
+                 (write-file-string obj-f "obj-v1")
+                 (write-file-string bmir-f "bmir-v1")
+                 (check (cas-c2m-sidecar-paths [obj-f]) => [bmir-f])
+                 (check (cas-link-executable-cached!
+                         store "/opt/mir/bin/c2m" [obj-f] '() exe-f
+                         (lambda ((extra '()))
+                           (set! builds (fx1+ builds))
+                           (set! seen-arg extra)
+                           (write-file-string exe-f "exe-v1"))
+                         accepts-extra-args?: #t)
+                        => 'built)
+                 (check builds => 1)
+                 (check (and (pair? seen-arg) (member bmir-f seen-arg) #t) => #t)
+                 ;; Warm hit with unchanged sidecar
+                 (check (cas-link-executable-cached!
+                         store "/opt/mir/bin/c2m" [obj-f] '() exe-f
+                         (lambda ((extra '())) (set! builds (fx1+ builds)))
+                         accepts-extra-args?: #t)
+                        => 'hit)
+                 (check builds => 1)
+                 ;; Mutating ONLY `.o.mir.bmir` sidecar MUST invalidate exe cache key!
+                 (write-file-string bmir-f "bmir-changed")
+                 (check (cas-link-executable-cached!
+                         store "/opt/mir/bin/c2m" [obj-f] '() exe-f
+                         (lambda ((extra '()))
+                           (set! builds (fx1+ builds))
+                           (write-file-string exe-f "exe-rebuilt"))
+                         accepts-extra-args?: #t)
+                        => 'built)
+                 (check builds => 2)))))))))))
