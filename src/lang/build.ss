@@ -13,7 +13,7 @@
     "javascript/parser/lexical"
     "javascript/parser/cover"
     "javascript/parser/syntax"
-    "javascript/parser/grammar"
+    (gxc: "javascript/parser/grammar" "-cc-options" "-Wno-trigraphs")
     "javascript/parser/regular-expression"
     "javascript/parser/early-errors"
     "javascript/parser"
@@ -27,7 +27,7 @@
     "javascript/cache"
     "javascript/promise"
     "javascript/types"
-    "javascript/compiler"
+    (gxc: "javascript/compiler" "-cc-options" "-Wno-trigraphs")
     "javascript/reader"
     "javascript/builtins/define"
     "javascript/builtins/object"

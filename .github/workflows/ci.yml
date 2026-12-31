@@ -20,12 +20,11 @@ jobs:
         # checks gate on the repository's pinned Gambit submodule.
         gambit-version: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '["", "--with-gambit=master"]' || '[""]') }}
         shared-mode: ['', '--enable-shared']
-        include:
-          - runner: macos-latest
-            gambit-version: ''
-            shared-mode: '--enable-shared'
+        include: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '[{"runner":"macos-latest","gambit-version":"","shared-mode":"--enable-shared"}]' || '[]') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |

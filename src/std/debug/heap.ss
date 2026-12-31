@@ -90,14 +90,18 @@
 (def (get-still1 (countf : :procedure)
                  (getf : :procedure))
   => (:- :vector)
-  (let (count (countf))
-    (if (fx> count 0)
-      (let* ((vec   (make-vector (fx1+ count))) ; + room for the vector itself
-             (count (getf vec)))
-        (when (fx< count (vector-length vec))
-          (vector-shrink! vec count))
-        vec)
-      '#())))
+  (let loop ()
+    (let (count (countf))
+      (if (fx> count 0)
+        (let* ((cap (fx+ count 16))
+               (vec (make-vector cap))
+               (got (getf vec)))
+          (if (fx< got cap)
+            (begin
+              (vector-shrink! vec got)
+              vec)
+            (loop)))
+        '#()))))
 
 ;;; heap walking
 (def (walk-heap! walk: (walk :? :procedure := #f)
@@ -404,12 +408,12 @@ static ___SCMOBJ debug_still_object (___WORD *base)
 
 // Count and fill from the same lists. A GC can promote young still objects
 // between the two calls, so read the heads afresh on each visit.
-static int debug_still_objects (___processor_state ps, ___SCMOBJ vec, int refcounted)
+static int debug_still_objects (___processor_state ___ps, ___SCMOBJ vec, int refcounted)
 {
   ___WORD heads[] = {
-    ps->mem.still_objs_,
-#if ___GENERATIONAL_GC
-    ps->mem.young_still_objs_,
+    ___ps->mem.still_objs_,
+#if defined(___STILL_YOUNG_CLEAN) || (defined(___GENERATIONAL_GC) && ___GENERATIONAL_GC)
+    ___ps->mem.young_still_objs_,
 #endif
   };
   int limit = vec == ___FAL ? 0 : ___INT(___VECTORLENGTH(vec));

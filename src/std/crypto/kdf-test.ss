@@ -68,17 +68,19 @@
                          libcrypto-error?)
         (cond-expand
          (,(compilation-target? C)
-          ;; it holds up the others, as before there were workers
-          (let* ((ticks 0)
-                 (ticker (spawn (lambda ()
-                                  (let loop ()
-                                    (thread-sleep! .01)
-                                    (set! ticks (+ ticks 1))
-                                    (loop))))))
-            (scrypt (string->utf8 "password") (string->utf8 "salt") 32 131072 8 1)
-            (let (seen ticks)
-              (thread-terminate! ticker)
-              (check (< seen 3) => #t))))
+          ;; With a single processor, synchronous scrypt holds up other Scheme
+          ;; threads; under multi-processor SMP other processors continue to run.
+          (when (fx= (##current-vm-processor-count) 1)
+            (let* ((ticks 0)
+                   (ticker (spawn (lambda ()
+                                    (let loop ()
+                                      (thread-sleep! .01)
+                                      (set! ticks (+ ticks 1))
+                                      (loop))))))
+              (scrypt (string->utf8 "password") (string->utf8 "salt") 32 131072 8 1)
+              (let (seen ticks)
+                (thread-terminate! ticker)
+                (check (< seen 3) => #t)))))
          (,(compilation-target? js)))))
     (test-case "the number of workers is a fixnum, 0 or more"
       (check-exception (parameterize ((scrypt-workers -1)) #t) error?)

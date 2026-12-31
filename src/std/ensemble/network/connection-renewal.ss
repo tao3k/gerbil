@@ -226,13 +226,15 @@
       (connection-renewal-send! self round #f
                                 (if (zero? round.scope.id) frame-renew-abort frame-stream-renew-abort)
                                 round.scope.id [round.id reason])))
-    (when round.operation
-      (set! round.operation.error failure)
-      (set! round.operation.reason reason)
-      (set! round.operation.retry?
-        (and round.coordinator? (not round.committed?) round.peer-failure?
-             (or (fx= reason reason-auth-failed) (fx= reason reason-lifetime))))
-      (set! round.operation.finished? (not round.operation.retry?)))
+    (let (op round.operation)
+      (when op
+        (let (retry?
+              (and round.coordinator? (not round.committed?) round.peer-failure?
+                   (or (fx= reason reason-auth-failed) (fx= reason reason-lifetime))))
+          (set! op.error failure)
+          (set! op.reason reason)
+          (set! op.retry? retry?)
+          (set! op.finished? (not retry?)))))
     (condition-variable-broadcast! round.cv)
     (condition-variable-broadcast! self.renewal-cv)
     (stream-wake-signal! self.parent.wake)))

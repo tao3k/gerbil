@@ -70,9 +70,9 @@ Options understood and processed by Gerbil:
   --enable-multiple-hosts
                         compile each procedure as a separate C host function
   --enable-c-entries[=N]
-                        split C entries on supported hosts (default on Linux
-                        x86-64). Limit N counts value labels per procedure.
-                        Automatic: 32 up to 8 GiB, 192 above. 0 is unlimited.
+                        split C entries on supported hosts (default unlimited 0
+                        on preserve_none compilers). Limit N counts value labels
+                        per procedure; 0 is unlimited.
   --disable-c-entries    use ordinary C host dispatch
   --enable-march=ARCH   specify the machine architecture; it can be empty.
                         defaults to native
@@ -135,8 +135,8 @@ package_out_of_tree() {
 }
 
 readonly gerbil_targets=""
-readonly default_gambit_tag=c6bd7b5a56137640a9660298d57e8fe5f1eba41a
-readonly default_gambit_config="--enable-targets=${gerbil_targets} --enable-dynamic-clib --enable-default-runtime-options=tE8,f8,-8,epoll=yes --enable-trust-c-tco --enable-inline-jumps --enable-structure-tag"
+readonly default_gambit_tag=73a3dd1c08593bf77bdc9fd124c40d0f222a6ff5
+readonly default_gambit_config="--enable-targets=${gerbil_targets} --enable-smp --enable-dynamic-clib --enable-default-runtime-options=tE8,f8,-8 --enable-trust-c-tco --enable-inline-jumps"
 prefix="/opt/gerbil"
 # Keep the host calling convention consistent in Gambit and generated C.
 cflags_opt="-foptimize-sibling-calls -D___PASS_HOT_PS_IN_HOST_PROC_PARAMS"
@@ -177,10 +177,7 @@ gerbil_shared=f
 gambit_tag="${default_gambit_tag}"
 gambit_config="${default_gambit_config} ${gambit_dir}"
 gambit_shared="--disable-shared"
-case $(uname -sm) in
-    "Linux x86_64") c_entries=auto ;;
-    *) c_entries=no ;;
-esac
+c_entries=default
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -210,7 +207,7 @@ while [ $# -gt 0 ]; do
             ;;
 
         --enable-c-entries|--enable-c-entries=yes)
-            c_entries=auto
+            c_entries=0
             shift
             ;;
         --enable-c-entries=*)
@@ -224,6 +221,7 @@ while [ $# -gt 0 ]; do
 
         --enable-march=*)
             gambit_march=$(echo "$1" | cut -d = -f 2-)
+            gambit_march_explicit=yes
             shift
             ;;
 
@@ -321,7 +319,22 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if [ "$c_entries" = auto ]; then
+if [ -z "${probe_cc}" ]; then
+    if command -v gcc >/dev/null 2>&1; then
+        probe_cc="gcc"
+    else
+        probe_cc="cc"
+    fi
+fi
+
+if [ "$c_entries" = default ]; then
+    if printf '__attribute__((preserve_none)) void f(void) {}\n' | \
+        (set -f; ${probe_cc} -Werror -x c -fsyntax-only -) >/dev/null 2>&1; then
+        c_entries=0
+    else
+        c_entries=no
+    fi
+elif [ "$c_entries" = auto ]; then
     c_entries=$(c_entry_limit)
 fi
 if [ "$c_entries" != no ]; then
@@ -331,14 +344,6 @@ fi
 
 readonly gerbil_version="$(gerbil_version)"
 gerbil_prefix="${prefix}/${gerbil_version}"
-
-if [ -z "${probe_cc}" ]; then
-    if command -v gcc >/dev/null 2>&1; then
-        probe_cc="gcc"
-    else
-        probe_cc="cc"
-    fi
-fi
 
 # Gambit generates macro-dense C; GCC's default macro-expansion tracking spikes
 # peak RSS without affecting generated code.
@@ -351,6 +356,17 @@ case " ${CFLAGS:-} " in
         fi
         ;;
 esac
+
+# Avoid default -march=native when the compiler emits warnings for it
+# (e.g., GCC 14/15 -mavx10.1 deprecation warnings on Granite Rapids CPUs,
+# which are uncontrolled warnings that -Werror does not convert to errors).
+if [ "${gambit_march_explicit:-no}" = "no" ] && [ "${gambit_march}" = "native" ]; then
+    _march_diag="$(printf 'int f(void) { return 0; }\n' | \
+        (set -f; ${probe_cc} -march=native -x c -c - -o /dev/null) 2>&1)" || gambit_march=""
+    if [ -n "${_march_diag}" ]; then
+        gambit_march=""
+    fi
+fi
 
 if [ -z "${CFLAGS}" ]; then
     CFLAGS="${cflags_opt}"
@@ -378,9 +394,11 @@ or from a release tarball, which includes Gambit.
 EOF
     die
   fi
-  git submodule init || die
-  git submodule update --force || die
-  (cd src/gambit && git fetch origin && git checkout "${gambit_tag}" && touch configure config.status) || die
+  if [ ! -f src/gambit/configure ] ; then
+    git submodule init || die
+    git submodule update --force || die
+  fi
+  (cd src/gambit && (git rev-parse --verify "${gambit_tag}^{commit}" >/dev/null 2>&1 || git fetch origin) && git checkout "${gambit_tag}" && touch configure config.status) || die
   unset gambit_stamp_version
 fi
 
