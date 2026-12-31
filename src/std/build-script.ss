@@ -2,8 +2,9 @@
 ;;; (C) vyzo at hackzen.org
 ;;; package build script template
 
-(import :std/make
-        (only-in :std/source this-source-file))
+;; Avoid eager expand-time imports of `:std/make` and `:std/source`:
+;; `build.ss` scripts only need `defbuild-script` at macro-expansion time and
+;; load `std/make` lazily at runtime when executing `compile` or `clean`.
 (export defbuild-script)
 
 (def (build-main args build-spec keys that-file)
@@ -23,10 +24,13 @@
          (error "Unexpected " rest)))))
   (def srcdir
     (path-normalize (path-directory that-file)))
+  (def (resolve-make-proc sym)
+    (load-module "std/make")
+    (##global-var-ref (##make-global-var sym)))
   (def (build options)
-    (apply make build-spec srcdir: srcdir (append options keys)))
+    (apply (resolve-make-proc 'std/make#make) build-spec srcdir: srcdir (append options keys)))
   (def (clean)
-    (apply make-clean build-spec srcdir: srcdir keys))
+    (apply (resolve-make-proc 'std/make#make-clean) build-spec srcdir: srcdir keys))
 
   (match args
     (["meta"] (write '("spec" "compile" "clean")) (newline))
@@ -38,6 +42,9 @@
 (defsyntax (defbuild-script stx)
   (syntax-case stx ()
     ((macro build-spec keys ...)
-     (with-syntax ((@main (stx-identifier #'macro 'main)))
-       #'(def (@main . args)
-           (build-main args build-spec [keys ...] (this-source-file macro)))))))
+     (let* ((loc  (AST-locat #'macro))
+            (file (and loc (vector-ref loc 0))))
+       (with-syntax ((@main (stx-identifier #'macro 'main))
+                     (file  file))
+         #'(def (@main . args)
+             (build-main args build-spec [keys ...] 'file)))))))

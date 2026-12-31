@@ -280,7 +280,8 @@ TODO:
 (defstruct ProcessBuild
   ((directory :- :string) (mx :- :mutex) (active :- HashTable)
    (pending :- List) (failed? :- :boolean)
-   (gsc-pool :- HashTable) (gsc-bad :- HashTable))
+   (gsc-pool :- HashTable) (gsc-bad :- HashTable)
+   (gxc-pool :- HashTable) (gxc-bad :- HashTable))
   final: #t)
 
 (def current-process-build (make-parameter #f))
@@ -644,7 +645,8 @@ TODO:
           (begin
             (create-directory* directory)
             (ProcessBuild directory (make-mutex 'make-processes) (make-hash-table-eq)
-                          [] #f (make-hash-table) (make-hash-table))))))))
+                          [] #f (make-hash-table) (make-hash-table)
+                          (make-hash-table) (make-hash-table))))))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Persistent `gsc` Native Worker Pool (amortizes per-file `gsc` startup across
@@ -894,6 +896,161 @@ TODO:
         (with-catch void (lambda () (close-port proc))))
       workers))
   (void))
+
+;;;----------------------------------------------------------------------------
+;;; Persistent `gxc` Stage-0 Worker Pool (amortizes Gerbil/expander/stdlib `.ssi`
+;;; startup across multi-core `-compile-source` jobs with bounded RSS recycling).
+
+(def (__gxc-pool-enabled?)
+  => :boolean
+  (let (v (getenv "GERBIL_MAKE_GXC_POOL" #f))
+    (not (and v (member v '("0" "false" "no" "off" "FALSE" "NO" "OFF"))))))
+
+(def (__gxc-worker-max-jobs)
+  => :fixnum
+  (let* ((v (getenv "GERBIL_MAKE_GXC_POOL_MAX_JOBS" #f))
+         (n (and v (string->number v))))
+    (if (and (fixnum? n) (fxpositive? n)) n 32)))
+
+(def (checkout-gxc-worker! (program : :string) (paths : List) (state : ProcessBuild))
+  (let* ((pool-key (cons program paths))
+         (idle (with-lock state.mx
+                 (lambda ()
+                   (cond
+                    (state.failed? 'cancelled)
+                    ((hash-get state.gxc-bad program) 'bad)
+                    (else
+                     (let (q (hash-ref state.gxc-pool pool-key '()))
+                       (if (pair? q)
+                         (begin
+                           (hash-put! state.gxc-pool pool-key (cdr q))
+                           (car q))
+                         #f))))))))
+    (cond
+     ((eq? idle 'cancelled) (error "build cancelled" program))
+     ((eq? idle 'bad) #f)
+     (idle idle)
+     (else
+      (let* ((sep (cond-expand (windows ";") (else ":")))
+             (env (__merge-env-overrides
+                   (list (cons "GERBIL_LOADPATH" (string-join paths sep)))))
+             (proc
+              (with-catch (lambda (_) #f)
+                (lambda ()
+                  (open-process
+                   [path: program
+                    arguments: ["-compile-source"]
+                    environment: env
+                    stdin-redirection: #t
+                    stdout-redirection: #t
+                    stderr-redirection: #f])))))
+        (if (not proc)
+          (begin
+            (with-lock state.mx (lambda () (hash-put! state.gxc-bad program #t)))
+            #f)
+          (begin
+            (with-lock state.mx
+              (lambda ()
+                (if state.failed?
+                  (set! proc #f)
+                  (hash-put! state.active proc [program "gxc-pool"]))))
+            (if (not proc)
+              (error "build cancelled" program)
+              (let (ready (with-catch (lambda (_) #f) (lambda () (read proc))))
+                (if (eq? ready 'ready)
+                  (cons proc (__gxc-worker-max-jobs))
+                  (begin
+                    (with-lock state.mx
+                      (lambda ()
+                        (hash-remove! state.active proc)
+                        (hash-put! state.gxc-bad program #t)))
+                    (with-catch void (lambda () (close-output-port proc)))
+                    (with-catch void (lambda () (process-status proc)))
+                    (with-catch void (lambda () (close-port proc)))
+                    #f)))))))))))
+
+(def (checkin-gxc-worker! (program : :string) (paths : List) entry (state : ProcessBuild) (healthy? : :boolean))
+  => :void
+  (let* ((proc      (car entry))
+         (remaining (fx- (: (cdr entry) :fixnum) 1))
+         (pool-key  (cons program paths))
+         (keep?
+          (with-lock state.mx
+            (lambda ()
+              (if (and healthy? (fx> remaining 0) (not state.failed?))
+                (begin
+                  (hash-put! state.gxc-pool pool-key
+                             (cons (cons proc remaining)
+                                   (hash-ref state.gxc-pool pool-key '())))
+                  #t)
+                (begin
+                  (hash-remove! state.active proc)
+                  #f))))))
+    (unless keep?
+      (with-catch void (lambda () (close-output-port proc)))
+      (with-catch void (lambda () (process-status proc)))
+      (with-catch void (lambda () (close-port proc)))))
+  (void))
+
+(def (close-gxc-pool! (state : ProcessBuild))
+  => :void
+  (let (workers
+        (with-lock state.mx
+          (lambda ()
+            (let (all (map car (apply append (hash-values state.gxc-pool))))
+              (hash-clear! state.gxc-pool)
+              (for-each (lambda (p) (hash-remove! state.active p)) all)
+              all))))
+    (for-each
+      (lambda (proc)
+        (with-catch void (lambda () (close-output-port proc))))
+      workers)
+    (for-each
+      (lambda (proc)
+        (with-catch void (lambda () (process-status proc)))
+        (with-catch void (lambda () (close-port proc))))
+      workers))
+  (void))
+
+(def (run-source-compile-pooled! (srcpath   : :string)
+                                 (stem      : :string)
+                                 (paths     : List)
+                                 (arguments : List)
+                                 (state     : ProcessBuild))
+  (let* ((program (gerbil-gxc))
+         (entry   (and (__gxc-pool-enabled?)
+                       (__native-binary-executable? program)
+                       (checkout-gxc-worker! program paths state))))
+    (if (not entry)
+      (run-worker-process srcpath stem (compiler-process-command paths arguments) state)
+      (let* ((worker      (car entry))
+             (log         (string-append stem ".log"))
+             (result-file (string-append stem ".result"))
+             (_           (create-directory* (path-directory stem)))
+             (req         (vector (current-directory) log arguments))
+             (reply       (with-catch (lambda (_) 'io-error)
+                            (lambda ()
+                              (write req worker)
+                              (newline worker)
+                              (force-output worker)
+                              (read worker)))))
+        (cond
+         ((eq? reply 'ok)
+          (checkin-gxc-worker! program paths entry state #t)
+          (show-process-output srcpath log 0)
+          (call-with-input-file result-file read))
+         ((and (pair? reply) (eq? (car reply) 'err))
+          ;; Retire worker after compile error so partial expander state never leaks.
+          (checkin-gxc-worker! program paths entry state #f)
+          (let (status (if (and (pair? (cdr reply)) (fixnum? (cadr reply))) (cadr reply) 1))
+            (show-process-output srcpath log status)
+            (error "source compiler process failed" srcpath status log)))
+         (else
+          ;; Worker died or protocol desynchronized: retire and fall back cleanly.
+          (checkin-gxc-worker! program paths entry state #f)
+          (if state.failed?
+            (error "build cancelled" srcpath)
+            (run-worker-process srcpath stem (compiler-process-command paths arguments) state))))))))
 
 (def (run-native-compile-pooled! (srcpath : :string)
                                  (stem    : :string)
@@ -1165,8 +1322,7 @@ TODO:
                        (foldr (lambda (option rest) ["-gsc-flag" option rest ...])
                          [] (or (pgetq gsc-options: opts) [])) ...
                        srcpath])
-                  (run-worker-process srcpath stem
-                    (compiler-process-command paths arguments) state)))))
+                  (run-source-compile-pooled! srcpath stem paths arguments state)))))
         (when cas-ops
           ((vector-ref cas-ops 1)
            (settings-prefix config) id srcpath srcdir libdir
@@ -1336,6 +1492,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
            ;; Drain any native jobs queued by in-process or foreground builds.
            (execute-pending-compile-jobs! (max 1 (settings-parallelize config)))
            (close-gsc-pool! state)
+           (close-gxc-pool! state)
            (when (or (settings-verbose config)
                      (let (r (getenv "GERBIL_CAS_RECEIPT" #f))
                        (and r (not (member (string-downcase r) '("0" "false" "no" "off"))))))
@@ -1352,6 +1509,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
            (catch (e)
              (stop-process-build! state)
              (close-gsc-pool! state)
+             (close-gxc-pool! state)
              ;; In-process targets may have queued native work before source failed.
              ;; These threads have not started; do not carry them into the next build.
              (pending-compile-jobs)

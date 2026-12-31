@@ -31,7 +31,6 @@
         (only-in :std/io/tempfile call-with-temporary-directory)
         :std/list/list-builder
         :std/misc/process
-        :std/net/request
         :std/string/misc
         :std/text/rx
         :std/text/template
@@ -1328,7 +1327,12 @@
       (lambda () (append result (search (pkg-directory-list url))))))))
 
 (def (pkg-directory-list dir)
-  (let* ((url (pkg-directory-url dir))
+  (load-module "std/net/request")
+  (let* ((http-get            (##global-var-ref (##make-global-var 'std/net/request#http-get)))
+         (request-status      (##global-var-ref (##make-global-var 'std/net/request#request-status)))
+         (request-text        (##global-var-ref (##make-global-var 'std/net/request#request-text)))
+         (request-status-text (##global-var-ref (##make-global-var 'std/net/request#request-status-text)))
+         (url (pkg-directory-url dir))
          (req (http-get url)))
     (if (fx= (request-status req) 200)
       (let (entries (call-with-input-string (request-text req) read))
