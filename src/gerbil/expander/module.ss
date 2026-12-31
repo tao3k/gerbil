@@ -329,7 +329,7 @@ namespace: gx
                     (cons path (current-expander-path)))
                    (current-import-expander-phi #f)
                    (current-export-expander-phi #f))
-      (let-values (((pre id ns body) (core-read-module path)))
+      (let-values (((pre id ns body) (core-read-module* path #f)))
         (let* ((prelude
                 (cond
                  ((prelude-context? pre) pre)
@@ -442,8 +442,9 @@ namespace: gx
    ((list? rpath)
     (import-submodule rpath))
    ((core-library-module-path? rpath)
-    (let (ctx (core-import-module (core-resolve-library-module-path rpath)
-                                  reload?))
+    (let* ((npath (core-resolve-library-module-path rpath))
+           (ctx (or (imported-module npath)
+                    (import-source npath))))
       (hash-put! __module-registry rpath ctx)
       ctx))
    (else
@@ -465,6 +466,9 @@ namespace: gx
       (make-rt))))
 
 (def (core-read-module path)
+  (core-read-module* path #t))
+
+(def (core-read-module* path normalize?)
   (with-catch
    (lambda (exn)
      (if (datum-parsing-exception? exn)
@@ -478,10 +482,13 @@ namespace: gx
        (raise-syntax-error 'read-module "error reading module" path
                            (parameterize ((dump-stack-trace? #f))
                              (call-with-output-string "" (cut display-exception exn <>))))))
-   (cut core-read-module/sexp path)))
+   (cut core-read-module/sexp path normalize?)))
 
-(def (core-read-module/sexp path)
-  (let lp ((body (read-syntax-from-file path)) (pre #f) (ns #f) (pkg #f))
+(def (core-read-module/sexp path (normalize? #t))
+  (let lp ((body (if normalize?
+                   (read-syntax-from-file path)
+                   (read-syntax-from-normalized-file path)))
+           (pre #f) (ns #f) (pkg #f))
     (core-syntax-case body ()
       ((prelude: prelude . rest)
        (lp rest prelude ns pkg))

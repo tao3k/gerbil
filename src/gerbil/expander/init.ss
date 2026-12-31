@@ -13,6 +13,7 @@ namespace: #f
 (current-expander-module-import core-import-module)
 (current-expander-module-eval   core-eval-module)
 (current-expander-compile       bootstrap-compile)
+(core-set-default-compile!      bootstrap-compile)
 (current-expander-eval          ##eval)
 (core-bind-root-syntax! ':<root> (make-prelude-context #f) #t)
 
@@ -36,27 +37,29 @@ namespace: #f
   ;; Fast-path bound global variable references and self-contained quoted
   ;; values (including type-info / syntax structs), falling back to ##eval for
   ;; unbound globals, composite datums, and all general expressions.
-  (current-expander-eval
-    (lambda (src)
-      (let (code (if (##source? src) (##source-code src) src))
-        (cond
-         ((symbol? code)
-          (let (val (##global-var-ref (##make-global-var code)))
-            (if (##unbound? val)
-              (##eval (cons __noexpand: src))
-              val)))
-         ((and (pair? code)
-               (eq? (car code) 'quote)
-               (pair? (cdr code))
-               (null? (cddr code)))
-          (let (val (cadr code))
-            (if (or (symbol? val) (boolean? val) (number? val) (string? val)
-                    (char? val) (null? val) (keyword? val) (void? val)
-                    (and (##structure? val) (not (##source? val))))
-              val
-              (##eval (cons __noexpand: src)))))
-         (else
-          (##eval (cons __noexpand: src)))))))
+  (let (default-eval
+        (lambda (src)
+          (let (code (if (##source? src) (##source-code src) src))
+            (cond
+             ((symbol? code)
+              (let (val (##global-var-ref (##make-global-var code)))
+                (if (##unbound? val)
+                  (##eval (cons __noexpand: src))
+                  val)))
+             ((and (pair? code)
+                   (eq? (car code) 'quote)
+                   (pair? (cdr code))
+                   (null? (cddr code)))
+              (let (val (cadr code))
+                (if (or (symbol? val) (boolean? val) (number? val) (string? val)
+                        (char? val) (null? val) (keyword? val) (void? val)
+                        (and (##structure? val) (not (##source? val))))
+                  val
+                  (##eval (cons __noexpand: src)))))
+             (else
+              (##eval (cons __noexpand: src)))))))
+    (core-set-default-eval! default-eval)
+    (current-expander-eval default-eval))
   ;; hook the expander
   (##expand-source-set! __expand-source)
   (##macro-descr-set! __macro-descr)

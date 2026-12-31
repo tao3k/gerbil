@@ -60,16 +60,19 @@ namespace: #f
       (__AST-e e)
       e)))
 
-(def (read-syntax-from-file path)
+(def (read-syntax-from-normalized-file path)
   (or (__read-interface-file path)
       (let (r (##read-all-as-a-begin-expr-from-path
-                (path-normalize path)
+                path
                 (current-readtable)
                 __wrap-syntax
                 __unwrap-syntax))
         (if (vector? r)
           (cdr (__AST-e (vector-ref r 1)))
           (error (err-code->string r) path)))))
+
+(def (read-syntax-from-file path)
+  (read-syntax-from-normalized-file (path-normalize path)))
 
 ;; The compiler writes .ssi files with a small part of the syntax, and loading a library
 ;; reads megabytes of them. In js, the host can read them much faster than the reader.

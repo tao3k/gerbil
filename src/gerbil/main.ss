@@ -143,6 +143,7 @@ package: gerbil
 
 (def (init-expander!)
   (gerbil-load-expander!)
+  (gx#core-set-default-compile! interpreter-compile)
   (current-expander-compile interpreter-compile)
   ;; hook ##begin -- gambit wraps it around scripts
   (eval '(define-alias ##begin begin)))
