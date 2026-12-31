@@ -203,8 +203,16 @@
                  (atomic-fxbox-/fetch! rw.wstate %RW-WRITER-WAIT-UNIT 'sequentially-consistent)
                  #t)
                #f))))
-      (when (and unreg? (fx= (atomic-fxbox-ref rw.wstate 'acquire) 0))
-        (%cv-broadcast! rw.rcv))))
+      (when unreg?
+        (let ((w (atomic-fxbox-ref rw.wstate 'acquire)))
+          (cond
+           ((fx= w 0)
+            (%cv-broadcast! rw.rcv))
+           ((and (fx= (fxand w %RW-WRITER-ACTIVE) 0)
+                 (not rw.writer)
+                 (fx> (fxarithmetic-shift-right w %RW-WRITER-WAIT-SHIFT) 0)
+                 (fx= (%rwlock-sum-readers rw) 0))
+            (%cv-signal! rw.wcv)))))))
   (void))
 
 (def (rwlock-write-lock! (rw : RWLock))
