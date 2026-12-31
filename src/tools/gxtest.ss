@@ -240,7 +240,7 @@
     (if (not cas-on?)
       (begin
         (ensure-expander-loaded!)
-        (let* ((harness (prepare-harness files allow verbosity #f #f features))
+        (let* ((harness (prepare-harness files allow verbosity #f #f features ensure-expander-loaded!))
                (result  (test-run! harness)))
           (display-test-result result)
           (if (test-result-ok? result) 0 42)))
@@ -251,15 +251,13 @@
                   (let (cas-ctx (make-gxtest-cas-context store))
                     (if child?
                       ;; Isolated child: parent already handles Layer 1 pass-receipt CAS;
-                      ;; child leverages Layer 2 expansion CAS and writes directly to stdout.
-                      (begin
-                        (ensure-expander-loaded!)
-                        (let* ((harness (prepare-harness files allow verbosity cas-ctx lease features))
-                               (result  (test-run! harness)))
-                          (display-test-result result)
-                          (if (test-result-ok? result) 0 42)))
+                      ;; child leverages Layer 2 expansion CAS with ZERO expander load on hit!
+                      (let* ((harness (prepare-harness files allow verbosity cas-ctx lease features ensure-expander-loaded!))
+                             (result  (test-run! harness)))
+                        (display-test-result result)
+                        (if (test-result-ok? result) 0 42))
                       ;; Direct serial invocation: Layer 1 pass-receipt CAS (zero expander load on hit!)
-                      ;; + Layer 2 expansion CAS on miss.
+                      ;; + Layer 2 expansion CAS (zero expander load on hit!) on miss.
                       (let ((orig-out (current-output-port))
                             (all-ok?  #t))
                         (for (file files)
@@ -274,10 +272,9 @@
                                   (force-output orig-out)))
                               (let* ((cap-port (open-output-u8vector))
                                      (res      #f))
-                                (ensure-expander-loaded!)
                                 (unwind-protect
                                   (parameterize ((current-output-port cap-port))
-                                    (let ((harness (prepare-harness [file] allow verbosity cas-ctx lease features)))
+                                    (let ((harness (prepare-harness [file] allow verbosity cas-ctx lease features ensure-expander-loaded!)))
                                       (set! res (test-run! harness))
                                       (display-test-result res)))
                                   (let (bv (get-output-u8vector cap-port))
@@ -325,29 +322,33 @@
 (def (get-directory-files dir)
   (list-sort string<? (directory-files dir)))
 
-(def (prepare-harness (files     : List)
-                      (allow?    : :procedure)
-                      (verbosity : :fixnum)
-                      (cas-ctx   :? GxtestCasContext := #f)
-                      (lease     :? CasLease := #f)
-                      (features  : List := '()))
+(def (prepare-harness (files           : List)
+                      (allow?          : :procedure)
+                      (verbosity       : :fixnum)
+                      (cas-ctx         :? GxtestCasContext := #f)
+                      (lease           :? CasLease := #f)
+                      (features        : List := '())
+                      (ensure-expander :? :procedure := #f))
   => TestHarness
   (let* ((modules
           (for/fold (r []) (file files : :string)
-            (cons (prepare-module file allow? cas-ctx lease features) r)))
+            (cons (prepare-module file allow? cas-ctx lease features ensure-expander) r)))
          (desc
           (object->string files))
          (config
           (TestConfig verbosity: verbosity capture-output?: #f)))
     (TestHarness desc config modules)))
 
-(def (prepare-module/uncached (file     : :string)
-                              (accept?  : :procedure)
-                              (cas-ctx  :? GxtestCasContext)
-                              (lease    :? CasLease)
-                              (exp-key  :? :string))
+(def (prepare-module/uncached (file            : :string)
+                              (accept?         : :procedure)
+                              (cas-ctx         :? GxtestCasContext)
+                              (lease           :? CasLease)
+                              (exp-key         :? :string)
+                              (ensure-expander :? :procedure := #f))
   => TestModule
   (try
+   (when ensure-expander
+     (ensure-expander))
    (let* ((ctx     (import-module file #f #f))
           (code    (and (module-context? ctx) (module-context-code ctx)))
           (_       (eval-module ctx))
@@ -401,11 +402,12 @@
                   (lambda () (raise e))
                   void))))
 
-(def (prepare-module (file     : :string)
-                     (accept?  : :procedure)
-                     (cas-ctx  :? GxtestCasContext := #f)
-                     (lease    :? CasLease := #f)
-                     (features : List := '()))
+(def (prepare-module (file            : :string)
+                     (accept?         : :procedure)
+                     (cas-ctx         :? GxtestCasContext := #f)
+                     (lease           :? CasLease := #f)
+                     (features        : List := '())
+                     (ensure-expander :? :procedure := #f))
   => TestModule
   (let* ((exp-key (and cas-ctx
                        (with-catch (lambda (_) #f)
@@ -418,7 +420,8 @@
              (init-sym    (vector-ref hit 1))
              (finish-sym  (vector-ref hit 2))
              (suite-alist (vector-ref hit 3)))
-         ;; Run live runtime imports + definitions from cached core Scheme body.
+         ;; Run live runtime `.o1` imports + definitions from cached core Scheme body
+         ;; WITHOUT loading the Gerbil expander (Zero-Expander Semantic Early Cutoff!).
          (##eval body)
          (let ((init   (if init-sym (: (##eval init-sym) :procedure) void))
                (finish (if finish-sym (: (##eval finish-sym) :procedure) void))
@@ -434,11 +437,11 @@
                         (lp (cdr rest) acc)))))))
            (TestModule file suites [] init finish)))
        (catch (_)
-         ;; Fail-open: evict bad expansion entry and run uncached expansion.
+         ;; Fail-open: evict bad expansion entry and run uncached expansion (loads expander lazily).
          (when (and cas-ctx exp-key)
            (with-catch void (lambda () (cas-evict-manifest! (GxtestCasContext-store cas-ctx) exp-key))))
-         (prepare-module/uncached file accept? #f #f #f)))
-      (prepare-module/uncached file accept? cas-ctx lease exp-key))))
+         (prepare-module/uncached file accept? #f #f #f ensure-expander)))
+      (prepare-module/uncached file accept? cas-ctx lease exp-key ensure-expander))))
 
 (def (runtime-export? exported)
   (fx= (module-export-phi exported) 0))

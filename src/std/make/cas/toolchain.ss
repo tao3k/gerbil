@@ -343,7 +343,10 @@
                   (append (cond-expand
                             (darwin (list bin-dir (path-expand "lib" gambit-home)))
                             (else   (list (path-expand "lib" gambit-home))))
-                          env-dirs)))
+                          env-dirs
+                          (cond-expand
+                            (darwin '("/opt/homebrew/lib" "/usr/local/lib"))
+                            (else   '("/usr/local/lib"))))))
             (let lp ((ds search-dirs))
               (if (null? ds)
                 #f
@@ -374,6 +377,10 @@
        (else #f))
       (Maybe :string)))
 
+(def (generated-pch-wrapper-header? (name : :string))
+  => :boolean
+  (:- (string-suffix? "-pch.h" name) :boolean))
+
 (def (digest-header-tree (incdir : :string))
   => :string
   (if (not (file-exists? incdir))
@@ -391,7 +398,9 @@
                     (cond
                      ((eq? t 'directory)
                       (collect-dir! rel full))
-                     ((and (eq? t 'regular) (string-suffix? ".h" name))
+                     ((and (eq? t 'regular)
+                           (string-suffix? ".h" name)
+                           (not (generated-pch-wrapper-header? name)))
                       (let (d (cas-sha256-hex-file full))
                         (when d
                           (set! entries (cons (cons rel d) entries))))))))))
@@ -626,7 +635,9 @@
                         (cond
                          ((eq? t 'directory)
                           (collect-dir! rel full))
-                         ((and (eq? t 'regular) (string-suffix? ".h" name))
+                         ((and (eq? t 'regular)
+                               (string-suffix? ".h" name)
+                               (not (generated-pch-wrapper-header? name)))
                           (set! entries
                             (cons (list rel
                                         (file-info-size fi)
