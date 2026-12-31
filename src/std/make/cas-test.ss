@@ -1066,17 +1066,20 @@
                (check (cas-sharding-allowed? noshard-tc 'obj '()) => #f)
                (check (cas-sharding-allowed? c2m-tc 'obj '()) => #f)
 
-               ;; 3. Direct-MIR .o1 format detection (#!GMIRB / #!GMIR1 / native) & compatibility
+               ;; 3. Direct-MIR .o1 format detection (#!GMIRX / #!GMIRB / #!GMIR1 / native) & compatibility
                (let* ((fmt-dir (path-expand "mir-fmt" root))
+                      (f-gmirx (path-expand "x.o1" fmt-dir))
                       (f-gmirb (path-expand "a.o1" fmt-dir))
                       (f-gmir1 (path-expand "b.o1" fmt-dir))
                       (f-nat   (path-expand "c.o1" fmt-dir))
                       (fake-libmir (path-expand "libmir.so" fmt-dir)))
                  (create-directory* fmt-dir)
+                 (write-file-u8vector f-gmirx (u8vector-append '#u8(35 33 71 77 73 82 88 10) '#u8(1 2 3 4)))
                  (write-file-u8vector f-gmirb (u8vector-append '#u8(35 33 71 77 73 82 66 10) '#u8(1 2 3 4)))
                  (write-file-u8vector f-gmir1 (string->utf8 "#!GMIR1\nmodule m:\nendmodule\n"))
                  (write-file-u8vector f-nat '#u8(#x7f #x45 #x4c #x46 2 1 1 0))
                  (write-file-string fake-libmir "fake-libmir-v1")
+                 (check (cas-detect-o1-format f-gmirx) => 'gmirx)
                  (check (cas-detect-o1-format f-gmirb) => 'gmirb)
                  (check (cas-detect-o1-format f-gmir1) => 'gmir1)
                  (check (cas-detect-o1-format f-nat) => 'native)
@@ -1087,9 +1090,11 @@
                                       '() '() '() '("-O1") '() '() '() '()
                                       #t #t 'include-pch #f #f #t
                                       #t 'dyn fake-libmir "deadbeef")))
+                   (check (cas-o1-format-compatible? 'gmirx mir-ready-tc) => #t)
                    (check (cas-o1-format-compatible? 'gmirb mir-ready-tc) => #t)
                    (check (cas-o1-format-compatible? 'gmir1 mir-ready-tc) => #t)
                    (check (cas-o1-format-compatible? 'native mir-ready-tc) => #t)
+                   (check (cas-o1-format-compatible? 'gmirx clang-tc) => #f)
                    (check (cas-o1-format-compatible? 'gmirb clang-tc) => #f)
                    (check (cas-o1-format-compatible? 'gmir1 clang-tc) => #f)
                    (check (cas-o1-format-compatible? 'native clang-tc) => #t))

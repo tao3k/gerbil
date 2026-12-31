@@ -6,9 +6,6 @@
 
 (import :std/error
         :std/misc/ports
-        :std/os/device
-        :std/os/flock
-        :std/os/pid
         :std/string/misc
         :std/string/path
         :std/sync/atomic
@@ -561,8 +558,7 @@
     (create-directory* mdir)
     (with-lock +projection-lock-mx+
       (lambda ()
-        (let (lock (open-output-file/lock (path-expand "cas-projection.lock" mdir)))
-          (unwind-protect (thunk) (device-close lock)))))))
+        (cas-with-file-lock (path-expand "cas-projection.lock" mdir) thunk)))))
 
 (def (read-projection-table (libdir : :string))
   => HashTable
@@ -603,7 +599,7 @@
   (let* ((pf         (projection-file-path libdir))
          (seq        (atomic-fxbox-fetch-add! +projection-tmp-seq+ 1 'relaxed))
          (tmp        (path-expand (string-append ".make/cas-projection."
-                                                 (number->string (getpid)) "."
+                                                 (number->string (cas-getpid)) "."
                                                  (number->string seq) ".tmp")
                                   libdir))
          (pkg-keys   (list-sort string<? (hash-keys outer)))

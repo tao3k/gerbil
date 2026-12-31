@@ -9,9 +9,6 @@
 
 (import :std/error
         :std/misc/ports
-        :std/os/device
-        :std/os/flock
-        :std/os/pid
         :std/string/misc
         :std/string/path
         :std/sync/atomic
@@ -326,31 +323,33 @@ END-C
          (lock-file  (path-expand "lock" lock-dir))
          (owner-file (path-expand "lock.owner" lock-dir)))
     (create-directory* lock-dir)
-    (let (lock
-          (with-catch
-           (lambda (e)
-             (let (owner-pid (with-catch (lambda (_) #f)
-                               (lambda ()
-                                 (and (file-exists? owner-file)
-                                      (let (ln (call-with-input-file owner-file read-line))
-                                        (and (string? ln) (not (string-empty? ln)) ln))))))
-               (error "Cannot acquire build directory lock"
-                      directory
-                      1
-                      owner-pid: owner-pid
-                      hint: "set GERBIL_BUILD_LOCK_TIMEOUT=60 or use an isolated libdir")))
+    (let ((acquired? #f))
+      (with-catch
+       (lambda (e)
+         (if acquired?
+           (raise e)
+           (let (owner-pid (with-catch (lambda (_) #f)
+                             (lambda ()
+                               (and (file-exists? owner-file)
+                                    (let (ln (call-with-input-file owner-file read-line))
+                                      (and (string? ln) (not (string-empty? ln)) ln))))))
+             (error "Cannot acquire build directory lock"
+                    directory
+                    1
+                    owner-pid: owner-pid
+                    hint: "set GERBIL_BUILD_LOCK_TIMEOUT=60 or use an isolated libdir"))))
+       (lambda ()
+         (cas-with-file-lock lock-file
            (lambda ()
-             (open-output-file/lock lock-file timeout-sec))))
-      (unwind-protect
-        (begin
-          (with-catch void
-            (lambda ()
-              (call-with-output-file owner-file
-                (lambda (p) (display (getpid) p) (newline p)))))
-          (unwind-protect
-            (build)
-            (with-catch void (lambda () (when (file-exists? owner-file) (delete-file owner-file))))))
-        (device-close lock)))))
+             (set! acquired? #t)
+             (with-catch void
+               (lambda ()
+                 (call-with-output-file owner-file
+                   (lambda (p) (display (cas-getpid) p) (newline p)))))
+             (unwind-protect
+               (build)
+               (with-catch void (lambda () (when (file-exists? owner-file) (delete-file owner-file))))))
+           timeout-sec))))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Constants, Errors & Typed Structs
@@ -468,7 +467,7 @@ END-C
        (lambda (_) #f)
        (lambda ()
          (create-directory* dir)
-         (let (probe (path-expand (string-append ".probe." (number->string (getpid))) dir))
+         (let (probe (path-expand (string-append ".probe." (number->string (cas-getpid))) dir))
            (write-file-string probe "")
            (delete-file probe)
            #t)))
@@ -602,7 +601,7 @@ END-C
 (def (next-tmp-path (dir : :string) (tag : :string))
   => :string
   (let (seq (atomic-fxbox-fetch-add! +cas-tmp-seq+ 1 'relaxed))
-    (path-expand (string-append "." tag "." (number->string (getpid)) "." (number->string seq) ".tmp")
+    (path-expand (string-append "." tag "." (number->string (cas-getpid)) "." (number->string seq) ".tmp")
                  dir)))
 
 (def (safe-unlink! (path : :string))
@@ -626,7 +625,7 @@ END-C
               (call-with-output-file tmp
                 (lambda (port)
                   (write (list 'gerbil-cas-lease
-                               pid: (getpid)
+                               pid: (cas-getpid)
                                id: lease.id
                                updated: (time->seconds (current-time))
                                pins: keys)
@@ -640,7 +639,7 @@ END-C
 (def (cas-acquire-lease! (store : CasStore))
   => CasLease
   (let* ((id      (atomic-fxbox+/fetch! +cas-lease-seq+ 1 'relaxed))
-         (os-path (path-expand (string-append (number->string (getpid)) "."
+         (os-path (path-expand (string-append (number->string (cas-getpid)) "."
                                               (number->string id) ".lease")
                                store.leases-dir))
          (lease   (CasLease id (make-hash-table) (make-mutex 'cas-lease) os-path)))
@@ -712,7 +711,7 @@ END-C
   (if (not (file-exists? src))
     #f
     (let* ((seq (atomic-fxbox-fetch-add! +cas-tmp-seq+ 1 'relaxed))
-           (dst (path-expand (string-append label "." (number->string (getpid)) "." (number->string seq))
+           (dst (path-expand (string-append label "." (number->string (cas-getpid)) "." (number->string seq))
                              store.quarantine-dir)))
       (create-directory* store.quarantine-dir)
       (:- (with-catch
@@ -763,8 +762,7 @@ END-C
   (create-directory* scope-dir)
   (with-lock +tc-scope-lock-mx+
     (lambda ()
-      (let (lock (open-output-file/lock (path-expand "scope.lock" scope-dir)))
-        (unwind-protect (thunk) (device-close lock))))))
+      (cas-with-file-lock (path-expand "scope.lock" scope-dir) thunk))))
 
 (def (cas-quarantine-toolchain-scope! (store   : CasStore)
                                       (abi-key : :string)
@@ -843,7 +841,7 @@ END-C
     #f
     (let* ((seq (atomic-fxbox-fetch-add! +cas-tmp-seq+ 1 'relaxed))
            (dst (string-append stat-index-path ".quarantine."
-                               (number->string (getpid)) "."
+                               (number->string (cas-getpid)) "."
                                (number->string seq))))
       (:- (with-catch
            (lambda (_)
@@ -1514,7 +1512,7 @@ END-C
   (if (not (file-exists? store.tmp-dir))
     0
     (let ((reaped 0)
-          (my-pid (getpid)))
+          (my-pid (cas-getpid)))
       (for-each
         (lambda (fname)
           (let (pid (extract-tmp-entry-pid fname))

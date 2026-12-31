@@ -9,8 +9,6 @@
 (import :std/error
         :std/misc/ports
         :std/misc/process
-        :std/os/device
-        :std/os/flock
         :std/string/misc
         :std/string/path
         :std/sync/atomic)
@@ -48,6 +46,8 @@
   cas-sha256-hex-bytes
   cas-sha256-hex-string
   cas-sha256-hex-file
+  cas-getpid
+  cas-with-file-lock
   cas-split-shell-words
   cas-c2m-compiler?
   cas-resolve-shard-ld-r
@@ -293,12 +293,112 @@ static int ffi_cas_tc_sha256_file(const char *path, ___SCMOBJ out_hex) {
   cas_sha256_to_hex(digest, U8_DATA(out_hex));
   return 0;
 }
+
+#ifndef _WIN32
+#include <sys/file.h>
+#include <dlfcn.h>
+
+static int ffi_cas_tc_getpid(void) {
+  return (int)getpid();
+}
+
+static int ffi_cas_tc_flock_try_open(const char *path) {
+  int fd;
+  do {
+    fd = open(path, O_WRONLY | O_CREAT, 0700);
+  } while (fd < 0 && errno == EINTR);
+  if (fd < 0) return -2 - errno;
+  int rc;
+  do {
+    rc = flock(fd, LOCK_EX | LOCK_NB);
+  } while (rc < 0 && errno == EINTR);
+  if (rc == 0) return fd;
+  int err = errno;
+  close(fd);
+  if (err == EWOULDBLOCK || err == EAGAIN) return -1;
+  return -2 - err;
+}
+
+static int ffi_cas_tc_flock_close(int fd) {
+  if (fd < 0) return 0;
+  return close(fd) == 0 ? 0 : -errno;
+}
+
+static int ffi_cas_tc_find_libmir(const char *soname, ___SCMOBJ out_buf) {
+  int cap = (int)U8_LEN(out_buf);
+  if (cap <= 1) return 0;
+#ifdef RTLD_LOCAL
+  void *h = dlopen(soname, RTLD_LAZY | RTLD_LOCAL);
+#else
+  void *h = dlopen(soname, RTLD_LAZY);
+#endif
+  if (!h) return 0;
+  void *sym = dlsym(h, "_MIR_init");
+  if (!sym) sym = dlsym(h, "MIR_init");
+  int res = 0;
+#if defined(__APPLE__) || (defined(__linux__) && defined(_GNU_SOURCE)) || defined(__FreeBSD__)
+  if (sym) {
+    Dl_info dli;
+    if (dladdr(sym, &dli) != 0 && dli.dli_fname && dli.dli_fname[0] != '\0') {
+      size_t n = strlen(dli.dli_fname);
+      if ((int)n < cap) {
+        memcpy(U8_DATA(out_buf), dli.dli_fname, n);
+        res = (int)n;
+      }
+    }
+  }
+#endif
+  dlclose(h);
+  return res;
+}
+#else
+static int ffi_cas_tc_getpid(void) { return 0; }
+static int ffi_cas_tc_flock_try_open(const char *path) { (void)path; return 0; }
+static int ffi_cas_tc_flock_close(int fd) { (void)fd; return 0; }
+static int ffi_cas_tc_find_libmir(const char *soname, ___SCMOBJ out_buf) {
+  (void)soname; (void)out_buf; return 0;
+}
+#endif
 END-C
    )
    (def-C-lambda (ffi-cas-sha256-bytes (in : scheme-object) (out-hex : scheme-object)) => int
      "ffi_cas_tc_sha256_bytes")
    (def-C-lambda (ffi-cas-sha256-file (path : UTF-8-string) (out-hex : scheme-object)) => int
-     "ffi_cas_tc_sha256_file")))
+     "ffi_cas_tc_sha256_file")
+   (def-C-lambda (ffi-cas-getpid) => int
+     "ffi_cas_tc_getpid")
+   (def-C-lambda (ffi-cas-flock-try-open (path : UTF-8-string)) => int
+     "ffi_cas_tc_flock_try_open")
+   (def-C-lambda (ffi-cas-flock-close (fd : int)) => int
+     "ffi_cas_tc_flock_close")
+   (def-C-lambda (ffi-cas-find-libmir (soname : UTF-8-string) (out-buf : scheme-object)) => int
+     "ffi_cas_tc_find_libmir")))
+
+(def (cas-getpid)
+  => :integer
+  (ffi-cas-getpid))
+
+(def (cas-with-file-lock (path        : :string)
+                         (thunk       : :procedure)
+                         (timeout-sec :? :real := #f))
+  (let (deadline (and timeout-sec (+ (##current-time-point) timeout-sec)))
+    (let loop ((delay 0.005))
+      (let (fd (ffi-cas-flock-try-open path))
+        (cond
+         ((fx>= fd 0)
+          (unwind-protect (thunk)
+            (ffi-cas-flock-close fd)))
+         ((fx= fd -1)
+          (let (now (##current-time-point))
+            (when (and deadline (>= now deadline))
+              (error "timeout acquiring file lock" path timeout-sec))
+            (let (wait (if deadline
+                         (min delay (max 0.001 (- deadline now)))
+                         delay))
+              (thread-sleep! (+ wait (* 0.25 wait (random-real))))
+              (loop (min 0.1 (* delay 1.5))))))
+         (else
+          (error "failed to acquire file lock" path (fx- -2 fd))))))))
 
 (def (cas-sha256-hex-bytes (bv : :u8vector))
   => :string
@@ -627,19 +727,25 @@ END-C
                   (append (cond-expand
                             (darwin (list bin-dir (path-expand "lib" gambit-home)))
                             (else   (list (path-expand "lib" gambit-home))))
-                          env-dirs
-                          (cond-expand
-                            (darwin '("/opt/homebrew/lib" "/usr/local/lib"))
-                            (else   '("/usr/local/lib"))))))
-            (let lp ((ds search-dirs))
-              (if (null? ds)
-                #f
-                (let (d (: (car ds) :string))
-                  (let nlp ((ns lib-names))
+                          env-dirs)))
+            (or (let lp ((ds search-dirs))
+                  (if (null? ds)
+                    #f
+                    (let (d (: (car ds) :string))
+                      (let nlp ((ns lib-names))
+                        (if (null? ns)
+                          (lp (cdr ds))
+                          (let (cand (existing-norm (path-expand (: (car ns) :string) d)))
+                            (if cand cand (nlp (cdr ns)))))))))
+                ;; Ask the OS dynamic linker (`dlopen` + `dladdr`) without hardcoding system dirs.
+                (let (buf (make-u8vector 4096 0))
+                  (let lp ((ns lib-names))
                     (if (null? ns)
-                      (lp (cdr ds))
-                      (let (cand (existing-norm (path-expand (: (car ns) :string) d)))
-                        (if cand cand (nlp (cdr ns)))))))))))
+                      #f
+                      (let (n (ffi-cas-find-libmir (: (car ns) :string) buf))
+                        (if (fx> n 0)
+                          (existing-norm (utf8->string (subu8vector buf 0 n)))
+                          (lp (cdr ns))))))))))
       (Maybe :string)))
 
 (def (cas-resolve-shard-ld-r (cfg-ld-r :? :string)
@@ -1029,7 +1135,7 @@ END-C
                          (call-with-output-string (cut write env-sig <>))))
                  (fp    (path-expand (string-append key ".sexp") cdir))
                  (seq   (atomic-fxbox-fetch-add! +tc-tmp-seq+ 1 'relaxed))
-                 (tmp   (string-append fp "." (number->string (##os-getpid)) "."
+                 (tmp   (string-append fp "." (number->string (cas-getpid)) "."
                                        (number->string seq) ".tmp"))
                  (done? #f))
             (unwind-protect
@@ -1332,8 +1438,8 @@ END-C
                 (create-directory* pch-dir)
                 (:- (with-lock +pch-build-mx+
                       (lambda ()
-                        (let (lock (open-output-file/lock (path-expand "pch.lock" pch-dir)))
-                          (unwind-protect
+                        (cas-with-file-lock (path-expand "pch.lock" pch-dir)
+                          (lambda ()
                             (cond
                              ((ready?)
                               (pch-args))
@@ -1341,7 +1447,7 @@ END-C
                               [])
                              (else
                               (let* ((seq     (atomic-fxbox-fetch-add! +tc-tmp-seq+ 1 'relaxed))
-                                     (tag     (string-append "." (number->string (##os-getpid)) "." (number->string seq) ".tmp"))
+                                     (tag     (string-append "." (number->string (cas-getpid)) "." (number->string seq) ".tmp"))
                                      (tmp-hdr (string-append hdr-path tag))
                                      (tmp-out (string-append target-path tag))
                                      (opt-flags (cas-track-opt-flags tc track))
@@ -1387,6 +1493,5 @@ END-C
                                         (with-catch void (lambda () (delete-file tmp-hdr)))))
                                     (unless out-done?
                                       (when (file-exists? tmp-out)
-                                        (with-catch void (lambda () (delete-file tmp-out))))))))))
-                            (device-close lock)))))
+                                        (with-catch void (lambda () (delete-file tmp-out))))))))))))))
                     List))))))))))
