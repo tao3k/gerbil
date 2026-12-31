@@ -1,0 +1,710 @@
+;;; -*- Gerbil -*-
+;;; © Gerbil Contributors
+;;; Typed Content-Addressed Test Receipt & Module-Expansion Cache (`:std/make/cas/test-cache`):
+;;;   - Unified `:std/make/cas` Store, OS PID Leases, L2 Toolchain Epoch Isolation
+;;;   - Memoized Transitive Dependency-Closure Merkle DAG (`.ssi`/`.ssxi`/`.ssib`/`.ssxi.ssb`/`~N.o1`)
+;;;   - Layer 1: Pass-Only Test Receipt CAS with Pre-Snapshot Torn-Commit Gate & Output Replay
+;;;   - Layer 2: Test-Module Expansion CAS with `.ssi`/`.ssxi` Semantic Early Cutoff
+;;;   - External Native `.dylib`/`.so` & `GERBIL_CAS_ENV_KEYS` / `GERBIL_CAS_EXTRA_INPUTS` Digestion
+
+(import :gerbil/expander
+        :std/error
+        :std/misc/ports
+        :std/string/misc
+        :std/string/path
+        :std/sync/atomic
+        :std/sync/mutex-guard
+        ./toolchain
+        ./store
+        ./stat-index)
+(export
+  GxtestCasContext GxtestCasContext?
+  GxtestCasContext-store
+  make-gxtest-cas-context
+  cas-gxtest-pass-key
+  cas-gxtest-expand-key
+  cas-gxtest-lookup-pass
+  cas-gxtest-publish-pass!
+  cas-gxtest-lookup-expand
+  cas-gxtest-publish-expand!
+  cas-gxtest-rewrite-expanded-form
+  cas-gxtest-stats
+  cas-gxtest-format-receipt)
+
+(def +gxtest-pass-hits+     (make-padded-atomic-fxbox 0))
+(def +gxtest-pass-misses+   (make-padded-atomic-fxbox 0))
+(def +gxtest-expand-hits+   (make-padded-atomic-fxbox 0))
+(def +gxtest-expand-misses+ (make-padded-atomic-fxbox 0))
+
+(def (cas-gxtest-stats)
+  => List
+  [pass-hits:     (atomic-fxbox-ref +gxtest-pass-hits+ 'relaxed)
+   pass-misses:   (atomic-fxbox-ref +gxtest-pass-misses+ 'relaxed)
+   expand-hits:   (atomic-fxbox-ref +gxtest-expand-hits+ 'relaxed)
+   expand-misses: (atomic-fxbox-ref +gxtest-expand-misses+ 'relaxed)])
+
+(def (cas-gxtest-format-receipt)
+  => :string
+  (let* ((st (cas-gxtest-stats))
+         (ph (cadr (memq pass-hits: st)))
+         (pm (cadr (memq pass-misses: st)))
+         (eh (cadr (memq expand-hits: st)))
+         (em (cadr (memq expand-misses: st))))
+    (string-append "[cas-test mode=" (symbol->string (cas-mode))
+                   "] pass=" (number->string ph) "h/" (number->string pm) "m"
+                   " expand=" (number->string eh) "h/" (number->string em) "m")))
+
+(defstruct GxtestCasContext
+  ((store          :- CasStore)
+   (tc             :- CasToolchain)
+   (tc-epoch       :- :fixnum)
+   (search-dirs    :- List)
+   (ext-lib-digs   :- List)
+   (extra-in-digs  :- List)
+   (mx             :- :mutex)
+   (iface-memo     :- HashTable)   ; norm-path -> hex digest (interface + syntax phases)
+   (runtime-memo   :- HashTable)   ; norm-path -> hex digest (full runtime closure)
+   (deps-memo      :- HashTable))  ; norm-path -> (cons imports includes)
+  final: #t)
+
+(def (system-lib-dir? (dir : :string))
+  => :boolean
+  (:- (or (string=? dir "/usr/lib")
+          (string=? dir "/lib")
+          (string=? dir "/usr/local/lib")
+          (string-prefix? "/System/" dir)
+          (string-prefix? "/usr/lib/" dir))
+      :boolean))
+
+(def (native-shared-lib-name? (name : :string))
+  => :boolean
+  (:- (or (string-suffix? ".dylib" name)
+          (string-suffix? ".so" name)
+          (and (string-contains name ".so.") #t))
+      :boolean))
+
+;; Digest external native `.dylib`/`.so` libraries visible on runtime library paths
+;; (e.g. project actuator libraries in `DYLD_FALLBACK_LIBRARY_PATH` / `LD_LIBRARY_PATH`)
+;; so rebuilding an external C/Metal/CUDA library invalidates cached test receipts.
+(def (digest-runtime-native-libs (store : CasStore))
+  => List
+  (let* ((vars (cond-expand
+                 (darwin '("DYLD_FALLBACK_LIBRARY_PATH" "DYLD_LIBRARY_PATH"))
+                 (else   '("LD_LIBRARY_PATH"))))
+         (dirs (apply append
+                      (map (lambda (v)
+                             (let (raw (getenv v #f))
+                               (if (and raw (not (string-empty? raw)))
+                                 (filter (lambda (s) (not (string-empty? s)))
+                                         (string-split raw #\:))
+                                 '())))
+                           vars)))
+         (seen (make-hash-table))
+         (acc  '()))
+    (for-each
+      (lambda (d)
+        (let (nd (with-catch (lambda (_) d) (lambda () (path-normalize d))))
+          (when (and (not (system-lib-dir? nd))
+                     (file-exists? nd)
+                     (with-catch (lambda (_) #f)
+                       (lambda () (eq? (file-info-type (file-info nd #f)) 'directory))))
+            (for-each
+              (lambda (name)
+                (when (native-shared-lib-name? name)
+                  (let (full (path-expand name nd))
+                    (when (and (file-exists? full) (not (hash-key? seen full)))
+                      (hash-put! seen full #t)
+                      (let (dig (cas-file-sha256-memo full store))
+                        (when dig
+                          (set! acc (cons (cons name dig) acc))))))))
+              (list-sort string<? (directory-files [path: nd ignore-hidden: 'dot-and-dot-dot]))))))
+      dirs)
+    (list-sort (lambda (a b) (string<? (: (car a) :string) (: (car b) :string))) acc)))
+
+(def (digest-extra-env-inputs (store : CasStore))
+  => List
+  (let (raw (getenv "GERBIL_CAS_EXTRA_INPUTS" #f))
+    (if (or (not raw) (string-empty? raw))
+      '()
+      (let ((parts (filter (lambda (s) (not (string-empty? s))) (string-split raw #\:)))
+            (acc   '()))
+        (def (add-path! (p : :string))
+          (when (file-exists? p)
+            (let (t (with-catch (lambda (_) #f) (lambda () (file-info-type (file-info p #f)))))
+              (cond
+               ((eq? t 'regular)
+                (let (dig (cas-file-sha256-memo p store))
+                  (when dig (set! acc (cons (cons p dig) acc)))))
+               ((eq? t 'directory)
+                (for-each
+                  (lambda (name) (add-path! (path-expand name p)))
+                  (list-sort string<? (directory-files [path: p ignore-hidden: 'dot-and-dot-dot]))))))))
+        (for-each add-path! parts)
+        (list-sort (lambda (a b) (string<? (: (car a) :string) (: (car b) :string))) acc)))))
+
+(def (collect-gxtest-search-dirs (tc : CasToolchain))
+  => List
+  (let* ((raw (append (load-path)
+                      (list (path-expand "lib" (gerbil-path))
+                            tc.gambit-libdir
+                            (path-expand "lib" (gerbil-home)))))
+         (seen (make-hash-table))
+         (acc  '()))
+    (for-each
+      (lambda (d)
+        (when (and (string? d) (not (string-empty? d)) (file-exists? d))
+          (let (nd (with-catch (lambda (_) d) (lambda () (path-normalize d))))
+            (unless (hash-key? seen nd)
+              (hash-put! seen nd #t)
+              (set! acc (cons nd acc))))))
+      raw)
+    (reverse acc)))
+
+(def (make-gxtest-cas-context (store : CasStore := (open-cas-store)))
+  => GxtestCasContext
+  (using (tc (cas-current-toolchain) :- CasToolchain)
+    (GxtestCasContext
+     store
+     tc
+     (cas-toolchain-epoch (cas-store-root store) tc.abi-key)
+     (collect-gxtest-search-dirs tc)
+     (digest-runtime-native-libs store)
+     (digest-extra-env-inputs store)
+     (make-mutex 'cas-gxtest-ctx)
+     (make-hash-table)
+     (make-hash-table)
+     (make-hash-table))))
+
+;;;----------------------------------------------------------------------------
+;;; Pure-Scheme Static Import / Include Extractor for `.ss` and `.ssi`
+
+(def (collect-import-specs! form imports-box)
+  (cond
+   ((symbol? form)
+    (let (s (symbol->string form))
+      (when (or (string-prefix? ":" s)
+                (string-prefix? "./" s)
+                (string-prefix? "../" s))
+        (set-box! imports-box (cons form (unbox imports-box))))))
+   ((string? form)
+    (set-box! imports-box (cons form (unbox imports-box))))
+   ((pair? form)
+    (let (head (car form))
+      (cond
+       ((memq head '(only-in except-in rename-in prefix-in))
+        (when (pair? (cdr form))
+          (collect-import-specs! (cadr form) imports-box)))
+       ((memq head '(for-syntax for-template))
+        (for-each (cut collect-import-specs! <> imports-box) (cdr form)))
+       ((eq? head 'phi:)
+        (when (and (pair? (cdr form)) (pair? (cddr form)))
+          (for-each (cut collect-import-specs! <> imports-box) (cddr form))))
+       ((eq? head 'group-in)
+        (when (and (pair? (cdr form)) (symbol? (cadr form)))
+          (let (pfx (symbol->string (cadr form)))
+            (for-each
+              (lambda (sub)
+                (when (symbol? sub)
+                  (let (full (string->symbol (string-append pfx "/" (symbol->string sub))))
+                    (collect-import-specs! full imports-box))))
+              (cddr form)))))
+       ((eq? head 'import:)
+        (for-each (cut collect-import-specs! <> imports-box) (cdr form)))
+       (else (void)))))))
+
+(def (walk-top-form-deps! form imports-box includes-box)
+  (when (pair? form)
+    (let (head (car form))
+      (cond
+       ((memq head '(import %#import))
+        (for-each (cut collect-import-specs! <> imports-box) (cdr form)))
+       ((memq head '(include ##include))
+        (when (and (pair? (cdr form)) (string? (cadr form)))
+          (set-box! includes-box (cons (cadr form) (unbox includes-box)))))
+       ((memq head '(begin %#begin module))
+        (for-each (cut walk-top-form-deps! <> imports-box includes-box) (cdr form)))
+       ((eq? head 'cond-expand)
+        (for-each
+          (lambda (clause)
+            (when (pair? clause)
+              (for-each (cut walk-top-form-deps! <> imports-box includes-box) (cdr clause))))
+          (cdr form)))
+       (else (void))))))
+
+(def (read-file-static-deps (ctx : GxtestCasContext) (norm-path : :string))
+  (let (cached (with-deferred-mutex ctx.mx (hash-get ctx.deps-memo norm-path)))
+    (if cached
+      (values (car cached) (cdr cached))
+      (let ((imports-box  (box '()))
+            (includes-box (box '())))
+        (let (ok?
+              (with-catch
+               (lambda (_) #f)
+               (lambda ()
+                 (call-with-input-file norm-path
+                   (lambda (port)
+                     (let lp ()
+                       (let (form (read port))
+                         (unless (eof-object? form)
+                           (cond
+                            ((eq? form prelude:)
+                             (let (p (read port))
+                               (unless (eof-object? p)
+                                 (collect-import-specs! p imports-box))))
+                            ((memq form '(package: namespace:))
+                             (read port))
+                            (else
+                             (walk-top-form-deps! form imports-box includes-box)))
+                           (lp))))))
+                 #t)))
+          (let ((res (if ok?
+                       (cons (reverse (unbox imports-box))
+                             (reverse (unbox includes-box)))
+                       (cons #f #f))))
+            (with-deferred-mutex ctx.mx
+              (hash-put! ctx.deps-memo norm-path res))
+            (values (car res) (cdr res))))))))
+
+(def (resolve-import-path (ctx : GxtestCasContext) spec (cur-dir : :string))
+  => (Maybe :string)
+  (def (try-mod-in-dirs (rel : :string) (dirs : List))
+    (let lp ((ds dirs))
+      (if (null? ds)
+        #f
+        (let* ((d   (: (car ds) :string))
+               (ssi (path-expand (string-append rel ".ssi") d))
+               (ss  (path-expand (string-append rel ".ss") d)))
+          (cond
+           ((file-exists? ssi) (path-normalize ssi))
+           ((file-exists? ss)  (path-normalize ss))
+           (else (lp (cdr ds))))))))
+  (:- (cond
+       ((string? spec)
+        (let* ((raw (path-expand spec cur-dir))
+               (cand (cond
+                      ((file-exists? raw) raw)
+                      ((file-exists? (string-append raw ".ss")) (string-append raw ".ss"))
+                      ((file-exists? (string-append raw ".ssi")) (string-append raw ".ssi"))
+                      (else #f))))
+          (and cand (path-normalize cand))))
+       ((symbol? spec)
+        (let (s (symbol->string spec))
+          (cond
+           ((string-prefix? ":" s)
+            (let (rel (substring s 1 (string-length s)))
+              (try-mod-in-dirs rel ctx.search-dirs)))
+           ((or (string-prefix? "./" s) (string-prefix? "../" s))
+            (let* ((base (path-expand s cur-dir))
+                   (ssi  (string-append base ".ssi"))
+                   (ss   (string-append base ".ss")))
+              (cond
+               ((file-exists? ssi) (path-normalize ssi))
+               ((file-exists? ss)  (path-normalize ss))
+               ((file-exists? base) (path-normalize base))
+               (else #f))))
+           (else #f))))
+       (else #f))
+      (Maybe :string)))
+
+(def (is-syntax-phase-sibling? (entry : :string) (stem : :string))
+  => :boolean
+  (let (pfx (string-append stem "~"))
+    (:- (and (string-prefix? pfx entry)
+             (not (string-prefix? (string-append pfx "0.") entry))
+             (not (string-prefix? (string-append pfx "0~") entry))
+             (or (string-suffix? ".scm" entry)
+                 (string-suffix? ".o1" entry)))
+        :boolean)))
+
+(def (is-any-compiled-sibling? (entry : :string) (stem : :string))
+  => :boolean
+  (let (pfx (string-append stem "~"))
+    (:- (or (string=? entry (string-append stem ".ssi"))
+            (string=? entry (string-append stem ".ssib"))
+            (string=? entry (string-append stem ".ssxi"))
+            (string=? entry (string-append stem ".ssxi.ss"))
+            (string=? entry (string-append stem ".ssxi.ssb"))
+            (string=? entry (string-append stem ".scm"))
+            (and (string-prefix? pfx entry)
+                 (or (string-suffix? ".scm" entry)
+                     (string-suffix? ".o1" entry))))
+        :boolean)))
+
+(def (digest-ssi-siblings (store : CasStore) (ssi-path : :string) (runtime? : :boolean))
+  => List
+  (let* ((dir  (path-directory ssi-path))
+         (stem (path-strip-extension (path-strip-directory ssi-path)))
+         (files
+          (if (not runtime?)
+            (let* ((fixed (filter file-exists?
+                                  (map (lambda (ext) (path-expand (string-append stem ext) dir))
+                                       '(".ssi" ".ssib" ".ssxi" ".ssxi.ss" ".ssxi.ssb"))))
+                   (phi-files
+                    (if (and (file-exists? dir) (eq? (file-info-type (file-info dir #f)) 'directory))
+                      (filter-map
+                        (lambda (name)
+                          (and (is-syntax-phase-sibling? name stem)
+                               (path-expand name dir)))
+                        (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))
+                      '())))
+              (append fixed phi-files))
+            (if (and (file-exists? dir) (eq? (file-info-type (file-info dir #f)) 'directory))
+              (filter-map
+                (lambda (name)
+                  (and (is-any-compiled-sibling? name stem)
+                       (path-expand name dir)))
+                (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))
+              [ssi-path]))))
+    (let* ((sorted (list-sort string<? files))
+           (acc    '()))
+      (for-each
+        (lambda (f)
+          (let (d (cas-file-sha256-memo f store))
+            (when d
+              (set! acc (cons (cons (path-strip-directory f) d) acc)))))
+        sorted)
+      (reverse acc))))
+
+;; Memoized recursive Merkle digest over a module's static import/include DAG.
+;; When `runtime? = #f`: digests only interface + syntax-phase artifacts (Semantic Early Cutoff).
+;; When `runtime? = #t`: digests full compiled runtime artifacts (`~0.o1`, `.scm`, `.ssib`, `.ssxi.ssb`).
+(def (compute-module-closure-digest (ctx      : GxtestCasContext)
+                                    (path     : :string)
+                                    (runtime? : :boolean)
+                                    (stack    : List := '()))
+  => (Maybe :string)
+  (:- (let* ((norm (with-catch (lambda (_) path) (lambda () (path-normalize path))))
+             (memo (if runtime? ctx.runtime-memo ctx.iface-memo)))
+        (cond
+         ((member norm stack)
+          ;; Cycle breaker: reference path identity cleanly without infinite recursion.
+          (cas-sha256-hex-string (string-append "cycle:" (path-strip-directory norm))))
+         ((with-deferred-mutex ctx.mx (hash-get memo norm))
+          => (lambda (d) (: d :string)))
+         ((not (file-exists? norm))
+          #f)
+         (else
+          (let* ((ssi? (string-suffix? ".ssi" norm))
+                 (self-digs
+                  (if ssi?
+                    (digest-ssi-siblings ctx.store norm runtime?)
+                    (let (d (cas-file-sha256-memo norm ctx.store))
+                      (and d (list (cons (path-strip-directory norm) d)))))))
+            (if (not (pair? self-digs))
+              #f
+              (let-values (((imports includes) (read-file-static-deps ctx norm)))
+                (if (not imports)
+                  #f
+                  (let* ((cur-dir   (path-directory norm))
+                         (new-stack (cons norm stack))
+                         (dep-digs  '())
+                         (ok?       #t))
+                    (for-each
+                      (lambda (inc)
+                        (when ok?
+                          (let (inc-path (path-expand (: inc :string) cur-dir))
+                            (if (file-exists? inc-path)
+                              (let (d (compute-module-closure-digest ctx inc-path runtime? new-stack))
+                                (if d
+                                  (set! dep-digs (cons (cons (string-append "inc:" (: inc :string)) d) dep-digs))
+                                  (set! ok? #f)))
+                              (set! ok? #f)))))
+                      includes)
+                    (for-each
+                      (lambda (imp)
+                        (when ok?
+                          (let (resolved (resolve-import-path ctx imp cur-dir))
+                            (when resolved
+                              (let (d (compute-module-closure-digest ctx resolved runtime? new-stack))
+                                (if d
+                                  (set! dep-digs (cons (cons (object->string imp) d) dep-digs))
+                                  (set! ok? #f)))))))
+                      imports)
+                    (and ok?
+                         (let* ((sorted-deps (list-sort (lambda (a b) (string<? (: (car a) :string) (: (car b) :string)))
+                                                        dep-digs))
+                                (digest
+                                 (cas-sha256-hex-string
+                                  (call-with-output-string
+                                   (lambda (p)
+                                     (write (list (if runtime? 'gxtest-rt-dag 'gxtest-iface-dag)
+                                                  self-digs
+                                                  sorted-deps)
+                                            p))))))
+                           (with-deferred-mutex ctx.mx
+                             (hash-put! memo norm digest))
+                           digest))))))))))
+      (Maybe :string)))
+
+;;;----------------------------------------------------------------------------
+;;; Layer 1 (Pass-Only Test Receipt CAS) & Layer 2 (Test-Module Expansion CAS)
+
+(def (cas-gxtest-expand-key (ctx      : GxtestCasContext)
+                            (file     : :string)
+                            (features : List := '()))
+  => (Maybe :string)
+  (:- (and (file-exists? file)
+           (begin
+             (cas-check-source-no-conflict! file ctx.store)
+             (let (iface-dig (compute-module-closure-digest ctx file #f))
+               (and iface-dig
+                    (cas-sha256-hex-string
+                     (call-with-output-string
+                      (lambda (p)
+                        (write (list 'gerbil-gxtest-expand
+                                     ctx.tc.abi-key
+                                     ctx.tc-epoch
+                                     (path-strip-directory file)
+                                     iface-dig
+                                     (list-sort string<? (map symbol->string features)))
+                               p))))))))
+      (Maybe :string)))
+
+(def (cas-gxtest-pass-key (ctx       : GxtestCasContext)
+                          (file      : :string)
+                          (filter    :? :string := #f)
+                          (features  : List := '())
+                          (verbosity : :fixnum := 3)
+                          (global?   : :boolean := #f)
+                          (mode      : :symbol := 'serial))
+  => (Maybe :string)
+  (:- (and (file-exists? file)
+           (begin
+             (cas-check-source-no-conflict! file ctx.store)
+             (let (rt-dig (compute-module-closure-digest ctx file #t))
+               (and rt-dig
+                    (cas-sha256-hex-string
+                     (call-with-output-string
+                      (lambda (p)
+                        (write (list 'gerbil-gxtest-pass
+                                     mode
+                                     ctx.tc.abi-key
+                                     ctx.tc-epoch
+                                     (path-strip-directory file)
+                                     rt-dig
+                                     filter
+                                     (list-sort string<? (map symbol->string features))
+                                     verbosity
+                                     global?
+                                     ctx.ext-lib-digs
+                                     ctx.extra-in-digs
+                                     (cas-env-fingerprint))
+                               p))))))))
+      (Maybe :string)))
+
+(def (cas-gxtest-lookup-pass (ctx      : GxtestCasContext)
+                             (pass-key :? :string)
+                             (lease    :? CasLease := #f))
+  => (Maybe :u8vector)
+  (if (or (not pass-key) (cas-refresh-mode?))
+    (begin
+      (atomic-fxbox-fetch-add! +gxtest-pass-misses+ 1 'relaxed)
+      #f)
+    (let (found (cas-lookup-manifest ctx.store pass-key lease: lease))
+      (if (not (CasManifest? found))
+        (begin
+          (atomic-fxbox-fetch-add! +gxtest-pass-misses+ 1 'relaxed)
+          #f)
+        (using (m found :- CasManifest)
+          (:- (with-catch
+               (lambda (e)
+                 (when (or (CasDigestMismatchError? e) (CasMissingBlobError? e))
+                   (cas-evict-manifest! ctx.store m.action-key))
+                 (atomic-fxbox-fetch-add! +gxtest-pass-misses+ 1 'relaxed)
+                 #f)
+               (lambda ()
+                 (if (and (fx= (length m.outputs) 2)
+                          (string=? (: (vector-ref (car m.outputs) 0) :string) "verdict.pass")
+                          (string=? (: (vector-ref (cadr m.outputs) 0) :string) "output.bin"))
+                   (let ((_v  (cas-entry-bytes ctx.store (car m.outputs) verify?: #t))
+                         (out (cas-entry-bytes ctx.store (cadr m.outputs) verify?: #t)))
+                     (atomic-fxbox-fetch-add! +gxtest-pass-hits+ 1 'relaxed)
+                     out)
+                   (begin
+                     (cas-evict-manifest! ctx.store m.action-key)
+                     (atomic-fxbox-fetch-add! +gxtest-pass-misses+ 1 'relaxed)
+                     #f))))
+              (Maybe :u8vector)))))))
+
+(def (cas-gxtest-publish-pass! (ctx       : GxtestCasContext)
+                               (pre-key   :? :string)
+                               (post-key  :? :string)
+                               (file      : :string)
+                               (output-bv : :u8vector)
+                               (lease     :? CasLease := #f))
+  => :boolean
+  (if (and pre-key post-key (string=? pre-key post-key))
+    (:- (with-catch
+         (lambda (_) #f)
+         (lambda ()
+           (let (verdict-bv (string->utf8
+                             (call-with-output-string
+                              (lambda (p)
+                                (write (list 'gerbil-gxtest-verdict 'pass (path-strip-directory file)) p)
+                                (newline p)))))
+             (cas-publish-manifest! ctx.store pre-key
+                                    [(cons "verdict.pass" verdict-bv)
+                                     (cons "output.bin" output-bv)]
+                                    meta: [kind: 'gxtest-pass file: (path-strip-directory file)]
+                                    lease: lease
+                                    detect-drift?: (cas-refresh-mode?))
+             #t)))
+        :boolean)
+    #f))
+
+(def (cas-gxtest-lookup-expand (ctx        : GxtestCasContext)
+                               (expand-key :? :string)
+                               (lease      :? CasLease := #f))
+  => (Maybe :vector)
+  (if (or (not expand-key) (cas-refresh-mode?))
+    (begin
+      (atomic-fxbox-fetch-add! +gxtest-expand-misses+ 1 'relaxed)
+      #f)
+    (let (found (cas-lookup-manifest ctx.store expand-key lease: lease))
+      (if (not (CasManifest? found))
+        (begin
+          (atomic-fxbox-fetch-add! +gxtest-expand-misses+ 1 'relaxed)
+          #f)
+        (using (m found :- CasManifest)
+          (:- (with-catch
+               (lambda (e)
+                 (when (or (CasDigestMismatchError? e) (CasMissingBlobError? e))
+                   (cas-evict-manifest! ctx.store m.action-key))
+                 (atomic-fxbox-fetch-add! +gxtest-expand-misses+ 1 'relaxed)
+                 #f)
+               (lambda ()
+                 (if (and (fx= (length m.outputs) 1)
+                          (string=? (: (vector-ref (car m.outputs) 0) :string) "expand.sexp"))
+                   (let* ((bv (cas-entry-bytes ctx.store (car m.outputs) verify?: #t))
+                          (d  (call-with-input-string (utf8->string bv) read)))
+                     (match d
+                       (['gerbil-gxtest-expand-body body init-sym finish-sym (? list? suites)]
+                        (atomic-fxbox-fetch-add! +gxtest-expand-hits+ 1 'relaxed)
+                        (vector body init-sym finish-sym suites))
+                       (else
+                        (cas-evict-manifest! ctx.store m.action-key)
+                        (atomic-fxbox-fetch-add! +gxtest-expand-misses+ 1 'relaxed)
+                        #f)))
+                   (begin
+                     (cas-evict-manifest! ctx.store m.action-key)
+                     (atomic-fxbox-fetch-add! +gxtest-expand-misses+ 1 'relaxed)
+                     #f))))
+              (Maybe :vector)))))))
+
+;; Strip Gambit source wrappers and rewrite runtime `(__eval-import '(#<import-set ...>))`
+;; into pure serializable `(begin (import-module '<id> #f #t) ...)` calls so cached
+;; test-module expansions execute live runtime `.o1` loads on every run (Semantic Early Cutoff).
+(def (cas-gxtest-form-serializable? x)
+  => :boolean
+  (:- (cond
+       ((or (null? x) (boolean? x) (number? x) (char? x) (string? x)
+            (symbol? x) (keyword? x) (u8vector? x) (eq? x #!void))
+        #t)
+       ((pair? x)
+        (and (cas-gxtest-form-serializable? (car x))
+             (cas-gxtest-form-serializable? (cdr x))))
+       ((vector? x)
+        (let (n (vector-length x))
+          (let lp ((i 0 :- :fixnum))
+            (or (fx= i n)
+                (and (cas-gxtest-form-serializable? (vector-ref x i))
+                     (lp (fx1+ i)))))))
+       (else #f))
+      :boolean))
+
+(def (cas-gxtest-rewrite-expanded-form form)
+  (let (ok-box (box #t))
+    (def (unwrap x)
+      (if (##source? x) (unwrap (##source-code x)) x))
+    (def (rewrite x)
+      (if (not (unbox ok-box))
+        #f
+        (let (u (unwrap x))
+          (cond
+           ((pair? u)
+            (let ((h (unwrap (car u)))
+                  (t (unwrap (cdr u))))
+              (cond
+               ((and (eq? h '__eval-import)
+                     (pair? t)
+                     (null? (unwrap (cdr t))))
+                (let (arg (unwrap (car t)))
+                  (if (and (pair? arg) (eq? (unwrap (car arg)) 'quote)
+                           (pair? (unwrap (cdr arg))))
+                    (let ((imps (unwrap (car (unwrap (cdr arg)))))
+                          (calls '()))
+                      (if (list? imps)
+                        (begin
+                          (for-each
+                            (lambda (iset)
+                              (cond
+                               ((import-set? iset)
+                                (let ((src (import-set-source iset))
+                                      (phi (import-set-phi iset)))
+                                  (when (fx= phi 0)
+                                    (let (mid (and (module-context? src)
+                                                   (expander-context-id src)))
+                                      (cond
+                                       ((symbol? mid)
+                                        (set! calls
+                                          (cons (list 'import-module
+                                                      (list 'quote (string->symbol (string-append ":" (symbol->string mid))))
+                                                      #f #t)
+                                                calls)))
+                                       (else (set-box! ok-box #f)))))))
+                               (else (set-box! ok-box #f))))
+                            imps)
+                          (if (null? calls)
+                            '(begin)
+                            (cons 'begin (reverse calls))))
+                        (begin (set-box! ok-box #f) #f)))
+                    (begin (set-box! ok-box #f) #f))))
+               (else
+                (cons (rewrite (car u)) (rewrite (cdr u)))))))
+           ((vector? u)
+            (let* ((n (vector-length u))
+                   (v (make-vector n)))
+              (let lp ((i 0 :- :fixnum))
+                (when (and (fx< i n) (unbox ok-box))
+                  (vector-set! v i (rewrite (vector-ref u i)))
+                  (lp (fx1+ i))))
+              v))
+           ((or (null? u) (boolean? u) (number? u) (char? u) (string? u)
+                (symbol? u) (keyword? u) (u8vector? u) (eq? u #!void))
+            u)
+           (else
+            (set-box! ok-box #f)
+            #f)))))
+    (let* ((body (if (and (pair? form) (eq? (car form) __noexpand:)) (cdr form) form))
+           (rew  (rewrite body)))
+      (and (unbox ok-box)
+           (cas-gxtest-form-serializable? rew)
+           rew))))
+
+(def (cas-gxtest-publish-expand! (ctx        : GxtestCasContext)
+                                 (expand-key :? :string)
+                                 (file       : :string)
+                                 body
+                                 init-sym
+                                 finish-sym
+                                 (suite-alist : List)
+                                 (lease       :? CasLease := #f))
+  => :boolean
+  (if (not expand-key)
+    #f
+    (:- (with-catch
+         (lambda (_) #f)
+         (lambda ()
+           (let* ((datum (list 'gerbil-gxtest-expand-body body init-sym finish-sym suite-alist))
+                  (text  (call-with-output-string
+                          (lambda (p) (write datum p) (newline p))))
+                  ;; Verify round-trip readability before publishing to shared CAS!
+                  (_rt   (call-with-input-string text read))
+                  (bv    (string->utf8 text)))
+             (cas-publish-manifest! ctx.store expand-key
+                                    [(cons "expand.sexp" bv)]
+                                    meta: [kind: 'gxtest-expand file: (path-strip-directory file)]
+                                    lease: lease
+                                    detect-drift?: (cas-refresh-mode?))
+             #t)))
+        :boolean)))

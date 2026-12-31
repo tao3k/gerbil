@@ -20,13 +20,23 @@
     path))
 
 (def (run-cli (directory : :string) (args : List)
-              (collect : :procedure := read-all-as-string))
+              (collect : :procedure := read-all-as-string)
+              env: (extra-env : List := '("GERBIL_CAS=0")))
   (def status #f)
+  (def base-env
+    (let (override-keys (map (lambda (kv)
+                               (let (eq (string-index kv #\=))
+                                 (if eq (substring kv 0 eq) kv)))
+                             extra-env))
+      (append extra-env
+              (map (lambda (e) (string-append (car e) "=" (cdr e)))
+                   (filter (lambda (e) (not (member (car e) override-keys)))
+                           (get-environment-variables))))))
   (def output
     (invoke (path-expand "~~bin/gxi")
             ["-e" (object->string `(import ,tool-source))
              "-e" (object->string `(main ,@args))]
-            directory: directory coprocess: collect
+            directory: directory environment: base-env coprocess: collect
             stdout-redirection: #t stderr-redirection: #t
             check-status: (lambda (value _) (set! status value))))
   (values status output))
@@ -291,4 +301,151 @@
             (lambda (value)
               (let-values (((status _) (run-cli directory ["--parallel" value])))
                 (check (zero? status) => #f)))
-            '("0" "-1" "1.5" "nope")))))))
+            '("0" "-1" "1.5" "nope")))))
+
+    (test-case "CAS pass-only receipt caching skips unchanged tests in serial and parallel modes"
+      (call-with-temporary-directory "gxtest-cas-pass-"
+        (lambda (directory)
+          (def cas-dir (path-expand "cas-store" directory))
+          (def run-log (path-expand "executions.log" directory))
+          (write-fixture directory "cached-test.ss"
+            `((import :std/test :std/misc/ports)
+              (export cached-test)
+              (def cached-test
+                (test-suite "cas-pass"
+                  (test-case "records execution"
+                    (call-with-output-file [path: ,run-log append: #t create: 'maybe]
+                      (lambda (p) (display "ran" p) (newline p)))
+                    (check (+ 20 22) => 42))))))
+          (def cas-env [(string-append "GERBIL_CAS=1")
+                        (string-append "GERBIL_CAS_DIR=" cas-dir)
+                        "GERBIL_CAS_RECEIPT=1"])
+          ;; 1. Cold serial run populates Layer 1 pass receipt & Layer 2 expansion cache
+          (let-values (((st1 out1) (run-cli directory ["-v" "5" "cached-test.ss"] env: cas-env)))
+            (check st1 => 0)
+            (check (rx-match? (compile-rx "CASE-OK records execution") out1) => #t)
+            (check (length (call-with-input-file run-log read-all-as-lines)) => 1))
+          ;; 2. Warm serial run hits CAS pass receipt without re-executing test body!
+          (let-values (((st2 out2) (run-cli directory ["-v" "5" "cached-test.ss"] env: cas-env)))
+            (check st2 => 0)
+            (check (rx-match? (compile-rx "CASE-OK records execution") out2) => #t)
+            (check (rx-match? (compile-rx "pass=1h/0m") out2) => #t)
+            (check (length (call-with-input-file run-log read-all-as-lines)) => 1))
+          ;; 3. Warm parallel run populates isolated receipt on first call, then hits on second!
+          (let-values (((st3 out3) (run-cli directory ["--parallel" "2" "-v" "5" "cached-test.ss"] env: cas-env)))
+            (check st3 => 0)
+            (check (rx-match? (compile-rx "\\[cached-test.ss\\] .*CASE-OK records execution") out3) => #t)
+            (check (length (call-with-input-file run-log read-all-as-lines)) => 2))
+          (let-values (((st4 out4) (run-cli directory ["--parallel" "2" "-v" "5" "cached-test.ss"] env: cas-env)))
+            (check st4 => 0)
+            (check (rx-match? (compile-rx "\\[cached-test.ss\\] .*CASE-OK records execution") out4) => #t)
+            (check (rx-match? (compile-rx "pass=1h/0m") out4) => #t)
+            (check (length (call-with-input-file run-log read-all-as-lines)) => 2)))))
+
+    (test-case "CAS never caches failing tests and invalidates on dependency or native lib edits"
+      (call-with-temporary-directory "gxtest-cas-inval-"
+        (lambda (directory)
+          (def cas-dir (path-expand "cas-store" directory))
+          (def ext-dir (path-expand "ext-lib" directory))
+          (def fake-lib (path-expand (cond-expand (darwin "libprobe.dylib") (else "libprobe.so")) ext-dir))
+          (def lib-env-key (cond-expand (darwin "DYLD_FALLBACK_LIBRARY_PATH") (else "LD_LIBRARY_PATH")))
+          (def run-log (path-expand "dep-runs.log" directory))
+          (create-directory* ext-dir)
+          (write-file-string fake-lib "native-abi-rev-1")
+          (write-fixture directory "helper.ss"
+            '((export helper-val)
+              (def (helper-val) 100)))
+          (write-fixture directory "dep-test.ss"
+            `((import :std/test :std/misc/ports "./helper")
+              (export dep-test)
+              (def dep-test
+                (test-suite "dep-inval"
+                  (test-case "checks helper"
+                    (call-with-output-file [path: ,run-log append: #t create: 'maybe]
+                      (lambda (p) (display (helper-val) p) (newline p)))
+                    (check (> (helper-val) 0) => #t))))))
+          (write-fixture directory "fail-test.ss"
+            '((import :std/test)
+              (export fail-test)
+              (def fail-test
+                (test-suite "always-fail"
+                  (test-case "fails" (check 1 => 2))))))
+          (def cas-env ["GERBIL_CAS=1"
+                        (string-append "GERBIL_CAS_DIR=" cas-dir)
+                        (string-append lib-env-key "=" ext-dir)
+                        "GERBIL_CAS_RECEIPT=1"])
+          ;; 1. Failing test is never cached
+          (let-values (((sf1 _) (run-cli directory ["-v" "0" "fail-test.ss"] env: cas-env)))
+            (check sf1 => (* 42 256)))
+          (let-values (((sf2 _) (run-cli directory ["-v" "0" "fail-test.ss"] env: cas-env)))
+            (check sf2 => (* 42 256)))
+          ;; 2. Passing dep-test runs once, then hits warm CAS
+          (let-values (((st1 _) (run-cli directory ["-v" "0" "dep-test.ss"] env: cas-env)))
+            (check st1 => 0)
+            (check (call-with-input-file run-log read-all-as-lines) => '("100")))
+          (let-values (((st2 out2) (run-cli directory ["-v" "0" "dep-test.ss"] env: cas-env)))
+            (check st2 => 0)
+            (check (rx-match? (compile-rx "pass=1h/0m") out2) => #t)
+            (check (call-with-input-file run-log read-all-as-lines) => '("100")))
+          ;; 3. Editing imported `./helper.ss` invalidates pass receipt & re-runs live!
+          (write-fixture directory "helper.ss"
+            '((export helper-val)
+              (def (helper-val) 200)))
+          (let-values (((st3 _) (run-cli directory ["-v" "0" "dep-test.ss"] env: cas-env)))
+            (check st3 => 0)
+            (check (call-with-input-file run-log read-all-as-lines) => '("100" "200")))
+          ;; 4. Editing external `.dylib`/`.so` in DYLD_FALLBACK_LIBRARY_PATH / LD_LIBRARY_PATH invalidates!
+          (write-file-string fake-lib "native-abi-rev-2-updated")
+          (let-values (((st4 _) (run-cli directory ["-v" "0" "dep-test.ss"] env: cas-env)))
+            (check st4 => 0)
+            (check (call-with-input-file run-log read-all-as-lines) => '("100" "200" "200"))))))
+
+    (test-case "CAS expansion early-cutoff skips macro expansion on runtime-only .o1 edit"
+      (call-with-temporary-directory "gxtest-cas-expand-"
+        (lambda (directory)
+          (def cas-dir (path-expand "cas-store" directory))
+          (def lib-dir (path-expand "lib" directory))
+          (def src-dir (path-expand "src" directory))
+          (def out-log (path-expand "vals.log" directory))
+          (create-directory* lib-dir)
+          (create-directory* src-dir)
+          (write-file-string (path-expand "gerbil.pkg" src-dir) "(package: gxtestcas)\n")
+          (write-fixture src-dir "svc.ss"
+            '((export compute-answer)
+              (def (compute-answer x)
+                (let lp ((i 0) (acc x))
+                  (if (fx= i 10) acc (lp (fx1+ i) (fx1+ acc)))))))
+          (invoke (path-expand "~~bin/gxc") ["-O" "-d" lib-dir (path-expand "svc.ss" src-dir)]
+                  directory: src-dir coprocess: void)
+          (write-fixture directory "svc-test.ss"
+            `((import :std/test :std/misc/ports :gxtestcas/svc)
+              (export svc-test)
+              (def svc-test
+                (test-suite "svc"
+                  (test-case "calls compiled module"
+                    (let (v (compute-answer 32))
+                      (call-with-output-file [path: ,out-log append: #t create: 'maybe]
+                        (lambda (p) (display v p) (newline p)))
+                      (check (> v 40) => #t)))))))
+          (def cas-env ["GERBIL_CAS=1"
+                        (string-append "GERBIL_CAS_DIR=" cas-dir)
+                        (string-append "GERBIL_LOADPATH=" lib-dir)
+                        "GERBIL_CAS_RECEIPT=1"])
+          ;; 1. Cold run populates both Layer 1 pass receipt and Layer 2 expansion cache
+          (let-values (((st1 _) (run-cli directory ["-v" "0" "svc-test.ss"] env: cas-env)))
+            (check st1 => 0)
+            (check (call-with-input-file out-log read-all-as-lines) => '("42")))
+          ;; 2. Implementation-only edit to :gxtestcas/svc (same export signature, new ~0.o1!)
+          (write-fixture src-dir "svc.ss"
+            '((export compute-answer)
+              (def (compute-answer x)
+                (let lp ((i 0) (acc x))
+                  (if (fx= i 100) acc (lp (fx1+ i) (fx1+ acc)))))))
+          (invoke (path-expand "~~bin/gxc") ["-O" "-d" lib-dir (path-expand "svc.ss" src-dir)]
+                  directory: src-dir coprocess: void)
+          ;; 3. Pass CAS MUST miss & execute live against new ~0.o1 (logging 132),
+          ;;    while Layer 2 Expansion CAS MUST hit (expand=1h/0m)!
+          (let-values (((st2 out2) (run-cli directory ["-v" "0" "svc-test.ss"] env: cas-env)))
+            (check st2 => 0)
+            (check (call-with-input-file out-log read-all-as-lines) => '("42" "132"))
+            (check (rx-match? (compile-rx "pass=0h/1m expand=1h/0m") out2) => #t)))))))
