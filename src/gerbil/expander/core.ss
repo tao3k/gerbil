@@ -137,7 +137,10 @@ namespace: gx
                      (current-expander-path (&deferred-type-box-path box))
                      (current-ssi-deferred-syntax #f)
                      (current-ssi-deferred-types #f))
-        (for-each load-module mods)
+        ;; Compiled ~types sections originate from (%#begin-syntax (load-module ...)),
+        ;; so they must execute one phase above the bindings they describe.
+        (parameterize ((current-expander-phi (fx1+ (&deferred-type-box-phi box))))
+          (for-each load-module mods))
         (binder pending)))))
 
 ;; The target of the code that this expander compiles: by default, its own target, so

@@ -9,7 +9,7 @@
         (only-in :gerbil/compiler/driver gambit-c-compiler))
 (export gxc-test module-options-test procedure-specializer-test traversal-warning-test budget-warning-test
         compilation-target-test constructor-signature-test constructor-initialization-test warning-pragma-test
-        make-test test-setup! test-cleanup!)
+        deferred-phase-types-test make-test test-setup! test-cleanup!)
 
 (extern namespace: #f this-source-file)
 (extern namespace: gxc gambuild-c-compiler)
@@ -1229,6 +1229,120 @@ END
         (let (bin (string-append (path-strip-extension program-source-file) ".opt-static-bin"))
           (check (compile-exe program-source-file bin "-static" "-full-program-optimization") => 0)
           (check (execute bin) => (string-append "hello " (gerbil-system-version-string))))))))
+
+(def deferred-phase-types-test
+  (test-suite "deferred .ssi ~types phase loading"
+    (def (run-gxi! dir expr)
+      (let* ((path (string-append "GERBIL_LOADPATH=" dir ":" (getenv "GERBIL_LOADPATH" "")))
+             (child (open-input-process
+                     [path: "env" arguments: [path "gxi" "-e" expr]
+                      stderr-redirection: #t]))
+             (out (read-line child #f)))
+        (unwind-protect
+          (begin
+            (check (zero? (process-status child)) => #t)
+            (if (string? out) out ""))
+          (close-port child))))
+
+    (test-case "phase-1 begin-syntax defclass ~1~types loads at phi+1"
+      (call-with-test-compiler "deferred-phi1-types"
+        (lambda (dir write-source! compile!)
+          (write-source! "provider.ss"
+            '((export #t (for-syntax #t))
+              (begin-syntax
+                (defclass phase1-box (key default))
+                (def (phase1-box-read (b : phase1-box))
+                  (using (b :- phase1-box)
+                    b.key)))
+              (defrules def-phase1-box ()
+                ((_ id k d)
+                 (defsyntax id
+                   (make-phase1-box key: k default: d))))))
+          (write-source! "consumer.ss"
+            '((import :test/provider)
+              (export #t)
+              (def-phase1-box my-box 'hello 42)
+              (defsyntax (read-my-box stx)
+                (let (b (syntax-local-value #'my-box))
+                  (datum->syntax (stx-car stx) (list 'quote (phase1-box-read b)))))
+              (def (answer)
+                (read-my-box))))
+          (compile! "provider.ss" #t "-O")
+          (check (file-exists? (path-expand "test/provider~1~types.o1" dir)) => #t)
+          (check
+           (run-gxi! dir
+             "(import :gerbil/expander)
+              (let* ((ctx (import-module ':test/provider))
+                     (mk (core-resolve-identifier 'make-phase1-box 1 ctx)))
+                (write (list (deferred-type-box? (&binding-raw-properties mk))
+                             (pair? (binding-properties mk)))))")
+           => "(#t #t)")
+          (compile! "consumer.ss" #t "-O")
+          (check
+           (run-gxi! dir
+             "(import :test/consumer :gerbil/expander)
+              (let* ((ctx (import-module ':test/provider))
+                     (mk (core-resolve-identifier 'make-phase1-box 1 ctx))
+                     (pred (core-resolve-identifier 'phase1-box? 1 ctx))
+                     (acc (core-resolve-identifier 'phase1-box-key 1 ctx))
+                     (fn (core-resolve-identifier 'phase1-box-read 1 ctx)))
+                (write (list (answer)
+                             (pair? (binding-properties mk))
+                             (not (not (runtime-binding-type pred)))
+                             (not (not (runtime-binding-type acc)))
+                             (not (not (runtime-binding-type fn))))))")
+           => "(hello #t #t #t #t)"))))
+
+    (test-case "phase-2 nested begin-syntax defclass ~2~types loads at phi+1"
+      (call-with-test-compiler "deferred-phi2-types"
+        (lambda (dir write-source! compile!)
+          (write-source! "provider2.ss"
+            '((export #t (for-syntax #t))
+              (begin-syntax
+                (def phase1-sentinel 1)
+                (begin-syntax
+                  (defclass phase2-tag (name))
+                  (def (phase2-tag-label (t : phase2-tag))
+                    (using (t :- phase2-tag)
+                      t.name))))))
+          (compile! "provider2.ss" #t "-O")
+          (check (file-exists? (path-expand "test/provider2~2~types.o1" dir)) => #t)
+          (check
+           (run-gxi! dir
+             "(import :gerbil/expander)
+              (let* ((ctx (import-module ':test/provider2))
+                     (mk (core-resolve-identifier 'make-phase2-tag 2 ctx))
+                     (pred (core-resolve-identifier 'phase2-tag? 2 ctx))
+                     (fn (core-resolve-identifier 'phase2-tag-label 2 ctx)))
+                (write (list (deferred-type-box? (&binding-raw-properties mk))
+                             (pair? (binding-properties mk))
+                             (not (not (runtime-binding-type pred)))
+                             (not (not (runtime-binding-type fn))))))")
+           => "(#t #t #t #t)"))))
+
+    (test-case "phase-0 defclass ~0~types loads lazily at phi=1"
+      (call-with-test-compiler "deferred-phi0-types"
+        (lambda (dir write-source! compile!)
+          (write-source! "provider0.ss"
+            '((export #t)
+              (defclass phase0-box (x))
+              (def (phase0-box-get (b : phase0-box))
+                (using (b :- phase0-box)
+                  b.x))))
+          (compile! "provider0.ss" #t "-O")
+          (check (file-exists? (path-expand "test/provider0~0~types.o1" dir)) => #t)
+          (check
+           (run-gxi! dir
+             "(import :gerbil/expander)
+              (let* ((ctx (import-module ':test/provider0))
+                     (mk (core-resolve-identifier 'make-phase0-box 0 ctx))
+                     (pred (core-resolve-identifier 'phase0-box? 0 ctx))
+                     (fn (core-resolve-identifier 'phase0-box-get 0 ctx)))
+                (write (list (deferred-type-box? (&binding-raw-properties mk))
+                             (pair? (binding-properties mk))
+                             (not (not (runtime-binding-type pred)))
+                             (not (not (runtime-binding-type fn))))))")
+           => "(#t #t #t #t)"))))))
 
 (def make-test
   (test-suite "executable compilation with make"

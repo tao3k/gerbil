@@ -450,7 +450,10 @@ namespace: gx
         (set! (&deferred-type-box-saved-props box) saved-props)))
      (else
       (when (and mods (not (null? mods)))
-        (for-each load-module (reverse mods)))
+        (parameterize ((current-expander-phi (fx1+ (current-expander-phi)))
+                       (current-ssi-deferred-syntax #f)
+                       (current-ssi-deferred-types #f))
+          (for-each load-module (reverse mods))))
       (unless (null? pending)
         (core-bind-pending-types! pending))))))
 
