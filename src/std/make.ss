@@ -1337,7 +1337,20 @@ TODO:
          (if native?
            (raise-compile-error "native compiler process failed" srcpath status log)
            (error "source compiler process failed" srcpath status log)))
-       (unless native? (call-with-input-file result-file read)))
+       (unless native?
+         (with-catch
+           (lambda (exn)
+             (let (preview
+                   (with-catch
+                     (lambda (_) "<unreadable>")
+                     (lambda ()
+                       (call-with-input-file result-file
+                         (lambda (p)
+                           (let* ((buf (make-string 512))
+                                  (n (read-substring buf 0 512 p)))
+                             (substring buf 0 n)))))))
+               (error "failed to read worker result" srcpath result-file preview exn)))
+           (lambda () (call-with-input-file result-file read)))))
      (finally
       (with-lock state.mx (lambda () (hash-remove! state.active process)))
       (close-port process)))))

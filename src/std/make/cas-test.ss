@@ -1128,7 +1128,21 @@
                          (setenv "GAMBIT_MIR_OPT" "1")
                          (cas-reset-toolchain-cache!)
                          (let (abi3 (CasToolchain-abi-key (cas-current-toolchain)))
-                           (check (not (string=? abi1 abi3)) => #t))))
+                           (check (not (string=? abi1 abi3)) => #t))
+                         ;; GAMBIT_NATIVE_OBJ toggles direct native .o emission and must isolate abi-key
+                         (let (saved-no (getenv "GAMBIT_NATIVE_OBJ" #f))
+                           (unwind-protect
+                             (begin
+                               (setenv "GAMBIT_NATIVE_OBJ" "0")
+                               (cas-reset-toolchain-cache!)
+                               (let (abi-no0 (CasToolchain-abi-key (cas-current-toolchain)))
+                                 (setenv "GAMBIT_NATIVE_OBJ" "1")
+                                 (cas-reset-toolchain-cache!)
+                                 (let (abi-no1 (CasToolchain-abi-key (cas-current-toolchain)))
+                                   (check (not (string=? abi-no0 abi-no1)) => #t))))
+                             (if saved-no
+                               (setenv "GAMBIT_NATIVE_OBJ" saved-no)
+                               (setenv "GAMBIT_NATIVE_OBJ"))))))
                      (begin
                        (if saved-dm (setenv "GAMBIT_DIRECT_MIR" saved-dm) (setenv "GAMBIT_DIRECT_MIR"))
                        (if saved-lm (setenv "GAMBIT_LIBMIR" saved-lm) (setenv "GAMBIT_LIBMIR"))

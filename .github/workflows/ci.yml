@@ -13,6 +13,7 @@ jobs:
     env:
       GERBIL_CI_PREFIX: /opt/gerbil
       GERBIL_CAS: "on"
+      GAMBIT_NATIVE_OBJ: "1"
     strategy:
       fail-fast: false  # if one fails, do not cancel the other
       matrix:
@@ -71,7 +72,7 @@ jobs:
             echo "PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:$(brew --prefix zlib)/lib/pkgconfig"
           } >> "$GITHUB_ENV"
       - name: Configure Gerbil
-        run: ./configure --prefix="$GERBIL_CI_PREFIX" ${{ matrix.gambit-version }} ${{ matrix.shared-mode }} ${{ matrix.aot-tools }}
+        run: ./configure --prefix="$GERBIL_CI_PREFIX" --disable-c-entries ${{ matrix.gambit-version }} ${{ matrix.shared-mode }} ${{ matrix.aot-tools }}
       - name: Create Gerbil version file
         run: |
           echo "(def (gerbil-version-string) \"git-$(git rev-parse --short=8 HEAD)\")" > src/gerbil/runtime/version.ss
