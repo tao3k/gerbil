@@ -1363,6 +1363,65 @@ END
        (finally (set-load-path! saved-lp)))
       directory)))
 
+(def (test-source-loader-stub)
+  (call-with-temporary-directory "gerbil-loader-stub-"
+    (lambda (directory)
+      (def srcdir (path-expand "src" directory))
+      (def libdir (path-expand "lib" directory))
+      (def bindir (path-expand "bin" directory))
+      (def prefix "loader-stub-test")
+      (create-directory* srcdir)
+      (write-file-string (path-expand "gerbil.pkg" srcdir)
+        (string-append "(package: " prefix ")\n"))
+      (write-file-string (path-expand "base.ss" srcdir)
+        "(export base-val)\n(def (base-val) 40)\n")
+      (write-file-string (path-expand "top.ss" srcdir)
+        "(import ./base)\n(export top-val)\n(def (top-val) (fx+ (base-val) 2))\n")
+      (let* ((base-scm (path-expand (string-append prefix "/base.scm") libdir))
+             (base-o1  (path-expand (string-append prefix "/base.o1") libdir))
+             (base-r0  (path-expand (string-append prefix "/base~0.o1") libdir))
+             (top-scm  (path-expand (string-append prefix "/top.scm") libdir))
+             (top-o1   (path-expand (string-append prefix "/top.o1") libdir))
+             (top-r0   (path-expand (string-append prefix "/top~0.o1") libdir)))
+        ;; 1. Fresh build emits source loader `.scm` and native `~0.o1`, never loader `.o1`.
+        (with-output-to-string
+          (lambda ()
+            (make '("base" "top") srcdir: srcdir libdir: libdir bindir: bindir parallelize: 2)))
+        (check (file-exists? base-scm) => #t)
+        (check (file-exists? base-r0) => #t)
+        (check (file-exists? base-o1) => #f)
+        (check (file-exists? top-scm) => #t)
+        (check (file-exists? top-r0) => #t)
+        (check (file-exists? top-o1) => #f)
+        ;; 2. Stale pre-existing loader `.o1` is purged on recompile so it cannot shadow `.scm`.
+        (write-file-string top-o1 "stale-object")
+        (check (file-exists? top-o1) => #t)
+        (with-output-to-string
+          (lambda ()
+            (make '("base" "top") srcdir: srcdir libdir: libdir bindir: bindir parallelize: 2 force: #t)))
+        (check (file-exists? top-o1) => #f)
+        (check (file-exists? top-scm) => #t)
+        ;; 3. Fresh gxi loads source loader `.scm` -> native `~0.o1` cleanly.
+        (let* ((p (open-process
+                   [path: (path-expand "~~bin/gxi")
+                    stderr-redirection: #t
+                    environment: (cons (string-append "GERBIL_LOADPATH=" libdir)
+                                       (map (lambda (kv) (string-append (car kv) "=" (cdr kv)))
+                                            (filter (lambda (kv) (not (equal? (car kv) "GERBIL_LOADPATH")))
+                                                    (get-environment-variables))))
+                    arguments: ["-e" (string-append "(import :" prefix "/top)")
+                                "-e" "(displayln (top-val))"]]))
+               (out (read-line p))
+               (st (process-status p)))
+          (close-port p)
+          (check st => 0)
+          (check out => "42"))
+        ;; 4. make-clean removes source loader `.scm` alongside `.ssi` and `~0.o1`.
+        (make-clean '("base" "top") srcdir: srcdir libdir: libdir bindir: bindir)
+        (check (file-exists? base-scm) => #f)
+        (check (file-exists? top-scm) => #f)
+        (check (file-exists? top-r0) => #f)))))
+
 (def make-test
   (test-suite "test :std/make"
     (test-case "defbuild-script needs no source import from its caller"
@@ -1467,4 +1526,6 @@ END
     (test-case "persistent gsc pool passes module-ref and linker-name via options:"
       (test-gsc-pool-compile-file))
     (test-case "syntactic dependency discovery purity, soundness, and .ssi certification"
-      (test-syntactic-dependency-purity))))
+      (test-syntactic-dependency-purity))
+    (test-case "source-evaluated module loader stubs skip native .o1 and purge stale objects"
+      (test-source-loader-stub))))
