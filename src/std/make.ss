@@ -1806,17 +1806,21 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                                                (vector-ref cached 1)
                                                (vector-ref cached 2))))
                ((and source? (not in-memory?) (null? inputs)
-                     (parameterize ((current-compilation-target (settings-target config)))
-                       (try-fast-module-build-dependencies file 'gerbil/base)))
-                => (lambda (deps)
-                     (hash-put! modules file deps)
-                     (when cas-ops
-                       ((vector-ref cas-ops 8)
-                        file srcdir-abs libdir-abs (settings-prefix config) search-paths
-                        (ModuleDependencies-id deps)
-                        (ModuleDependencies-imports deps)
-                        (ModuleDependencies-files deps)
-                        #t))))
+                     (let ((pure-box (box #t)))
+                       (alet (deps (parameterize ((current-compilation-target (settings-target config)))
+                                     (try-fast-module-build-dependencies file 'gerbil/base pure-box)))
+                         (cons deps (unbox pure-box)))))
+                => (lambda (entry)
+                     (let ((deps (car entry))
+                           (pure-core? (cdr entry)))
+                       (hash-put! modules file deps)
+                       (when cas-ops
+                         ((vector-ref cas-ops 8)
+                          file srcdir-abs libdir-abs (settings-prefix config) search-paths
+                          (ModuleDependencies-id deps)
+                          (ModuleDependencies-imports deps)
+                          (ModuleDependencies-files deps)
+                          pure-core?)))))
                ((and source? policy)
                 (collect! file))
                (else

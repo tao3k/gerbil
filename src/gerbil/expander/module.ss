@@ -360,8 +360,42 @@ namespace: gx
                   body))
                (ctx
                 (make-module-context id prelude ns path))
+               (ssi? (equal? (path-extension path) ".ssi"))
+               (sbox (and ssi? (make-deferred-syntax-box [] [] #f)))
+               (tbox (and ssi? (box [])))
+               (_ (when sbox (hash-put! __deferred-module-syntax ctx sbox)))
                (body
-                (core-expand-module-begin body ctx (current-expander-postpone-bodies?))))
+                (if ssi?
+                  (parameterize ((current-ssi-deferred-syntax sbox)
+                                 (current-ssi-deferred-types tbox))
+                    (core-expand-module-begin body ctx (current-expander-postpone-bodies?)))
+                  (core-expand-module-begin body ctx (current-expander-postpone-bodies?)))))
+          (when sbox
+            (if (or (&deferred-syntax-box-loaded? sbox)
+                    (null? (&deferred-syntax-box-mods sbox)))
+              (hash-remove! __deferred-module-syntax ctx)
+              (let ((seen (make-hash-table-eq))
+                    (deps []))
+                (def (collect-dep! m)
+                  (cond
+                   ((module-context? m)
+                    (alet (dbox (hash-get __deferred-module-syntax m))
+                      (unless (or (eq? dbox sbox)
+                                  (&deferred-syntax-box-loaded? dbox)
+                                  (hash-key? seen dbox))
+                        (hash-put! seen dbox #t)
+                        (set! deps (cons dbox deps)))))
+                   ((import-set? m) (collect-dep! (&import-set-source m)))
+                   ((module-import? m)
+                    (collect-dep! (&module-export-context (&module-import-source m))))))
+                (def (walk-ctx! c)
+                  (alet (p (core-context-prelude c))
+                    (alet (pm (hash-get __prelude-modules p))
+                      (collect-dep! pm)))
+                  (for-each collect-dep! (&module-context-import c))
+                  (for-each walk-ctx! (&module-context-submodules c)))
+                (walk-ctx! ctx)
+                (set! (&deferred-syntax-box-deps sbox) (reverse deps)))))
           (def (quote-body body)
             (core-quote-syntax
              (core-cons '%#begin body)
@@ -422,6 +456,10 @@ namespace: gx
 ;; renamed and re-exported reader bindings work the same way as macros.
 (def (core-prelude-readtable prelude)
   (alet (binding (resolve-identifier 'lang-readtable 1 prelude))
+    (when (module-binding? binding)
+      (force-deferred-module-syntax! (&module-binding-context binding)))
+    (alet (pm (hash-get __prelude-modules prelude))
+      (force-deferred-module-syntax! pm))
     (let (make-rt (eval-syntax (binding-id binding)))
       (check-procedure make-rt)
       (make-rt))))
@@ -512,9 +550,13 @@ namespace: gx
                       (else #f))
                     (&module-context-export prelude))
               => (lambda (xport)
-                   (let (proc
-                         (with-catch void
-                                     (cut eval-syntax (binding-id (core-resolve-module-export xport)))))
+                   (force-deferred-module-syntax! prelude)
+                   (let* ((bind (core-resolve-module-export xport))
+                          (_ (when (module-binding? bind)
+                               (force-deferred-module-syntax! (&module-binding-context bind))))
+                          (proc
+                           (with-catch void
+                                       (cut eval-syntax (binding-id bind)))))
                      (if (procedure? proc) proc
                          (raise-syntax-error #f
                            "Illegal #lang prelude; read-module-body is not a procedure"
@@ -843,6 +885,8 @@ namespace: gx
           (stx-list? body))
      (if (valid-module-id? (stx-e #'id))
        (let* ((ctx (make-context id))
+              (_ (alet (sbox (current-ssi-deferred-syntax))
+                   (hash-put! __deferred-module-syntax ctx sbox)))
               (body
                (core-expand-module-begin body ctx))
               (body
@@ -1045,16 +1089,19 @@ namespace: gx
           (core-finish-imports! ctx)
           (expand-body heads)))))
 
-  (let (heads (core-expand-block (cons '%#begin-module body)
-                                 expand-special #f values))
-    (core-bind-pending-types! pending-types)
-    (if postpone?
-      (postpone-body (expand-exports heads))
-      (begin
-        ;; A nested module isn't postponed, but its imports can be.
-        (when (current-expander-postpone-bodies?)
-          (core-finish-imports! (current-expander-context)))
-        (expand-body heads)))))
+  (let ((local-deferred-types (and (current-ssi-deferred-types) (box []))))
+    (parameterize ((current-ssi-deferred-types local-deferred-types))
+      (let (heads (core-expand-block (cons '%#begin-module body)
+                                     expand-special #f values))
+        (core-install-pending-types! pending-types local-deferred-types)
+        (if postpone?
+          (postpone-body (expand-exports heads))
+          (parameterize ((current-ssi-deferred-syntax #f)
+                         (current-ssi-deferred-types #f))
+            ;; A nested module isn't postponed, but its imports can be.
+            (when (current-expander-postpone-bodies?)
+              (core-finish-imports! (current-expander-context)))
+            (expand-body heads)))))))
 
 (def (core-expand-import/export stx expanded? method current-phi expand1)
   (def (K rest r)
