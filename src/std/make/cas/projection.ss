@@ -1073,6 +1073,16 @@
             (write-projection-table-atomic! libdir outer)
             final-rels))))))
 
+(def (worktree-root-valid? (rp : :string))
+  => :boolean
+  (:- (and (file-exists? rp)
+           (with-catch
+            (lambda (_) #f)
+            (lambda ()
+              (let (d (call-with-input-file rp read))
+                (and (pair? d) (eq? (car d) 'gerbil-cas-root))))))
+      :boolean))
+
 (def (cas-projection-reconcile-buildspec! (store                : CasStore)
                                           (libdir               : :string)
                                           (pkg-prefix           :? :string)
@@ -1121,8 +1131,13 @@
                      (not had-deltas?)
                      (not authoritative-clean?)
                      (file-exists? (projection-file-path libdir))
-                     (file-exists? (cas-worktree-root-path store libdir))
-                     (andmap (lambda (mid) (hash-key? mtbl mid))
+                     (worktree-root-valid? (cas-worktree-root-path store libdir))
+                     (andmap (lambda (mid)
+                               (let (row (hash-get mtbl mid))
+                                 (and (pair? row)
+                                      (let (rels (: (caddr row) List))
+                                        (andmap (lambda (r) (file-exists? (path-expand (: r :string) libdir)))
+                                                rels)))))
                              (hash-keys active-src-map))
                      (andmap (lambda (recorded-mid)
                                (or (hash-key? active-src-map recorded-mid)

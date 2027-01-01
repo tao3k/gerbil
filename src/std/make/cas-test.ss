@@ -2171,4 +2171,147 @@
                        (make sym-spec srcdir: sy-src libdir: sy-lib2 bindir: sy-bin parallelize: 1)
                        (let (s0-after (cas-projection-stats))
                          (check (- (pgetq stage0-misses: s0-after) (pgetq stage0-misses: s0-before)) => 1)
-                         (check (- (pgetq stage0-hits: s0-after) (pgetq stage0-hits: s0-before)) => 0)))))))))))
+                         (check (- (pgetq stage0-hits: s0-after) (pgetq stage0-hits: s0-before)) => 0))))
+
+                   ;; 28. Cross-Process Manifest Cache Coherence (`sh.man-cache` stat-sig):
+                   ;;     Atomic on-disk replacement by a peer agent (e.g. drift repair or
+                   ;;     tenured shadowing nursery) MUST immediately invalidate `sh.man-cache`.
+                   (let* ((coh-store (open-cas-store (path-expand "cas-coherence" root)))
+                          (k1        (cas-sha256-hex-string "coh-tenured-replace"))
+                          (k2        (cas-sha256-hex-string "coh-nursery-shadow"))
+                          (b1        (string->utf8 "payload-v1"))
+                          (b2        (string->utf8 "payload-v2"))
+                          (d2        (cas-sha256-hex-bytes b2)))
+                     ;; 28a. Peer replaces tenured manifest atomically via tmp + rename
+                     (cas-publish-manifest! coh-store k1 [(cons "out.txt" b1)] tier: 'tenured)
+                     (let (m1 (cas-lookup-manifest coh-store k1 promote-on-hit?: #f))
+                       (check (CasManifest? m1) => #t)
+                       (check (utf8->string (cas-entry-bytes coh-store (car (CasManifest-outputs m1)))) => "payload-v1"))
+                     (let* ((tp  (cas-manifest-path coh-store k1 'tenured))
+                            (tmp (string-append tp ".peer.tmp")))
+                       (call-with-output-file tmp
+                         (lambda (p)
+                           (write (list +cas-manifest-magic+ k1 [(vector "out.txt" d2 (u8vector-length b2) #f b2)] '()) p)
+                           (newline p)))
+                       (rename-file tmp tp #t))
+                     (let (m2 (cas-lookup-manifest coh-store k1 promote-on-hit?: #f))
+                       (check (CasManifest? m2) => #t)
+                       (check (utf8->string (cas-entry-bytes coh-store (car (CasManifest-outputs m2)))) => "payload-v2"))
+                     ;; 28b. Peer publishes tenured manifest shadowing cached nursery manifest
+                     (cas-publish-manifest! coh-store k2 [(cons "out.txt" b1)] tier: 'nursery)
+                     (let (mn (cas-lookup-manifest coh-store k2 promote-on-hit?: #f))
+                       (check (CasManifest? mn) => #t)
+                       (check (CasManifest-tier mn) => 'nursery))
+                     (let* ((tp  (cas-manifest-path coh-store k2 'tenured))
+                            (tmp (string-append tp ".peer.tmp")))
+                       (create-directory* (path-directory tp))
+                       (call-with-output-file tmp
+                         (lambda (p)
+                           (write (list +cas-manifest-magic+ k2 [(vector "out.txt" d2 (u8vector-length b2) #f b2)] '()) p)
+                           (newline p)))
+                       (rename-file tmp tp #t))
+                     (let (mt (cas-lookup-manifest coh-store k2 promote-on-hit?: #f))
+                       (check (CasManifest? mt) => #t)
+                       (check (CasManifest-tier mt) => 'tenured)
+                       (check (utf8->string (cas-entry-bytes coh-store (car (CasManifest-outputs mt)))) => "payload-v2")))
+
+                   ;; 29. CasStore Monotonic Clock HWM: backward wall-clock jump clears
+                   ;;     `sh.blob-sigs` and forces full cryptographic SHA-256 verification.
+                   (let* ((ck-store (open-cas-store (path-expand "cas-clock-skew" root)))
+                          (big-bv   (make-u8vector 4096 65))
+                          (dig      (cas-put-bytes! ck-store big-bv))
+                          (dst1     (path-expand "ck-out1.bin" root))
+                          (dst2     (path-expand "ck-out2.bin" root))
+                          (bp       (cas-blob-path ck-store dig)))
+                     (cas-materialize-file! ck-store dig dst1 verify?: #t)
+                     (check (cas-store-observe-clock! ck-store (- (time->seconds (current-time)) 120.0)) => #f)
+                     ;; Corrupt blob in-place keeping identical size (4096 bytes)
+                     (ffi-cas-chmod bp #o644)
+                     (let (bad-bv (make-u8vector 4096 66))
+                       (call-with-output-file bp (lambda (p) (write-subu8vector bad-bv 0 4096 p))))
+                     (ffi-cas-chmod bp #o444)
+                     (let (caught?
+                           (with-catch
+                            (lambda (e) (CasDigestMismatchError? e))
+                            (lambda ()
+                              (cas-materialize-file! ck-store dig dst2 verify?: #t)
+                              #f)))
+                       (check caught? => #t)
+                       (check (file-exists? bp) => #f)))
+
+                   ;; 30. Same-Thread Re-Entrant `cas-call-with-build-lock` & Cross-Thread Exclusion:
+                   (let* ((lk-dir (path-expand "reentrant-lock-dir" root))
+                          (owner-f (path-expand ".make/lock.owner" lk-dir)))
+                     (create-directory* lk-dir)
+                     (let (res
+                           (cas-call-with-build-lock lk-dir
+                             (lambda ()
+                               (let ((inner (cas-call-with-build-lock lk-dir
+                                              (lambda ()
+                                                (check (file-exists? owner-f) => #t)
+                                                'nested-ok)
+                                              0)))
+                                 ;; Outer lock.owner MUST survive inner re-entrant exit!
+                                 (check (file-exists? owner-f) => #t)
+                                 ;; Distinct thread MUST still be excluded by flock!
+                                 (let* ((other-failed?
+                                         (thread-join!
+                                          (thread-start!
+                                           (make-thread
+                                            (lambda ()
+                                              (with-catch
+                                               (lambda (_) #t)
+                                               (lambda ()
+                                                 (cas-call-with-build-lock lk-dir (lambda () #f) 0)
+                                                 #f))))))))
+                                   (check other-failed? => #t))
+                                 inner))
+                             0))
+                       (check res => 'nested-ok)
+                       (check (file-exists? owner-f) => #f)))
+
+                   ;; 31. External Library Digestion (`-Wl,-force_load,...`, `-l:<exact>`) &
+                   ;;     Embedded `(##meta-info ld-options ...)` Two-Level CAS Invalidation:
+                   (let* ((el-dir   (path-expand "extlib-wl" root))
+                          (ar1      (path-expand "libforce.a" el-dir))
+                          (ar2      (path-expand "custom-exact.a" el-dir))
+                          (el-store (open-cas-store (path-expand "cas-extlib-wl" root))))
+                     (create-directory* el-dir)
+                     (write-file-string ar1 "archive-v1")
+                     (write-file-string ar2 "exact-v1")
+                     (let ((d1 (cas-resolve-external-lib-digests
+                                el-store [(string-append "-Wl,-force_load," ar1)
+                                          (string-append "-Wl,-L," el-dir ",-l,:custom-exact.a")])))
+                       (check (length d1) => 2)
+                       (write-file-string ar1 "archive-v2")
+                       (let ((d2 (cas-resolve-external-lib-digests
+                                  el-store [(string-append "-Wl,-force_load," ar1)
+                                            (string-append "-Wl,-L," el-dir ",-l,:custom-exact.a")])))
+                         (check (length d2) => 2)
+                         (check (not (equal? d1 d2)) => #t))))
+
+                   ;; 32. Projection Reconcile `clean-noop?` Self-Heal on Corrupt Root or
+                   ;;     Externally Deleted Module Artifact:
+                   (let* ((rc-store (open-cas-store (path-expand "cas-reconcile-noop" root)))
+                          (rc-src   (path-expand "rc-src" root))
+                          (rc-lib   (path-expand "rc-lib" root))
+                          (ssi-f    (path-expand "rcpkg/m.ssi" rc-lib))
+                          (src-f    (path-expand "m.ss" rc-src)))
+                     (for-each create-directory* [rc-src (path-directory ssi-f)])
+                     (write-file-string src-f "(export x) (def x 1)\n")
+                     (write-file-string ssi-f "prelude: :gerbil/core\n")
+                     (cas-projection-record-module! rc-lib "rcpkg" 'rcpkg/m
+                                                    (cas-sha256-hex-string "rc-m-k1")
+                                                    srcdir: rc-src srcpath: src-f)
+                     (cas-projection-reconcile-buildspec! rc-store rc-lib "rcpkg"
+                                                          [(cons 'rcpkg/m src-f)]
+                                                          srcdir: rc-src clean-noop?: #f)
+                     (let (rp (cas-worktree-root-path rc-store rc-lib))
+                       (check (file-exists? rp) => #t)
+                       ;; Corrupt the worktree root file -> clean-noop?: #t MUST NOT skip and MUST repair it!
+                       (write-file-string rp "((corrupt-unclosed")
+                       (cas-projection-reconcile-buildspec! rc-store rc-lib "rcpkg"
+                                                            [(cons 'rcpkg/m src-f)]
+                                                            srcdir: rc-src clean-noop?: #t)
+                       (let (repaired (call-with-input-file rp read))
+                         (check (and (pair? repaired) (eq? (car repaired) 'gerbil-cas-root)) => #t)))))))))))

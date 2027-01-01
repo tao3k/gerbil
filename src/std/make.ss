@@ -327,7 +327,7 @@ TODO:
 (def (__make-cas-enabled?)
   => :boolean
   (let (v (getenv "GERBIL_CAS" #f))
-    (not (and v (member v '("0" "false" "no" "off" "FALSE" "NO" "OFF"))))))
+    (not (and v (member (string-downcase v) '("0" "false" "no" "off"))))))
 
 (def (__compiled-make-cas-fresh? (lib-dir : :string))
   => :boolean

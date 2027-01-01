@@ -67,7 +67,9 @@ namespace: gxc
 (def (__cas-driver-enabled?)
   => :boolean
   (let (v (getenv "GERBIL_CAS" #f))
-    (not (and v (member v '("0" "false" "no" "off" "FALSE" "NO" "OFF"))))))
+    (not (and v
+              (member (list->string (map char-downcase (string->list v)))
+                      '("0" "false" "no" "off"))))))
 
 (def (__compiled-std-cas-dir)
   (let (roots (cons (path-expand "lib" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))

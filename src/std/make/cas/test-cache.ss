@@ -113,12 +113,15 @@
                        (lambda () (eq? (file-info-type (file-info nd #t)) 'directory))))
             (for-each
               (lambda (name)
-                (when (native-shared-lib-name? name)
+                (when (and (native-shared-lib-name? name)
+                           ;; First-match linker precedence: `dyld`/`ld.so` resolves
+                           ;; each soname from the earliest directory on the search path.
+                           (not (hash-key? seen name)))
                   (let (full (path-expand name nd))
-                    (when (and (file-exists? full) (not (hash-key? seen full)))
-                      (hash-put! seen full #t)
+                    (when (file-exists? full)
                       (let (dig (cas-file-sha256-memo full store))
                         (when dig
+                          (hash-put! seen name #t)
                           (set! acc (cons (cons name dig) acc))))))))
               (list-sort string<? (directory-files [path: nd ignore-hidden: 'dot-and-dot-dot]))))))
       dirs)

@@ -1467,7 +1467,9 @@ END-C
     (if (not target)
       #f
       (let* ((key       (list tc.abi-key mode suffix))
-             (cur-stamp (file-stamp target))
+             (cur-stamp (list (file-stamp target)
+                              (file-stamp (path-expand "gambit.h" incdir))
+                              (file-stamp stamp)))
              (cached    (with-lock +pch-valid-mx+
                           (lambda () (hash-get +pch-valid-cache+ key)))))
         (if (and (pair? cached) (equal? (cdr cached) cur-stamp))

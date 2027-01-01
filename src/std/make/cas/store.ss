@@ -42,6 +42,7 @@
   CasLease CasLease?
   CasStore CasStore?
   CasStore-root
+  cas-store-observe-clock!
   cas-mode
   cas-refresh-mode?
   cas-disabled-by-env?
@@ -317,6 +318,10 @@ END-C
     (and (> mem 0) mem)))
 
 ;; Native POSIX `flock` build directory lock (zero `/bin/sh` + `lockf` fork overhead).
+;; Re-entrant for nested same-thread calls on the same canonical lock path while
+;; preserving strict mutual exclusion across distinct threads and OS processes.
+(def current-held-build-locks (make-parameter '()))
+
 (def (cas-call-with-build-lock (directory   : :string)
                                (build       : :procedure)
                                (timeout-sec : :integer := 0))
@@ -324,33 +329,39 @@ END-C
          (lock-file  (path-expand "lock" lock-dir))
          (owner-file (path-expand "lock.owner" lock-dir)))
     (create-directory* lock-dir)
-    (let ((acquired? #f))
-      (with-catch
-       (lambda (e)
-         (if acquired?
-           (raise e)
-           (let (owner-pid (with-catch (lambda (_) #f)
-                             (lambda ()
-                               (and (file-exists? owner-file)
-                                    (let (ln (call-with-input-file owner-file read-line))
-                                      (and (string? ln) (not (string-empty? ln)) ln))))))
-             (error "Cannot acquire build directory lock"
-                    directory
-                    1
-                    owner-pid: owner-pid
-                    hint: "set GERBIL_BUILD_LOCK_TIMEOUT=60 or use an isolated libdir"))))
-       (lambda ()
-         (cas-with-file-lock lock-file
+    (let* ((norm-lock (with-catch (lambda (_) lock-file)
+                        (lambda () (path-normalize lock-file))))
+           (held      (current-held-build-locks)))
+      (if (member norm-lock held)
+        (build)
+        (let ((acquired? #f))
+          (with-catch
+           (lambda (e)
+             (if acquired?
+               (raise e)
+               (let (owner-pid (with-catch (lambda (_) #f)
+                                 (lambda ()
+                                   (and (file-exists? owner-file)
+                                        (let (ln (call-with-input-file owner-file read-line))
+                                          (and (string? ln) (not (string-empty? ln)) ln))))))
+                 (error "Cannot acquire build directory lock"
+                        directory
+                        1
+                        owner-pid: owner-pid
+                        hint: "set GERBIL_BUILD_LOCK_TIMEOUT=60 or use an isolated libdir"))))
            (lambda ()
-             (set! acquired? #t)
-             (with-catch void
+             (cas-with-file-lock lock-file
                (lambda ()
-                 (call-with-output-file owner-file
-                   (lambda (p) (display (cas-getpid) p) (newline p)))))
-             (unwind-protect
-               (build)
-               (with-catch void (lambda () (when (file-exists? owner-file) (delete-file owner-file))))))
-           timeout-sec))))))
+                 (set! acquired? #t)
+                 (with-catch void
+                   (lambda ()
+                     (call-with-output-file owner-file
+                       (lambda (p) (display (cas-getpid) p) (newline p)))))
+                 (unwind-protect
+                   (parameterize ((current-held-build-locks (cons norm-lock held)))
+                     (build))
+                   (with-catch void (lambda () (when (file-exists? owner-file) (delete-file owner-file))))))
+               timeout-sec))))))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Constants, Errors & Typed Structs
@@ -422,6 +433,9 @@ END-C
    (active-leases     :- AtomicFxBox)
    (tc-fault-mx       :- :mutex)
    (tc-faults         :- HashTable)
+   (clock-mx          :- :mutex)
+   (clock-hwm         :- :box)
+   (clock-skewed?     :- :box)
    (hits-box          :- AtomicFxBox)
    (promotions-box    :- AtomicFxBox)
    (put-box           :- AtomicFxBox)
@@ -540,6 +554,9 @@ END-C
                                    shards (make-mutex 'cas-leases) (make-hash-table-eq)
                                    (make-padded-atomic-fxbox 0)
                                    (make-mutex 'cas-tc-faults) (make-hash-table)
+                                   (make-mutex 'cas-clock)
+                                   (box (time->seconds (current-time)))
+                                   (box #f)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
                                    (make-padded-atomic-fxbox 0) (make-padded-atomic-fxbox 0)
@@ -990,16 +1007,24 @@ END-C
                   (lambda (_) #f)
                   (lambda () (= (file-info-size (file-info bp #t)) expected))))))
       (if dedup-ok?
-        (begin
-          ;; Refresh mtime on hot deduplicated blobs so LRU & birth-grace stay current.
-          (with-catch void
-            (lambda ()
-              (let ((now (time->seconds (current-time)))
-                    (mt  (time->seconds (file-info-last-modification-time (file-info bp #t)))))
-                (when (or (> (- now mt) 30.0) (< (- now mt) -1.0))
-                  (cas-touch-file-now! bp)))))
-          (atomic-fxbox-fetch-add! store.dedup-box 1 'relaxed)
-          dig)
+        (let* ((now (time->seconds (current-time)))
+               (mt  (with-catch (lambda (_) now)
+                      (lambda () (time->seconds (file-info-last-modification-time (file-info bp #t))))))
+               (future-mt? (< (- now mt) -1.0)))
+          (if (and future-mt? (not (equal? (cas-sha256-hex-file bp) dig)))
+            ;; Future-dated blob failed cryptographic check (e.g. after backward clock jump):
+            ;; quarantine and rewrite cleanly.
+            (begin
+              (cas-evict-blob! store dig)
+              (put-bytes-with-digest! store bytes dig executable? lease))
+            (begin
+              ;; Refresh mtime on hot deduplicated blobs so LRU & birth-grace stay current.
+              (with-catch void
+                (lambda ()
+                  (when (or (> (- now mt) 30.0) future-mt?)
+                    (cas-touch-file-now! bp))))
+              (atomic-fxbox-fetch-add! store.dedup-box 1 'relaxed)
+              dig)))
         (begin
           (when present?
             ;; Existing blob file is truncated or size-corrupted: quarantine before rewriting.
@@ -1020,7 +1045,7 @@ END-C
                         (let (ok-sig? (= (ffi-cas-stat-sig bp sig) 0))
                           (with-deferred-mutex sh.mx
                             (hash-put! sh.blob-set dig #t)
-                            (when (and ok-sig? (blob-stat-sig-trustable? sig))
+                            (when (and ok-sig? (cas-store-stat-sig-trustable? store sig))
                               (hash-put! sh.blob-sigs dig sig)))))
                       (atomic-fxbox-fetch-add! store.put-box 1 'relaxed)
                       dig)
@@ -1178,8 +1203,13 @@ END-C
                 (set! done? #t)
                 (when (eq? eff-tier 'tenured)
                   (safe-unlink! (cas-manifest-path store action-key 'nursery)))
-                (with-deferred-mutex sh.mx
-                  (hash-put! sh.man-cache action-key man))
+                (let ((sig (make-u8vector 56 0)))
+                  (let (trust? (and (= (ffi-cas-stat-sig mp sig) 0)
+                                    (cas-store-stat-sig-trustable? store sig)))
+                    (with-deferred-mutex sh.mx
+                      (if trust?
+                        (hash-put! sh.man-cache action-key (cons sig man))
+                        (hash-remove! sh.man-cache action-key)))))
                 (let (tick (atomic-fxbox+/fetch! +cas-publish-ticks+ 1 'relaxed))
                   (when (and (fx= (fxand tick 31) 0)
                              (fx= (atomic-fxbox-ref store.active-leases 'acquire) 0))
@@ -1218,12 +1248,17 @@ END-C
              (lambda ()
                (rename-file np tp #t)
                (atomic-fxbox-fetch-add! store.promotions-box 1 'relaxed)
-               (with-deferred-mutex sh.mx
-                 (let (m (hash-get sh.man-cache action-key))
-                   (when (CasManifest? m)
-                     (using (cm m :- CasManifest)
-                       (hash-put! sh.man-cache action-key
-                                  (CasManifest cm.action-key cm.outputs cm.meta 'tenured))))))
+               (let ((sig (make-u8vector 56 0)))
+                 (let (trust? (and (= (ffi-cas-stat-sig tp sig) 0)
+                                   (cas-store-stat-sig-trustable? store sig)))
+                   (with-deferred-mutex sh.mx
+                     (let* ((cached (hash-get sh.man-cache action-key))
+                            (m      (and (pair? cached) (cdr cached))))
+                       (if (and trust? (CasManifest? m))
+                         (using (cm m :- CasManifest)
+                           (hash-put! sh.man-cache action-key
+                                      (cons sig (CasManifest cm.action-key cm.outputs cm.meta 'tenured))))
+                         (hash-remove! sh.man-cache action-key))))))
                #t))
             :boolean))
        (else #f)))))
@@ -1236,27 +1271,45 @@ END-C
   (if (not (cas-valid-hex-key? action-key))
     #f
     (using (sh (cas-shard-for store action-key) :- CasShard)
-      (let* ((cached (with-deferred-mutex sh.mx (hash-get sh.man-cache action-key)))
+      (let* ((tp     (cas-manifest-path store action-key 'tenured))
+             (np     (cas-manifest-path store action-key 'nursery))
+             (cached (with-deferred-mutex sh.mx (hash-get sh.man-cache action-key)))
+             (cache-hit
+              (and (pair? cached)
+                   (u8vector? (car cached))
+                   (CasManifest? (cdr cached))
+                   (using (cm (cdr cached) :- CasManifest)
+                     (let* ((mp (if (eq? cm.tier 'nursery) np tp))
+                            (shadowed? (and (eq? cm.tier 'nursery) (file-exists? tp)))
+                            (cur-sig (make-u8vector 56 0)))
+                       (and (not shadowed?)
+                            (= (ffi-cas-stat-sig mp cur-sig) 0)
+                            (cas-store-stat-sig-trustable? store cur-sig)
+                            (equal? (car cached) cur-sig)
+                            cm)))))
              (found
-              (cond
-               ((and (CasManifest? cached)
-                     (using (cm cached :- CasManifest)
-                       (file-exists? (cas-manifest-path store action-key cm.tier))))
-                cached)
-               ((read-manifest-file (cas-manifest-path store action-key 'tenured) 'tenured)
-                => (lambda (tm)
-                     (with-deferred-mutex sh.mx (hash-put! sh.man-cache action-key tm))
-                     tm))
-               ((read-manifest-file (cas-manifest-path store action-key 'nursery) 'nursery)
-                => (lambda (nm)
-                     (with-deferred-mutex sh.mx (hash-put! sh.man-cache action-key nm))
-                     nm))
-               (else #f))))
+              (or cache-hit
+                  (let (tm (read-manifest-file tp 'tenured))
+                    (if (CasManifest? tm)
+                      (let (sig (make-u8vector 56 0))
+                        (when (and (= (ffi-cas-stat-sig tp sig) 0)
+                                   (cas-store-stat-sig-trustable? store sig))
+                          (with-deferred-mutex sh.mx
+                            (hash-put! sh.man-cache action-key (cons sig tm))))
+                        tm)
+                      (let (nm (read-manifest-file np 'nursery))
+                        (if (CasManifest? nm)
+                          (let (sig (make-u8vector 56 0))
+                            (when (and (= (ffi-cas-stat-sig np sig) 0)
+                                       (cas-store-stat-sig-trustable? store sig))
+                              (with-deferred-mutex sh.mx
+                                (hash-put! sh.man-cache action-key (cons sig nm))))
+                            nm)
+                          #f)))))))
         (if (not (CasManifest? found))
           (begin
             ;; Evict corrupt/unparseable manifest files left on disk.
-            (when (or (file-exists? (cas-manifest-path store action-key 'tenured))
-                      (file-exists? (cas-manifest-path store action-key 'nursery)))
+            (when (or (file-exists? tp) (file-exists? np))
               (cas-evict-manifest! store action-key))
             #f)
           (using (man found :- CasManifest)
@@ -1291,19 +1344,49 @@ END-C
 ;;;----------------------------------------------------------------------------
 ;;; Zero-Copy Atomic Materialization (APFS clonefile -> read-only link -> copy)
 
-(def (blob-stat-sig-trustable? (sig : :u8vector))
+;; Monotonic clock high-water mark for `CasStore` in-memory stat-sig caches
+;; (`sh.blob-sigs` and `sh.man-cache`). On any backward wall-clock jump
+;; (`now < cur-hwm - 1.0`), clears all shard stat-sig & manifest caches and
+;; latches `clock-skewed? = #t` so every subsequent blob read performs full
+;; SHA-256 verification and every manifest lookup reloads from disk.
+(def (cas-store-observe-clock! (store : CasStore)
+                               (now   : :flonum := (time->seconds (current-time))))
   => :boolean
-  (:- (and (fx= (u8vector-length sig) 56)
-           (let* ((now     (time->seconds (current-time)))
-                  (mt-sec  (ffi-cas-u8-s64-ref sig 3))
-                  (mt-nsec (ffi-cas-u8-s64-ref sig 4))
-                  (ct-sec  (ffi-cas-u8-s64-ref sig 5))
-                  (ct-nsec (ffi-cas-u8-s64-ref sig 6))
-                  (max-sec (max mt-sec ct-sec)))
-             (if (and (= mt-nsec 0) (= ct-nsec 0))
-               (>= (- now max-sec) 1.1)
-               (<= max-sec (+ now 1.0)))))
-      :boolean))
+  (let (jumped?
+        (with-deferred-mutex store.clock-mx
+          (let (hwm (: (unbox store.clock-hwm) :flonum))
+            (cond
+             ((< now (- hwm 1.0))
+              (set-box! store.clock-skewed? #t)
+              #t)
+             (else
+              (when (> now hwm)
+                (set-box! store.clock-hwm now))
+              #f)))))
+    (when jumped?
+      (let lp ((i 0 :- :fixnum))
+        (when (fx< i +cas-shards+)
+          (using (sh (vector-ref store.shards i) :- CasShard)
+            (with-deferred-mutex sh.mx
+              (hash-clear! sh.blob-sigs)
+              (hash-clear! sh.man-cache)))
+          (lp (fx1+ i)))))
+    (not (unbox store.clock-skewed?))))
+
+(def (cas-store-stat-sig-trustable? (store : CasStore) (sig : :u8vector))
+  => :boolean
+  (let (now (time->seconds (current-time)))
+    (:- (and (cas-store-observe-clock! store now)
+             (fx= (u8vector-length sig) 56)
+             (let* ((mt-sec  (ffi-cas-u8-s64-ref sig 3))
+                    (mt-nsec (ffi-cas-u8-s64-ref sig 4))
+                    (ct-sec  (ffi-cas-u8-s64-ref sig 5))
+                    (ct-nsec (ffi-cas-u8-s64-ref sig 6))
+                    (max-sec (max mt-sec ct-sec)))
+               (if (and (= mt-nsec 0) (= ct-nsec 0))
+                 (>= (- now max-sec) 1.1)
+                 (<= max-sec (+ now 1.0)))))
+        :boolean)))
 
 (def (cas-verify-blob-stat-cached! (store  : CasStore)
                                    (digest : :string)
@@ -1312,7 +1395,7 @@ END-C
   (using (sh (cas-shard-for store digest) :- CasShard)
     (let* ((cur-sig (make-u8vector 56 0))
            (has-sig (= (ffi-cas-stat-sig bp cur-sig) 0))
-           (trust?  (and has-sig (blob-stat-sig-trustable? cur-sig)))
+           (trust?  (and has-sig (cas-store-stat-sig-trustable? store cur-sig)))
            (cached  (and trust? (with-deferred-mutex sh.mx (hash-get sh.blob-sigs digest)))))
       (unless (and trust? (u8vector? cached) (equal? cached cur-sig))
         (let (actual (or (cas-sha256-hex-file bp) ""))

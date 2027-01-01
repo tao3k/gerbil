@@ -737,4 +737,47 @@
                          (ek2  (cas-gxtest-expand-key ctx2 fs-test)))
                     (check (string? ek2) => #t)
                     (check (not (string=? ek1 ek2)) => #t))))
-              (set-load-path! saved-lp))))))))
+              (set-load-path! saved-lp))))))
+
+    (test-case "CAS runtime native library digestion enforces first-match linker precedence"
+      (call-with-temporary-directory "gxtest-cas-r14-dynlib-"
+        (lambda (directory)
+          (def cas-dir (path-expand "cas-store" directory))
+          (def dirA    (path-expand "libA" directory))
+          (def dirB    (path-expand "libB" directory))
+          (def ext     (cond-expand (darwin ".dylib") (else ".so")))
+          (def env-var (cond-expand (darwin "DYLD_FALLBACK_LIBRARY_PATH") (else "LD_LIBRARY_PATH")))
+          (def libA    (path-expand (string-append "libmockact" ext) dirA))
+          (def libB    (path-expand (string-append "libmockact" ext) dirB))
+          (def tf      (path-expand "prec-test.ss" directory))
+          (create-directory* dirA)
+          (create-directory* dirB)
+          (write-file-string libA "native-v1")
+          (write-file-string libB "native-v2")
+          (write-fixture directory "prec-test.ss"
+            '((import :std/test)
+              (export prec-test)
+              (def prec-test
+                (test-suite "prec"
+                  (test-case "ok" (check 1 => 1))))))
+          (let ((saved-env (getenv env-var #f)))
+            (unwind-protect
+              (begin
+                (setenv env-var (string-append dirA ":" dirB))
+                (let* ((store (open-cas-store cas-dir))
+                       (k1    (cas-gxtest-pass-key (make-gxtest-cas-context store) tf)))
+                  (check (string? k1) => #t)
+                  ;; Mutate ONLY shadowed `dirB/libmockact` -> pass key MUST stay identical!
+                  (write-file-string libB "native-v3-shadowed")
+                  (let (k2 (cas-gxtest-pass-key (make-gxtest-cas-context store) tf))
+                    (check k2 => k1))
+                  ;; Swap contents (`dirA` -> v2, `dirB` -> v1) with IDENTICAL env string ->
+                  ;; pass key MUST change (zero precedence aliasing)!
+                  (write-file-string libA "native-v2")
+                  (write-file-string libB "native-v1")
+                  (let (k3 (cas-gxtest-pass-key (make-gxtest-cas-context store) tf))
+                    (check (string? k3) => #t)
+                    (check (not (string=? k3 k1)) => #t))))
+              (if saved-env
+                (setenv env-var saved-env)
+                (setenv env-var)))))))))

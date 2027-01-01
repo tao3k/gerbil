@@ -256,6 +256,40 @@
 ;;;----------------------------------------------------------------------------
 ;;; Two-Level C-FFI Header Depfile Helpers
 
+(def (resolve-two-level-or-direct-manifest (store  : CasStore)
+                                           (base-k : :string)
+                                           (tag    : :symbol)
+                                           (lease  :? CasLease))
+  => (Maybe CasManifest)
+  (let (dm (cas-lookup-manifest store base-k lease: lease))
+    (if (not (CasManifest? dm))
+      #f
+      (using (man dm :- CasManifest)
+        (if (and (fx= (length man.outputs) 1)
+                 (string=? (: (vector-ref (car man.outputs) 0) :string) "deps.sexp"))
+          (:- (with-catch
+               (lambda (e)
+                 (when (or (CasDigestMismatchError? e) (CasMissingBlobError? e))
+                   (cas-evict-manifest! store base-k))
+                 #f)
+               (lambda ()
+                 (let* ((bv (cas-entry-bytes store (car man.outputs) verify?: #t))
+                        (d  (call-with-input-string (utf8->string bv) read)))
+                   (and (pair? d)
+                        (eq? (car d) 'gerbil-ffi-deps)
+                        (list? (cadr d))
+                        (let lp ((hs (cadr d) :- List) (pairs '() :- List))
+                          (if (null? hs)
+                            (let (fk (cas-sha256-hex-string
+                                      (call-with-output-string
+                                       (lambda (p) (write (list tag base-k (reverse pairs)) p)))))
+                              (cas-lookup-manifest store fk lease: lease))
+                            (let* ((h  (car hs))
+                                   (hd (and (string? h) (cas-file-sha256-memo h store))))
+                              (and hd (lp (cdr hs) (cons (cons h hd) pairs))))))))))
+              (Maybe CasManifest))
+          man)))))
+
 (def (lookup-two-level-ffi-manifest (store  : CasStore)
                                     (base-k : :string)
                                     (tag    : :symbol)
@@ -265,7 +299,8 @@
     (if (not (CasManifest? dm))
       #f
       (using (deps-man dm :- CasManifest)
-        (if (not (fx= (length deps-man.outputs) 1))
+        (if (not (and (fx= (length deps-man.outputs) 1)
+                      (string=? (: (vector-ref (car deps-man.outputs) 0) :string) "deps.sexp")))
           #f
           (:- (with-catch
                (lambda (e)
@@ -805,9 +840,12 @@
 
 (def (resolve-lib-in-dirs (name : :string) (dirs : List))
   => (Maybe :string)
-  (let ((cands [(string-append "lib" name ".dylib")
-                (string-append "lib" name ".so")
-                (string-append "lib" name ".a")]))
+  (let ((cands (if (and (fx> (string-length name) 1)
+                        (char=? (string-ref name 0) #\:))
+                 [(substring name 1 (string-length name))]
+                 [(string-append "lib" name ".dylib")
+                  (string-append "lib" name ".so")
+                  (string-append "lib" name ".a")])))
     (let lp ((ds dirs :- List))
       (if (null? ds)
         #f
@@ -820,16 +858,29 @@
                   p
                   (clp (cdr cs)))))))))))
 
+(def (expand-wl-linker-tokens (args : List))
+  => List
+  (let lp ((xs args :- List) (acc '() :- List))
+    (if (null? xs)
+      (reverse acc)
+      (let (a (car xs))
+        (if (and (string? a) (string-prefix? "-Wl," a) (fx> (string-length a) 4))
+          (let (subs (filter (lambda (s) (not (string-empty? s)))
+                             (string-split (substring a 4 (string-length a)) #\,)))
+            (lp (cdr xs) (append (reverse subs) acc)))
+          (lp (cdr xs) (cons a acc)))))))
+
 (def (cas-resolve-external-lib-digests (store : CasStore) (args : List))
   => List
   (let* ((env-lp (let (raw (getenv "LIBRARY_PATH" #f))
                    (if (and raw (not (string-empty? raw)))
                      (filter (lambda (s) (not (string-empty? s))) (string-split raw #\:))
                      '())))
-         (search-dirs '())
-         (lib-names   '())
+         (flat-args    (expand-wl-linker-tokens args))
+         (search-dirs  '())
+         (lib-names    '())
          (direct-files '()))
-    (let lp ((xs args :- List))
+    (let lp ((xs flat-args :- List))
       (match xs
         (["-L" dir . rest]
          (set! search-dirs (cons (: dir :string) search-dirs))
@@ -837,6 +888,23 @@
         (["-l" nm . rest]
          (set! lib-names (cons (: nm :string) lib-names))
          (lp rest))
+        ([flag path . rest]
+         (if (and (string? flag)
+                  (member flag '("-force_load" "-load_hidden" "-lazy_library" "-needed_library" "-weak_library"))
+                  (string? path)
+                  (file-exists? (: path :string)))
+           (begin
+             (set! direct-files (cons (: path :string) direct-files))
+             (lp rest))
+           (let (s (: flag :string))
+             (cond
+              ((and (string-prefix? "-L" s) (fx> (string-length s) 2))
+               (set! search-dirs (cons (substring s 2 (string-length s)) search-dirs)))
+              ((and (string-prefix? "-l" s) (fx> (string-length s) 2))
+               (set! lib-names (cons (substring s 2 (string-length s)) lib-names)))
+              ((and (external-lib-file-path? s) (file-exists? s))
+               (set! direct-files (cons s direct-files))))
+             (lp (cons path rest)))))
         ([a . rest]
          (let (s (: a :string))
            (cond
@@ -913,7 +981,7 @@
              (raw-found
               (and (not refresh?)
                    (if (not ffi?)
-                     (cas-lookup-manifest store base-k lease: lease)
+                     (resolve-two-level-or-direct-manifest store base-k 'gerbil-dyn-ffi-o1 lease)
                      (lookup-two-level-ffi-manifest store base-k 'gerbil-dyn-ffi-o1 lease))))
              (found
               (and (CasManifest? raw-found)
@@ -990,10 +1058,11 @@
                              (shard-count (parse-host-shards-from-linker-info linfo)))
                         (let-values (((meta-cc meta-ldp meta-ld meta-pc?)
                                       (cas-extract-c-meta-info linfo tc)))
-                          (let* ((eff-cc-opts (append meta-cc cc-opts))
-                                 (sharded?    (and (fx> shard-count 1)
-                                                   (cas-sharding-allowed? tc 'dyn eff-cc-opts)))
-                                 (single-step? (and (not sharded?) (not meta-pc?))))
+                          (let* ((eff-cc-opts   (append meta-cc cc-opts))
+                                 (meta-ext-pre  (cas-resolve-external-lib-digests store (append meta-ldp meta-ld)))
+                                 (sharded?      (and (fx> shard-count 1)
+                                                     (cas-sharding-allowed? tc 'dyn eff-cc-opts)))
+                                 (single-step?  (and (not sharded?) (not meta-pc?))))
                             (let-values (((hdrs shard-cnt build-tag)
                                           (if single-step?
                                             ;; Single-TU unsharded module: compile and link `.c -> .o1`
@@ -1084,16 +1153,19 @@
                                                                stderr-redirection: #f
                                                                coprocess: void)))
                                               (values sh-hdrs (length objs) 'shard-built)))))
-                              (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
-                                    (o1-fmt   (cas-detect-o1-format tmp-o1))
-                                    (o1-dig   #f)
-                                    (same-in? (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
-                                                   (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
-                                                     (and (string? post-dig) (string=? scm-dig post-dig)))
-                                                   (equal? (cas-resolve-external-lib-digests store (append ld-prelude ld-opts))
-                                                           ext-lib-digs))))
+                              (let* ((out-ns        (or (cas-file-mtime-ns tmp-o1) 0))
+                                     (o1-fmt        (cas-detect-o1-format tmp-o1))
+                                     (o1-dig        #f)
+                                     (meta-ext-post (cas-resolve-external-lib-digests store (append meta-ldp meta-ld)))
+                                     (meta-paths    (map car meta-ext-post))
+                                     (same-in?      (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                                                         (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                                           (and (string? post-dig) (string=? scm-dig post-dig)))
+                                                         (equal? (cas-resolve-external-lib-digests store (append ld-prelude ld-opts))
+                                                                 ext-lib-digs)
+                                                         (equal? meta-ext-post meta-ext-pre))))
                                 (when same-in?
-                                  (if (not ffi?)
+                                  (if (and (not ffi?) (null? meta-paths))
                                     (let (man (cas-publish-manifest! store base-k
                                                                      [(cons o1-name tmp-o1)]
                                                                      meta: [kind: 'dyn-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
@@ -1102,13 +1174,19 @@
                                       (using (m man :- CasManifest)
                                         (when (pair? m.outputs)
                                           (set! o1-dig (: (vector-ref (car m.outputs) 1) :string)))))
-                                    (when (pair? hdrs)
-                                      (publish-two-level-ffi-manifest!
-                                       store base-k 'gerbil-dyn-ffi-o1 hdrs out-ns
-                                       [(cons o1-name tmp-o1)]
-                                       [kind: 'dyn-ffi-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
-                                       lease
-                                       detect-drift?: refresh?)))
+                                    (let (all-deps
+                                          (list-sort string<?
+                                                     (let ((seen (make-hash-table)))
+                                                       (for-each (cut hash-put! seen <> #t) (or hdrs '()))
+                                                       (for-each (cut hash-put! seen <> #t) meta-paths)
+                                                       (hash-keys seen))))
+                                      (when (and (or (not ffi?) (pair? hdrs)) (pair? all-deps))
+                                        (publish-two-level-ffi-manifest!
+                                         store base-k 'gerbil-dyn-ffi-o1 all-deps out-ns
+                                         [(cons o1-name tmp-o1)]
+                                         [kind: 'dyn-ffi-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
+                                         lease
+                                         detect-drift?: refresh?))))
                                   (cas-reset-toolchain-faults! store tc.abi-key))
                                 (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
                                 (when (string? o1-dig)
