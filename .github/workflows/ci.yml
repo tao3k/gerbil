@@ -12,6 +12,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       GERBIL_CI_PREFIX: /opt/gerbil
+      GERBIL_CAS: "on"
+      GERBIL_CAS_DIR: ${{ runner.temp }}/gerbil-cas
     strategy:
       fail-fast: false  # if one fails, do not cancel the other
       matrix:
@@ -26,11 +28,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          submodules: recursive
+      - name: Cache Gerbil CAS store
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/gerbil-cas
+          key: gerbil-cas-${{ runner.os }}-${{ matrix.shared-mode }}-${{ matrix.aot-tools }}-${{ github.sha }}
+          restore-keys: |
+            gerbil-cas-${{ runner.os }}-${{ matrix.shared-mode }}-${{ matrix.aot-tools }}-
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get -y install openssl libssl-dev sqlite3 libsqlite3-dev
-          echo "GERBIL_BUILD_CORES=$(nproc)" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get -y install clang openssl libssl-dev sqlite3 libsqlite3-dev
+          {
+            echo "CC=clang"
+            echo "CXX=clang++"
+            echo "GERBIL_GCC=clang"
+            echo "GERBIL_BUILD_CORES=$(nproc)"
+          } >> "$GITHUB_ENV"
       - name: Install Darwin dependencies
         if: runner.os == 'macOS'
         shell: bash
