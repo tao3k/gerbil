@@ -88,18 +88,21 @@
                          (thunk       : :procedure))
   (with-catch
    (lambda (e)
-     (cond
-      ((CasConflictMarkerError? e) (raise e))
-      ((or (not fault-only?)
-           (CasDigestMismatchError? e)
-           (CasMissingBlobError? e))
-       (cas-report-self-heal! where e)
-       (with-catch void
-         (lambda ()
-           (using (tc (cas-current-toolchain) :- CasToolchain)
-             (cas-record-toolchain-fault! (open-cas-store) tc.abi-key))))
-       (on-fault e))
-      (else (raise e))))
+     (let (integrity-fault? (or (CasDigestMismatchError? e)
+                                (CasMissingBlobError? e)))
+       (cond
+        ((CasConflictMarkerError? e) (raise e))
+        ((or (not fault-only?) integrity-fault?)
+         (cas-report-self-heal! where e)
+         ;; Only genuine CAS integrity faults count toward L2 toolchain quarantine;
+         ;; transient local workspace/OS errors fail open without poisoning peer agents.
+         (when integrity-fault?
+           (with-catch void
+             (lambda ()
+               (using (tc (cas-current-toolchain) :- CasToolchain)
+                 (cas-record-toolchain-fault! (open-cas-store) tc.abi-key)))))
+         (on-fault e))
+        (else (raise e)))))
    thunk))
 
 (def (cas-driver-compile-dynamic-o1! (scm-path     : :string)
@@ -214,6 +217,10 @@
                                                   lease: lease)))
                   (if hit-key
                     (begin
+                      (with-catch void
+                        (lambda ()
+                          (using (tc (cas-current-toolchain) :- CasToolchain)
+                            (cas-reset-toolchain-faults! store tc.abi-key))))
                       (cas-projection-record-module!
                        libdir pkg-prefix mod-id hit-key
                        srcdir: srcdir srcpath: srcpath
@@ -295,8 +302,11 @@
                 (set! found (cons np found))
                 (when (file-exists? np)
                   (scan-file! np)))))
-           ((memq hd '(begin %#begin module))
+           ((memq hd '(begin %#begin module begin-syntax begin-for-syntax %#begin-syntax))
             (for-each (cut walk-form <> cur-dir) (cdr form)))
+           ((eq? hd '%#module)
+            (when (pair? (cdr form))
+              (for-each (cut walk-form <> cur-dir) (cddr form))))
            ((eq? hd 'cond-expand)
             (for-each
               (lambda (clause)

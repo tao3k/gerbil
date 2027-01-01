@@ -2448,4 +2448,161 @@
                               => 'built)
                        ;; One fault after successful link must NOT trigger epoch 2 quarantine
                        (check (cas-record-toolchain-fault! lnk-store abi) => #f)
-                       (check (cas-toolchain-epoch (cas-store-root lnk-store) abi) => 1))))))))))
+                       (check (cas-toolchain-epoch (cas-store-root lnk-store) abi) => 1)))
+
+                   ;; 36. Same-Size Bit-Flip Dedup Self-Heal & Read-Only Hardlink Exec-Bit Guard:
+                   (let* ((heal-store (open-cas-store (path-expand "cas-bitflip-heal" root)))
+                          (payload    (string->utf8 "same-size-integrity-payload-0123456789"))
+                          (dig        (cas-put-bytes! heal-store payload executable?: #f))
+                          (bp         (cas-blob-path heal-store dig))
+                          (mat-exec   (path-expand "mat-ro-exec.bin" root)))
+                     ;; Corrupt 1 byte in-place (preserving exact length) without changing size
+                     (ffi-cas-chmod bp #o644)
+                     (write-file-string bp "Xame-size-integrity-payload-0123456789")
+                     (ffi-cas-chmod bp #o444)
+                     ;; Re-putting the valid bytes MUST detect same-size bit-flip, quarantine
+                     ;; the corrupt blob, and atomically rewrite intact bytes!
+                     (check (cas-put-bytes! heal-store payload executable?: #f) => dig)
+                     (check (cas-get-bytes heal-store dig verify?: #t) => payload)
+                     ;; Materializing non-exec blob as `writable?: #f executable?: #t` MUST
+                     ;; set execute bit on dst without mutating shared blob permissions.
+                     (cas-materialize-file! heal-store dig mat-exec executable?: #t writable?: #f)
+                     (check (= (ffi-cas-is-executable mat-exec) 1) => #t)
+                     (check (= (ffi-cas-is-executable bp) 0) => #t))
+
+                   ;; 37. Non-CAS Local Error L2-Quarantine Isolation, `begin-syntax` Include Watch,
+                   ;;     & Cross-Process OS-Lease Symmetry in Incremental Background GC:
+                   (let* ((iso-dir   (path-expand "cas-r16-iso" root))
+                          (iso-store (open-cas-store iso-dir))
+                          (saved-dir (getenv "GERBIL_CAS_DIR" #f))
+                          (tc        (cas-current-toolchain))
+                          (abi       (CasToolchain-abi-key tc))
+                          (syn-src   (path-expand "syn-mod.ss" root))
+                          (syn-inc   (path-expand "syn-inc.ss" root))
+                          (syn-lib   (path-expand "syn-lib" root)))
+                     (create-directory* syn-lib)
+                     (write-file-string syn-inc "(def syn-v 1)\n")
+                     (write-file-string syn-src "(begin-syntax (include \"syn-inc.ss\"))\n(def x 1)\n")
+                     (unwind-protect
+                       (begin
+                         (setenv "GERBIL_CAS_DIR" iso-dir)
+                         ;; 37a. Repeated non-CAS local failures in Stage-0 lookup/reconcile MUST NOT
+                         ;;      escalate L2 toolchain quarantine (epoch stays 1).
+                         (let (ep0 (cas-toolchain-epoch iso-dir abi))
+                           (for-each
+                             (lambda (_)
+                               (check (car (cas-make-stage0-try-hit!
+                                            "p" 'p/bad (path-expand "no-such-src.ss" root)
+                                            root syn-lib '() '() '() '()))
+                                      => 'miss))
+                             '(1 2 3 4))
+                           (check (cas-toolchain-epoch iso-dir abi) => ep0))
+                         ;; 37b. `begin-syntax` static include MUST be watched by module-deps cache.
+                         (cas-make-module-deps-store! syn-src root syn-lib #f '() 'syn-mod '() '())
+                         (check (vector? (cas-make-module-deps-lookup syn-src root syn-lib #f '())) => #t)
+                         (write-file-string syn-inc "(def syn-v 2-modified-include)\n")
+                         (check (cas-make-module-deps-lookup syn-src root syn-lib #f '()) => #f))
+                       (if saved-dir (setenv "GERBIL_CAS_DIR" saved-dir) (setenv "GERBIL_CAS_DIR")))
+                     ;; 37c. Incremental background GC defers on cross-process live OS lease,
+                     ;;      while explicit full `cas-gc!` still reclaims unpinned blobs.
+                     (let* ((b1 (cas-put-bytes! iso-store (make-u8vector 2048 65)))
+                            (b2 (cas-put-bytes! iso-store (make-u8vector 2048 66)))
+                            (ext-lease (path-expand (string-append (number->string (cas-getpid)) ".999999.lease")
+                                                    (path-expand "leases" iso-dir))))
+                       (unwind-protect
+                         (begin
+                           (call-with-output-file ext-lease
+                             (lambda (p)
+                               (write (list 'gerbil-cas-lease pid: (cas-getpid) id: 999999
+                                            updated: (time->seconds (current-time))
+                                            pins: (list b1))
+                                      p)
+                               (newline p)))
+                           (let (inc-res (cas-gc-incremental! iso-store buckets: 2
+                                                              nursery-max-bytes: 0 tenured-max-bytes: 0
+                                                              min-age: 0))
+                             (check (cadr (memq deferred?: inc-res)) => #t)
+                             (check (cas-has-blob? iso-store b2) => #t))
+                           (let (full-res (cas-gc! iso-store nursery-max-bytes: 0 tenured-max-bytes: 0
+                                                   min-age: 0))
+                             (check (cadr (memq deferred?: full-res)) => #f)
+                             (check (cas-has-blob? iso-store b1) => #t)
+                             (check (cas-has-blob? iso-store b2) => #f)))
+                         (when (file-exists? ext-lease)
+                           (with-catch void (lambda () (delete-file ext-lease)))))))
+
+                   ;; 38. Phase-Shifted `.ssi` `(spec: (:mod) (1 fn 0 fn))` & `(%#module ...)`
+                   ;;     Runtime Tracking + Nested `_gambit/*.h` Prebuilt PCH Stamp Invalidation:
+                   (let* ((p16-store (open-cas-store (path-expand "cas-r16-spec" root)))
+                          (p16-src   (path-expand "p16-src" root))
+                          (p16-lib   (path-expand "p16-lib" root))
+                          (pkg-dir   (path-expand "r16" p16-lib)))
+                     (for-each create-directory* [p16-src pkg-dir])
+                     ;; Helper module with runtime ~0.o1
+                     (write-file-string (path-expand "helper.ssi" pkg-dir)
+                       "prelude: :gerbil/core\npackage: r16\n(%#begin (%#export #t) (%#define-runtime get-val r16/helper#get-val))\n")
+                     (write-file-string (path-expand "helper~0.o1" pkg-dir) "rt-v1")
+                     ;; Sub-helper imported inside `(%#module Sub (%#begin (%#import (phi: 1 :r16/subh))))`
+                     (write-file-string (path-expand "subh.ssi" pkg-dir)
+                       "prelude: :gerbil/core\npackage: r16\n(%#begin (%#export #t) (%#define-runtime sub-v r16/subh#sub-v))\n")
+                     (write-file-string (path-expand "subh~0.o1" pkg-dir) "sub-rt-v1")
+                     ;; Macro module whose `.ssi` uses `(spec: (:r16/helper) (1 get-val 0 get-val))` and `%#module`
+                     (write-file-string (path-expand "mac.ssi" pkg-dir)
+                       (string-append "prelude: :gerbil/core\npackage: r16\n"
+                                      "(%#begin (%#import (spec: (:r16/helper) (1 get-val 0 get-val)))\n"
+                                      "  (%#module Sub (%#begin (%#import (phi: 1 :r16/subh))))\n"
+                                      "  (%#export #t))\n"))
+                     (write-file-string (path-expand "mac~1.scm" pkg-dir) "(define m 1)\n")
+                     (let ((user-ss (path-expand "user.ss" p16-src)))
+                       (write-file-string user-ss "(import :r16/mac)\n(export x)\n(def x 1)\n")
+                       (let-values (((_h1 k1 _j1)
+                                     (cas-stage0-lookup! p16-store "r16" 'r16/user user-ss p16-src p16-lib
+                                                         '() '(r16/mac) '() '())))
+                         (check (string? k1) => #t)
+                         ;; Mutate ONLY `helper~0.o1` (interface `.ssi` untouched) -> Stage-0 key MUST change!
+                         (write-file-string (path-expand "helper~0.o1" pkg-dir) "rt-v2-changed")
+                         (let-values (((_h2 k2 _j2)
+                                       (cas-stage0-lookup! p16-store "r16" 'r16/user user-ss p16-src p16-lib
+                                                           '() '(r16/mac) '() '())))
+                           (check (string? k2) => #t)
+                           (check (not (string=? k1 k2)) => #t)
+                           ;; Mutate ONLY `subh~0.o1` (imported inside `%#module`) -> Stage-0 key MUST change!
+                           (write-file-string (path-expand "subh~0.o1" pkg-dir) "sub-rt-v2-changed")
+                           (let-values (((_h3 k3 _j3)
+                                         (cas-stage0-lookup! p16-store "r16" 'r16/user user-ss p16-src p16-lib
+                                                             '() '(r16/mac) '() '())))
+                             (check (string? k3) => #t)
+                             (check (not (string=? k2 k3)) => #t))))))
+                     ;; Nested `_gambit/sub.h` edit MUST invalidate `cas-toolchain-prebuilt-pch-valid?`
+                     ;; even when called repeatedly on the SAME `CasToolchain` instance.
+                     (let* ((pch-inc (path-expand "pch-nested-inc" root))
+                            (pch-sub (path-expand "_gambit" pch-inc))
+                            (top-h   (path-expand "gambit.h" pch-inc))
+                            (sub-h   (path-expand "sub.h" pch-sub))
+                            (pch-f   (path-expand "gambit.h.pch" pch-inc))
+                            (base-tc (cas-current-toolchain))
+                            (fake-tc (CasToolchain
+                                      "r16-fake-pch-abi"
+                                      (CasToolchain-gsc-path base-tc)
+                                      (CasToolchain-gambuild-path base-tc)
+                                      pch-inc
+                                      (CasToolchain-gambit-libdir base-tc)
+                                      (CasToolchain-cc base-tc)
+                                      'clang 19 "clang 19"
+                                      #f #f '() '() '() '() '() '() '() '()
+                                      #f #t 'include-pch #f #f #f #f #f #f #f)))
+                       (create-directory* pch-sub)
+                       (write-file-string top-h "/* top */\n")
+                       (write-file-string sub-h "/* sub v1 */\n")
+                       (write-file-string pch-f "pch-binary")
+                       (let ((old-t (seconds->time (- (time->seconds (current-time)) 20.0)))
+                             (mid-t (seconds->time (- (time->seconds (current-time)) 10.0)))
+                             (new-t (seconds->time (+ (time->seconds (current-time)) 2.0))))
+                         (file-last-access-and-modification-times-set! top-h old-t old-t)
+                         (file-last-access-and-modification-times-set! sub-h old-t old-t)
+                         (file-last-access-and-modification-times-set! pch-f mid-t mid-t)
+                         (check (cas-toolchain-prebuilt-pch-valid? fake-tc "") => #t)
+                         ;; Edit ONLY nested `_gambit/sub.h` newer than `gambit.h.pch` -> MUST return #f!
+                         (write-file-string sub-h "/* sub v2 newer */\n")
+                         (file-last-access-and-modification-times-set! sub-h new-t new-t)
+                         (check (cas-toolchain-prebuilt-pch-valid? fake-tc "") => #f))))))))))

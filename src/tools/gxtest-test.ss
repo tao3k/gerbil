@@ -852,4 +852,63 @@
                        (check (not (string=? k2 k1)) => #t))))
                  (if saved-p (setenv "DYLD_LIBRARY_PATH" saved-p) (setenv "DYLD_LIBRARY_PATH"))
                  (if saved-f (setenv "DYLD_FALLBACK_LIBRARY_PATH" saved-f) (setenv "DYLD_FALLBACK_LIBRARY_PATH")))))
-            (else (void))))))))
+            (else (void)))))
+
+    (test-case "CAS gxtest expand key tracks (spec: ...) positive-phase runtime & empty extra-input dir"
+      (call-with-temporary-directory "gxtest-cas-r16-spec-"
+        (lambda (directory)
+          (def cas-dir (path-expand "cas-store" directory))
+          (def src-dir (path-expand "src" directory))
+          (def lib-dir (path-expand "lib" directory))
+          (def extra-d (path-expand "extra-dir" directory))
+          (create-directory* src-dir)
+          (create-directory* lib-dir)
+          (write-file-string (path-expand "gerbil.pkg" src-dir) "(package: specgx)\n")
+          (write-fixture src-dir "helper.ss"
+            '((export get-tag)
+              (def (get-tag) 'v1)))
+          (write-fixture src-dir "mac.ss"
+            '((import (for-syntax (only-in :specgx/helper get-tag)))
+              (export emit-tag)
+              (defsyntax (emit-tag stx)
+                (datum->syntax stx `(quote ,(get-tag))))))
+          (invoke (path-expand "~~bin/gxc") ["-O" "-d" lib-dir (path-expand "helper.ss" src-dir)]
+                  directory: src-dir coprocess: void)
+          (invoke (path-expand "~~bin/gxc") ["-O" "-d" lib-dir "-L" lib-dir (path-expand "mac.ss" src-dir)]
+                  directory: src-dir coprocess: void)
+          (def tf (path-expand "spec-test.ss" directory))
+          (write-fixture directory "spec-test.ss"
+            '((import :std/test :specgx/mac)
+              (export spec-test)
+              (def spec-test
+                (test-suite "spec"
+                  (test-case "tag" (check (emit-tag) => 'v1))))))
+          (let ((saved-lp (load-path))
+                (saved-ex (getenv "GERBIL_CAS_EXTRA_INPUTS" #f)))
+            (unwind-protect
+              (begin
+                (add-load-path! lib-dir)
+                (let* ((store (open-cas-store cas-dir))
+                       (ek1   (cas-gxtest-expand-key (make-gxtest-cas-context store) tf)))
+                  (check (string? ek1) => #t)
+                  ;; Change ONLY helper.ss runtime body (keeping .ssi interface identical)
+                  (write-fixture src-dir "helper.ss"
+                    '((export get-tag)
+                      (def (get-tag) 'v2)))
+                  (invoke (path-expand "~~bin/gxc") ["-O" "-d" lib-dir (path-expand "helper.ss" src-dir)]
+                          directory: src-dir coprocess: void)
+                  (let (ek2 (cas-gxtest-expand-key (make-gxtest-cas-context store) tf))
+                    (check (string? ek2) => #t)
+                    (check (not (string=? ek1 ek2)) => #t))
+                  ;; Empty vs missing directory in GERBIL_CAS_EXTRA_INPUTS MUST produce distinct pass keys
+                  (setenv "GERBIL_CAS_EXTRA_INPUTS" extra-d)
+                  (let (pk-miss (cas-gxtest-pass-key (make-gxtest-cas-context store) tf))
+                    (create-directory* extra-d)
+                    (let (pk-empty (cas-gxtest-pass-key (make-gxtest-cas-context store) tf))
+                      (check (string? pk-miss) => #t)
+                      (check (string? pk-empty) => #t)
+                      (check (not (string=? pk-miss pk-empty)) => #t)))))
+              (set-load-path! saved-lp)
+              (if saved-ex
+                (setenv "GERBIL_CAS_EXTRA_INPUTS" saved-ex)
+                (setenv "GERBIL_CAS_EXTRA_INPUTS"))))))))))

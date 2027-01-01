@@ -993,6 +993,37 @@ END-C
             (with-deferred-mutex sh.mx (hash-remove! sh.blob-set digest))
             #f))))))
 
+(def (refresh-blob-stat-sig! (store : CasStore) (digest : :string) (bp : :string))
+  => :void
+  (using (sh (cas-shard-for store digest) :- CasShard)
+    (let (sig (make-u8vector 56 0))
+      (let (trust? (and (= (ffi-cas-stat-sig bp sig) 0)
+                        (cas-store-stat-sig-trustable? store sig)))
+        (with-deferred-mutex sh.mx
+          (if trust?
+            (hash-put! sh.blob-sigs digest sig)
+            (hash-remove! sh.blob-sigs digest))))))
+  (void))
+
+(def (blob-intact-stat-cached? (store : CasStore) (digest : :string) (bp : :string))
+  => :boolean
+  (using (sh (cas-shard-for store digest) :- CasShard)
+    (let* ((cur-sig (make-u8vector 56 0))
+           (has-sig (= (ffi-cas-stat-sig bp cur-sig) 0))
+           (trust?  (and has-sig (cas-store-stat-sig-trustable? store cur-sig)))
+           (cached  (and trust? (with-deferred-mutex sh.mx (hash-get sh.blob-sigs digest)))))
+      (cond
+       ((and trust? (u8vector? cached) (equal? cached cur-sig))
+        #t)
+       (else
+        (let (actual (cas-sha256-hex-file bp))
+          (if (and (string? actual) (string=? actual digest))
+            (begin
+              (when trust?
+                (with-deferred-mutex sh.mx (hash-put! sh.blob-sigs digest cur-sig)))
+              #t)
+            #f)))))))
+
 (def (put-bytes-with-digest! (store       : CasStore)
                              (bytes       : :u8vector)
                              (dig         : :string)
@@ -1008,29 +1039,26 @@ END-C
             (and present?
                  (with-catch
                   (lambda (_) #f)
-                  (lambda () (= (file-info-size (file-info bp #t)) expected))))))
+                  (lambda () (= (file-info-size (file-info bp #t)) expected)))
+                 (blob-intact-stat-cached? store dig bp))))
       (if dedup-ok?
         (let* ((now (time->seconds (current-time)))
                (mt  (with-catch (lambda (_) now)
                       (lambda () (time->seconds (file-info-last-modification-time (file-info bp #t))))))
                (future-mt? (< (- now mt) -1.0)))
-          (if (and future-mt? (not (equal? (cas-sha256-hex-file bp) dig)))
-            ;; Future-dated blob failed cryptographic check (e.g. after backward clock jump):
-            ;; quarantine and rewrite cleanly.
-            (begin
-              (cas-evict-blob! store dig)
-              (put-bytes-with-digest! store bytes dig executable? lease))
-            (begin
-              ;; Refresh mtime on hot deduplicated blobs so LRU & birth-grace stay current.
-              (with-catch void
-                (lambda ()
-                  (when (or (> (- now mt) 30.0) future-mt?)
-                    (cas-touch-file-now! bp))))
-              (atomic-fxbox-fetch-add! store.dedup-box 1 'relaxed)
-              dig)))
+          ;; Refresh mtime on hot deduplicated blobs so LRU & birth-grace stay current,
+          ;; and update `sh.blob-sigs` so the touch does not invalidate our cached sig.
+          (with-catch void
+            (lambda ()
+              (when (or (> (- now mt) 30.0) future-mt?)
+                (cas-touch-file-now! bp)
+                (refresh-blob-stat-sig! store dig bp))))
+          (atomic-fxbox-fetch-add! store.dedup-box 1 'relaxed)
+          dig)
         (begin
           (when present?
-            ;; Existing blob file is truncated or size-corrupted: quarantine before rewriting.
+            ;; Existing blob file is truncated, size-corrupted, or bit-flipped:
+            ;; quarantine atomically before rewriting fresh verified bytes.
             (cas-evict-blob! store dig))
           (using (sh (cas-shard-for store dig) :- CasShard)
             (let* ((fan-dir (path-directory bp))
@@ -1468,7 +1496,8 @@ END-C
         (let ((now (time->seconds (current-time)))
               (mt  (time->seconds (file-info-last-modification-time (file-info bp #t)))))
           (when (> (- now mt) 60.0)
-            (file-last-access-and-modification-times-set! bp)))))
+            (cas-touch-file-now! bp)
+            (refresh-blob-stat-sig! store digest bp)))))
     (let* ((dst-dir (path-directory dst-path))
            (_ (when (and (fx> (string-length dst-dir) 0) (not (file-exists? dst-dir)))
                 (create-directory* dst-dir)))
@@ -1483,7 +1512,9 @@ END-C
                ((= (ffi-cas-clonefile bp tmp) 0)
                 (ffi-cas-chmod tmp fmode)
                 (atomic-fxbox-fetch-add! store.clone-box 1 'relaxed))
-               ((and (not writable?) (= (ffi-cas-link bp tmp) 0))
+               ((and (not writable?)
+                     (= (ffi-cas-is-executable bp) (if executable? 1 0))
+                     (= (ffi-cas-link bp tmp) 0))
                 (atomic-fxbox-fetch-add! store.link-box 1 'relaxed))
                (else
                 (copy-file bp tmp)
@@ -1731,9 +1762,10 @@ END-C
         (directory-files [path: store.tmp-dir ignore-hidden: 'dot-and-dot-dot]))
       reaped)))
 
-(def (cas-prune-dead-worktree-roots! (store : CasStore))
+(def (prune-dead-worktree-roots/live-count! (store : CasStore))
   (let ((pinned-actions (make-hash-table))
-        (pinned-blobs   (make-hash-table)))
+        (pinned-blobs   (make-hash-table))
+        (live-os-leases 0))
     (when (file-exists? store.roots-dir)
       (for-each
         (lambda (fname)
@@ -1755,7 +1787,8 @@ END-C
                    (safe-unlink! rp)))))))
         (directory-files [path: store.roots-dir ignore-hidden: 'dot-and-dot-dot])))
     ;; Merge all live cross-process OS leases (and reclaim dead-PID leases).
-    (let-values (((os-pins _live _dead) (cas-prune-dead-leases! store)))
+    (let-values (((os-pins live _dead) (cas-prune-dead-leases! store)))
+      (set! live-os-leases live)
       (hash-for-each
         (lambda (k _)
           (hash-put! pinned-actions k #t)
@@ -1788,6 +1821,10 @@ END-C
                       (hash-put! pinned-blobs (: (vector-ref e 1) :string) #t)))
                   man.outputs))))))
       pinned-actions)
+    (values pinned-actions pinned-blobs live-os-leases)))
+
+(def (cas-prune-dead-worktree-roots! (store : CasStore))
+  (let-values (((pinned-actions pinned-blobs _live) (prune-dead-worktree-roots/live-count! store)))
     (values pinned-actions pinned-blobs)))
 
 (def (byte->2hex (b : :fixnum))
@@ -1836,13 +1873,18 @@ END-C
   => List
   (if (fx> (atomic-fxbox-ref store.active-leases 'acquire) 0)
     [reclaimed-manifests: 0 reclaimed-blobs: 0 reclaimed-bytes: 0 deferred?: #t]
-    (let-values (((pinned-actions pinned-blobs) (cas-prune-dead-worktree-roots! store)))
-      (let* ((now         (time->seconds (current-time)))
-             (aged?       (lambda (mt) (or (<= min-age 0) (>= (- now mt) min-age))))
-             (nursery-cap (or nursery-cap_ store.nursery-max-bytes))
-             (tenured-cap (or tenured-cap_ store.tenured-max-bytes))
-             (full?       (fx>= buckets 256))
-             (cnt         (fxmin 256 (fxmax 1 buckets)))
+    (let-values (((pinned-actions pinned-blobs live-os-leases)
+                  (prune-dead-worktree-roots/live-count! store)))
+      (let ((full? (fx>= buckets 256)))
+        (if (and (not full?) (fx> live-os-leases 0))
+          ;; Symmetric cross-process deferral for background incremental sweeps while
+          ;; any peer OS agent holds an active build lease.
+          [reclaimed-manifests: 0 reclaimed-blobs: 0 reclaimed-bytes: 0 deferred?: #t]
+          (let* ((now         (time->seconds (current-time)))
+                 (aged?       (lambda (mt) (or (<= min-age 0) (>= (- now mt) min-age))))
+                 (nursery-cap (or nursery-cap_ store.nursery-max-bytes))
+                 (tenured-cap (or tenured-cap_ store.tenured-max-bytes))
+                 (cnt         (fxmin 256 (fxmax 1 buckets)))
              (start       (if full? 0 (fxand (atomic-fxbox-fetch-add! +cas-gc-cursor+ cnt 'relaxed) 255)))
              (bucket-names
               (let lp ((i 0 :- :fixnum) (acc '() :- List))
@@ -1999,7 +2041,7 @@ END-C
         [reclaimed-manifests: reclaimed-mans
          reclaimed-blobs: reclaimed-blobs
          reclaimed-bytes: reclaimed-bytes
-         deferred?: #f]))))
+         deferred?: #f]))))))
 
 (def (cas-gc! (store : CasStore)
               nursery-max-bytes: (nursery-cap :? :integer := #f)
