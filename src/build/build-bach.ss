@@ -2,6 +2,7 @@
 ;;; © vyzo
 ;;; script to build "BACH", the universal gerbil binary
 (import :gerbil/compiler)
+(include "build-gsc-worker.ss")
 
 (def build-home
   (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))
@@ -186,20 +187,36 @@
           [(string-append (cond-expand (darwin "-Wl,-rpath,") (else "-Wl,-rpath="))
 		                  gambit-libdir)]
           [])))
-  ;; Translate modules independently, then link in initialization order.
-  (for-each
-    (lambda (path-scm)
-      (queue-gsc! path-scm ["-c" "-track-scheme" gsc-gx-macros ...]))
-    [builtin-modules-scm ... bach-main-scm])
-  (execute-pending-compile-jobs!)
-  (displayln "... link " output-bin)
-  (invoke (gerbil-gsc)
-          ["-link" "-o" bach-link-c builtin-modules-c ... bach-main-c])
-  (for-each
-    (lambda (path-c)
-      (queue-gsc! path-c ["-obj" "-cc-options" compiler-debug-option]))
-    [builtin-modules-c ... bach-main-c bach-link-c])
-  (execute-pending-compile-jobs!)
+  ;; Translate and compile builtin modules in one barrier-free LPT pass on POSIX,
+  ;; reusing persistent gsc workers that parse _gambit#.scm once per worker.
+  (if (build-gsc-workers-supported?)
+    (let* ((setup-forms
+            `(,@(if (gerbil-runtime-smp?) '((define-cond-expand-feature |enable-smp|)) '())
+              (include ,gambit-sharp)))
+           (worker-prog (make-build-gsc-worker-program setup-forms))
+           (jobs (map (lambda (path-scm)
+                        [path-scm '(obj keep-temp track-scheme) compiler-debug-option])
+                      [builtin-modules-scm ... bach-main-scm])))
+      (run-build-gsc-workers! jobs (build-gsc-worker-cores) (gerbil-gsc) worker-prog)
+      (displayln "... link " output-bin)
+      (invoke (gerbil-gsc)
+              ["-link" "-o" bach-link-c builtin-modules-c ... bach-main-c])
+      (invoke (gerbil-gsc)
+              ["-obj" "-cc-options" compiler-debug-option bach-link-c]))
+    (begin
+      (for-each
+        (lambda (path-scm)
+          (queue-gsc! path-scm ["-c" "-track-scheme" gsc-gx-macros ...]))
+        [builtin-modules-scm ... bach-main-scm])
+      (execute-pending-compile-jobs!)
+      (displayln "... link " output-bin)
+      (invoke (gerbil-gsc)
+              ["-link" "-o" bach-link-c builtin-modules-c ... bach-main-c])
+      (for-each
+        (lambda (path-c)
+          (queue-gsc! path-c ["-obj" "-cc-options" compiler-debug-option]))
+        [builtin-modules-c ... bach-main-c bach-link-c])
+      (execute-pending-compile-jobs!)))
   (displayln "... build " output-bin)
   (invoke (gerbil-gcc)
           [(link-output-options output-bin) ...
