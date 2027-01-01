@@ -1585,8 +1585,10 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     ;; zero-spawn in-process Stage-0 reuse on cache miss).
     (def expanded-in-discovery (make-hash-table))
     (def stage0-mx (make-mutex 'make-stage0))
-    ;; mute for dependency timestamps (mauling of load-path)
+    ;; mutex and per-build cache for dependency timestamps (mauling of load-path)
     (def dependency-mx (make-mutex 'dependency))
+    (def dep-timestamps (make-hash-table-eq))
+    (def any-built? #f)
     ;; table of module id -> completion, indicating completion of a build
     (def completions (make-hash-table-eq))
     (def imported (make-hash-table-eq))
@@ -1920,44 +1922,55 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
         (when failure
           (raise failure))))
 
-    ;; does the spec need building?
-    (def (build? spec)
-      (let ((inputs [(spec-inputs spec config) ... (ModuleDependencies-files (module-info spec)) ...])
-            (outputs (spec-outputs spec config)))
-        (or (settings-force config)
-            (file-exists? (build-marker (module-id spec) config))
-            (ormap (lambda (f) (not (file-exists? f)))
-                   outputs)
-            (ormap
-             (lambda (input)
-               (ormap (cut __make-file-newer? input <>)
-                      outputs))
-             inputs))))
-    ;; does the spec needs building because of newer dependencies?
-    (def (build-dependent? spec)
-      (def outputs (spec-outputs spec config))
-      (ormap
-        (lambda (id)
-          (let (ts (with-catch false (cut dependency-timestamp id)))
-            (if ts
-              (ormap (lambda (output) (> ts (file-timestamp output)))
-                outputs)
-              #t)))
-        (ModuleDependencies-imports (module-info spec))))
+    ;; Determine whether `spec` needs building (single output directory scan and
+    ;; single output timestamp pass shared across input freshness & dependency checks).
+    (def (spec-needs-build? spec)
+      (if (or (settings-force config)
+              (file-exists? (build-marker (module-id spec) config)))
+        #t
+        (let ((outputs (spec-outputs spec config)))
+          (if (or (null? outputs)
+                  (ormap (lambda (f) (not (file-exists? f))) outputs))
+            #t
+            (let ((min-out-ts
+                   (let lp ((rs (cdr outputs)) (best (file-timestamp (car outputs))))
+                     (if (null? rs)
+                       best
+                       (let (t (file-timestamp (car rs)))
+                         (lp (cdr rs) (if (< t best) t best))))))
+                  (inputs [(spec-inputs spec config) ...
+                           (ModuleDependencies-files (module-info spec)) ...]))
+              (or (ormap (lambda (input) (> (file-timestamp input) min-out-ts))
+                         inputs)
+                  (ormap (lambda (id)
+                           (let (ts (dependency-timestamp id))
+                             (if ts (> ts min-out-ts) #t)))
+                         (ModuleDependencies-imports (module-info spec)))))))))
 
+    ;; Cache timestamps of external libraries and completed in-build modules for
+    ;; the duration of this `make-build` (all in-build imports are awaited via
+    ;; `completion-wait!` before `dependency-timestamp` is queried).
     (def (dependency-timestamp id)
       (with-lock dependency-mx
-                 (lambda ()
-                   ;; drop the srcdir from the load path and then get the library timestamp
-                   (let (current-load-path (load-path))
-                     (dynamic-wind
-                         (lambda ()
-                           (set-load-path!
-                            (cons (settings-libdir config)
-                                  (filter (lambda (p) (not (equal? p (settings-srcdir config))))
-                                          current-load-path))))
-                         (lambda () (library-timestamp id))
-                         (lambda () (set-load-path! current-load-path)))))))
+        (lambda ()
+          (let (cached (hash-ref dep-timestamps id #!void))
+            (if (not (void? cached))
+              cached
+              (let* ((current-load-path (load-path))
+                     (ts (with-catch false
+                           (lambda ()
+                             (dynamic-wind
+                               (lambda ()
+                                 (set-load-path!
+                                  (cons (settings-libdir config)
+                                        (filter (lambda (p) (not (equal? p (settings-srcdir config))))
+                                                current-load-path))))
+                               (lambda () (library-timestamp id))
+                               (lambda () (set-load-path! current-load-path)))))))
+                (when (or (not (hash-key? completions id))
+                          (with-lock sched-mx (lambda () (hash-key? completed-ids id))))
+                  (hash-put! dep-timestamps id ts))
+                ts))))))
 
     ;; the build worker itself
     (def (build-worker)
@@ -1968,6 +1981,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
             (unless (failed?)
               (cond
                ((SourceTask? task)
+                (set! any-built? #t)
                 (let* ((spec (SourceTask-spec task))
                        (id (module-id spec))
                        (provider? (and (hash-get imported id) #t))
@@ -2024,8 +2038,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
         (cond
          ((failed?)
           (coordinator-done!))
-         ((or (build? spec)
-              (build-dependent? spec))
+         ((spec-needs-build? spec)
           ;; it needs to be built, put it in the priority scheduler
           (enqueue-source! spec))
          (else
@@ -2126,7 +2139,8 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                (settings-prefix config)
                active-entries
                (path-expand (settings-srcdir config))
-               #f))))))))
+               #f
+               (not any-built?)))))))))
 
 ;; Dependencies may have been rebuilt since an earlier freshness check, including
 ;; in this invocation. Always observe the current file and library timestamps

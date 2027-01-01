@@ -3379,7 +3379,14 @@ namespace: gxc
                  (standard-bindings)
                  (extended-bindings)
                  ,@(if inline? '((inlining-limit 200)) '())))
-        (emit (if (and (native-phase-section?) (not (current-compile-keep-scm)))
+        ;; `compile-module-source` sets `keep-scm: #t` only to retain intermediate
+        ;; `.scm` files for Stage-1 native workers while binding
+        ;; `current-compile-native-job-collector`; keep compact `write-scheme-forms`
+        ;; for that path while preserving `pretty-print` for `-S`, `-keep-scm`,
+        ;; JS targets, and bootstrap regeneration.
+        (emit (if (and (native-phase-section?)
+                       (or (current-compile-native-job-collector)
+                           (not (current-compile-keep-scm))))
                 write-scheme-forms
                 pretty-print)))
     (with-output-to-scheme-file path

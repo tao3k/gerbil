@@ -260,7 +260,8 @@
                                     (pkg-prefix            :? :string)
                                     (active-module-entries : List)
                                     (srcdir                :? :string := #f)
-                                    (authoritative-clean?  : :boolean := #f))
+                                    (authoritative-clean?  : :boolean := #f)
+                                    (clean-noop?           : :boolean := #f))
   => :fixnum
   (:- (with-cas-fail-open 'cas-make-reconcile-workspace! #f
         (lambda (_) 0)
@@ -268,7 +269,8 @@
           (let (store (open-cas-store))
             (cas-projection-reconcile-buildspec! store libdir pkg-prefix active-module-entries
                                                  srcdir: srcdir
-                                                 authoritative-clean?: authoritative-clean?))))
+                                                 authoritative-clean?: authoritative-clean?
+                                                 clean-noop?: clean-noop?))))
       :fixnum))
 
 ;; Recursively collect statically included files from a Gerbil source file using

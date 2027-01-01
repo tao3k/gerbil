@@ -81,6 +81,7 @@
   cas-with-lease
   cas-prune-dead-leases!
   cas-prune-dead-tmp!
+  cas-worktree-root-path
   cas-register-worktree-roots!
   cas-prune-dead-worktree-roots!
   cas-gc-incremental!
@@ -1453,6 +1454,12 @@ END-C
 ;;;----------------------------------------------------------------------------
 ;;; Multi-Agent Worktree GC Roots & Incremental Generational Garbage Collector
 
+(def (cas-worktree-root-path (store : CasStore) (libdir : :string))
+  => :string
+  (let* ((norm-lib (path-normalize libdir))
+         (root-id  (substring (cas-sha256-hex-string norm-lib) 0 32)))
+    (path-expand (string-append root-id ".sexp") store.roots-dir)))
+
 (def (cas-register-worktree-roots! (store           : CasStore)
                                    (libdir          : :string)
                                    (projection-file : :string)
@@ -1460,8 +1467,7 @@ END-C
                                    (blob-digests    : List))
   => :void
   (let* ((norm-lib  (path-normalize libdir))
-         (root-id   (substring (cas-sha256-hex-string norm-lib) 0 32))
-         (root-path (path-expand (string-append root-id ".sexp") store.roots-dir))
+         (root-path (cas-worktree-root-path store libdir))
          (tmp       (next-tmp-path store.tmp-dir "root"))
          (done?     #f))
     (for-each (lambda (k)

@@ -1734,4 +1734,31 @@
                       (lambda (e) (and (error? e) (equal? (Error-message e) "simulated mid-build failure"))))
                      ;; unwind-protect must have flushed the recorded module to cas-projection.sexp
                      (check (file-exists? pf) => #t)
-                     (check (string-contains (read-file-string pf) "ps/a") ? number?)))))))))
+                     (check (string-contains (read-file-string pf) "ps/a") ? number?))
+
+                   ;; 15. Clean no-op reconcile avoids disk rewrite when ledger & root match,
+                   ;;     yet still detects & prunes deleted modules:
+                   (let* ((nstore (open-cas-store (path-expand "cas-noop-rec" root)))
+                          (nsrc   (path-expand "noop-rec-src" root))
+                          (nlib   (path-expand "noop-rec-lib" root))
+                          (npf    (path-expand ".make/cas-projection.sexp" nlib)))
+                     (for-each create-directory* [nsrc (path-expand "nr" nlib)])
+                     (write-file-string (path-expand "a.ss" nsrc) "(export a)\n(def a 1)\n")
+                     (write-file-string (path-expand "b.ss" nsrc) "(export b)\n(def b 2)\n")
+                     (write-file-string (path-expand "nr/a~0.o1" nlib) "bin-a")
+                     (write-file-string (path-expand "nr/b~0.o1" nlib) "bin-b")
+                     (let ((entries (list (cons 'nr/a (path-expand "a.ss" nsrc))
+                                          (cons 'nr/b (path-expand "b.ss" nsrc)))))
+                       (cas-projection-reconcile-buildspec! nstore nlib "nr" entries srcdir: nsrc)
+                       (let ((sig0 (cas-file-stat-sig npf)))
+                         ;; Clean no-op with identical active modules skips rewriting ledger
+                         (check (cas-projection-reconcile-buildspec! nstore nlib "nr" entries
+                                                                     srcdir: nsrc clean-noop?: #t) => 0)
+                         (check (equal? (cas-file-stat-sig npf) sig0) => #t))
+                       ;; Delete b.ss: clean-noop? MUST still detect missing source and prune nr/b!
+                       (delete-file (path-expand "b.ss" nsrc))
+                       (check (cas-projection-reconcile-buildspec! nstore nlib "nr"
+                                                                   (list (cons 'nr/a (path-expand "a.ss" nsrc)))
+                                                                   srcdir: nsrc clean-noop?: #t) => 1)
+                       (check (file-exists? (path-expand "nr/b~0.o1" nlib)) => #f)
+                       (check (file-exists? (path-expand "nr/a~0.o1" nlib)) => #t))))))))))

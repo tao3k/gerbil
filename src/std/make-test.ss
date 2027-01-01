@@ -1426,6 +1426,10 @@ END
         (check (file-exists? top-scm) => #t)
         (check (file-exists? top-r0) => #t)
         (check (file-exists? top-o1) => #f)
+        ;; 1b. Parallel `compile-module-source` emits compact `write-scheme-forms` (no pretty-print bloat).
+        (let ((base-r0-scm (path-expand (string-append prefix "/base~0.scm") libdir)))
+          (check (file-exists? base-r0-scm) => #t)
+          (check (string-contains (read-file-string base-r0-scm) "\n  (define ") => #f))
         ;; 2. Stale pre-existing loader `.o1` is purged on recompile so it cannot shadow `.scm`.
         (write-file-string top-o1 "stale-object")
         (check (file-exists? top-o1) => #t)

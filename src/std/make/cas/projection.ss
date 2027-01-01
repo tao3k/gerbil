@@ -890,13 +890,15 @@
                                           (pkg-prefix           :? :string)
                                           (active-module-entries : List)
                                           srcdir: (srcdir :? :string := #f)
-                                          authoritative-clean?: (authoritative-clean? : :boolean := #f))
+                                          authoritative-clean?: (authoritative-clean? : :boolean := #f)
+                                          clean-noop?: (clean-noop? : :boolean := #f))
   => :fixnum
   (let ((pk               (or pkg-prefix "__root__"))
         (active-src-map   (make-hash-table-eq))
         (pruned-mods      0)
         (all-action-keys  '())
         (all-blob-digests '())
+        (noop-skip?       #f)
         (raw-sess         (current-projection-session)))
     (for-each
       (lambda (entry)
@@ -919,65 +921,84 @@
                (mtbl  (or (hash-get outer pk)
                           (let (t (make-hash-table-eq))
                             (hash-put! outer pk t)
-                            t))))
-          (hash-for-each
-            (lambda (mid rel-src)
-              (let* ((cur-rels  (collect-module-current-relpaths (: mid :symbol) libdir))
-                     (prev      (hash-get mtbl mid))
-                     (prev-key  (if prev (car prev) ""))
-                     (eff-src   (if (not (string-empty? (: rel-src :string)))
-                                  rel-src
-                                  (if prev (: (cadr prev) :string) "")))
-                     (prev-rels (if prev (: (caddr prev) List) '()))
-                     (cur-set   (make-hash-table)))
-                (for-each (cut hash-put! cur-set <> #t) cur-rels)
-                (for-each
-                  (lambda (old-rel)
-                    (unless (hash-get cur-set old-rel)
-                      (unlink-relpath! libdir (: old-rel :string))))
-                  prev-rels)
-                (hash-put! mtbl mid [prev-key eff-src cur-rels])))
-            active-src-map)
-          (for-each
-            (lambda (recorded-mid)
-              (unless (hash-key? active-src-map recorded-mid)
-                (let* ((row     (hash-get mtbl recorded-mid))
-                       (rel-src (if row (: (cadr row) :string) ""))
-                       (prune?  (or authoritative-clean?
-                                    (and srcdir
-                                         (recorded-module-source-missing?
-                                          srcdir pkg-prefix (: recorded-mid :symbol) rel-src)))))
-                  (when prune?
-                    (when row
-                      (for-each (lambda (r) (unlink-relpath! libdir (: r :string)))
-                                (: (caddr row) List)))
-                    (hash-remove! mtbl recorded-mid)
-                    (set! pruned-mods (fx1+ pruned-mods))
-                    (atomic-fxbox-fetch-add! +pruned-modules-box+ 1 'relaxed)))))
-            (hash-keys mtbl))
-          (hash-for-each
-            (lambda (_pk tbl)
+                            t)))
+               (can-skip?
+                (and clean-noop?
+                     (not authoritative-clean?)
+                     (file-exists? (projection-file-path libdir))
+                     (file-exists? (cas-worktree-root-path store libdir))
+                     (andmap (lambda (mid) (hash-key? mtbl mid))
+                             (hash-keys active-src-map))
+                     (andmap (lambda (recorded-mid)
+                               (or (hash-key? active-src-map recorded-mid)
+                                   (let* ((row     (hash-get mtbl recorded-mid))
+                                          (rel-src (if row (: (cadr row) :string) "")))
+                                     (not (and srcdir
+                                               (recorded-module-source-missing?
+                                                srcdir pkg-prefix (: recorded-mid :symbol) rel-src))))))
+                             (hash-keys mtbl)))))
+          (if can-skip?
+            (set! noop-skip? #t)
+            (begin
               (hash-for-each
-                (lambda (_mid row)
-                  (let ((akey (car row))
-                        (rels (: (caddr row) List)))
-                    (when (and (string? akey) (cas-valid-hex-key? akey))
-                      (set! all-action-keys (cons akey all-action-keys)))
+                (lambda (mid rel-src)
+                  (let* ((cur-rels  (collect-module-current-relpaths (: mid :symbol) libdir))
+                         (prev      (hash-get mtbl mid))
+                         (prev-key  (if prev (car prev) ""))
+                         (eff-src   (if (not (string-empty? (: rel-src :string)))
+                                      rel-src
+                                      (if prev (: (cadr prev) :string) "")))
+                         (prev-rels (if prev (: (caddr prev) List) '()))
+                         (cur-set   (make-hash-table)))
+                    (for-each (cut hash-put! cur-set <> #t) cur-rels)
                     (for-each
-                      (lambda (rel)
-                        (let (d (cas-file-sha256-memo (path-expand (: rel :string) libdir) store))
-                          (when d (set! all-blob-digests (cons d all-blob-digests)))))
-                      rels)))
-                tbl))
-            outer)
-          (write-projection-table-atomic! libdir outer)
-          (when (ProjectionSession? raw-sess)
-            (using (sess raw-sess :- ProjectionSession)
-              (with-lock sess.mx
-                (lambda ()
-                  (hash-put! sess.tables (: nlib :string) outer)
-                  (hash-remove! sess.dirty (: nlib :string)))))))))
-    (cas-register-worktree-roots! store libdir (projection-file-path libdir)
-                                  all-action-keys all-blob-digests)
-    (cas-stat-cache-flush! store)
+                      (lambda (old-rel)
+                        (unless (hash-get cur-set old-rel)
+                          (unlink-relpath! libdir (: old-rel :string))))
+                      prev-rels)
+                    (hash-put! mtbl mid [prev-key eff-src cur-rels])))
+                active-src-map)
+              (for-each
+                (lambda (recorded-mid)
+                  (unless (hash-key? active-src-map recorded-mid)
+                    (let* ((row     (hash-get mtbl recorded-mid))
+                           (rel-src (if row (: (cadr row) :string) ""))
+                           (prune?  (or authoritative-clean?
+                                        (and srcdir
+                                             (recorded-module-source-missing?
+                                              srcdir pkg-prefix (: recorded-mid :symbol) rel-src)))))
+                      (when prune?
+                        (when row
+                          (for-each (lambda (r) (unlink-relpath! libdir (: r :string)))
+                                    (: (caddr row) List)))
+                        (hash-remove! mtbl recorded-mid)
+                        (set! pruned-mods (fx1+ pruned-mods))
+                        (atomic-fxbox-fetch-add! +pruned-modules-box+ 1 'relaxed)))))
+                (hash-keys mtbl))
+              (hash-for-each
+                (lambda (_pk tbl)
+                  (hash-for-each
+                    (lambda (_mid row)
+                      (let ((akey (car row))
+                            (rels (: (caddr row) List)))
+                        (when (and (string? akey) (cas-valid-hex-key? akey))
+                          (set! all-action-keys (cons akey all-action-keys)))
+                        (for-each
+                          (lambda (rel)
+                            (let (d (cas-file-sha256-memo (path-expand (: rel :string) libdir) store))
+                              (when d (set! all-blob-digests (cons d all-blob-digests)))))
+                          rels)))
+                    tbl))
+                outer)
+              (write-projection-table-atomic! libdir outer)
+              (when (ProjectionSession? raw-sess)
+                (using (sess raw-sess :- ProjectionSession)
+                  (with-lock sess.mx
+                    (lambda ()
+                      (hash-put! sess.tables (: nlib :string) outer)
+                      (hash-remove! sess.dirty (: nlib :string)))))))))))
+    (unless noop-skip?
+      (cas-register-worktree-roots! store libdir (projection-file-path libdir)
+                                    all-action-keys all-blob-digests)
+      (cas-stat-cache-flush! store))
     (: pruned-mods :fixnum)))
