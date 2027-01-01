@@ -747,9 +747,9 @@
     (list-sort string<? (hash-keys tbl))))
 
 (defstruct ProjectionSession
-  ((mx     :- :mutex)
-   (tables :- HashTable)
-   (dirty  :- HashTable))
+  ((mx         :- :mutex)
+   (tables     :- HashTable)  ; nlib -> HashTable (in-process read cache)
+   (dirty-mods :- HashTable)) ; nlib -> HashTable ((cons pk mod-id) -> row)
   final: #t)
 
 (def current-projection-session (make-parameter #f))
@@ -759,6 +759,20 @@
   (with-catch (lambda (_) (path-expand libdir))
     (lambda () (path-normalize (path-expand libdir)))))
 
+(def (merge-session-deltas! (outer : HashTable) (deltas : HashTable))
+  => :void
+  (hash-for-each
+    (lambda (k row)
+      (let* ((pk     (: (car k) :string))
+             (mod-id (: (cdr k) :symbol))
+             (mtbl   (or (hash-get outer pk)
+                         (let (t (make-hash-table-eq))
+                           (hash-put! outer pk t)
+                           t))))
+        (hash-put! mtbl mod-id row)))
+    deltas)
+  (void))
+
 (def (flush-projection-session! (sess : ProjectionSession))
   => :void
   (let (pending
@@ -766,29 +780,32 @@
           (lambda ()
             (let (acc '())
               (hash-for-each
-                (lambda (nlib _)
-                  (let (outer (hash-get sess.tables nlib))
-                    (when outer
-                      (set! acc (cons (cons nlib outer) acc)))))
-                sess.dirty)
-              (hash-clear! sess.dirty)
+                (lambda (nlib dtbl)
+                  (when (and (hash-table? dtbl) (fx> (hash-length dtbl) 0))
+                    (set! acc (cons (cons nlib dtbl) acc))))
+                sess.dirty-mods)
+              (hash-clear! sess.dirty-mods)
               acc))))
     (for-each
       (lambda (pair)
-        (let ((nlib  (: (car pair) :string))
-              (outer (: (cdr pair) HashTable)))
+        (let ((nlib   (: (car pair) :string))
+              (deltas (: (cdr pair) HashTable)))
           (with-catch void
             (lambda ()
               (with-projection-lock nlib
                 (lambda ()
-                  (write-projection-table-atomic! nlib outer)))))))
+                  ;; Reload latest on-disk ledger inside lock and merge ONLY this
+                  ;; session's dirty `(pkg, mod-id)` deltas (zero cross-agent lost updates).
+                  (let (outer (read-projection-table nlib))
+                    (merge-session-deltas! outer deltas)
+                    (write-projection-table-atomic! nlib outer))))))))
       pending))
   (void))
 
-;; Scope an in-memory projection ledger session for a single build: loads each
-;; `libdir/.make/cas-projection.sexp` once, updates per-module records in O(1)
-;; memory while unlinking retired phase artifacts immediately, and flushes
-;; atomically on reconcile or abnormal exit via `unwind-protect`.
+;; Scope an in-memory projection ledger session for a single build: caches
+;; `libdir/.make/cas-projection.sexp` for O(1) retired-file checks, records
+;; per-module dirty deltas, and flock-merges atomically on reconcile or abnormal
+;; exit via `unwind-protect` (zero cross-process lost updates).
 (def (cas-with-projection-session (thunk : :procedure))
   (if (current-projection-session)
     (thunk)
@@ -864,17 +881,39 @@
     (if (ProjectionSession? raw-sess)
       (using (sess raw-sess :- ProjectionSession)
         (let (nlib (session-norm-libdir libdir))
-          (with-lock sess.mx
-            (lambda ()
-              (let (outer (or (hash-get sess.tables nlib)
-                              (let (loaded (with-projection-lock libdir
-                                             (lambda () (read-projection-table libdir))))
-                                (hash-put! sess.tables nlib loaded)
-                                loaded)))
-                (let (final-rels (apply-projection-record-module!
-                                  outer libdir pk mod-id action-key rel-src expected-rels))
-                  (hash-put! sess.dirty nlib #t)
-                  final-rels))))))
+          ;; Enforce strict total lock order (`with-projection-lock` -> `sess.mx`):
+          ;; never acquire `with-projection-lock` while holding `sess.mx`.
+          (when (and expected-rels
+                     (not (with-lock sess.mx (lambda () (hash-key? sess.tables nlib)))))
+            (let (loaded (with-projection-lock libdir
+                           (lambda () (read-projection-table libdir))))
+              (with-lock sess.mx
+                (lambda ()
+                  (unless (hash-key? sess.tables nlib)
+                    (hash-put! sess.tables nlib loaded))))))
+          (def (record-in-session!)
+            (with-lock sess.mx
+              (lambda ()
+                (let* ((outer (or (hash-get sess.tables nlib)
+                                  (let (loaded (read-projection-table libdir))
+                                    (hash-put! sess.tables nlib loaded)
+                                    loaded)))
+                       (final-rels (apply-projection-record-module!
+                                    outer libdir pk mod-id action-key rel-src expected-rels))
+                       (mtbl       (hash-get outer pk))
+                       (row        (and mtbl (hash-get mtbl mod-id))))
+                  (when row
+                    (let (dtbl (or (hash-get sess.dirty-mods nlib)
+                                   (let (t (make-hash-table))
+                                     (hash-put! sess.dirty-mods nlib t)
+                                     t)))
+                      (hash-put! dtbl (cons pk mod-id) row)))
+                  final-rels))))
+          ;; When `expected-rels` is absent, scan disk strictly inside the projection lock
+          ;; to prevent TOCTOU races against concurrent sibling materializations.
+          (if expected-rels
+            (record-in-session!)
+            (with-projection-lock libdir record-in-session!))))
       (with-projection-lock libdir
         (lambda ()
           ;; Scan on-disk module artifacts strictly INSIDE the projection lock to prevent
@@ -913,17 +952,24 @@
       active-module-entries)
     (with-projection-lock libdir
       (lambda ()
-        (let* ((nlib  (and (ProjectionSession? raw-sess) (session-norm-libdir libdir)))
-               (outer (or (and (ProjectionSession? raw-sess)
-                               (using (sess raw-sess :- ProjectionSession)
-                                 (with-lock sess.mx (lambda () (hash-get sess.tables (: nlib :string))))))
-                          (read-projection-table libdir)))
-               (mtbl  (or (hash-get outer pk)
-                          (let (t (make-hash-table-eq))
-                            (hash-put! outer pk t)
-                            t)))
+        (let* ((nlib   (and (ProjectionSession? raw-sess) (session-norm-libdir libdir)))
+               (deltas (and (ProjectionSession? raw-sess)
+                            (using (sess raw-sess :- ProjectionSession)
+                              (with-lock sess.mx (lambda () (hash-get sess.dirty-mods (: nlib :string)))))))
+               (had-deltas? (and (hash-table? deltas) (fx> (hash-length deltas) 0)))
+               ;; Always reload latest on-disk ledger inside lock so concurrent peer
+               ;; packages/modules are preserved across flock-merged updates.
+               (outer  (let (tbl (read-projection-table libdir))
+                         (when had-deltas?
+                           (merge-session-deltas! tbl (: deltas HashTable)))
+                         tbl))
+               (mtbl   (or (hash-get outer pk)
+                           (let (t (make-hash-table-eq))
+                             (hash-put! outer pk t)
+                             t)))
                (can-skip?
                 (and clean-noop?
+                     (not had-deltas?)
                      (not authoritative-clean?)
                      (file-exists? (projection-file-path libdir))
                      (file-exists? (cas-worktree-root-path store libdir))
@@ -996,7 +1042,7 @@
                   (with-lock sess.mx
                     (lambda ()
                       (hash-put! sess.tables (: nlib :string) outer)
-                      (hash-remove! sess.dirty (: nlib :string)))))))))))
+                      (hash-remove! sess.dirty-mods (: nlib :string)))))))))))
     (unless noop-skip?
       (cas-register-worktree-roots! store libdir (projection-file-path libdir)
                                     all-action-keys all-blob-digests)

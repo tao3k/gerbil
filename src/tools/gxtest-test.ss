@@ -532,4 +532,68 @@
           (let-values (((st2 out2) (run-cli directory ["-v" "0" "svc-test.ss"] env: cas-env)))
             (check st2 => 0)
             (check (call-with-input-file out-log read-all-as-lines) => '("42" "132"))
-            (check (rx-match? (compile-rx "pass=0h/1m expand=1h/0m") out2) => #t)))))))
+            (check (rx-match? (compile-rx "pass=0h/1m expand=1h/0m") out2) => #t)))))
+
+    (test-case "CAS invalidates transitive dependency behind filtered only-in (spec:) .ssi import"
+      (call-with-temporary-directory "gxtest-cas-spec-"
+        (lambda (directory)
+          (def cas-dir (path-expand "cas-store" directory))
+          (def lib-dir (path-expand "lib" directory))
+          (def src-dir (path-expand "src" directory))
+          (def out-log (path-expand "spec-vals.log" directory))
+          (create-directory* lib-dir)
+          (create-directory* src-dir)
+          (write-file-string (path-expand "gerbil.pkg" src-dir) "(package: gxspec)\n")
+          (write-fixture src-dir "provider.ss"
+            '((export prov-val)
+              (def (prov-val) 10)))
+          (write-fixture src-dir "consumer.ss"
+            '((import (only-in ./provider prov-val))
+              (export cons-val)
+              (def (cons-val) (fx+ (prov-val) 1))))
+          (invoke (path-expand "~~bin/gxc") ["-O" "-d" lib-dir (path-expand "provider.ss" src-dir)]
+                  directory: src-dir coprocess: void)
+          (invoke (path-expand "~~bin/gxc") ["-O" "-d" lib-dir (path-expand "consumer.ss" src-dir)]
+                  directory: src-dir
+                  environment: (cons (string-append "GERBIL_LOADPATH=" lib-dir)
+                                     (map (lambda (kv) (string-append (car kv) "=" (cdr kv)))
+                                          (filter (lambda (kv) (not (equal? (car kv) "GERBIL_LOADPATH")))
+                                                  (get-environment-variables))))
+                  coprocess: void)
+          ;; Confirm consumer.ssi actually emitted `(spec: (:gxspec/provider) ...)`
+          (check (string-contains (read-file-string (path-expand "gxspec/consumer.ssi" lib-dir))
+                                  "(spec: (:gxspec/provider)")
+                 ? number?)
+          (write-fixture directory "spec-test.ss"
+            `((import :std/test :std/misc/ports :gxspec/consumer)
+              (export spec-test)
+              (def spec-test
+                (test-suite "spec-closure"
+                  (test-case "observes transitive provider"
+                    (let (v (cons-val))
+                      (call-with-output-file [path: ,out-log append: #t create: 'maybe]
+                        (lambda (p) (display v p) (newline p)))
+                      (check (> v 0) => #t)))))))
+          (def cas-env ["GERBIL_CAS=1"
+                        (string-append "GERBIL_CAS_DIR=" cas-dir)
+                        (string-append "GERBIL_LOADPATH=" lib-dir)
+                        "GERBIL_CAS_RECEIPT=1"])
+          ;; 1. Cold run logs 11
+          (let-values (((st1 _) (run-cli directory ["-v" "0" "spec-test.ss"] env: cas-env)))
+            (check st1 => 0)
+            (check (call-with-input-file out-log read-all-as-lines) => '("11")))
+          ;; 2. Warm run hits pass CAS (does not re-log)
+          (let-values (((st2 out2) (run-cli directory ["-v" "0" "spec-test.ss"] env: cas-env)))
+            (check st2 => 0)
+            (check (call-with-input-file out-log read-all-as-lines) => '("11"))
+            (check (rx-match? (compile-rx "pass=1h/0m") out2) => #t))
+          ;; 3. Edit ONLY provider.ss (consumer.ssi unchanged!) -> MUST miss pass CAS & log 21!
+          (write-fixture src-dir "provider.ss"
+            '((export prov-val)
+              (def (prov-val) 20)))
+          (invoke (path-expand "~~bin/gxc") ["-O" "-d" lib-dir (path-expand "provider.ss" src-dir)]
+                  directory: src-dir coprocess: void)
+          (let-values (((st3 out3) (run-cli directory ["-v" "0" "spec-test.ss"] env: cas-env)))
+            (check st3 => 0)
+            (check (call-with-input-file out-log read-all-as-lines) => '("11" "21"))
+            (check (rx-match? (compile-rx "pass=0h/1m") out3) => #t)))))))

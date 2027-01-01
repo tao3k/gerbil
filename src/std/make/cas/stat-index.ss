@@ -585,6 +585,9 @@
                ((and (char=? ch #\\) (fx< (fx1+ i) len)
                      (memv (string-ref s (fx1+ i)) '(#\space #\# #\\)))
                 (lp (fx+ i 2) (cons (string-ref s (fx1+ i)) cur) acc))
+               ((and (char=? ch #\$) (fx< (fx1+ i) len)
+                     (char=? (string-ref s (fx1+ i)) #\$))
+                (lp (fx+ i 2) (cons #\$ cur) acc))
                ((char-whitespace? ch)
                 (if (null? cur)
                   (lp (fx1+ i) '() acc)
@@ -594,7 +597,8 @@
         List)))
 
 (def (cas-parse-cc-depfile (depfile   : :string)
-                           (primary-c : :string))
+                           (primary-c : :string)
+                           allow-missing-c?: (allow-missing-c? : :boolean := #f))
   => (Maybe List)
   (:- (and (file-exists? depfile)
            (with-catch
@@ -631,15 +635,27 @@
                                          (path-normalize primary-c)))
                             (seen   (make-hash-table))
                             (tokens (parse-depfile-tokens rhs))
-                            (hdrs   '()))
+                            (hdrs   '())
+                            (complete? #t))
                        (for-each
                          (lambda (tok)
-                           (when (and (string? tok) (not (string-empty? tok)) (file-exists? tok))
-                             (let (np (path-normalize tok))
-                               (unless (or (and norm-c (string=? np norm-c))
-                                           (hash-get seen np))
-                                 (hash-put! seen np #t)
-                                 (set! hdrs (cons np hdrs))))))
+                           (when (and complete? (string? tok) (not (string-empty? tok)))
+                             (cond
+                              ((file-exists? tok)
+                               (let (np (path-normalize tok))
+                                 (unless (or (and norm-c (string=? np norm-c))
+                                             (hash-get seen np))
+                                   (hash-put! seen np #t)
+                                   (set! hdrs (cons np hdrs)))))
+                              ((and allow-missing-c? (string-suffix? ".c" tok))
+                               ;; Transient `.c` deleted by `gsc` after single-pass compile.
+                               (void))
+                              ((and (not (string-empty? primary-c)) (string=? tok primary-c))
+                               (void))
+                              (else
+                               ;; Header vanished mid-compile: refuse incomplete depfile.
+                               (set! complete? #f)))))
                          tokens)
-                       (list-sort string<? hdrs)))))))
+                       (and complete?
+                            (list-sort string<? hdrs))))))))
       (Maybe List)))

@@ -1163,7 +1163,7 @@
                               (using (m man :- CasManifest)
                                 (when (pair? m.outputs)
                                   (set! o1-dig (: (vector-ref (car m.outputs) 1) :string)))))
-                            (let (hdrs (and depfile (cas-parse-cc-depfile depfile "")))
+                            (let (hdrs (and depfile (cas-parse-cc-depfile depfile "" allow-missing-c?: #t)))
                               (when (pair? hdrs)
                                 (publish-two-level-ffi-manifest!
                                  store base-k 'gerbil-dyn-ffi-o1 hdrs out-ns

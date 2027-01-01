@@ -871,14 +871,21 @@ TODO:
           (begin
             (with-lock state.mx (lambda () (hash-put! state.gsc-bad program #t)))
             #f)
-          (begin
-            (with-lock state.mx
-              (lambda ()
-                (if state.failed?
-                  (set! proc #f)
-                  (hash-put! state.active proc [program "gsc-pool"]))))
-            (if (not proc)
-              (error "build cancelled" program)
+          (let (cancelled?
+                (with-lock state.mx
+                  (lambda ()
+                    (if state.failed?
+                      #t
+                      (begin
+                        (hash-put! state.active proc [program "gsc-pool"])
+                        #f)))))
+            (if cancelled?
+              (begin
+                (with-catch void (lambda () (close-output-port proc)))
+                (signal-build-processes [proc] "TERM")
+                (with-catch void (lambda () (process-status proc)))
+                (with-catch void (lambda () (close-port proc)))
+                (error "build cancelled" program))
               (let (ready (with-catch (lambda (_) #f) (lambda () (read proc))))
                 (if (eq? ready 'ready)
                   proc
@@ -985,14 +992,21 @@ TODO:
           (begin
             (with-lock state.mx (lambda () (hash-put! state.gxc-bad program #t)))
             #f)
-          (begin
-            (with-lock state.mx
-              (lambda ()
-                (if state.failed?
-                  (set! proc #f)
-                  (hash-put! state.active proc [program "gxc-pool"]))))
-            (if (not proc)
-              (error "build cancelled" program)
+          (let (cancelled?
+                (with-lock state.mx
+                  (lambda ()
+                    (if state.failed?
+                      #t
+                      (begin
+                        (hash-put! state.active proc [program "gxc-pool"])
+                        #f)))))
+            (if cancelled?
+              (begin
+                (with-catch void (lambda () (close-output-port proc)))
+                (signal-build-processes [proc] "TERM")
+                (with-catch void (lambda () (process-status proc)))
+                (with-catch void (lambda () (close-port proc)))
+                (error "build cancelled" program))
               (let (ready (with-catch (lambda (_) #f) (lambda () (read proc))))
                 (if (eq? ready 'ready)
                   (cons proc (__gxc-worker-max-jobs))
@@ -1682,12 +1696,26 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
               (set! ready-coordinators (fx1- ready-coordinators)))
             (condition-variable-broadcast! sched-cv)))))
 
+    ;; Start closing the Stage-0 `gxc` pool asynchronously once no coordinator
+    ;; or source job can ever check out a `gxc` worker again (caller holds sched-mx).
+    (def (maybe-close-gxc-pool!)
+      (when (and (not sched-cancelled?)
+                 (not gxc-pool-close-thread)
+                 (fxzero? pending-coordinators)
+                 (null? source-q)
+                 (fxzero? active-source-workers))
+        (let (state (current-process-build))
+          (when (ProcessBuild? state)
+            (set! gxc-pool-close-thread
+              (spawn/name 'close-gxc-pool (lambda () (close-gxc-pool! state))))))))
+
     (def (coordinator-done!)
       (with-lock sched-mx
         (lambda ()
           (set! pending-coordinators (fx1- pending-coordinators))
           (when (fx> ready-coordinators 0)
             (set! ready-coordinators (fx1- ready-coordinators)))
+          (maybe-close-gxc-pool!)
           (when (or (fxzero? ready-coordinators)
                     (and (fxzero? pending-coordinators) (fxzero? active-workers)))
             (condition-variable-broadcast! sched-cv)))))
@@ -1792,14 +1820,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
           (set! active-workers (fx1- active-workers))
           (when (SourceTask? task)
             (set! active-source-workers (fx1- active-source-workers))
-            (when (and (not gxc-pool-close-thread)
-                       (fxzero? pending-coordinators)
-                       (null? source-q)
-                       (fxzero? active-source-workers))
-              (let (state (current-process-build))
-                (when (ProcessBuild? state)
-                  (set! gxc-pool-close-thread
-                    (spawn/name 'close-gxc-pool (lambda () (close-gxc-pool! state))))))))
+            (maybe-close-gxc-pool!))
           (set! active-memory (- active-memory (task-memory task)))
           (when (if (and (null? provider-native-q)
                          (null? source-q)
@@ -1883,18 +1904,37 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                      (lp (fx1+ i))))))
              (catch (e) (fail-build! e))))
           (if (and (gerbil-runtime-smp?) (fx> build-worker-count 1) (fx> n 1))
-            (let* ((nthreads (min build-worker-count n))
-                   (chunk    (fxquotient (fx+ n (fx1- nthreads)) nthreads))
-                   (threads
-                    (let lp ((t 0 :- :fixnum) (lo 0 :- :fixnum) (acc '()))
-                      (if (or (fx>= t nthreads) (fx>= lo n))
-                        acc
-                        (let (hi (min n (fx+ lo chunk)))
-                          (lp (fx1+ t) hi
-                              (cons (spawn/name `(discover-syntax ,t)
-                                      (lambda () (scan-range! lo hi)))
-                                    acc)))))))
-              (for-each thread-join! threads))
+            (begin
+              ;; Pre-populate `__module-pkg-cache` sequentially for all load-path and
+              ;; source ancestor directories before spawning SMP threads so worker
+              ;; package lookups hit read-only entries even on unpatched boot images.
+              (let (warmed (make-hash-table))
+                (def (warm-dir! (d : :string))
+                  (unless (hash-key? warmed d)
+                    (hash-put! warmed d #t)
+                    (with-catch void (lambda () (core-library-package-plist d)))))
+                (for-each warm-dir! (load-path))
+                (let lp ((i 0 :- :fixnum))
+                  (when (fx< i n)
+                    (let walk ((dir (path-directory (vector-ref fvec i))))
+                      (unless (hash-key? warmed dir)
+                        (warm-dir! dir)
+                        (let (dir* (path-strip-trailing-directory-separator dir))
+                          (unless (or (string-empty? dir*) (equal? dir dir*))
+                            (walk (path-directory dir*))))))
+                    (lp (fx1+ i)))))
+              (let* ((nthreads (min build-worker-count n))
+                     (chunk    (fxquotient (fx+ n (fx1- nthreads)) nthreads))
+                     (threads
+                      (let lp ((t 0 :- :fixnum) (lo 0 :- :fixnum) (acc '()))
+                        (if (or (fx>= t nthreads) (fx>= lo n))
+                          acc
+                          (let (hi (min n (fx+ lo chunk)))
+                            (lp (fx1+ t) hi
+                                (cons (spawn/name `(discover-syntax ,t)
+                                        (lambda () (scan-range! lo hi)))
+                                      acc)))))))
+                (for-each thread-join! threads)))
             (scan-range! 0 n))
           (when failure
             (raise failure))
@@ -2171,11 +2211,13 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
       (let (workers (map (lambda (i) (spawn/name `(worker ,i) build-worker))
                          (iota build-worker-count)))
         ;; No thread termination: every waiter is released and every worker reaped.
-        (for-each thread-join! coordinators)
-        (for-each thread-join! workers)
-        (let (close-t (with-lock sched-mx (lambda () gxc-pool-close-thread)))
-          (when close-t
-            (thread-join! close-t)))
+        (unwind-protect
+          (begin
+            (for-each thread-join! coordinators)
+            (for-each thread-join! workers))
+          (let (close-t (with-lock sched-mx (lambda () gxc-pool-close-thread)))
+            (when close-t
+              (with-catch void (lambda () (thread-join! close-t))))))
         (when failure
           (raise failure))
         ;; Declarative incremental workspace projection reconciliation:

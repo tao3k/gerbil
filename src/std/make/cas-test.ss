@@ -1782,4 +1782,135 @@
                            (check (CasToolchain-cc-family tc-ovr) => 'clang)
                            (check (CasToolchain-cc-major tc-ovr) => 19)
                            (check (CasToolchain-cc-version tc-ovr) => "clang version 19.1.7 (cas-test-coalesced)")))
-                       (if saved-p (setenv "PATH" saved-p) (setenv "PATH")))))))))))
+                       (if saved-p (setenv "PATH" saved-p) (setenv "PATH"))))
+
+                   ;; 17. ProjectionSession flock-merged delta flush & reconcile preserve concurrent peer packages:
+                   (let* ((mstore (open-cas-store (path-expand "cas-proj-merge" root)))
+                          (msrcA  (path-expand "merge-src-a" root))
+                          (msrcB  (path-expand "merge-src-b" root))
+                          (mlib   (path-expand "merge-shared-lib" root))
+                          (mpf    (path-expand ".make/cas-projection.sexp" mlib)))
+                     (for-each create-directory*
+                               [msrcA msrcB (path-expand "pkgA" mlib) (path-expand "pkgB" mlib)])
+                     (write-file-string (path-expand "m1.ss" msrcA) "(export m1)\n(def m1 1)\n")
+                     (write-file-string (path-expand "m2.ss" msrcB) "(export m2)\n(def m2 2)\n")
+                     (write-file-string (path-expand "pkgA/m1~0.o1" mlib) "bin-a1")
+                     (write-file-string (path-expand "pkgB/m2~0.o1" mlib) "bin-b2")
+                     (cas-with-projection-session
+                       (lambda ()
+                         ;; Agent A records pkgA/m1 inside its buffered session
+                         (cas-projection-record-module! mlib "pkgA" 'pkgA/m1
+                                                        (cas-sha256-hex-string "key-a1")
+                                                        srcdir: msrcA srcpath: (path-expand "m1.ss" msrcA)
+                                                        expected-rels: '("pkgA/m1~0.o1"))
+                         ;; Peer Agent B (independent OS process!) records pkgB/m2 into the same libdir concurrently
+                         (let* ((peer-expr
+                                 (object->string
+                                  `(cas-projection-record-module!
+                                    ,mlib "pkgB" 'pkgB/m2 ,(cas-sha256-hex-string "key-b2")
+                                    srcdir: ,msrcB srcpath: ,(path-expand "m2.ss" msrcB)
+                                    expected-rels: '("pkgB/m2~0.o1"))))
+                                (p (open-process
+                                    [path: (path-expand "~~bin/gxi")
+                                     stderr-redirection: #t
+                                     arguments: ["-e" "(import :std/make/cas)" "-e" peer-expr]])))
+                           (check (process-status p) => 0)
+                           (close-port p))
+                         ;; Agent A reconciles pkgA: MUST reload & merge, NEVER clobbering pkgB/m2!
+                         (cas-projection-reconcile-buildspec! mstore mlib "pkgA"
+                                                              (list (cons 'pkgA/m1 (path-expand "m1.ss" msrcA)))
+                                                              srcdir: msrcA)))
+                     (let (txt (read-file-string mpf))
+                       (check (string-contains txt "pkgA/m1") ? number?)
+                       (check (string-contains txt "pkgB/m2") ? number?)))
+
+                   ;; 18. GC birth-grace protects older deduplicated blobs referenced by young manifests:
+                   (let* ((dstore (open-cas-store (path-expand "cas-dedup-gc" root)))
+                          (payload (make-u8vector 24576 91))
+                          (dig    (cas-put-bytes! dstore payload))
+                          (bp     (cas-blob-path dstore dig))
+                          (akey   (cas-sha256-hex-string "young-man-dedup-blob"))
+                          (old-t  (seconds->time (- (time->seconds (current-time)) 7200.0))))
+                     ;; Backdate blob to 2 hours ago, then publish fresh young manifest referencing it
+                     (file-last-access-and-modification-times-set! bp old-t old-t)
+                     (cas-publish-manifest! dstore akey [(cons "dedup.bin" payload)])
+                     ;; Dedup hit must have refreshed blob mtime near now
+                     (check (< (- (time->seconds (current-time))
+                                  (time->seconds (file-info-last-modification-time (file-info bp #t))))
+                               10.0)
+                            => #t)
+                     ;; Even if blob mtime is explicitly backdated again, young manifest birth-grace
+                     ;; MUST transitively protect the blob from GC eviction!
+                     (file-last-access-and-modification-times-set! bp old-t old-t)
+                     (cas-gc! dstore nursery-max-bytes: 1 tenured-max-bytes: 1 min-age: 60)
+                     (check (file-exists? bp) => #t)
+                     (check (CasManifest? (cas-lookup-manifest dstore akey)) => #t))
+
+                   ;; 19. Append-only OS lease self-heals missing lease file & guards live-PID leases:
+                   (let* ((lstore (open-cas-store (path-expand "cas-lease-heal" root)))
+                          (ldir   (path-expand "leases" (cas-store-root lstore)))
+                          (lease  (cas-acquire-lease! lstore))
+                          (k1     (cas-sha256-hex-string "lease-k1"))
+                          (k2     (cas-sha256-hex-string "lease-k2"))
+                          (lfiles (filter (lambda (f) (string-suffix? ".lease" f))
+                                          (directory-files [path: ldir ignore-hidden: 'dot-and-dot-dot])))
+                          (lpath  (path-expand (car lfiles) ldir)))
+                     (unwind-protect
+                       (begin
+                         (cas-lease-pin! lease k1 store: lstore)
+                         ;; Simulate external removal of the .lease file before next pin append
+                         (delete-file lpath)
+                         (check (file-exists? lpath) => #f)
+                         (cas-lease-pin! lease k2 store: lstore)
+                         ;; Must self-heal with valid header + BOTH k1 and k2 (never headerless!)
+                         (check (file-exists? lpath) => #t)
+                         (let (hdr (call-with-input-file lpath read))
+                           (check (and (pair? hdr) (eq? (car hdr) 'gerbil-cas-lease)) => #t))
+                         (let-values (((pins live-n _dead-n) (cas-prune-dead-leases! lstore)))
+                           (check (>= live-n 1) => #t)
+                           (check (hash-get pins k1) => #t)
+                           (check (hash-get pins k2) => #t))
+                         ;; A malformed lease file with a LIVE PID must NOT be unlinked by prune,
+                         ;; whereas a malformed lease file with a DEAD PID IS reaped.
+                         (let* ((dead-pid-str (run-process ["sh" "-c" "echo $$"]))
+                                (dead-pid     (string->number (string-trim dead-pid-str)))
+                                (live-bad     (path-expand (string-append (number->string (getpid)) ".888.lease")
+                                                           (path-expand "leases" (cas-store-root lstore))))
+                                (dead-bad     (path-expand (string-append (number->string dead-pid) ".889.lease")
+                                                           (path-expand "leases" (cas-store-root lstore)))))
+                           (write-file-string live-bad "(pin \"orphan\")\n")
+                           (write-file-string dead-bad "(pin \"orphan\")\n")
+                           (unwind-protect
+                             (let-values (((_p _ln dead-n) (cas-prune-dead-leases! lstore)))
+                               (check (file-exists? live-bad) => #t)
+                               (check (file-exists? dead-bad) => #f)
+                               (check (>= dead-n 1) => #t))
+                             (when (file-exists? live-bad) (delete-file live-bad)))))
+                       (cas-release-lease! lstore lease)))
+
+                   ;; 20. Two-level C-FFI depfile parser: missing header aborts (#f), $$ unescapes,
+                   ;;     and allow-missing-c?: #t only tolerates transient .c files:
+                   (let* ((ddir   (path-expand "depfile-test" root))
+                          (src-c  (path-expand "mod.c" ddir))
+                          (hdr-a  (path-expand "hdr$1.h" ddir))
+                          (hdr-b  (path-expand "missing.h" ddir))
+                          (dep1   (path-expand "ok.d" ddir))
+                          (dep2   (path-expand "torn.d" ddir))
+                          (dep3   (path-expand "gsc-tmp.d" ddir)))
+                     (create-directory* ddir)
+                     (write-file-string src-c "int x = 1;\n")
+                     (write-file-string hdr-a "#define A 1\n")
+                     (write-file-string dep1
+                       (string-append "mod.o: " src-c " " (path-expand "hdr$$1.h" ddir) "\n"))
+                     (check (cas-parse-cc-depfile dep1 src-c) => (list (path-normalize hdr-a)))
+                     ;; Torn edit: hdr-b vanished before depfile parse -> MUST abort with #f
+                     (write-file-string dep2
+                       (string-append "mod.o: " src-c " " hdr-a " " hdr-b "\n"))
+                     (check (cas-parse-cc-depfile dep2 src-c) => #f)
+                     ;; gsc fallback: missing transient .c allowed when allow-missing-c?: #t,
+                     ;; but missing .h still aborts with #f!
+                     (write-file-string dep3
+                       (string-append "mod.o1: " (path-expand "ephemeral.c" ddir) " " hdr-a "\n"))
+                     (check (cas-parse-cc-depfile dep3 "" allow-missing-c?: #t)
+                            => (list (path-normalize hdr-a)))
+                     (check (cas-parse-cc-depfile dep2 "" allow-missing-c?: #t) => #f)))))))))

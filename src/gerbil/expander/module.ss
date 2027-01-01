@@ -19,6 +19,7 @@ namespace: gx
 ;; the module of each prelude context
 (def __prelude-modules (make-hash-table-eq weak-keys: #t))
 (def __module-pkg-cache (make-hash-table))
+(def __module-pkg-cache-mx (make-mutex 'module-pkg-cache))
 
 (defstruct module-import (source name phi weak?)
   final: #t print: (name))
@@ -773,22 +774,28 @@ namespace: gx
    (else #f)))
 
 (def (core-library-package-plist dir (exists? #f))
-  (cond
-   ((hash-get __module-pkg-cache dir))
-   (else
-    (let* ((gerbil.pkg (path-expand "gerbil.pkg" dir))
-           (plist
-            (if (or exists? (file-exists? gerbil.pkg))
-              (let (e (call-with-input-source-file gerbil.pkg read))
-                (cond
-                 ((eof-object? e) [])
-                 ((list? e) e)
-                 (else
-                  (raise-syntax-error #f "Malformed package info; unexpected datum"
-                                      gerbil.pkg e))))
-              [])))
-      (hash-put! __module-pkg-cache dir plist)
-      plist))))
+  (let (cached
+        (begin
+          (mutex-lock! __module-pkg-cache-mx)
+          (let (v (hash-get __module-pkg-cache dir))
+            (mutex-unlock! __module-pkg-cache-mx)
+            v)))
+    (or cached
+        (let* ((gerbil.pkg (path-expand "gerbil.pkg" dir))
+               (plist
+                (if (or exists? (file-exists? gerbil.pkg))
+                  (let (e (call-with-input-source-file gerbil.pkg read))
+                    (cond
+                     ((eof-object? e) [])
+                     ((list? e) e)
+                     (else
+                      (raise-syntax-error #f "Malformed package info; unexpected datum"
+                                          gerbil.pkg e))))
+                  [])))
+          (mutex-lock! __module-pkg-cache-mx)
+          (hash-put! __module-pkg-cache dir plist)
+          (mutex-unlock! __module-pkg-cache-mx)
+          plist))))
 
 (def (core-library-module-path? stx)
   (core-special-module-path? stx #\:))

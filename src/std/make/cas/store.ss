@@ -651,18 +651,22 @@ END-C
     lease))
 
 (def (append-os-lease-pins! (lease : CasLease) (added-keys : List))
-  => :void
-  (when (and lease.os-path (pair? added-keys))
-    (with-catch void
-      (lambda ()
-        (let (port (open-output-file [path: lease.os-path append: #t create: 'maybe]))
-          (unwind-protect
-            (begin
-              (write (cons 'pin added-keys) port)
-              (newline port)
-              (force-output port))
-            (close-port port))))))
-  (void))
+  => :boolean
+  (:- (and lease.os-path
+           (pair? added-keys)
+           (file-exists? lease.os-path)
+           (with-catch
+            (lambda (_) #f)
+            (lambda ()
+              (let (port (open-output-file [path: lease.os-path append: #t create: #f]))
+                (unwind-protect
+                  (begin
+                    (write (cons 'pin added-keys) port)
+                    (newline port)
+                    (force-output port))
+                  (close-port port))
+                #t))))
+      :boolean))
 
 (def (cas-lease-pin-many! (lease :? CasLease) (new-keys : List)
                           store: (store :? CasStore := #f))
@@ -678,7 +682,13 @@ END-C
                 (set! added (cons k added))))
             new-keys)
           (when (and (pair? added) l.os-path)
-            (append-os-lease-pins! l (reverse added)))))))
+            ;; Self-heal missing/unappendable lease file by rewriting the full
+            ;; header + all pinned keys atomically (never creating a headerless file).
+            (unless (append-os-lease-pins! l (reverse added))
+              (let (tmp-dir (if store
+                              (using (st store :- CasStore) st.tmp-dir)
+                              (path-directory l.os-path)))
+                (write-os-lease-file! tmp-dir l (hash-keys l.pinned)))))))))
   (void))
 
 (def (cas-lease-pin! (lease :? CasLease) (key : :string)
@@ -965,6 +975,13 @@ END-C
                   (lambda () (= (file-info-size (file-info bp #t)) expected))))))
       (if dedup-ok?
         (begin
+          ;; Refresh mtime on hot deduplicated blobs so LRU & birth-grace stay current.
+          (with-catch void
+            (lambda ()
+              (let ((now (time->seconds (current-time)))
+                    (mt  (time->seconds (file-info-last-modification-time (file-info bp #t)))))
+                (when (or (> (- now mt) 30.0) (< (- now mt) -1.0))
+                  (cas-touch-file-now! bp)))))
           (atomic-fxbox-fetch-add! store.dedup-box 1 'relaxed)
           dig)
         (begin
@@ -1497,6 +1514,14 @@ END-C
       (if (eq? (car xs) key) (cadr xs) (lp (cddr xs)))
       #f)))
 
+(def (extract-lease-filename-pid (fname : :string))
+  => (Maybe :fixnum)
+  (:- (let (parts (string-split fname #\.))
+        (and (pair? parts)
+             (let (n (string->number (car parts)))
+               (and (fixnum? n) (fx> n 0) (: n :fixnum)))))
+      (Maybe :fixnum)))
+
 (def (cas-prune-dead-leases! (store : CasStore))
   (let ((pinned-keys    (make-hash-table))
         (live-count     0)
@@ -1504,13 +1529,18 @@ END-C
     (def (reap! lp)
       (safe-unlink! lp)
       (set! reclaimed-dead (fx1+ reclaimed-dead)))
+    (def (reap-if-pid-dead! lp fname)
+      (let (fpid (extract-lease-filename-pid fname))
+        (if (and fpid (= (ffi-cas-pid-alive fpid) 1))
+          (set! live-count (fx1+ live-count))
+          (reap! lp))))
     (when (file-exists? store.leases-dir)
       (for-each
         (lambda (fname)
           (when (string-suffix? ".lease" fname)
             (let (lp (path-expand fname store.leases-dir))
               (with-catch
-               (lambda (_) (reap! lp))
+               (lambda (_) (when (file-exists? lp) (reap-if-pid-dead! lp fname)))
                (lambda ()
                  (call-with-input-file lp
                    (lambda (port)
@@ -1536,7 +1566,7 @@ END-C
                                             (cdr form)))
                                         (rlp)))))))
                             (reap! lp))))
-                       (else (reap! lp))))))))))
+                       (else (reap-if-pid-dead! lp fname))))))))))
         (directory-files [path: store.leases-dir ignore-hidden: 'dot-and-dot-dot])))
     (values pinned-keys live-count reclaimed-dead)))
 
@@ -1727,6 +1757,35 @@ END-C
                (b-total       (foldl (lambda (v acc) (+ acc (vector-ref v 2))) 0 blobs))
                (b-freed       0)
                (deleted-blobs (make-hash-table)))
+          ;; When over blob budget with birth-grace active, transitively pin every blob
+          ;; referenced by any young (birth-grace) manifest across all buckets so GC never
+          ;; deletes an older deduplicated blob out from under a freshly published manifest.
+          (when (and (> b-total blob-budget) (> min-age 0))
+            (let ((all-buckets
+                   (let lp ((i 0 :- :fixnum) (acc '() :- List))
+                     (if (fx= i 256) (reverse acc)
+                         (lp (fx1+ i) (cons (byte->2hex i) acc))))))
+              (for-each
+                (lambda (mdir tier)
+                  (for-each
+                    (lambda (bname)
+                      (for-each
+                        (lambda (v)
+                          (let ((mp (: (vector-ref v 0) :string))
+                                (mt (vector-ref v 3)))
+                            (unless (aged? mt)
+                              (let (m (read-manifest-file mp tier))
+                                (when (CasManifest? m)
+                                  (using (man m :- CasManifest)
+                                    (for-each
+                                      (lambda (e)
+                                        (unless (cas-entry-inline? e)
+                                          (hash-put! pinned-blobs (: (vector-ref e 1) :string) #t)))
+                                      man.outputs)))))))
+                        (collect-bucket-files mdir bname)))
+                    all-buckets))
+                [store.nursery-dir store.tenured-dir]
+                '(nursery tenured))))
           (for-each
             (lambda (v)
               (let* ((fp  (: (vector-ref v 0) :string))
