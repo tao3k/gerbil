@@ -393,13 +393,41 @@
         imports))
     (list-sort string<? acc)))
 
-(def (cas-make-module-deps-lookup (srcfile : :string))
+(def (module-deps-context-key (store        : CasStore)
+                              (tc           : CasToolchain)
+                              (srcdir       :? :string)
+                              (libdir       :? :string)
+                              (pkg-prefix   :? :string)
+                              (search-paths : List))
+  => :string
+  (let* ((norm (lambda (p)
+                 (and (string? p)
+                      (with-catch (lambda (_) p) (lambda () (path-normalize p))))))
+         (tc-epoch (cas-toolchain-epoch (cas-store-root store) tc.abi-key)))
+    (cas-sha256-hex-string
+     (call-with-output-string
+      (lambda (p)
+        (write (list 'gerbil-mod-deps-ctx
+                     tc.abi-key
+                     tc-epoch
+                     (norm srcdir)
+                     (norm libdir)
+                     pkg-prefix
+                     (map norm search-paths))
+               p))))))
+
+(def (cas-make-module-deps-lookup (srcfile      : :string)
+                                  (srcdir       :? :string := #f)
+                                  (libdir       :? :string := #f)
+                                  (pkg-prefix   :? :string := #f)
+                                  (search-paths : List := '()))
   (with-catch (lambda (_) #f)
     (lambda ()
       (let ((store (open-cas-store))
             (tc    (cas-current-toolchain)))
         (using (tc :- CasToolchain)
-          (cas-module-deps-lookup store srcfile tc.abi-key))))))
+          (let (ctx-key (module-deps-context-key store tc srcdir libdir pkg-prefix search-paths))
+            (cas-module-deps-lookup store srcfile ctx-key)))))))
 
 (def (cas-make-module-deps-store! (srcfile         : :string)
                                   (srcdir          : :string)
@@ -417,9 +445,10 @@
       (let ((store (open-cas-store))
             (tc    (cas-current-toolchain)))
         (using (tc :- CasToolchain)
-          (let (watched (collect-module-deps-watch-paths
-                         srcfile srcdir libdir pkg-prefix search-paths imports files tc pure? static-includes))
-            (cas-module-deps-store! store srcfile tc.abi-key mod-id imports files watched))))))
+          (let ((ctx-key (module-deps-context-key store tc srcdir libdir pkg-prefix search-paths))
+                (watched (collect-module-deps-watch-paths
+                          srcfile srcdir libdir pkg-prefix search-paths imports files tc pure? static-includes)))
+            (cas-module-deps-store! store srcfile ctx-key mod-id imports files watched))))))
   (void))
 
 (def (cas-with-build-lease (thunk : :procedure))

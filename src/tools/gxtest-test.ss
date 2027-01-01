@@ -3,6 +3,7 @@
 (import :std/test
         :std/io/tempfile
         :std/list/list
+        :std/make/cas
         :std/misc/ports
         :std/misc/process
         :std/source
@@ -646,4 +647,94 @@
           (let-values (((st4 out4) (run-cli directory ["-v" "0" "local-test.ss"] env: cas-env)))
             (check st4 => 0)
             (check (call-with-input-file out-log read-all-as-lines) => '("h1:alpha" "h2:alpha" "h2:beta"))
-            (check (rx-match? (compile-rx "pass=0h/1m") out4) => #t)))))))
+            (check (rx-match? (compile-rx "pass=0h/1m") out4) => #t)))))
+
+    (test-case "CAS isolates identical test basenames, rejects non-hermetic/torn Layer-2, and tracks for-syntax runtime"
+      (call-with-temporary-directory "gxtest-cas-r13-"
+        (lambda (directory)
+          (def cas-dir (path-expand "cas-store" directory))
+          (def sub1    (path-expand "sub1" directory))
+          (def sub2    (path-expand "sub2" directory))
+          (create-directory* sub1)
+          (create-directory* sub2)
+          (write-file-string (path-expand "gerbil.pkg" directory) "(package: duppkg)\n")
+          (def dup-body
+            '((import :std/test)
+              (export dup-test)
+              (def dup-test
+                (test-suite "dup"
+                  (test-case "ok" (check 1 => 1))))))
+          (write-fixture sub1 "dup-test.ss" dup-body)
+          (write-fixture sub2 "dup-test.ss" dup-body)
+          (def nh-file (path-expand "nh-test.ss" directory))
+          (write-fixture directory "nh-test.ss"
+            '((import :std/test)
+              (export nh-test)
+              (def my-dir (this-source-directory))
+              (def nh-test
+                (test-suite "nh"
+                  (test-case "dir" (check (string? my-dir) => #t))))))
+          ;; 1. Isolated mode MUST NOT alias `[sub1/dup-test.ss]` onto `sub2/dup-test.ss`!
+          (def cas-env ["GERBIL_CAS=1"
+                        (string-append "GERBIL_CAS_DIR=" cas-dir)
+                        "GERBIL_CAS_RECEIPT=1"])
+          (let-values (((st1 out1) (run-cli directory ["--isolate" "-v" "3" "sub1/dup-test.ss"] env: cas-env)))
+            (check st1 => 0)
+            (check (rx-match? (compile-rx "\\[sub1/dup-test\\.ss\\]") out1) => #t))
+          (let-values (((st2 out2) (run-cli directory ["--isolate" "-v" "3" "sub2/dup-test.ss"] env: cas-env)))
+            (check st2 => 0)
+            (check (rx-match? (compile-rx "\\[sub2/dup-test\\.ss\\]") out2) => #t)
+            (check (rx-match? (compile-rx "\\[sub1/dup-test\\.ss\\]") out2) => #f))
+          ;; 2. Direct API checks: distinct Layer-2 expand keys for sub1 vs sub2,
+          ;;    non-hermetic `(this-source-directory)` rejected from Layer-2 expand CAS,
+          ;;    and `cas-gxtest-publish-expand!` rejects torn `pre-key != post-key`!
+          (let* ((store (open-cas-store cas-dir))
+                 (ctx   (make-gxtest-cas-context store))
+                 (k-s1  (cas-gxtest-expand-key ctx (path-expand "dup-test.ss" sub1)))
+                 (k-s2  (cas-gxtest-expand-key ctx (path-expand "dup-test.ss" sub2)))
+                 (k-nh  (cas-gxtest-expand-key ctx nh-file)))
+            (check (string? k-s1) => #t)
+            (check (string? k-s2) => #t)
+            (check (not (string=? k-s1 k-s2)) => #t)
+            (check k-nh => #f)
+            (check (cas-gxtest-publish-expand! ctx k-s1 k-s2 (path-expand "dup-test.ss" sub1)
+                                               '(begin) #f #f '())
+                   => #f))
+          ;; 3. Layer 2 Expansion CAS tracks `(for-syntax :ptgx/helper)` runtime `.o1`:
+          ;;    mutating `helper.ss` runtime body (same `.ssi`) MUST invalidate expand key!
+          (def src-dir (path-expand "pt-src" directory))
+          (def lib-dir (path-expand "pt-lib" directory))
+          (create-directory* src-dir)
+          (create-directory* lib-dir)
+          (write-file-string (path-expand "gerbil.pkg" src-dir) "(package: ptgx)\n")
+          (write-fixture src-dir "helper.ss"
+            '((export get-num)
+              (def (get-num) 10)))
+          (invoke (path-expand "~~bin/gxc") ["-O" "-d" lib-dir (path-expand "helper.ss" src-dir)]
+                  directory: src-dir coprocess: void)
+          (def fs-test (path-expand "fs-test.ss" directory))
+          (write-fixture directory "fs-test.ss"
+            '((import :std/test (for-syntax :ptgx/helper))
+              (export fs-test)
+              (defsyntax (emit-num stx) (datum->syntax stx (get-num)))
+              (def fs-test
+                (test-suite "fs"
+                  (test-case "num" (check (emit-num) => 10))))))
+          (let ((saved-lp (load-path)))
+            (unwind-protect
+              (begin
+                (add-load-path! lib-dir)
+                (let* ((store (open-cas-store cas-dir))
+                       (ctx1  (make-gxtest-cas-context store))
+                       (ek1   (cas-gxtest-expand-key ctx1 fs-test)))
+                  (check (string? ek1) => #t)
+                  (write-fixture src-dir "helper.ss"
+                    '((export get-num)
+                      (def (get-num) 99)))
+                  (invoke (path-expand "~~bin/gxc") ["-O" "-d" lib-dir (path-expand "helper.ss" src-dir)]
+                          directory: src-dir coprocess: void)
+                  (let* ((ctx2 (make-gxtest-cas-context store))
+                         (ek2  (cas-gxtest-expand-key ctx2 fs-test)))
+                    (check (string? ek2) => #t)
+                    (check (not (string=? ek1 ek2)) => #t))))
+              (set-load-path! saved-lp))))))))

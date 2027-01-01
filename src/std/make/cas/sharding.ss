@@ -707,22 +707,25 @@
                                stdout-redirection: #f
                                stderr-redirection: #f
                                coprocess: void)
-                  (if (not shard-ffi?)
-                    (cas-publish-manifest! store base-k
-                                           [(cons "shard.o" out-o)]
-                                           meta: [kind: 'gvm-shard idx: idx mode: mode]
-                                           lease: lease
-                                           detect-drift?: refresh?)
-                    (let (hdrs (and depfile (cas-parse-cc-depfile depfile in-c)))
-                      (when (pair? hdrs)
-                        (set! s0-headers hdrs)
-                        (let (o-ns (or (cas-file-mtime-ns out-o) 0))
-                          (publish-two-level-ffi-manifest!
-                           store base-k 'gerbil-ffi-shard hdrs o-ns
-                           [(cons "shard.o" out-o)]
-                           [kind: 'gvm-ffi-shard idx: 0 mode: mode]
-                           lease
-                           detect-drift?: refresh?)))))
+                  ;; Epoch Torn-Commit Gate: only publish shard if toolchain epoch did not
+                  ;; advance via concurrent L2 quarantine while this shard was compiling.
+                  (when (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                    (if (not shard-ffi?)
+                      (cas-publish-manifest! store base-k
+                                             [(cons "shard.o" out-o)]
+                                             meta: [kind: 'gvm-shard idx: idx mode: mode]
+                                             lease: lease
+                                             detect-drift?: refresh?)
+                      (let (hdrs (and depfile (cas-parse-cc-depfile depfile in-c)))
+                        (when (pair? hdrs)
+                          (set! s0-headers hdrs)
+                          (let (o-ns (or (cas-file-mtime-ns out-o) 0))
+                            (publish-two-level-ffi-manifest!
+                             store base-k 'gerbil-ffi-shard hdrs o-ns
+                             [(cons "shard.o" out-o)]
+                             [kind: 'gvm-ffi-shard idx: 0 mode: mode]
+                             lease
+                             detect-drift?: refresh?))))))
                   out-o)))))
 
         (let* ((indices (let lp ((i 0 :- :fixnum) (acc '() :- List))

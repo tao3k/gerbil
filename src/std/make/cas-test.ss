@@ -1483,29 +1483,42 @@
                      (check (cas-alpha-canonical-scm-digest phi1a store)
                             => (cas-alpha-canonical-scm-digest phi1b store)))
 
-                   ;; 8. Stat-Validated `ModuleDependencies` Cache (native Scheme `(include ...)` + `gerbil.pkg` tracking):
+                   ;; 8. Stat-Validated `ModuleDependencies` Cache (native Scheme `(include ...)`,
+                   ;;    `gerbil.pkg`, and build-context isolation across prefix/libdir/loadpath/epoch):
                    (let* ((md-src  (path-expand "mdeps-src" root))
                           (md-lib  (path-expand "mdeps-lib" root))
+                          (md-lib2 (path-expand "mdeps-lib2" root))
                           (md-ss   (path-expand "owner.ss" md-src))
                           (md-inc  (path-expand "defs.inc" md-src))
                           (md-pkg  (path-expand "gerbil.pkg" md-src)))
                      (create-directory* md-src)
                      (create-directory* md-lib)
+                     (create-directory* md-lib2)
                      (write-file-string md-inc "(import :std/error)\n")
                      (write-file-string md-ss "(include \"defs.inc\")\n(export v)\n(def v 1)\n")
                      (cas-make-module-deps-store! md-ss md-src md-lib #f '() 'owner '(std/error) '())
-                     (let (hit1 (cas-make-module-deps-lookup md-ss))
+                     (let (hit1 (cas-make-module-deps-lookup md-ss md-src md-lib #f '()))
                        (check (vector? hit1) => #t)
                        (check (vector-ref hit1 0) => 'owner)
                        (check (vector-ref hit1 1) => '(std/error)))
+                     ;; Changing pkg-prefix, libdir, or search-paths MUST miss (no context confusion)!
+                     (check (cas-make-module-deps-lookup md-ss md-src md-lib "otherpkg" '()) => #f)
+                     (check (cas-make-module-deps-lookup md-ss md-src md-lib2 #f '()) => #f)
+                     (check (cas-make-module-deps-lookup md-ss md-src md-lib #f [md-lib2]) => #f)
                      ;; Modifying included file `defs.inc` MUST invalidate cached ModuleDependencies!
                      (write-file-string md-inc "(import :std/error :std/iter)\n")
-                     (check (cas-make-module-deps-lookup md-ss) => #f)
+                     (check (cas-make-module-deps-lookup md-ss md-src md-lib #f '()) => #f)
                      ;; Re-store and verify creating `gerbil.pkg` also invalidates!
                      (cas-make-module-deps-store! md-ss md-src md-lib #f '() 'owner '(std/error std/iter) '())
-                     (check (vector? (cas-make-module-deps-lookup md-ss)) => #t)
+                     (check (vector? (cas-make-module-deps-lookup md-ss md-src md-lib #f '())) => #t)
                      (write-file-string md-pkg "(package: mdeps)\n")
-                     (check (cas-make-module-deps-lookup md-ss) => #f))
+                     (check (cas-make-module-deps-lookup md-ss md-src md-lib #f '()) => #f)
+                     ;; Re-store and verify L2 toolchain epoch quarantine invalidates cached ModuleDependencies!
+                     (cas-make-module-deps-store! md-ss md-src md-lib "mdeps" '() 'mdeps/owner '(std/error std/iter) '())
+                     (check (vector? (cas-make-module-deps-lookup md-ss md-src md-lib "mdeps" '())) => #t)
+                     (using (tc (cas-current-toolchain) :- CasToolchain)
+                       (cas-quarantine-toolchain-scope! (open-cas-store) tc.abi-key reason: 'mdeps-epoch-test))
+                     (check (cas-make-module-deps-lookup md-ss md-src md-lib "mdeps" '()) => #f))
 
                    ;; 9. Re-entrant `cas-with-lease` reuses active OS PID lease for same store:
                    (cas-with-lease store
@@ -2044,4 +2057,118 @@
                                (check (not (string=? k2 k3)) => #t)))))
                        (if old-ext
                          (setenv "GERBIL_CAS_EXTRA_INPUTS" old-ext)
-                         (setenv "GERBIL_CAS_EXTRA_INPUTS")))))))))))
+                         (setenv "GERBIL_CAS_EXTRA_INPUTS"))))
+
+                   ;; 25. Phase-Tower Soundness in Stage-0 Semantic Early Cutoff:
+                   ;;     A pure runtime phi-0 library imported via `(for-syntax :ptower/helper)`
+                   ;;     MUST invalidate consumer Stage-0 CAS when `helper~0.o1` changes (even
+                   ;;     with unchanged `helper.ssi`/`helper.ssxi`), while normal phi-0 sibling
+                   ;;     `:ptower/peer` STILL enjoys Semantic Early Cutoff!
+                   (let* ((pt-src  (path-expand "ptower-src" root))
+                          (pt-lib1 (path-expand "ptower-lib1" root))
+                          (pt-lib2 (path-expand "ptower-lib2" root))
+                          (pt-lib3 (path-expand "ptower-lib3" root))
+                          (pt-bin  (path-expand "ptower-bin" root))
+                          (helper-ss (path-expand "helper.ss" pt-src))
+                          (peer-ss   (path-expand "peer.ss" pt-src))
+                          (cons-ss   (path-expand "consumer.ss" pt-src)))
+                     (for-each create-directory* [pt-src pt-lib1 pt-lib2 pt-lib3 pt-bin])
+                     (write-file-string (path-expand "gerbil.pkg" pt-src) "(package: ptower)\n")
+                     (write-file-string helper-ss "(export magic-num)\n(def (magic-num) 42)\n")
+                     (write-file-string peer-ss "(export peer-val)\n(def (peer-val) 1)\n")
+                     (write-file-string cons-ss
+                       (string-append
+                        "(import :ptower/peer (for-syntax :ptower/helper))\n"
+                        "(export expanded-magic)\n"
+                        "(defsyntax (emit-magic stx)\n"
+                        "  (datum->syntax stx (magic-num)))\n"
+                        "(def (expanded-magic) (+ (emit-magic) (peer-val)))\n"))
+                     ;; Build 1: cold compile into lib1 -> 42 + 1 = 43
+                     (make '("helper" "peer" "consumer")
+                           srcdir: pt-src libdir: pt-lib1 bindir: pt-bin parallelize: 1)
+                     (let (out1 (run-process
+                                 ["env" (string-append "GERBIL_LOADPATH=" pt-lib1 ":" (getenv "GERBIL_LOADPATH" ""))
+                                  (path-expand "bin/gxi" (getenv "GERBIL_HOME" (gerbil-home)))
+                                  "-e" "(import :ptower/consumer)"
+                                  "-e" "(display (expanded-magic))"]))
+                       (check out1 => "43"))
+                     ;; Build 2: mutate ONLY phi-0 runtime `peer.ss` (1 -> 2, same interface) ->
+                     ;; `helper` & `consumer` MUST HIT Stage-0 CAS (Semantic Early Cutoff preserved!)
+                     (write-file-string peer-ss "(export peer-val)\n(def (peer-val) 2)\n")
+                     (let (s0-before (cas-projection-stats))
+                       (make '("helper" "peer" "consumer")
+                             srcdir: pt-src libdir: pt-lib2 bindir: pt-bin parallelize: 1)
+                       (let (s0-after (cas-projection-stats))
+                         ;; helper + consumer = 2 Stage-0 hits; only peer missed!
+                         (check (- (pgetq stage0-hits: s0-after) (pgetq stage0-hits: s0-before)) => 2)
+                         (check (- (pgetq stage0-misses: s0-after) (pgetq stage0-misses: s0-before)) => 1)))
+                     ;; Build 3: mutate ONLY `(for-syntax :ptower/helper)` runtime body (42 -> 99,
+                     ;; same `.ssi`/`.ssxi`, NO macros in `helper.ss`!) -> `consumer` MUST MISS Stage-0!
+                     (write-file-string helper-ss "(export magic-num)\n(def (magic-num) 99)\n")
+                     (let (s0-before (cas-projection-stats))
+                       (make '("helper" "peer" "consumer")
+                             srcdir: pt-src libdir: pt-lib3 bindir: pt-bin parallelize: 1)
+                       (let (s0-after (cas-projection-stats))
+                         ;; peer hits (1); helper & consumer BOTH miss (2)!
+                         (check (- (pgetq stage0-hits: s0-after) (pgetq stage0-hits: s0-before)) => 1)
+                         (check (- (pgetq stage0-misses: s0-after) (pgetq stage0-misses: s0-before)) => 2)))
+                     ;; Live runtime check in lib3: 99 + 2 = 101!
+                     (let (out3 (run-process
+                                 ["env" (string-append "GERBIL_LOADPATH=" pt-lib3 ":" (getenv "GERBIL_LOADPATH" ""))
+                                  (path-expand "bin/gxi" (getenv "GERBIL_HOME" (gerbil-home)))
+                                  "-e" "(import :ptower/consumer)"
+                                  "-e" "(display (expanded-magic))"]))
+                       (check out3 => "101")))
+
+                   ;; 26. Tenured Inline-Manifest Quota Conservation in `cas-gc!`:
+                   ;;     Unpinned aged tenured manifests with inline-only outputs (zero external
+                   ;;     blobs) MUST be reclaimed under tight `tenured-max-bytes`, while pinned
+                   ;;     worktree root manifests survive!
+                   (let* ((gc-store (open-cas-store (path-expand "cas-tenured-inline" root)))
+                          (wt-lib   (path-expand "ti-wt-lib" root))
+                          (proj-f   (path-expand ".make/cas-projection.sexp" wt-lib))
+                          (pin-k    (cas-sha256-hex-string "pinned-tenured-inline"))
+                          (unp-keys '()))
+                     (create-directory* (path-directory proj-f))
+                     (write-file-string proj-f "(gerbil-cas-projection ())\n")
+                     (cas-publish-manifest! gc-store pin-k [(cons "tiny.sexp" (string->utf8 "(pinned)"))]
+                                            tier: 'tenured)
+                     (cas-register-worktree-roots! gc-store wt-lib proj-f [pin-k] '())
+                     (let lp ((i 0 :- :fixnum))
+                       (when (fx< i 8)
+                         (let (k (cas-sha256-hex-string (string-append "unpinned-tenured-inline-" (number->string i))))
+                           (cas-publish-manifest! gc-store k [(cons "tiny.sexp" (string->utf8 "(inline-payload)"))]
+                                                  tier: 'tenured)
+                           (set! unp-keys (cons k unp-keys))
+                           (lp (fx1+ i)))))
+                     (let (gc-res (cas-gc! gc-store nursery-max-bytes: 0 tenured-max-bytes: 0 min-age: 0))
+                       (check (>= (pgetq reclaimed-manifests: gc-res) 8) => #t)
+                       (check (CasManifest? (cas-lookup-manifest gc-store pin-k promote-on-hit?: #f)) => #t)
+                       (for-each
+                         (lambda (k)
+                           (check (cas-lookup-manifest gc-store k promote-on-hit?: #f) => #f))
+                         unp-keys)))
+
+                   ;; 27. Symlinked `extra-inputs` (directory & glob) in Stage-0 CAS:
+                   ;;     Editing the target behind a symlinked extra-input MUST invalidate Stage-0!
+                   (let* ((sy-src  (path-expand "sym-extra-src" root))
+                          (sy-real (path-expand "sym-extra-real" root))
+                          (sy-link (path-expand "assets" sy-src))
+                          (sy-data (path-expand "data.txt" sy-real))
+                          (sy-lib1 (path-expand "sym-extra-lib1" root))
+                          (sy-lib2 (path-expand "sym-extra-lib2" root))
+                          (sy-bin  (path-expand "sym-extra-bin" root)))
+                     (for-each create-directory* [sy-src sy-real sy-lib1 sy-lib2 sy-bin])
+                     (write-file-string (path-expand "gerbil.pkg" sy-src) "(package: symex)\n")
+                     (write-file-string sy-data "v1\n")
+                     (create-symbolic-link sy-real sy-link)
+                     (write-file-string (path-expand "mod.ss" sy-src) "(export ok)\n(def (ok) 1)\n")
+                     (def sym-spec '((gxc: "mod" (extra-inputs: ("assets" "assets/*.txt")))))
+                     (make sym-spec srcdir: sy-src libdir: sy-lib1 bindir: sy-bin parallelize: 1)
+                     ;; Mutate symlink target -> Stage-0 MUST miss when building into lib2!
+                     (write-file-string sy-data "v2-mutated\n")
+                     (let (s0-before (cas-projection-stats))
+                       (make sym-spec srcdir: sy-src libdir: sy-lib2 bindir: sy-bin parallelize: 1)
+                       (let (s0-after (cas-projection-stats))
+                         (check (- (pgetq stage0-misses: s0-after) (pgetq stage0-misses: s0-before)) => 1)
+                         (check (- (pgetq stage0-hits: s0-after) (pgetq stage0-hits: s0-before)) => 0)))))))))))

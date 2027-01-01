@@ -355,6 +355,7 @@
                               (cas-ctx         :? GxtestCasContext)
                               (lease           :? CasLease)
                               (exp-key         :? :string)
+                              (features        : List := '())
                               (ensure-expander :? :procedure := #f))
   => TestModule
   (try
@@ -386,16 +387,19 @@
                     (loop rest init-sym finish-sym all-suites suites))))))
             (loop rest init-sym finish-sym all-suites suites)))
          (else
-          ;; Populate Layer 2 Expansion CAS before releasing expanded AST.
+          ;; Populate Layer 2 Expansion CAS with Pre/Post Torn-Commit Gate before releasing AST.
           (when (and cas-ctx exp-key code (module-context? ctx))
             (with-catch void
               (lambda ()
-                (let* ((scm (parameterize ((current-expander-context ctx)
-                                           (current-expander-phi 0))
-                              (interpreter-compile code)))
-                       (rew (cas-gxtest-rewrite-expanded-form scm)))
-                  (when rew
-                    (cas-gxtest-publish-expand! cas-ctx exp-key file rew
+                (let* ((scm      (parameterize ((current-expander-context ctx)
+                                                (current-expander-phi 0))
+                                   (interpreter-compile code)))
+                       (rew      (cas-gxtest-rewrite-expanded-form scm))
+                       (post-key (and rew
+                                      (cas-gxtest-expand-key (cas-gxtest-fresh-memo-context cas-ctx)
+                                                             file features))))
+                  (when (and rew post-key)
+                    (cas-gxtest-publish-expand! cas-ctx exp-key post-key file rew
                                                 init-sym finish-sym
                                                 (reverse all-suites) lease))))))
           (when (module-context? ctx)
@@ -451,8 +455,8 @@
          ;; Fail-open: evict bad expansion entry and run uncached expansion (loads expander lazily).
          (when (and cas-ctx exp-key)
            (with-catch void (lambda () (cas-evict-manifest! (GxtestCasContext-store cas-ctx) exp-key))))
-         (prepare-module/uncached file accept? #f #f #f ensure-expander)))
-      (prepare-module/uncached file accept? cas-ctx lease exp-key ensure-expander))))
+         (prepare-module/uncached file accept? #f #f #f features ensure-expander)))
+      (prepare-module/uncached file accept? cas-ctx lease exp-key features ensure-expander))))
 
 (def (runtime-export? exported)
   (fx= (module-export-phi exported) 0))

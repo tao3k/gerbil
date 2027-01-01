@@ -1866,7 +1866,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                    ;; run in-process stale-source refresh rather than bypassing it.
                    (in-memory? (and source? (hash-get __module-registry (path-normalize file)) #t))
                    (cached (and source? (not in-memory?) cas-ops (null? inputs)
-                                ((vector-ref cas-ops 7) file))))
+                                ((vector-ref cas-ops 7) file srcdir-abs libdir-abs pkg-prefix search-paths))))
               (when (and source? (pair? inputs))
                 (hash-put! extra-inputs-by-file file inputs))
               (cond

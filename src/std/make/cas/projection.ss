@@ -123,12 +123,11 @@
                          #t)))))))
     (values phi-list has-for-syntax?)))
 
-;; Extract module IDs imported by an `.ssi` interface file (including custom
-;; preludes and nested `spec:` / `phi:` / `in:` import specs) so Stage-0 CAS
-;; tracks transitive macro-expansion dependencies (e.g., A imports B whose
-;; macro expands into a macro from C).
-(def (extract-ssi-import-ids (ssi-path : :string))
-  => List
+;; Extract module IDs imported by an `.ssi` interface file separated into
+;; phi-0 runtime/interface imports vs positive-phase (`phi: +k` / `in: +k`)
+;; compile-time imports so Stage-0 CAS tracks exact phase-shifted dependencies
+;; (e.g., A imports B whose macro runs helper C~0.o1 at expand time).
+(def (extract-ssi-phase-imports (ssi-path : :string))
   (def (colon-sym->mod-id s)
     (and (symbol? s)
          (let (str (symbol->string s))
@@ -136,61 +135,183 @@
                 (char=? (string-ref str 0) #\:)
                 (not (string=? str ":<root>"))
                 (string->symbol (substring str 1 (string-length str)))))))
-  (def (collect-import-spec spec acc)
-    (cond
-     ((colon-sym->mod-id spec) => (lambda (id) (cons id acc)))
-     ((pair? spec)
-      (let (hd (car spec))
-        (cond
-         ((eq? hd 'spec:)
-          ;; (spec: (:mod) (0 a 0 a) ...)
-          (if (pair? (cdr spec))
-            (collect-import-spec (cadr spec) acc)
-            acc))
-         ((memq hd '(phi: in: import:))
-          (foldl collect-import-spec acc (cdr spec)))
-         (else
-          (foldl collect-import-spec acc spec)))))
-     (else acc)))
-  (def (walk-form form acc)
-    (if (pair? form)
-      (let (hd (car form))
-        (cond
-         ((eq? hd '%#import)
-          (foldl collect-import-spec acc (cdr form)))
-         ((eq? hd '%#begin)
-          (foldl walk-form acc (cdr form)))
-         (else acc)))
-      acc))
-  (:- (with-catch
-       (lambda (_) '())
-       (lambda ()
-         (call-with-input-file ssi-path
-           (lambda (port)
-             (let lp ((acc '() :- List))
-               (let (datum (read port))
-                 (cond
-                  ((eof-object? datum) acc)
-                  ((eq? datum 'prelude:)
-                   (let (p (read port))
-                     (lp (let (id (colon-sym->mod-id p))
-                           (if id (cons id acc) acc)))))
-                  ((memq datum '(package: namespace:))
-                   (read port)
-                   (lp acc))
-                  ((pair? datum)
-                   (lp (walk-form datum acc)))
-                  (else (lp acc)))))))))
-      List))
+  (let ((phi0-box    (box '()))
+        (phi-pos-box (box '())))
+    (def (record-id! id (phi : :fixnum))
+      (if (fx> phi 0)
+        (set-box! phi-pos-box (cons id (unbox phi-pos-box)))
+        (set-box! phi0-box (cons id (unbox phi0-box)))))
+    (def (collect-import-spec spec (phi : :fixnum))
+      (cond
+       ((colon-sym->mod-id spec) => (lambda (id) (record-id! id phi)))
+       ((pair? spec)
+        (let (hd (car spec))
+          (cond
+           ((eq? hd 'spec:)
+            ;; (spec: (:mod) (0 a 0 a) ...)
+            (when (pair? (cdr spec))
+              (collect-import-spec (cadr spec) phi)))
+           ((memq hd '(phi: in:))
+            (when (pair? (cdr spec))
+              (let ((delta (cadr spec))
+                    (rest  (cddr spec)))
+                (if (fixnum? delta)
+                  (for-each (cut collect-import-spec <> (fx+ phi delta)) rest)
+                  (for-each (cut collect-import-spec <> phi) (cdr spec))))))
+           ((eq? hd 'import:)
+            (for-each (cut collect-import-spec <> phi) (cdr spec)))
+           (else
+            (for-each (cut collect-import-spec <> phi) spec)))))))
+    (def (walk-form form)
+      (when (pair? form)
+        (let (hd (car form))
+          (cond
+           ((eq? hd '%#import)
+            (for-each (cut collect-import-spec <> 0) (cdr form)))
+           ((eq? hd '%#begin)
+            (for-each walk-form (cdr form)))))))
+    (with-catch void
+      (lambda ()
+        (call-with-input-file ssi-path
+          (lambda (port)
+            (let lp ()
+              (let (datum (read port))
+                (cond
+                 ((eof-object? datum) (void))
+                 ((eq? datum 'prelude:)
+                  (let (p (read port))
+                    (let (id (colon-sym->mod-id p))
+                      (when id (record-id! id 0)))
+                    (lp)))
+                 ((memq datum '(package: namespace:))
+                  (read port)
+                  (lp))
+                 ((pair? datum)
+                  (walk-form datum)
+                  (lp))
+                 (else (lp)))))))))
+    (values (unbox phi0-box) (unbox phi-pos-box))))
 
-(def (resolve-import-interface-digests (store        : CasStore)
-                                       (tc           : CasToolchain)
-                                       (dep-ids      : List)
-                                       (libdir       : :string)
-                                       (search-paths : List))
+;; Inspect a Gerbil source file (and its static includes) with Scheme's native
+;; reader to collect module IDs imported at compile-time phase (`for-syntax`,
+;; `(phi: +k ...)`, `begin-syntax` / `begin-for-syntax`).
+;; Returns `(values phi-pos-ids all-for-syntax?)` where `all-for-syntax?` is `#t`
+;; if a relative/unresolved syntax-phase import is present (fail-closed).
+(def (collect-source-syntax-phase-imports (srcpath : :string))
+  (def (colon-sym->mod-id s)
+    (and (symbol? s)
+         (let (str (symbol->string s))
+           (and (fx> (string-length str) 1)
+                (char=? (string-ref str 0) #\:)
+                (not (string=? str ":<root>"))
+                (string->symbol (substring str 1 (string-length str)))))))
+  (let ((visited      (make-hash-table))
+        (phi-pos-ids  (make-hash-table-eq))
+        (all-fs?      #f))
+    (def (walk-import-spec spec (phi : :fixnum))
+      (cond
+       ((symbol? spec)
+        (when (fx> phi 0)
+          (let (id (colon-sym->mod-id spec))
+            (if id
+              (hash-put! phi-pos-ids id #t)
+              (set! all-fs? #t)))))
+       ((string? spec)
+        (when (fx> phi 0)
+          (set! all-fs? #t)))
+       ((pair? spec)
+        (let (hd (car spec))
+          (cond
+           ((memq hd '(only-in except-in rename-in prefix-in))
+            (when (pair? (cdr spec))
+              (walk-import-spec (cadr spec) phi)))
+           ((eq? hd 'for-syntax)
+            (for-each (cut walk-import-spec <> (fx1+ phi)) (cdr spec)))
+           ((eq? hd 'for-template)
+            (for-each (cut walk-import-spec <> (fx1- phi)) (cdr spec)))
+           ((memq hd '(phi: in:))
+            (when (and (pair? (cdr spec)) (pair? (cddr spec)))
+              (let (delta (cadr spec))
+                (if (fixnum? delta)
+                  (for-each (cut walk-import-spec <> (fx+ phi delta)) (cddr spec))
+                  (when (fx> phi 0) (set! all-fs? #t))))))
+           ((eq? hd 'group-in)
+            (when (and (fx> phi 0) (pair? (cdr spec)) (symbol? (cadr spec)))
+              (let (pfx (symbol->string (cadr spec)))
+                (for-each
+                  (lambda (sub)
+                    (if (symbol? sub)
+                      (let (id (colon-sym->mod-id
+                                (string->symbol (string-append pfx "/" (symbol->string sub)))))
+                        (if id
+                          (hash-put! phi-pos-ids id #t)
+                          (set! all-fs? #t)))
+                      (set! all-fs? #t)))
+                  (cddr spec)))))
+           ((eq? hd 'import:)
+            (for-each (cut walk-import-spec <> phi) (cdr spec)))
+           (else
+            (when (fx> phi 0) (set! all-fs? #t))))))))
+    (def (walk-form form (cur-dir : :string) (phi : :fixnum))
+      (when (pair? form)
+        (let (hd (car form))
+          (cond
+           ((memq hd '(import %#import))
+            (for-each (cut walk-import-spec <> phi) (cdr form)))
+           ((memq hd '(begin-syntax begin-for-syntax))
+            (for-each (cut walk-form <> cur-dir (fx1+ phi)) (cdr form)))
+           ((memq hd '(begin %#begin module))
+            (for-each (cut walk-form <> cur-dir phi) (cdr form)))
+           ((eq? hd 'cond-expand)
+            (for-each
+              (lambda (clause)
+                (when (pair? clause)
+                  (for-each (cut walk-form <> cur-dir phi) (cdr clause))))
+              (cdr form)))
+           ((and (memq hd '(include ##include))
+                 (pair? (cdr form))
+                 (string? (cadr form)))
+            (let* ((full (path-expand (: (cadr form) :string) cur-dir))
+                   (np   (with-catch (lambda (_) full) (lambda () (path-normalize full)))))
+              (when (and (file-exists? np) (not (hash-key? visited np)))
+                (scan-file! np phi))))))))
+    (def (scan-file! (path : :string) (phi : :fixnum))
+      (hash-put! visited path #t)
+      (let (dir (path-directory path))
+        (unless (with-catch (lambda (_) #f)
+                  (lambda ()
+                    (call-with-input-file path
+                      (lambda (port)
+                        (let lp ()
+                          (let (form (read port))
+                            (unless (eof-object? form)
+                              (cond
+                               ((memq form '(prelude: package: namespace:))
+                                (read port))
+                               (else
+                                (walk-form form dir phi)))
+                              (lp))))))
+                    #t))
+          (set! all-fs? #t))))
+    (let (norm (with-catch (lambda (_) srcpath) (lambda () (path-normalize srcpath))))
+      (if (file-exists? norm)
+        (scan-file! norm 0)
+        (set! all-fs? #t)))
+    (values phi-pos-ids all-fs?)))
+
+(def (resolve-import-interface-digests (store           : CasStore)
+                                       (tc              : CasToolchain)
+                                       (dep-ids         : List)
+                                       (libdir          : :string)
+                                       (search-paths    : List)
+                                       syntax-dep-set:  (syntax-dep-set  :? HashTable := #f)
+                                       all-for-syntax?: (all-for-syntax? : :boolean := #f))
   => (Maybe List)
   (let* ((roots       (cons libdir search-paths))
-         (seen        (make-hash-table-eq))
+         ;; `seen-level`: mod-id -> 0 (interface/syntax only) or 1 (compile-time runtime executed)
+         (seen-level  (make-hash-table-eq))
+         (iface-map   (make-hash-table-eq))
+         (rt-map      (make-hash-table-eq))
          (norm-libdir (ensure-trailing-slash (path-normalize (path-expand libdir))))
          (stdlib-pfx  (let (raw (with-catch (lambda (_) tc.gambit-libdir)
                                   (lambda () (path-normalize tc.gambit-libdir))))
@@ -198,41 +319,38 @@
                              (ensure-trailing-slash raw))))
          ;; Only skip transitive hashing inside the installed stdlib prefix when
          ;; building a downstream project (never when rebuilding stdlib in-place).
-         (skip-stdlib? (and stdlib-pfx (not (string=? norm-libdir stdlib-pfx)))))
-    (:- (let lp ((queue dep-ids :- List)
-                 (acc '() :- List)
-                 (r0-paths '() :- List)
-                 (any-fs? #f :- :boolean))
+         (skip-stdlib? (and stdlib-pfx (not (string=? norm-libdir stdlib-pfx))))
+         (init-queue
+          (map (lambda (id)
+                 (let (fs? (or all-for-syntax?
+                               (and syntax-dep-set (hash-key? syntax-dep-set id) #t)))
+                   (cons id (if fs? 1 0))))
+               dep-ids)))
+    (:- (let lp ((queue init-queue :- List))
           (if (null? queue)
-            (let ((sorted-acc
+            (let ((sorted-iface
                    (list-sort (lambda (a b)
                                 (string<? (symbol->string (: (car a) :symbol))
                                           (symbol->string (: (car b) :symbol))))
-                              acc)))
-              (if (not any-fs?)
-                sorted-acc
-                (let ((rt-extra
-                       (filter-map
-                        (lambda (pair)
-                          (let ((id (car pair))
-                                (p  (cdr pair)))
-                            (and (file-exists? p)
-                                 (let (d (cas-file-sha256-memo p store))
-                                   (and d (list 'for-syntax-rt id d))))))
-                        (list-sort (lambda (a b)
-                                     (string<? (symbol->string (: (car a) :symbol))
-                                               (symbol->string (: (car b) :symbol))))
-                                   r0-paths))))
-                  (append sorted-acc rt-extra))))
-            (let* ((id       (: (car queue) :symbol))
+                              (hash-values iface-map)))
+                  (sorted-rt
+                   (list-sort (lambda (a b)
+                                (string<? (symbol->string (: (cadr a) :symbol))
+                                          (symbol->string (: (cadr b) :symbol))))
+                              (hash-values rt-map))))
+              (append sorted-iface sorted-rt))
+            (let* ((item     (car queue))
+                   (id       (: (car item) :symbol))
+                   (lvl      (: (cdr item) :fixnum))
                    (rest     (cdr queue))
-                   (rel-base (symbol->string id)))
+                   (rel-base (symbol->string id))
+                   (prev-lvl (hash-ref seen-level id -1)))
               (cond
-               ((or (hash-key? seen id)
+               ((or (fx>= prev-lvl lvl)
                     (string-prefix? "gerbil/" rel-base))
-                (lp rest acc r0-paths any-fs?))
+                (lp rest))
                (else
-                (hash-put! seen id #t)
+                (hash-put! seen-level id lvl)
                 (let find-root ((rs roots :- List))
                   (if (null? rs)
                     #f
@@ -245,23 +363,46 @@
                             ;; Installed stdlib `.ssi` is immutable under `tc.abi-key` + `tc-epoch`.
                             ;; User overrides in `libdir` or earlier `GERBIL_LOADPATH` entries resolve
                             ;; before `stdlib-pfx` and receive full transitive Merkle DAG hashing.
-                            (lp rest (cons (list id 'stdlib-immutable) acc) r0-paths any-fs?)
+                            (begin
+                              (unless (hash-key? iface-map id)
+                                (hash-put! iface-map id (list id 'stdlib-immutable)))
+                              (lp rest))
                             (let* ((base-no-ext (path-strip-extension ssi))
                                    (ssi-dig     (cas-semantic-interface-digest ssi store))
                                    (ssxi        (string-append base-no-ext ".ssxi"))
                                    (ssxi-dig    (and (file-exists? ssxi)
-                                                     (cas-semantic-interface-digest ssxi store)))
-                                   (trans-ids   (extract-ssi-import-ids ssi)))
+                                                     (cas-semantic-interface-digest ssxi store))))
                               (let-values (((phi-digs has-fs?)
-                                            (collect-expander-phase-digests store base-no-ext ssi)))
+                                            (collect-expander-phase-digests store base-no-ext ssi))
+                                           ((phi0-ids phi-pos-ids)
+                                            (extract-ssi-phase-imports ssi)))
                                 (and ssi-dig
-                                     (lp (append trans-ids rest)
-                                         (cons (if (null? phi-digs)
-                                                 (list id ssi-dig ssxi-dig)
-                                                 (list id ssi-dig ssxi-dig phi-digs))
-                                               acc)
-                                         (cons (cons id (string-append base-no-ext "~0.o1")) r0-paths)
-                                         (or any-fs? has-fs?)))))))
+                                     (begin
+                                       (unless (hash-key? iface-map id)
+                                         (hash-put! iface-map id
+                                                    (if (null? phi-digs)
+                                                      (list id ssi-dig ssxi-dig)
+                                                      (list id ssi-dig ssxi-dig phi-digs))))
+                                       ;; Level 1 (compile-time executed module via `for-syntax` /
+                                       ;; `phi: +k`): digest its runtime `.o1` (or `~0.scm`) and
+                                       ;; propagate level 1 across all of its transitive imports.
+                                       (when (fx> lvl 0)
+                                         (let* ((o1-p  (string-append base-no-ext "~0.o1"))
+                                                (scm-p (string-append base-no-ext "~0.scm"))
+                                                (rt-d  (cond
+                                                        ((file-exists? o1-p)
+                                                         (cas-file-sha256-memo o1-p store))
+                                                        ((file-exists? scm-p)
+                                                         (cas-file-sha256-memo scm-p store))
+                                                        (else #f))))
+                                           (when rt-d
+                                             (hash-put! rt-map id (list 'for-syntax-rt id rt-d)))))
+                                       (let* ((next-phi0-lvl (if (or (fx> lvl 0) has-fs?) 1 0))
+                                              (q1 (foldl (lambda (tid q) (cons (cons tid next-phi0-lvl) q))
+                                                         rest phi0-ids))
+                                              (q2 (foldl (lambda (tid q) (cons (cons tid 1) q))
+                                                         q1 phi-pos-ids)))
+                                         (lp q2))))))))
                         (find-root (cdr rs)))))))))))
         (Maybe List))))
 
@@ -301,22 +442,26 @@
 
 (def (collect-regular-files-under (root : :string))
   => List
-  (let (acc '())
+  (let ((acc     '())
+        (visited (make-hash-table)))
     (def (walk dir)
       (when (and (file-exists? dir)
                  (with-catch (lambda (_) #f)
-                   (lambda () (eq? (file-info-type (file-info dir #f)) 'directory))))
-        (for-each
-          (lambda (name)
-            (unless (string-prefix? "." name)
-              (let (full (path-expand name dir))
-                (with-catch void
-                  (lambda ()
-                    (let (t (file-info-type (file-info full #f)))
-                      (cond
-                       ((eq? t 'directory) (walk full))
-                       ((eq? t 'regular)   (set! acc (cons full acc))))))))))
-          (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))))
+                   (lambda () (eq? (file-info-type (file-info dir #t)) 'directory))))
+        (let (nd (with-catch (lambda (_) dir) (lambda () (path-normalize dir))))
+          (unless (hash-key? visited nd)
+            (hash-put! visited nd #t)
+            (for-each
+              (lambda (name)
+                (unless (string-prefix? "." name)
+                  (let (full (path-expand name dir))
+                    (with-catch void
+                      (lambda ()
+                        (let (t (file-info-type (file-info full #t)))
+                          (cond
+                           ((eq? t 'directory) (walk full))
+                           ((eq? t 'regular)   (set! acc (cons full acc))))))))))
+              (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))))))
     (walk root)
     (list-sort string<? acc)))
 
@@ -359,7 +504,7 @@
                (let* ((full    (path-expand s srcdir))
                       (is-dir? (and (file-exists? full)
                                     (with-catch (lambda (_) #f)
-                                      (lambda () (eq? (file-info-type (file-info full #f)) 'directory))))))
+                                      (lambda () (eq? (file-info-type (file-info full #t)) 'directory))))))
                  (if is-dir?
                    (let* ((files   (map (lambda (fp) (cons (or (relativize-under fp srcdir) fp) fp))
                                         (collect-regular-files-under full)))
@@ -388,27 +533,31 @@
   (let-values (((src-dig nh?) (cas-source-file-info srcpath store)))
     (if (or (not (string? src-dig)) nh?)
       #f
-      (let ((tc-epoch   (cas-toolchain-epoch (cas-store-root store) tc.abi-key))
-            (rel-src    (or (relativize-under srcpath srcdir)
-                            (path-strip-directory srcpath)))
-            (iface-digs (resolve-import-interface-digests store tc import-ids libdir search-paths))
-            (extra-digs (digest-extra-inputs store srcdir extra-inputs)))
-        (and iface-digs
-             extra-digs
-             (cas-sha256-hex-string
-              (call-with-output-string
-               (lambda (p)
-                 (write (list 'gerbil-stage0
-                              tc.abi-key
-                              tc-epoch
-                              pkg-prefix
-                              mod-id
-                              rel-src
-                              src-dig
-                              gxc-opts-sig
-                              iface-digs
-                              extra-digs)
-                        p)))))))))
+      (let-values (((syntax-dep-set all-fs?) (collect-source-syntax-phase-imports srcpath)))
+        (let ((tc-epoch   (cas-toolchain-epoch (cas-store-root store) tc.abi-key))
+              (rel-src    (or (relativize-under srcpath srcdir)
+                              (path-strip-directory srcpath)))
+              (iface-digs (resolve-import-interface-digests
+                           store tc import-ids libdir search-paths
+                           syntax-dep-set: syntax-dep-set
+                           all-for-syntax?: all-fs?))
+              (extra-digs (digest-extra-inputs store srcdir extra-inputs)))
+          (and iface-digs
+               extra-digs
+               (cas-sha256-hex-string
+                (call-with-output-string
+                 (lambda (p)
+                   (write (list 'gerbil-stage0
+                                tc.abi-key
+                                tc-epoch
+                                pkg-prefix
+                                mod-id
+                                rel-src
+                                src-dig
+                                gxc-opts-sig
+                                iface-digs
+                                extra-digs)
+                          p))))))))))
 
 (def (cas-stage0-lookup! (store        : CasStore)
                          (pkg-prefix   :? :string)

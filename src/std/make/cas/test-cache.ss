@@ -208,36 +208,39 @@
 ;;;----------------------------------------------------------------------------
 ;;; Pure-Scheme Static Import / Include Extractor for `.ss` and `.ssi`
 
-(def (collect-import-specs! form imports-box)
+(def (collect-import-specs! form imports-box (phi : :fixnum := 0))
   (cond
    ((symbol? form)
     (let (s (symbol->string form))
       (when (or (string-prefix? ":" s)
                 (string-prefix? "./" s)
                 (string-prefix? "../" s))
-        (set-box! imports-box (cons form (unbox imports-box))))))
+        (set-box! imports-box (cons (cons (fx> phi 0) form) (unbox imports-box))))))
    ((string? form)
-    (set-box! imports-box (cons form (unbox imports-box))))
+    (set-box! imports-box (cons (cons (fx> phi 0) form) (unbox imports-box))))
    ((pair? form)
     (let (head (car form))
       (cond
        ((memq head '(only-in except-in rename-in prefix-in))
         (when (pair? (cdr form))
-          (collect-import-specs! (cadr form) imports-box)))
-       ((memq head '(for-syntax for-template))
-        (for-each (cut collect-import-specs! <> imports-box) (cdr form)))
-       ((eq? head 'phi:)
+          (collect-import-specs! (cadr form) imports-box phi)))
+       ((eq? head 'for-syntax)
+        (for-each (cut collect-import-specs! <> imports-box (fx1+ phi)) (cdr form)))
+       ((eq? head 'for-template)
+        (for-each (cut collect-import-specs! <> imports-box (fx1- phi)) (cdr form)))
+       ((memq head '(phi: in:))
         (when (and (pair? (cdr form)) (pair? (cddr form)))
-          (for-each (cut collect-import-specs! <> imports-box) (cddr form))))
-       ((eq? head 'in:)
-        (for-each (cut collect-import-specs! <> imports-box) (cdr form)))
+          (let (delta (cadr form))
+            (if (fixnum? delta)
+              (for-each (cut collect-import-specs! <> imports-box (fx+ phi delta)) (cddr form))
+              (for-each (cut collect-import-specs! <> imports-box phi) (cdr form))))))
        ((eq? head 'spec:)
         ;; Compiled `.ssi` filtered import: `(spec: (:mod) (0 a 0 a) ...)`
         (when (pair? (cdr form))
           (let (target (cadr form))
             (if (pair? target)
-              (for-each (cut collect-import-specs! <> imports-box) target)
-              (collect-import-specs! target imports-box)))))
+              (for-each (cut collect-import-specs! <> imports-box phi) target)
+              (collect-import-specs! target imports-box phi)))))
        ((eq? head 'group-in)
         (when (and (pair? (cdr form)) (symbol? (cadr form)))
           (let (pfx (symbol->string (cadr form)))
@@ -245,29 +248,36 @@
               (lambda (sub)
                 (when (symbol? sub)
                   (let (full (string->symbol (string-append pfx "/" (symbol->string sub))))
-                    (collect-import-specs! full imports-box))))
+                    (collect-import-specs! full imports-box phi))))
               (cddr form)))))
        ((eq? head 'import:)
-        (for-each (cut collect-import-specs! <> imports-box) (cdr form)))
+        (for-each (cut collect-import-specs! <> imports-box phi) (cdr form)))
        (else (void)))))))
 
-(def (walk-top-form-deps! form imports-box cond-imports-box includes-box (in-cond? : :boolean := #f))
+(def (walk-top-form-deps! form imports-box cond-imports-box includes-box
+                          (in-cond? : :boolean := #f)
+                          (phi      : :fixnum := 0))
   (when (pair? form)
     (let (head (car form))
       (cond
        ((memq head '(import %#import))
         (let (target-box (if in-cond? cond-imports-box imports-box))
-          (for-each (cut collect-import-specs! <> target-box) (cdr form))))
+          (for-each (cut collect-import-specs! <> target-box phi) (cdr form))))
        ((memq head '(include ##include))
         (when (and (pair? (cdr form)) (string? (cadr form)))
           (set-box! includes-box (cons (cadr form) (unbox includes-box)))))
+       ((memq head '(begin-syntax begin-for-syntax))
+        (for-each (cut walk-top-form-deps! <> imports-box cond-imports-box includes-box in-cond? (fx1+ phi))
+                  (cdr form)))
        ((memq head '(begin %#begin module))
-        (for-each (cut walk-top-form-deps! <> imports-box cond-imports-box includes-box in-cond?) (cdr form)))
+        (for-each (cut walk-top-form-deps! <> imports-box cond-imports-box includes-box in-cond? phi)
+                  (cdr form)))
        ((eq? head 'cond-expand)
         (for-each
           (lambda (clause)
             (when (pair? clause)
-              (for-each (cut walk-top-form-deps! <> imports-box cond-imports-box includes-box #t) (cdr clause))))
+              (for-each (cut walk-top-form-deps! <> imports-box cond-imports-box includes-box #t phi)
+                        (cdr clause))))
           (cdr form)))
        (else (void))))))
 
@@ -537,14 +547,17 @@
                               (set! ok? #f)))))
                       includes)
                     (for-each
-                      (lambda (imp)
+                      (lambda (imp-entry)
                         (when ok?
-                          (let (resolved (resolve-import-path ctx imp cur-dir))
+                          (let* ((phi-pos? (: (car imp-entry) :boolean))
+                                 (imp      (cdr imp-entry))
+                                 (dep-rt?  (or runtime? phi-pos?))
+                                 (resolved (resolve-import-path ctx imp cur-dir)))
                             (cond
                              (resolved
-                              (let (d (compute-module-closure-digest ctx resolved runtime? new-stack))
+                              (let (d (compute-module-closure-digest ctx resolved dep-rt? new-stack))
                                 (if d
-                                  (set! dep-digs (cons (cons (object->string imp) d) dep-digs))
+                                  (set! dep-digs (cons (cons (string-append (if phi-pos? "fs:" "") (object->string imp)) d) dep-digs))
                                   (set! ok? #f))))
                              ((virtual-builtin-import-spec? imp)
                               (set! dep-digs (cons (cons (object->string imp) "virtual-builtin") dep-digs)))
@@ -554,13 +567,16 @@
                               (set! ok? #f))))))
                       imports)
                     (for-each
-                      (lambda (imp)
+                      (lambda (imp-entry)
                         (when ok?
-                          (let (resolved (resolve-import-path ctx imp cur-dir))
+                          (let* ((phi-pos? (: (car imp-entry) :boolean))
+                                 (imp      (cdr imp-entry))
+                                 (dep-rt?  (or runtime? phi-pos?))
+                                 (resolved (resolve-import-path ctx imp cur-dir)))
                             (if resolved
-                              (let (d (compute-module-closure-digest ctx resolved runtime? new-stack))
+                              (let (d (compute-module-closure-digest ctx resolved dep-rt? new-stack))
                                 (if d
-                                  (set! dep-digs (cons (cons (string-append "cond:" (object->string imp)) d) dep-digs))
+                                  (set! dep-digs (cons (cons (string-append (if phi-pos? "cond-fs:" "cond:") (object->string imp)) d) dep-digs))
                                   (set! ok? #f)))
                               (set! dep-digs (cons (cons (string-append "cond-absent:" (object->string imp)) "absent") dep-digs))))))
                       cond-imports)
@@ -583,6 +599,36 @@
 ;;;----------------------------------------------------------------------------
 ;;; Layer 1 (Pass-Only Test Receipt CAS) & Layer 2 (Test-Module Expansion CAS)
 
+;; Relocatable module-namespace identity for `file`:
+;;   - Inside a `gerbil.pkg` ancestor: `(pkg <pkg-sym> <rel-path-from-pkg-root>)`
+;;     so cross-worktree sharing works while `sub1/t.ss` vs `sub2/t.ss` never
+;;     collide on expanded binding symbols (`pkg/sub1/t#...` vs `pkg/sub2/t#...`).
+;;   - Outside any `gerbil.pkg`: `(standalone <basename>)`.
+(def (gxtest-module-identity (file : :string))
+  => List
+  (let* ((norm (with-catch (lambda (_) (path-expand file))
+                 (lambda () (path-normalize (path-expand file)))))
+         (base (path-strip-directory norm)))
+    (let lp ((dir (path-strip-trailing-directory-separator (path-directory norm))))
+      (let* ((pkg-file (path-expand "gerbil.pkg" dir))
+             (pkg-sym
+              (and (file-exists? pkg-file)
+                   (with-catch (lambda (_) #f)
+                     (lambda ()
+                       (let* ((plist (call-with-input-file pkg-file read))
+                              (p     (and (list? plist) (memq 'package: plist))))
+                         (and (pair? p) (pair? (cdr p)) (symbol? (cadr p)) (cadr p))))))))
+        (if pkg-sym
+          (let* ((pfx (if (string-suffix? "/" dir) dir (string-append dir "/")))
+                 (rel (if (string-prefix? pfx norm)
+                        (substring norm (string-length pfx) (string-length norm))
+                        base)))
+            (list 'pkg pkg-sym rel))
+          (let (parent (path-strip-trailing-directory-separator (path-directory dir)))
+            (if (or (string-empty? parent) (string=? parent dir))
+              (list 'standalone base)
+              (lp parent))))))))
+
 (def (cas-gxtest-expand-key (ctx      : GxtestCasContext)
                             (file     : :string)
                             (features : List := '()))
@@ -590,18 +636,21 @@
   (:- (and (file-exists? file)
            (begin
              (cas-check-source-no-conflict! file ctx.store)
-             (let (iface-dig (compute-module-closure-digest ctx file #f))
-               (and iface-dig
-                    (cas-sha256-hex-string
-                     (call-with-output-string
-                      (lambda (p)
-                        (write (list 'gerbil-gxtest-expand
-                                     ctx.tc.abi-key
-                                     ctx.tc-epoch
-                                     (path-strip-directory file)
-                                     iface-dig
-                                     (list-sort string<? (map symbol->string features)))
-                               p))))))))
+             (let-values (((src-dig nh?) (cas-source-file-info file ctx.store)))
+               (and (string? src-dig)
+                    (not nh?)
+                    (let (iface-dig (compute-module-closure-digest ctx file #f))
+                      (and iface-dig
+                           (cas-sha256-hex-string
+                            (call-with-output-string
+                             (lambda (p)
+                               (write (list 'gerbil-gxtest-expand
+                                            ctx.tc.abi-key
+                                            ctx.tc-epoch
+                                            (gxtest-module-identity file)
+                                            iface-dig
+                                            (list-sort string<? (map symbol->string features)))
+                                      p))))))))))
       (Maybe :string)))
 
 (def (cas-gxtest-pass-key (ctx       : GxtestCasContext)
@@ -624,7 +673,9 @@
                                      mode
                                      ctx.tc.abi-key
                                      ctx.tc-epoch
-                                     (path-strip-directory file)
+                                     ;; Isolated mode prefixes every output line with `[<file>] `;
+                                     ;; bind `file` verbatim so distinct dirs never alias output.
+                                     (if (eq? mode 'isolated) file (path-strip-directory file))
                                      rt-dig
                                      filter
                                      (list-sort string<? (map symbol->string features))
@@ -874,7 +925,8 @@
            rew))))
 
 (def (cas-gxtest-publish-expand! (ctx        : GxtestCasContext)
-                                 (expand-key :? :string)
+                                 (pre-key    :? :string)
+                                 (post-key   :? :string)
                                  (file       : :string)
                                  body
                                  init-sym
@@ -882,8 +934,7 @@
                                  (suite-alist : List)
                                  (lease       :? CasLease := #f))
   => :boolean
-  (if (not expand-key)
-    #f
+  (if (and pre-key post-key (string=? pre-key post-key))
     (:- (with-catch
          (lambda (_) #f)
          (lambda ()
@@ -893,10 +944,11 @@
                   ;; Verify round-trip readability before publishing to shared CAS!
                   (_rt   (call-with-input-string text read))
                   (bv    (string->utf8 text)))
-             (cas-publish-manifest! ctx.store expand-key
+             (cas-publish-manifest! ctx.store pre-key
                                     [(cons "expand.sexp" bv)]
                                     meta: [kind: 'gxtest-expand file: (path-strip-directory file)]
                                     lease: lease
                                     detect-drift?: (cas-refresh-mode?))
              #t)))
-        :boolean)))
+        :boolean)
+    #f))
